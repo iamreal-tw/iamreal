@@ -103,7 +103,7 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 ## 4. 給審查人員的說明
 
-Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限；這一段 3,651 個字元，貼不下時回報，不要自己刪。不提供示範模式（會是一條不讀卡的路），不附影片；被退回才補 Android 的影片（#154 的結論）。之後 Apple 的審查備註也寫在這一段。
+Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 3,651 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路），不附影片；被退回才補 Android 的影片（#154 的結論）。之後 Apple 的審查備註也寫在這一段。
 
 ### Google Play
 
@@ -139,6 +139,18 @@ Questions about the app: th33ts@gmail.com
 - 計算的秒數照 `card-proof.md` 第 5 步的 app 段，Android 寫 10
 - 信箱和 `privacy.md` 第 1 段相同
 - 「Before launch……」那一句上線那天拿掉，和完整說明的「上線之前」一起；`{site}` 和完整說明的相同
+
+### Play 的摘要
+
+貼在 Play Console「應用程式存取權」（App access）的「其他資訊」欄的就是這一段，和後台逐字相同（#492）。
+
+```
+Needs a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart card from the Ministry of the Interior), its PIN and an NFC phone. No account, sign-up or password. Without a card you can see step 1 (開始之前), Settings (設定, top right) and step 2 (讀取卡片) up to the panel waiting for a card. With a card: enter the PIN, a Threads username, confirm; the phone makes a zero-knowledge proof and shows a public page link to add to the Threads profile. Not affiliated with Taiwan's government.
+```
+
+- 485 個字元，那一欄上限 500 字元
+- 是上面「Google Play」那一段的短版：要什麼、沒有帳號、沒有卡片時看得到哪些畫面、有卡片時的步驟、和政府無關。那一段改了步驟、畫面名稱這類事實時，這一段跟著改，並重貼到後台
+- 附影片時（[#585](https://github.com/iamreal-tw/iamreal/issues/585)），影片的連結也要擠進這 500 字元，這一段要再改短
 
 ### App Store
 
