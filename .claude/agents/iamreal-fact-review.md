@@ -22,7 +22,7 @@ Confirm each against its source. In `privacy.md`, the 「依據」 line under ea
 
 ## Report
 
-In Traditional Chinese. One entry per finding:
+In Traditional Chinese, with headings at `###` or below (the skill nests the report under its own `##`). One entry per finding:
 
 ```
 1. `design/copy/privacy.md:120`（事實）確定

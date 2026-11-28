@@ -29,7 +29,7 @@ A reviewer asked for problems always finds some. A line that already reads like 
 
 ## Report
 
-In Traditional Chinese, two lists. **違反規則**: the line breaks a rule or a checklist item as written. **判斷題**: a collocation or register call the rules guide but do not settle. One entry per finding:
+In Traditional Chinese, with headings at `###` or below (the skill nests the report under its own `##`), two lists. **違反規則**: the line breaks a rule or a checklist item as written. **判斷題**: a collocation or register call the rules guide but do not settle. One entry per finding:
 
 ```
 1. `design/copy/faq.md:88`「後台記下這些資料 31 天」
