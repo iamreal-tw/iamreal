@@ -12,3 +12,20 @@ License; its copyright and permission notice are at the top of that file.
 
 QR Code generator library
 Copyright (c) Project Nayuki
+
+The writing skill (.claude/skills/iamreal-writing/) adapts three practices:
+listing the values a rewrite keeps verbatim before rewriting, keeping
+negations, conditions and attributions intact, and checking a draft for both
+under- and over-correction. They are restated in this project's own words and
+steps; no text is copied. The sources, read on 2026-11-28:
+
+writing-skills.TW (https://github.com/aeopress/writing-skills.TW, commit
+5b8d1560bb87), its humanizer-tw and good-writing-tw skills, whose writing
+content is under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+based on writing-skills.TW by aeopress contributors, https://github.com/aeopress/writing-skills.TW
+
+zh-tw-humanizer (https://github.com/acchuang/zh-tw-humanizer, commit
+3f3c9b632543), under the MIT License.
+
+zh-tw-humanizer
+Copyright (c) 2026 acchuang
