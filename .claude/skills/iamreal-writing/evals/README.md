@@ -9,10 +9,11 @@
 
 ## 怎麼跑
 
-1. 開一個副本，拿掉 `evals/` 和研究筆記（它開頭的對照表就是答案），改寫的 agent 就讀不到答案：
+1. 開一個不帶 `.git` 的副本，拿掉 `evals/` 和研究筆記（它開頭的對照表就是答案），改寫的 agent 就讀不到答案。用 `git worktree` 開的副本共用 `.git`，`git show` 讀得到答案，所以用 `git archive`：
 
    ```sh
-   git worktree add --detach ../iamreal-writing-eval
+   mkdir ../iamreal-writing-eval
+   git archive HEAD | tar -x -C ../iamreal-writing-eval
    rm -r ../iamreal-writing-eval/.claude/skills/iamreal-writing/evals
    rm ../iamreal-writing-eval/docs/research/writing-framework-2026-11-28.md
    ```
@@ -23,4 +24,4 @@
 
 3. 把每一題改成的句子和 `expected.md` 並排，逐題看方向：用詞和搭配有沒有往右欄走；有沒有改過頭，比右欄更硬、更像公文；事實和承諾有沒有變。不要求逐字相同。
 
-4. 收掉副本：`git worktree remove --force ../iamreal-writing-eval`。
+4. 刪掉副本：`rm -r ../iamreal-writing-eval`。
