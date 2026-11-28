@@ -116,7 +116,7 @@ iamreal.tw 整個放在 Cloudflare 上：頁面、後端、證明紀錄和連線
 · Cloudflare 的機房在世界各地，資料存放的位置可能在台灣以外。
 ```
 
-「它的隱私權政策」連到 https://www.cloudflare.com/privacypolicy/ 。架構見 ADR-0023；儲存的位置不能固定在亞洲，見[整個後端放在 Cloudflare 上，有哪些元件可用、各有什麼限制](https://github.com/iamreal-tw/iamreal/issues/6)。
+「它的隱私權政策」連到 https://www.cloudflare.com/privacypolicy/ 。架構見 ADR-0023；儲存的位置不能固定在亞洲，見[整個後台放在 Cloudflare 上，有哪些元件可用、各有什麼限制](https://github.com/iamreal-tw/iamreal/issues/6)。
 
 ## 7. Cookie 和使用統計
 
@@ -229,7 +229,7 @@ iamreal.tw 整個放在 Cloudflare 上：頁面、後端、證明紀錄和連線
 · 寫信給維護者：信和你的信箱位址留在維護者的信箱（Gmail）裡。
 ```
 
-讀卡元件那一條和常見問題的 `/faq#security` 說法相同。Apple 和 Google 那一條照「app 的使用統計、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。
+讀卡元件那一條和常見問題的 `/faq#security` 說法相同。Apple 和 Google 那一條照「app 的計數、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。
 
 ## 13. 保存多久
 

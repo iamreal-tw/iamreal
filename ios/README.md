@@ -263,7 +263,7 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 
 ## privacy manifest（`App/PrivacyInfo.xcprivacy`）
 
-App Store 要 app 帶一份 privacy manifest，申報用到的 required reason API（[#445](https://github.com/iamreal-tw/iamreal/issues/445)，「app 的使用統計、當機回報和商店的隱私標示」[#94](https://github.com/iamreal-tw/iamreal/issues/94) 第 10 點）。檔名和四個鍵照 Apple 的 [Privacy manifest files](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)；API 的類別和理由代碼照 [Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 和它的 [`NSPrivacyAccessedAPIType`](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)（2026-11-26 讀的）。`App/` 是 Xcode 同步的資料夾，檔放在裡面就會包進 app，專案檔不用改。
+App Store 要 app 帶一份 privacy manifest，申報用到的 required reason API（[#445](https://github.com/iamreal-tw/iamreal/issues/445)，「app 的計數、當機回報和商店的隱私標示」[#94](https://github.com/iamreal-tw/iamreal/issues/94) 第 10 點）。檔名和四個鍵照 Apple 的 [Privacy manifest files](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)；API 的類別和理由代碼照 [Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 和它的 [`NSPrivacyAccessedAPIType`](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)（2026-11-26 讀的）。`App/` 是 Xcode 同步的資料夾，檔放在裡面就會包進 app，專案檔不用改。
 
 **用到的 required reason API。** Apple 的清單有五類，這個 app 用到兩類：
 
