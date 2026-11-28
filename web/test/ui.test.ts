@@ -497,7 +497,7 @@ describe("confirm (step 5)", () => {
     assert.equal(v.withdrawStays, false);
     // Each platform of the screens named, where one platform would be.
     assert.deepEqual(pointsOf(v), [
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Example、Threads、政府、我們都查不出這是誰的卡片。",
+      "證明紀錄不包含姓名、生日、身分證字號和卡號。Example、Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
       "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Example、Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
     ]);
     assert.equal(v.button, "宣告這份清單");
@@ -546,7 +546,7 @@ describe("confirm (step 5)", () => {
     assert.equal(one.listedTogether, false);
     assert.equal(one.intro, "按下後，證明紀錄會記下新的證明並公開給所有人：");
     assert.deepEqual(pointsOf(one), [
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
+      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
       "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
     ]);
     assert.equal(one.button, "宣告這個帳號");
@@ -562,7 +562,7 @@ describe("confirm (step 5)", () => {
     assert.equal(one.withdrawStays, false);
     assert.deepEqual(pointsOf(one), [
       "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
+      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
       "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
     ]);
     assert.equal(one.button, "收回對 @alice 的宣告");

@@ -30,7 +30,7 @@ class ConfirmViewTest {
         listOf("threads"), false, "2026-11-16",
     )
 
-    private val notIdentifiable = "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。"
+    private val notIdentifiable = "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。"
     private val holderLater = "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。"
 
     private fun points(view: Messages.ConfirmView) = view.points.map { it.text to it.strong }

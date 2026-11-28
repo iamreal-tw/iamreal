@@ -169,7 +169,7 @@
     "uses_final_switch": "用掉最後一次更換。這次之後，這個平台不能再更換。",
     "withdraw_stays": "收回之後，證明紀錄裡原本的紀錄還在：看得出這張卡片宣告過這個帳號。",
     "history_stays": "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
-    "not_identifiable": "證明紀錄不包含姓名、生日、身分證字號和卡號。{platform}、政府、我們都查不出這是誰的卡片。",
+    "not_identifiable": "證明紀錄不包含姓名、生日、身分證字號和卡號。{platform}、政府、我們都無法從證明紀錄查出這是誰的卡片。",
     "holder_later": "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 {platform} 帳號。{cannot_delete}，這樣任何人才能驗證。",
     "cannot_delete": "所有紀錄公開後無法刪除",
     "platform_separator": "、",
