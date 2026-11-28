@@ -41,7 +41,7 @@
    shasum -a 256 circuits/*.json
    ```
 
-2. 用 `bb` 6.0.0 從這裡的檔案寫出驗證金鑰，SHA-256 等於上表第四欄（也就是後台和重驗的人用的那把）：
+2. 用 `bb` 6.0.0 從這裡的檔案寫出驗證金鑰，SHA-256 等於上表第四欄（也就是後端和獨立驗證的人用的那把）：
 
    ```
    bb write_vk -b circuits/card_proof_rs4096.json -o /tmp/vk4096 -t noir-recursive

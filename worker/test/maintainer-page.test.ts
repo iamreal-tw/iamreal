@@ -156,7 +156,7 @@ describe("the maintainer's page of a fixed set of files", () => {
       ["G3", "4471", "2026-11-26T15:30:00Z", "2026-11-26"],
     ]);
     assert.deepEqual(rowsOf(html, "最近一次執行").map((r) => r.slice(0, 3)), [
-      ["每天的重驗（reverify）", RUNS["reverify.yml"]!.conclusion, RUNS["reverify.yml"]!.created_at],
+      ["每天的獨立驗證（reverify）", RUNS["reverify.yml"]!.conclusion, RUNS["reverify.yml"]!.created_at],
       ["外部檢查（watch-test）", RUNS["watch-test.yml"]!.conclusion, RUNS["watch-test.yml"]!.created_at],
     ]);
   });

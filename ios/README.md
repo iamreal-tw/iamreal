@@ -41,7 +41,7 @@
 | `App/NFCCard.swift` | 用 Core NFC 讀卡：一次感應是一個 `NFCTagReaderSession`，系統的面板中間那一句照 `design/copy/card-proof.md`「app：感應的面板」；感應沒有完成時帶著「沒有完成，請看 app 畫面上的說明。」把面板收成失敗的樣子，不然系統會播完成的勾（[#367](https://github.com/iamreal-tw/iamreal/issues/367)）；同時只開一個；卡片中途離開時說 PIN 送出了沒有 |
 | `App/GpkiCard.swift` | 對卡片送的指令：讀 PKCS #15 的目錄和每一張憑證（不用 PIN）；建立安全通道、驗 PIN、簽章；認出第一代的卡片 |
 | `App/CardChannel.swift` | `spec/card-channel.md`：卡片的靜態金鑰、安全通道的金鑰和每一道指令的加密與 MAC、PIN 和要簽的區塊。三個讀卡的檔（這個、`GpkiCard.swift`、`NFCCard.swift`）第一行寫出處：上游 `mctea01/my-Bonds-fork-android` 的 `GpkiCard.kt`，釘 commit `a8696253`（Apache-2.0，`NOTICE`） |
-| `App/Backend.swift` | 「後台」這一層：`config`、清冊鏡像的兩種檔、查現況、題目、送出。位元組進出，請求和回應的內容由核心寫和讀。拿題目的請求送出去之後回應的標頭沒有來時（連線被關，或等到逾時），再送一次，第二次還是沒有才是 `network`（[#404](https://github.com/iamreal-tw/iamreal/issues/404)）：手機停在第 4、5 步的那幾分鐘，先前留著的連線可能已經不通。第二次用一個新的 session，所以是新的連線。連不上伺服器、等的工作被取消都不重送；送出紀錄的請求不自己重送（`Tests/ChallengeAgainTests.swift`）。每個請求的 `User-Agent` 是固定的 `iamreal`，和 Android 相同，`Accept-Language` 是固定的 `zh-TW`；不設的話系統會送 app 的 build、系統的版本和手機的語言清單（[#444](https://github.com/iamreal-tw/iamreal/issues/444)） |
+| `App/Backend.swift` | 「後端」這一層：`config`、清冊鏡像的兩種檔、查現況、題目、送出。位元組進出，請求和回應的內容由核心寫和讀。拿題目的請求送出去之後回應的標頭沒有來時（連線被關，或等到逾時），再送一次，第二次還是沒有才是 `network`（[#404](https://github.com/iamreal-tw/iamreal/issues/404)）：手機停在第 4、5 步的那幾分鐘，先前留著的連線可能已經不通。第二次用一個新的 session，所以是新的連線。連不上伺服器、等的工作被取消都不重送；送出紀錄的請求不自己重送（`Tests/ChallengeAgainTests.swift`）。每個請求的 `User-Agent` 是固定的 `iamreal`，和 Android 相同，`Accept-Language` 是固定的 `zh-TW`；不設的話系統會送 app 的 build、系統的版本和手機的語言清單（[#444](https://github.com/iamreal-tw/iamreal/issues/444)） |
 | `App/CardProofFlow.swift` | 一次過卡，沒有畫面的狀態機。每一步呼叫核心的哪個函式、PIN 和憑證和簽章各留到什麼時候，寫在檔頭 |
 | `App/CardProofModel.swift`、`App/Screen.swift`、`App/Screens.swift` | 畫面看到的過卡：`Screen` 是一個畫面上從上到下的每一句話和每一個按鈕，`Screens` 決定 `design/copy/card-proof.md` 的哪一句放在哪裡，`CardProofModel` 做按鈕要做的事 |
 | `App/CardProofView.swift` | 把 `Screen` 畫出來（SwiftUI，`ScreenView`），長得和 `design/screens/` 的 `card-proof-app-*` 一樣。它自己沒有任何句子，也不做任何判斷 |
@@ -50,10 +50,10 @@
 | `App/HangDemoView.swift` | 把那個狀態畫出來：五個示意畫面（第一個是 app 第 6 步自己的畫面，後四個照 `design/copy/hang.md` 的示意圖），每個有名字的框回報自己排在哪裡，鏡頭照時間表的取景對著那些位置算，這個檔裡沒有寫死的座標。帳號和網址放不下時在尾端截掉，不換行。畫面上的字都從 `card-proof.json` 讀（`Screens.hangDemo`） |
 | `App/SenseDemoView.swift` | 第 2 步的示範：手機正面朝著持卡人、不動，紅色的卡片從右邊滑到手機後面的上方，被手機擋住的部分是紅色的虛線，感應到的那一刻一個紅圈。手機和卡片照實際大小的比例畫（iPhone 約 71.5 × 147 mm，卡片 85.6 × 54 mm），所以卡片比手機寬、兩邊露出來。不畫手，不轉手機 |
 | `App/Mark.swift` | 記號：斜放的卡片和從後面站起來的島，和 `web/src/ui/logo.ts` 同一張圖、同一份輪廓 |
-| `App/SplashView.swift` | 啟動畫面：記號和「島民證明 │ iamreal.tw」（`design/copy/app.json`）。打開 app 時顯示一秒，同時向後台拿 `config`。系統自己的啟動畫面沒有改（它只能放圖片和底色，改它要動專案檔） |
+| `App/SplashView.swift` | 啟動畫面：記號和「島民證明 │ iamreal.tw」（`design/copy/app.json`）。打開 app 時顯示一秒，同時向後端拿 `config`。系統自己的啟動畫面沒有改（它只能放圖片和底色，改它要動專案檔） |
 | `App/Copy.swift`、`App/Platforms.swift` | 句子從 `design/copy/card-proof.json` 讀，不屬於過卡的從 `design/copy/app.json` 讀（兩個檔都原樣包進 app）；Threads 的名稱、`@`、怎麼整理輸入的帳號、個人檔案的網址寫死在 app |
 | `App/CRLNumbers.swift` | 每一把發證金鑰用過的最高清冊編號。公開的數字；過卡之後 app 留下來的，除了它只有提醒的四樣和過卡裝置編號 |
-| `App/Counts.swift` | 計數：過卡裝置編號（換的規則在核心）、一次過卡的嘗試、`CardProofFlow.Stop` 對到表上的原因（見「PIN、憑證、簽章在哪裡」的計數那一點） |
+| `App/Counts.swift` | 使用統計：過卡裝置編號（換的規則在核心）、一次過卡的嘗試、`CardProofFlow.Stop` 對到表上的原因（見「PIN、憑證、簽章在哪裡」的使用統計那一點） |
 | `App/Reminder.swift` | 過卡提醒：下次提醒的日子怎麼算（間隔是整數週，落在同一個星期幾；選日期；一週後再提醒；每次過卡完成重排），和手機上存的四樣（開關、間隔、時刻、下次提醒的日子，存在偏好設定，關掉就一起刪掉；ADR-0016「app 在手機上留下什麼」） |
 | `App/ReminderScreens.swift`、`App/ReminderPages.swift`、`App/ReminderViews.swift` | 提醒的畫面：日子和時刻的寫法、選間隔和時刻、設定、從通知點進來的第 1 步上面那一段（句子從 `design/copy/app.json` 讀；過卡第 7 步在 `Screens.swift`，句子在 `card-proof.json`）；兩個畫面的按鈕要做的事；系統的通知（`UNUserNotificationCenter`，通知上有「一週後再提醒我」）。通知的權限在持卡人於選間隔和時刻那一頁按「開啟提醒」時才要（第 7 步的「設定提醒」和設定頁的開關都先到那一頁）；系統不允許時什麼都不存，留在那一頁說明，過卡照常完成。點通知打開第 1 步；正在過卡（第 2 到 5 步，可能有 PIN 在記憶體裡）時不丟掉，第 1 步上面那一段等回到第 1 步才出現，過完卡就不再出現。app 開著的時候通知照樣跳出來 |
 | `App/AppEnvironment.swift` | 這個 build 連哪個網站、簽哪一份證明紀錄的場合字串，是三種 app 的哪一種，正式 app 在 App Store 的頁面。建置時寫死 |
@@ -79,7 +79,7 @@
 - **姓名**：核心檢查憑證後回傳，只交給「輸入 PIN」的畫面
 - **憑證的到期日**：第 7 步要比憑證的到期日和下次提醒的日子（到期日比較早就多一句），所以 `CardProofFlow` 把選定的憑證的 `not_after` 交給送出之後的畫面（`CardProofFlow.Done.notAfter`），只在記憶體裡，回到開頭就丟；不存進手機，通知不提
 - **不寫磁碟**：過卡做到一半的狀態只在 `CardProofModel` 和 `CardProofFlow` 的記憶體裡，沒有用系統保存畫面狀態的任何機制，app 被系統結束就從第 1 步來。`Tests/BuildTests.swift` 檢查 `App/` 的原始碼沒有寫檔、偏好設定、鑰匙圈、狀態保存的呼叫，例外只有 `CRLNumbers.swift` 的清冊編號、`Reminder.swift` 的提醒的四樣、`Counts.swift` 的過卡裝置編號，和持卡人按「複製連結」時的剪貼簿
-- **計數**（`App/Counts.swift`，`spec/counts.md`；ADR-0032、ADR-0039，#434）：過卡到了表上的哪一步、停下來或要再試一次的原因代碼、感應中途卡片離開（第幾次感應）、送出被擋後再送同一筆、下載清冊、建樹、算證明花了多久的分級（時鐘往回調時不送）。一筆一個請求（`Backend.count`），不等回應、送不出去不重送，過卡照常。每一筆帶 `client`（`ios`）、嘗試編號（一次過卡一個，只在記憶體裡）、過卡裝置編號（`UserDefaults`，台灣的日期起算 31 天後換新的，舊的不留，規則在核心的 `idc_count_device_id`）、系統版本（`UIDevice.current.systemVersion`）、app 版本（`CFBundleShortVersionString`）、手機型號（`utsname` 的 machine，例如 `iPhone15,2`；不是 `UIDevice.name` 那個持卡人取的名字）；版本和型號不合格式的整個不送。內文由核心照步驟表組（`idc_count`）。原因是 `Counts.reason(of:)` 從 `CardProofFlow.Stop` 選的，不帶任何文字、帳號、匿名編號、卡片上的值。`CardProofFlow` 停下來（`fail`）的送 stop、讓那一步再做一次的送 retry；設定、最低版本、開始時被擋這幾種在建立流程之前，由 `CardProofModel` 送；`open` 在第 1 步出現時送。持卡人取消、呼叫的順序不對被拒絕都不送。送出一筆的內文最前面加上過卡裝置編號（`CardProofFlow.withDeviceID`）。不用 IDFA、`identifierForVendor`、推播權杖，不連結 `AdSupport`，沒有第三方的分析（#94）
+- **使用統計**（`App/Counts.swift`，`spec/counts.md`；ADR-0032、ADR-0039，#434）：過卡到了表上的哪一步、停下來或要再試一次的原因代碼、感應中途卡片離開（第幾次感應）、送出被擋後再送同一筆、下載清冊、建樹、算證明花了多久的分級（時鐘往回調時不送）。一筆一個請求（`Backend.count`），不等回應、送不出去不重送，過卡照常。每一筆帶 `client`（`ios`）、嘗試編號（一次過卡一個，只在記憶體裡）、過卡裝置編號（`UserDefaults`，台灣的日期起算 31 天後換新的，舊的不留，規則在核心的 `idc_count_device_id`）、系統版本（`UIDevice.current.systemVersion`）、app 版本（`CFBundleShortVersionString`）、手機型號（`utsname` 的 machine，例如 `iPhone15,2`；不是 `UIDevice.name` 那個持卡人取的名字）；版本和型號不合格式的整個不送。內文由核心照步驟表組（`idc_count`）。原因是 `Counts.reason(of:)` 從 `CardProofFlow.Stop` 選的，不帶任何文字、帳號、匿名編號、卡片上的值。`CardProofFlow` 停下來（`fail`）的送 stop、讓那一步再做一次的送 retry；設定、最低版本、開始時被擋這幾種在建立流程之前，由 `CardProofModel` 送；`open` 在第 1 步出現時送。持卡人取消、呼叫的順序不對被拒絕都不送。送出一筆的內文最前面加上過卡裝置編號（`CardProofFlow.withDeviceID`）。不用 IDFA、`identifierForVendor`、推播權杖，不連結 `AdSupport`，沒有第三方的分析（#94）
 
 已知的限制：`SecureField` 交出來的是 Swift 的 `String`，欄位清空之後它在記憶體裡的那一份 app 蓋不到；`PIN` 自己的位元組會蓋成零。
 
@@ -87,10 +87,10 @@
 
 - 在面板上按「取消」和卡片中途離開，系統告訴 app 的先後沒有文件：卡片接上之後按「取消」，系統讓指令失敗比告訴 app「取消了」早到時，app 會當成卡片中途離開（畫面寫再感應一次），不是取消。要真手機才看得出來
 - 第一代的卡片：`GpkiCard` 認得出來（選不到第二代的應用程式、選得到主檔案），但只有在卡片有 `Config/Info.plist` 那三個應用程式之一時，系統才會把卡片交給 app。第一代的卡片有沒有，手上沒有卡片能試；沒有的話持卡人看到的是面板一直等、最後「沒有感應到卡片」
-- 送不出去之後的再送：後台沒有回應、或說人太多（`429`、`503` `busy`）時同一筆可以再送一次；網頁版在後台回其他 5xx 時也可以再送，再送被回「題目用過了」時會查現況確認那一筆是不是已經記下，這裡還沒有
+- 送不出去之後的再送：後端沒有回應、或說人太多（`429`、`503` `busy`）時同一筆可以再送一次；網頁版在後端回其他 5xx 時也可以再送，再送被回「題目用過了」時會查現況確認那一筆是不是已經記下，這裡還沒有
 - 文字沒有對應句子的兩種情況，畫面只顯示代碼，和網頁版相同（`web/src/ui/messages.ts`）：核心回了 app 不認得的憑證原因代碼、app 自己把步驟的順序叫錯（`state`）。兩種都是程式的錯，不是持卡人會遇到的情況；要不要有一句話留給 #172
 - 清冊的索引或檔案下載不到時，畫面一律寫「現在拿不到可用的內政部廢止清冊……（代碼 `crl_unavailable`）」，不分是連不上還是 HTTP 的錯誤：`spec/device-checks.md` 把兩種都歸在 `crl_unavailable`，網頁版也一樣
-- `design/copy/card-proof.md` 標了「app 的寫法還沒有定」的句子，先用網頁的那一句：讀卡時的其他錯誤、讀到兩張都通過檢查的憑證、檔案的內容和預期的不同、算不出證明、後台列了而 app 不認得的平台那一列、第 6 步讀不出後台回報每個帳號記成什麼時的那一句；要「再讀一次卡片」的地方，按鈕先用「再感應一次卡片」
+- `design/copy/card-proof.md` 標了「app 的寫法還沒有定」的句子，先用網頁的那一句：讀卡時的其他錯誤、讀到兩張都通過檢查的憑證、檔案的內容和預期的不同、算不出證明、後端列了而 app 不認得的平台那一列、第 6 步讀不出後端回報每個帳號記成什麼時的那一句；要「再讀一次卡片」的地方，按鈕先用「再感應一次卡片」
 
 主畫面上 app 的名稱，正式 app 是「島民證明 封測」，測試 app 是「島民證明 測試」，開發用 build 是「島民證明 dev」（`design/copy/app.md`，第一版，Android 相同）；正式的名稱在商店頁的那張票定（[#154](https://github.com/iamreal-tw/iamreal/issues/154)）。每個畫面最上面有「測試的證明紀錄」的標示（`design/copy/test-site.md`）。
 
@@ -110,7 +110,7 @@ iPhone 有三種 app（ADR-0040），識別碼不同，可以同時裝在一支 
 | 怎麼裝 | TestFlight，上線起也從 App Store（從 GitHub Actions 上傳：「上傳到 TestFlight」） | TestFlight，永遠不上 App Store；上線前只給維護者（ADR-0040） | 用線裝（「怎麼用線裝到手機」） |
 | 「到 App Store 更新」的按鈕 | 有 | 沒有 | 沒有 |
 
-三個組態都以 `Config/Test.xcconfig` 為底：這個檔照組態定識別碼，並定一個編譯條件 `IAMREAL_ENV_TEST`；`App/AppEnvironment.swift` 照編譯條件給網址和哪一份證明紀錄，沒有條件就編不過。是哪一種 app 也由編譯條件定：Debug 有 `DEBUG`，TestApp 有 `IAMREAL_TEST_APP`（`AppEnvironment.app`）。名稱和專案檔裡的 build 號碼照組態寫在專案檔（`INFOPLIST_KEY_CFBundleDisplayName`、`CURRENT_PROJECT_VERSION`）。app 裡沒有切換環境的設定，後台也不能叫 app 換環境。上線那天用一個 PR 讓 Release 改用正式網站的設定檔；TestApp 和 Debug 留在 `Config/Test.xcconfig`，那個 PR 不碰它們。正式網站的設定現在還沒有。
+三個組態都以 `Config/Test.xcconfig` 為底：這個檔照組態定識別碼，並定一個編譯條件 `IAMREAL_ENV_TEST`；`App/AppEnvironment.swift` 照編譯條件給網址和哪一份證明紀錄，沒有條件就編不過。是哪一種 app 也由編譯條件定：Debug 有 `DEBUG`，TestApp 有 `IAMREAL_TEST_APP`（`AppEnvironment.app`）。名稱和專案檔裡的 build 號碼照組態寫在專案檔（`INFOPLIST_KEY_CFBundleDisplayName`、`CURRENT_PROJECT_VERSION`）。app 裡沒有切換環境的設定，後端也不能叫 app 換環境。上線那天用一個 PR 讓 Release 改用正式網站的設定檔；TestApp 和 Debug 留在 `Config/Test.xcconfig`，那個 PR 不碰它們。正式網站的設定現在還沒有。
 
 ## 最低的 iOS 版本：15.0；只做 iPhone
 
@@ -164,7 +164,7 @@ app 算證明要的檔案都在安裝檔裡，執行時不下載（ADR-0035）�
 | app 裡的檔名 | 來源 |
 |---|---|
 | `card_proof_rs2048.json`、`card_proof_rs4096.json` | `web/circuits/`（版控裡的檔，和網頁版同一份） |
-| `card_proof_rs2048.vk`、`card_proof_rs4096.vk` | `verifier/vk/`（後台和重驗的人用的那兩把） |
+| `card_proof_rs2048.vk`、`card_proof_rs4096.vk` | `verifier/vk/`（後端和獨立驗證的人用的那兩把） |
 | `bn254_g1_compressed_2p18.dat`、`bn254_g2.dat` | 參數檔。`device-core/fetch-crs.sh` 下載，核對 `device-core/crs.sha256`，和網頁版的 `web/scripts/fetch-crs.mjs` 是同樣的兩個檔 |
 | `card-proof.json` | `design/copy/card-proof.json`：畫面上的每一句話 |
 | `app.json` | `design/copy/app.json`：只在 app 上、不屬於過卡的字 |
@@ -177,7 +177,7 @@ Xcode 專案直接引用這些位置，不另存一份。核心在用之前還�
 
 ## 怎麼單獨建置和測試
 
-需要 Apple 晶片的 Mac、Xcode 27.2、rustup、`curl`。不需要手機、卡片、後台、Node、Go。
+需要 Apple 晶片的 Mac、Xcode 27.2、rustup、`curl`。不需要手機、卡片、後端、Node、Go。
 
 ```
 cd ios
@@ -197,7 +197,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 ### 用假卡片過卡
 
-上面的 `xcodebuild test` 沒有後台，`Tests/CardProofTests.swift` 會跳過。要跑它，由 `web/test/app-backend.ts` 起本機的 Worker 再跑同一道指令（另外需要 Node、pnpm、Go 和 `bb` 6.0.0；在程式庫根目錄先 `pnpm install --frozen-lockfile`）：
+上面的 `xcodebuild test` 沒有後端，`Tests/CardProofTests.swift` 會跳過。要跑它，由 `web/test/app-backend.ts` 起本機的 Worker 再跑同一道指令（另外需要 Node、pnpm、Go 和 `bb` 6.0.0；在程式庫根目錄先 `pnpm install --frozen-lockfile`）：
 
 ```
 cd web
@@ -206,18 +206,18 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
 ```
 
-那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 重驗每一份證明）重驗，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那四種。
+那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那四種。
 
-測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後台」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
+測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
 
 - 同一張卡片新宣告、再次過卡、隔天更換、收回各一次，每個畫面上的每一句話和預期的逐句相同，而且每一句都在 `design/copy/card-proof.md` 裡。第 4 步走的是畫面上的那幾個按鈕：新宣告填欄位，再次過卡按「更新島民證明」，更換按「改成別的帳號」再填，收回按「收回對 @bob 的宣告」；欄位空著按「下一步」不往下，「改成別的帳號」的「上一步」和第 5 步的「上一步」回到按下之前的那個畫面
 - 第 1 步「找附近的戶政事務所」和內政部憑證管理中心的連結交給系統開的網址
 - 第一次感應不送 PIN；第二、第三次感應換成另一張卡時，那張卡沒有收到 PIN，畫面請持卡人換回來，再感應一次就接著做
 - 完成、取消、PIN 不正確之後，記憶體裡沒有 PIN
-- app 一打開（畫面第一次畫出來）就向後台拿 `config`，第 1 步每次打開和回到 app 時再拿一次；按「下一步」時拿一次帶開始記號的（`config?start`），接著讀卡時再拿一次不帶記號的
-- 停止收過卡（[#394](https://github.com/iamreal-tw/iamreal/issues/394)、[#402](https://github.com/iamreal-tw/iamreal/issues/402)），在新宣告之前：`app-backend.ts` 的 `PUT /__app-test/paused` 切換後台的 `CARD_PROOFS_PAUSED`（`TestBackend.setPaused`）。停止時打開，第 1 步是 `before.paused` 那一句、沒有「下一步」；恢復後回到 app，「下一步」回來了。走到第 5 步才停止：拿題目回 `paused`（卡片沒有被要求簽章），和送出之前才停止（`CountingBackend.beforeSubmit`）而送出回 `paused`，兩次都停在那一項，寫 `stops.paused` 和請求編號，只有「回到開頭」，回到的第 1 步寫停止的那一句。恢復之後的新宣告就是「恢復之後走得完」，所以證明紀錄還是那四筆
-- 人太多（ADR-0026，[#420](https://github.com/iamreal-tw/iamreal/issues/420)），在再次過卡的那一次：`CountingBackend.turnAway` 把指定的請求照後台被擋時的樣子回（`429` `rate_limited` 或 `503` `busy`），不送到 Worker。回到 app 時第 1 步問的 `config` 被擋：第 1 步照常有「下一步」。按「下一步」時的 `config?start` 被擋（`503`、`429` 各一次）：停在第 1 步，`before.busy` 在「下一步」正上方，卡片沒有被感應。讀卡時不帶記號的 `config` 被擋：照樣讀卡。卡片簽完後查現況被擋：`stops.too_many`，按鈕是「上一步」「再試一次」，按「再試一次」直接到第 4 步，卡片沒有再感應、沒有再收到 PIN。拿題目被擋、送出被擋：停在那一項，`stops.too_many`，按鈕是「再試一次」和「取消」；拿題目的「再試一次」之後卡片簽一次，送出的「再試一次」不再感應。每一個畫面的每一句都在 `card-proof.md` 裡，截圖是 `screens-ios/` 的 `1-busy`、`3-busy`、`5-busy`、`5-busy-submit`
-- 手機的日期和後台差一天時，停在第三次感應之前，卡片沒有被要求簽第二次
+- app 一打開（畫面第一次畫出來）就向後端拿 `config`，第 1 步每次打開和回到 app 時再拿一次；按「下一步」時拿一次帶開始記號的（`config?start`），接著讀卡時再拿一次不帶記號的
+- 停止收過卡（[#394](https://github.com/iamreal-tw/iamreal/issues/394)、[#402](https://github.com/iamreal-tw/iamreal/issues/402)），在新宣告之前：`app-backend.ts` 的 `PUT /__app-test/paused` 切換後端的 `CARD_PROOFS_PAUSED`（`TestBackend.setPaused`）。停止時打開，第 1 步是 `before.paused` 那一句、沒有「下一步」；恢復後回到 app，「下一步」回來了。走到第 5 步才停止：拿題目回 `paused`（卡片沒有被要求簽章），和送出之前才停止（`CountingBackend.beforeSubmit`）而送出回 `paused`，兩次都停在那一項，寫 `stops.paused` 和請求編號，只有「回到開頭」，回到的第 1 步寫停止的那一句。恢復之後的新宣告就是「恢復之後走得完」，所以證明紀錄還是那四筆
+- 人太多（ADR-0026，[#420](https://github.com/iamreal-tw/iamreal/issues/420)），在再次過卡的那一次：`CountingBackend.turnAway` 把指定的請求照後端被擋時的樣子回（`429` `rate_limited` 或 `503` `busy`），不送到 Worker。回到 app 時第 1 步問的 `config` 被擋：第 1 步照常有「下一步」。按「下一步」時的 `config?start` 被擋（`503`、`429` 各一次）：停在第 1 步，`before.busy` 在「下一步」正上方，卡片沒有被感應。讀卡時不帶記號的 `config` 被擋：照樣讀卡。卡片簽完後查現況被擋：`stops.too_many`，按鈕是「上一步」「再試一次」，按「再試一次」直接到第 4 步，卡片沒有再感應、沒有再收到 PIN。拿題目被擋、送出被擋：停在那一項，`stops.too_many`，按鈕是「再試一次」和「取消」；拿題目的「再試一次」之後卡片簽一次，送出的「再試一次」不再感應。每一個畫面的每一句都在 `card-proof.md` 裡，截圖是 `screens-ios/` 的 `1-busy`、`3-busy`、`5-busy`、`5-busy-submit`
+- 手機的日期和後端差一天時，停在第三次感應之前，卡片沒有被要求簽第二次
 - 第 6 步複製的連結、「打開你的島民證明」開的網址（Worker 上那一頁真的列出帳號）、「打開 @alice 的 Threads 個人檔案」開的網址；第 8 步「分享到 Threads」打開的 Threads web intent 預填的文字，和旁邊分享符號的小按鈕交給分享面板的文字（同一段：帶順序號碼的那一句，號碼和 Worker 上那一頁寫的相同，下一行是這張島民證明的網址）
 - 送出之後的三步：新宣告走完整的第 6 步（兩顆按鈕並排；示範給報讀器的說明和按鈕的字照 `design/copy/`，按「停止播放」後變成「再看一次」，再按又是「停止播放」）；第 7 步的「設定提醒」打開選間隔和時刻（系統在那裡才問，見 `ReminderTests`），在那裡存好之後第 7 步寫排好的日子、等「下一步」；再次過卡的第 6 步是短版，「重新掛上連結」換成完整的，完整的那一頁按「上一步」回到短版，提醒已經開著時第 7 步只有「下一步」；更換之後按「這次不要」不向系統要權限、什麼都不存；收回從第 5 步直接到第 8 步。第 7、8 步的「上一步」不碰卡片。四種最後一步的標題各不相同
 - 今天已經過卡 3 次：`CountingBackend.cardStateAnswer` 把 `card-state` 的回答換成今天已經 3 筆（四種紀錄要照順序留在證明紀錄裡，這裡不真的多過三次卡）。到第 4 步時記憶體裡沒有 PIN；「打開你的島民證明」開這張卡片的頁面；「重新掛上連結」是完整的第 6 步、不在八步裡、沒有記進證明紀錄那一行，複製的連結、打開的個人檔案、示範照第 6 步；「上一步」回到第 4 步，「回到開頭」回到第 1 步；卡片沒有再簽章、沒有拿題目、沒有送出；那一頁拍成 `4-daily-limit-hang.png`
@@ -246,14 +246,14 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 - `Tests/GpkiCardTests.swift`：`GpkiCard` 對一張模擬的第二代卡片（`Tests/SimulatedGpkiCard.swift`：照卡片的做法解密、檢查 MAC 和它自己的計數器，有 PIN 的錯誤次數和簽章的金鑰）：讀憑證不用 PIN、不建安全通道；簽章用簽章的那一把；PIN 錯兩次是 PIN 不正確、第三次鎖卡；卡片收不了的 PIN 不送；卡片的驗證碼不對、金鑰不是 16 個位元組時不送 PIN；第一代的卡片什麼都不讀、不送 PIN；卡片中途離開時知道 PIN 送出了沒有
 - `Tests/TeachingAnimationTests.swift`：示範的算法對 `spec/vectors/teaching-animation.json` 掛上去和感應位置的每一案（兩個平台都有），時間表讀 `design/motion/hang.json`、`sense.json`：數字差在檔案寫的 `tolerance` 以內，其餘逐字相同；時間表沒有的平台不收；任何一刻的狀態和先前問過哪一刻無關；iPhone 的感應位置三輪後停住，卡片留在手機背面的上方、沒有紅圈
 - `Tests/ThemeTests.swift`：`App/Theme.swift` 的每一個數值和 `design/tokens.json` 同名的那一個相同；標題的字型是 `--font-display` 的第一個，而且就是包進 app 的那一份
-- `Tests/ScreensTests.swift`：不用後台，拿 `design/copy/card-proof.md` 的例子（`@alice`、`7K2Q9FM4XD`、2026-11-16、王小明）做出第一次宣告的每一個畫面，和已經宣告 `@alice` 的卡片的第 4、5 步（目前宣告的帳號、改成別的帳號、再次過卡、更換、收回的確認）：每一句都在文字檔裡、沒有「了解更多」；第 2 步按「感應卡片」之前按鈕在示範下面、清單在按鈕下面，停下或讀完之後清單在上；兩顆按鈕在半寬放得下一行時並排、往下走的在右，放不下或三顆時上下排（`SideBySide`）；第 1 步、第 3 步、第 4 步的每一種（沒有宣告、全部收回過、已經有宣告、改成別的帳號和它依次數換掉的那一句、不能再更換、今天已經過卡 3 次和它的「重新掛上連結」、沒有可以掛的帳號時只有「回到開頭」、卡片在 app 不認得的平台上有帳號）、第 5 步的每一種逐句照文字檔；選間隔和時刻、設定、從通知點進來的第 1 步，每一句照 `design/copy/app.md`；系統不允許通知時選間隔的畫面留著並說為什麼；設定打開的網址；按鈕到另一頁時 `Screen.page` 不同（第一次宣告的第 1 到 8 步、第 4 步的三頁、第 6 步的短版和完整版、今天已過卡 3 次的第 4 步和它的「重新掛上連結」），打字、出錯、複製連結、提醒設好、卡片簽章中留在同一頁；每一個畫面的按鈕字都不重複（按鈕照字認）；照 app 畫的樣子拍成 390 點寬的整頁截圖，連同啟動畫面和提醒的畫面寫到 `web/test-output/app/screens-ios/`，檔名就是 `design/screens/` 裡對應的那一張（下面「截圖」）
-- `Tests/PausedTests.swift`：停止收過卡（#394），對著假後台（`config` 說不說 `paused`，`challenges`、`records` 回 `paused`）：第 1 步在「下一步」的位置寫 `before.paused`，回到 app 時再問一次；`config` 在第 2 步才說的，讀卡之前停下；第 5 步 `stops.paused` 只給「回到開頭」，不給「再試一次」；說了 `paused` 的 config 下一次過卡開始時再問；第 1 步每次打開（和回到 app 時）都再問一次 `config`，用來在讀卡之前說停止收過卡
-- `Tests/CountsTests.swift`：不用後台。過卡裝置編號在台灣的日期滿 31 天才換、讀不懂的值換掉；一筆計數帶什麼不帶什麼、版本和型號不合格式的拿掉；每一步只送一次、停下來之後不再送、伺服器的代碼表上沒有的送 `server_other`；`CardProofFlow.Stop` 的每一種都有表上的原因（核心組得出 iOS 的內文才算）；送出的內文帶過卡裝置編號；手機型號是系統的代碼。`Tests/CardProofTests.swift` 用假卡片過完四次卡之後，核對這幾次送出的每一筆計數：都是 iOS 的、只有表上的欄位、沒有帳號和 PIN；過完卡的四次各送了每一步一次和三個計時、沒有 stop；停止收過卡送了 `server_paused`、換卡送了 `other_card`；每一次送出都帶著計數的過卡裝置編號。計數也照樣送到本機的 Worker
-- `Tests/BusyTests.swift`：人太多（ADR-0026，#420），不用後台：按「下一步」時送的是 `GET /api/v1/config?start`，其他時候不帶記號；`429`、`503` `busy` 算人太多，`503` 別的代碼不算（對著本機的假後台，`NWListener`）。開始的那一次被擋時停在第 1 步，`before.busy` 在「下一步」正上方，卡片沒有被感應；讀卡時不帶記號的 `config` 被擋時用按「下一步」時拿到的那一份，照樣去感應卡片；開始的那一次沒有回答時沒有可以用的，停在讀卡之前寫 `stops.too_many`。第 3 步查現況被擋時寫 `stops.too_many`，按鈕是「上一步」「再試一次」；第 5 步拿題目、送出被擋時停在那一項，寫 `stops.too_many`（送出被擋不是「送出失敗」那一句），按鈕是「再試一次」和「取消」
-- `Tests/SubmitAnswerTests.swift`：對著本機只答一次的假後台（Network 框架的 `NWListener`）送出：201 的內文中途斷線或超過 1 MiB 時，`HTTPBackend.submit` 給沒有位元組、不是 `network`，交給核心讀是「什麼都沒說」（完成畫面只說記下了，#264）；剛好 1 MiB 照收、`503` 照舊是那個代碼
-- `Tests/ChallengeAgainTests.swift`：對著本機一個照順序回應的假後台（`NWListener`）拿題目（#404）：第一次讀完請求就關連線、第二次才回 → 拿到題目，送了兩次；兩次都不回 → `network`，只送兩次；有回應（429）或回應的內文中途斷掉 → 不重送；等回應的工作被取消 → 不重送；`records`、`card-state` 沒有回應時只送一次
-- `Tests/UserAgentTests.swift`：對著本機記下每個請求標頭的假後台，把 `Backend` 的六種請求各送一次，另外讓第一次拿題目的請求沒有回應、看用另一個 session 送的第二次（#404）：每一個的 `User-Agent` 都是 `iamreal`、`Accept-Language` 都是 `zh-TW`，標頭裡沒有 app 的名稱、CFNetwork、Darwin；系統另外加的標頭只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，前三個固定的值照模擬器上量到的比（#444；改之前量到的是 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`、`Accept-Language: zh-TW,zh-Hant;q=0.9`）
-- `Tests/DoneScreenTests.swift`：送出後後台的回應和送出之後的三步。`spec/vectors/records-response.json` 的每一案由核心讀（`idc_records_response`），app 拿到的和標準答案相同。第 6 步：第一次宣告逐字照 `design/copy/card-proof.md`（「app」那一節），兩顆按鈕並排、在示範的上面，示範右下角的小字播的時候寫「停止播放」、其餘寫「再看一次」，示範裡的帳號和網址是這張卡片的、畫面上的每一句都在 `card-proof.md`「示範」的清單裡；再次過卡的短版、從短版換到的完整那一頁有「上一步」、什麼時候不是短版、已複製、讀不出每個平台記成什麼、別的卡片也宣告了同一個帳號、和確認時不同的每一種（後台是誠實的時候用假卡片過卡遇不到，所以在這裡測）。第 7 步：沒存提醒時問（「設定提醒」打開選間隔和時刻）、開著時寫重排後的日子、選了日期時不寫多久之後、憑證在提醒前到期時多的那一句。第 8 步：逐字照文字檔、「分享到 Threads」（Threads 的 web intent）和分享符號的小按鈕（系統的分享面板）一排在最上面、「上一步」「完成」在它下面並排、沒有順序號碼時、標題照這次過卡做了什麼（新宣告、再次過卡、更換、全部收回和其他幾種）、全部收回的那一頁、分享的那一句。時刻的寫法
+- `Tests/ScreensTests.swift`：不用後端，拿 `design/copy/card-proof.md` 的例子（`@alice`、`7K2Q9FM4XD`、2026-11-16、王小明）做出第一次宣告的每一個畫面，和已經宣告 `@alice` 的卡片的第 4、5 步（目前宣告的帳號、改成別的帳號、再次過卡、更換、收回的確認）：每一句都在文字檔裡、沒有「了解更多」；第 2 步按「感應卡片」之前按鈕在示範下面、清單在按鈕下面，停下或讀完之後清單在上；兩顆按鈕在半寬放得下一行時並排、往下走的在右，放不下或三顆時上下排（`SideBySide`）；第 1 步、第 3 步、第 4 步的每一種（沒有宣告、全部收回過、已經有宣告、改成別的帳號和它依次數換掉的那一句、不能再更換、今天已經過卡 3 次和它的「重新掛上連結」、沒有可以掛的帳號時只有「回到開頭」、卡片在 app 不認得的平台上有帳號）、第 5 步的每一種逐句照文字檔；選間隔和時刻、設定、從通知點進來的第 1 步，每一句照 `design/copy/app.md`；系統不允許通知時選間隔的畫面留著並說為什麼；設定打開的網址；按鈕到另一頁時 `Screen.page` 不同（第一次宣告的第 1 到 8 步、第 4 步的三頁、第 6 步的短版和完整版、今天已過卡 3 次的第 4 步和它的「重新掛上連結」），打字、出錯、複製連結、提醒設好、卡片簽章中留在同一頁；每一個畫面的按鈕字都不重複（按鈕照字認）；照 app 畫的樣子拍成 390 點寬的整頁截圖，連同啟動畫面和提醒的畫面寫到 `web/test-output/app/screens-ios/`，檔名就是 `design/screens/` 裡對應的那一張（下面「截圖」）
+- `Tests/PausedTests.swift`：停止收過卡（#394），對著假後端（`config` 說不說 `paused`，`challenges`、`records` 回 `paused`）：第 1 步在「下一步」的位置寫 `before.paused`，回到 app 時再問一次；`config` 在第 2 步才說的，讀卡之前停下；第 5 步 `stops.paused` 只給「回到開頭」，不給「再試一次」；說了 `paused` 的 config 下一次過卡開始時再問；第 1 步每次打開（和回到 app 時）都再問一次 `config`，用來在讀卡之前說停止收過卡
+- `Tests/CountsTests.swift`：不用後端。過卡裝置編號在台灣的日期滿 31 天才換、讀不懂的值換掉；一筆使用統計帶什麼不帶什麼、版本和型號不合格式的拿掉；每一步只送一次、停下來之後不再送、伺服器的代碼表上沒有的送 `server_other`；`CardProofFlow.Stop` 的每一種都有表上的原因（核心組得出 iOS 的內文才算）；送出的內文帶過卡裝置編號；手機型號是系統的代碼。`Tests/CardProofTests.swift` 用假卡片過完四次卡之後，核對這幾次送出的每一筆使用統計：都是 iOS 的、只有表上的欄位、沒有帳號和 PIN；過完卡的四次各送了每一步一次和三個計時、沒有 stop；停止收過卡送了 `server_paused`、換卡送了 `other_card`；每一次送出都帶著使用統計的過卡裝置編號。使用統計也照樣送到本機的 Worker
+- `Tests/BusyTests.swift`：人太多（ADR-0026，#420），不用後端：按「下一步」時送的是 `GET /api/v1/config?start`，其他時候不帶記號；`429`、`503` `busy` 算人太多，`503` 別的代碼不算（對著本機的假後端，`NWListener`）。開始的那一次被擋時停在第 1 步，`before.busy` 在「下一步」正上方，卡片沒有被感應；讀卡時不帶記號的 `config` 被擋時用按「下一步」時拿到的那一份，照樣去感應卡片；開始的那一次沒有回答時沒有可以用的，停在讀卡之前寫 `stops.too_many`。第 3 步查現況被擋時寫 `stops.too_many`，按鈕是「上一步」「再試一次」；第 5 步拿題目、送出被擋時停在那一項，寫 `stops.too_many`（送出被擋不是「送出失敗」那一句），按鈕是「再試一次」和「取消」
+- `Tests/SubmitAnswerTests.swift`：對著本機只答一次的假後端（Network 框架的 `NWListener`）送出：201 的內文中途斷線或超過 1 MiB 時，`HTTPBackend.submit` 給沒有位元組、不是 `network`，交給核心讀是「什麼都沒說」（完成畫面只說記下了，#264）；剛好 1 MiB 照收、`503` 照舊是那個代碼
+- `Tests/ChallengeAgainTests.swift`：對著本機一個照順序回應的假後端（`NWListener`）拿題目（#404）：第一次讀完請求就關連線、第二次才回 → 拿到題目，送了兩次；兩次都不回 → `network`，只送兩次；有回應（429）或回應的內文中途斷掉 → 不重送；等回應的工作被取消 → 不重送；`records`、`card-state` 沒有回應時只送一次
+- `Tests/UserAgentTests.swift`：對著本機記下每個請求標頭的假後端，把 `Backend` 的六種請求各送一次，另外讓第一次拿題目的請求沒有回應、看用另一個 session 送的第二次（#404）：每一個的 `User-Agent` 都是 `iamreal`、`Accept-Language` 都是 `zh-TW`，標頭裡沒有 app 的名稱、CFNetwork、Darwin；系統另外加的標頭只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，前三個固定的值照模擬器上量到的比（#444；改之前量到的是 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`、`Accept-Language: zh-TW,zh-Hant;q=0.9`）
+- `Tests/DoneScreenTests.swift`：送出後後端的回應和送出之後的三步。`spec/vectors/records-response.json` 的每一案由核心讀（`idc_records_response`），app 拿到的和標準答案相同。第 6 步：第一次宣告逐字照 `design/copy/card-proof.md`（「app」那一節），兩顆按鈕並排、在示範的上面，示範右下角的小字播的時候寫「停止播放」、其餘寫「再看一次」，示範裡的帳號和網址是這張卡片的、畫面上的每一句都在 `card-proof.md`「示範」的清單裡；再次過卡的短版、從短版換到的完整那一頁有「上一步」、什麼時候不是短版、已複製、讀不出每個平台記成什麼、別的卡片也宣告了同一個帳號、和確認時不同的每一種（後端是誠實的時候用假卡片過卡遇不到，所以在這裡測）。第 7 步：沒存提醒時問（「設定提醒」打開選間隔和時刻）、開著時寫重排後的日子、選了日期時不寫多久之後、憑證在提醒前到期時多的那一句。第 8 步：逐字照文字檔、「分享到 Threads」（Threads 的 web intent）和分享符號的小按鈕（系統的分享面板）一排在最上面、「上一步」「完成」在它下面並排、沒有順序號碼時、標題照這次過卡做了什麼（新宣告、再次過卡、更換、全部收回和其他幾種）、全部收回的那一頁、分享的那一句。時刻的寫法
 - `check-app-test.sh`：`check-app.sh` 讓建好的 app 通過，並擋下每一份改過的副本
 - `check-archive-test.sh`：`check-archive.sh` 讓 `archive.sh` 做的 archive 通過，並擋下每一份改過的副本（「上傳到 TestFlight」）
 
@@ -263,7 +263,7 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 
 ## privacy manifest（`App/PrivacyInfo.xcprivacy`）
 
-App Store 要 app 帶一份 privacy manifest，申報用到的 required reason API（[#445](https://github.com/iamreal-tw/iamreal/issues/445)，「app 的計數、當機回報和商店的隱私標示」[#94](https://github.com/iamreal-tw/iamreal/issues/94) 第 10 點）。檔名和四個鍵照 Apple 的 [Privacy manifest files](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)；API 的類別和理由代碼照 [Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 和它的 [`NSPrivacyAccessedAPIType`](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)（2026-11-26 讀的）。`App/` 是 Xcode 同步的資料夾，檔放在裡面就會包進 app，專案檔不用改。
+App Store 要 app 帶一份 privacy manifest，申報用到的 required reason API（[#445](https://github.com/iamreal-tw/iamreal/issues/445)，「app 的使用統計、當機回報和商店的隱私標示」[#94](https://github.com/iamreal-tw/iamreal/issues/94) 第 10 點）。檔名和四個鍵照 Apple 的 [Privacy manifest files](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)；API 的類別和理由代碼照 [Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 和它的 [`NSPrivacyAccessedAPIType`](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)（2026-11-26 讀的）。`App/` 是 Xcode 同步的資料夾，檔放在裡面就會包進 app，專案檔不用改。
 
 **用到的 required reason API。** Apple 的清單有五類，這個 app 用到兩類：
 
@@ -283,11 +283,11 @@ App Store 要 app 帶一份 privacy manifest，申報用到的 required reason A
   | `NSPrivacyCollectedDataTypeCoarseLocation`、`NSPrivacyCollectedDataTypeOtherDiagnosticData` | 第 3 列：IP 位址（Cloudflare 的那一份現在就有） |
   | `NSPrivacyCollectedDataTypeOtherDataTypes` | 第 10 列：紀錄的其他欄位 |
   | `NSPrivacyCollectedDataTypeDeviceID`（App Functionality、Analytics） | 第 5 列：過卡裝置編號 |
-  | `NSPrivacyCollectedDataTypeProductInteraction`（Analytics） | 第 6 列：計數的步驟和動作 |
+  | `NSPrivacyCollectedDataTypeProductInteraction`（Analytics） | 第 6 列：使用統計的步驟和動作 |
   | `NSPrivacyCollectedDataTypeOtherDiagnosticData` 多一個 Analytics | 第 7、9 列：停下來的原因代碼；手機型號、系統版本、app 版本 |
   | `NSPrivacyCollectedDataTypePerformanceData`（Analytics） | 第 8 列：花了多久的分級 |
 
-  第 2、4 列（後台的連線紀錄，[#20](https://github.com/iamreal-tw/iamreal/issues/20)）用的類別已經在上面。Apple：Xcode 把 app 和各 SDK 的 manifest 彙整成一份 privacy report，在 App Store Connect 填隱私標示時參考它；標示本身還是要維護者在後台填（[#161](https://github.com/iamreal-tw/iamreal/issues/161)）。
+  第 2、4 列（後端的連線紀錄，[#20](https://github.com/iamreal-tw/iamreal/issues/20)）用的類別已經在上面。Apple：Xcode 把 app 和各 SDK 的 manifest 彙整成一份 privacy report，在 App Store Connect 填隱私標示時參考它；標示本身還是要維護者在後端填（[#161](https://github.com/iamreal-tw/iamreal/issues/161)）。
 
 ## 建置時的檢查（`check-app.sh`）
 

@@ -30,7 +30,7 @@ Cloudflare 的 API 權杖可以只給一個 Worker 的 `Editor`，能部署那�
 | 正式部署 | Cloudflare 權杖，只有正式的 Worker 的 `Editor` | 只放在 GitHub 的 `production` environment |
 | 測試部署 | Cloudflare 權杖，只有測試的 Worker 的 `Editor`，兩把 | 一把放 GitHub 的 `test` environment，一把放維護者電腦上的 `.env.local`；可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
-| 不用金鑰 | PR 的檢查、每天的重驗（ADR-0025）、抄指紋檔（ADR-0027） | |
+| 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
 
 - **維護者的電腦上不用 `wrangler login`。** 它的授權不能只給一個 Worker（[Workers authorization](https://developers.cloudflare.com/workers/authorization/)）；電腦上跑的程式和 coding agent 就碰得到正式網站。
 - **維護者電腦上的 coding agent 不推版本標籤、不核准正式部署。** 電腦上的 `gh` 登入的是維護者，GitHub 分不出核准的是人還是 agent，所以靠維護者本機的設定擋。
@@ -61,7 +61,7 @@ Cloudflare 的 API 權杖可以只給一個 Worker 的 `Editor`，能部署那�
 ## 理由
 
 - **正式網站只從 Actions 部署，是為了不讓能部署它的金鑰放在跑 coding agent 的電腦上。** 維護者的電腦上，每個 agent、每次安裝套件時跑的腳本，都和那把金鑰在同一台機器上。放在 GitHub 上，只有部署的那一個工作拿得到，而且要維護者核准。
-- **公開的部署紀錄不是用來讓人信任的。** 維護者是 Cloudflare 帳號的 admin，能從儀表板部署別的版本，Actions 的紀錄看不到；網頁也可能只對特定的人送改過的版本。後台的信任來自公開的證明紀錄，收錯一筆，用另一份實作重驗會發現（ADR-0025）。過卡的頁面要能檢查，靠的是任何人能拿一個提交自己建置、和網站送出的檔案比對。Actions 的紀錄是順手得到的時間表。
+- **公開的部署紀錄不是用來讓人信任的。** 維護者是 Cloudflare 帳號的 admin，能從儀表板部署別的版本，Actions 的紀錄看不到；網頁也可能只對特定的人送改過的版本。後端的信任來自公開的證明紀錄，收錯一筆，用另一份實作獨立驗證會發現（ADR-0025）。過卡的頁面要能檢查，靠的是任何人能拿一個提交自己建置、和網站送出的檔案比對。Actions 的紀錄是順手得到的時間表。
 - **測試網站要能從維護者的電腦部署**，開發時才能直接部署、直接看結果，不必每次都等合併。測試的權杖碰不到正式的 Worker，所以這樣做不會擴大正式網站的風險。
 - **維護者只有一個人**，所以 admin 也只有一個人。多一個 admin 是多一個可以被攻破的帳號，對外也要說明這個人是誰。
 

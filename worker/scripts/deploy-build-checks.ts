@@ -219,7 +219,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * the maintainer changes on the dashboard: README.md, "停止和恢復收過卡") and the
  * name of a rebuild from the proof log the maintainer asks for
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
- * object that takes the counts and how many a minute holds (README.md, "計數"),
+ * object that takes the counts and how many a minute holds (README.md, "使用統計"),
  * the per-IP limits and the object that keeps the site-wide limit with its
  * number (README.md, "限流"), and the app domain with the apps it opens (README.md, "app 網域"): so the issuer keys, MOICA's addresses and the clock cannot be
  * read from a setting, and the Worker has no binding to read the files of
