@@ -22,6 +22,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - 畫面上的每一句都寫在 `design/copy/`，畫面逐字照它。要改一句話，文字檔和畫面在同一個 PR 裡一起改
 - 測試直接讀 `design/copy/` 來比對畫面
 - 寫任何給人看的句子之前，讀 `docs/design/principles.md`
+- 改了對外的文字（`design/copy/`、README、商店頁的文字）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變
 
 ## 規則和算法只有一份
 
