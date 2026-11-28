@@ -150,7 +150,7 @@ Needs a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart ca
 
 - 485 個字元，那一欄上限 500 字元
 - 是上面「Google Play」那一段的短版：要什麼、沒有帳號、沒有卡片時看得到哪些畫面、有卡片時的步驟、和政府無關。那一段改了步驟、畫面名稱這類事實時，這一段跟著改，並重貼到後台
-- 影片的連結之後也要擠進這 500 字元，那時這一段要再改短（[#585](https://github.com/iamreal-tw/iamreal/issues/585)）
+- 附影片時（[#585](https://github.com/iamreal-tw/iamreal/issues/585)），影片的連結也要擠進這 500 字元，這一段要再改短
 
 ### App Store
 
