@@ -35,9 +35,9 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | # | 資料 | 依據 | 狀態 | Apple：類別 | Apple：用途 | Apple：連結 | Google：類別 | Google：用途 | Google：必要 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | 宣告的帳號（Threads 的帳號名稱）和島民編號（匿名編號）。寫進公開的證明紀錄，永久 | `spec/record.md`；隱私權說明第 4 段 | 有 | Identifiers › User ID | App Functionality | 是 | Personal info › User IDs | App functionality | 必要 |
-| 2 | 沒有成功的送出的內容（帳號、島民編號、題目、證明），和 IP 記在連線紀錄的同一筆，31 天 | ADR-0022；隱私權說明第 5 段 | 還沒做（[#20](https://github.com/iamreal-tw/iamreal/issues/20)） | 同第 1 列：Identifiers › User ID | App Functionality | 是 | 同第 1 列：Personal info › User IDs | App functionality；Analytics（查問題） | 必要 |
-| 3 | 送出時的 IP 位址，和從它得出的國家、網路業者的編號。連線紀錄，31 天；Cloudflare 自己的那一份也是 31 天 | ADR-0022；隱私權說明第 2、5、6 段 | 後台的連線紀錄還沒做（#20）；Cloudflare 的那一份現在就有 | Location › Coarse Location；Diagnostics › Other Diagnostic Data（多報） | App Functionality | 是 | Location › Approximate location | Fraud prevention, security, and compliance；Analytics（查問題） | 必要 |
-| 4 | 送出的結果和錯誤代碼、請求編號、時間、寫成了第幾筆。連線紀錄，31 天 | ADR-0022；隱私權說明第 5 段 | 還沒做（#20） | Diagnostics › Other Diagnostic Data | App Functionality | 是 | App info and performance › Diagnostics | Analytics（查問題）；Fraud prevention, security, and compliance | 必要 |
+| 2 | 沒有成功的送出的內容（帳號、島民編號、題目、證明），和 IP 記在連線紀錄的同一筆，31 天 | ADR-0022；隱私權說明第 5 段 | 有（[#20](https://github.com/iamreal-tw/iamreal/issues/20)） | 同第 1 列：Identifiers › User ID | App Functionality | 是 | 同第 1 列：Personal info › User IDs | App functionality；Analytics（查問題） | 必要 |
+| 3 | 送出時的 IP 位址，和從它得出的國家、網路業者的編號。連線紀錄，31 天；Cloudflare 自己的那一份也是 31 天 | ADR-0022；隱私權說明第 2、5、6 段 | 有（#20）；Cloudflare 自己的那一份也有 | Location › Coarse Location；Diagnostics › Other Diagnostic Data（多報） | App Functionality | 是 | Location › Approximate location | Fraud prevention, security, and compliance；Analytics（查問題） | 必要 |
+| 4 | 送出的結果和錯誤代碼、請求編號、時間、寫成了第幾筆。連線紀錄，31 天 | ADR-0022；隱私權說明第 5 段 | 有（#20） | Diagnostics › Other Diagnostic Data | App Functionality | 是 | App info and performance › Diagnostics | Analytics（查問題）；Fraud prevention, security, and compliance | 必要 |
 | 5 | 過卡裝置編號：app 自己產生的隨機編號，31 天換一個。隨計數送出（明細 31 天，沒有 IP），也隨送出一筆的請求送出（和 IP、第幾筆記在連線紀錄的同一筆，31 天） | ADR-0039「三種編號」、ADR-0022；隱私權說明第 5、7 段 | 有（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)） | Identifiers › Device ID（多報） | Analytics；App Functionality | 是 | Device or other IDs（多報） | Analytics；Fraud prevention, security, and compliance | 必要 |
 | 6 | 計數：過卡走到哪一步、按了哪些按鈕、感應中途掉線（第幾次感應）、客戶端是 Android 還是 iOS；把同一次過卡的各步接起來的嘗試編號。明細 31 天；加總永久，加總裡沒有編號 | ADR-0032「數什麼」、ADR-0039；隱私權說明第 7 段 | 有（#433、#434） | Usage Data › Product Interaction | Analytics | 是 | App activity › App interactions | Analytics | 必要 |
 | 7 | 計數：停下來時的錯誤代碼。明細 31 天，加總永久 | ADR-0032、ADR-0016；隱私權說明第 7 段 | 有（#433、#434） | Diagnostics › Other Diagnostic Data | Analytics | 是 | App info and performance › Diagnostics | Analytics | 必要 |
@@ -98,17 +98,16 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 
 ## 現在的程式做到哪裡
 
-2026-11-26 的狀況。兩個 app 現在送出手機的只有過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`），和下載公開的清冊。
+2026-11-29 的狀況：表上第 1 到 10 列，現在的程式都送了。兩個 app 送出手機的是過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`）；計數（`POST /api/v1/counts`，`spec/counts.md`）；和下載公開的清冊。
 
-| 列 | 現在 | 做了之後 |
+| 列 | 現在 | 哪裡做的 |
 |---|---|---|
 | 1、10 | 有 | |
-| 3 | 後台不寫連線紀錄；Cloudflare 自己的那一份有 IP、維護者看得到（隱私權說明第 5、6 段），所以現在就要報 | #20 做完，後台多一份，填法不變 |
-| 2、4 | 沒有 | #20 做完才有 |
-| 5 到 9 | 沒有：app 不送計數，沒有過卡裝置編號 | Android [#433](https://github.com/iamreal-tw/iamreal/issues/433)、iOS [#434](https://github.com/iamreal-tw/iamreal/issues/434) 做完才有 |
+| 2 到 4 | 有：後台替送出一筆的請求寫連線紀錄，留 31 天（`worker/src/connection-log.ts`）。第 3 列的 IP 另外在 Cloudflare 自己的那一份裡，維護者看得到（隱私權說明第 5、6 段） | [#20](https://github.com/iamreal-tw/iamreal/issues/20)（[#441](https://github.com/iamreal-tw/iamreal/pull/441)） |
+| 5 到 9 | 有：兩個 app 送計數，帶過卡裝置編號、嘗試編號、手機型號、系統和 app 的版本（`android/…/flow/Counts.kt`、`ios/App/Counts.swift`） | Android [#433](https://github.com/iamreal-tw/iamreal/issues/433)（[#470](https://github.com/iamreal-tw/iamreal/pull/470)）、iOS [#434](https://github.com/iamreal-tw/iamreal/issues/434)（[#471](https://github.com/iamreal-tw/iamreal/pull/471)） |
 
-- **送審時照那一版 app 實際送的填。** 計數的票在上線前做完（[#431](https://github.com/iamreal-tw/iamreal/issues/431)）；封閉測試的 build 如果早於它們送審，標示只填第 1、3、10 列，#20 和計數上了之後在兩家的後台補上第 2、4 到 9 列
-- **請求的標頭不帶手機的東西**（[#444](https://github.com/iamreal-tw/iamreal/issues/444)）。兩個 app 的每個請求，`User-Agent` 都是固定的 `iamreal`（`ios/App/Backend.swift`、`android/…/backend/Backend.kt`）；iOS 的 `Accept-Language` 是固定的 `zh-TW`，Android 不送這個標頭。系統另外加的只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，量到的值沒有手機的型號、版本或語言（iOS 的測試 `ios/Tests/UserAgentTests.swift` 逐個請求核對）。所以第 9 列在 iOS 和 Android 一樣是「還沒做」
+- **送審時照那一版 app 實際送的填。** 連線紀錄和計數合併（#441、#470、#471）之後的 build，送的就是上表。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）
+- **請求的標頭不帶手機的東西**（[#444](https://github.com/iamreal-tw/iamreal/issues/444)）。兩個 app 的每個請求，`User-Agent` 都是固定的 `iamreal`（`ios/App/Backend.swift`、`android/…/backend/Backend.kt`）；iOS 的 `Accept-Language` 是固定的 `zh-TW`，Android 不送這個標頭。系統另外加的只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，量到的值沒有手機的型號、版本或語言（iOS 的測試 `ios/Tests/UserAgentTests.swift` 逐個請求核對）。所以第 9 列的型號和版本只隨計數送出（#433、#434），不在標頭裡
 - **`Accept-Encoding` 是系統填的，沒有固定。** 量到的是 iOS `gzip, deflate`、Android `gzip`（2026-11-26，模擬器，本機的 `http://`）。值裡沒有裝置的東西，但不同版本的系統、或正式用的 `https://` 上，列出的壓縮方式可能不一樣，那會間接看得出系統大概是哪一段版本；這一點沒有量過。沒有去固定它，因為自己設這個標頭可能讓系統不再自動解壓縮（#444）
 - **#444 之前的 iOS build 送的不一樣**：2026-11-26 在模擬器上量到 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`（app 的名稱和 build、CFNetwork 和系統核心的版本）和 `Accept-Language: zh-TW,zh-Hant;q=0.9`（手機的語言清單），跟著每個請求送出，在 Cloudflare 自己的那一份裡留 31 天。送審的 build 要是 #444 之後的
 - **多報不是這裡的選項**：還沒有送的東西先填上去，商店頁就寫了 app 沒有做的事（`docs/design/principles.md`：不說得比實際多）
@@ -140,4 +139,3 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 - **隱私權說明第 5、13 段**寫「每天各國家、各網路業者的請求數和失敗數永久保存」；ADR-0022 寫「不另外保存每天的統計」，請求從哪些國家、哪些網路來看 Cloudflare 的分析。ADR-0022 自己的 Considered Options 還有一句「要看更久以前的事，用每天的統計數字」，ADR-0032 也還提到「ADR-0022『每天各國家、各網路業者的請求數』」。哪一個對，標示都一樣：那是沒有 IP 的加總
 - **隱私權說明第 5 段下面的依據**寫「ADR-0032（計數的內容進連線紀錄）」；ADR-0032 已經改成計數不進連線紀錄，那一段的正文也照改了，只有這一行註記沒有跟上
 - **ADR-0016** 表下面那一段還寫「計數的請求連同 IP 留 31 天……後台看得出某個 IP 有一張卡片因為被廢止或暫時停用而過不了卡」；ADR-0032 改成計數不存 IP 之後，看得出的是「有一台裝置」（隱私權說明第 7 段寫的是這一個）
-- **`docs/api/card-proof.md`** 還寫「No request's IP address is logged」；ADR-0022 之後送出一筆的請求會記 IP（[#20](https://github.com/iamreal-tw/iamreal/issues/20) 施工時改）
