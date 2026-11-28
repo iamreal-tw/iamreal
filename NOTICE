@@ -29,3 +29,15 @@ zh-tw-humanizer (https://github.com/acchuang/zh-tw-humanizer, commit
 
 zh-tw-humanizer
 Copyright (c) 2026 acchuang
+
+The review skill (.claude/skills/iamreal-writing-review/) and its two
+subagents (.claude/agents/iamreal-editorial.md, iamreal-fact-review.md) adapt,
+from the same two sources, a review that annotates without editing and the
+list of values a rewrite keeps verbatim; and, from the code-review skill of
+mattpocock/skills (https://github.com/mattpocock/skills, version 1.3.1, under
+the MIT License), two reviewers that run as separate subagents and report side
+by side, with the input checked before either starts. They are restated in
+this project's own words and steps; no text is copied.
+
+skills
+Copyright (c) 2026 Matt Pocock
