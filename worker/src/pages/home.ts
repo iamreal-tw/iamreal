@@ -128,7 +128,7 @@ export function homePage(numbers: HomeNumbers): Document {
   const content = html`<section class="hero">
 <div class="in">
 <div class="copy">
-<p class="kicker">島民證明・從你我開始的網路信任行動</p>
+<p class="kicker what">在 Threads 上證明你是台灣人</p>
 <h1 class="headline"><span class="line">一起讓台灣的</span><span class="line">網路聲量更真實。</span></h1>
 <div class="lede">
 <p class="stress">你每天看到的討論、動態，背後有多少是真正的台灣人？</p>

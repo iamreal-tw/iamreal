@@ -35,7 +35,7 @@ export const DEMO_JS_PATH = "/demo.js";
  * in `layout`, for the deploy build's check of addresses
  * (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
  */
-export const OG_IMAGE_ALT = "島民證明：即便是小國小民，也能一起讓網路的聲量更真實。iamreal.tw";
+export const OG_IMAGE_ALT = "島民證明：在 Threads 上證明你是台灣人。iamreal.tw";
 
 /** What every page says about the site that makes it. */
 export interface Site {

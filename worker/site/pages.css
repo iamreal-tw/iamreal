@@ -801,6 +801,16 @@ body.home .kicker {
   color: var(--mute);
 }
 
+/* The kicker above the headline says what 島民證明 is, read before the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
+body.home .kicker.what {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
 body.home .line {
   display: block;
 }
@@ -928,12 +938,13 @@ body.home .hero-field .pulse {
 }
 
 /* 第一屏. Below the copy, 88px and the room of the line #335 took out from above the buttons (a line of --size-lead and
-   the 16px under it), so the dots and their legend keep the height of the final design on a wide screen: 691px, the
-   38 rows of dots src/pages/home.ts draws down to (HERO_ROWS). */
+   the 16px under it), less the room the kicker above the headline took when it grew from a kicker to a 小標題, so the
+   dots and their legend keep the height of the final design on a wide screen: 691px, the 38 rows of dots
+   src/pages/home.ts draws down to (HERO_ROWS). */
 body.home .hero {
   position: relative;
   padding-top: 64px;
-  padding-bottom: calc(88px + var(--size-lead) * var(--leading-h3) + 16px);
+  padding-bottom: calc(88px + var(--size-lead) * var(--leading-h3) + 16px - (var(--size-h3) * var(--leading-h3) - var(--size-kicker) * var(--leading-kicker)));
 }
 
 body.home .hero .copy {
@@ -1857,6 +1868,10 @@ body.home .after {
 
   body.home .kicker {
     font-size: var(--size-kicker-phone);
+  }
+
+  body.home .kicker.what {
+    font-size: var(--size-h3-phone);
   }
 
   body.home .stress,
