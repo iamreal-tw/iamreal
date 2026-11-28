@@ -26,7 +26,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 ## 規則和算法只有一份
 
-- 紀錄規則有三份實作：Go 的 `prooflog/`（重驗的指令用）、TypeScript 的 `protocol/`（後台和網頁版共用）、Rust 的 `device-core/`（Android 和 iOS 共用，ADR-0034）。後台、裝置和指令呼叫它，自己不判斷一筆紀錄有效或無效
+- 紀錄規則有三份實作：Go 的 `prooflog/`（獨立驗證的指令用）、TypeScript 的 `protocol/`（後端和網頁版共用）、Rust 的 `device-core/`（Android 和 iOS 共用，ADR-0034）。後端、裝置和指令呼叫它，自己不判斷一筆紀錄有效或無效
 - 改紀錄規則時，`spec/record-rules.md`、`spec/vectors/`、Go、TypeScript、Rust 在同一個 PR 改好，紀錄規則的版本號加一號（ADR-0030）
 - 改到紀錄規則的函式（`protocol/` 的 `applyRecord`、`applyList`，Go 的 `prooflog/rules.go`，Rust 的 `device-core/checks/src/record_rules.rs`）而版本號沒有加：PR 的說明寫明存著的卡片狀態為什麼不受影響。什麼樣的修改要加一號，寫在 `spec/record-rules.md`「The version number」
 - 改紀錄規則的 PR 附上新舊兩版在最新的正式的證明紀錄裡逐筆比較的結果：全部相同才往回套用，否則寫明生效日（ADR-0031）
@@ -35,7 +35,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 ## 頁面
 
-- 訪客看的頁面由後台產生，只載入自己網域的程式檔，沒有行內的程式：回 `200` 的每一頁載入計數的程式（ADR-0032），有幾頁另外載入複製按鈕或示範的程式。要再加程式時用自己網域的檔案，並在 PR 的說明裡寫換到了什麼
+- 訪客看的頁面由後端產生，只載入自己網域的程式檔，沒有行內的程式：回 `200` 的每一頁載入使用統計的程式（ADR-0032），有幾頁另外載入複製按鈕或示範的程式。要再加程式時用自己網域的檔案，並在 PR 的說明裡寫換到了什麼
 - 頁面只載入自己網域的資源；例外有兩個：島民證明和查詢頁嵌入的 Threads 個人檔案，和過卡的頁面從資料網域下載的清冊存檔（ADR-0027）
 - 每一種頁面送的安全標頭定義在一個地方，README 寫明每一項的理由
 
@@ -71,7 +71,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 - 讀公開的頁面；被要求登入、註冊、送表單，或被擋下來時，停在那裡，把它當成結果寫下來
 - 請求用一般的 `User-Agent`，內容不帶這個專案的名稱和任何人的個人資料
-  - 例外：後台的清冊鏡像對內政部送的請求。照 Cloudflare 的文件，Worker 送出的每個請求會被加上 `CF-Worker` 標頭，值是 Worker 所在 zone 的名稱，在這裡會是 `iamreal.tw`（[Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)）；程式拿不掉它，維護者知道並接受。程式自己加的內容照上面那一句
+  - 例外：後端的清冊鏡像對內政部送的請求。照 Cloudflare 的文件，Worker 送出的每個請求會被加上 `CF-Worker` 標頭，值是 Worker 所在 zone 的名稱，在這裡會是 `iamreal.tw`（[Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)）；程式拿不掉它，維護者知道並接受。程式自己加的內容照上面那一句
 - 本機的測試頁用 `http://127.0.0.1:<埠>` 開
 
 ## 寫進這個程式庫的字

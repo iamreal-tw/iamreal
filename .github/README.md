@@ -14,12 +14,12 @@
 | [`workflows/upload-ios.yml`](workflows/upload-ios.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上 | 建置 iPhone 的正式 app（`tw.iamreal.app`，ADR-0040）、檢查它，再簽章、上傳到 App Store Connect（TestFlight）：`build`、`upload` 兩個工作。`build` 沒有金鑰；`upload` 在 environment `app-test`，不取出程式庫、不跑程式庫的腳本；發布憑證和描述檔只在用到它們的兩步，App Store Connect 的 API 金鑰只在最後一步（[`ios/README.md`「上傳到 TestFlight」](../ios/README.md#上傳到-testflight)）。碰不到快取（`cache-mode: none`） |
 | [`workflows/upload-ios-test.yml`](workflows/upload-ios-test.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上 | 和 `upload-ios.yml` 相同的兩個工作，建置、上傳的是 iPhone 的測試 app（`tw.iamreal.app.test`，ADR-0040）：`ios/archive.sh --test-app`，build 號碼是這個工作流程的執行編號加 1,000,000。分成兩個工作流程，是因為執行編號各自數，兩個 app 的號碼不會交錯（[`ios/README.md`「版本和 build」](../ios/README.md#版本和-build)）。用同一個 environment `app-test`、同一組金鑰和同一張發布憑證，描述檔是自己的。碰不到快取（`cache-mode: none`） |
 | [`workflows/cache.yml`](workflows/cache.yml) | 推到 `main` | 編譯 `device-core/`、建置 `android/`，把 cargo 的 registry、`device-core/target/`、Gradle 的依賴和 wrapper 存成快取，給 `checks.yml` 的 `device-core`、`android` 還原：`cache-device-core`、`cache-android` 兩個工作。不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）；唯一能存快取的工作流程（`cache-mode: write`） |
-| [`workflows/reverify.yml`](workflows/reverify.yml) | 每天台灣時間 00:30（排程，`schedule`），和手動觸發（`workflow_dispatch`） | 維護者每天的重驗（ADR-0025）：用 Go 的 `iamreal-verify` 和原生的 `bb`，讀公開的網址，把測試的證明紀錄從第 1 筆整份重驗：`test` 一個工作；正式的那一份 `production` 寫好了、還不跑（下面「每天的重驗」）。不引用任何 secret，`GITHUB_TOKEN` 只能讀，碰不到快取（`cache-mode: none`） |
+| [`workflows/reverify.yml`](workflows/reverify.yml) | 每天台灣時間 00:30（排程，`schedule`），和手動觸發（`workflow_dispatch`） | 維護者每天的獨立驗證（ADR-0025）：用 Go 的 `iamreal-verify` 和原生的 `bb`，讀公開的網址，把測試的證明紀錄從第 1 筆整份獨立驗證：`test` 一個工作；正式的那一份 `production` 寫好了、還不跑（下面「每天的獨立驗證」）。不引用任何 secret，`GITHUB_TOKEN` 只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/watch-test.yml`](workflows/watch-test.yml) | 每小時一次（`schedule`，每小時的第 17 分），和維護者手動觸發（`workflow_dispatch`） | 從 Cloudflare 以外檢查測試網站公開的結果，有一項不對工作就失敗，GitHub 寄通知信（[從外面定時檢查](#從外面定時檢查53)）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
 
-**為什麼 `browser` 分開、只在有關的檔改了才跑**（#123）：這兩套測試在 GitHub 的 runner 上要約 16 分鐘（2026-11-20 在 #119 量的：`browser` 15 分 28 秒，`go` 1 分 56 秒，`typescript` 5 分 11 秒），是一次檢查的三分之二。只動文件、app 或 `server/` 的 PR 和它們無關，不必多等這 16 分鐘（那時這兩套測試配的是 Go 的舊後台，只動 `worker/` 的 PR 也不跑；#69 之後它們對 Worker 跑，`worker/` 有改就跑）。分開的時候程式庫還沒公開，Actions 的用量算在組織免費方案每月含的額度裡，用完就不能再跑；2026-11-21 公開之後，標準的 GitHub-hosted runner 在公開的程式庫不算用量（「The following usage remains free independently and does not reduce the included compute usage: Standard GitHub-hosted runners in public repositories」，[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)），所以現在分開是為了時間，不是額度。`checks.yml` 的四個必要檢查在 PR 階段也照路徑跳過（#206），但做法不同、在合併佇列裡四項全跑：見下面「必要檢查在 PR 階段照路徑跳過」。
+**為什麼 `browser` 分開、只在有關的檔改了才跑**（#123）：這兩套測試在 GitHub 的 runner 上要約 16 分鐘（2026-11-20 在 #119 量的：`browser` 15 分 28 秒，`go` 1 分 56 秒，`typescript` 5 分 11 秒），是一次檢查的三分之二。只動文件、app 或 `server/` 的 PR 和它們無關，不必多等這 16 分鐘（那時這兩套測試配的是 Go 的舊後端，只動 `worker/` 的 PR 也不跑；#69 之後它們對 Worker 跑，`worker/` 有改就跑）。分開的時候程式庫還沒公開，Actions 的用量算在組織免費方案每月含的額度裡，用完就不能再跑；2026-11-21 公開之後，標準的 GitHub-hosted runner 在公開的程式庫不算用量（「The following usage remains free independently and does not reduce the included compute usage: Standard GitHub-hosted runners in public repositories」，[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)），所以現在分開是為了時間，不是額度。`checks.yml` 的四個必要檢查在 PR 階段也照路徑跳過（#206），但做法不同、在合併佇列裡四項全跑：見下面「必要檢查在 PR 階段照路徑跳過」。
 
-`checks-browser.yml` 的 `paths` 列出這三套測試用到的東西：頁面（`web/`、`protocol/`）、畫面上的字（`design/`）、規格和標準答案（`spec/`）、它們對著跑的後台（`worker/`，#69）、`pnpm test:ui` 建置來重驗證明紀錄的 Go 程式 `iamreal-verify` 和它引用的套件（`cmd/`、`verifier/`、`prooflog/`、`crl/`、`go.mod`、`go.sum`）、套件（`pnpm-lock.yaml`、`pnpm-workspace.yaml`，和 `circuits/package.json`：它是 workspace 的套件，`pnpm install` 拿 lockfile 和它比對）、根目錄那七個現在不存在、加了就改變每個檢查怎麼安裝、建置或取出檔案的檔（`ROOT_FILES_PATHS`，下面「每一份清單都有的」那一點；這個工作也跑 `pnpm install` 和 `go build`）和這個工作流程檔自己。照 GitHub 的文件（[workflow syntax 的 `on.<event>.paths`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)）：
+`checks-browser.yml` 的 `paths` 列出這三套測試用到的東西：頁面（`web/`、`protocol/`）、畫面上的字（`design/`）、規格和標準答案（`spec/`）、它們對著跑的後端（`worker/`，#69）、`pnpm test:ui` 建置來獨立驗證證明紀錄的 Go 程式 `iamreal-verify` 和它引用的套件（`cmd/`、`verifier/`、`prooflog/`、`crl/`、`go.mod`、`go.sum`）、套件（`pnpm-lock.yaml`、`pnpm-workspace.yaml`，和 `circuits/package.json`：它是 workspace 的套件，`pnpm install` 拿 lockfile 和它比對）、根目錄那七個現在不存在、加了就改變每個檢查怎麼安裝、建置或取出檔案的檔（`ROOT_FILES_PATHS`，下面「每一份清單都有的」那一點；這個工作也跑 `pnpm install` 和 `go build`）和這個工作流程檔自己。照 GitHub 的文件（[workflow syntax 的 `on.<event>.paths`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)）：
 
 - PR 改到的檔只要有一個符合其中一項，工作流程就跑。樣式要從根目錄比對整個路徑，`**` 包括 `/`；沒有 `/` 的樣式（例如 `go.mod`）只比對根目錄的那個檔。
 - 改到哪些檔，看的是整個 PR 對基底分支的差異（「three-dot diffs for pull requests」），不是這一次推送改的。
@@ -258,9 +258,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 **測試 app 合併之後才驗得到的**（本機驗了腳本和 `bundleTrial`，見下面「在本機檢查」；工作流程本身在本機跑不起來）：維護者觸發一次 `upload-android-test.yml`，API 收下測試 app 的 build；從它的內部測試裝到手機、打得開（測試 app 的 Play 後台在 #479）。
 
-## 每天的重驗（#421）
+## 每天的獨立驗證（#421）
 
-`workflows/reverify.yml` 是 ADR-0025 說的維護者每天的重驗，測試的證明紀錄也跑一份（ADR-0028）。它和任何人自己做的重驗是同一支指令、同一份公開的檔：建置這個程式庫的 `iamreal-verify`（[`cmd/iamreal-verify/README.md`](../cmd/iamreal-verify/README.md)），用 `@aztec-foundation/bb.js` 6.0.0 附的原生 `bb`（先核對 SHA-256），由同目錄的 [`workflows/reverify.sh`](workflows/reverify.sh) 對公開的網址跑一次：
+`workflows/reverify.yml` 是 ADR-0025 說的維護者每天的獨立驗證，測試的證明紀錄也跑一份（ADR-0028）。它和任何人自己做的獨立驗證是同一支指令、同一份公開的檔：建置這個程式庫的 `iamreal-verify`（[`cmd/iamreal-verify/README.md`](../cmd/iamreal-verify/README.md)），用 `@aztec-foundation/bb.js` 6.0.0 附的原生 `bb`（先核對 SHA-256），由同目錄的 [`workflows/reverify.sh`](workflows/reverify.sh) 對公開的網址跑一次：
 
 ```
 iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/
@@ -275,15 +275,15 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 | 舊的紀錄檔 | 每一檔每次都重新下載、重算，和公布的雜湊清單、指紋檔核對。沒有進度檔，所以比的不是「自己記著的那一檔結尾的指紋」：紀錄檔、雜湊清單、指紋檔三樣一起被改成彼此一致的另一份，這裡看不出來，要靠另一個地方抄的指紋檔（ADR-0027，[#35](https://github.com/iamreal-tw/iamreal/issues/35)） |
 | 卡片狀態檔 | 指紋檔最後一行那天的 `card-state/<日期>.jsonl`，和從證明紀錄算出來的逐張比 |
 
-- **每次從第 1 筆整份重驗，沒有進度檔，也不碰快取**（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），十萬筆約 20 分鐘。
+- **每次從第 1 筆整份獨立驗證，沒有進度檔，也不碰快取**（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），十萬筆約 20 分鐘。
 - **執行紀錄裡看得到的**：`iamreal-verify` 在標準錯誤印的每一行（讀哪個網址、公布了幾筆、每一份清冊、雜湊清單、指紋檔、卡片狀態檔的結果，和每一個問題）；標準輸出的前三行（證明紀錄成立時是成立、筆數、指紋；不成立時只有一行，寫壞在第幾行、哪一個代碼）和每一筆無效的紀錄（第幾筆、哪一個代碼）。每一筆有效的紀錄和每張卡片的現況不印：它們在公開的證明紀錄裡，印出來只會讓執行紀錄跟著筆數變長。最後一行是結果和這一次跑了幾秒：
 
   ```
   reverify: the test proof log at https://test-data.iamreal.tw/ passed: exit code 0, 75 seconds
   ```
 
-- **什麼時候跑**：排程是 UTC 16:30，台灣時間 00:30。後台在台灣的日期換了之後公布那一天的指紋（[`worker/README.md`「每天換日公布證明紀錄」](../worker/README.md#每天換日公布證明紀錄)）。重驗比公布早跑到時，核對到前一天那一行為止，照樣有結果。GitHub 的排程在尖峰時會延後；公開的程式庫 60 天沒有活動，排程會被停掉（[schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)），要到 Actions 的頁面重新打開。排程只在 `main` 上的那一份工作流程檔跑。手動觸發：Actions 頁面的「Run workflow」，或 `gh workflow run reverify.yml`。
-- **它拿不到什麼**：沒有任何 secret，`GITHUB_TOKEN` 只能讀，沒有快取。它停不了過卡，也改不了後台的任何東西（ADR-0025：停止收過卡由維護者手動做）。套件只裝 `web/` 的（`bb` 在那裡），不跑安裝腳本、不讀 `.pnpmfile.cjs`、只從 npm 的 registry 裝。兩個工作整個寫死在 `worker/test/workflows.ts`（`REVERIFY_JOBS`），觸發的方式、網址、少了核對 `bb`、多了任何一步，規則都擋；`reverify.sh` 的測試在 `workflows.test.ts`，把 `iamreal-verify` 換成一個照樣印字、照樣回結束碼的替身。
+- **什麼時候跑**：排程是 UTC 16:30，台灣時間 00:30。後端在台灣的日期換了之後公布那一天的指紋（[`worker/README.md`「每天換日公布證明紀錄」](../worker/README.md#每天換日公布證明紀錄)）。獨立驗證比公布早跑到時，核對到前一天那一行為止，照樣有結果。GitHub 的排程在尖峰時會延後；公開的程式庫 60 天沒有活動，排程會被停掉（[schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)），要到 Actions 的頁面重新打開。排程只在 `main` 上的那一份工作流程檔跑。手動觸發：Actions 頁面的「Run workflow」，或 `gh workflow run reverify.yml`。
+- **它拿不到什麼**：沒有任何 secret，`GITHUB_TOKEN` 只能讀，沒有快取。它停不了過卡，也改不了後端的任何東西（ADR-0025：停止收過卡由維護者手動做）。套件只裝 `web/` 的（`bb` 在那裡），不跑安裝腳本、不讀 `.pnpmfile.cjs`、只從 npm 的 registry 裝。兩個工作整個寫死在 `worker/test/workflows.ts`（`REVERIFY_JOBS`），觸發的方式、網址、少了核對 `bb`、多了任何一步，規則都擋；`reverify.sh` 的測試在 `workflows.test.ts`，把 `iamreal-verify` 換成一個照樣印字、照樣回結束碼的替身。
 
 **沒過時。** 結束碼不是 0，工作就失敗。照 `reverify.sh` 印的最後一行分：
 
@@ -303,7 +303,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 | `<第幾筆> invalid <代碼>` | 新增的紀錄裡有一筆無效 | 停止收過卡，查原因 |
 | `card-state/<日期>.jsonl: card … is different`、`… is missing`、卡片狀態檔壞掉（`line`、`order`） | 卡片狀態檔和重算的不同 | 停止收過卡，查原因 |
 | `fingerprints.jsonl` 或 `hashes/` 的某一行、某一份和重算的不同 | 公布的指紋或雜湊清單和重算的不同 | 停止收過卡，查原因 |
-| `log file: broken at line …`（紀錄檔少了、切法不對、某一行壞掉） | 紀錄檔本身變了 | 先停止收過卡。沒有進度檔，這一次跑分不出是舊的紀錄檔被動過（ADR-0025：不停止收過卡，從備份換回那一檔）還是後台寫出了壞的紀錄；拿備份或另一份抄本（ADR-0033）比過、確定只是舊檔被動過，才照那一列處理 |
+| `log file: broken at line …`（紀錄檔少了、切法不對、某一行壞掉） | 紀錄檔本身變了 | 先停止收過卡。沒有進度檔，這一次跑分不出是舊的紀錄檔被動過（ADR-0025：不停止收過卡，從備份換回那一檔）還是後端寫出了壞的紀錄；拿備份或另一份抄本（ADR-0033）比過、確定只是舊檔被動過，才照那一列處理 |
 | `CRL archive: …`（索引和清冊檔不同） | ADR-0025 的表沒有這一種 | 查清冊鏡像；結果照重建的索引算，所以紀錄有沒有因此無效，看上面幾列 |
 
 每一次都開一張公開的 issue：第幾筆、哪個代碼、原因、怎麼修的。**測試的證明紀錄沒通過時**只要維護者知道，不停收過卡、不開公開的 issue（ADR-0028）；現在跑的只有這一份。
@@ -312,7 +312,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 
 **一次超過一小時，就開票做進度檔。** 最後一行印秒數，超過 3,600 秒時再多印一行提醒。
 
-**清冊不再是主因，改看紀錄筆數。** 驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），約 30 萬筆一小時。清冊存檔只會變多：內政部每把發證金鑰一天簽 4 份，一天多 8 份、約 103 MB；但重驗從網址讀時，每把金鑰只下載第一份整份，之後的每一份只下載它的清冊差異檔，另外用 `HEAD` 問原檔在不在、長度對不對（[`cmd/iamreal-verify/README.md`](../cmd/iamreal-verify/README.md)「下載」，#546），所以清冊多了，下載量幾乎不變。2026-11-28 在一台 M1 Max 上照這個工作的做法對測試網站跑了一次（0 筆紀錄、68 份清冊，整份共 875 MB）：54.1 秒、下載 165.5 MB、記憶體最高 378 MB；接著用全部下載整份的指令跑同一份是 82.2 秒，輸出相同。165.5 MB 裡 139.6 MB 是鏡像第一版做出來的 23 個大差異檔（[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，已經寫出去的要刪掉重做，`worker/README.md`「清冊差異檔量到的」），差異檔都小時約 26 MB。清冊剩下的時間是重建索引：每把金鑰的第一份共約 17 秒，之後每一份約 0.33 秒（2026-11-26 量的；`crl/README.md`「重用雜湊」），一天多約 3 秒、一年約 16 分鐘。所以一次跑多久約是「紀錄筆數 × 12 ms」加上「17 秒 + 清冊份數 × 0.33 秒」：例如清冊存了兩年（約 5,800 份，約 32 分鐘）時，紀錄約 14 萬筆就超過一小時；只看清冊，約 3.7 年後超過。這是推估，GitHub 的 runner 上下載和計算的速度不同，實際的秒數看執行紀錄。改成一份一份處理、重用雜湊之前（[#439](https://github.com/iamreal-tw/iamreal/issues/439)），同一份測試網站的存檔要 573.7 秒，runner 上是 481 秒。超過一小時要做的進度檔，先記的是「驗過的清冊」那一項（ADR-0025 的進度檔本來就有它）。做進度檔時要一起解的：ADR-0025 寫進度檔放 GitHub Actions 的快取，ADR-0029 之後只有 `cache.yml` 能寫快取（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。工作的上限是 6 小時，GitHub 給一個工作最長的時間。
+**清冊不再是主因，改看紀錄筆數。** 驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），約 30 萬筆一小時。清冊存檔只會變多：內政部每把發證金鑰一天簽 4 份，一天多 8 份、約 103 MB；但獨立驗證從網址讀時，每把金鑰只下載第一份整份，之後的每一份只下載它的清冊差異檔，另外用 `HEAD` 問原檔在不在、長度對不對（[`cmd/iamreal-verify/README.md`](../cmd/iamreal-verify/README.md)「下載」，#546），所以清冊多了，下載量幾乎不變。2026-11-28 在一台 M1 Max 上照這個工作的做法對測試網站跑了一次（0 筆紀錄、68 份清冊，整份共 875 MB）：54.1 秒、下載 165.5 MB、記憶體最高 378 MB；接著用全部下載整份的指令跑同一份是 82.2 秒，輸出相同。165.5 MB 裡 139.6 MB 是鏡像第一版做出來的 23 個大差異檔（[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，已經寫出去的要刪掉重做，`worker/README.md`「清冊差異檔量到的」），差異檔都小時約 26 MB。清冊剩下的時間是重建索引：每把金鑰的第一份共約 17 秒，之後每一份約 0.33 秒（2026-11-26 量的；`crl/README.md`「重用雜湊」），一天多約 3 秒、一年約 16 分鐘。所以一次跑多久約是「紀錄筆數 × 12 ms」加上「17 秒 + 清冊份數 × 0.33 秒」：例如清冊存了兩年（約 5,800 份，約 32 分鐘）時，紀錄約 14 萬筆就超過一小時；只看清冊，約 3.7 年後超過。這是推估，GitHub 的 runner 上下載和計算的速度不同，實際的秒數看執行紀錄。改成一份一份處理、重用雜湊之前（[#439](https://github.com/iamreal-tw/iamreal/issues/439)），同一份測試網站的存檔要 573.7 秒，runner 上是 481 秒。超過一小時要做的進度檔，先記的是「驗過的清冊」那一項（ADR-0025 的進度檔本來就有它）。做進度檔時要一起解的：ADR-0025 寫進度檔放 GitHub Actions 的快取，ADR-0029 之後只有 `cache.yml` 能寫快取（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。工作的上限是 6 小時，GitHub 給一個工作最長的時間。
 
 **正式的證明紀錄**：`production` 這個工作寫好了，讀 `https://data.iamreal.tw/`，但有一行 `if: false`，不跑。正式網站有了之後，刪掉 `reverify.yml` 裡 `production` 底下的 `if: false` 那一行，和 `worker/test/workflows.ts` 的 `REVERIFY_JOBS` 裡 `production` 的 `if: "false"`（兩邊要一致，測試會擋）。
 
@@ -322,14 +322,14 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 
 | 檢查 | 不對的時候 |
 |---|---|
-| `GET /api/v1/config` 回 `200`，有平台表 | 後台沒有回應 |
+| `GET /api/v1/config` 回 `200`，有平台表 | 後端沒有回應 |
 | 首頁 `GET /` 回 `200` | 頁面打不開 |
 | 資料網域的 `proof-log/fingerprints.jsonl` 最後一行的日期是今天（台灣） | 今天的證明紀錄沒有公布 |
 | 清冊存檔的索引裡，G2、G3 最新的可用清冊，日期不早於昨天 | 鏡像停了，或內政部的清冊沒有更新 |
 | 資料網域有今天的卡片狀態檔 `proof-log/card-state/<日期>.jsonl` | 同上，今天沒有公布 |
-| 資料網域的 `connection-log/oldest.json` 讀得懂，`checked` 在 2 小時內，`oldest` 是 `null` 或不早於今天（UTC）的 33 天前（#20；2026-11-27 打開，見下面） | 後台沒有在看連線紀錄，或有超過期限還沒刪的 |
-| 資料網域的 `count-events/oldest.json`，同一種讀法、同樣的門檻（#54；2026-11-27 打開） | 後台沒有在看計數的明細，或有超過期限還沒刪的 |
-| 資料網域的 `count-totals/oldest.json`，同一種讀法，`checked` 在 2 小時內，`oldest` 是測試網站第一天加總的日期 2026-11-26（#435；2026-11-27 打開） | 後台沒有在看計數的加總，或最早一天的加總被刪了 |
+| 資料網域的 `connection-log/oldest.json` 讀得懂，`checked` 在 2 小時內，`oldest` 是 `null` 或不早於今天（UTC）的 33 天前（#20；2026-11-27 打開，見下面） | 後端沒有在看連線紀錄，或有超過期限還沒刪的 |
+| 資料網域的 `count-events/oldest.json`，同一種讀法、同樣的門檻（#54；2026-11-27 打開） | 後端沒有在看使用統計的明細，或有超過期限還沒刪的 |
+| 資料網域的 `count-totals/oldest.json`，同一種讀法，`checked` 在 2 小時內，`oldest` 是測試網站第一天加總的日期 2026-11-26（#435；2026-11-27 打開） | 後端沒有在看使用統計的加總，或最早一天的加總被刪了 |
 
 門檻和時間：
 
@@ -347,20 +347,20 @@ cd worker
 node --experimental-strip-types test/outside-check.ts
 ```
 
-**連線紀錄那一項（#20）和計數那一項（#54）2026-11-27 打開了。** 計數那一項和連線紀錄的做法相同：後台每小時看計數明細最舊一檔的日期，寫成 `count-events/oldest.json`。下面講連線紀錄的幾點，計數都一樣。
+**連線紀錄那一項（#20）和使用統計那一項（#54）2026-11-27 打開了。** 使用統計那一項和連線紀錄的做法相同：後端每小時看使用統計明細最舊一檔的日期，寫成 `count-events/oldest.json`。下面講連線紀錄的幾點，使用統計都一樣。
 
-- 後台每小時看一次最舊的連線紀錄，把結果寫成資料網域上的 `connection-log/oldest.json`：`{"checked":"<UTC 的時間>","oldest":"<UTC 的日期>"}`，一筆都沒有時 `oldest` 是 `null`。
+- 後端每小時看一次最舊的連線紀錄，把結果寫成資料網域上的 `connection-log/oldest.json`：`{"checked":"<UTC 的時間>","oldest":"<UTC 的日期>"}`，一筆都沒有時 `oldest` 是 `null`。
 - 這個檢查只讀那一個公開的檔，不讀儲存桶，不握讀 R2 的權杖。
 - 33 天的來歷：31 天，加 R2 的生命週期規則最多晚一天刪，再留一天。
-- #20、#54 部署之後，這兩個檔出現在測試網站上（2026-11-27 讀到的都是 `{"checked":"2026-11-26T18:00:13.633Z","oldest":null}`），`worker/test/outside-check.ts` 的 `CONNECTION_LOG_CHECKED`、`COUNT_EVENTS_CHECKED` 改成 `true`。檔不在、後台超過 2 小時沒看、最舊的超過 33 天，都算失敗。
+- #20、#54 部署之後，這兩個檔出現在測試網站上（2026-11-27 讀到的都是 `{"checked":"2026-11-26T18:00:13.633Z","oldest":null}`），`worker/test/outside-check.ts` 的 `CONNECTION_LOG_CHECKED`、`COUNT_EVENTS_CHECKED` 改成 `true`。檔不在、後端超過 2 小時沒看、最舊的超過 33 天，都算失敗。
 
-**加總那一項（#435）2026-11-27 也打開了。** 加總永久保存，最早一天不會變：後台每小時看 `count-totals/day/` 最早一天的日期，寫成 `count-totals/oldest.json`（同一種格式）；檢查比對的是 `worker/test/outside-check.ts` 的 `COUNT_TOTALS_FIRST`。#435 部署之後，測試網站有了第一天的加總（2026-11-27 讀到的是 `{"checked":"2026-11-27T04:00:12.946Z","oldest":"2026-11-26"}`），`COUNT_TOTALS_FIRST` 填上 `2026-11-26`。日期變晚就是到期規則刪了它；檔不在、後台超過 2 小時沒看，也算失敗。
+**加總那一項（#435）2026-11-27 也打開了。** 加總永久保存，最早一天不會變：後端每小時看 `count-totals/day/` 最早一天的日期，寫成 `count-totals/oldest.json`（同一種格式）；檢查比對的是 `worker/test/outside-check.ts` 的 `COUNT_TOTALS_FIRST`。#435 部署之後，測試網站有了第一天的加總（2026-11-27 讀到的是 `{"checked":"2026-11-27T04:00:12.946Z","oldest":"2026-11-26"}`），`COUNT_TOTALS_FIRST` 填上 `2026-11-26`。日期變晚就是到期規則刪了它；檔不在、後端超過 2 小時沒看，也算失敗。
 
 還沒做的：正式網站。有了之後加上同樣的檢查。
 
 ### 通知信寄給誰
 
-工作失敗時，GitHub 寄通知信。這是上線前唯一的通知管道：後台不握送通知的金鑰，不接其他服務（#413「通知」）。
+工作失敗時，GitHub 寄通知信。這是上線前唯一的通知管道：後端不握送通知的金鑰，不接其他服務（#413「通知」）。
 
 GitHub 的兩頁文件說法不同（2026-11-26 讀）：
 

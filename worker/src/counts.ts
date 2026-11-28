@@ -4,7 +4,7 @@
 // and never asks it. The object holds the counts of the current minute in
 // memory and writes each minute as one file into the bucket that is not
 // public, under `count-events/`, where the bucket's lifecycle rule deletes
-// after 31 days (README.md, "計數").
+// after 31 days (README.md, "使用統計").
 //
 // - What reaches the object is a count as `readCount` rebuilt it, member by
 //   member from the table, and how many a minute may hold. Nothing of the

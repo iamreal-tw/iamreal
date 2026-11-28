@@ -10,7 +10,7 @@
 | 大小 | 每張卡片在物件裡佔多少位元組、每張表幾列 | 重建完的十萬張卡片 |
 | 頁面 | 同一個 Durable Object 一秒回答幾個島民證明的頁面 | 同上，每一頁挑一張隨機的卡片，快取沒命中 |
 | 寫入 | 證明紀錄的物件一秒寫得了幾筆（物件那一側），寫的時候頁面慢多少 | 同上 |
-| 計數 | 收計數的物件一秒收多少（[計數](../README.md#計數)） | 不用 |
+| 使用統計 | 收使用統計的物件一秒收多少（[使用統計](../README.md#使用統計)） | 不用 |
 | 換日公布 | #196：單獨複製卡片狀態表多久、整次公布多久、這段時間過卡的請求最久等多久、記憶體、多讀多寫的列數 | 重建完的十萬張卡片 |
 
 ## 這是不驗證證明就寫入的建置
@@ -40,9 +40,9 @@
 | `POST /__measure/write` | 一筆寫入（拿題目、計次、收下），一張新的卡片 |
 | `POST /__measure/cards-copy?drop=0` 或 `1` | 照公布的做法單獨複製卡片狀態表，或刪掉複本。時間從外面量（Cloudflare 上物件裡的時鐘在計算時不走） |
 | `POST /__measure/publish-now` | 讓今天的公布現在就到期：拿掉今天那一行、物件的第一天改成昨天、儲存桶的指紋檔照剩下的行重寫、alarm 現在響 |
-| `GET /__measure/count-events?date=` | 那一天每分鐘的計數明細檔各收了幾筆、超過上限沒留下幾筆 |
+| `GET /__measure/count-events?date=` | 那一天每分鐘的使用統計明細檔各收了幾筆、超過上限沒留下幾筆 |
 
-設定和部署的 Worker 不同的地方只有這些：物件的名稱 `test-measure`、停止收過卡（重建要）、重建的名稱 `measure-1`、每分鐘的計數上限和全站的總量上限（`CARD_PROOF_STARTS_PER_MINUTE`）都是 100,000（能設的最大值）、沒有照 IP 的上限（綁定不在時放行，每個請求寫一行 `rate_limit_unavailable`，可以接受）、沒有 Static Assets（每個網址都跑 Worker）。停止收過卡只擋網站的介面：寫入的門直接問物件，物件重建完就收。
+設定和部署的 Worker 不同的地方只有這些：物件的名稱 `test-measure`、停止收過卡（重建要）、重建的名稱 `measure-1`、每分鐘的使用統計上限和全站的總量上限（`CARD_PROOF_STARTS_PER_MINUTE`）都是 100,000（能設的最大值）、沒有照 IP 的上限（綁定不在時放行，每個請求寫一行 `rate_limit_unavailable`，可以接受）、沒有 Static Assets（每個網址都跑 Worker）。停止收過卡只擋網站的介面：寫入的門直接問物件，物件重建完就收。
 
 ## 在本機先跑一次
 
@@ -51,7 +51,7 @@ cd worker
 node --experimental-strip-types measure/smoke.ts
 ```
 
-[`smoke.ts`](smoke.ts) 用部署時做的同一份設定在本機的 workerd 跑這個建置，密碼是那一次自己產生的，然後跑 `load.ts all --quick`（2,000 筆、每一級 3 秒、計數一分鐘）。不對外送任何請求，約 3 分鐘。不是 `pnpm test` 的一部分。
+[`smoke.ts`](smoke.ts) 用部署時做的同一份設定在本機的 workerd 跑這個建置，密碼是那一次自己產生的，然後跑 `load.ts all --quick`（2,000 筆、每一級 3 秒、使用統計一分鐘）。不對外送任何請求，約 3 分鐘。不是 `pnpm test` 的一部分。
 
 2026-11-27 在開發用的 Mac 上跑的（本機的 workerd 不限 CPU 和記憶體，**只說明每一步走得通和量級**，不是 Cloudflare 上的數字）：
 
@@ -60,14 +60,14 @@ node --experimental-strip-types measure/smoke.ts
 - 單獨複製 2,000 張卡片的卡片狀態表，往返 6 到 8 ms（只讀一列的請求 2 到 6 ms）
 - 頁面：同時 2 個每秒 628 個、4 個每秒 702 個，p99 12 ms
 - 寫入：同時 1 個每秒 88 筆、2 個每秒 132 筆；旁邊 5 個讀頁面的從每秒約 700 個掉到 442、327
-- 計數：同時 2 個，一分鐘送了 40,920 筆、明細檔收了 40,920 筆
+- 使用統計：同時 2 個，一分鐘送了 40,920 筆、明細檔收了 40,920 筆
 - 公布 2,600 多張卡片 0.3 秒，一個請求最久等了 250 到 290 ms
 
 ## 維護者要做的
 
 一次做完約一到兩小時（產生和重建十萬筆的時間還不知道，本機的比例推是十幾分鐘）。費用：儲存桶存 2 GB 一天、百萬次以下的請求，可以忽略。
 
-**之前（在 Cloudflare 的儀表板，ADR-0029：後台以外的設定由維護者做）**
+**之前（在 Cloudflare 的儀表板，ADR-0029：後端以外的設定由維護者做）**
 
 1. R2 → 建兩個儲存桶：`iamreal-measure-data`、`iamreal-measure-logs`。位置 Automatic、存放等級 Standard；**不設**公開網域、CORS、生命週期規則
 2. Workers & Pages → 建一個 Worker，名稱 `iamreal-measure`，用 Hello World 的範本。先有這個 Worker，下一步的權杖才能只限定它。它的 `workers.dev` 網址（`https://iamreal-measure.<子網域>.workers.dev`）記下來
@@ -103,7 +103,7 @@ node --experimental-strip-types measure/smoke.ts
    - 同一頁的 Memory usage（文件說是 V8 isolate 的記憶體，P50 到 P999：[Durable Objects metrics](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/)）在 `publish` 那幾分鐘和之前比。#196 要知道 SQLite 複製表用的記憶體算不算在 isolate 的 128 MB 裡（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)）：`size` 那一步印的 `cards` 表的位元組，複製時如果算在 isolate 裡，這張圖會多出差不多那麼多；沒有多出來，就是不算在這張圖裡（但不等於 Cloudflare 不算它，兩種都記下來）。Workers 的 Metrics 上「Exceeded Memory」有沒有出現也記下來
    - rows read / rows written 在 `publish` 那幾分鐘的數字：裡面有 `publish` 印的那幾百個 `GET /api/v1/fingerprint`（各讀 `published` 的一列），扣掉
    - Workers & Pages → `iamreal-measure` → Metrics：CPU 時間、錯誤
-   - 同一個 namespace 的 `Counts`：計數那一段的 CPU 時間和記憶體
+   - 同一個 namespace 的 `Counts`：使用統計那一段的 CPU 時間和記憶體
 8. 把第 6 步的檔和第 7 步的數字交給維護者，寫進 `worker/README.md`。檔裡沒有 IP、密碼和帳號；截圖不要有帳號名稱
 
 **量完刪掉（當天）**

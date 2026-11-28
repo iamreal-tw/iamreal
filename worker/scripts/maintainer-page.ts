@@ -6,7 +6,7 @@
 //   node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <file>]
 //
 // - The totals are in the bucket that is not public, under `count-totals/`
-//   (README.md, "計數的加總"). They are read with the token of the
+//   (README.md, "使用統計的加總"). They are read with the token of the
 //   connection log's query (scripts/connection-log.ts, README.md,
 //   "查連線紀錄"): "Object Read only" on the bucket iamreal-test-logs, and
 //   nothing wider. Its keys are in the maintainer's file, never in the
@@ -233,7 +233,7 @@ function operations(s: Snapshot): string {
           "清冊存檔：每把發證金鑰最新的一行",
         );
   const runRow = (name: string, r: Run | null): string[] => (r === null ? [escape(name), "讀不到", "", ""] : [escape(name), escape(r.conclusion), escape(r.created_at), `<a href="${escape(r.html_url)}">執行紀錄</a>`]);
-  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的重驗（reverify）", s.runs.reverify), runRow("外部檢查（watch-test）", s.runs.watch)], "最近一次執行（GitHub）");
+  const runs = table(["工作", "結果", "開始的時間（UTC）", ""], [runRow("每天的獨立驗證（reverify）", s.runs.reverify), runRow("外部檢查（watch-test）", s.runs.watch)], "最近一次執行（GitHub）");
   return `${fp}${crl}${runs}`;
 }
 
@@ -391,10 +391,10 @@ export function pageOf(s: Snapshot): string {
   // Each section: its id, its name in the list at the top, its heading, a line under it, and what it holds.
   const sections: readonly [string, string, string, string | null, string][] = [
     ["operations", "營運的狀況", "營運的狀況", "都來自公開的檔和公開的執行紀錄。", operations(s)],
-    ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆計數的那一天。", cardProofs(s.days)],
+    ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆使用統計的那一天。", cardProofs(s.days)],
     ["reasons", "原因", "停下來和重試的原因", `這 ${days} 天加起來，次數多的在前；沒有發生的不列。`, reasons(s.days)],
     ["durations", "花了多久", "花了多久", `這 ${days} 天加起來，每一級幾次（spec/counts.md「Durations」）。`, durations(s.days)],
-    ["clients", "客戶端", "各客戶端的計數", "每天收下的計數筆數；「每分鐘的檔」是那一天有幾個檔，「沒留下」是超過每分鐘的上限沒有留下的筆數。", clients(s.days)],
+    ["clients", "客戶端", "各客戶端的使用統計", "每天收下的使用統計筆數；「每分鐘的檔」是那一天有幾個檔，「沒留下」是超過每分鐘的上限沒有留下的筆數。", clients(s.days)],
     ["cells", "型號、版本、讀卡機", "型號、版本、讀卡機", `每月的檔；每一天每一種分法只留嘗試最多的 ${KEPT_PER_DAY} 個值，其餘的在 other。`, cells(s.months)],
     ["pages", "頁面和來源", "頁面瀏覽和來源", null, pages(s.days)],
     ["cards", "每張島民證明", "每張島民證明", null, cards(s.days, s.months)],

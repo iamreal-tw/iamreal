@@ -1,12 +1,12 @@
 # 用真的證明走完整條路的測試資料
 
-給 `worker/test/records-real.test.ts` 用（Go 的舊後台刪掉之前是它的 `e2e_test.go`）：廢止清冊、十三次過卡的請求，每一次都帶真的證明。發證金鑰和卡片金鑰都是當場產生的拋棄式金鑰，私鑰沒有留下；憑證和清冊是合成的。**沒有任何真實憑證或清冊的內容。** 兩把發證金鑰只在測試裡注入：Worker 的測試建置（`worker/test/build.ts`）、重驗指令經由 `verifier.NewWithIssuers`（只在建置標籤 `iamrealtest` 下存在）；部署的 Worker 和正式的執行檔不認得它們。
+給 `worker/test/records-real.test.ts` 用（Go 的舊後端刪掉之前是它的 `e2e_test.go`）：廢止清冊、十三次過卡的請求，每一次都帶真的證明。發證金鑰和卡片金鑰都是當場產生的拋棄式金鑰，私鑰沒有留下；憑證和清冊是合成的。**沒有任何真實憑證或清冊的內容。** 兩把發證金鑰只在測試裡注入：Worker 的測試建置（`worker/test/build.ts`）、獨立驗證指令經由 `verifier.NewWithIssuers`（只在建置標籤 `iamrealtest` 下存在）；部署的 Worker 和正式的執行檔不認得它們。
 
 | 檔案 | 內容 |
 |---|---|
 | `crl/` | 三份清冊，測試由假的內政部伺服器提供給鏡像 |
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊 |
-| `card-proofs.json` | 十三次過卡：後台的時鐘（台灣時間）、題目的 16 個亂數位元組、送出的內容（`POST /api/v1/records` 的請求，帶整份帳號清單）、預期的回應（成功時每個平台的種類，失敗時錯誤代碼） |
+| `card-proofs.json` | 十三次過卡：後端的時鐘（台灣時間）、題目的 16 個亂數位元組、送出的內容（`POST /api/v1/records` 的請求，帶整份帳號清單）、預期的回應（成功時每個平台的種類，失敗時錯誤代碼） |
 | `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
 | `generate.go` | 產生上面這些檔案的程式 |
 
@@ -22,7 +22,7 @@ B 和 C 廢止的序號相同，所以樹根相同。兩張卡片的序號都不
 
 ## 過卡
 
-題目由後台發：測試把後台的亂數來源換成 `card-proofs.json` 裡的 16 個位元組，後台發出的題目就是證明當初用的那一個。
+題目由後端發：測試把後端的亂數來源換成 `card-proofs.json` 裡的 16 個位元組，後端發出的題目就是證明當初用的那一個。
 
 場合是測試的證明紀錄的 `iamreal-test:public:0__________`，平台有 `test-example` 和 `threads`。
 
@@ -40,9 +40,9 @@ B 和 C 廢止的序號相同，所以樹根相同。兩張卡片的序號都不
 | 10 | 2026-11-24 09:30 | G3 的卡 | `test-example:c-d` | `201` `test-example refresh, threads withdraw` |
 | 11 | 2026-11-24 11:00 | G3 的卡 | `test-example:c-d`、`threads:dave` | `201` `test-example refresh, threads refresh` |
 | 12 | 2026-11-24 11:30 | G3 的卡 | （空的清單） | `201` `test-example withdraw, threads withdraw` |
-| 13 | 2026-11-24 12:00 | G3 的卡 | `threads:dave` | `400` `daily_limit`（證明驗得過、紀錄規則接受；後台不寫入一張卡片同一天的第 4 筆，G3 的卡這一天已經寫入 3 筆） |
+| 13 | 2026-11-24 12:00 | G3 的卡 | `threads:dave` | `400` `daily_limit`（證明驗得過、紀錄規則接受；後端不寫入一張卡片同一天的第 4 筆，G3 的卡這一天已經寫入 3 筆） |
 
-G2 的卡的清冊 A 是 2026-11-20 的，所以 G2 的過卡都在 11-23 以前（之後後台會回 `crl_stale`）。
+G2 的卡的清冊 A 是 2026-11-20 的，所以 G2 的過卡都在 11-23 以前（之後後端會回 `crl_stale`）。
 
 每一次預期 `201`、清單不是空的過卡，測試先送同一份證明配上別的清單：最後一個帳號的名稱改成 `carl`，`400` `proof`；兩個帳號時再送少一個帳號的（`proof`）和順序對調的（`malformed`）。題目仍然可以用，最後送原本的。
 

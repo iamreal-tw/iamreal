@@ -5,7 +5,7 @@ app 網域（`GLOSSARY.md`「app 網域」，ADR-0040）上給人看的那一頁
 - app 網域上除了兩個給系統讀的檔（`/.well-known/assetlinks.json`、`/.well-known/apple-app-site-association`），每一個網址都是這一頁，狀態碼 `200`，帶查詢字串的也一樣。`/.well-known/` 底下的其他網址是 `404`
 - 不看是哪一種手機、不自動轉址：兩個商店的連結都列出來，看的人自己選
 - 沒有導覽列和頁尾：app 網域上除了這一頁沒有別的頁面，網站的連結都在「回到」那一行
-- 不送計數，不放連結預覽
+- 不送使用統計，不放連結預覽
 - 正式的那一頁（`app.iamreal.tw`）上線時才做，第一版的句子在 [#135](https://github.com/iamreal-tw/iamreal/issues/135)
 
 ## 測試網站（`test-app.iamreal.tw`）

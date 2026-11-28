@@ -1,4 +1,4 @@
-// The counts' totals (ADR-0032, ADR-0039; README.md, "計數的加總"): the
+// The counts' totals (ADR-0032, ADR-0039; README.md, "使用統計的加總"): the
 // hourly schedule reads the files of counts (counts.ts), which the bucket's
 // lifecycle rule deletes after 31 days, and writes totals under
 // `count-totals/`, where no rule deletes. A total holds no IP address and no

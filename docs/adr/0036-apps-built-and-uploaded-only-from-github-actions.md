@@ -19,7 +19,7 @@ status: accepted（部分由 ADR-0040 取代）
 | 簽的場合字串 | `iamreal-test:public:0` | `iamreal:public:0` |
 | 發到哪裡 | TestFlight、Google Play 的測試軌道；永遠不發到正式軌道 | App Store、Google Play 的正式軌道 |
 
-- **環境在建置時寫死。** app 裡沒有切換環境的設定，後台也不能叫 app 換環境（ADR-0035）。
+- **環境在建置時寫死。** app 裡沒有切換環境的設定，後端也不能叫 app 換環境（ADR-0035）。
 - **兩個 app 能同時裝在一支手機上**，各自只認自己那個環境的 app 網域。Android 的文件寫明不同的 application ID 是不同的 app（[Configure the app module](https://developer.android.com/build/configure-app-module)）；iOS 沒有明講，要實機測。
 - **識別碼不帶服務的名稱。** 上架之後識別碼改不了，名稱可以改。
 
@@ -42,7 +42,7 @@ status: accepted（部分由 ADR-0040 取代）
 - **顯示的版本用日期**，例如 `2026.11.20`，月、日不補零（`2026.11.5`）。同一天上傳第二次，版本不變，靠 `build` 分：iOS 的版本只收三個整數（「The required format is three period-separated integers」，[CFBundleShortVersionString](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)），`2026.11.20.1` 傳不上去；Android 跟著一樣。網站的標籤照 ADR-0029，同一天第二次加 `.1`。
 - **`build` 是兩個 app 各自遞增的整數**（ADR-0035）。
 - **標籤兩個 app 分開**：`android/v2026.11.20`、`ios/v2026.11.20`。不和網站的 `v*` 共用。
-- **app 和網站的版本不互相對應。** 兩邊靠後台的介面和 `config` 相容。
+- **app 和網站的版本不互相對應。** 兩邊靠後端的介面和 `config` 相容。
 
 ## 金鑰分層
 

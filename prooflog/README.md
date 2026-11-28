@@ -2,18 +2,18 @@
 
 紀錄規則（`spec/record-rules.md`）的參考實作：讀一份紀錄檔案，檢查整份檔案，逐筆套用規則，算出每張卡片和每個帳號的現況。一筆紀錄是一張卡片的整份帳號清單（每個平台最多一個帳號）；規則對平台表上的每個平台都看一次，清單裡沒有的平台就是收回。
 
-**這個目錄讓人檢查的事：拿快照重算，得到相同的現況。** 只引用 `verifier/`，不需要後台。後台每天公開的卡片狀態檔，也拿這裡算出來的狀態逐張比。
+**這個目錄讓人檢查的事：拿快照重算，得到相同的現況。** 只引用 `verifier/`，不需要後端。後端每天公開的卡片狀態檔，也拿這裡算出來的狀態逐張比。
 
 ## 內容
 
 | 檔案 | 內容 |
 |---|---|
-| `file.go` | `ReadFile`：整份檔案的檢查。逐行、照表格的順序（`line`、`seq`），回報第一個失敗的行號和代碼；有效的檔案回傳紀錄和指紋。一行的檢查是 `ReadLine`，後台寫入每一筆之前也用它 |
-| `published.go` | 指紋（`NextFingerprint`、`Fingerprint`，`spec/record.md`「Record hash and the proof log fingerprint」）和公布的證明紀錄（`DirectoryFiles`：每 1,000 筆一個紀錄檔，檔名是這一檔之前的筆數；每個紀錄檔和它的雜湊清單是一組 `DirectoryPart`；雜湊清單的目錄名稱是 `HashListDir`）。重驗指令拿它核對雜湊清單，後台的每日快照拿它寫檔 |
-| `cardstate.go` | 卡片狀態檔（`spec/record-rules.md`「The card state file」）。`CardRow` 是一列：卡片、它的狀態（`CardState`，平台表上每個平台一個名額）、最後一筆有效紀錄的序號 `LastSeq`。`ReadCardStateFile`：整份檔案的檢查，逐行、先 `line` 再 `order`，回報第一個失敗的行號和代碼；一列的檢查和證明紀錄的一行相同：解析、逐項照格式檢查、照範本重寫（名額照平台代號排、不列初始狀態的名額）再比位元組。格式只檢查每一項自己的寫法，不檢查是不是規則留得下來的狀態（`switch_count` 6、`slots` 是空的都讀得進來），比對時那張卡片會被指出來。`CardStateFile`：從列寫出整份檔案，自己排序。`CompareCardStates`：拿檔案的列、指紋檔那一行的筆數、重驗做到的筆數 N、自己算出來的列，照規格「Comparing」的表格（第一列：列的 `last_seq` 超過 `count` 就是 `different`，在任何跳過之前）給每張卡片 `same`、`skipped`、`different`，不同的卡片附上哪幾項不同（給人看，不是結果的一部分）；`Passes` 是沒有任何一張 `different` |
-| `rules.go` | `Rules`：一次套用一筆。`NewRules(proofLog, …)` 帶證明紀錄的種類，因為事件規則要看平台表上的每個平台。每筆紀錄依序跑五項檢查（`proof`、`challenge_reused`、`root`、`date_order`、`empty`／`switch_limit`）。第 4 項有兩個條件，同一個代碼：不早於證明紀錄裡最晚的有效日期的 4 天前，也不早於這張卡片自己的 `last_card_proof`。所以一張卡片的有效紀錄日期不往回。規則不數一張卡片一天幾筆：那是後台的政策（`worker/`）。第 5 項對平台表上的每個平台（照代號排）拿清單裡那個平台的帳號和名額在這筆之前的狀態比，全部算在副本上：任何一個平台被擋下，整筆 `switch_limit`；每個平台都沒有結果，整筆 `empty`；否則有效，結果是每個平台的（平台、種類、帳號），種類照事件表第一個符合的列：`first`、`refresh`、`switch`（換成上次宣告的以外的帳號，不看日期；每個平台終身 `MaxSwitches` = 5 次，沒有時間窗口）、擋下，清單裡沒有的平台是 `withdraw`。有效才一次寫回所有平台。`Check` 只回答「這一筆接在後面會怎樣」、不改狀態；`CheckWithCard` 是同一個答案，有效時再加上這張卡片套用後的狀態（和套用後 `Card` 回傳的相同），也不改狀態，後台寫衍生表用；`Apply` 套用；`Card` 回傳一張卡片的狀態（`last_card_proof`，和平台表上每個平台一個名額：現在的帳號、上次宣告的帳號、`switch_count`）；`CardRows` 回傳每張有有效紀錄的卡片的狀態和最後一筆有效紀錄的序號，照卡片狀態檔的順序，重驗拿它和卡片狀態檔比；`AccountCards(場合, 平台, 帳號名稱)` 回傳目前在那個平台宣告這個帳號的卡片數（後台送出成功的回應裡的 `account_cards`），從套用時維護的索引回答，不掃過所有卡片；`State` 輸出每張卡片（現在的清單）和每個帳號（平台、帳號名稱）的現況，排序一律照位元組。整份證明紀錄的 `Apply` 就是對每一筆呼叫 `Rules.Apply`，`Check` 把檔案的檢查和規則接起來，回報裡帶著 `CardRows` 的結果（`Cards`） |
+| `file.go` | `ReadFile`：整份檔案的檢查。逐行、照表格的順序（`line`、`seq`），回報第一個失敗的行號和代碼；有效的檔案回傳紀錄和指紋。一行的檢查是 `ReadLine`，後端寫入每一筆之前也用它 |
+| `published.go` | 指紋（`NextFingerprint`、`Fingerprint`，`spec/record.md`「Record hash and the proof log fingerprint」）和公布的證明紀錄（`DirectoryFiles`：每 1,000 筆一個紀錄檔，檔名是這一檔之前的筆數；每個紀錄檔和它的雜湊清單是一組 `DirectoryPart`；雜湊清單的目錄名稱是 `HashListDir`）。獨立驗證指令拿它核對雜湊清單，後端的每日快照拿它寫檔 |
+| `cardstate.go` | 卡片狀態檔（`spec/record-rules.md`「The card state file」）。`CardRow` 是一列：卡片、它的狀態（`CardState`，平台表上每個平台一個名額）、最後一筆有效紀錄的序號 `LastSeq`。`ReadCardStateFile`：整份檔案的檢查，逐行、先 `line` 再 `order`，回報第一個失敗的行號和代碼；一列的檢查和證明紀錄的一行相同：解析、逐項照格式檢查、照範本重寫（名額照平台代號排、不列初始狀態的名額）再比位元組。格式只檢查每一項自己的寫法，不檢查是不是規則留得下來的狀態（`switch_count` 6、`slots` 是空的都讀得進來），比對時那張卡片會被指出來。`CardStateFile`：從列寫出整份檔案，自己排序。`CompareCardStates`：拿檔案的列、指紋檔那一行的筆數、獨立驗證做到的筆數 N、自己算出來的列，照規格「Comparing」的表格（第一列：列的 `last_seq` 超過 `count` 就是 `different`，在任何跳過之前）給每張卡片 `same`、`skipped`、`different`，不同的卡片附上哪幾項不同（給人看，不是結果的一部分）；`Passes` 是沒有任何一張 `different` |
+| `rules.go` | `Rules`：一次套用一筆。`NewRules(proofLog, …)` 帶證明紀錄的種類，因為事件規則要看平台表上的每個平台。每筆紀錄依序跑五項檢查（`proof`、`challenge_reused`、`root`、`date_order`、`empty`／`switch_limit`）。第 4 項有兩個條件，同一個代碼：不早於證明紀錄裡最晚的有效日期的 4 天前，也不早於這張卡片自己的 `last_card_proof`。所以一張卡片的有效紀錄日期不往回。規則不數一張卡片一天幾筆：那是後端的政策（`worker/`）。第 5 項對平台表上的每個平台（照代號排）拿清單裡那個平台的帳號和名額在這筆之前的狀態比，全部算在副本上：任何一個平台被擋下，整筆 `switch_limit`；每個平台都沒有結果，整筆 `empty`；否則有效，結果是每個平台的（平台、種類、帳號），種類照事件表第一個符合的列：`first`、`refresh`、`switch`（換成上次宣告的以外的帳號，不看日期；每個平台終身 `MaxSwitches` = 5 次，沒有時間窗口）、擋下，清單裡沒有的平台是 `withdraw`。有效才一次寫回所有平台。`Check` 只回答「這一筆接在後面會怎樣」、不改狀態；`CheckWithCard` 是同一個答案，有效時再加上這張卡片套用後的狀態（和套用後 `Card` 回傳的相同），也不改狀態，後端寫衍生表用；`Apply` 套用；`Card` 回傳一張卡片的狀態（`last_card_proof`，和平台表上每個平台一個名額：現在的帳號、上次宣告的帳號、`switch_count`）；`CardRows` 回傳每張有有效紀錄的卡片的狀態和最後一筆有效紀錄的序號，照卡片狀態檔的順序，獨立驗證拿它和卡片狀態檔比；`AccountCards(場合, 平台, 帳號名稱)` 回傳目前在那個平台宣告這個帳號的卡片數（後端送出成功的回應裡的 `account_cards`），從套用時維護的索引回答，不掃過所有卡片；`State` 輸出每張卡片（現在的清單）和每個帳號（平台、帳號名稱）的現況，排序一律照位元組。整份證明紀錄的 `Apply` 就是對每一筆呼叫 `Rules.Apply`，`Check` 把檔案的檢查和規則接起來，回報裡帶著 `CardRows` 的結果（`Cards`） |
 
-**這是規則的 Go 實作，重驗的人用它。** 重驗的人用 `Check`（整份檔案）。後台（`worker/`）用 TypeScript 的那一份（`protocol/`），手機用 Rust 的那一份（`device-core/`）；三份互不引用，只共用 `spec/` 和它的標準答案。後台的那一份和這裡逐筆相同，由 `worker/test/sequence.test.ts` 拿一串固定種子產生的長序列比對。
+**這是規則的 Go 實作，獨立驗證的人用它。** 獨立驗證的人用 `Check`（整份檔案）。後端（`worker/`）用 TypeScript 的那一份（`protocol/`），手機用 Rust 的那一份（`device-core/`）；三份互不引用，只共用 `spec/` 和它的標準答案。後端的那一份和這裡逐筆相同，由 `worker/test/sequence.test.ts` 拿一串固定種子產生的長序列比對。
 
 ## 兩個介面
 

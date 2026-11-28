@@ -2,7 +2,7 @@
 
 驗證一筆紀錄：檢查一行紀錄的寫法、算紀錄的雜湊、從紀錄的欄位重建證明的公開輸入，再用 `bb verify` 驗證明。
 
-**這個目錄讓人檢查的事：任何人都能重驗一筆紀錄。** 照 `spec/` 實作，不需要後台。照紀錄規則算整份證明紀錄的程式在 `prooflog/`，把兩者接起來的指令在 `cmd/iamreal-verify/`。
+**這個目錄讓人檢查的事：任何人都能獨立驗證一筆紀錄。** 照 `spec/` 實作，不需要後端。照紀錄規則算整份證明紀錄的程式在 `prooflog/`，把兩者接起來的指令在 `cmd/iamreal-verify/`。
 
 ## 內容
 
@@ -109,13 +109,13 @@ IAMREAL_BB=/path/to/bb IAMREAL_CRS=/path/to/crs go test ./verifier   # 用指定
 |---|---|
 | `ParseLine(line, proofLog)` | 檢查一行（含 `LF`），回傳紀錄；錯誤代表這行格式錯誤 |
 | `(*Record).Line()`、`Hash()`、`HashPreimage()`、`Date()`、`CheckValues(proofLog)`、`ProofBytes()`、`Equal(o)` | 照樣板寫回、紀錄雜湊、日期、逐欄檢查、解出證明、比較兩筆（`nil` 和空的清單相同） |
-| `Account`、`AccountsText`、`CheckAccounts(proofLog, accounts)`、`ReadAccountsText`、`AccountOn` | 帳號清單：照樣板寫出、對平台表檢查、讀回只有一種寫法的清單（後台的資料庫用）、某個平台的帳號 |
+| `Account`、`AccountsText`、`CheckAccounts(proofLog, accounts)`、`ReadAccountsText`、`AccountOn` | 帳號清單：照樣板寫出、對平台表檢查、讀回只有一種寫法的清單（後端的資料庫用）、某個平台的帳號 |
 | `New(Config)` | 用編進程式的發證金鑰建驗證器；檢查 `bb` 的版本和通用參數 |
 | `(*Verifier).VerifyRecord(r)` | 驗證一筆格式正確的紀錄：`nil` 是通過，`*Rejection` 是不通過（紀錄規則的 `proof`），其他錯誤是驗證器自己跑不起來 |
 | `PublicInputs(r)`、`EncodePublicInputs` | 從紀錄重建公開輸入、寫成 `bb` 讀的二進位格式 |
 | `ParseChallenge`、`CurrentTime`、`ParseDate` | 題目和日期 |
 | `LookupScope`、`Scopes`、`ScopePacked` | 場合 |
-| `Platforms`、`LookupPlatform` | 平台表（照代號排序）：代號、顯示名稱、帳號名稱格式的字串（`UsernameFormat`，和規格的表一字不差，後台的 `config` 送出它）和檢查函式（`ValidUsername`；兩者一致由 `platforms_test.go` 檢查） |
+| `Platforms`、`LookupPlatform` | 平台表（照代號排序）：代號、顯示名稱、帳號名稱格式的字串（`UsernameFormat`，和規格的表一字不差，後端的 `config` 送出它）和檢查函式（`ValidUsername`；兩者一致由 `platforms_test.go` 檢查） |
 | `DeclarationCode(scope, accounts, challenge)`、`DeclarationPreimage`、`DeclarationCodePacked` | 宣告碼 |
 | `ParseScopedID`、`ScopedIDText`、`ShortID`、`ReadShortIDInURL` | 匿名編號 |
 | `Issuers`、`AcceptedCircuits`、`LookupCircuit`、`ModulusLimbs` | 編進程式的表 |
