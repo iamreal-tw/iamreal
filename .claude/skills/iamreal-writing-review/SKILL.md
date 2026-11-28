@@ -1,7 +1,6 @@
 ---
 name: iamreal-writing-review
 description: Editorial and Fact Review of the outward-facing text in a diff, reported side by side.
-disable-model-invocation: true
 argument-hint: "[base, default main] [-- paths]"
 ---
 
