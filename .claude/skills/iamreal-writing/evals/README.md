@@ -9,11 +9,12 @@
 
 ## 怎麼跑
 
-1. 開一個沒有 `evals/` 的副本，改寫的 agent 就讀不到答案：
+1. 開一個副本，拿掉 `evals/` 和研究筆記（它開頭的對照表就是答案），改寫的 agent 就讀不到答案：
 
    ```sh
    git worktree add --detach ../iamreal-writing-eval
    rm -r ../iamreal-writing-eval/.claude/skills/iamreal-writing/evals
+   rm ../iamreal-writing-eval/docs/research/writing-framework-2026-11-28.md
    ```
 
 2. 在副本裡開一個新的 Claude Code，貼上下面的提示，後面接 `inputs.md` 的全文：
