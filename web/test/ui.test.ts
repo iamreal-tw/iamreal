@@ -285,7 +285,7 @@ describe("your accounts (step 4)", () => {
     );
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
-      ["請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡終身最多只能更換 5 次。"],
+      ["請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。"],
     );
     assert.equal(v.dailyLimit, null);
   });
@@ -310,7 +310,7 @@ describe("your accounts (step 4)", () => {
       [[null, "@alice", false, null]],
     );
     assert.equal(text(v.last), "上次過卡是 12 天前");
-    assert.equal(t(v.refreshNote), "宣告帳號不變，把島民證明上的日期更新成今天。");
+    assert.equal(t(v.refreshNote), "宣告的帳號不變，把島民證明上的日期更新成今天。");
     assert.equal(v.switchAccount, true);
     assert.equal(t(v.withdraw!), "收回對 @alice 的宣告");
     assert.equal(v.editList, false);
@@ -346,7 +346,7 @@ describe("your accounts (step 4)", () => {
     );
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
-      ["填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡終身最多只能更換宣告的帳號 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
+      ["填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
     );
   });
 
@@ -362,11 +362,11 @@ describe("your accounts (step 4)", () => {
     );
     assert.deepEqual(
       never.notes.map((n) => n.map(t).join("")),
-      ["一張卡片在每個平台只能宣告一個帳號，之後改成別的帳號是更換。一張卡終身最多只能更換宣告的帳號 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
+      ["一張卡片在每個平台只能宣告一個帳號，之後改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
     );
     const nothing = fillOf(accountsView(status([slot(EXAMPLE), slot(THREADS, { lastDeclared: "bob" })])));
     assert.deepEqual(leadOf(nothing), ["這張卡片目前沒有宣告任何帳號。", "填上你要宣告的帳號，至少一個。沒有要宣告的平台留空白。"]);
-    assert.deepEqual(nothing.notes[0]!.map(t).join(""), "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡終身最多只能更換宣告的帳號 5 次。");
+    assert.deepEqual(nothing.notes[0]!.map(t).join(""), "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。");
   });
 
   test("改成別的帳號: the account now, an empty field, what it does and the switches left after it", () => {
@@ -374,7 +374,7 @@ describe("your accounts (step 4)", () => {
     assert.equal(t(v.title), "你的 Threads 帳號");
     assert.equal(t(v.intro), "這張卡片目前宣告 @alice。");
     assert.deepEqual([v.row!.platform, v.row!.current, v.row!.editable, v.row!.preview, v.row!.lines], ["threads", "", true, true, []]);
-    assert.deepEqual(v.lines.map(t), ["改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡終身最多更換 5 次，這次之後還可以更換 3 次。"]);
+    assert.deepEqual(v.lines.map(t), ["改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。"]);
     assert.equal(t(v.previewNote!), "請預覽你的 Threads 個人檔案，避免打錯帳號。");
     // The last one.
     assert.deepEqual(switchView(status([declared("alice", { switchCount: 4 })])).lines.map(t)[1], "用掉最後一次更換。這次之後，這個平台不能再更換。");
@@ -561,7 +561,7 @@ describe("confirm (step 5)", () => {
     assert.equal(one.listedTogether, false);
     assert.equal(one.withdrawStays, false);
     assert.deepEqual(pointsOf(one), [
-      "歷史證明紀錄無法刪除，依然看得出這張卡片過去曾宣告過的帳號。",
+      "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
       "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
       "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
     ]);
@@ -622,7 +622,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const v = doneView(done(same, [k("threads", "refresh", "alice")]), "Threads");
     assert.equal(v.short, true);
     assert.equal(t(v.stillThere!), "你的 Threads 個人檔案上，還有這個連結嗎？");
-    assert.equal(t(v.why), "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。");
+    assert.equal(t(v.why), "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。");
     // The whole step: anything else, more than one platform, the kinds not read, what was recorded differs.
     const sw = [crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 4 })];
     assert.equal(doneView(done(sw, [k("threads", "switch", "carol.tw")]), "Threads").short, false);
@@ -667,7 +667,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual([t(several.hangTitle), t(several.why)], [COPY.hang.title, COPY.done.anyone]);
     assert.deepEqual(several.card, [{ name: "Threads", account: "@alice", raw: false }]);
     const one = doneView(done(expected, [k("threads", "first", "alice")]), "Threads");
-    assert.deepEqual([t(one.hangTitle), t(one.why)], ["把證明掛上你的 Threads 個人檔案", "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。"]);
+    assert.deepEqual([t(one.hangTitle), t(one.why)], ["把證明掛上你的 Threads 個人檔案", "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。"]);
     assert.deepEqual(one.card, [{ name: null, account: "@alice", raw: false }]);
     assert.equal(t(one.recordedOn), "2026-11-16 記進了證明紀錄。");
   });

@@ -2407,14 +2407,14 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   // The words of design/copy/card-proof.md, steps 6 and 7, as written there.
   const hangTitle = await page.text("[data-step=\"hang\"] h1");
   check(hangTitle === "把證明掛上你的 Threads 個人檔案", `step 6, one platform: the heading "${hangTitle}"`);
-  check((await page.text("[data-why-hang]")) === "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
+  check((await page.text("[data-why-hang]")) === "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
   check((await page.text("[data-new-card]")) === "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。", "step 6: a new card's new link");
   check((await page.eval<string>("document.title")) === "把證明掛上你的 Threads 個人檔案", "step 6: the page's title");
   await page.clickButton(C.common.next);
   await waitStep("done", "the last step");
   check((await page.text("[data-step=\"done\"] h1")) === "恭喜你完成島民證明", "the last step: 恭喜你完成島民證明");
   const invite = await page.text("[data-invite]");
-  check(/^這是第 [1-9][0-9,]* 張島民證明，感謝你的參與。愈多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。$/.test(invite), `the last step: "${invite}"`);
+  check(/^這是第 [1-9][0-9,]* 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。$/.test(invite), `the last step: "${invite}"`);
   check((await page.text()).includes("越久沒過卡，說服力越低。每次過卡，島民證明上的日期就會更新成今天。"), "the last step: why come back");
 });
 

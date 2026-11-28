@@ -61,7 +61,7 @@ class ConfirmViewTest {
         val view = messages.confirmView(list(row("threads", "withdraw", "alice", current = "alice")), one)
         assertEquals("按下後，證明紀錄會公開記下這張卡片不再宣告任何帳號：", view.intro)
         assertEquals(
-            listOf<Pair<String, String?>>("歷史證明紀錄無法刪除，依然看得出這張卡片過去曾宣告過的帳號。" to null, notIdentifiable to null, "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。" to null),
+            listOf<Pair<String, String?>>("過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。" to null, notIdentifiable to null, "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。" to null),
             points(view),
         )
         assertEquals("收回對 @alice 的宣告", view.button)

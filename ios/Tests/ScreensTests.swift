@@ -208,7 +208,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片還沒有宣告過帳號。",
             "填上你要宣告的 Threads 帳號。",
             "Threads", "預覽",
-            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡終身最多只能更換 5 次。",
+            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。",
             "下一步",
             "取消",
         ])
@@ -243,7 +243,7 @@ final class ScreensTests: XCTestCase {
             "@alice",
             "上次過卡是 12 天前",
             "更新島民證明",
-            "宣告帳號不變，把島民證明上的日期更新成今天。",
+            "宣告的帳號不變，把島民證明上的日期更新成今天。",
             "改成別的帳號",
             "收回對 @alice 的宣告",
             "取消",
@@ -251,7 +251,7 @@ final class ScreensTests: XCTestCase {
         // One main button; the other two are links under it.
         XCTAssertEqual(Array(screen.blocks.suffix(4)), [
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
-            .small("宣告帳號不變，把島民證明上的日期更新成今天。"),
+            .small("宣告的帳號不變，把島民證明上的日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
             .action(Button(label: "收回對 @alice 的宣告", action: .withdraw)),
         ])
@@ -268,7 +268,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片目前宣告 @alice。",
             "改成別的帳號",
             "Threads", "預覽",
-            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡終身最多更換 5 次，這次之後還可以更換 3 次。",
+            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -340,7 +340,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertFalse(screen.inSteps, "no 第 N 步，共 8 步")
         XCTAssertEqual(screen.texts, [
             "把證明掛上你的 Threads 個人檔案",
-            "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。",
+            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "iamreal.tw/p/7K2Q9FM4XD",
             "複製證明連結",
             "打開 Threads",
@@ -376,7 +376,7 @@ final class ScreensTests: XCTestCase {
             "Threads", "@alice",
             "上次過卡是 12 天前",
             "更新島民證明",
-            "宣告帳號不變，把島民證明上的日期更新成今天。",
+            "宣告的帳號不變，把島民證明上的日期更新成今天。",
             "修改帳號清單",
             "取消",
         ])
@@ -386,7 +386,7 @@ final class ScreensTests: XCTestCase {
             "這是這張卡片目前宣告的帳號。",
             "test-example", "alice-b", "這一頁還不認得這個平台。這個帳號會原樣保留，在這裡不能修改。",
             "Threads", "預覽", "更換過 1 次，還可以更換 4 次。",
-            "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡終身最多只能更換宣告的帳號 5 次。",
+            "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -428,7 +428,7 @@ final class ScreensTests: XCTestCase {
             "Threads", "@alice", "收回",
             "日期", "2026-11-16",
             "島民編號", "7K2Q9FM4XD 開頭",
-            "歷史證明紀錄無法刪除，依然看得出這張卡片過去曾宣告過的帳號。",
+            "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
             "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
             "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
             "上一步", "收回對 @alice 的宣告",
@@ -484,7 +484,7 @@ final class ScreensTests: XCTestCase {
         await pages.confirm()
         XCTAssertNil(reminders.settings)
         XCTAssertEqual(pages.pages, [.schedule], "it stays")
-        XCTAssertEqual(pages.schedule.message, "沒有排提醒：手機不允許這個 app 發通知。到手機的設定打開通知後，再回來開啟提醒。")
+        XCTAssertEqual(pages.schedule.message, "沒有排定提醒：手機不允許這個 app 發通知。請到手機的設定開啟通知，再回來開啟提醒。")
     }
 
     func testTheSettingsSayWhatAppMDWrites() async throws {
@@ -581,7 +581,7 @@ final class ScreensTests: XCTestCase {
         // The panel closed by the cardholder: said only where the card would have signed the declaration.
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 1), [])
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 2), [])
-        XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["感應取消了，卡片沒有簽。"])
+        XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，卡片沒有簽章。"])
         // Step 3 with the PIN kept: the same tap again. Step 5: the same tap again, or out.
         let kept = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)[0]))
         XCTAssertEqual(kept.buttons, [Button(label: "再感應一次", action: .confirmCard)])

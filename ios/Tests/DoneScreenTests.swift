@@ -102,7 +102,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(screen.texts, [
             "2026-11-16 記進了證明紀錄。",
             "把證明掛上你的 Threads 個人檔案",
-            "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。",
+            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "iamreal.tw/p/7K2Q9FM4XD",
             "複製證明連結",
             "打開 Threads",
@@ -139,7 +139,7 @@ final class DoneScreenTests: XCTestCase {
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "iamreal.tw/p/7K2Q9FM4XD",
             "打開你的島民證明看看。",
-            "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。",
+            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "重新掛上連結",
             "下一步",
         ])
@@ -352,7 +352,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(screen.texts, [
             "恭喜你完成島民證明",
             "島民證明", "@alice", "島民編號 7K2Q9FM4XD 開頭",
-            "這是第 128 張島民證明，感謝你的參與。", "愈多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。",
+            "這是第 128 張島民證明，感謝你的參與。", "越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。",
             "分享到 Threads", "用其他 app 分享", "上一步", "完成",
         ])
         // The main button on top: Threads's composer, the share sheet beside it; under them back to step 7 and
