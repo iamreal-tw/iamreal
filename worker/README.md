@@ -2161,7 +2161,7 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 - **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 一個月。兩條政策：
   - `iamreal-test-admin: maintainer`：Allow，Include → Emails，名單只有維護者的 Gmail
   - `iamreal-test-admin: ai`：Service Auth，Include → Service Token，只有 `iamreal-test-admin-ai`
-- **Service token** `iamreal-test-admin-ai`：2026-11-29 建的，有效期限一年，2027-11-29 到期。Client ID 和 Secret 只在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`。
+- **Service token** `iamreal-test-admin-ai`：2026-11-29 建的，有效期限一年（ADR-0041），**2027-11-29 到期**。Client ID 和 Secret 只在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`。到期、外流時怎麼做見下面[service token 到期和更換](#service-token-到期和更換)。
 - **一次性密碼的身分提供者**：這個帳號的 Zero Trust 組織之前就有一個，沒有另外加。新的組織不會自動加（[One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)，2026-11-29 讀的：「OTP is no longer added automatically」）。
 
 沒登入打開 `https://test-admin.iamreal.tw/` 回 `302`，轉到團隊網域的 `/cdn-cgi/access/login/test-admin.iamreal.tw`。
@@ -2177,7 +2177,7 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 
 ### Zero Trust 的方案
 
-儀表板的 Zero Trust → Settings → Cloudflare One plan（2026-11-29 看的）：方案是「Zero Trust Free」，`$0 / month`，50 個座位，和同一個帳號裡其他的 Access 應用程式共用。Access 和一次性密碼在這個方案上都用得到：上面的應用程式就建在這個方案上，維護者用一次性密碼登入過（JWT_LOGIN_DATE）。文件沒寫免費方案收幾個人：[Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) 只寫「Cloudflare Zero Trust offers both Free and Paid plans」，[Account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) 的 Access 上限沒有分方案，都是 2026-11-29 讀的。
+儀表板的 Zero Trust → Settings → Cloudflare One plan（2026-11-29 看的）：方案是「Zero Trust Free」，`$0 / month`，50 個座位，和同一個帳號裡其他的 Access 應用程式共用。Access 和一次性密碼在這個方案上都用得到：上面的應用程式就建在這個方案上，維護者 2026-11-29 用一次性密碼登入過。文件沒寫免費方案收幾個人：[Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) 只寫「Cloudflare Zero Trust offers both Free and Paid plans」，[Account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) 的 Access 上限沒有分方案，都是 2026-11-29 讀的。
 
 ### service token 和一般登入在 JWT 裡怎麼分
 
@@ -2197,6 +2197,14 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 沒有 `email`。和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；一般登入的 JWT 有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。
 
 所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的就拒絕。帶 service token 拿到的 cookie 也是一個月有效，和維護者登入的一樣。
+
+### service token 到期和更換
+
+都由維護者在儀表板做：Zero Trust → Access controls → Service credentials → Service Tokens。新的值只寫進 `.env.local`，不貼到 issue、PR 或任何對話裡。做法照 [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)（2026-11-29 讀的）。
+
+- **快到期時（2027-11-29 之前）**：在這把 token 上續期，到期日從續期那天重新算一年，Client ID 和 Secret 不變，`.env.local` 不用改。
+- **要換 Secret 時**：輪替這把 token，拿到新的 Secret 寫進 `.env.local`；舊的 Secret 在輪替時選的寬限期（一小時到 30 天）後失效。
+- **確定外流時**：刪掉這把 token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，值寫進 `.env.local`。拿到 token 的人最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
 
 ### 寄件的子網域
 
@@ -2246,7 +2254,7 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
-| Zero Trust（Access） | 方案 Zero Trust Free。應用程式 `iamreal-test-admin` 只涵蓋 `test-admin.iamreal.tw`，一次性密碼，名單只有維護者的 Gmail；Service Auth 只認 service token `iamreal-test-admin-ai`，2027-11-29 到期，值在維護者電腦的 `.env.local`（`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`）（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)） | 管理後台的登入（ADR-0041，[管理後台](#管理後台)）；Worker 照團隊網域和 AUD 再驗一次 JWT |
+| Zero Trust（Access） | 方案 Zero Trust Free。應用程式 `iamreal-test-admin` 只涵蓋 `test-admin.iamreal.tw`，一次性密碼，名單只有維護者的 Gmail；Service Auth 只認 service token `iamreal-test-admin-ai`，一年，2027-11-29 到期，值在維護者電腦的 `.env.local`（`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`）（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)） | 管理後台的登入（ADR-0041，[管理後台](#管理後台)）；Worker 照團隊網域和 AUD 再驗一次 JWT |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |
 
