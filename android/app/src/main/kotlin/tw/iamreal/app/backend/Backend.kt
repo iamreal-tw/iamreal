@@ -1,6 +1,7 @@
 package tw.iamreal.app.backend
 
 import org.json.JSONObject
+import tw.iamreal.app.feedback.Feedback
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -17,7 +18,9 @@ import java.net.URL
  * No request carries a cookie. Of the phone, only the counts ([count]) and
  * the submission carry anything: the card proof device ID, and in a count
  * the system's version, the app's and the phone's model, and a failure as a
- * code of the table (spec/counts.md; ADR-0032, ADR-0039). An answer is the
+ * code of the table (spec/counts.md; ADR-0032, ADR-0039). A feedback
+ * ([feedback]) carries what the cardholder wrote and chose, and the same
+ * three values of the phone; no ID (ADR-0041). An answer is the
  * bytes of its body as they came; the core reads them. Every call blocks:
  * for a background thread.
  */
@@ -65,6 +68,17 @@ class Backend(private val site: String, private val data: String) {
         }
     }
 
+    /**
+     * `POST /api/v1/feedback` with [feedback] (docs/api/feedback.md): null when the server kept it (`204`); else why
+     * not, the status 0 for no answer ([NETWORK]). Sent once: a feedback that may have gone out is not sent again by itself.
+     */
+    fun feedback(feedback: Feedback.Request): ServerException? = try {
+        request("POST", "$site/api/v1/feedback", feedback.body, API_TIMEOUT_MS, MAX_ANSWER, contentType = feedback.contentType)
+        null
+    } catch (e: ServerException) {
+        e
+    }
+
     /** The index of the CRL archive, `crl/index.jsonl`. */
     fun crlIndex(): ByteArray = request("GET", "$data/crl/index.jsonl", null, FILE_TIMEOUT_MS, MAX_INDEX)
 
@@ -78,13 +92,13 @@ class Backend(private val site: String, private val data: String) {
      * [again]: a request that went out and got no first line of an answer is made once more. The system's client has
      * dropped the connection that failed, so the second goes on another: a new one, unless it kept a second one to the server.
      */
-    private fun request(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean = false, again: Boolean = false): ByteArray =
+    private fun request(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean = false, again: Boolean = false, contentType: String = "application/json"): ByteArray =
         try {
-            once(method, url, body, timeoutMs, most, created)
+            once(method, url, body, timeoutMs, most, created, contentType)
         } catch (e: Unanswered) {
             if (!again) throw ServerException(NETWORK, 0, null)
             try {
-                once(method, url, body, timeoutMs, most, created)
+                once(method, url, body, timeoutMs, most, created, contentType)
             } catch (e: Unanswered) {
                 throw ServerException(NETWORK, 0, null)
             }
@@ -93,7 +107,7 @@ class Backend(private val site: String, private val data: String) {
     /** The request went out, or may have, and the first line of an answer did not come: the connection was closed, or the time limit ran out. */
     private class Unanswered : Exception()
 
-    private fun once(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean): ByteArray {
+    private fun once(method: String, url: String, body: ByteArray?, timeoutMs: Int, most: Int, created: Boolean, contentType: String): ByteArray {
         val connection = try {
             URL(url).openConnection() as HttpURLConnection
         } catch (e: IOException) {
@@ -109,7 +123,7 @@ class Backend(private val site: String, private val data: String) {
             connection.useCaches = false
             if (method == "POST") {
                 connection.doOutput = true
-                if (body != null) connection.setRequestProperty("Content-Type", "application/json")
+                if (body != null) connection.setRequestProperty("Content-Type", contentType)
                 connection.setFixedLengthStreamingMode(body?.size ?: 0)
             }
             // Up to the answer's first line. A connection kept from an earlier request may be one the server, or something on the
