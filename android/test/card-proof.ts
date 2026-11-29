@@ -1626,6 +1626,8 @@ async function feedbackForms(): Promise<void> {
   const MESSAGE = "step_3_keeps_turning";
   emulator.tap(field("feedback-message"));
   emulator.type(MESSAGE);
+  // The keyboard down first: with it up, the email's field can be behind it, and a swipe to scroll lands on the keyboard.
+  hideKeyboard();
   emulator.tap(field("feedback-email"));
   emulator.type("alice");
   hideKeyboard();
