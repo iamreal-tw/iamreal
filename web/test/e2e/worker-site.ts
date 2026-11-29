@@ -25,13 +25,13 @@
 // MOICA or to MOICA's component.
 //
 // The back end here writes at most 3 records of a card with one date, the
-// production site's limit (`CLIENTS_DAILY_LIMIT`), not the test site's 20 of
+// production site's limit (`withClientsLimit`), not the test site's 20 of
 // wrangler.jsonc (worker/README.md, "一天的上限"): the clients' tests are
 // written for 3, the screen of a full day and the days a card's records are
 // spread over. A test that sets `TEST_DAILY_LIMIT` itself has its own.
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { type StartOptions, type TestWorker, startWorker } from "../../../worker/test/harness.ts";
+import { type StartOptions, type TestSettings, type TestWorker, startWorker } from "../../../worker/test/harness.ts";
 
 export type { TestWorker };
 
@@ -66,17 +66,17 @@ export interface WorkerSiteOptions extends StartOptions {
   readonly own?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean | Promise<boolean>;
 }
 
-/** The limit of a day of the back end here, laid under every setting a test makes (at the top). */
-export const CLIENTS_DAILY_LIMIT = { TEST_DAILY_LIMIT: "3" } as const;
+/** The settings a test makes, over the limit of a day of the back end here (at the top). */
+const withClientsLimit = (settings: TestSettings = {}): TestSettings => ({ TEST_DAILY_LIMIT: "3", ...settings });
 
 /** Starts the Worker's test build and the server in front of it. */
 export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<WorkerSite> {
   const { own, ...start } = options;
-  const started = await startWorker({ ...start, settings: { ...CLIENTS_DAILY_LIMIT, ...start.settings } });
+  const started = await startWorker({ ...start, settings: withClientsLimit(start.settings) });
   const worker: TestWorker = {
     ...started,
-    setSettings: (settings) => started.setSettings({ ...CLIENTS_DAILY_LIMIT, ...settings }),
-    switchProofLog: (settings) => started.switchProofLog({ ...CLIENTS_DAILY_LIMIT, ...settings }),
+    setSettings: (settings) => started.setSettings(withClientsLimit(settings)),
+    switchProofLog: (settings) => started.switchProofLog(withClientsLimit(settings)),
   };
   const notFound: string[] = [];
   const refusals: { path: string; status: number; error: string | undefined; requestId: string | null }[] = [];
