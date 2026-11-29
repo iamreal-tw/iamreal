@@ -1,9 +1,11 @@
 // The Worker (ADR-0023). So far: the API of a card proof (api.ts), the
 // hourly CRL mirror (mirror.ts), and the proof log's Durable Object
 // (proof-log.ts), which writes the records and keeps what the mirror tells it,
-// the visitors' pages and the card proof page (visitor.ts), and the app
-// domain's two files and page (app-domain.ts).
+// the visitors' pages and the card proof page (visitor.ts), the app
+// domain's two files and page (app-domain.ts), and the admin (admin/).
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, ISSUERS, now } from "#target";
+import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
+import { clearLeftOver } from "./admin/feedback-store.ts";
 import { type ApiParts, api, isApiPath } from "./api.ts";
 import { appDomain, isAppDomainHost } from "./app-domain.ts";
 import { poseidon2Hash, proofVerifier } from "./in-worker.ts";
@@ -31,7 +33,11 @@ const API_PARTS: ApiParts = { verifier: proofVerifier };
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
-    // The app domain (src/app-domain.ts) before anything else: on it there is no API and no page of the site.
+    // The admin's domain (src/admin/) before anything else: on it there is nothing but the admin. On every other
+    // domain, the app domain's included, the admin's paths are not there.
+    if (isAdminHost(env, url.hostname)) return admin(request, env);
+    if (isAdminPath(url.pathname)) return notOnThisDomain();
+    // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
     if (isAppDomainHost(env, url.hostname)) return appDomain(request, env);
     if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
     // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object.
@@ -44,7 +50,8 @@ export default {
    * connection log's oldest entry is published (connection-log.ts), the
    * date of the oldest file of counts (counts.ts), that of the earliest
    * day of the counts' totals (count-totals.ts), and that of the oldest
-   * feedback (feedback.ts), each by itself; then one
+   * feedback (feedback.ts), after what is left of feedback that was deleted
+   * (admin/feedback-store.ts), each by itself; then one
    * round of the CRL mirror, and then the counts' totals.
    */
   async scheduled(_controller, env): Promise<void> {
@@ -83,6 +90,13 @@ export default {
     // outside sees its date move if a rule deleted it. No bound.
     await publishOldest(DAY_TOTALS_PREFIX, COUNT_TOTALS_OLDEST_KEY, "count_totals", false);
     // Feedback is in the same bucket under its own prefix, kept 90 days (feedback.ts): the same file, a bound of its own.
+    // First what is left of feedback the lifecycle rule deleted (admin/feedback-store.ts): a state object written after
+    // its feedback is younger than it, and would hold the oldest date back until the rule deleted that too.
+    try {
+      await inTime(clearLeftOver(env.CONNECTION_LOG));
+    } catch (e) {
+      console.error(JSON.stringify({ event: "feedback_left_over_not_cleared", error: e instanceof Error ? e.name : "unknown" }));
+    }
     await publishOldest(FEEDBACK_PREFIX, FEEDBACK_OLDEST_KEY, "feedback", true, FEEDBACK_OVERDUE_DAYS);
 
     // The mirror's trouble does not keep the totals from being made: it is thrown after them.

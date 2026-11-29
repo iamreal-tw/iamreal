@@ -62,6 +62,8 @@ export interface TestSettings {
   readonly FEEDBACK_PER_DAY?: string;
   /** The app domain and the apps it opens (src/app-domain.ts), in place of wrangler.jsonc's; null for none. */
   readonly APP_DOMAIN?: unknown;
+  /** The admin's domain, team domain and AUD (src/admin/setting.ts), in place of wrangler.jsonc's; null for none. */
+  readonly ADMIN?: unknown;
 }
 
 /**

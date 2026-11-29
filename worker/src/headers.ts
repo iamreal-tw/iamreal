@@ -55,12 +55,55 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Sent with everything the admin answers (src/admin/; ADR-0041, "後台本身的
+ * 攻擊面"), besides EVERY_RESPONSE: what a stranger wrote is on its pages, so
+ * they are as strict as the visitors' and stricter.
+ *
+ *   - Content-Security-Policy: no script at all, inline or not; the admin's
+ *     style sheet and images of this origin only, nothing of another site;
+ *     forms sent to this origin only; the page cannot be framed.
+ *   - Cache-Control: no cache keeps anything of it.
+ *   - Referrer-Policy: a link on a page (an issue on GitHub) tells the site it
+ *     leads to nothing of the page's address.
+ *   - Cross-Origin-Opener-Policy: a page that opened this one, or that this
+ *     one opens, has no hold on it.
+ *   - X-Robots-Tag: not to be listed, on either site.
+ */
+export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "X-Robots-Tag": "noindex",
+};
+
+/**
  * The data domain of each kind of proof log (ADR-0027, ADR-0028): where its
  * public files are downloaded from, the CRL archive the card proof page
  * reads among them. The page's build names the same one (web/README.md,
  * "資料網域").
  */
 export const DATA_ORIGINS: Readonly<Record<ProofLogKind, string>> = { production: "https://data.iamreal.tw", test: "https://test-data.iamreal.tw" };
+
+/**
+ * The admin's domain of each kind of proof log's site (ADR-0041; the setting
+ * `ADMIN`, src/admin/setting.ts, which the check of a deploy build holds to
+ * it): where site/_headers sends ADMIN_SITE_FILE_HEADERS.
+ */
+export const ADMIN_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "admin.iamreal.tw", test: "test-admin.iamreal.tw" };
+
+/**
+ * Sent, by site/_headers, with every file of Static Assets that is asked for
+ * on the admin's domain, besides the file's own: Static Assets does not tell
+ * one domain from another, so the card proof page and the visitors' files
+ * are there too, past the Worker (README.md, "管理後台"). `sandbox` makes a
+ * page among them run no script and have an origin of its own, not the
+ * admin's: nothing on the admin's domain but the admin's pages, which have
+ * no script, can use a maintainer's login there.
+ */
+export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "sandbox",
+};
 
 /**
  * Sent with every file of the card proof page (/proof and under /proof/) of

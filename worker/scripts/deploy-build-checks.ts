@@ -12,7 +12,8 @@
 // environment's kind of proof log (`checkSiteFiles`), and a test log's
 // site has a date to say it was last cleared on (`checkClearedOn`), and the
 // test site's app domain opens the apps that connect to it and no other
-// (`checkAppDomains`).
+// (`checkAppDomains`), and the admin's domain is the one site/_headers names
+// (`checkAdmins`).
 //
 // And the card proof page among those files is the test site's build of
 // web/, with that date (`checkProofPages`; the checks themselves are in
@@ -37,8 +38,10 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
+import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
+import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
@@ -118,7 +121,7 @@ export function bindingsIn(output: string): Record<string, string> {
  * What only the test build holds, the build for a real card on this computer (local-build/, which sends the bucket's
  * files), and the measurement's build (measure-build/, whose doors write records no one verified: measure/README.md).
  */
-export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAMREAL_TEST", "/__test/", "setTestClock", "testClock", "test-build", "crl-paths", "/g2/complete.crl", "local-build", "measure-build", "/__measure/", "MEASURE_KEY"];
+export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAMREAL_TEST", "/__test/", "setTestClock", "testClock", "test-build", "crl-paths", "/g2/complete.crl", "local-build", "measure-build", "/__measure/", "MEASURE_KEY", "testAccessCerts"];
 
 /** The proof verifier's files, by the name they are imported by, and their SHA-256. */
 export function engineFiles(): Record<string, string> {
@@ -129,7 +132,9 @@ export function engineFiles(): Record<string, string> {
  * The addresses the pages and their headers write, each as the code has it
  * (`urlsIn` reads up to the next quote or space, so what follows an address
  * in the same string is part of it here). None of them is fetched: the
- * Worker requests nothing but MOICA's two CRLs.
+ * Worker requests nothing but MOICA's two CRLs and the keys of the Access
+ * team domain of the setting `ADMIN` (src/admin/access.ts), whose address is
+ * made from that setting and is not in the code.
  *
  *   - the repository, linked from every page (design/copy/home.md, 導覽列),
  *     iamreal-verify's README in it (how to verify, and its section 下載
@@ -179,6 +184,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://policies.google.com/privacy",
   GOOGLE_PLAY_TEST,
   "https://${site.host}/",
+  // The admin's links to the issues a feedback became (src/admin/pages.ts).
+  "https://github.com/iamreal-tw/iamreal/issues/${n}",
 ];
 
 export function checkAddresses(b: BuildContents): void {
@@ -222,7 +229,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
  * the per-IP limits and the object that keeps the site-wide limit with its
- * number (README.md, "限流"), and the app domain with the apps it opens (README.md, "app 網域"): so the issuer keys, MOICA's addresses and the clock cannot be
+ * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), and the admin's
+ * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"): so the issuer keys, MOICA's addresses and the clock cannot be
  * read from a setting, and the Worker has no binding to read the files of
  * Static Assets by (`checkSiteFiles`). (A secret set on the Worker with
  * `wrangler secret` is not in the configuration and is not seen here.)
@@ -230,7 +238,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }
@@ -373,6 +381,34 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
       if (APPS_NOT_ON_GOOGLE_PLAY_YET.includes(app.id)) assert.equal(app.android_sha256.length, 0, `${app.id} is not on Google Play yet: no signing key of it in the ${env} environment's app domain (take it off APPS_NOT_ON_GOOGLE_PLAY_YET with its key)`);
       else assert.ok(app.android_sha256.length > 0, `${app.id} has a signing key in the ${env} environment's app domain`);
     }
+  }
+}
+
+/** `PROOF_LOG_KIND` and `ADMIN` of every environment of wrangler.jsonc, each read the way wrangler reads it for `--env <name>`. */
+export function configuredAdmins(): Record<string, { readonly kind: unknown; readonly admin: unknown }> {
+  const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
+  const out: Record<string, { kind: unknown; admin: unknown }> = {};
+  for (const env of Object.keys(rawConfig.env ?? {})) {
+    const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
+    out[env] = { kind: vars.PROOF_LOG_KIND, admin: vars.ADMIN };
+  }
+  return out;
+}
+
+/**
+ * The admin's setting of every environment (README.md, "管理後台"): in the
+ * form src/admin/setting.ts reads, and its domain that kind's (`ADMIN_HOSTS`,
+ * src/headers.ts), the one on which site/_headers keeps the files of Static
+ * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). A test log's
+ * environment has one; the production log's may not have it yet.
+ */
+export function checkAdmins(configured: Readonly<Record<string, { readonly kind: unknown; readonly admin: unknown }>>): void {
+  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, { kind, admin }] of Object.entries(configured)) {
+    assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
+    if (admin === undefined && kind === "production") continue;
+    assert.equal(adminSettingProblem(admin), null, `ADMIN of the ${env} environment has the form src/admin/setting.ts reads`);
+    assert.equal((admin as AdminSetting).host, ADMIN_HOSTS[kind], `the admin's domain of the ${env} environment is ${ADMIN_HOSTS[kind]}, the one site/_headers names`);
   }
 }
 
@@ -611,4 +647,5 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkSiteFiles(configuredSites());
   checkClearedOn(configuredClearedOn());
   checkAppDomains(configuredAppDomains());
+  checkAdmins(configuredAdmins());
 }

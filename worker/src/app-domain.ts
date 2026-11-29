@@ -10,6 +10,9 @@
 //   /.well-known/assetlinks.json                 the apps and their signing keys
 //   /.well-known/apple-app-site-association      the apps, by team and identifier
 //   anything else under /.well-known/            404
+//   /admin and anything under /admin/            404, before this module runs: the
+//                                                admin's paths (src/admin/), which
+//                                                are on the admin's domain only
 //   anything else, with any query                the page for a phone without
 //                                                the app (design/copy/app-domain.md)
 //

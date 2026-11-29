@@ -87,13 +87,15 @@ test("the page may connect to its own origin and to the data domain of its proof
 test("site/_headers and site/_redirects in the repository are the ones written from src/headers.ts for a test log", () => {
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_headers"), "utf8"), siteHeaders("test"));
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_redirects"), "utf8"), SITE_REDIRECTS);
-  // A production log's differ in two things: no noindex, and its own data domain in the card proof page's policy.
+  // A production log's differ in three things: no noindex, its own data domain in the card proof page's policy, and its own
+  // admin's domain, on which every file is sandboxed (src/headers.ts, ADMIN_SITE_FILE_HEADERS).
   assert.equal(
     siteHeaders("production"),
     siteHeaders("test")
       .replace(/^  X-Robots-Tag: noindex\n/gm, "")
       .replace("a test log", "a production log")
-      .replaceAll("https://test-data.iamreal.tw", "https://data.iamreal.tw"),
+      .replaceAll("https://test-data.iamreal.tw", "https://data.iamreal.tw")
+      .replace("https://test-admin.iamreal.tw/*", "https://admin.iamreal.tw/*"),
   );
   assert.ok(!siteHeaders("production").includes("X-Robots-Tag") && siteHeaders("test").includes("X-Robots-Tag: noindex"));
   assert.ok(!siteHeaders("production").includes("test-data") && !siteHeaders("test").includes("https://data.iamreal.tw"));
