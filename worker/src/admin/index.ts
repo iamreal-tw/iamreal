@@ -23,9 +23,9 @@
 import { now } from "#target";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
-import { identityOf } from "./access.ts";
-import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot } from "./feedback-store.ts";
-import { ADMIN_CSS, DEFAULT_FILTER, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
+import { type Identity, identityOf } from "./access.ts";
+import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot, receivedOf } from "./feedback-store.ts";
+import { ADMIN_CSS, DEFAULT_FILTER, FILTERS, deletion, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 
@@ -57,6 +57,8 @@ interface Asked {
   readonly url: URL;
   readonly env: Env;
   readonly setting: AdminSetting;
+  /** Who asked: a maintainer is answered pages, the AI JSON. */
+  readonly who: Identity;
   /** The feedback's name, for a route with `{name}`. */
   readonly name: string;
   /** The screenshot's number, 1 to SCREENSHOTS_MOST, for a route with `{n}`. */
@@ -67,6 +69,13 @@ const answer = (status: number, headers: Record<string, string>, body: BodyInit 
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
+const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
+
+/** A feedback's marks and when it is deleted, as the AI reads them (`json`). */
+const marksAndDeletion = (name: string, marks: Marks, at: Date): Record<string, unknown> => {
+  const d = deletion(receivedOf(name), at);
+  return { state: marks.state, issues: marks.issues, replied: marks.replied, deleted_on: d.day, days_left: d.daysLeft };
+};
 
 /** The form a page sent, or null if it is too large or not a form. */
 async function formOf(request: Request): Promise<URLSearchParams | null> {
@@ -88,7 +97,7 @@ function readIssues(typed: string): number[] | null {
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
-  "GET /admin/": async ({ url, env, setting }) => {
+  "GET /admin/": async ({ url, env, setting, who }) => {
     const show = url.searchParams.get("show") ?? DEFAULT_FILTER.show;
     const filter = FILTERS.find((f) => f.show === show);
     if (filter === undefined) return text(404, "not found\n");
@@ -97,14 +106,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const shown = (await listFeedback(env.CONNECTION_LOG)).filter((l) => filter.states.includes(l.marks.state));
     const rest = after === null ? shown : shown.filter((l) => l.name > after);
     const onPage = rest.slice(0, LIST_PAGE);
-    const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
     const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(filter !== DEFAULT_FILTER && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
+    // The AI is not given any feedback's text in the list: it reads one feedback at a time (ADR-0041, "交給 AI、回信、開票").
+    if (who.kind === "ai") return json(200, { show: filter.show, count: shown.length, feedback: onPage.map((l) => ({ name: l.name, received: receivedOf(l.name), ...marksAndDeletion(l.name, l.marks, now()) })), next });
+    const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
     return page(200, listPage(setting.host, filter, shown.length, items, next, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
-  "GET /admin/feedback/{name}": async ({ env, setting, name }) => {
+  "GET /admin/feedback/{name}": async ({ env, setting, who, name }) => {
     const f = await readFeedbackOf(env.CONNECTION_LOG, name);
     if (f === null) return text(404, "not found\n");
+    if (who.kind === "ai") {
+      const screenshots = f.screenshots.map((s) => ({ type: s.type, path: `/admin/feedback/${name}/screenshots/${s.n}` }));
+      return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(name, f.marks, now()), screenshots });
+    }
     return page(200, feedbackPage(setting.host, name, f, now()));
   },
   "GET /admin/feedback/{name}/screenshots/{n}": async ({ env, name, n }) => {
@@ -113,20 +128,22 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // The type is one of the two it was taken as, never the object's own; with nosniff (EVERY_RESPONSE) a browser takes it as nothing else.
     return answer(200, { "Content-Type": shot.type }, shot.body);
   },
-  "POST /admin/feedback/{name}/state": async ({ request, env, setting, name }) => {
+  "POST /admin/feedback/{name}/state": async ({ request, env, setting, who, name }) => {
     const back = `/admin/feedback/${name}`;
+    // What is wrong, to the AI as the field it is in, to a maintainer as a page that says it.
+    const wrong = (field: string, problem: string | null): Response => (who.kind === "ai" ? json(400, { error: field }) : problem === null ? text(400, "bad request\n") : page(400, problemPage(setting.host, problem, back)));
     const form = await formOf(request);
-    if (form === null) return text(400, "bad request\n");
+    if (form === null) return wrong("form", null);
     const state = form.get("state");
-    if (!isState(state)) return page(400, problemPage(setting.host, "沒有選狀態。", back));
+    if (!isState(state)) return wrong("state", "沒有選狀態。");
     const issues = readIssues(form.get("issues") ?? "");
-    if (issues === null) return page(400, problemPage(setting.host, "issue 編號只能是數字，用逗號或空白隔開。", back));
-    if (issues.length > MOST_ISSUES) return page(400, problemPage(setting.host, `issue 編號最多 ${MOST_ISSUES} 個。`, back));
+    if (issues === null) return wrong("issues", "issue 編號只能是數字，用逗號或空白隔開。");
+    if (issues.length > MOST_ISSUES) return wrong("issues", `issue 編號最多 ${MOST_ISSUES} 個。`);
     const replied = form.get("replied");
-    if (replied !== null && replied !== "yes") return text(400, "bad request\n");
+    if (replied !== null && replied !== "yes") return wrong("replied", null);
     const marks: Marks = { state, issues, replied: replied === "yes" };
     if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return text(404, "not found\n");
-    return seeOther(back);
+    return who.kind === "ai" ? json(200, { name, ...marks }) : seeOther(back);
   },
   "POST /admin/feedback/{name}/delete": async ({ request, env, setting, name }) => {
     const form = await formOf(request);
@@ -164,16 +181,26 @@ function routeOf(method: string, pathname: string): { route: AdminRoute; name: s
 }
 
 /**
- * Whether a request that changes something was sent by a page of this
- * domain: `Sec-Fetch-Site` is `same-origin` if the browser sent it, `Origin`
- * is the request's own origin, whose host is the admin's (`isAdminHost`), if
- * it sent that, and it sent at least one. Every browser the maintainers use
- * sends both with a form's POST.
+ * Whether a request that changes something may: no browser says another
+ * site sent it, `Sec-Fetch-Site` `same-origin` if it is there, `Origin` the
+ * request's own origin, whose host is the admin's (`isAdminHost`), if it is
+ * there.
+ *
+ * A maintainer's request must also have at least one of the two: it is by
+ * the cookie Access set in the maintainer's browser, which the browser sends
+ * with a form another site makes it send as well, and every browser the
+ * maintainers use sends both with a form's POST. The AI's may have neither,
+ * as a request of a command line does not (README.md, "AI 用 service token
+ * 進來"): it is by the two headers of the service token, which the AI puts
+ * in each request itself and which no other site can make a browser send
+ * without the token's secret. Access sets a cookie for the AI's JWT too; it
+ * is in no browser, and if it were, the browser would say where a form came
+ * from, as above.
  */
-function fromThisSite(request: Request): boolean {
+function fromThisSite(request: Request, who: Identity): boolean {
   const site = request.headers.get("Sec-Fetch-Site");
   const origin = request.headers.get("Origin");
-  if (site === null && origin === null) return false;
+  if (site === null && origin === null) return who.kind === "ai";
   return (site === null || site === "same-origin") && (origin === null || origin === new URL(request.url).origin);
 }
 
@@ -195,9 +222,10 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const found = routeOf(request.method, url.pathname);
   if (found === null) return text(404, "not found\n");
-  if (found.route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
+  if (!found.route.who.includes(who.kind)) return text(403, "forbidden\n");
+  if (found.route.changes && !fromThisSite(request, who)) return text(403, "forbidden\n");
   try {
-    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, name: found.name, n: found.n });
+    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, who, name: found.name, n: found.n });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");

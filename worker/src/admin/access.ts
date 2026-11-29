@@ -12,10 +12,12 @@
 //     (`<team_domain>/cdn-cgi/access/certs`), and the signature is its
 //   - `iss` is the team domain; `aud` holds the application's AUD
 //   - `exp` is later than now; `nbf`, if there is one, is not later than now
-//   - it is a maintainer's: an `email` and a `sub` that are not empty
-//     (README.md, "service token 和一般登入在 JWT 裡怎麼分"). A service
-//     token's JWT has neither; the AI's access is another ticket's, and until
-//     then it is refused like any other.
+//   - it is one of two kinds (README.md, "service token 和一般登入在 JWT 裡怎麼分"):
+//     a maintainer's, who logged in, with an `email` and a `sub` that are not
+//     empty and no `common_name`; or the AI's, by a service token, with a
+//     `common_name` that is not empty (the token's Client ID), a `sub` that
+//     is empty and no `email`. A JWT of neither, or of something of both, is
+//     refused. What each may do is the table of routes' (routes.ts).
 //
 // The keys are read from the team domain, never written here: Access
 // rotates them every six weeks. They are kept in the isolate's memory for
@@ -26,11 +28,19 @@
 import { accessCerts, now } from "#target";
 import type { AdminSetting } from "./setting.ts";
 
-/** Who a request is from, when its JWT is accepted. */
+/** A maintainer, who logged in with a one-time PIN. */
 export interface Maintainer {
   readonly kind: "maintainer";
   readonly email: string;
 }
+
+/** The AI on a maintainer's computer, by the admin's service token (ADR-0041). */
+export interface ServiceToken {
+  readonly kind: "ai";
+}
+
+/** Who a request is from, when its JWT is accepted. */
+export type Identity = Maintainer | ServiceToken;
 
 /** How long the keys read are used before they are read again: an hour. */
 const KEYS_KEPT_MS = 60 * 60 * 1000;
@@ -123,7 +133,7 @@ const objectOf = (bytes: Uint8Array | null): Record<string, unknown> | null => {
  * accepted. Throws only if the team domain's keys cannot be read and none
  * are kept: the admin then answers 500, not that the JWT is wrong.
  */
-export async function identityOf(request: Request, setting: AdminSetting): Promise<Maintainer | null> {
+export async function identityOf(request: Request, setting: AdminSetting): Promise<Identity | null> {
   const jwt = request.headers.get("Cf-Access-Jwt-Assertion");
   if (jwt === null) return null;
   const parts = jwt.split(".");
@@ -143,6 +153,8 @@ export async function identityOf(request: Request, setting: AdminSetting): Promi
   const seconds = now().getTime() / 1000;
   if (typeof claims.exp !== "number" || !(claims.exp > seconds)) return null;
   if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf > seconds)) return null;
-  if (typeof claims.email !== "string" || claims.email === "" || typeof claims.sub !== "string" || claims.sub === "") return null;
-  return { kind: "maintainer", email: claims.email };
+  const filled = (v: unknown): v is string => typeof v === "string" && v !== "";
+  if (filled(claims.email) && filled(claims.sub) && claims.common_name === undefined) return { kind: "maintainer", email: claims.email };
+  if (filled(claims.common_name) && claims.sub === "" && claims.email === undefined) return { kind: "ai" };
+  return null;
 }
