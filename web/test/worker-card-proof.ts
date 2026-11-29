@@ -618,7 +618,7 @@ try {
   const names = JSON.parse(await form.eval<string>(`document.getElementById("feedback").dataset.names`)) as Record<string, string>;
   const named = (code: string, version: string | undefined): string => (version === undefined ? names[code]! : `${names[code]} ${version}`);
   const deviceLine = await form.text("[data-device]");
-  check(deviceLine === `送出時會一起帶上：瀏覽器 ${named(browserCode, versions.browser_version)}、作業系統 ${named(os, versions.os_version)}`, `/feedback shows what it will send of the device: ${deviceLine}`);
+  check(deviceLine === `送出時會一起帶上：網頁版、瀏覽器 ${named(browserCode, versions.browser_version)}、作業系統 ${named(os, versions.os_version)}`, `/feedback shows what it will send of the device: ${deviceLine}`);
   check(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`), "/feedback: 送出 is disabled while there is no text");
   // Over 4,000 characters: the sentence, and 送出 disabled; back within them, both gone.
   const tooLong = feedbackCopy("送出之後")[0]!;

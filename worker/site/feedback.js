@@ -141,7 +141,7 @@ if (form !== null) {
   const versions = versionsOf(navigator.userAgent);
   const fields = { client: "web", browser, os, ...versions };
   const nameOf = (code, version) => (version === undefined ? names[code] : `${names[code]} ${version}`);
-  deviceLine.querySelector("[data-device-list]").textContent = `${sentences.browserWord} ${nameOf(browser, versions.browser_version)}${sentences.joiner}${sentences.osWord} ${nameOf(os, versions.os_version)}`;
+  deviceLine.querySelector("[data-device-list]").textContent = `${sentences.client}${sentences.joiner}${sentences.browserWord} ${nameOf(browser, versions.browser_version)}${sentences.joiner}${sentences.osWord} ${nameOf(os, versions.os_version)}`;
 
   /** While the feedback is being sent: the button stays disabled, whatever is typed meanwhile. */
   let sending = false;

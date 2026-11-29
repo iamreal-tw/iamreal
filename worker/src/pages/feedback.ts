@@ -49,7 +49,7 @@ export function feedbackPage(): Document {
 <h1 class="title">意見回饋</h1>
 <p>哪裡不好用、哪裡看不懂，或有改進的想法，歡迎告訴我們。</p>
 </section>
-<form id="feedback" method="post" action="/feedback" novalidate data-names="${JSON.stringify(DEVICE_NAMES)}" data-browser-word="瀏覽器" data-os-word="作業系統" data-joiner="、" data-sending="送出中……"${messages}>
+<form id="feedback" method="post" action="/feedback" novalidate data-names="${JSON.stringify(DEVICE_NAMES)}" data-client="網頁版" data-browser-word="瀏覽器" data-os-word="作業系統" data-joiner="、" data-sending="送出中……"${messages}>
 <label for="feedback-message">想告訴我們的事</label>
 <textarea id="feedback-message" name="message" rows="10" aria-describedby="feedback-message-note"></textarea>
 <p class="small count" hidden><span data-count>0</span> / ${MESSAGE_MOST_WRITTEN}</p>
@@ -58,7 +58,7 @@ export function feedbackPage(): Document {
 <input type="email" id="feedback-email" name="email" maxlength="254" autocomplete="email" aria-describedby="feedback-email-note">
 <p class="small" id="feedback-email-note">需要進一步了解時，我們會寫信給你。不填也可以送出。</p>
 <p class="device" data-device hidden>送出時會一起帶上：<span data-device-list></span></p>
-<p class="small who">回饋只有我們看得到，收到 90 天後自動刪除。我們處理時，可能把回饋的內容交給 AI 工具（Anthropic 的 Claude）。　<a href="/privacy#feedback">隱私權說明</a></p>
+<p class="small who">回饋不會公開，收到 90 天後自動刪除。我們處理時，可能把回饋的內容，包括你填的 Email，交給 AI 工具（Anthropic 的 Claude）。　<a href="/privacy#feedback">隱私權說明</a></p>
 <p class="error" data-error role="alert" hidden></p>
 <button type="submit" class="button" disabled hidden>送出</button>
 <noscript><p class="error">這一頁要開啟 JavaScript 才能送出。</p></noscript>

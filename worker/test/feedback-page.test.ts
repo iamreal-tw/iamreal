@@ -85,9 +85,9 @@ describe("the feedback page", () => {
     assert.deepEqual(names, Object.fromEntries(rows("頁面").map(([code, name]) => [code, name])));
     const { BROWSERS, OSES } = await import("iamreal-protocol/counts.ts");
     assert.deepEqual(Object.keys(names).sort(), [...new Set<string>([...BROWSERS, ...OSES])].sort());
-    // `{device}` as feedback.md's example writes it: 瀏覽器 Chrome 131、作業系統 Windows 10.0.
-    const example = /`(瀏覽器 [^`]*)`/.exec(copySection("feedback.md", "頁面"))?.[1];
-    assert.equal(example, `${data(page, "browser-word")} ${names.chrome} 131${data(page, "joiner")}${data(page, "os-word")} ${names.windows} 10.0`);
+    // `{device}` as feedback.md's example writes it: 網頁版、瀏覽器 Chrome 131、作業系統 Windows 10.0.
+    const example = /`(網頁版、[^`]*)`/.exec(copySection("feedback.md", "頁面"))?.[1];
+    assert.equal(example, `${data(page, "client")}${data(page, "joiner")}${data(page, "browser-word")} ${names.chrome} 131${data(page, "joiner")}${data(page, "os-word")} ${names.windows} 10.0`);
   });
 
   test("the box's limit is 4,000 characters, as the back end's; the counter's place and the button, hidden until the script shows them", async () => {
