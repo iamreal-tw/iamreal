@@ -37,7 +37,8 @@ In order of how much they would hurt:
    issuer key, outside its validity period, the encryption certificate instead
    of the signing one (ADR-0010), not a citizen's primary card (ADR-0011), or a
    revoked certificate under a tree root that the verifier has matched to the
-   issuer key ([`REVIEW.md`](REVIEW.md), item 19).
+   issuer key and checked to be recent enough ([`REVIEW.md`](REVIEW.md),
+   item 19).
 3. **Breaking the binding between the parts**: signatures checked under a key
    other than the certificate's, or the scope string and the declaration code
    swapped. The challenge and the account list are bound to the proof only
@@ -45,7 +46,7 @@ In order of how much they would hurt:
 4. **A proof that reveals which certificate it came from**, or a scoped ID that
    someone other than the cardholder can compute.
 
-[`SECURITY.md`](../SECURITY.md) lists the same things from the whole project's
+[`SECURITY.md`](../SECURITY.md) lists related things from the whole project's
 side.
 
 ## Where to start reading
@@ -85,15 +86,18 @@ except for differences that each have an ADR (ADR-0012).
   | ADR | Check |
   |---|---|
   | 0008 | The certificate is within its validity period at `current_time` |
-  | 0009 | The subject key's offset is derived from the structure; the key is exactly 2048 bits |
+  | 0009 | The subject key's offset is derived from the structure |
+  | 0009 | The subject key is exactly 2048 bits (its first modulus byte is at least `0x80`) |
   | 0010 | keyUsage is exactly digitalSignature |
   | 0011 | A citizen's primary card only |
 
-  The first three were merged upstream on 2026-11-24, in
-  [ethereum/zkID#117](https://github.com/ethereum/zkID/pull/117) (validity
-  period and modulus offset) and
+  The validity period, the modulus offset and keyUsage were merged upstream on
+  2026-11-24, in [ethereum/zkID#117](https://github.com/ethereum/zkID/pull/117)
+  (validity period and modulus offset) and
   [ethereum/zkID#118](https://github.com/ethereum/zkID/pull/118) (keyUsage).
-  The primary-card check was not proposed upstream: PSE's mobile examples use
+  The 2048-bit check was added to the fork after the AI review
+  ([`REVIEW.md`](REVIEW.md), item 2) and is not upstream. The primary-card
+  check was not proposed upstream: PSE's mobile examples use
   the mobile certificate, which it rejects (ADR-0011).
 - **Differences between the Noir circuit and the reference**: one proof instead
   of three, no challenge input, a check on the first byte of each signed
@@ -102,7 +106,7 @@ except for differences that each have an ADR (ADR-0012).
   differences in input shape. The full list is in [`README.md`](README.md),
   "和 circom 電路不同的地方".
 - **The comparison**: [`results/equivalence.md`](results/equivalence.md) (in
-  English). Its first line gives the number of cases and of differences; its
+  English). Its opening paragraph gives the number of cases and of differences; its
   header explains how "same behaviour" is judged.
 
 ## Known, and left as is
@@ -127,8 +131,9 @@ the verifier, the revocation-tree builder, the backend), not on the circuit.
 
 ## What we are least sure about
 
-Everything [`REVIEW.md`](REVIEW.md) lists under "修正之後還沒重新檢查的部分"
-and "沒有檢查的範圍", plus one item from "找到的問題":
+What [`REVIEW.md`](REVIEW.md) lists under "修正之後還沒重新檢查的部分" and
+"沒有檢查的範圍", plus one item from "找到的問題". The full wording is
+there.
 
 - **Method.** No review by a person. No solver or formal method; the bignum
   carry bounds were only worked out and estimated by hand; hint tampering was
@@ -151,16 +156,24 @@ and "沒有檢查的範圍", plus one item from "找到的問題":
     prints what is compiled into the circuit file;
   - only one honest RS2048 proof was taken to `bb verify` after the fix;
   - the matching check added to the circom reference (`e95abdf`) was checked
-    only by its behaviour, not read as code;
+    only by its behaviour, not read as code, and circom's mocha tests were
+    not rerun;
+  - rejection at the `bb verify` level was not redone case by case on the
+    fixed circuit (the fix only adds a constraint, so what was rejected before
+    is still rejected);
   - random differential testing with a new seed and the circom column was run
-    by the same session that made the fix.
+    by the same session that made the fix;
+  - the counterfactual removal of the library lines was only rerun by script,
+    not redone by hand.
 - **Out of scope.** The proving system and the compiler (UltraHonk,
   Barretenberg's black-box functions, Noir's compilation to ACIR) were treated
   as black boxes; only their security advisories were checked. bb.js ran only
   as WASM in Node, not in a browser or on a phone. The Aztec Ignition ceremony
   behind the common reference string was not checked. Only self-made
   certificates were used; the format of real cards was checked separately, on
-  a few cards (ADR-0009).
+  a few cards (ADR-0009). The verifier, the revocation-tree builder, the
+  backend and the device code did not exist yet and were not reviewed; items
+  12 to 21 are requirements on them, not a review of them.
 
 ## Running it
 
