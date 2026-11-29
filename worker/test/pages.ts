@@ -136,7 +136,6 @@ const LINK_HREFS: Readonly<Record<string, string>> = {
   我要換島民證明: "/proof",
   過卡需要什麼: "/prepare",
   隱私權說明: "/privacy",
-  意見回饋: "https://github.com/iamreal-tw/iamreal/discussions",
 };
 
 /** The items of a one-line code block of home.md, apart where two or more ideographic spaces are; a button's [ ] taken off. */

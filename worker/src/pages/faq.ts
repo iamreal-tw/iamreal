@@ -179,8 +179,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "who",
         question: "誰在做島民證明？",
-        answer: new Html(`<p>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>
-<p>如果是關於島民證明的技術問題或建議，歡迎到 <a href="https://github.com/iamreal-tw/iamreal/discussions">GitHub 的公開討論區</a> 留言討論。</p>`),
+        answer: new Html(`<p>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`),
       },
       {
         id: "shutdown",
