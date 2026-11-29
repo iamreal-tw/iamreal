@@ -65,7 +65,7 @@ export function feedbackPage(): Document {
 <label for="feedback-pick">截圖（選填）</label>
 <button type="button" id="feedback-pick" class="pick" aria-describedby="feedback-screenshots-note feedback-screenshots-made" hidden>選擇截圖</button>
 <input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden>
-<p class="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。截圖可能拍到真實姓名、PIN 的長度等個資，介意請先自行馬賽克。我們處理時，可能把回饋的文字和截圖交給 AI 工具。</p>
+<p class="small" id="feedback-screenshots-note">最多三張，PNG 或 JPEG。截圖中可能有真實姓名、PIN 的長度等個資，介意的話，請先自行打上馬賽克。我們處理時，可能把回饋的文字和截圖交給 AI 工具。</p>
 <p class="small" id="feedback-screenshots-made">送出前，會在你的裝置上拿掉圖片裡的拍攝地點、拍攝裝置等資料，太大的圖片會先縮小。</p>
 <ul class="screenshots" data-screenshots></ul>
 <p class="device" data-device hidden>送出時會一起帶上：<span data-device-list></span></p>
