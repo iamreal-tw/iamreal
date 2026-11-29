@@ -2202,15 +2202,15 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 都由維護者在儀表板做：Zero Trust → Access controls → Service credentials → Service Tokens。新的值只寫進 `.env.local`，不貼到 issue、PR 或任何對話裡。做法照 [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)（2026-11-29 讀的）。
 
-- **快到期時（2027-11-29 之前）**：在這把 token 上續期（refresh）：文件寫續期照原本的期限，從續期那天重新算。文件沒寫 Client ID 和 Secret 會不會變；續期之後帶 token 打一次 `https://test-admin.iamreal.tw/`，確認還是 `200`。
-- **要換 Secret 時**：輪替這把 token（Rotate secret），把取得的新 Secret 寫進 `.env.local`；舊的 Secret 照輪替時的選擇立即失效，或在寬限期（一小時到 30 天）後失效。Client ID 不變，政策不用改。
-- **確定外流時**：刪掉這把 token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的 service token（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，新的值寫進 `.env.local`。取得這把 token 的人，最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
+- **快到期時（2027-11-29 之前）**：在這把 service token 上續期（refresh）：文件寫續期照原本的期限，從續期那天重新算。文件沒寫 Client ID 和 Secret 會不會變；續期之後帶這把 service token 對 `https://test-admin.iamreal.tw/` 送出一次請求，確認還是 `200`。
+- **要換 Secret 時**：輪替這把 service token（Rotate secret），把取得的新 Secret 寫進 `.env.local`；舊的 Secret 照輪替時的選擇立即失效，或在寬限期（一小時到 30 天）後失效。Client ID 不變，政策不用改。
+- **確定外流時**：刪掉這把 service token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的 service token（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，新的值寫進 `.env.local`。取得這把 service token 的人，最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
 
 ### 寄件的子網域
 
 這一節只做了查證，還沒有登記寄件的子網域：登記留到通知信的那張票做。
 
-[Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/)（2026-11-29 讀的）寫的 DNS 紀錄，都建立在登記的網域底下的 `cf-bounce` 子網域：「Email Sending creates DNS records on a cf-bounce. subdomain of your domain」。儀表板的 Email Sending → Onboard Domain 選了 zone 之後有一欄 Subdomain（「Leave blank to use the top level」）；文件的例子只寫了登記整個網域的情形，下表照它的寫法換成登記 `notify.iamreal.tw`，名稱是推算出來的，登記時以儀表板列出的名稱為準：
+[Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/)（2026-11-29 讀的）寫的 DNS 紀錄，都建立在登記的網域底下的 `cf-bounce` 子網域：「Email Sending creates DNS records on a cf-bounce. subdomain of your domain」。儀表板的 Email Sending → Onboard Domain 選了 zone 之後有一欄 Subdomain（2026-11-29 看的，沒有按下一步）（「Leave blank to use the top level」）；文件的例子只寫了登記整個網域的情形，下表照它的寫法換成登記 `notify.iamreal.tw`，名稱是推算出來的，登記時以儀表板列出的名稱為準：
 
 | 類型 | 名稱 | 內容 |
 |---|---|---|
@@ -2224,7 +2224,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 - **MX 不衝突**：寄件的 MX 在 `cf-bounce.notify.iamreal.tw`，`iamreal.tw` 的 null MX 不動。`iamreal.tw` 本身照舊不收信。
 - **DMARC 不衝突**：新的一筆在 `_dmarc.notify.iamreal.tw`，`_dmarc.iamreal.tw` 不動。就算沒有 `_dmarc.notify.iamreal.tw` 那一筆，`iamreal.tw` 的 `p=reject` 也適用於子網域；從 `notify.iamreal.tw` 寄的信，DKIM 簽在 `notify.iamreal.tw`、退信地址在 `cf-bounce.notify.iamreal.tw`，兩個都和寄件人的網域同屬 `iamreal.tw`，照 DMARC 預設的 relaxed 對齊過得了。
 - **SPF 不衝突**：`iamreal.tw` 的 `-all` 只適用於退信地址是 `iamreal.tw` 的信。
-- **還沒確定、通知信那張票要先看的事**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，`iamreal.tw` 就不再是 null MX（文件：Email Routing 的紀錄加在「your root domain」）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。另外，ADR-0041 引的「只寄給驗證過的收件地址」是 Workers 免費方案的限制，這個帳號是付費方案（上面的表），通知信那張票要查 `send_email` 綁定怎麼限定收件人。
+- **還沒確定、通知信那張票要先看的事**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，`iamreal.tw` 就不再是 null MX（同一頁 [Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/) 寫 Email Routing 的紀錄加在「your root domain」，2026-11-29 讀的）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。另外，ADR-0041 引的「只寄給驗證過的收件地址」是 Workers 免費方案的限制，這個帳號是付費方案（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)），通知信那張票要查 `send_email` 綁定怎麼限定收件人。
 
 ### 上線那天
 
@@ -2254,7 +2254,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
-| Zero Trust（Access） | 方案 Zero Trust Free。應用程式 `iamreal-test-admin` 只涵蓋 `test-admin.iamreal.tw`，一次性密碼，名單只有維護者的 Gmail；Service Auth 只認 service token `iamreal-test-admin-ai`，一年，2027-11-29 到期，值在維護者電腦的 `.env.local`（`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`）（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)） | 管理後台的登入（ADR-0041，[管理後台](#管理後台)）；管理後台的程式（還沒寫）會照團隊網域和 AUD 再驗一次 JWT |
+| Zero Trust（Access） | 方案 Zero Trust Free；應用程式 `iamreal-test-admin`、service token `iamreal-test-admin-ai`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。設定、到期日和更換的做法見[管理後台](#管理後台) | 管理後台的登入（ADR-0041）；管理後台的程式（還沒寫）會照團隊網域和 AUD 再驗一次 JWT |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |
 
