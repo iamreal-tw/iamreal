@@ -23,7 +23,7 @@
 import { now } from "#target";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
-import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf } from "./feedback-store.ts";
+import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot } from "./feedback-store.ts";
 import { ADMIN_CSS, DEFAULT_FILTER, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
@@ -58,6 +58,8 @@ interface Asked {
   readonly setting: AdminSetting;
   /** The feedback's name, for a route with `{name}`. */
   readonly name: string;
+  /** The screenshot's number, 1 to 3, for a route with `{n}`. */
+  readonly n: number;
 }
 
 const answer = (status: number, headers: Record<string, string>, body: string | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
@@ -104,6 +106,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (f === null) return text(404, "not found\n");
     return page(200, feedbackPage(setting.host, name, f, now()));
   },
+  "GET /admin/feedback/{name}/screenshots/{n}": async ({ env, name, n }) => {
+    const shot = await readScreenshot(env.CONNECTION_LOG, name, n);
+    if (shot === null) return text(404, "not found\n");
+    // The type is one of the two it was taken as, never the object's own; with nosniff (EVERY_RESPONSE) a browser takes it as nothing else.
+    return new Response(shot.body, { status: 200, headers: { "Content-Type": shot.type, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
+  },
   "POST /admin/feedback/{name}/state": async ({ request, env, setting, name }) => {
     const back = `/admin/feedback/${name}`;
     const form = await formOf(request);
@@ -128,18 +136,25 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
 };
 
-/** The route of a method and a path, with the name in it, or null. */
-function routeOf(method: string, pathname: string): { route: AdminRoute; name: string } | null {
+/** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number. */
+const PLACEHOLDERS: Readonly<Record<string, (part: string) => boolean>> = { "{name}": (p) => NAME.test(p), "{n}": (p) => /^[1-3]$/.test(p) };
+
+/** The route of a method and a path, with the name and the number in it, or null: the path's parts between slashes are the route's, one by one, or what a placeholder may be. */
+function routeOf(method: string, pathname: string): { route: AdminRoute; name: string; n: number } | null {
+  const parts = pathname.split("/");
   for (const route of ADMIN_ROUTES) {
     if (route.method !== method) continue;
-    const [before, after] = route.path.split("{name}") as [string, string | undefined];
-    if (after === undefined) {
-      if (pathname === route.path) return { route, name: "" };
-      continue;
+    const want = route.path.split("/");
+    if (want.length !== parts.length) continue;
+    const found: Record<string, string> = {};
+    let matches = true;
+    for (const [i, w] of want.entries()) {
+      const part = parts[i]!;
+      const placeholder = PLACEHOLDERS[w];
+      if (placeholder === undefined ? w !== part : !placeholder(part)) matches = false;
+      else if (placeholder !== undefined) found[w] = part;
     }
-    if (!pathname.startsWith(before) || !pathname.endsWith(after)) continue;
-    const name = pathname.slice(before.length, pathname.length - after.length);
-    if (NAME.test(name)) return { route, name };
+    if (matches) return { route, name: found["{name}"] ?? "", n: Number(found["{n}"] ?? 0) };
   }
   return null;
 }
@@ -178,7 +193,7 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   if (found === null) return text(404, "not found\n");
   if (found.route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
   try {
-    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, name: found.name });
+    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, name: found.name, n: found.n });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");

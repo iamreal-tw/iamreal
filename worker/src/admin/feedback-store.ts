@@ -1,8 +1,10 @@
 // What the admin reads and writes of the feedback in the bucket that is not
 // public (ADR-0041, "處理狀態"; src/feedback.ts):
 //
-//   feedback/<day>/<name>.json           a feedback, as it was received; never written again
-//   feedback/<day>/<name>/state.json     what the maintainers marked of it
+//   feedback/<day>/<name>.json               a feedback, as it was received; never written again
+//   feedback/<day>/<name>/state.json         what the maintainers marked of it
+//   feedback/<day>/<name>/screenshot-<n>.png its screenshots, as they were received, n 1 to 3;
+//   feedback/<day>/<name>/screenshot-<n>.jpg   .png or .jpg for the type they were taken as
 //
 // `<name>` is the time it was received and its 16 hexadecimal digits
 // (feedback.ts, `feedbackName`). The state is an object of its own because a
@@ -17,7 +19,7 @@
 // them too, and the hourly schedule deletes what is left there of a feedback
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
-import { FEEDBACK_PREFIX, feedbackKeyOf, ownPrefixOf } from "../feedback.ts";
+import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
 
 export { feedbackKeyOf };
 
@@ -102,6 +104,12 @@ export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
   return [...names].sort().map((name) => ({ name, marks: marks.get(name) ?? UNMARKED }));
 }
 
+/** A screenshot of a feedback: its number, and the type it was taken as. */
+export interface ScreenshotOf {
+  readonly n: number;
+  readonly type: ScreenshotType;
+}
+
 /** A feedback as its page shows it. */
 export interface Stored {
   readonly received: string;
@@ -109,10 +117,39 @@ export interface Stored {
   readonly email: string | null;
   readonly device: Readonly<Record<string, string>>;
   readonly marks: Marks;
+  /** Its screenshots, in the order they were sent. */
+  readonly screenshots: readonly ScreenshotOf[];
+}
+
+/** The type of a screenshot's object by the end of its name, as feedback.ts names it (SCREENSHOT_TYPES). */
+const TYPE_OF_ENDING: ReadonlyMap<string, ScreenshotType> = new Map(Object.entries(SCREENSHOT_TYPES).map(([type, ending]) => [ending, type as ScreenshotType]));
+
+/** The screenshots of the feedback of `name`, from a listing of what goes with it. */
+async function screenshotsOf(bucket: R2Bucket, name: string): Promise<ScreenshotOf[]> {
+  const found: ScreenshotOf[] = [];
+  for (const key of await keysUnder(bucket, ownPrefixOf(name))) {
+    const m = SCREENSHOT_OBJECT.exec(key.slice(ownPrefixOf(name).length));
+    if (m !== null) found.push({ n: Number(m[1]), type: TYPE_OF_ENDING.get(m[2]!)! });
+  }
+  return found.sort((a, b) => a.n - b.n);
+}
+
+/**
+ * The `n`th screenshot of the feedback of `name`, with the type it was taken
+ * as, by the name of its object, never what the object says it is: null if
+ * the feedback or the screenshot is not there.
+ */
+export async function readScreenshot(bucket: R2Bucket, name: string, n: number): Promise<{ type: ScreenshotType; body: ReadableStream } | null> {
+  if ((await bucket.head(feedbackKeyOf(name))) === null) return null;
+  for (const type of Object.keys(SCREENSHOT_TYPES) as ScreenshotType[]) {
+    const object = await bucket.get(screenshotKeyOf(name, n, type));
+    if (object !== null) return { type, body: object.body };
+  }
+  return null;
 }
 
 /** The text of a feedback's object, read as feedback.ts writes it; anything else is shown as nothing but its text. */
-function readStored(text: string, name: string): Omit<Stored, "marks"> {
+function readStored(text: string, name: string): Omit<Stored, "marks" | "screenshots"> {
   try {
     const v = JSON.parse(text) as Record<string, unknown>;
     const device: Record<string, string> = {};
@@ -128,8 +165,8 @@ export async function readFeedbackOf(bucket: R2Bucket, name: string): Promise<St
   const object = await bucket.get(feedbackKeyOf(name));
   if (object === null) return null;
   const stored = readStored(await object.text(), name);
-  const state = await bucket.head(stateKeyOf(name));
-  return { ...stored, marks: (state !== null && marksOf(state.customMetadata)) || UNMARKED };
+  const [state, screenshots] = await Promise.all([bucket.head(stateKeyOf(name)), screenshotsOf(bucket, name)]);
+  return { ...stored, marks: (state !== null && marksOf(state.customMetadata)) || UNMARKED, screenshots };
 }
 
 /** The first `chars` characters of a feedback's text, for the list; null if it is not there. */
