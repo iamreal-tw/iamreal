@@ -47,7 +47,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COUNT_ID, SOURCE, VERSION, VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { MESSAGE_MOST } from "../src/feedback-limits.ts";
-import { EVERY_RESPONSE, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS, proofPageHeaders } from "../src/headers.ts";
+import { ADMIN_HOSTS, ADMIN_SITE_FILE_HEADERS, EVERY_RESPONSE, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS, proofPageHeaders } from "../src/headers.ts";
 
 const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 
@@ -239,6 +239,10 @@ const visitorFile = (path: string, every: Readonly<Record<string, string>>): str
  *   set: two values would be joined). The script's policy has no
  *   script-src: it is the page that loads it whose policy says what runs.
  * - Both: `EVERY_RESPONSE`, and on a test log's site `TEST_SITE_HEADERS`.
+ * - Every file, asked for on that kind's admin domain (`ADMIN_HOSTS`):
+ *   `ADMIN_SITE_FILE_HEADERS` as well. A rule of a whole URL matches only on
+ *   its host; a second policy is sent beside the file's own, and a browser
+ *   keeps to both.
  */
 export function siteHeaders(kind: ProofLogKind): string {
   const every = { ...EVERY_RESPONSE, ...(kind === "test" ? TEST_SITE_HEADERS : {}) };
@@ -266,6 +270,8 @@ export function siteHeaders(kind: ProofLogKind): string {
     visitorFile("/fonts/*", every),
     "",
     visitorFile(`/${OG_IMAGE_FILE}`, every),
+    "",
+    block(`https://${ADMIN_HOSTS[kind]}/*`, ADMIN_SITE_FILE_HEADERS),
   ].join("\n")}\n`;
 }
 

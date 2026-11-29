@@ -12,7 +12,8 @@
 // environment's kind of proof log (`checkSiteFiles`), and a test log's
 // site has a date to say it was last cleared on (`checkClearedOn`), and the
 // test site's app domain opens the apps that connect to it and no other
-// (`checkAppDomains`).
+// (`checkAppDomains`), and the admin's domain is the one site/_headers names
+// (`checkAdmins`).
 //
 // And the card proof page among those files is the test site's build of
 // web/, with that date (`checkProofPages`; the checks themselves are in
@@ -37,8 +38,10 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
+import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
+import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
@@ -381,6 +384,34 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
   }
 }
 
+/** `PROOF_LOG_KIND` and `ADMIN` of every environment of wrangler.jsonc, each read the way wrangler reads it for `--env <name>`. */
+export function configuredAdmins(): Record<string, { readonly kind: unknown; readonly admin: unknown }> {
+  const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
+  const out: Record<string, { kind: unknown; admin: unknown }> = {};
+  for (const env of Object.keys(rawConfig.env ?? {})) {
+    const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
+    out[env] = { kind: vars.PROOF_LOG_KIND, admin: vars.ADMIN };
+  }
+  return out;
+}
+
+/**
+ * The admin's setting of every environment (README.md, "管理後台"): in the
+ * form src/admin/setting.ts reads, and its domain that kind's (`ADMIN_HOSTS`,
+ * src/headers.ts), the one on which site/_headers keeps the files of Static
+ * Assets from running a script (`ADMIN_SITE_FILE_HEADERS`). A test log's
+ * environment has one; the production log's may not have it yet.
+ */
+export function checkAdmins(configured: Readonly<Record<string, { readonly kind: unknown; readonly admin: unknown }>>): void {
+  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, { kind, admin }] of Object.entries(configured)) {
+    assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
+    if (admin === undefined && kind === "production") continue;
+    assert.equal(adminSettingProblem(admin), null, `ADMIN of the ${env} environment has the form src/admin/setting.ts reads`);
+    assert.equal((admin as AdminSetting).host, ADMIN_HOSTS[kind], `the admin's domain of the ${env} environment is ${ADMIN_HOSTS[kind]}, the one site/_headers names`);
+  }
+}
+
 /** How one environment of wrangler.jsonc has Static Assets send the files of its directory. */
 export interface ConfiguredSite {
   /** `PROOF_LOG_KIND`: which proof log the environment serves. */
@@ -616,4 +647,5 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkSiteFiles(configuredSites());
   checkClearedOn(configuredClearedOn());
   checkAppDomains(configuredAppDomains());
+  checkAdmins(configuredAdmins());
 }

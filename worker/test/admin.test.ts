@@ -9,6 +9,7 @@
 // route added to the table and not here fails the first test.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -237,7 +238,71 @@ describe("the admin is on its own domain only", () => {
   });
 });
 
+describe("the files of Static Assets on the admin's domain", () => {
+  // Static Assets does not tell one domain from another: these are sent on the admin's domain too, past the Worker.
+  const FILES = ["/pages.css", "/copy.js", "/count.js", "/demo.js", "/feedback.js", "/favicon.ico", "/og-image.png", "/fonts/GenRyuMin2TW-B.woff2", "/proof", "/proof/index.html"];
+  test("each is sent with a policy of `sandbox` as well: no page of them runs a script on the admin's origin", async () => {
+    await worker.seen();
+    for (const path of FILES) {
+      const res = await worker.fetch(`${ADMIN_ORIGIN}${path}`, { redirect: "manual" });
+      const policies = (res.headers.get("content-security-policy") ?? "").split(",").map((p) => p.trim());
+      assert.ok(policies.includes("sandbox"), `${path} (${res.status}): ${policies.join(" | ")}`);
+      // The file's own policy is still there beside it.
+      assert.ok(policies.some((p) => p.startsWith("default-src 'none'")), `${path}: ${policies.join(" | ")}`);
+    }
+    assert.deepEqual(await worker.seen(), [], "the Worker answered none of them");
+  });
+  test("on every other domain, none is", async () => {
+    for (const host of [SITE, APP, "http://localhost"]) {
+      for (const path of FILES) {
+        const res = await worker.fetch(`${host}${path}`, { redirect: "manual" });
+        assert.ok(!(res.headers.get("content-security-policy") ?? "").includes("sandbox"), `${host}${path}`);
+      }
+    }
+    await worker.seen();
+  });
+});
+
+describe("the setting of a deploy", () => {
+  test("wrangler.jsonc's test environment has the admin at the domain site/_headers names", () => {
+    checkAdmins(configuredAdmins());
+  });
+  test("an admin's domain that is not that kind's, a setting not in its form, or a test log's environment without one, does not pass", () => {
+    const good = { kind: "test", admin: ADMIN };
+    checkAdmins({ test: good, production: { kind: "production", admin: undefined } });
+    checkAdmins({ production: { kind: "production", admin: { ...ADMIN, host: "admin.iamreal.tw" } } });
+    for (const bad of [
+      { test: { kind: "test", admin: { ...ADMIN, host: "admin.iamreal.tw" } } },
+      { test: { kind: "test", admin: { ...ADMIN, host: "test.iamreal.tw" } } },
+      { test: { kind: "test", admin: undefined } },
+      { test: { kind: "test", admin: { ...ADMIN, aud: "x" } } },
+      { production: { kind: "production", admin: ADMIN } },
+    ]) {
+      assert.throws(() => checkAdmins(bad), JSON.stringify(bad));
+    }
+  });
+});
+
 describe("the team domain's keys", () => {
+  test("that cannot be read, with none kept: 500, for every request until they can, then as before", async () => {
+    await worker.setAccessCerts({ no: "keys" });
+    for (let i = 0; i < 3; i++) assert.equal((await ask("/admin/")).status, 500);
+    assert.ok(worker.logLines().some((l) => l.includes('"page":"admin","where":"access_keys"')));
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal((await ask("/admin/")).status, 200);
+  });
+
+  test("that cannot be read again: the ones kept count for a day after they were read, and no longer", async () => {
+    assert.equal((await ask("/admin/")).status, 200);
+    await worker.setAccessCerts({ no: "keys" });
+    time = new Date(time.getTime() + 23 * 3_600_000);
+    await worker.setClock(time);
+    assert.equal((await ask("/admin/")).status, 200);
+    time = new Date(time.getTime() + 1 * 3_600_000 + 1000);
+    await worker.setClock(time);
+    assert.equal((await ask("/admin/")).status, 500);
+  });
+
   test("are read from <team_domain>/cdn-cgi/access/certs, and kept: the next requests do not read them again", async () => {
     for (let i = 0; i < 3; i++) assert.equal((await ask("/admin/")).status, 200);
     assert.deepEqual(await worker.accessCertsAsked(), [`${ADMIN.team_domain}/cdn-cgi/access/certs`]);

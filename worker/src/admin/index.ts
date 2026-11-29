@@ -23,12 +23,23 @@
 import { now } from "#target";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
-import { ISSUE, MOST_ISSUES, type Marks, NAME, STATES, type State, deleteFeedback, listFeedback, markFeedback, openingOf, readFeedbackOf } from "./feedback-store.ts";
-import { ADMIN_CSS, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
+import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf } from "./feedback-store.ts";
+import { ADMIN_CSS, DEFAULT_FILTER, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
-import { type AdminSetting, adminSettingOf, adminSettingProblem } from "./setting.ts";
+import { type AdminSetting, isAdminSetting } from "./setting.ts";
 
-export { isAdminHost } from "./setting.ts";
+/** The setting as it is, or undefined for none (absent, or null). */
+const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
+
+/**
+ * Whether a request to `hostname` is for the admin: the setting names that
+ * host. Read before the setting's form is checked, so that a setting that
+ * is wrong takes down the admin only, never the site.
+ */
+export function isAdminHost(env: Env, hostname: string): boolean {
+  const setting = adminSettingOf(env);
+  return typeof setting === "object" && setting !== null && (setting as { host?: unknown }).host === hostname;
+}
 
 /** Whether `pathname` is one of the admin's own, which every other domain answers 404 for. */
 export const isAdminPath = (pathname: string): boolean => pathname === "/admin" || pathname.startsWith("/admin/");
@@ -75,7 +86,7 @@ function readIssues(typed: string): number[] | null {
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
   "GET /admin/": async ({ url, env, setting }) => {
-    const show = url.searchParams.get("show") ?? "open";
+    const show = url.searchParams.get("show") ?? DEFAULT_FILTER.show;
     const filter = FILTERS.find((f) => f.show === show);
     if (filter === undefined) return text(404, "not found\n");
     const after = url.searchParams.get("after");
@@ -84,7 +95,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const rest = after === null ? shown : shown.filter((l) => l.name > after);
     const onPage = rest.slice(0, LIST_PAGE);
     const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
-    const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(show !== "open" && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
+    const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(filter !== DEFAULT_FILTER && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
     return page(200, listPage(setting.host, filter, shown.length, items, next, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
@@ -98,13 +109,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const state = form.get("state");
-    if (!(STATES as readonly string[]).includes(state ?? "")) return page(400, problemPage(setting.host, "沒有選狀態。", back));
+    if (!isState(state)) return page(400, problemPage(setting.host, "沒有選狀態。", back));
     const issues = readIssues(form.get("issues") ?? "");
     if (issues === null) return page(400, problemPage(setting.host, "issue 編號只能是數字，用逗號或空白隔開。", back));
     if (issues.length > MOST_ISSUES) return page(400, problemPage(setting.host, `issue 編號最多 ${MOST_ISSUES} 個。`, back));
     const replied = form.get("replied");
     if (replied !== null && replied !== "yes") return text(400, "bad request\n");
-    const marks: Marks = { state: state as State, issues, replied: replied === "yes" };
+    const marks: Marks = { state, issues, replied: replied === "yes" };
     if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return text(404, "not found\n");
     return seeOther(back);
   },
@@ -150,15 +161,13 @@ function fromThisSite(request: Request): boolean {
 /** Answers a request to the admin's domain (`isAdminHost`), in the order above. */
 export async function admin(request: Request, env: Env): Promise<Response> {
   const setting = adminSettingOf(env);
-  const problem = adminSettingProblem(setting);
-  if (problem !== null) {
+  if (!isAdminSetting(setting)) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "settings" }));
     return text(500, "internal error\n");
   }
-  const s = setting as AdminSetting;
   let who;
   try {
-    who = await identityOf(request, s);
+    who = await identityOf(request, setting);
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "access_keys", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");
@@ -169,7 +178,7 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   if (found === null) return text(404, "not found\n");
   if (found.route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
   try {
-    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting: s, name: found.name });
+    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, name: found.name });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");

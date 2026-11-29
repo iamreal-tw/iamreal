@@ -21,7 +21,8 @@
 // rotates them every six weeks. They are kept in the isolate's memory for
 // an hour; a `kid` that is not among them makes the Worker read them again,
 // at most once a minute, so that JWTs with made-up `kid`s cannot make it ask
-// the team domain on every request.
+// the team domain on every request. When they cannot be read again, the ones
+// kept are used for a day after they were read, and no longer.
 import { accessCerts, now } from "#target";
 import type { AdminSetting } from "./setting.ts";
 
@@ -35,6 +36,12 @@ export interface Maintainer {
 const KEYS_KEPT_MS = 60 * 60 * 1000;
 /** How soon after one reading of the keys another may be made for a `kid` not among them: a minute. */
 const KEYS_READ_AGAIN_MS = 60 * 1000;
+/**
+ * For how long keys read are used at most when they cannot be read again: a
+ * day. After that the admin answers 500 until the team domain answers; a key
+ * Access rotated away from is not trusted for as long as it does not.
+ */
+const KEYS_USED_AT_MOST_MS = 24 * 60 * 60 * 1000;
 
 interface Keys {
   /** The team domain they are of. */
@@ -67,18 +74,23 @@ async function readKeys(team: string): Promise<Map<string, CryptoKey>> {
   return byKid;
 }
 
-/** The key of `kid`, from the keys kept or read again (see above), or null for none. Throws if they cannot be read and none are kept. */
+/**
+ * The key of `kid`, from the keys kept or read again (see above), or null for
+ * none. Throws if they cannot be read and none are kept. While none are kept
+ * (an isolate that has just started, or one whose keys are more than a day
+ * old), every request reads them itself: no promise is shared between
+ * requests, and none is refused for another's read still running.
+ */
 async function keyOf(team: string, kid: string): Promise<CryptoKey | null> {
   const time = now().getTime();
-  const kept = keys !== null && keys.team === team ? keys : null;
-  const fresh = kept !== null && time - kept.read < KEYS_KEPT_MS;
-  if (fresh && kept.byKid.has(kid)) return kept.byKid.get(kid)!;
-  if (time - lastAsked < KEYS_READ_AGAIN_MS) return kept?.byKid.get(kid) ?? null;
+  const kept = keys !== null && keys.team === team && time - keys.read < KEYS_USED_AT_MOST_MS ? keys : null;
+  if (kept !== null && time - kept.read < KEYS_KEPT_MS && kept.byKid.has(kid)) return kept.byKid.get(kid)!;
+  if (kept !== null && time - lastAsked < KEYS_READ_AGAIN_MS) return kept.byKid.get(kid) ?? null;
   lastAsked = time;
   try {
     keys = { team, byKid: await readKeys(team), read: time };
   } catch (e) {
-    // Keys kept from before still count: Access keeps a key it rotated away from valid for a while.
+    // Keys kept from before still count, for a day: Access keeps a key it rotated away from valid for a while.
     if (kept === null) throw e;
     console.error(JSON.stringify({ event: "admin_access_keys_not_read", error: e instanceof Error ? e.name : "unknown" }));
     return kept.byKid.get(kid) ?? null;

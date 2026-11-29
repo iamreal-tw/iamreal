@@ -42,23 +42,28 @@ export const ISSUE = /^[1-9][0-9]{0,6}$/;
 /** A feedback's name: the time it was received, to the second in UTC, and 16 hexadecimal digits. */
 export const NAME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z-[0-9a-f]{16}$/;
 
+/** The day a feedback of `name` (NAME) was received, `YYYY-MM-DD`: the day of its key. */
+const dayOf = (name: string): string => name.slice(0, 10);
+/** The time a feedback of `name` was received, as its object writes it (feedback.ts, `receivedAt`). */
+export const receivedOf = (name: string): string => name.slice(0, 20);
+
 /** The key of the feedback of `name` (NAME). */
-export const feedbackKeyOf = (name: string): string => `${FEEDBACK_PREFIX}${name.slice(0, 10)}/${name}.json`;
+export const feedbackKeyOf = (name: string): string => `${FEEDBACK_PREFIX}${dayOf(name)}/${name}.json`;
 /** The prefix of what goes with the feedback of `name`. */
-const ownPrefixOf = (name: string): string => `${FEEDBACK_PREFIX}${name.slice(0, 10)}/${name}/`;
+const ownPrefixOf = (name: string): string => `${FEEDBACK_PREFIX}${dayOf(name)}/${name}/`;
 /** The key of its state object. */
 export const stateKeyOf = (name: string): string => `${ownPrefixOf(name)}state.json`;
 
 /** A key under the prefix: a feedback's (`own` null) or one of what goes with it. */
-function readKey(key: string): { name: string; own: string | null } | null {
+function parseKey(key: string): { name: string; own: string | null } | null {
   const m = /^feedback\/(\d{4}-\d{2}-\d{2})\/([^/]+?)(?:\.json|\/(.+))$/.exec(key);
   if (m === null) return null;
   const name = m[2]!;
-  if (!NAME.test(name) || name.slice(0, 10) !== m[1]) return null;
+  if (!NAME.test(name) || dayOf(name) !== m[1]) return null;
   return { name, own: m[3] ?? null };
 }
 
-const isState = (v: unknown): v is State => (STATES as readonly string[]).includes(v as string);
+export const isState = (v: unknown): v is State => (STATES as readonly string[]).includes(v as string);
 
 /** The marks in a state object's custom metadata, or null if they are not in their form. */
 function marksOf(meta: Record<string, string> | undefined): Marks | null {
@@ -85,7 +90,7 @@ export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
   for (let cursor: string | undefined; ; ) {
     const page = await bucket.list({ prefix: FEEDBACK_PREFIX, include: ["customMetadata"], ...(cursor !== undefined && { cursor }) });
     for (const o of page.objects) {
-      const k = readKey(o.key);
+      const k = parseKey(o.key);
       if (k === null) continue;
       if (k.own === null) names.add(k.name);
       else if (k.own === "state.json") {
@@ -114,9 +119,9 @@ function readStored(text: string, name: string): Omit<Stored, "marks"> {
     const v = JSON.parse(text) as Record<string, unknown>;
     const device: Record<string, string> = {};
     if (typeof v.device === "object" && v.device !== null) for (const [k, d] of Object.entries(v.device)) if (typeof d === "string") device[k] = d;
-    return { received: typeof v.received === "string" ? v.received : name.slice(0, 20), message: typeof v.message === "string" ? v.message : text, email: typeof v.email === "string" ? v.email : null, device };
+    return { received: typeof v.received === "string" ? v.received : receivedOf(name), message: typeof v.message === "string" ? v.message : text, email: typeof v.email === "string" ? v.email : null, device };
   } catch {
-    return { received: name.slice(0, 20), message: text, email: null, device: {} };
+    return { received: receivedOf(name), message: text, email: null, device: {} };
   }
 }
 
@@ -185,7 +190,7 @@ export async function clearLeftOver(bucket: R2Bucket): Promise<number> {
   const names = new Set<string>();
   const own: { key: string; name: string }[] = [];
   for (const key of await keysUnder(bucket, FEEDBACK_PREFIX)) {
-    const k = readKey(key);
+    const k = parseKey(key);
     if (k === null) continue;
     if (k.own === null) names.add(k.name);
     else own.push({ key, name: k.name });

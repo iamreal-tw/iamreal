@@ -1,6 +1,9 @@
 // The setting of the admin (`ADMIN`, wrangler.jsonc; ADR-0041): its domain,
 // and the Access team domain and application AUD its JWT is checked against
-// (access.ts). None of the three is a secret (README.md, "管理後台").
+// (access.ts). None of the three is a secret (README.md, "管理後台"). What
+// the Worker answers reads it (index.ts), and so does the check of a deploy
+// build (scripts/deploy-build-checks.ts, `checkAdmins`); nothing here reads
+// the environment.
 
 /** The setting `ADMIN`, as wrangler.jsonc writes it. */
 export interface AdminSetting {
@@ -19,20 +22,7 @@ const TEAM_DOMAIN = /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?\.cloudflareaccess\
 /** An application's AUD. */
 const AUD = /^[0-9a-f]{64}$/;
 
-/** The setting as it is, or undefined for none (absent, or null). */
-export const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
-
-/**
- * Whether a request to `hostname` is for the admin: the setting names that
- * host. Read before the setting's form is checked, so that a setting that
- * is wrong takes down the admin only, never the site.
- */
-export function isAdminHost(env: Env, hostname: string): boolean {
-  const setting = adminSettingOf(env);
-  return typeof setting === "object" && setting !== null && (setting as { host?: unknown }).host === hostname;
-}
-
-/** What is wrong with the setting's form, or null: the keys of `AdminSetting` and no other, each in its form. */
+/** What is wrong with the setting's form, or null: the keys of `AdminSetting` and no other, each in its form. Which domain it is the check of a deploy build's to say. */
 export function adminSettingProblem(value: unknown): string | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "ADMIN is not an object";
   const v = value as Record<string, unknown>;
@@ -42,3 +32,6 @@ export function adminSettingProblem(value: unknown): string | null {
   if (typeof v.aud !== "string" || !AUD.test(v.aud)) return "ADMIN.aud is not an application's AUD";
   return null;
 }
+
+/** Whether the setting is in its form (`adminSettingProblem`). */
+export const isAdminSetting = (value: unknown): value is AdminSetting => adminSettingProblem(value) === null;

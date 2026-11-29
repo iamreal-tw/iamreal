@@ -10,21 +10,23 @@
 // (headers.ts, ADMIN_HEADERS), and nothing a feedback holds is put in an
 // address, but its name, which is in its form (feedback-store.ts, NAME).
 import { type Html, html } from "../pages/html.ts";
-import { type Listed, type Marks, STATES, type State, type Stored } from "./feedback-store.ts";
+import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
+import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 
-/** How long a feedback is kept, in days (ADR-0041): the bucket's lifecycle rule. */
-export const KEPT_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What each state is called (ADR-0041, "處理狀態"). */
 export const STATE_NAMES: Readonly<Record<State, string>> = { new: "新的", pending: "待處理", wontfix: "不處理", done: "處理完" };
 
-/** The filters of the list, by the value of `?show=`: which states each shows. The first is the one with no `?show=`. */
+/** The filters of the list, by the value of `?show=`: which states each shows. The first, DEFAULT_FILTER, is the one with no `?show=`. */
 export const FILTERS: readonly { readonly show: string; readonly name: string; readonly states: readonly State[] }[] = [
   { show: "open", name: "新的和待處理", states: ["new", "pending"] },
   ...STATES.map((s) => ({ show: s, name: STATE_NAMES[s], states: [s] })),
   { show: "all", name: "全部", states: STATES },
 ];
+
+/** The filter of the list with no `?show=`: 新的和待處理 (ADR-0041). */
+export const DEFAULT_FILTER = FILTERS[0]!;
 
 /** What the device's fields are called, in spec/counts.md's order. */
 const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
@@ -42,11 +44,12 @@ const shortTime = (received: string): string => `${received.slice(0, 10)} ${rece
 
 /** When the lifecycle rule deletes a feedback received at `received`, and how many days are left until then at `now` (0 on the day). */
 export function deletion(received: string, now: Date): { day: string; daysLeft: number } {
-  const at = Date.parse(received) + KEPT_DAYS * DAY_MS;
+  const at = Date.parse(received) + FEEDBACK_KEPT_DAYS * DAY_MS;
   return { day: new Date(at).toISOString().slice(0, 10), daysLeft: Math.max(0, Math.ceil((at - now.getTime()) / DAY_MS)) };
 }
 
-const daysLeftText = (daysLeft: number): string => (daysLeft === 0 ? "今天刪除" : `還有 ${daysLeft} 天刪除`);
+/** How long until it is deleted: 今天, or 還有 N 天. */
+const untilText = (daysLeft: number): string => (daysLeft === 0 ? "今天" : `還有 ${daysLeft} 天`);
 
 const issueLinks = (issues: readonly number[]): Html[] => issues.map((n) => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`);
 
@@ -80,11 +83,11 @@ export interface ListItem extends Listed {
 
 /** The list (`GET /admin/`): the feedback of one filter, a page of them, oldest first, and the address of the next page if there is one. */
 export function listPage(host: string, filter: (typeof FILTERS)[number], total: number, items: readonly ListItem[], next: string | null, now: Date): string {
-  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong>${f.name}</strong>` : html`<a href="/admin/${f.show === "open" ? "" : `?show=${f.show}`}">${f.name}</a>`));
+  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong>${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
   const rows = items.map((item) => {
-    const received = `${item.name.slice(0, 19)}Z`;
+    const received = receivedOf(item.name);
     return html`<li>
-<p><a href="/admin/feedback/${item.name}">${shortTime(received)}</a> · ${marksLine(item.marks)} · ${daysLeftText(deletion(received, now).daysLeft)}</p>
+<p><a href="/admin/feedback/${item.name}">${shortTime(received)}</a> · ${marksLine(item.marks)} · ${untilText(deletion(received, now).daysLeft)}刪除</p>
 <p class="opening">${item.opening ?? "（已經刪除）"}</p>
 </li>`;
   });
@@ -112,7 +115,7 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
     html`<p><a href="/admin/">回到清單</a></p>
 <h1>${shortTime(f.received)} 收到的回饋</h1>
 <p>${marksLine(f.marks)}</p>
-<p>${d.day} 刪除（${d.daysLeft === 0 ? "今天" : `還有 ${d.daysLeft} 天`}）。要長期追的，刪除之前開成 issue。</p>
+<p>${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
 <h2>內文</h2>
 <pre class="message">${f.message}</pre>
 <h2>Email</h2>

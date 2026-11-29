@@ -86,3 +86,6 @@
   X-Robots-Tag: noindex
   ! Cache-Control
   Cache-Control: no-cache
+
+https://test-admin.iamreal.tw/*
+  Content-Security-Policy: sandbox
