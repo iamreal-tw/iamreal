@@ -13,7 +13,7 @@
 | 限流（[限流](#限流)）：照 IP 的上限，題目、卡片現況、送出、公開的讀取、使用統計、回饋、頁面七類分開算，IPv4 照單一位址、IPv6 照 /64，超過回 `429` 和 `Retry-After`，訪客頁面回一頁說明；全站的總量上限，只數開始過卡的那一次 `config?start`；Durable Object 撐不住時介面回 `503` `busy`、頁面回人太多的那一頁。第二層的 WAF 限流規則（整個 zone，照 IP 每 10 秒 100 次）開著，緊急時的挑戰頁做好、關著，2026-11-27 在測試網站設好、實際打過一次（[維護者的說明](#維護者的說明)，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 正式上線時挑戰頁的規則要加 `iamreal.tw`；資料網域多一個目錄時，WAF 的規則要加進排除；兩層的上限照量測再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)） |
 | 收使用統計（[使用統計](#使用統計)，ADR-0032、ADR-0039）：`POST /api/v1/counts` 照 `spec/counts.md` 的表收，不合的整筆丟掉；收下的交給專門收使用統計的 Durable Object，每分鐘寫成不公開的儲存桶裡 `count-events/` 底下的一個檔，裡面沒有 IP，留 31 天；每分鐘的明細有上限；每小時公布最舊一檔的日期。送使用統計的客戶端有網頁版的過卡和訪客頁面（[頁面和檔案](#頁面和檔案)「訪客頁面送使用統計」）。加總（[使用統計的加總](#使用統計的加總)）：每天的、每月的、每張島民證明每月一筆、每月送出好幾張卡片的裝置，永久存在 `count-totals/`，裡面沒有 IP 和編號；每小時公布最早一天的加總的日期，外部檢查每小時讀它（[#435](https://github.com/iamreal-tw/iamreal/issues/435)，2026-11-27 打開）。維護者在自己的電腦上產生看數字的那一頁（[維護者看數字的那一頁](#維護者看數字的那一頁)） | 兩個 app 送使用統計（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；島民證明的「下載 app」和商店的來源參數（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；這個物件一秒收得了多少還沒量；手機型號的加總（表上還沒有這個欄位） |
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文），留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
-| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email 和裝置欄位，存進不公開的儲存桶 `feedback/` 底下，一份一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)） | 截圖、兩個 app 的表單、管理後台、通知信（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
+| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email 和裝置欄位，存進不公開的儲存桶 `feedback/` 底下，一份一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)） | 截圖、兩個 app 的表單、AI 用 service token 進管理後台、從管理後台停止和恢復收過卡、通知信（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
 | API 的八個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges` 和 `records` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
@@ -615,6 +615,8 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 
 測試的證明紀錄另外加 `X-Robots-Tag: noindex`（上一節）。
 
+管理後台的回應用另一組標頭，比訪客頁面的那一組更嚴：頁面上沒有任何程式，也不留快取，見[管理後台](#管理後台)「路徑」。
+
 ### Static Assets
 
 `wrangler.jsonc` 最上層的 `assets` 指到 [`site/`](site)。這些檔案由 Cloudflare 直接送，**檔案的請求不跑 Worker**（ADR-0023「靜態檔」：這些下載不經過後端的程式）。要保住的是：持卡人拿到的過卡頁面就是建置出來的那些檔，後端沒有一段程式能對不同的人送不同的內容。這件事靠兩樣：這幾個路徑先找檔案、找到就直接送；Worker 沒有 binding，讀不到檔。下面寫的行為是在本機的 workerd 上看到的；其中沒有建置時的那些，Cloudflare 上也看過了，結果相同。看過的和還沒確認的列在這一節後面。
@@ -792,6 +794,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 | `/.well-known/assetlinks.json` | `200`，`application/json`：每個有 Android 簽章金鑰的 app 一筆，`delegate_permission/common.handle_all_urls` |
 | `/.well-known/apple-app-site-association` | `200`，`application/json`：`applinks.details` 一項，`appIDs` 是團隊代號加每個 app 的識別碼，`components` 是 `{"/": "*"}`（每一條路徑、任何查詢字串） |
 | `/.well-known/` 底下其他的 | `404`，純文字 |
+| `/admin`、`/admin/` 底下的 | 任何方法都回 `404`，純文字，`Cache-Control: no-store`：管理後台的路徑，只在管理後台的網域上有（[管理後台](#管理後台)）。下一點的方法、快取和 `X-Robots-Tag` 不適用於這一列 |
 | 其他每一條路徑，帶查詢字串的也一樣 | `200`，沒裝 app 時的那一頁 |
 
 - 只收 `GET`、`HEAD`，其他的方法回 `405`。不轉址，不看 User-Agent，不設 cookie。快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。測試網站上每個回應帶 `X-Robots-Tag: noindex`。
@@ -979,6 +982,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
 | `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收（[停止和恢復收過卡](#停止和恢復收過卡)）。維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
+| `vars.ADMIN` | `test-admin.iamreal.tw`、團隊網域、AUD | 管理後台的網域，和 Worker 驗 Access 的 JWT 用的團隊網域和 AUD（[管理後台](#管理後台)）。格式不對時管理後台回 `500`，網站照常 |
 | `vars.APP_DOMAIN` | `test-app.iamreal.tw`、團隊代號、兩個 app | app 網域和它認的 app，兩個給系統讀的檔從它產生（[app 網域](#app-網域)）。格式不對時 app 網域回 `500`，網站照常；部署前的檢查擋下格式不對、網域不對、多一個或少一個 app |
 | `assets`（最上層，每個環境共用） | `./site`，沒有 binding | 樣式表、複製按鈕的程式和過卡頁面的檔案，Cloudflare 直接送，不跑 Worker（[Static Assets](#static-assets)） |
 
@@ -1874,7 +1878,7 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 
 ## 回饋
 
-網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../docs/api/feedback.md)。程式在 [`src/feedback.ts`](src/feedback.ts)，表單頁是 [`src/pages/feedback.ts`](src/pages/feedback.ts)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](scripts/site-files.ts) 從 [`feedback/form.js`](feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](#頁面和檔案)）。這一版只收文字；截圖、兩個 app、管理後台是 #608 的其他子票。
+網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../docs/api/feedback.md)。程式在 [`src/feedback.ts`](src/feedback.ts)，表單頁是 [`src/pages/feedback.ts`](src/pages/feedback.ts)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](scripts/site-files.ts) 從 [`feedback/form.js`](feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](#頁面和檔案)）。這一版只收文字；截圖、兩個 app 是 #608 的其他子票。維護者在[管理後台](#管理後台)看回饋、標處理狀態。
 
 **收什麼**：內文最多 4,000 字（照 Unicode 的字元數算）、選填的 email、裝置欄位（客戶端、瀏覽器、作業系統、它們的版本、app 版本、手機型號，格式照 `spec/counts.md`）。
 
@@ -1889,7 +1893,7 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 - 存不進去時回 `500` `internal`，即時的輸出寫一行 `internal_error`，`where` 是 `feedback`，沒有回饋的任何內容
 - **到期的檢查**：排程每小時把最舊一份的日期寫成資料網域的 `feedback/oldest.json`（和連線紀錄的 `connection-log/oldest.json` 同一種格式），最舊的早於 92 天時即時的輸出寫一行 `feedback_overdue`。外部檢查（`test/outside-check.ts`）有一行比對它，2026-11-29 測試網站上的檔出現之後打開（`FEEDBACK_CHECKED`）
 
-**看回饋**：管理後台做好之前，維護者在自己的電腦上用 [`scripts/feedback.ts`](scripts/feedback.ts) 讀，權杖和金鑰檔和[查連線紀錄](#查連線紀錄)是同一份（同一個儲存桶，只能讀）：
+**在自己的電腦上看回饋**：維護者平常在[管理後台](#管理後台)看回饋，也可以在自己的電腦上用 [`scripts/feedback.ts`](scripts/feedback.ts) 讀，權杖和金鑰檔和[查連線紀錄](#查連線紀錄)是同一份（同一個儲存桶，只能讀）：
 
 ```sh
 cd worker
@@ -2212,11 +2216,86 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ## 管理後台
 
-管理後台的設計見 ADR-0041。Worker 還沒有管理後台的程式；這一節記錄 Cloudflare 上已經先設好的項目，和施工前要查清楚的事（[#611](https://github.com/iamreal-tw/iamreal/issues/611)，2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建）。
+管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。這一版只接受維護者一般登入的身分，功能也只有回饋；AI 用 service token 進來、截圖、停止和恢復收過卡，是 #608 的其他子票。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
+
+### 網域和登入
+
+- **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](#部署後的確認)）。部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAdmins`）核對 `vars.ADMIN.host` 是 `src/headers.ts` 的 `ADMIN_HOSTS`，也就是這條規則寫的網域。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
+- **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。登入之後，Access 以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker。
+- **Worker 自己再驗一次 JWT**（[`src/admin/access.ts`](src/admin/access.ts)，照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
+  - 標頭的 `alg` 是 `RS256`，有 `kid`；簽章用團隊網域公布的、和 `kid` 對應的金鑰驗證得過
+  - `iss` 是團隊網域，`aud` 含應用程式的 AUD，`exp` 在現在之後；有 `nbf` 的話，`nbf` 不在現在之後
+  - JWT 是維護者的：`email` 和 `sub` 都不是空的（[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)）。service token 的 JWT 沒有 `email`，現在和其他驗不過的 JWT 一樣回 `403`
+- **金鑰不寫在程式裡**：Worker 從 `<團隊網域>/cdn-cgi/access/certs` 讀，照 `kid` 找出對應的金鑰；讀到的金鑰保存在記憶體裡一小時。JWT 的 `kid` 不在記憶體裡的金鑰之中時重讀一次，但一分鐘內最多重讀一次：亂填 `kid` 的請求不能讓 Worker 每次都向團隊網域重讀金鑰。重讀失敗時沿用記憶體裡的金鑰，但從讀到起最多沿用一天，超過一天就當作一把都沒有；一把都沒有時回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"access_keys",…}`。
+- **團隊網域和 AUD 寫在設定裡**：`vars.ADMIN.team_domain`、`vars.ADMIN.aud`，值見下面[設定 `ADMIN` 裡的團隊網域和 AUD](#設定-admin-裡的團隊網域和-aud)。團隊網域只能是 `https://<名稱>.cloudflareaccess.com` 這種形式。設定格式不對時，管理後台的每個請求回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"settings"}`；網站照常。
+
+### 每個請求怎麼檢查
+
+Worker 收到的每個請求，不論路徑是什麼，都照這個順序檢查：
+
+1. 設定 `ADMIN` 的格式對，否則回 `500`
+2. JWT 是維護者的、驗證得過，否則回 `403`
+3. 方法和路徑在下面的表上，否則回 `404`
+4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），兩個都沒送也不接受。別的網站不能借維護者的登入替他按按鈕。
+
+Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。
+
+### 路徑
+
+[`src/admin/routes.ts`](src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條的回答在 [`src/admin/index.ts`](src/admin/index.ts) 的 `ANSWERS`，一條一個。測試照這張表逐條檢查：沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕。表上多一條、測試沒有跟著列，測試就失敗。
+
+| 方法和路徑 | 回什麼 |
+|---|---|
+| `GET /` | `303`，轉到 `/admin/` |
+| `GET /admin/` | 回饋的清單。預設列「新的」和「待處理」，`?show=` 換篩選：`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
+| `GET /admin/admin.css` | 管理後台的樣式表 |
+| `GET /admin/feedback/<名稱>` | 一份回饋：內文、email、裝置欄位、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
+| `POST /admin/feedback/<名稱>/state` | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
+| `POST /admin/feedback/<名稱>/delete` | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋和它的處理狀態之後 `303` 回到清單 |
+
+`<名稱>` 是回饋的鍵去掉 `feedback/<日期>/` 和 `.json` 的部分：收到的時間和 16 位十六進位數字，例如 `2026-11-29T03:04:05Z-0123456789abcdef`。
+
+「還有幾天刪除」從收到的時間加 90 天算：儲存桶的生命週期規則從物件建立的時間算（[回饋](#回饋)），文件寫通常在期滿後 24 小時內刪除。這要儲存桶設了 `feedback-90-days` 規則之後才成立。
+
+**Worker 的每個回應的標頭**（`src/headers.ts` 的 `ADMIN_HEADERS`，加上每個回應都有的 `X-Content-Type-Options: nosniff`；Static Assets 的檔案不在內）：
+
+| 標頭 | 值 | 理由 |
+|---|---|---|
+| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 頁面上沒有任何程式，行內的也沒有；只載入自己網域的樣式表和圖片，不載入別的網站的資源；表單只能送回自己的網域；頁面不能被嵌進框裡 |
+| `Cache-Control` | `no-store` | 任何快取都不留 |
+| `Referrer-Policy` | `no-referrer` | 從頁面點出去的連結（GitHub 上的 issue）無法取得這一頁的網址 |
+| `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
+| `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
+
+**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑，和 issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`。頁面上的字寫在 [`src/admin/pages.ts`](src/admin/pages.ts)，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+
+### 處理狀態存在哪裡
+
+處理狀態和回饋存放在同一個儲存桶、同一個前綴，位於那一份回饋自己的鍵底下（[`src/admin/feedback-store.ts`](src/admin/feedback-store.ts)）：
+
+| 鍵 | 內容 |
+|---|---|
+| `feedback/<日期>/<名稱>.json` | 回饋本身，收到時寫的，之後不再改寫 |
+| `feedback/<日期>/<名稱>/state.json` | 處理狀態：`{"state":"pending","issues":[12,34],"replied":true}`。同樣的三個值也寫在物件的 custom metadata，產生清單時，列一次儲存桶就讀得到每一份的處理狀態 |
+
+- **不改寫回饋本身**：生命週期規則從物件建立的時間算 90 天，改寫一次就從頭算（ADR-0041）。`test/admin.test.ts` 核對改過處理狀態之後，回饋的物件內容、ETag 和建立時間都沒變。
+- **沒有處理狀態的物件**，視為「新的」、沒有 issue、沒有回覆。處理狀態裡沒有回饋的內容，也沒有自由填寫的備註（ADR-0041）。
+- **提早刪除**：先刪回饋本身，再刪它底下的處理狀態。
+- **回饋刪除後，處理狀態也一併刪除**：生命週期規則刪掉回饋時，比它晚寫的處理狀態還沒到期。每小時的排程在公布最舊一份回饋的日期之前，先刪掉回饋已經不在的處理狀態；不先刪的話，`feedback/oldest.json` 的日期會被留下來的處理狀態卡住。之後的截圖也存放在回饋自己的鍵底下，同樣跟著刪除。
+
+### 加一位維護者
+
+在 Access 的應用程式 `iamreal-test-admin`，政策 `iamreal-test-admin: maintainer` 的 Include → Emails 加入新維護者的 email（Zero Trust → Access controls → Applications）。程式不用改：Worker 認的是 Access 簽發的 JWT，不是一份 email 名單。加進名單，就是讓他看得到這個網站所有的回饋，包括 email 和內文（ADR-0041「Consequences」）。移除一位維護者時，從同一個地方刪除他的 email，並在應用程式撤銷現有的 session（Revoke existing tokens）：他已經登入的 session 在到期（一個月）之前都還有效。
+
+### 部署後的確認
+
+維護者用一次性密碼登入 `https://test-admin.iamreal.tw/admin/`，看得到從表單送出的回饋，改得了處理狀態。沒有登入時同一個網址被 Access 轉到登入頁（`302`）；`https://test.iamreal.tw/admin/` 回 `404`。登入之後，在同一個瀏覽器的開發者工具看 `https://test-admin.iamreal.tw/pages.css` 和 `/proof` 的回應：`Content-Security-Policy` 有檔案原本的那一個和 `sandbox` 兩個；`https://test.iamreal.tw/pages.css` 沒有 `sandbox`。看到的結果寫進這一節。
 
 ### Cloudflare 上設了什麼
 
-- **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是新增自訂網域時自動建立的那一筆。管理後台的程式部署之前，這個主機只是網站的另一個名字，前面擋著 Access。
+下面幾項是 2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
+
+- **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是新增自訂網域時自動建立的那一筆。
 - **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有限定路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 的有效期限是一個月。兩條政策：
   - `iamreal-test-admin: maintainer`：Allow，Include → Emails，名單只有維護者的 Gmail
   - `iamreal-test-admin: ai`：Service Auth，Include → Service Token，只有 `iamreal-test-admin-ai`
@@ -2225,9 +2304,9 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 沒有登入時打開 `https://test-admin.iamreal.tw/`，會回 `302`，轉到團隊網域的 `/cdn-cgi/access/login/test-admin.iamreal.tw`。
 
-### Worker 要放進設定的兩個值
+### 設定 `ADMIN` 裡的團隊網域和 AUD
 
-這兩個值不是秘密：任何人沒登入打開管理後台的網址，被轉去的登入頁就在團隊網域上，網址的 `kid` 參數就是 AUD。Worker 怎麼用它們驗 JWT，見 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)（2026-11-29 讀的）。
+這兩個值寫在 `wrangler.jsonc` 的 `vars.ADMIN.team_domain`、`vars.ADMIN.aud`，不是秘密：任何人沒登入打開管理後台的網址，被轉去的登入頁就在團隊網域上，網址的 `kid` 參數就是 AUD。Worker 怎麼用它們驗 JWT，見 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)（2026-11-29 讀的）。
 
 | | 值 |
 |---|---|
@@ -2240,7 +2319,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ### service token 和一般登入在 JWT 裡怎麼分
 
-2026-11-29 帶著 `iamreal-test-admin-ai` 對 `https://test-admin.iamreal.tw/` 送出一次請求：Access 放行（`200`，沒帶的是 `302`），看的是回應的 `CF_Authorization` cookie 裡的 JWT；Access 傳給 Worker 的 `Cf-Access-Jwt-Assertion` 應該是同一份，Worker 那一端還沒有程式，部署管理後台之後再對一次。這次請求由維護者在自己的終端機執行，只印出欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。這份 JWT 的欄位：
+2026-11-29 帶著 `iamreal-test-admin-ai` 對 `https://test-admin.iamreal.tw/` 送出一次請求：Access 放行（`200`，沒帶的是 `302`），看的是回應的 `CF_Authorization` cookie 裡的 JWT；Access 傳給 Worker 的 `Cf-Access-Jwt-Assertion` 應該是同一份；Worker 現在把 service token 的 JWT 當作驗不過（[網域和登入](#網域和登入)）；兩者是不是同一份，留到 #608 裡 AI 用 service token 進管理後台的那張子票再核對一次。這次請求由維護者在自己的終端機執行，只印出欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。這份 JWT 的欄位：
 
 | 欄位 | service token 的值 |
 |---|---|
@@ -2255,7 +2334,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 這份 JWT 沒有 `email`，和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；文件列的一般登入的欄位有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。一般登入的 JWT 這次沒有看。
 
-所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後，這樣分辨：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的請求就拒絕。帶 service token 取得的 cookie 也是一個月有效，和維護者登入後取得的 cookie 一樣。
+所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後，這樣分辨：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的請求就拒絕。現在的程式只認維護者（[網域和登入](#網域和登入)）。帶 service token 取得的 cookie 也是一個月有效，和維護者登入後取得的 cookie 一樣。
 
 ### service token 到期和更換
 
@@ -2313,7 +2392,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
-| Zero Trust（Access） | 方案 Zero Trust Free；應用程式 `iamreal-test-admin`、service token `iamreal-test-admin-ai`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。設定、到期日和更換的做法見[管理後台](#管理後台) | 管理後台的登入（ADR-0041）；管理後台的程式（還沒寫）會照團隊網域和 AUD 再驗一次 JWT |
+| Zero Trust（Access） | 方案 Zero Trust Free；應用程式 `iamreal-test-admin`、service token `iamreal-test-admin-ai`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。設定、到期日和更換的做法見[管理後台](#管理後台) | 管理後台的登入（ADR-0041）；Worker 照設定 `ADMIN` 的團隊網域和 AUD 再驗一次 JWT（[網域和登入](#網域和登入)） |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |
 
@@ -2344,7 +2423,8 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | 檔案 | 內容 |
 |---|---|
 | `wrangler.jsonc` | Worker 專案的設定 |
-| `src/index.ts` | 進入點：HTTP（app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
+| `src/index.ts` | 進入點：HTTP（管理後台的網域交給 `src/admin/`，app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
+| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
 | `src/app-domain.ts`、`src/app-domain-setting.ts`、`src/pages/no-app.ts` | app 網域（[app 網域](#app-網域)）：照主機分流和每一種回答；設定 `APP_DOMAIN` 的格式和從它產生的兩個檔；沒裝 app 時的那一頁 |
 | `src/visitor.ts` | `/api/` 以外的網址：每一種訪客頁面和複製按鈕的程式；方法、轉址、`404`、快取、出錯時的那一行 |
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
@@ -2391,6 +2471,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/crl-testdata.test.ts` | 清冊鏡像和 Go 的 `crl/` 逐案比對（第三項要有 `go`） |
 | `test/mirror-invariant.test.ts` | 寫索引出錯時，鏡像交給 Durable Object 的樹根仍然都列在索引裡（在 Node 裡，用假的儲存桶和假的雜湊） |
 | `test/mirror-faults.test.ts` | 清冊鏡像出錯和遇到大東西的時候：拿不到行的檔、拖時間的檔、太大的回應、超過一頁的儲存桶、之前留下的檔和補它們的界線、建樹到一半被停掉的一輪、兩輪同時寫索引 |
+| `test/admin.test.ts`、`test/access.ts` | 管理後台：路徑的表上每一條路徑的請求，在沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕；回饋的欄位當文字顯示；處理狀態、清單、提早刪除；團隊網域的金鑰怎麼讀、保存多久。`access.ts` 產生測試自己的金鑰、簽 JWT |
 | `test/app-domain.test.ts` | app 網域：兩個檔的內容和標頭、`/.well-known/` 的其他路徑、沒裝 app 時的那一頁逐字照 `design/copy/app-domain.md`、`test.iamreal.tw` 上沒有兩個檔、設定不對時、部署前的檢查擋得下的每一種設定 |
 | `test/api.test.ts` | `challenges`、`card-state`、`config` 和 `/api/` 的外框，整個 Worker 在本機的 workerd 裡 |
 | `test/records.test.ts`、`test/records.ts` | `records` 的每個錯誤代碼和先後順序、題目、清冊、午夜、`201` 的內容（Go 的舊後端的 `api_test.go` 的案例），用只看第一個位元組的驗證器 |

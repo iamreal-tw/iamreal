@@ -39,12 +39,15 @@ export const FEEDBACK_PREFIX = "feedback/";
 /** Where the date of the oldest feedback is published, in the bucket of the public data. */
 export const FEEDBACK_OLDEST_KEY = "feedback/oldest.json";
 
+/** How long a feedback is kept, in days (ADR-0041): the bucket's lifecycle rule deletes it then (README.md, "回饋"). */
+export const FEEDBACK_KEPT_DAYS = 90;
+
 /**
  * How old the oldest feedback may be before something is wrong, in days: the
  * 90 days of the lifecycle rule, the day R2 may take to remove an object that
  * has expired, and a day for the dates being whole days in UTC.
  */
-export const FEEDBACK_OVERDUE_DAYS = 92;
+export const FEEDBACK_OVERDUE_DAYS = FEEDBACK_KEPT_DAYS + 2;
 
 
 /**

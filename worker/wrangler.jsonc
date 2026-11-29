@@ -56,8 +56,8 @@
     // The test site (ADR-0028).
     "test": {
       "name": "iamreal-test",
-      // Only the custom domains test.iamreal.tw and its app domain test-app.iamreal.tw (APP_DOMAIN below),
-      // which are set in the dashboard (ADR-0029).
+      // Only the custom domains test.iamreal.tw, its app domain test-app.iamreal.tw (APP_DOMAIN below) and its
+      // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
       // The CRL mirror, every hour.
@@ -169,6 +169,19 @@
             },
             { "id": "tw.iamreal.app.test", "android_sha256": [] }
           ]
+        },
+        // The admin (ADR-0041; README.md, "管理後台"): a third custom domain of this Worker, set in the dashboard,
+        // with Cloudflare Access in front of it. On it the Worker answers the admin's paths and nothing else, and
+        // only to a request whose Access JWT it has checked itself (src/admin/); on every other domain the admin's
+        // paths are 404. None of the three values is a secret: the login page Access sends to names them.
+        // - "host": the admin's domain.
+        // - "team_domain": the Zero Trust team domain, the JWT's `iss`; the keys it is signed with are read from
+        //   `<team_domain>/cdn-cgi/access/certs`.
+        // - "aud": the Access application's AUD, which the JWT's `aud` must hold.
+        "ADMIN": {
+          "host": "test-admin.iamreal.tw",
+          "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
+          "aud": "9cbff6d4482b96b8e3079763f4fd93e7c46b80a4301bd728c49239ab33c19dd7"
         }
       }
     }
