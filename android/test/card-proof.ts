@@ -1795,7 +1795,7 @@ async function reminderOffered(shortId: string): Promise<void> {
     await designShot("app-reminder-2-schedule-phone.png");
     const s = wholeScreen();
     shows(s, "the screen of the interval and the time", [
-      app("reminder.title"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
+      app("test_site.mark"), app("reminder.title"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
       app("reminder.weeks_26"), app("reminder.pick_date"), app("reminder.when"), app("reminder.time"), NINE, app("reminder.change"), next(12),
       app("reminder.turn_on"), app("reminder.cancel"),
     ]);
@@ -1835,7 +1835,7 @@ async function settingsFromLastStep(): Promise<void> {
     await designShot("app-settings-phone.png");
     const s = wholeScreen();
     shows(s, "the settings", [
-      app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
+      app("test_site.mark"), app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
       app("settings.next"), dayText(weeksAfter(today, 12)), app("settings.about"), app("settings.version"), app("settings.faq"),
       app("settings.privacy"),
     ]);
