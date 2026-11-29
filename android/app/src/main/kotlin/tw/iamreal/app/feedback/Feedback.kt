@@ -1,6 +1,7 @@
 package tw.iamreal.app.feedback
 
 import org.json.JSONObject
+import tw.iamreal.app.core.DeviceCore
 import java.io.ByteArrayOutputStream
 
 /**
@@ -113,25 +114,32 @@ object Feedback {
 }
 
 /**
- * The device's fields of a feedback: the same values as the counts' (spec/counts.md; flow/Counts.kt), in the same
- * form. A version or a model not in its form is left out, as the counts leave it out; nothing is shortened or
- * rewritten. No `os`: an app's counts have none, the client says it.
+ * The device's fields of a feedback: the same values as the counts' (spec/counts.md; flow/Counts.kt), checked by the core
+ * as it checks them for a count ([DeviceCore.feedbackDevice], `idc_feedback_device`): a version or a model not in its
+ * format is left out; nothing is shortened or rewritten. No `os`: an app's counts have none, the client says it.
  */
-class Device(val client: String, appVersion: String, osVersion: String, model: String) {
-    val appVersion: String? = appVersion.takeIf { VERSION.matches(it) }
-    val osVersion: String? = osVersion.takeIf { VERSION.matches(it) }
-    val model: String? = model.takeIf { MODEL.matches(it) }
-
+class Device(client: String, appVersion: String, osVersion: String, model: String) {
     /** The members sent, in spec/counts.md's order. */
-    fun fields(): List<Pair<String, String>> =
-        listOfNotNull("client" to client, osVersion?.let { "os_version" to it }, appVersion?.let { "app_version" to it }, model?.let { "model" to it })
+    private val fields: List<Pair<String, String>> = run {
+        val given = JSONObject()
+        given.put("client", client)
+        given.put("os_version", osVersion)
+        given.put("app_version", appVersion)
+        given.put("model", model)
+        val kept = JSONObject(String(DeviceCore.feedbackDevice(given.toString().toByteArray(Charsets.UTF_8)), Charsets.UTF_8))
+        ORDER.filter { kept.has(it) }.map { it to kept.getString(it) }
+    }
+
+    val client: String = client
+    val appVersion: String? = fields.firstOrNull { it.first == "app_version" }?.second
+    val osVersion: String? = fields.firstOrNull { it.first == "os_version" }?.second
+    val model: String? = fields.firstOrNull { it.first == "model" }?.second
+
+    fun fields(): List<Pair<String, String>> = fields
 
     private companion object {
-        /** spec/counts.md, "A version number". */
-        val VERSION = Regex("[0-9]{1,5}(\\.[0-9]{1,5}){0,3}")
-
-        /** spec/counts.md, "A phone's model". */
-        val MODEL = Regex("[A-Za-z0-9 \\-_.,()+]{1,32}")
+        /** spec/counts.md's order of these members, which the core writes them in. */
+        val ORDER = listOf("client", "os_version", "app_version", "model")
     }
 }
 
