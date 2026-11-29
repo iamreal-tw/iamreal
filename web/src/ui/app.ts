@@ -262,10 +262,10 @@ export function startApp(o: AppOptions): void {
    * the QR code on the screen, then the reader's, whose button goes to step
    * 1; the QR code and the two lines under it centred, as one picture and
    * its caption. On a phone (narrower than the breakpoint, style.css), the
-   * app's button alone. The QR code and the button hold the app domain's fixed link and
-   * nothing of a card proof; the code is made on this device, no request.
-   * After it, the screen stays as it is: nothing pairs the computer with the
-   * phone.
+   * app's button alone. The QR code and the button hold the app domain's
+   * fixed link and nothing of a card proof; the code is made on this device,
+   * no request. After it, the screen stays as it is: nothing pairs the
+   * computer with the phone.
    */
   function chooseWay(link: string): void {
     drop();
