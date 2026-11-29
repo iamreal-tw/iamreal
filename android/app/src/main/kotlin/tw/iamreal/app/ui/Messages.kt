@@ -560,11 +560,35 @@ internal class Messages(private val c: Copy) {
         )
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Whether a stop of steps 2, 3 and 5 is an error the cardholder can report: stops.report under its sentence opens the
+         * feedback form (design/copy/card-proof.md, "後端回錯誤時", app). Every stop is, but the server taking no card proof
+         * for now (`paused`) or too many people, which are no fault; the PIN's 5 minutes running out; and a hint of a tap
+         * the cardholder can put right: cancelled, no card, the card that left (sending the PIN too), NFC off, a wrong PIN,
+         * another card. The same rule as web/src/ui/messages.ts's `reportable`, with the app's taps.
+         */
+        fun reportable(stop: Stop): Boolean = when (stop.code) {
+            "card" -> stop.values["reason"] !in HINTS
+            "server" -> !stop.tooMany && stop.values["code"] != "paused"
+            "other_card", "idle", "cancelled" -> false
+            else -> true
+        }
+
+        /** The taps whose sentence says how to put them right. */
+        private val HINTS = setOf(
+            CardException.Reason.CANCELLED.name,
+            CardException.Reason.NO_TAP.name,
+            CardException.Reason.DROPPED.name,
+            CardException.Reason.PIN_MAYBE_SENT.name,
+            CardException.Reason.PIN_INCORRECT.name,
+            CardException.Reason.NFC_OFF.name,
+        )
+
         /** A whole number with a comma between groups of three digits, as the card's page writes the ordinal. */
-        fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
+        private fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
         /** Codes of a submission the server did not accept that have no sentence of their own (card-proof.md, step 5). */
-        val REJECTED = setOf("scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order")
+        private val REJECTED = setOf("scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order")
     }
 }
