@@ -10,7 +10,8 @@
 // The page is the same for everyone: what the script will send of the
 // device is worked out in the browser and shown there, not here; so is a
 // request ID, which a card proof that stopped puts after the address's #
-// (feedback.md, 從過卡出錯的畫面打開時), and which the server never sees.
+// (feedback.md, 從過卡出錯的畫面打開時), and which the server gets only as
+// a part of the text, if the sender leaves it there.
 import { MESSAGE_MOST } from "../feedback-limits.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";

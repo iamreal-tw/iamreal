@@ -2141,11 +2141,11 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
 /** A case that stops on step 2, before the PIN is asked: the reason under its item. */
 /**
  * 回報問題 under a stop with a request ID (card-proof.md, 後端回錯誤時): the
- * one link of the message, to the feedback page in a new tab, with that ID
+ * one link of the message that holds the request ID, to the feedback page in a new tab, with that ID
  * after the # and nothing else, no other ID of the card proof's.
  */
 async function checkReport(label: string, id: string): Promise<void> {
-  const links = await page.eval<string[]>(`[...document.querySelectorAll('[data-message] a')].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`);
+  const links = await page.eval<string[]>(`[...(document.querySelector('[data-request-line]')?.parentElement?.querySelectorAll('a') ?? [])].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`);
   check(/^[0-9a-f]{16}$/.test(id) && JSON.stringify(links) === JSON.stringify([`${C.stops.report} /feedback#${id} _blank noopener noreferrer`]), `${label}: 回報問題 opens /feedback#${id} in a new tab, and nothing else ${JSON.stringify(links)}`);
 }
 
