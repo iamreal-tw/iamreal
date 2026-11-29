@@ -73,6 +73,10 @@
 - Android、iOS 各有兩個商店的 app：正式 app `tw.iamreal.app` 上線前連測試網站、上線起連正式網站，測試 app `tw.iamreal.app.test` 永遠連測試網站；開發用 build `tw.iamreal.app.dev` 不上傳商店；Android 的簽章金鑰由 Google 產生；CI 只上傳到測試軌道，正式版由維護者在商店的後台發布。[ADR-0040](0040-test-app-and-production-app.md)（取代 [ADR-0037](0037-one-app-identifier.md)，部分取代 ADR-0036）
 - 紀錄目錄和清冊存檔每天抄一份副本到 Cloudflare 以外，其他的從證明紀錄重算；重建卡片狀態走「從證明紀錄重建」一個步驟；出事時照 `docs/playbooks/` 做。[ADR-0033](0033-off-site-copy-of-proof-log-and-crl-archive.md)
 
+## 回饋和管理後台
+
+- 網站和 app 送出的回饋存在不公開的 R2，收到後 90 天刪除；不帶能對回一次過卡的編號，送出回饋不進連線紀錄；不直接進 GitHub。維護者在管理後台（自己的網域，Cloudflare Access 加上 Worker 驗 JWT）標處理狀態、停止和恢復收過卡，每次停止、恢復公開一行；AI 用 service token 進來，能做的比維護者少。[ADR-0041](0041-feedback-and-admin.md)
+
 ## 隱私和維護者看得到什麼
 
 - 連線紀錄只記送出一筆的請求和它的 IP，留 31 天；帶著有效題目而失敗的送出連內文一起記；其他的請求不記；對外講到個人資料保護法第 8 條要求的程度。[ADR-0022](0022-connection-log-keeps-ip-for-31-days.md)
@@ -97,6 +101,7 @@
 | 0035 | `config` 沒有 `min_app`；`docs/api/`、`spec/` 沒有它的讀法；沒有放最低版本的檔案 | 地圖 [#83](https://github.com/iamreal-tw/iamreal/issues/83) |
 | 0039 | 網頁版、Android、iOS 過卡的使用統計帶過卡裝置編號和嘗試編號、送出一筆帶過卡裝置編號了，兩個 app 的使用統計帶型號和版本（[#54](https://github.com/iamreal-tw/iamreal/issues/54)、[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；訪客頁面的使用統計帶造訪編號，過卡的頁面打開時換掉它，島民證明上按的動作帶短編號了（[#275](https://github.com/iamreal-tw/iamreal/issues/275)）。還沒有的：島民證明帶來幾次「下載 app」還沒做（[#457](https://github.com/iamreal-tw/iamreal/issues/457)） | [#457](https://github.com/iamreal-tw/iamreal/issues/457) |
 | 0040 | `android/`、`ios/`、上傳的工作流程只有正式 app 和開發用 build，還沒有測試 app；開發用 build 的 build 號碼還是 1；`.github/README.md`、`design/copy/app.md`、`design/screens/README.md`、兩個 app 的 README 和 `worker/test/workflows.ts` 的註解還寫一個 app 的說法（ADR-0037）；`.github/README.md` 還寫 Android 的簽章金鑰由維護者保管 | 施工的票待開 |
+| 0041 | 都還沒有：送出回饋、管理後台、從後台停止收過卡；頁尾的「意見回饋」還連到 GitHub Discussions | 施工的票待開 |
 
 `worker/` 還沒做完：清冊鏡像、過卡的四個介面、每一種訪客頁面、每天公布證明紀錄有了，限流還沒有（[`worker/README.md`「現在有什麼」](../../worker/README.md#現在有什麼)）。2026-11-19 第一次部署到測試網站：從 Cloudflare 抓得到內政部的兩個清冊網址，只有 `Editor` 權限的權杖也跑得了 Durable Object 的 migration（[`worker/README.md`「第一次部署量到的」](../../worker/README.md#第一次部署量到的)）。測試網站跑的是 `worker/`；Go 的舊後端 `server/` 在 2026-11-22 刪掉了（[#74](https://github.com/iamreal-tw/iamreal/issues/74)）。
 
