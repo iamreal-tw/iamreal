@@ -241,7 +241,7 @@ Email（選填）
 和網頁不同的：
 
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
-- 選好的截圖照 `feedback.md`「選好的截圖」排成一列縮圖，和網頁相同：「截圖 {number}」是縮圖給螢幕閱讀器的名稱，「移除」在縮圖下面。那一節的「處理中」「移除截圖 {number}」，兩個 app 做縮圖時（#635、#636）加進上面的區塊和 `app.json`
+- 選好的截圖：兩個 app 還是每一張列一行「截圖 {number}」，後面是「移除」。做縮圖時（Android #635、iOS #636）改照 `feedback.md`「選好的截圖」，和網頁相同：「截圖 {number}」改當縮圖給螢幕閱讀器的名稱，那一節的「處理中」「移除截圖 {number}」加進上面的區塊和 `app.json`
 - 送出時一起帶上裝置的欄位 `client`（`ios`、`android`）、`app_version`、`os_version`、`model`，值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」；app 的計數沒有 `os`，回饋也不送）。沒有值、或值不合格式的那一欄不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。和網頁一樣，表單上不列出來
 - `{privacy}` 是「隱私權說明」，是連結，用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`。整句單獨一行，在「送出」上方
 - 截圖、字數、送出時按不下去的條件，和重新畫截圖的做法照 `feedback.md`「頁面」

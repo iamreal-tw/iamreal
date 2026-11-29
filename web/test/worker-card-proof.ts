@@ -725,9 +725,13 @@ try {
   check(fourth === screenshotSentences[0] && (await listed()).length === 3, `a fourth: ${fourth}, and it is not listed`);
   await form.eval(`document.querySelectorAll("[data-screenshots] li .remove")[1].click()`);
   check(JSON.stringify(await listed()) === JSON.stringify(named(thumbnailName, 2)) && JSON.stringify(await removes()) === JSON.stringify(named(removeName, 2).map((n) => `移除|${n}`)) && !(await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)) && (await form.text("[data-error]")) === "", `移除 takes the second away: two are left, numbered 1 and 2 again, 選擇截圖 is enabled again, and the sentence is gone: ${JSON.stringify([await listed(), await removes()])}`);
+  // With the focus on the first 移除 (from the keyboard), a file that is not an image: its cell comes and goes, and the focus stays where it was.
+  await form.eval(`document.querySelector("[data-screenshots] li .remove").focus()`);
   await choose([notImagePath]);
   const notImage = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why a file that is not an image is not taken", 10_000).catch(() => "");
   check(notImage === screenshotSentences[1] && (await listed()).length === 2, `an HTML file named .png: ${notImage}, and it is not listed`);
+  const focused = await form.eval<string | null>(`document.activeElement.getAttribute("aria-label")`);
+  check(focused === named(removeName, 1)[0], `the focus stays on 移除截圖 1 while another cell is made and taken out: ${focused}`);
   await shot(form, "feedback-screenshots-desktop.png", 1100);
   await shot(form, "feedback-screenshots-phone.png", 390);
   await form.click('#feedback button[type="submit"]');
