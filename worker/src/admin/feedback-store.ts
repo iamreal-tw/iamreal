@@ -21,8 +21,6 @@
 // date is published (index.ts), which would otherwise be held back by it.
 import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
 
-export { feedbackKeyOf };
-
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
 export const STATES = ["new", "pending", "wontfix", "done"] as const;
 export type State = (typeof STATES)[number];

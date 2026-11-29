@@ -7,7 +7,7 @@
 /** One route. */
 export interface AdminRoute {
   readonly method: "GET" | "POST";
-  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3. */
+  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST). */
   readonly path: string;
   /** Whether it changes something: only the admin's own page may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;

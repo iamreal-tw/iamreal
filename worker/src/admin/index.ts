@@ -21,6 +21,7 @@
 // here writes the connection log or counts anything, and no per-IP limit is
 // counted: Access is in front, and the requests are the maintainers'.
 import { now } from "#target";
+import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot } from "./feedback-store.ts";
@@ -58,11 +59,11 @@ interface Asked {
   readonly setting: AdminSetting;
   /** The feedback's name, for a route with `{name}`. */
   readonly name: string;
-  /** The screenshot's number, 1 to 3, for a route with `{n}`. */
+  /** The screenshot's number, 1 to SCREENSHOTS_MOST, for a route with `{n}`. */
   readonly n: number;
 }
 
-const answer = (status: number, headers: Record<string, string>, body: string | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
+const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
@@ -110,7 +111,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const shot = await readScreenshot(env.CONNECTION_LOG, name, n);
     if (shot === null) return text(404, "not found\n");
     // The type is one of the two it was taken as, never the object's own; with nosniff (EVERY_RESPONSE) a browser takes it as nothing else.
-    return new Response(shot.body, { status: 200, headers: { "Content-Type": shot.type, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
+    return answer(200, { "Content-Type": shot.type }, shot.body);
   },
   "POST /admin/feedback/{name}/state": async ({ request, env, setting, name }) => {
     const back = `/admin/feedback/${name}`;
@@ -137,7 +138,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
 };
 
 /** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number. */
-const PLACEHOLDERS: Readonly<Record<string, (part: string) => boolean>> = { "{name}": (p) => NAME.test(p), "{n}": (p) => /^[1-3]$/.test(p) };
+const PLACEHOLDERS: ReadonlyMap<string, (part: string) => boolean> = new Map([
+  ["{name}", (p: string) => NAME.test(p)],
+  ["{n}", (p: string) => /^[1-9]$/.test(p) && Number(p) <= SCREENSHOTS_MOST],
+]);
 
 /** The route of a method and a path, with the name and the number in it, or null: the path's parts between slashes are the route's, one by one, or what a placeholder may be. */
 function routeOf(method: string, pathname: string): { route: AdminRoute; name: string; n: number } | null {
@@ -150,7 +154,7 @@ function routeOf(method: string, pathname: string): { route: AdminRoute; name: s
     let matches = true;
     for (const [i, w] of want.entries()) {
       const part = parts[i]!;
-      const placeholder = PLACEHOLDERS[w];
+      const placeholder = PLACEHOLDERS.get(w);
       if (placeholder === undefined ? w !== part : !placeholder(part)) matches = false;
       else if (placeholder !== undefined) found[w] = part;
     }

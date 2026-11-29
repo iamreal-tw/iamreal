@@ -310,7 +310,8 @@ if (form !== null) {
     if (shots.length === 0) return { body: feedback, headers: { "Content-Type": "application/json" } };
     const sent = new FormData();
     sent.append("feedback", feedback);
-    shots.forEach((shot, i) => sent.append("screenshot", shot.made, `screenshot-${i + 1}.${shot.made.type === "image/png" ? "png" : "jpg"}`));
+    // A name of no meaning: the back end reads none, and the file's own is not sent.
+    shots.forEach((shot, i) => sent.append("screenshot", shot.made, `screenshot-${i + 1}`));
     // The browser writes the form's type, with its boundary.
     return { body: sent, headers: {} };
   };

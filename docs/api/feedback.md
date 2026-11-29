@@ -44,7 +44,8 @@ screen of a card proof that stopped comes with a later ticket (#608).
   how many there are, how large each is and what each begins with.
 
   A form with no `screenshot` is a feedback without screenshots, as the
-  JSON alone is.
+  JSON alone is. The `feedback` part is read as the form's text parts are:
+  as UTF-8, a byte that is not UTF-8 taken as U+FFFD rather than refused.
 - Response `204`, with no body: the feedback was received and kept, with
   its screenshots. Nothing of what was sent is answered back.
 - A device's field that is not a string in its form is dropped, and the

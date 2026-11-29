@@ -149,8 +149,8 @@ export type ScreenshotType = keyof typeof SCREENSHOT_TYPES;
 /** The key of the `n`th screenshot (1 to 3) of the feedback of `name`, of `type`: `…/<name>/screenshot-<n>.png` or `.jpg`. */
 export const screenshotKeyOf = (name: string, n: number, type: ScreenshotType): string => `${ownPrefixOf(name)}screenshot-${n}.${SCREENSHOT_TYPES[type]}`;
 
-/** What the name of a screenshot's object is, under its feedback's own prefix: the number and the type it was taken as. */
-export const SCREENSHOT_OBJECT = /^screenshot-([1-3])\.(png|jpg)$/;
+/** What the name of a screenshot's object is, under its feedback's own prefix: the number (1 to SCREENSHOTS_MOST) and the type it was taken as. */
+export const SCREENSHOT_OBJECT = new RegExp(`^screenshot-([1-${SCREENSHOTS_MOST}])\\.(${Object.values(SCREENSHOT_TYPES).join("|")})$`);
 
 /**
  * The type a file is by its first bytes, PNG's signature (PNG, 5.2) or the

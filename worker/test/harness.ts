@@ -167,9 +167,10 @@ export interface TestWorker {
   deleteFile(key: string): Promise<void>;
   /**
    * The objects of the connection log's bucket (ADR-0022), in the order of
-   * their keys: each one's key and the JSON it holds, as text and read.
+   * their keys: each one's key, its bytes, and the JSON it holds, as text and
+   * read; a screenshot's (a type of `image/`) is not JSON, and its `entry` is
+   * empty.
    */
-  /** Every object of the bucket that is not public, sorted by key: its text read as JSON (`entry`), but a screenshot's (an `image/` type), whose `entry` is empty and whose bytes are `bytes`. */
   connectionLog(): Promise<{ key: string; text: string; bytes: Uint8Array; entry: Record<string, unknown>; contentType: string | undefined; uploaded: Date; etag: string }[]>;
   /**
    * Rings the alarm of the counts' object (test build, `POST
@@ -177,7 +178,6 @@ export interface TestWorker {
    * Worker's clock, it is over.
    */
   ringCounts(): Promise<void>;
-  /** From now on every write to the connection log's bucket fails, or, with false, none does. */
   /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), or none (false). */
   failConnectionLog(fails: boolean | "images"): Promise<void>;
   /** From now on every call to the proof log's object is turned away as overloaded, or, with false, none is. */

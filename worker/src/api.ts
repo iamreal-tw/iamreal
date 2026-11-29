@@ -140,7 +140,7 @@ async function askProofLog<T>(run: () => T | Promise<T>): Promise<T> {
 /**
  * The request's body as text, or why it is not read: `too_long` if it is
  * longer than `most` bytes, `not_utf8` if it is not UTF-8. No more than the
- * limit and one byte is kept.
+ * limit is kept (`readBodyBytes`).
  */
 async function readBodyText(request: Request, most: number): Promise<{ readonly text: string } | { readonly error: "too_long" | "not_utf8" }> {
   const bytes = await readBodyBytes(request, most);

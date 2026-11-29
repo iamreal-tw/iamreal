@@ -83,7 +83,7 @@ describe("the feedback page", () => {
 
   test("the sentences its script shows when a screenshot is not taken are feedback.md's, on the form, and so is 移除", async () => {
     const { page } = await getPage(worker, "/feedback");
-    const want: Readonly<Record<string, string>> = { 三張: "screenshots-most", PNG: "screenshot-type", "1 MB": "screenshot-too-large" };
+    const want: Readonly<Record<string, string>> = { 三張: "screenshots-most", PNG: "screenshot-type", "1 MiB": "screenshot-too-large" };
     const table = rows("附上截圖時");
     assert.equal(table.length, Object.keys(want).length, "a sentence for each reason");
     for (const [reason, sentence] of table) {
