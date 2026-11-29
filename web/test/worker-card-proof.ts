@@ -609,14 +609,14 @@ try {
   await form.send("Page.enable");
   await form.send("Runtime.enable");
   await form.send("Network.enable");
-  const requested: string[] = [];
+  const requestUrls: string[] = [];
   /** Every request of the form's tab, whole: its address, its headers, its body. Not CDP's `urlFragment`, the part after the #, which is not sent. */
-  const sent: string[] = [];
+  const wholeRequests: string[] = [];
   const offRequests = browser.on((m, params, s) => {
     if (m === "Network.requestWillBeSent" && s === form.sessionId) {
       const { urlFragment: _, ...request } = (params as { request: { url: string; urlFragment?: string } }).request;
-      requested.push(request.url);
-      sent.push(JSON.stringify(request));
+      requestUrls.push(request.url);
+      wholeRequests.push(JSON.stringify(request));
     }
   });
   await desktop(form);
@@ -672,39 +672,43 @@ try {
   };
   const box = () => form.eval<string>(`document.getElementById("feedback-message").value`);
   const note = () => form.eval<string | null>(`(() => { const n = document.querySelector("[data-request-note]"); return n.hidden ? null : n.innerText; })()`);
+  /** The feedback the Worker's bucket holds. */
+  const keptFeedback = async () => (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
+  /** Opens the page with the request ID, on an empty bucket and with no request seen yet. */
+  const freshOpen = async (): Promise<void> => {
+    await worker.emptyConnectionLog();
+    wholeRequests.length = 0;
+    await openWith(requestId);
+  };
   const send = async (): Promise<void> => {
     await form.click('#feedback button[type="submit"]');
     await form.waitFor<boolean>(`!document.querySelector("[data-done]").hidden`, "the form to say it was received", 10_000);
   };
   await openWith("not-a-request-id");
   check((await box()) === "" && (await note()) === null, "/feedback#<not a request ID>: the box is empty, and no sentence of the request ID");
-  await worker.emptyConnectionLog();
-  sent.length = 0;
-  await openWith(requestId);
+  await freshOpen();
   check((await box()) === `${requestLine}\n\n` && (await note()) === requestNote, `/feedback#<request ID>: the box's first line is ${requestLine}, with the sentence ${requestNote}: ${JSON.stringify([await box(), await note()])}`);
   check(await form.eval<boolean>(`document.getElementById("feedback-message").getAttribute("aria-describedby").split(" ").includes("feedback-request-note")`), "the sentence describes the box");
   check(!(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`)), "/feedback#<request ID>: 送出 enabled, as the box has a text");
-  check(sent.length > 0 && sent.every((r) => !r.includes(requestId)), `/feedback#<request ID>: no request the page made holds the ID ${JSON.stringify(sent.filter((r) => r.includes(requestId)))}`);
+  check(wholeRequests.length > 0 && wholeRequests.every((r) => !r.includes(requestId)), `/feedback#<request ID>: no request the page made holds the ID ${JSON.stringify(wholeRequests.filter((r) => r.includes(requestId)))}`);
   // The cardholder deletes the line, and writes.
   await form.eval(`(() => { const t = document.getElementById("feedback-message"); t.value = ""; t.dispatchEvent(new Event("input")); })()`);
   await form.type("#feedback-message", "第 5 步停住了。");
   await send();
-  const withoutId = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
+  const withoutId = await keptFeedback();
   check(withoutId.length === 1 && withoutId[0]!.entry.message === "第 5 步停住了。" && !JSON.stringify(withoutId[0]!.entry).includes(requestId), `the request ID deleted from the text: the feedback kept has it nowhere ${JSON.stringify(withoutId.map((o) => o.entry))}`);
-  check(sent.every((r) => !r.includes(requestId)), `the request ID deleted from the text: no request holds it ${JSON.stringify(sent.filter((r) => r.includes(requestId)))}`);
+  check(wholeRequests.every((r) => !r.includes(requestId)), `the request ID deleted from the text: no request holds it ${JSON.stringify(wholeRequests.filter((r) => r.includes(requestId)))}`);
   // Left in the text: it goes with the text, and in no other field.
-  await worker.emptyConnectionLog();
-  sent.length = 0;
-  await openWith(requestId);
+  await freshOpen();
   await form.type("#feedback-message", "第 5 步停住了。");
   await send();
-  const withId = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
-  const holding = sent.filter((r) => r.includes(requestId)).map((r) => JSON.parse(r) as { url: string; postData?: string });
+  const withId = await keptFeedback();
+  const holding = wholeRequests.filter((r) => r.includes(requestId)).map((r) => JSON.parse(r) as { url: string; postData?: string });
   check(withId.length === 1 && withId[0]!.entry.message === `${requestLine}\n\n第 5 步停住了。`, `the request ID left in the text: the feedback kept has it as the text's first line ${JSON.stringify(withId.map((o) => o.entry))}`);
   check(holding.length === 1 && holding[0]!.url === `${ORIGIN}/api/v1/feedback` && Object.entries(JSON.parse(holding[0]!.postData ?? "{}") as Record<string, string>).every(([k, v]) => k === "message" || !v.includes(requestId)), `the request ID left in the text: only the feedback's text holds it ${JSON.stringify(holding)}`);
   await openWith(requestId);
   offRequests();
-  check(requested.length > 0 && requested.every((u) => u.startsWith(`${ORIGIN}/`) || u === "about:blank"), `/feedback asks for nothing of another site: ${JSON.stringify([...new Set(requested.map((u) => new URL(u).origin))])}`);
+  check(requestUrls.length > 0 && requestUrls.every((u) => u.startsWith(`${ORIGIN}/`) || u === "about:blank"), `/feedback asks for nothing of another site: ${JSON.stringify([...new Set(requestUrls.map((u) => new URL(u).origin))])}`);
   await shot(form, "feedback-request-id-desktop.png", 1100);
   await shot(form, "feedback-request-id-phone.png", 390);
 

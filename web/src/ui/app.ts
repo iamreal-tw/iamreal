@@ -32,8 +32,11 @@
 // and to MOICA, for someone with no card yet (design/copy/card-proof.md,
 // step 1, why); and the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
-// stops.component_unreachable, to the site's page /prepare). The new tab
-// gets the account typed or a fixed address and nothing else; this page
+// stops.component_unreachable, to the site's page /prepare); and, under a
+// stop with a request ID, stops.report to the site's feedback page with that
+// ID after the # (reportHref), which the page puts in the text and no
+// request carries. The new tab gets the account typed, a fixed address or
+// that ID and nothing else; this page
 // loads nothing from the platform, and asks for no location.
 //
 // Every sentence comes from copy.ts; the platforms, their display names and
