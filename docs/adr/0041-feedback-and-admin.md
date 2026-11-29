@@ -61,7 +61,7 @@ status: accepted
 
 **AI 用 service token 進來，能做的比維護者少**
 
-AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secret`，[service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)，2026-11-29 讀的），一個網站一把，有效期限 90 天，放在維護者電腦的 `.env.local`（ADR-0029）。Worker 分辨這次是人還是 service token：
+AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secret`，[service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)，2026-11-29 讀的），一個網站一把，有效期限一年，放在維護者電腦的 `.env.local`（ADR-0029）。一年而不是 90 天：這把 service token 能做的比維護者少（不能刪除回饋、不能停止或恢復收過卡），只放在維護者的電腦上，外流時在儀表板隨時撤銷得了；沒發現外流的話，最長一年也會自己失效。Worker 分辨這次是人還是 service token：
 
 | | 維護者 | AI（service token） |
 |---|---|---|
