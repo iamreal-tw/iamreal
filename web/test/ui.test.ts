@@ -115,7 +115,12 @@ describe("stops", () => {
     // The maintainer stopped taking card proofs, or the server stopped by itself (docs/api/card-proof.md, paused).
     [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, 4],
     // The record rules, when the card's state changed after it was asked.
-    [{ code: "server", server: "daily_limit", status: 400 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", 4],
+    // The server's limit of a day, from the card's state (`card-state`'s `daily_limit`): 3 on both sites is the sentence as it always was.
+    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", 4],
+    // Without the card's state there is no number to say: the code alone.
+    [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
     [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再更換，整份清單都沒有記下，證明紀錄沒有變動。請再讀一次卡片。", 4],
     [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有宣告任何帳號，沒有可以收回的，證明紀錄沒有變動。請再讀一次卡片。", 4],
     [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN。請先到內政部憑證管理中心的網站變更 PIN。", 2],
@@ -126,7 +131,9 @@ describe("stops", () => {
     [{ code: "state" }, "[state]", null],
     [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
     [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
-    [{ code: "blocked", reason: "daily_limit" }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", dailyLimit: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", dailyLimit: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", dailyLimit: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", null],
     // A switch the row says cannot be made: no sentence in the copy for typing one anyway.
     [{ code: "blocked", reason: "switch_limit", platform: "threads" }, "這一列不能改成別的帳號。請填回原本的帳號，或清空。", null],
   ];
@@ -254,6 +261,7 @@ function status(slots: SlotStatus[], o: Partial<CardStatus> = {}): CardStatus {
     tablePlatforms: slots.filter((s) => s.row !== null).map((s) => s.platform),
     accounts: slots.flatMap((s) => (s.current === null ? [] : [{ platform: s.platform, username: s.current }])),
     dailyLimit: false,
+    recordsPerDay: 3,
     today: TODAY,
     count: 1,
     ...o,
@@ -419,6 +427,16 @@ describe("your accounts (step 4)", () => {
     assert.ok(none.rows.every((r) => !r.editable && !r.preview && r.lines.length === 0));
     assert.deepEqual(none.notes, []);
     assert.equal(t(none.dailyLimit!), "這張卡片今天已經過卡 3 次，明天才能再過卡。");
+  });
+
+  test("the number in the sentence is the server's limit of a day, not 3", () => {
+    for (const n of [1, 3, 20]) {
+      const want = `這張卡片今天已經過卡 ${n} 次，明天才能再過卡。`;
+      const declaredView = declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
+      assert.equal(t(declaredView.dailyLimit!), want, `declared, ${n}`);
+      const fillView = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob" })], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
+      assert.equal(t(fillView.dailyLimit!), want, `fill, ${n}`);
+    }
   });
 
   test("one platform: one platform of the table the device knows, and no account on a platform it does not know", () => {

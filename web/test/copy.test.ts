@@ -41,6 +41,8 @@ const EXAMPLES: Record<string, string> = {
   days_ago: "12",
   switches_used: "1",
   switches_left: "4",
+  // stops.daily_limit: the server's most records of one card a day (`card-state`'s `daily_limit`), as on both sites now.
+  daily_limit: "3",
   today: "2026-11-16",
   // done.recorded_on: the date of the record.
   date: "2026-11-16",

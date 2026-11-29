@@ -133,7 +133,8 @@ export function stopMessage(stop: Stop, submitFailed = false): Message {
       // The server's newest CRL is more than 3 days old (docs/api/card-proof.md).
       if (stop.server === "crl_stale") return { ...say(s.server_crl_stale), ...id };
       // The record rules, when the card's state changed since it was asked.
-      if (stop.server === "daily_limit") return { ...say(s.daily_limit), ...id };
+      // The number is the server's limit as the card's state had it; without it, the code alone.
+      if (stop.server === "daily_limit") return { ...(stop.dailyLimit === undefined ? { code: stop.server } : say(s.daily_limit, { daily_limit: stop.dailyLimit })), ...id };
       if (stop.server === "switch_limit") return { ...say(s.switch_limit), ...id };
       if (stop.server === "empty") return { ...say(s.empty), ...id };
       if (REJECTED.has(stop.server)) return { ...say(s.rejected, { code: stop.server }), ...id };
@@ -142,8 +143,8 @@ export function stopMessage(stop: Stop, submitFailed = false): Message {
     case "blocked":
       // The list is empty and the card declares nothing: accounts.need_one
       if (stop.reason === "empty") return say(COPY.accounts.need_one);
-      // The screen offers no change on a day with 3 records; the engine refuses one too.
-      if (stop.reason === "daily_limit") return say(s.daily_limit);
+      // The screen offers no change on a day the card is at the server's limit; the engine refuses one too.
+      if (stop.reason === "daily_limit") return stop.dailyLimit === undefined ? { code: stop.reason } : say(s.daily_limit, { daily_limit: stop.dailyLimit });
       // Another account typed on a row whose 5 switches are used up (switch_limit).
       return say(COPY.accounts.row_cannot_switch);
     // The wait for the second signature ran out: the screen is back at step 1.
@@ -503,7 +504,7 @@ export function accountsView(st: CardStatus): AccountsView {
   const daily = st.dailyLimit;
   const single = onePlatform(st);
   const title = accountsTitle(single);
-  const dailyLimit = daily ? say(s.daily_limit) : null;
+  const dailyLimit = daily ? say(s.daily_limit, { daily_limit: st.recordsPerDay }) : null;
   if (st.accounts.length > 0) {
     const current = st.slots
       .filter((slot) => slot.current !== null)
