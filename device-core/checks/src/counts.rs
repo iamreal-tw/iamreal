@@ -443,6 +443,34 @@ pub fn read_count<'a>(count: &[(&'a str, &'a str)]) -> Option<Vec<(&'static str,
     Some(kept)
 }
 
+/// The device's fields of a feedback an app sends (docs/api/feedback.md):
+/// its client (`android` or `ios`), and the system's version, the app's
+/// version and the phone's model, the same as its counts send them
+/// ([`to_send`]): one not in its format is left out, not shortened or
+/// rewritten. In the order of spec/counts.md's table. `None` for a client
+/// that is not an app's, no client, or a member that is none of these:
+/// a fault of the app's program.
+pub fn feedback_device<'a>(fields: &[(&'a str, &'a str)]) -> Option<Vec<(&'static str, &'a str)>> {
+    const ORDER: [&str; 4] = ["client", "os_version", "app_version", "model"];
+    if fields.iter().any(|(name, _)| !ORDER.contains(name)) {
+        return None;
+    }
+    let value = |name: &str| fields.iter().find(|(n, _)| *n == name).map(|&(_, v)| v);
+    let client = value("client").filter(|&c| c == "android" || c == "ios")?;
+    let mut kept = vec![("client", client)];
+    for name in &ORDER[1..] {
+        let Some(v) = value(name) else { continue };
+        if if *name == "model" {
+            is_model(v)
+        } else {
+            is_version(v)
+        } {
+            kept.push((name, v));
+        }
+    }
+    Some(kept)
+}
+
 /// The count a client sends, from what it has: a value of the phone's or
 /// the browser's system (a version, a reader's name, a model) that is not
 /// in its format is left out, not shortened or rewritten; the rest is read

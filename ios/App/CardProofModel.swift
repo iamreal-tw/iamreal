@@ -36,6 +36,8 @@ final class CardProofModel: ObservableObject {
         var minApp: (_ config: Data, _ now: Date) -> MinApp = { _, _ in .ok }
         /// The app's page in the store; none in a build that has no such page yet.
         var storePage: URL?
+        /// The feedback in the app (回報問題), with the server's request ID if a step stopped with one.
+        var openFeedback: (String?) -> Void = { _ in }
     }
 
     /// How long a PIN may stay in memory: from the moment it is taken from
@@ -248,6 +250,7 @@ final class CardProofModel: ObservableObject {
             if let finished { deps.share(shared(finished.done)) }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
+        case .report(let requestID): deps.openFeedback(requestID)
         case .adjustReminder: deps.openSchedule()
         case .rehang:
             rehanging = true
@@ -772,7 +775,7 @@ final class CardProofModel: ObservableObject {
                 screen = screens.pin(name: name, state: .retry(why))
             case .card(.pinIncorrect), .card(.channel), .card(.dropped(.sent)):
                 // The flow dropped the PIN: it is typed again.
-                screen = screens.pin(name: name, state: .waiting(why.first))
+                screen = screens.pin(name: name, state: .waiting(why.first), stop: stop)
             case .card(.cancelled):
                 // The panel was closed: the screen as before the button, no reason; the PIN is still here.
                 self.pin = pin
@@ -781,7 +784,7 @@ final class CardProofModel: ObservableObject {
                 self.pin = pin
                 screen = screens.pin(name: name, state: .tapAgain(why.first ?? ""))
             default:
-                screen = screens.pin(name: name, state: .stopped(why))
+                screen = screens.pin(name: name, state: .stopped(why), stop: stop)
             }
         }
     }
@@ -804,7 +807,7 @@ final class CardProofModel: ObservableObject {
             if stop.tooMany {
                 screen = screens.pin(name: name, state: .retry(why))
             } else {
-                screen = screens.pin(name: name, state: .stopped(why))
+                screen = screens.pin(name: name, state: .stopped(why), stop: stop)
             }
         }
         stopPINClockIfThePINIsGone()

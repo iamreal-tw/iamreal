@@ -635,6 +635,53 @@ pub unsafe extern "C" fn idc_count(count: *const u8, count_len: usize, out: *mut
     })
 }
 
+/// The device's fields of a feedback an app sends (docs/api/feedback.md),
+/// as the members of `POST /api/v1/feedback`: JSON in `*out`, in the order
+/// of spec/counts.md's table.
+///
+/// `device` is a JSON object whose every value is a string: `client`
+/// (`android` or `ios`), and as the app has them `os_version`,
+/// `app_version`, `model`, each of which may be left out. A version or a
+/// phone's model that is not in its format is left out, as `idc_count`
+/// leaves it out; another member, another client or none is
+/// `IDC_ERR_INPUT`. A key written twice is `IDC_ERR_INPUT`.
+///
+/// # Safety
+///
+/// `device` points to `device_len` bytes; `out` is null or points to an
+/// `idc_buf` the core may write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_feedback_device(
+    device: *const u8,
+    device_len: usize,
+    out: *mut IdcBuf,
+) -> i32 {
+    output(out, || {
+        // SAFETY: the caller's promise.
+        let bytes = unsafe { input(device, device_len) }?;
+        let json = Json::parse(bytes).ok_or(IDC_ERR_INPUT)?;
+        let members = json
+            .as_object()
+            .ok_or(IDC_ERR_INPUT)?
+            .iter()
+            .map(|(name, v)| Some((name.as_str(), v.as_str()?)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(IDC_ERR_INPUT)?;
+        let kept = counts::feedback_device(&members).ok_or(IDC_ERR_INPUT)?;
+        let mut body = String::from("{");
+        for (i, (name, value)) in kept.iter().enumerate() {
+            if i > 0 {
+                body.push(',');
+            }
+            body.push_str(&json!(name).to_string());
+            body.push(':');
+            body.push_str(&json!(value).to_string());
+        }
+        body.push('}');
+        Ok(body.into_bytes())
+    })
+}
+
 /// The card proof device ID at `now` (spec/counts.md, "The card proof
 /// device ID"): JSON in `*out`, `{"device_id":"…","store":"…"}`, or with
 /// `"store":null` when the value the app keeps stays as it is.

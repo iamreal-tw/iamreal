@@ -179,6 +179,17 @@ int32_t idc_short_id(const uint8_t *scoped_id, size_t scoped_id_len, idc_buf *ou
  * to send. A key written twice is IDC_ERR_INPUT. */
 int32_t idc_count(const uint8_t *count, size_t count_len, idc_buf *out);
 
+/* The device's fields of a feedback an app sends (docs/api/feedback.md), as
+ * the members of POST /api/v1/feedback: JSON in *out, in the order of
+ * spec/counts.md's table.
+ *
+ * device: a JSON object whose every value is a string, client ("android" or
+ * "ios") and as the app has them os_version, app_version, model, each of
+ * which may be left out. A version or a phone's model that is not in its
+ * format is left out, as idc_count leaves it out; another member, another
+ * client or none is IDC_ERR_INPUT. A key written twice is IDC_ERR_INPUT. */
+int32_t idc_feedback_device(const uint8_t *device, size_t device_len, idc_buf *out);
+
 /* The card proof device ID at now (spec/counts.md, "The card proof device
  * ID"): JSON in *out, {"device_id":"...","store":"..."}, or with
  * "store":null when the value the app keeps stays as it is.

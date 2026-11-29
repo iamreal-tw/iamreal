@@ -18,6 +18,13 @@ enum AppEnvironment {
     #error("No environment: build with one of the files in Config/")
     #endif
 
+    /// The privacy notice's part on feedback, on the site of this build (design/copy/app.md, "意見回饋").
+    static var privacyOnFeedback: URL {
+        var address = URLComponents(url: site.appendingPathComponent("privacy"), resolvingAgainstBaseURL: false)
+        address?.fragment = "feedback"
+        return address?.url ?? site
+    }
+
     /// The three apps of ADR-0040, each a configuration of the project.
     enum App {
         /// tw.iamreal.app (Release): TestFlight, and the App Store from launch.

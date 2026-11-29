@@ -112,8 +112,16 @@ struct SettingsScreen: Equatable {
     var rows: [Row]
     var about: String
     var version: Row
-    /// The pages the browser opens: the questions, the privacy notice, the source.
-    var links: [String]
+    /// The rows under the version, each with what it opens: the feedback,
+    /// and the pages the browser opens (the questions, the privacy notice,
+    /// the source).
+    var links: [Link]
+
+    struct Link: Equatable {
+        enum Opens: Equatable { case feedback, faq, privacy, source }
+        var label: String
+        var opens: Opens
+    }
 
     var texts: [String] {
         var texts = [back, title, reminder, toggle]
@@ -121,7 +129,7 @@ struct SettingsScreen: Equatable {
             texts += [row.label, row.value]
             if let change = row.change { texts.append(change) }
         }
-        return texts + [about, version.label, version.value] + links
+        return texts + [about, version.label, version.value] + links.map(\.label)
     }
 }
 
@@ -182,7 +190,12 @@ struct ReminderScreens {
             rows: rows,
             about: appCopy("settings.about"),
             version: .init(label: appCopy("settings.version"), value: version, change: nil),
-            links: [appCopy("settings.faq"), appCopy("settings.privacy"), appCopy("settings.source")])
+            links: [
+                .init(label: appCopy("settings.feedback"), opens: .feedback),
+                .init(label: appCopy("settings.faq"), opens: .faq),
+                .init(label: appCopy("settings.privacy"), opens: .privacy),
+                .init(label: appCopy("settings.source"), opens: .source),
+            ])
     }
 
     /// On top of step 1, opened from the notification: the note and its

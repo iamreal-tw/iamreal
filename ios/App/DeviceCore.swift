@@ -110,6 +110,13 @@ enum DeviceCore {
         try count.withUnsafeBytes { c in try output { idc_count(c.bytes, c.count, $0) } }
     }
 
+    /// The device's fields of a feedback (docs/api/feedback.md) from the
+    /// app's, JSON `{"client":"ios",…}`: a version or a model not in its
+    /// format is left out, as `count` leaves it out.
+    static func feedbackDevice(_ device: Data) throws -> Data {
+        try device.withUnsafeBytes { d in try output { idc_feedback_device(d.bytes, d.count, $0) } }
+    }
+
     /// The code a timed step that took `milliseconds` is sent as
     /// (spec/counts.md, "Durations").
     static func countTook(milliseconds: UInt64) throws -> String {

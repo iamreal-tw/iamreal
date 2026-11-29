@@ -1,7 +1,7 @@
 # Feedback API
 
 Status: **Draft**. The interface between a client (the web page's feedback
-form; later the two apps) and the server for one feedback: what someone
+form, and the two apps' form: `design/copy/app.md`, "意見回饋") and the server for one feedback: what someone
 writes to the maintainers (ADR-0041). Terms follow
 [`GLOSSARY.md`](../../GLOSSARY.md) ("回饋"). The rules every endpoint follows
 are in [`card-proof.md`](card-proof.md), "Rules for every endpoint"; the
@@ -17,7 +17,13 @@ address's `#`, which a browser sends to no server; the page's script writes
 it as the first line of the text, where the cardholder sees it and can
 delete it (`design/copy/feedback.md`, "從過卡出錯的畫面打開時"; ADR-0041,
 "不和過卡連起來"). If it is left there, it is a part of `message` and
-nothing else.
+nothing else. An app's card proof that stopped with one opens the app's
+form with the same first line (`design/copy/app.md`, "從過卡出錯的畫面打開時");
+it too is only a part of `message`.
+
+An app sends the device's fields its counts send (spec/counts.md):
+`client` (`android` or `ios`), `app_version`, `os_version`, `model`; no
+`os`, `browser` or `browser_version`.
 
 ## `POST /api/v1/feedback`
 

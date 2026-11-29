@@ -652,6 +652,8 @@ final class CardProofTests: XCTestCase {
             "請不要關閉 app，也不要切到別的 app。",
             "連上島民證明的伺服器", "停在這裡",
             "這支手機的日期和伺服器不一致，請檢查手機的時間。",
+            // An error to report (card-proof.md, "後端回錯誤時", app): no request ID, the app found it itself.
+            "回報問題",
             "感應卡片，卡片簽章",
             "正在這支手機計算，產生零知識證明，大約 5 秒",
             "送出",
