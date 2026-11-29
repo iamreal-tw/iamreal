@@ -273,6 +273,10 @@ test("the date the test log was last cleared on is a date of the calendar; a con
   assert.throws(() => checkClearedOn({}), /has an environment/);
 });
 
+test("the test site's limit of a day is 20 (README.md, 一天的上限); the Worker reading it so is test/records.test.ts, which also holds the production site's to 3", () => {
+  assert.equal(read("test").vars.TEST_DAILY_LIMIT, "20");
+});
+
 test("a round stops starting older files 2.5 minutes in: what is left of the CPU time is several times what the largest CRL's tree was measured to take", () => {
   assert.equal(CRL_CATCH_UP_MS, 150_000);
   assert.equal(CRL_CATCH_UP_MS + RESERVED_FOR_LARGEST_CRL_MS, ROUND_CPU_MS);

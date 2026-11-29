@@ -23,6 +23,12 @@
 //
 // Nothing here is real: no request leaves this computer, and none goes to
 // MOICA or to MOICA's component.
+//
+// The back end here writes at most 3 records of a card with one date, the
+// production site's limit (`CLIENTS_DAILY_LIMIT`), not the test site's 20 of
+// wrangler.jsonc (worker/README.md, "一天的上限"): the clients' tests are
+// written for 3, the screen of a full day and the days a card's records are
+// spread over. A test that sets `TEST_DAILY_LIMIT` itself has its own.
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type StartOptions, type TestWorker, startWorker } from "../../../worker/test/harness.ts";
@@ -60,10 +66,18 @@ export interface WorkerSiteOptions extends StartOptions {
   readonly own?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean | Promise<boolean>;
 }
 
+/** The limit of a day of the back end here, laid under every setting a test makes (at the top). */
+export const CLIENTS_DAILY_LIMIT = { TEST_DAILY_LIMIT: "3" } as const;
+
 /** Starts the Worker's test build and the server in front of it. */
 export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<WorkerSite> {
   const { own, ...start } = options;
-  const worker = await startWorker(start);
+  const started = await startWorker({ ...start, settings: { ...CLIENTS_DAILY_LIMIT, ...start.settings } });
+  const worker: TestWorker = {
+    ...started,
+    setSettings: (settings) => started.setSettings({ ...CLIENTS_DAILY_LIMIT, ...settings }),
+    switchProofLog: (settings) => started.switchProofLog({ ...CLIENTS_DAILY_LIMIT, ...settings }),
+  };
   const notFound: string[] = [];
   const refusals: { path: string; status: number; error: string | undefined; requestId: string | null }[] = [];
   let ahead: number | null = null;
@@ -113,7 +127,7 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
   try {
     await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   } catch (e) {
-    await worker.close();
+    await started.close();
     throw e;
   }
   return {
@@ -128,7 +142,7 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      await worker.close();
+      await started.close();
     },
   };
 }

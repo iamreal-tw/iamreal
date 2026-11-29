@@ -13,11 +13,27 @@ export interface Question {
   readonly answer: Html;
 }
 
+/**
+ * One question as CATEGORIES writes it: its answer, or for an answer that says
+ * something of the site it is on, how it is written with that.
+ */
+interface Entry {
+  readonly id: string;
+  readonly question: string;
+  readonly answer: Html | ((site: FaqSite) => Html);
+}
+
+/** What an answer may say of the site it is on. */
+export interface FaqSite {
+  /** The most card proofs of one card a day (settings.ts, `dailyLimit`): on a test log's site its setting (design/copy/test-site.md), 3 on the production log's. */
+  readonly dailyLimit: number;
+}
+
 /** One category: its name, its id on the FAQ page (faq.md, under each category) and its questions, in faq.md's order. */
 export interface Category {
   readonly name: string;
   readonly id: string;
-  readonly questions: readonly Question[];
+  readonly questions: readonly Entry[];
 }
 
 /** The four categories of faq.md, in its order. */
@@ -159,9 +175,10 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "change-or-remove",
         question: "換錯帳號、想改、想拿掉怎麼辦？",
-        answer: new Html(`<p>帳號寫錯或想換成別的帳號：可以回來過卡改掉，這叫更換。一張自然人憑證在 Threads 一共可以更換 5 次，用掉就不會恢復；當天發現寫錯、當天改掉，也算一次。所有的紀錄都會保存在證明紀錄裡，任何人都能查閱。</p>
+        answer: ({ dailyLimit }) =>
+          new Html(`<p>帳號寫錯或想換成別的帳號：可以回來過卡改掉，這叫更換。一張自然人憑證在 Threads 一共可以更換 5 次，用掉就不會恢復；當天發現寫錯、當天改掉，也算一次。所有的紀錄都會保存在證明紀錄裡，任何人都能查閱。</p>
 <p>想拿掉：可以收回，收回不算更換。收回之後再換回同一個帳號，不算更換；換成別的帳號，算一次更換。</p>
-<p>一張卡片一天最多過卡 3 次。</p>
+<p>一張卡片一天最多過卡 ${dailyLimit} 次。</p>
 <p>所有的紀錄都會公開，而且無法刪除：這樣任何人才能獨立驗證整份證明紀錄。</p>`),
       },
       {
@@ -197,10 +214,17 @@ export const CATEGORIES: readonly Category[] = [
   },
 ];
 
-/** The question with this id. */
+/** The question with this id, one whose answer is the same on every site (the home page's eight are). */
 export function question(id: string): Question {
-  for (const c of CATEGORIES) for (const q of c.questions) if (q.id === id) return q;
+  for (const c of CATEGORIES) for (const q of c.questions) if (q.id === id) return answerOn(q, null);
   throw new Error(`faq: no question ${id}`);
+}
+
+/** The question with its answer on this site; null for a question whose answer is the same on every site. */
+function answerOn(q: Entry, site: FaqSite | null): Question {
+  if (typeof q.answer !== "function") return { ...q, answer: q.answer };
+  if (site === null) throw new Error(`faq: the answer of ${q.id} says something of the site`);
+  return { ...q, answer: q.answer(site) };
 }
 
 /**
@@ -213,7 +237,7 @@ export function question(id: string): Question {
  * <details> that is itself the target. Nothing after the last question but
  * the foot (faq.md, 還沒定的).
  */
-export function faqPage(): Document {
+export function faqPage(site: FaqSite): Document {
   const content = html`<h1 class="title">常見問題</h1>
 <div class="faq-body">
 <nav class="categories" aria-label="分類"><ol>
@@ -223,7 +247,7 @@ ${CATEGORIES.map((c) => html`<li><a href="#${c.id}">${c.name}</a></li>`)}
 ${CATEGORIES.map(
   (c) => html`<section class="category" id="${c.id}">
 <h2>${c.name}</h2>
-${c.questions.map((q) => html`<details class="question" id="${q.id}"><summary>${q.question}</summary>
+${c.questions.map((e) => answerOn(e, site)).map((q) => html`<details class="question" id="${q.id}"><summary>${q.question}</summary>
 ${q.answer}</details>`)}
 </section>`,
 )}

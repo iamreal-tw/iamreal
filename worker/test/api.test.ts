@@ -142,7 +142,7 @@ describe("POST /api/v1/card-state", () => {
     assert.deepEqual(await jsonOf(res), {
       last_card_proof: null,
       proofs_on_last_date: 0,
-      daily_limit: 3,
+      daily_limit: 20,
       platforms: { "test-example": NEVER_USED, threads: NEVER_USED },
       count: 0,
     });
@@ -151,7 +151,7 @@ describe("POST /api/v1/card-state", () => {
   test("the keys are in the order of the API document, and there is no `head`", async () => {
     assert.equal(
       await (await askFor(CARD)).text(),
-      '{"last_card_proof":null,"proofs_on_last_date":0,"daily_limit":3,"platforms":{"test-example":{"current":null,"last_declared":null,"switch_count":0},"threads":{"current":null,"last_declared":null,"switch_count":0}},"count":0}',
+      '{"last_card_proof":null,"proofs_on_last_date":0,"daily_limit":20,"platforms":{"test-example":{"current":null,"last_declared":null,"switch_count":0},"threads":{"current":null,"last_declared":null,"switch_count":0}},"count":0}',
     );
   });
 
@@ -244,7 +244,7 @@ describe("POST /api/v1/card-state", () => {
 
     assert.equal(
       await (await askFor(CARD)).text(),
-      '{"last_card_proof":"2026-11-19","proofs_on_last_date":2,"daily_limit":3,"platforms":{"test-example":{"current":"a-b","last_declared":"a-b","switch_count":0},"threads":{"current":null,"last_declared":"bob","switch_count":1}},"count":3}',
+      '{"last_card_proof":"2026-11-19","proofs_on_last_date":2,"daily_limit":20,"platforms":{"test-example":{"current":"a-b","last_declared":"a-b","switch_count":0},"threads":{"current":null,"last_declared":"bob","switch_count":1}},"count":3}',
     );
     // Another card is still one without a record.
     assert.deepEqual(((await jsonOf(await askFor(THIRD_CARD))) as { last_card_proof: unknown }).last_card_proof, null);
@@ -263,7 +263,7 @@ describe("POST /api/v1/card-state", () => {
     assert.deepEqual(await jsonOf(await askFor(OTHER_CARD)), {
       last_card_proof: "2026-03-02",
       proofs_on_last_date: 3,
-      daily_limit: 3,
+      daily_limit: 20,
       platforms: { "test-example": NEVER_USED, threads: { current: "alice", last_declared: "alice", switch_count: 5 } },
       count: 3,
     });
@@ -276,7 +276,7 @@ describe("POST /api/v1/card-state", () => {
     const before = await (await askFor(CARD)).text();
     assert.equal(
       before,
-      '{"last_card_proof":"2026-11-20","proofs_on_last_date":1,"daily_limit":3,"platforms":{"test-example":{"current":"a-b","last_declared":"a-b","switch_count":0},"threads":{"current":"carol","last_declared":"carol","switch_count":2}},"count":4}',
+      '{"last_card_proof":"2026-11-20","proofs_on_last_date":1,"daily_limit":20,"platforms":{"test-example":{"current":"a-b","last_declared":"a-b","switch_count":0},"threads":{"current":"carol","last_declared":"carol","switch_count":2}},"count":4}',
     );
 
     await worker.proofLog.restart();
@@ -685,14 +685,14 @@ describe("a stored state of a card that the rules cannot have left", () => {
     await worker.proofLog.writeCard(GOOD);
     const res = await ask(CARD);
     assert.equal(res.status, 200);
-    assert.deepEqual(await jsonOf(res), { last_card_proof: "2026-11-19", proofs_on_last_date: 2, daily_limit: 3, platforms: GOOD.platforms, count: 0 });
+    assert.deepEqual(await jsonOf(res), { last_card_proof: "2026-11-19", proofs_on_last_date: 2, daily_limit: 20, platforms: GOOD.platforms, count: 0 });
   });
 
   test("more records of a date than the daily limit is a count the back end can have kept (a limit lowered since): it is answered", async () => {
-    await worker.proofLog.writeCard({ ...GOOD, proofs_on_last_date: 4 });
+    await worker.proofLog.writeCard({ ...GOOD, proofs_on_last_date: 21 });
     const res = await ask(CARD);
     assert.equal(res.status, 200);
-    assert.deepEqual(await jsonOf(res), { last_card_proof: "2026-11-19", proofs_on_last_date: 4, daily_limit: 3, platforms: GOOD.platforms, count: 0 });
+    assert.deepEqual(await jsonOf(res), { last_card_proof: "2026-11-19", proofs_on_last_date: 21, daily_limit: 20, platforms: GOOD.platforms, count: 0 });
   });
 
   for (const [name, card] of Object.entries(BROKEN)) {

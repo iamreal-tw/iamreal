@@ -225,7 +225,7 @@ alarm 的處理函式丟例外時 Cloudflare 會重試，但最多 6 次（上�
 | 4 | Durable Object（`accept`） | 再看一次題目；檢查清冊；套紀錄規則；套後端自己一天的筆數上限；寫入 | `challenge_unknown`、`challenge_used`、`crl_stale`、`root`、`date_order`、`empty`、`switch_limit`、`daily_limit` |
 
 - **後端自己不判斷一筆紀錄有效或無效。** 第 4 段把存著的卡片狀態、證明紀錄裡最晚的有效日期、樹根對到的清冊日期交給 `protocol/` 的 `applyRecord`，照它的結果回。這個檔自己決定的只有後端自己的事：題目、今天收哪些樹根、一天的筆數上限。
-- **一天的筆數上限**（ADR-0018）：紀錄規則接受的一筆，如果這張卡片日期是同一天的有效紀錄已經寫入 `dailyLimit` 筆（`src/settings.ts` 的 `DAILY_LIMITS`，正式和測試的證明紀錄現在都是 3），就不寫入，回 `400` `daily_limit`。數的是 `cards` 那一列的 `proofs_on_last_date`：一張卡片的日期不往回（檢查 4），所以同一天的筆數只要記最後那一天的。規則先套：會被規則擋下的一筆回規則的代碼，不是 `daily_limit`。這是後端的政策，不是紀錄規則：已經在證明紀錄裡的紀錄只照紀錄規則判斷，獨立驗證也不看這個數字。`card-state` 把這張卡片的筆數和上限一起回，裝置在要 PIN 之前就知道今天滿了沒有。
+- **一天的筆數上限**（ADR-0018）：紀錄規則接受的一筆，如果這張卡片日期是同一天的有效紀錄已經寫入 `dailyLimit` 筆（正式的證明紀錄是 3，`src/settings.ts` 的 `PRODUCTION_DAILY_LIMIT`；測試的證明紀錄是設定值 `TEST_DAILY_LIMIT`，平常是 20，[一天的上限](#一天的上限)），就不寫入，回 `400` `daily_limit`。數的是 `cards` 那一列的 `proofs_on_last_date`：一張卡片的日期不往回（檢查 4），所以同一天的筆數只要記最後那一天的。規則先套：會被規則擋下的一筆回規則的代碼，不是 `daily_limit`。這是後端的政策，不是紀錄規則：已經在證明紀錄裡的紀錄只照紀錄規則判斷，獨立驗證也不看這個數字。`card-state` 把這張卡片的筆數和上限一起回，裝置在要 PIN 之前就知道今天滿了沒有。
 - **題目**：發出滿 10 分鐘就是不認得（剛好 10 分鐘也是）。已經寫入過一筆的題目是 `challenge_used`，不計次。第 6 次送出起是 `challenge_attempts`：第 2 段每通過一次就加一，不管後來停在哪一段，第 4 段再看題目時擋下的（`challenge_used`、`challenge_unknown`）和回 `500` 的（驗證器跑不起來、第 4 段出錯）也算。第 1 段擋下的、`paused` 的、第 2 段就是 `challenge_unknown` 或 `challenge_used` 的不計次；計次的那一次寫入自己失敗（`500`）也沒有計到。
 - **第 4 段為什麼再看一次題目**：驗證證明的那段時間，同一個題目可能已經被另一個請求寫入（回 `challenge_used`），也可能剛好過期（回 `challenge_unknown`）。同一個題目同時送兩次，只有一次寫入。過期是照寫入那一刻的時鐘看的：第 2 段時還差 1 毫秒到 10 分鐘、驗證完已經滿 10 分鐘的那一次，回 `challenge_unknown`、不寫入、已經算一次。這一點比 Go 的舊後端嚴，是有意的：它只在第一次看題目時看過期，寫入時只看題目是不是已經用過。
 - **清冊**：`issuer` 那把發證金鑰在鏡像裡沒有可用的清冊，或最新一份的清冊日期加 3 天早於今天（台灣日期），是 `crl_stale`；`smt_root` 不是最新那一份的樹根，也不是後端還收的第二新那一份的樹根，是 `root`。第二新那一份只收題目在最新那一份第一次交給 Durable Object 之前、或之後 2 分鐘內發出的（`CRL_SWITCH_GRACE_MS`）：題目在清冊換之前拿到的過卡照常通過，換了之後才拿題目的要用最新的。裝置在下載清冊索引之前就拿題目，第一次簽章在拿題目後 3 分鐘內的就簽這個題目（#553），所以清冊在過卡途中換了照樣通過；超過 3 分鐘才第一次簽章的，裝置在按下確認時再拿一個題目，這時清冊已經換了超過 2 分鐘，送出會是 `root`（`docs/api/card-proof.md`「`POST /api/v1/challenges`」）。2 分鐘是資料網域上索引的快取（60 秒）加上鏡像寫索引到交給 Durable Object 的時間差。這是後端的政策，不是紀錄規則（`spec/revocation-tree.md`「Who checks what」），紀錄規則的版本號不動。樹根收下之後，紀錄規則的檢查 3 拿到的清冊日期，是這兩份裡樹根相同的那幾份的日期，第二新那一份過了時限也算：兩份樹根相同，列的卡片就相同。獨立驗證的人用的是整份清冊存檔，日期只會更多，所以後端收下的紀錄獨立驗證時這一項一定過。
@@ -971,6 +971,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.PROOF_LOG_OBJECT_NAME` | `test-4` | 證明紀錄那個 Durable Object 的名稱。清空測試的證明紀錄時換成下一個號碼，用過的名稱不再用（[清空測試的證明紀錄](#清空測試的證明紀錄)）；維持 `test-` 開頭（[證明紀錄和物件的名稱要對得上](#證明紀錄和物件的名稱要對得上)） |
 | `vars.PROOF_LOG_KIND` | `test` | 這個環境用哪一份證明紀錄，`test` 或 `production`。它決定接受哪個場合字串、平台表是哪一張（ADR-0028）；兩者的內容寫在 `protocol/`，不在設定裡。不是這兩個值、或和 `PROOF_LOG_OBJECT_NAME` 對不上時，五個介面和 Worker 產生的每個頁面都回 `500`（Static Assets 的檔案不跑 Worker，照常送） |
 | `vars.TEST_PROOF_LOG_CLEARED_ON` | `2026-11-27` | 測試的證明紀錄上次清空的日期，每一頁的標示旁寫它（[測試的證明紀錄的標示](#測試的證明紀錄的標示)）。第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](#清空測試的證明紀錄)） |
+| `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100 的整數；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的是 3，寫在 `src/settings.ts`，不是設定值 |
 | `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收（[停止和恢復收過卡](#停止和恢復收過卡)）。維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
 | `vars.APP_DOMAIN` | `test-app.iamreal.tw`、團隊代號、兩個 app | app 網域和它認的 app，兩個給系統讀的檔從它產生（[app 網域](#app-網域)）。格式不對時 app 網域回 `500`，網站照常；部署前的檢查擋下格式不對、網域不對、多一個或少一個 app |
@@ -980,7 +981,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 
 - **為什麼在最上層**：鏡像的一輪照這個數字留餘裕（`src/round-budget.ts` 的 `ROUND_CPU_MS`），那是程式裡的常數，每個環境都一樣。wrangler 4.160.1 讀設定時，`limits` 是環境沒寫就沿用最上層的那一種欄位（`wrangler-dist/cli.js` 的 `normalizeAndValidateLimits` 呼叫 `inheritable`：先拿環境自己的，沒有才拿最上層的），所以之後加的環境不用再寫一次就有。[`test/environments.test.ts`](test/environments.test.ts) 釘住最上層是 300,000、環境自己沒有另外寫、每個環境照 wrangler 的讀法讀到的都是 300,000；部署前的檢查對每個環境再核對一次。
 - **它不只管排程。** 這是每一次呼叫的上限：每個 HTTP 請求一樣是 300,000 毫秒；證明紀錄的 Durable Object 也是，它的每次呼叫和 alarm 用同一個設定（[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)：「Durable Objects are Worker scripts, and have the same per invocation CPU limits as any Workers do」，2026-11-20 讀的）。所以一個請求能讓後端算多久，現在是程式擋，不是這個上限擋。
-- **現在可以接受的理由**：請求的內容最多讀 64 KiB（`src/api.ts` 的 `MAX_BODY_BYTES`），超過就拒絕；五個介面做的事和內容的大小無關或只和這 64 KiB 有關。送出一筆（[送出一筆](#送出一筆)）每次驗一筆證明，工作量是固定的，本機約 15 ms（[量到的](#量到的)），而且一個題目最多驗 5 次。Durable Object 裡沒有照請求內容放大的計算：寫入一筆和頁面的每個查詢各走索引；一個短編號對到的卡片通常只有一張，島民證明要讀的是那張卡片的全部紀錄，一張卡片一天最多 3 筆。頁面只收 `GET`，不讀請求的內容。之後加的介面要守住這一點：有哪個請求能讓後端算上幾秒，這個上限就不再是它的保護。
+- **現在可以接受的理由**：請求的內容最多讀 64 KiB（`src/api.ts` 的 `MAX_BODY_BYTES`），超過就拒絕；五個介面做的事和內容的大小無關或只和這 64 KiB 有關。送出一筆（[送出一筆](#送出一筆)）每次驗一筆證明，工作量是固定的，本機約 15 ms（[量到的](#量到的)），而且一個題目最多驗 5 次。Durable Object 裡沒有照請求內容放大的計算：寫入一筆和頁面的每個查詢各走索引；一個短編號對到的卡片通常只有一張，島民證明要讀的是那張卡片的全部紀錄，一張卡片一天最多 3 筆（測試網站照 `TEST_DAILY_LIMIT`，最多 100 筆）。頁面只收 `GET`，不讀請求的內容。之後加的介面要守住這一點：有哪個請求能讓後端算上幾秒，這個上限就不再是它的保護。
 
 之後加正式環境，是在 `env` 底下多一段；Worker 的程式不用改，但 Static Assets 的檔案要分開：兩種證明紀錄的 `_headers` 不同，共用同一個 `site/` 過不了部署前的檢查（[Static Assets](#static-assets)「加正式環境時」），`test/environments.test.ts` 也要加對應的一段。正式的儲存桶要有和測試的同樣的生命週期規則（[每天換日公布證明紀錄](#每天換日公布證明紀錄)「部署後要維護者做的」）。最上層沒有 `name`，也沒有 binding：指令沒帶 `--env` 時，wrangler 拿套件名稱 `iamreal-worker` 當 Worker 的名稱，不會是 `iamreal-test`。
 
@@ -1886,6 +1887,27 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 
 **部署會把值寫回設定檔的。** `wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的值會被設定檔裡的 `false` 蓋掉（沒有用 `keep_vars`：設定值的來源只有這個檔）。測試網站每一次合併到 `main` 就部署一次（[從 GitHub Actions 部署](#從-github-actions-部署)），所以停止期間有 PR 合併，就會恢復收過卡。要停得久、或停止期間要部署：開一個 PR 把 `wrangler.jsonc` 的 `CARD_PROOFS_PAUSED` 改成 `"true"`，和要部署的東西一起合併；恢復時同樣開 PR 改回 `"false"`。正式網站從推版本標籤部署時（還沒有），同樣是設定檔的值算數。
 
+## 一天的上限
+
+一張卡片一天最多寫入幾筆（[送出一筆](#送出一筆)的 `daily_limit`）是後端的政策，不是紀錄規則（ADR-0018）。正式網站是 3，寫在 `src/settings.ts` 的 `PRODUCTION_DAILY_LIMIT`，不是設定值：儀表板上沒有任何值改得了它，正式網站也不讀 `TEST_DAILY_LIMIT`。測試網站是 Worker 的設定值 `TEST_DAILY_LIMIT`，`wrangler.jsonc` 裡是 `20`：測試的人一天可以過卡 20 次，碰到「今天已經過卡」之後還能繼續測（[#602](https://github.com/iamreal-tw/iamreal/issues/602)）。
+
+- `card-state` 回的 `daily_limit`、送出時擋下的 `daily_limit`、常見問題「換錯帳號、想改、想拿掉怎麼辦？」寫的次數（`design/copy/test-site.md`「一天最多過卡幾次」），都是這個值
+- 值不是 1 到 100 的整數、或沒有這個值時，API 回 `500`，Worker 產生的頁面也是（和 `CARD_PROOFS_PAUSED` 一樣，不猜）。最多 100，是因為島民證明的頁面一次讀一張卡片的全部紀錄（[設定檔](#設定檔)「現在可以接受的理由」）
+- Worker 和證明紀錄的物件各自讀這個值：在儀表板存下去就是 Worker 的一個新版本，物件下一次啟動時帶著新的值，和 `REBUILD_PROOF_LOG` 相同
+- 超過上限寫入的紀錄照紀錄規則仍然有效，獨立驗證也不看這個數字，所以改這個值不用動證明紀錄、規格和清空的步驟
+- `test/records.test.ts` 在本機的 Worker 上核對 20、1、讀不懂的值，以及正式的證明紀錄不論這個值是什麼都是 3；`test/site-pages.test.ts` 核對常見問題的那一句
+- 網頁、Android、iOS 的測試用的後端（`web/test/e2e/worker-site.ts`）把它設成 3，那些測試是照 3 寫的
+
+### 要測「今天已經過卡」停下之後的畫面
+
+1. Cloudflare 的儀表板：Workers & Pages → `iamreal-test` → Settings → Variables and Secrets，把 `TEST_DAILY_LIMIT` 改成 `1`（純文字），按 Deploy
+2. 確認改了：`curl -s https://test.iamreal.tw/faq | grep -o '一張卡片一天最多過卡 [0-9]* 次。'` 印出「一張卡片一天最多過卡 1 次。」
+3. 用真卡片在手機上過卡一次，同一天再過卡一次：第二次到第 4 步就停在「今天已經過卡」那一頁（`design/copy/card-proof.md`），走過它的「重新掛上連結」和「回到開頭」
+4. 測完同一個地方改回 `20`，按 Deploy，再跑一次第 2 步的指令，印出「一張卡片一天最多過卡 20 次。」
+
+這段時間其他測試的人也是過一次就停。
+
+**部署會把值寫回設定檔的。** 和 `CARD_PROOFS_PAUSED` 一樣，`wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的 `1` 會被設定檔裡的 `20` 蓋掉。測試期間有 PR 合併到 `main`，測試網站就回到 20；還要測的話再改一次。這沒有害處：蓋回去的是平常的值，超過 1 筆的紀錄照樣有效。
 
 ## 從證明紀錄重建
 

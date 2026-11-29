@@ -42,7 +42,7 @@ import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HE
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
-import { faqPage } from "./pages/faq.ts";
+import { type FaqSite, faqPage } from "./pages/faq.ts";
 import { hangPage, hangWithout } from "./pages/hang.ts";
 import { homePage } from "./pages/home.ts";
 import { type Document, type Site, layout } from "./pages/layout.ts";
@@ -253,10 +253,12 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
   const kind = kindOf(pathname);
   let answer: Answer;
   let site: Site | null = null;
+  let faqSite: FaqSite | null = null;
   try {
     try {
       const settings = proofLogSettingsOf(env);
       site = { testProofLogClearedOn: settings.testProofLogClearedOn, host: settings.siteHost };
+      faqSite = { dailyLimit: settings.dailyLimit };
     } catch (e) {
       throw new Internal("settings", e);
     }
@@ -271,7 +273,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);
-    else if (kind === "faq") answer = page(site, 200, faqPage(), { page: kind });
+    else if (kind === "faq") answer = page(site, 200, faqPage(faqSite), { page: kind });
     else if (kind === "verify") answer = page(site, 200, verifyPage(), { page: kind });
     else if (kind === "check") answer = page(site, 200, checkPage(site), { page: kind });
     else if (kind === "prepare") answer = page(site, 200, preparePage(), { page: kind });

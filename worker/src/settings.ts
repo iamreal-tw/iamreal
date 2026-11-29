@@ -40,8 +40,10 @@ export interface ProofLogSettings {
   readonly minApp: MinAppJson;
   /**
    * The most records of one card the back end writes with one date
-   * (docs/api/card-proof.md, `daily_limit`; ADR-0018): DAILY_LIMITS of this
-   * proof log. `card-state` sends it to devices.
+   * (docs/api/card-proof.md, `daily_limit`; ADR-0018). The production log's
+   * is PRODUCTION_DAILY_LIMIT; a test log's is the setting `TEST_DAILY_LIMIT`
+   * (README.md, "一天的上限"), which the maintainer changes on the dashboard.
+   * `card-state` sends it to devices.
    */
   readonly dailyLimit: number;
   /**
@@ -88,14 +90,17 @@ export interface ProofLogSettings {
 export const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "iamreal.tw", test: "test.iamreal.tw" };
 
 /**
- * The most records of one card each proof log's back end writes with one
+ * The most records of one card the production log's back end writes with one
  * date (`daily_limit`, docs/api/card-proof.md). It is the back end's rule,
  * not the record rules' (ADR-0018): it protects the service, and a record
- * already in the proof log is judged by the record rules alone. This is the
- * one place the numbers are written; the test site has its own
- * (README.md, "設定檔").
+ * already in the proof log is judged by the record rules alone. It is written
+ * here and nowhere else, not in a setting: no value on the dashboard changes
+ * it. A test log's is the setting `TEST_DAILY_LIMIT` (`dailyLimit`).
  */
-export const DAILY_LIMITS: Readonly<Record<ProofLogKind, number>> = { production: 3, test: 3 };
+export const PRODUCTION_DAILY_LIMIT = 3;
+
+/** The most `TEST_DAILY_LIMIT` may be. A card's records on one date are read together by its page (README.md, "設定檔"). */
+export const MOST_TEST_DAILY_LIMIT = 100;
 
 /**
  * What is wrong with the two settings, or null: `PROOF_LOG_KIND` is "test" or
@@ -129,5 +134,9 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   // Declared in wrangler.jsonc as the empty string; any other value that is not a name is a mistake made on the dashboard.
   const rebuild: unknown = (env as { REBUILD_PROOF_LOG?: unknown }).REBUILD_PROOF_LOG;
   if (rebuild !== undefined && (typeof rebuild !== "string" || !/^[A-Za-z0-9._-]{0,40}$/.test(rebuild))) throw new Error("REBUILD_PROOF_LOG is not a name");
-  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: DAILY_LIMITS[kind], cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
+  // Declared in wrangler.jsonc for the test site; a value that is not a number of 1 to 100, or none, is a mistake made on the dashboard.
+  // The production log's is not a setting, and this one is not read for it.
+  const perDay: unknown = (env as { TEST_DAILY_LIMIT?: unknown }).TEST_DAILY_LIMIT;
+  if (kind === "test" && (typeof perDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(perDay) || Number(perDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_DAILY_LIMIT is not a number of 1 to 100");
+  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
 }

@@ -125,6 +125,11 @@
         // of a test log (design/copy/test-site.md). Change it together with PROOF_LOG_OBJECT_NAME when
         // the proof log is cleared (README.md, "清空測試的證明紀錄").
         "TEST_PROOF_LOG_CLEARED_ON": "2026-11-27",
+        // The most records of one card the back end writes with one date (ADR-0018; README.md, "一天的上限"): a whole number,
+        // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
+        // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day
+        // is full, and back; the next deploy writes this file's value over the dashboard's.
+        "TEST_DAILY_LIMIT": "20",
         // How many counts one minute's file holds at most (ADR-0032; src/counts.ts): plain digits, 0 to
         // 100000. More than that in a minute are not kept; the file says how many there were.
         "COUNT_EVENTS_PER_MINUTE": "600",

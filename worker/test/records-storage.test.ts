@@ -79,8 +79,8 @@ describe("records submitted at once", () => {
     assert.equal((await checkProofLog(worker)).length, 21);
   });
 
-  test("20 requests of one card at the same moment: 3 records of that date, and 17 times daily_limit", async () => {
-    await freshProofLog(worker);
+  test("20 requests of one card at the same moment, with the limit of a day at 3: 3 records of that date, and 17 times daily_limit", async () => {
+    await freshProofLog(worker, { dailyLimit: "3" });
     const root = await publishG3(worker);
     const card = newCard();
     const submissions: Submission[] = [];
@@ -124,7 +124,8 @@ describe("an object that is stopped between every two writes", () => {
    * computed again from the records, by an object that was not running when the step began.
    */
   async function run(restart: boolean, rebuild = false): Promise<{ answers: Answer[]; states: unknown[] }> {
-    await freshProofLog(worker);
+    // STEPS reach the limit of a day at 3, the production site's.
+    await freshProofLog(worker, { dailyLimit: "3" });
     const root = await publishG3(worker);
     const answers: Answer[] = [];
     let today = 0;
@@ -256,7 +257,7 @@ describe("spec/vectors/record-rules.json on the object's stored state", () => {
     assert.ok(cases.length >= 57);
     let events = 0;
     for (const c of cases) {
-      await freshProofLog(worker, { kind: c.proof_log });
+      await freshProofLog(worker, { kind: c.proof_log, dailyLimit: "3" });
       const memory = new MemoryRules(platformsOf(c.proof_log));
       /** Each card's valid records dated its last card proof, counted here from the vectors' results. */
       const onLastDate = new Map<string, { date: string; n: number }>();

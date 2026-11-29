@@ -30,7 +30,8 @@ const crl = (name: string): Uint8Array => new Uint8Array(readFileSync(join(CARD_
 describe("thirteen card proofs with real proofs, from the challenge to the proof log", () => {
   let worker: TestWorker;
   before(async () => {
-    worker = await startWorker({ issuers: cardProofIssuers() });
+    // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
+    worker = await startWorker({ issuers: cardProofIssuers(), settings: { TEST_DAILY_LIMIT: "3" } });
     // MOICA publishes A (G2) and B (G3) on 2026-11-20, C (G3) on 2026-11-21.
     worker.moica.serve("G2", crl("A-G2.crl"));
     worker.moica.serve("G3", crl("B-G3.crl"));
