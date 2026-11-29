@@ -393,14 +393,20 @@ struct Screens {
         return Screen(step: 4, blocks: blocks, cancel: cancel)
     }
 
-    /// 3 records of the card today (card-proof.md, 今天已經過卡 3 次): under
+    /// The card is at the server's limit of a day, `limit` (card-state's
+    /// `daily_limit`, card-proof.md, 今天已經到了一天的上限): the sentence with it.
+    private func dailyLimitSentence(_ limit: Int) -> String {
+        copy("stops.daily_limit", ["daily_limit": String(limit)])
+    }
+
+    /// The server's limit of records of the card today (card-proof.md, 今天已經到了一天的上限): under
     /// what the card declares, the sentence and the card's page; 重新掛上連結
     /// where the card declares an account the app can hang, and 回到開頭.
     /// Neither is the main button: the card proof goes no further today.
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
         let rehang = Self.hangable(status).isEmpty ? [] : [Button(label: copy("hang.rehang"), action: .hangFromLimit)]
         return Screen(
-            step: 4, blocks: blocks + [.text(copy("stops.daily_limit")), openingTheProof("hang.look")],
+            step: 4, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
             buttons: rehang + [Button(label: copy("accounts.restart"), action: .restart)], mainButton: false)
     }
 
@@ -413,7 +419,7 @@ struct Screens {
     }
 
     /// 重新掛上連結 of 3 records today: the whole of step 6 for the
-    /// accounts the card declares now (card-proof.md, 今天已經過卡 3 次,
+    /// accounts the card declares now (card-proof.md, 今天已經到了一天的上限,
     /// app). Out of the eight steps, and no record this time: no date, no
     /// notes of one. 上一步 back to step 4, 回到開頭 to step 1. `copied`,
     /// `demoPlaying`, `demoPlayed` as for step 6.
@@ -542,14 +548,15 @@ struct Screens {
 
     /// Step 5 once the button was pressed. `reached`: how many items are
     /// done (0 to 4); `stop`: why it stopped at the next one, and whether
-    /// the record can be sent again as it is.
-    func progress(reached: Int, stop: Flow.Stop?, submitFailed: Bool = false) -> Screen {
+    /// the record can be sent again as it is; `recordsPerDay`: the server's
+    /// limit of a day as the card's state had it, for `daily_limit`.
+    func progress(reached: Int, stop: Flow.Stop?, submitFailed: Bool = false, recordsPerDay: Int? = nil) -> Screen {
         // The seconds are the copy's figure for an iPhone (card-proof.md, step 5, "app").
         let labels = [copy("progress.server"), copy("app_progress.sign"), copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
         var blocks: [Block] = [.title(copy("progress.title")), .text(copy("app_progress.keep_open"))]
         // The card signed: it can be taken away.
         if reached >= 2 { blocks.append(.strong(copy("app_read.lift"))) }
-        let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 3) }
+        let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 3, recordsPerDay: recordsPerDay) }
         blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why)))
         guard let stop else { return Screen(step: 5, blocks: blocks) }
         if Self.tapsAgain(stop) {
@@ -908,7 +915,9 @@ struct Screens {
     /// sentences differ). Where the copy has no sentence the screen shows
     /// the code alone, as the web page does (web/src/ui/messages.ts): a
     /// reason code the app does not know, a step called out of order.
-    func message(_ stop: Flow.Stop, tap: Int) -> [String] {
+    /// `recordsPerDay`: the server's limit of a day as the card's state had it,
+    /// which the sentence of `daily_limit` says; without it, the code alone.
+    func message(_ stop: Flow.Stop, tap: Int, recordsPerDay: Int? = nil) -> [String] {
         switch stop {
         case .card(.noTap): return [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")])]
         case .card(.pinIncorrect): return [copy("pin.pin_incorrect")]
@@ -952,7 +961,8 @@ struct Screens {
         case .username(let platform):
             return [Platform.of(platform).map { copy($0.formatHint) } ?? copy("accounts.format_no_hint")]
         case .blocked(let reason, _):
-            return [reason == "empty" ? copy("accounts.need_one") : reason == "daily_limit" ? copy("stops.daily_limit") : copy("accounts.row_cannot_switch")]
+            if reason == "daily_limit" { return [recordsPerDay.map(dailyLimitSentence) ?? reason] }
+            return [reason == "empty" ? copy("accounts.need_one") : copy("accounts.row_cannot_switch")]
         case .challengeNotToday: return [copy("app_stops.date_mismatch")]
         case .state: return ["state"]
         case .server(let failure):
@@ -963,7 +973,8 @@ struct Screens {
             switch failure.code {
             case "challenge_unknown": sentence = copy("stops.challenge_expired")
             case "crl_stale": sentence = copy("stops.server_crl_stale")
-            case "daily_limit": sentence = copy("stops.daily_limit")
+            // The server's limit as the card's state had it; without it, the code alone.
+            case "daily_limit": sentence = recordsPerDay.map(dailyLimitSentence) ?? failure.code
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
             case "paused": sentence = copy("stops.paused")
             case "switch_limit": sentence = copy("stops.switch_limit")

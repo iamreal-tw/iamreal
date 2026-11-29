@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
@@ -50,7 +50,8 @@ describe("the FAQ", () => {
     assert.equal(questions.length, 23, "faq.md has the 23 questions the page writes");
     // The title, the categories' names (the list of them), then each category: its name, its questions and their answers.
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
-    for (const c of categories) want.push(c.name, ...c.questions.flatMap((q) => [q.question, ...copyLines(q.answer)]));
+    // A test log's site: the limit of a day is wrangler.jsonc's, 20 (test-site.md).
+    for (const c of categories) want.push(c.name, ...c.questions.flatMap((q) => [q.question, ...copyLines(testSiteFaqAnswer(q.answer, 20))]));
     const last = want[want.length - 1]!;
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
@@ -95,7 +96,7 @@ describe("the FAQ", () => {
     // Each answer exactly as faq.md writes it: its paragraphs, its list, its bold and its links.
     for (const q of questions) {
       const shown = new RegExp(`<details class="question" id="${q.id}"><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(page);
-      assert.equal(shown?.[1], faqAnswerHtml(q.answer), `${q.question}: the answer is faq.md's`);
+      assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
@@ -114,6 +115,28 @@ describe("the FAQ", () => {
     wantPreview(page, title, site);
     assert.equal(summary, "");
     assert.doesNotMatch(page, OG_DESCRIPTION);
+  });
+
+  test("the sentence of the limit of a day: the test site's says its setting, 20 or the 1 the maintainer sets; the production site's is faq.md's own, 3", async () => {
+    const answer = faqByQuestion("換錯帳號、想改、想拿掉怎麼辦？").answer;
+    const production = "一張卡片一天最多過卡 3 次。";
+    assert.equal(answer.filter((l) => l === production).length, 1, "faq.md writes the production site's sentence once");
+    const sentence = async (): Promise<string[]> => {
+      // Not getPage: its headers are a test log's site's.
+      const res = await worker.fetch("/faq");
+      assert.equal(res.status, 200);
+      const shown = /<details class="question" id="change-or-remove"><summary>[^<]*<\/summary>\n(.*?)<\/details>/s.exec(await res.text());
+      return [...shown![1]!.matchAll(/<p>(一張卡片一天[^<]*)<\/p>/g)].map((m) => m[1]!);
+    };
+    await pagesWorld(worker, "2026-11-18", []);
+    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 20 次。"]);
+    await pagesWorld(worker, "2026-11-18", [], { dailyLimit: "1" });
+    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 1 次。"]);
+    for (const set of ["20", "1"]) {
+      await pagesWorld(worker, "2026-11-18", [], { kind: "production", dailyLimit: set });
+      assert.deepEqual(await sentence(), [production], set);
+    }
+    assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
   });
 
   test("the home page's eight questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {

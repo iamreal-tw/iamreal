@@ -327,7 +327,7 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
     val wide = Modifier.fillMaxWidth()
     Body(sentence, strong = true)
     // Nothing more to do in this card proof today: to the card's page, and how to hang its link, out of the flow
-    // (design/copy/card-proof.md, "今天已經過卡 3 次").
+    // (design/copy/card-proof.md, "今天已經到了一天的上限").
     LinkInSentence(c.say("hang.look", "open_proof" to openProof), openProof, "open-proof") { outside.open(m.proofUrl(shortId)) }
     Actions {
         Button(c.say("accounts.restart"), wide) { m.cancel() }
@@ -336,8 +336,8 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
 }
 
 /**
- * The whole of step 6 for the accounts the card declares now, from step 4's 今天已經過卡 3 次 by 重新掛上連結: no new record,
- * so no date and no step of the 8; 上一步 back to step 4, 回到開頭 to step 1 (design/copy/card-proof.md, "今天已經過卡 3 次").
+ * The whole of step 6 for the accounts the card declares now, from step 4's 今天已經到了一天的上限 by 重新掛上連結: no new record,
+ * so no date and no step of the 8; 上一步 back to step 4, 回到開頭 to step 1 (design/copy/card-proof.md, "今天已經到了一天的上限").
  */
 @Composable
 private fun HangFromLimit(m: Model, outside: Outside) {

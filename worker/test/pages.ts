@@ -50,7 +50,7 @@ export function cardStarting(prefix: string): string {
  * clock, which stands still: deleting the challenges of a card proof dated
  * `today`, or else the publication of the day after.
  */
-export async function pagesWorld(worker: TestWorker, today: string, recs: readonly Rec[], settings: { kind?: "test" | "production" } = {}): Promise<void> {
+export async function pagesWorld(worker: TestWorker, today: string, recs: readonly Rec[], settings: { kind?: "test" | "production"; dailyLimit?: string } = {}): Promise<void> {
   await freshProofLog(worker, { ...settings, clearedOn: CLEARED_ON });
   let root = "";
   const published = new Set<string>();

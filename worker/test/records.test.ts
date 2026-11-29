@@ -560,8 +560,8 @@ describe("the record rules", () => {
     ]);
   });
 
-  test("daily_limit, the back end's limit (settings.ts, DAILY_LIMITS): no fourth record of a card on one date; a challenge issued before midnight still counts for that date, and the next day is free again", async () => {
-    await fresh();
+  test("daily_limit, the back end's limit (settings.ts, dailyLimit), here 3: no fourth record of a card on one date; a challenge issued before midnight still counts for that date, and the next day is free again", async () => {
+    await fresh({ dailyLimit: "3" });
     const root = await publishG3(worker);
     await worker.setClock(tw("2026-11-20", "23:55:00"));
     const card = newCard();
@@ -585,6 +585,66 @@ describe("the record rules", () => {
     await wantError(worker, fourth, 400, "daily_limit");
     await mustSubmit(worker, await sub(worker, card, root, "test-example:a-b", "threads:bob"), "test-example refresh, threads refresh");
     assert.deepEqual([(await state(card)).last_card_proof, (await state(card)).proofs_on_last_date], ["2026-11-21", 1]);
+  });
+});
+
+describe("the limit of a day (TEST_DAILY_LIMIT; README.md, 一天的上限)", () => {
+  /** Writes records of the card on the clock's date, the same account each time, until the back end refuses one with daily_limit; returns how many it wrote. */
+  const writeUntilRefused = async (card: string, root: string): Promise<number> => {
+    for (let n = 0; n <= 100; n++) {
+      const s = await sub(worker, card, root, "threads:alice");
+      const answer = await submit(worker, s);
+      if (answer.status !== 201) {
+        assert.deepEqual(answer, { status: 400, body: { error: "daily_limit" } }, `record ${n + 1}`);
+        return n;
+      }
+    }
+    assert.fail("no record was refused");
+  };
+
+  test("the test site's setting, 20 in wrangler.jsonc: a fourth record of a card on one date and more are written, up to the 20th; the 21st is daily_limit, and card-state says 20", async () => {
+    await fresh();
+    const root = await publishG3(worker);
+    const card = newCard();
+    assert.equal((await state(card)).daily_limit, 20);
+    assert.equal(await writeUntilRefused(card, root), 20);
+    assert.deepEqual([(await state(card)).proofs_on_last_date, (await state(card)).daily_limit], [20, 20]);
+    assert.equal((await checkProofLog(worker)).length, 20);
+  });
+
+  test("set to 1, as the maintainer sets it to try the screen of a day that is full: the second record is daily_limit, and card-state says 1", async () => {
+    await fresh({ dailyLimit: "1" });
+    const root = await publishG3(worker);
+    const card = newCard();
+    assert.equal((await state(card)).daily_limit, 1);
+    assert.equal(await writeUntilRefused(card, root), 1);
+    // Another card has its own one.
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:carol"), "threads first");
+    await day(worker, 1);
+    await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads refresh");
+  });
+
+  for (const bad of ["0", "101", "1000", "-1", "3.0", "03", " 3", "3 ", "1e1", "twenty", "", "+3"]) {
+    test(`a value that is not a whole number of 1 to 100 (${JSON.stringify(bad)}): the API and the pages answer 500`, async () => {
+      await fresh({ dailyLimit: bad });
+      for (const [method, path, body] of [["POST", "/api/v1/challenges", undefined], ["GET", "/api/v1/config", undefined], ["POST", "/api/v1/card-state", JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: newCard() })], ["POST", "/api/v1/records", "{}"]] as const) {
+        const res = await worker.fetch(path, { method, ...(body !== undefined && { body }) });
+        assert.deepEqual([res.status, await res.json()], [500, { error: "internal" }], path);
+      }
+      assert.equal((await worker.fetch("/faq")).status, 500, "a page");
+    });
+  }
+
+  test("the production log: 3, whatever TEST_DAILY_LIMIT says; the setting is not read", async () => {
+    for (const set of ["20", "1", "twenty"]) {
+      await fresh({ kind: "production", dailyLimit: set });
+      const root = await publishG3(worker);
+      const card = newCard();
+      assert.equal((await cardState(worker, card, PRODUCTION_SCOPE)).daily_limit, 3, set);
+      const production = async (): Promise<Submission> => ({ ...(await sub(worker, card, root, "threads:alice")), scope_string: PRODUCTION_SCOPE });
+      for (const kinds of ["threads first", "threads refresh", "threads refresh"]) await mustSubmit(worker, await production(), kinds);
+      await wantError(worker, await production(), 400, "daily_limit", set);
+    }
   });
 });
 

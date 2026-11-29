@@ -65,7 +65,8 @@ internal class Messages(private val c: Copy) {
         } else when (val code = stop.values.getValue("code")) {
             "network" -> if (at == At.DECLARE && stop.values["submitting"] == "true") c.say("stops.submit_failed") else c.say("stops.server_unreadable", "code" to code)
             "crl_stale" -> c.say("stops.server_crl_stale")
-            "daily_limit" -> c.say("stops.daily_limit")
+            // The server's limit as the card's state had it; without it, no sentence.
+            "daily_limit" -> stop.values["records_per_day"]?.let { c.say("stops.daily_limit", "daily_limit" to it) }
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
             "paused" -> c.say("stops.paused")
             // The app's sentences for these three are not written yet.
@@ -187,11 +188,14 @@ internal class Messages(private val c: Copy) {
     private fun previewNotes(rows: List<AccountRow>, single: String?, counted: Boolean): List<String> =
         if (rows.any { it.editable }) listOf(previewNote(single, counted)) else emptyList()
 
+    /** The card is at the server's limit of a day ("今天已經到了一天的上限"): the sentence, with that limit. */
+    fun dailyLimit(status: CardProof.Status): String = c.say("stops.daily_limit", "daily_limit" to status.recordsPerDay)
+
     /** Step 4 as it opens ("4. 你的帳號"): rows to fill when the card declares nothing; what it declares and the actions when it does. */
     fun accountsView(status: CardProof.Status): AccountsView {
         val daily = status.dailyLimit
         val single = onePlatform(status)
-        val dailyLimit = if (daily) c.say("stops.daily_limit") else null
+        val dailyLimit = if (daily) dailyLimit(status) else null
         val declared = status.slots.filter { it.current != null }
         if (declared.isNotEmpty()) {
             val current = declared.map {
@@ -410,12 +414,12 @@ internal class Messages(private val c: Copy) {
 
     /**
      * The whole of step 6 for the accounts the card declares now, from step 4 where the card has had its 3 card proofs today
-     * (design/copy/card-proof.md, "今天已經過卡 3 次"): no record this time, so no date and no notes of one.
+     * (design/copy/card-proof.md, "今天已經到了一天的上限"): no record this time, so no date and no notes of one.
      */
     class HangFromLimitView(val title: String, val why: String, val profiles: List<OpensProfile>, val steps: List<String>, val hung: String, val account: String?)
 
     /**
-     * Whether step 4's 今天已經過卡 3 次 offers 重新掛上連結: the card declares an account on a platform the app knows. Not when
+     * Whether step 4's 今天已經到了一天的上限 offers 重新掛上連結: the card declares an account on a platform the app knows. Not when
      * it declares nothing now (everything withdrawn today), nor only accounts on platforms the app does not know: no profile
      * to open, no demonstration.
      */

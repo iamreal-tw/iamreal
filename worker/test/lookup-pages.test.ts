@@ -220,7 +220,7 @@ describe("the proof log page", () => {
     assert.ok(copySection("proof-log-page.md", "連結被貼出去時的預覽").includes(SAME_IMAGE_NOTE), "proof-log-page.md's preview: the image of every page");
   });
 
-  test("every kind of record as the table of 清單 writes it; a card's 3 valid records of one day, all of them; a record refused is not listed", async () => {
+  test("every kind of record as the table of 清單 writes it; a card's 3 valid records of one day, all of them (the limit of a day at 3); a record refused is not listed", async () => {
     assert.equal(table().size, 6, "the table of 清單 has the 6 rows this test writes");
     const e = cardStarting("E000000000");
     await pagesWorld(worker, "2026-10-08", [
@@ -235,7 +235,7 @@ describe("the proof log page", () => {
       r("2026-10-08", e, "threads:erin"),
       r("2026-10-08", e),
       r("2026-10-08", e, "threads:frank"), // another, after a withdrawal, the day of a switch: a switch too
-    ]);
+    ], { dailyLimit: "3" });
     // A fourth card proof of the card that day is refused (daily_limit): nothing is written, so nothing is listed.
     const root = await publishCrl(worker, { issuer: "G3", number: parseDay("2026-10-08")!, thisUpdate: tw("2026-10-08", "05:00:00"), serials: [11, 12] });
     await wantError(worker, await sub(worker, e, root, "threads:frank"), 400, "daily_limit");

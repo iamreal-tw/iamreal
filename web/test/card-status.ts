@@ -25,7 +25,7 @@ export type StatusRow =
 /** The result of a case, in the vectors' spelling. */
 export type CardStatusResult =
   | { unread: "platforms" | "card_state" }
-  | { last_card_proof: string | null; days_since: number | null; daily_limit: boolean; known_platforms: string[]; rows: StatusRow[] };
+  | { last_card_proof: string | null; days_since: number | null; daily_limit: boolean; records_per_day: number; known_platforms: string[]; rows: StatusRow[] };
 
 /** Any scoped ID: the status does not read it. */
 const SCOPED_ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
@@ -55,6 +55,7 @@ export async function cardStatusResult(c: CardStatusCase): Promise<CardStatusRes
     last_card_proof: status.lastCardProof,
     days_since: status.lastCardProof === null ? null : daysBetween(status.lastCardProof, status.today),
     daily_limit: status.dailyLimit,
+    records_per_day: status.recordsPerDay,
     known_platforms: status.tablePlatforms,
     rows: status.slots.map((s) =>
       s.row === null

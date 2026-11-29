@@ -139,6 +139,8 @@ mkdirSync(issuersDir);
 for (const n of ["G2", "G3"] as const) writeFileSync(join(issuersDir, `issuer-${n}.der`), issuerKeys[n].spki);
 
 const yymmdd = (d: Date) => d.toISOString().slice(2, 10).replace(/-/g, "");
+/** The most records of one card the local Worker writes a day (`card-state`'s `daily_limit`; worker/src/settings.ts). */
+const DAILY_LIMIT = 3;
 /**
  * The test's clock, the Worker's and the page's together, runs `day` whole
  * days ahead of the machine's (setDay below): the back end writes at most 3
@@ -1402,7 +1404,7 @@ await tryStep("3 records today: step 4 keeps the list, says so, and offers the c
   const st = await toAccounts();
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);
-  check((await page.text("[data-daily-limit]")) === C.stops.daily_limit, "step 4: the sentence of 3 records today");
+  check((await page.text("[data-daily-limit]")) === fill(C.stops.daily_limit, { daily_limit: DAILY_LIMIT }), "step 4: the sentence of 3 records today, with the Worker's limit");
   check(JSON.stringify(st.buttons) === JSON.stringify([A.restart]), `step 4: one button, 回到開頭 ${JSON.stringify(st.buttons)}`);
   // The card's page, and the page that hangs its link: links, out of this card proof that cannot go on today.
   const links = await page.eval<{ open: string | null; hang: string | null; hangText: string | null }>(`({
@@ -1546,7 +1548,7 @@ await tryStep("the server finds 3 records today when the list is sent (daily_lim
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${C.stops.daily_limit}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
   check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id && refused("daily_limit", id), `the request ID on the screen (${id}) is the response's, and the Worker answered it daily_limit`);
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");

@@ -256,6 +256,19 @@ export function testSiteCardAddress(shortId: string): string {
   return lines[0]!.replace("7K2Q9FM4XD", shortId);
 }
 
+/**
+ * An answer of faq.md as a test log's site writes it (design/copy/test-site.md,
+ * 一天最多過卡幾次): the sentence of the limit of a day says the site's
+ * number, `limit`; every other line as faq.md writes it.
+ */
+export function testSiteFaqAnswer(answer: readonly string[], limit: number): string[] {
+  const lines = block("test-site.md", "一天最多過卡幾次");
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]!.split(" 20 ").length, 2, "test-site.md's example has the number 20 once");
+  const production = lines[0]!.replace(" 20 ", " 3 ");
+  return answer.map((l) => (l === production ? lines[0]!.replace(" 20 ", ` ${limit} `) : l));
+}
+
 /** The sentence beside the mark of a test log (design/copy/test-site.md), with this date in it. */
 export function testProofLogLine(date: string): string {
   const lines = block("test-site.md", "測試的證明紀錄的標示");
