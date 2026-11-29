@@ -2241,7 +2241,7 @@ Worker 收到的每個請求，不論路徑是什麼，都照這個順序檢查�
 1. 設定 `ADMIN` 的格式對，否則回 `500`
 2. JWT 是維護者的、驗證得過，否則回 `403`
 3. 方法和路徑在下面的表上，否則回 `404`
-4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），`Origin: null` 和兩個都沒送的請求也不接受。別的網站不能借維護者的登入替他按按鈕。`test/admin.test.ts` 自己填這兩個標頭送出請求；瀏覽器實際送出的標頭，由 `web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「存下」和「刪除」檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
+4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），帶 `Origin: null` 的請求，和兩個標頭都沒送的請求，也不接受。別的網站不能借維護者的登入替他按按鈕。`test/admin.test.ts` 自己填這兩個標頭送出請求；瀏覽器自己填這兩個標頭時 Worker 是否接受，由 `web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「存下」和「刪除」檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。
 
@@ -2269,7 +2269,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 |---|---|---|
 | `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 頁面上沒有任何程式，行內的也沒有；只載入自己網域的樣式表和圖片，不載入別的網站的資源；表單只能送回自己的網域；頁面不能被嵌進框裡 |
 | `Cache-Control` | `no-store` | 任何快取都不留 |
-| `Referrer-Policy` | `same-origin` | 從頁面點出去的連結（GitHub 上的 issue）無法取得這一頁的網址；管理後台自己的表單送出時，瀏覽器帶上管理後台真正的 `Origin`。設為 `no-referrer` 時，瀏覽器送出表單的 `POST` 會把 `Origin` 填成 `null`，送回同一個網站也一樣（Fetch 規格的 [append a request `Origin` header](https://fetch.spec.whatwg.org/#append-a-request-origin-header)），Worker 因此回 `403`（[#644](https://github.com/iamreal-tw/iamreal/issues/644)） |
+| `Referrer-Policy` | `same-origin` | 從頁面點出去的連結（GitHub 上的 issue）無法取得這一頁的網址；管理後台自己的表單送出時，瀏覽器在 `Origin` 標頭填入管理後台的來源。設為 `no-referrer` 時，瀏覽器送出表單的 `POST` 會把 `Origin` 填成 `null`，送回同一個來源也一樣（Fetch 規格的 [append a request `Origin` header](https://fetch.spec.whatwg.org/#append-a-request-origin-header)），Worker 因此回 `403`（[#644](https://github.com/iamreal-tw/iamreal/issues/644)） |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
