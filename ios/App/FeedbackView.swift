@@ -63,6 +63,7 @@ struct FeedbackView: View {
             .font(Theme.body(Theme.sizeBody))
             .foregroundColor(Theme.ink.color)
             .frame(minHeight: 200)
+            .keyboardStaysWhileScrollingIt()
             .padding(8)
             .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
             .accessibilityLabel(appCopy("feedback.message"))
