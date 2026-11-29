@@ -330,6 +330,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 | 資料網域的 `connection-log/oldest.json` 讀得懂，`checked` 在 2 小時內，`oldest` 是 `null` 或不早於今天（UTC）的 33 天前（#20；2026-11-27 打開，見下面） | 後端沒有在看連線紀錄，或有超過期限還沒刪的 |
 | 資料網域的 `count-events/oldest.json`，同一種讀法、同樣的門檻（#54；2026-11-27 打開） | 後端沒有在看使用統計的明細，或有超過期限還沒刪的 |
 | 資料網域的 `count-totals/oldest.json`，同一種讀法，`checked` 在 2 小時內，`oldest` 是測試網站第一天加總的日期 2026-11-26（#435；2026-11-27 打開） | 後端沒有在看使用統計的加總，或最早一天的加總被刪了 |
+| 資料網域的 `feedback/oldest.json`，同一種讀法，`checked` 在 2 小時內，`oldest` 是 `null` 或不早於今天（UTC）的 92 天前（#610；2026-11-29 打開，見下面） | 後端沒有在看回饋，或有超過 90 天還沒刪的 |
 
 門檻和時間：
 
@@ -355,6 +356,8 @@ node --experimental-strip-types test/outside-check.ts
 - #20、#54 部署之後，這兩個檔出現在測試網站上（2026-11-27 讀到的都是 `{"checked":"2026-11-26T18:00:13.633Z","oldest":null}`），`worker/test/outside-check.ts` 的 `CONNECTION_LOG_CHECKED`、`COUNT_EVENTS_CHECKED` 改成 `true`。檔不在、後端超過 2 小時沒看、最舊的超過 33 天，都算失敗。
 
 **加總那一項（#435）2026-11-27 也打開了。** 加總永久保存，最早一天不會變：後端每小時看 `count-totals/day/` 最早一天的日期，寫成 `count-totals/oldest.json`（同一種格式）；檢查比對的是 `worker/test/outside-check.ts` 的 `COUNT_TOTALS_FIRST`。#435 部署之後，測試網站有了第一天的加總（2026-11-27 讀到的是 `{"checked":"2026-11-27T04:00:12.946Z","oldest":"2026-11-26"}`），`COUNT_TOTALS_FIRST` 填上 `2026-11-26`。日期變晚就是到期規則刪了它；檔不在、後端超過 2 小時沒看，也算失敗。
+
+**回饋那一項（#610）2026-11-29 打開了。** 回饋在同一個不公開的儲存桶，前綴 `feedback/`，留 90 天（ADR-0041）：後端每小時看最舊一份回饋的日期，寫成 `feedback/oldest.json`（同一種格式）。92 天的來歷和連線紀錄的 33 天相同：90 天，加 R2 最多晚一天刪，再留一天。#610 部署之後，這個檔出現在測試網站上（2026-11-29 讀到的是 `{"checked":"2026-11-29T06:00:13.099Z","oldest":"2026-11-29"}`），`FEEDBACK_CHECKED` 改成 `true`。檔不在、後端超過 2 小時沒看、最舊的超過 92 天，都算失敗。
 
 還沒做的：正式網站。有了之後加上同樣的檢查。
 
