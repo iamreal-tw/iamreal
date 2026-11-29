@@ -60,8 +60,8 @@ class FeedbackTest {
 
     @Test
     fun `a version or a model not in the counts' form is left out, not rewritten`() {
-        assertEquals(listOf("client" to "android"), Device("android", "dev", "14 QPR1", "Alice's phone").fields())
-        assertEquals(listOf("client" to "android", "os_version" to "10", "model" to "moto g(60)"), Device("android", "", "10", "moto g(60)").fields())
+        assertEquals(listOf("client" to "android"), Device("android", "dev", "14 QPR1", "Alice's phone").fields)
+        assertEquals(listOf("client" to "android", "os_version" to "10", "model" to "moto g(60)"), Device("android", "", "10", "moto g(60)").fields)
         assertNull(Device("android", "1.2.3.4.5", "", "").appVersion)
         assertNull(Device("android", "", "", "x".repeat(33)).model)
     }

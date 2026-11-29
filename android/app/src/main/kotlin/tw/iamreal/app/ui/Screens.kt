@@ -236,7 +236,7 @@ private fun Read(m: Model, outside: Outside) {
     }
     val list = @Composable {
         TaskList(c, listOf(c.say("read.server"), c.say("app_read.certificate"), c.say("read.check"), c.say("read.crl")), m.readItems, m.readMessage, "read-list")
-        m.readStop?.let { StopNotes(m, it.requestId, it.report) }
+        m.readStop?.let { StopNotes(m, it) }
     }
     // Before the card is read, "感應卡片" right under the demonstration, where it is seen without scrolling, and the list, all
     // still to do, under it. Once the list has something to say (where it stopped, why; all done), the list and then the buttons.
@@ -281,7 +281,7 @@ private fun Pin(m: Model) {
         PinInput(m.pin, enabled = !busy && !m.pinEnded && !m.pinKept && !m.pinRetry, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
     m.pinNote?.let { Problem(it) }
-    m.pinStop?.let { StopNotes(m, it.requestId, it.report) }
+    m.pinStop?.let { StopNotes(m, it) }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Point(m.pinSays("pin.purpose", "pin.purpose_single"))
         Point(c.say("app_pin.stays"))
@@ -539,7 +539,7 @@ private fun Progress(m: Model) {
         listOf(c.say("progress.server"), c.say("app_progress.sign"), c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
         m.progressItems, m.progressMessage, "progress-list",
     )
-    StopNotes(m, m.progressRequestId, m.progressReport)
+    m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
         ProgressButton.NONE -> {}
         ProgressButton.TAP_AGAIN -> {
@@ -560,9 +560,9 @@ private fun Progress(m: Model) {
  * it gave one, and for an error, stops.report, which opens the feedback form with that ID in its text. Above the buttons.
  */
 @Composable
-private fun StopNotes(m: Model, requestId: String?, report: Boolean) {
-    requestId?.let { Small(m.copy.say("stops.request_id", "request_id" to it)) }
-    if (report) Link(m.copy.say("stops.report"), Modifier.testTag("report"), size = 15.sp) { m.report(requestId) }
+private fun StopNotes(m: Model, stop: PastStop) {
+    stop.requestId?.let { Small(m.copy.say("stops.request_id", "request_id" to it)) }
+    if (stop.report) Link(m.copy.say("stops.report"), Modifier.testTag("report"), size = 15.sp) { m.report(stop.requestId) }
 }
 
 /** The card's proof in small (design/DESIGN.md, "證明卡"): the mark, its accounts, how its short ID begins. No red: it is not the card. */

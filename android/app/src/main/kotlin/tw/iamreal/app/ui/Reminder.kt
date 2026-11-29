@@ -360,7 +360,7 @@ private fun Label(text: String, modifier: Modifier = Modifier) = BasicText(text,
 
 /** A row between lines: what it is on the left, its value and what can be done on the right. */
 @Composable
-internal fun SettingRow(label: String, modifier: Modifier = Modifier, right: @Composable () -> Unit = {}) {
+private fun SettingRow(label: String, modifier: Modifier = Modifier, right: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp).then(modifier).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText(label, Modifier.weight(1f), style = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = 1.5.em))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) { right() }

@@ -350,11 +350,8 @@ internal class Model(
         private set
     var progressMessage by mutableStateOf<String?>(null)
         private set
-    var progressRequestId by mutableStateOf<String?>(null)
-        private set
-
-    /** Step 5 stopped at an error the cardholder can report: stops.report under it. */
-    var progressReport by mutableStateOf(false)
+    /** Where step 5 stopped, for its request ID and stops.report. */
+    var progressStop by mutableStateOf<PastStop?>(null)
         private set
     var progressButton by mutableStateOf(ProgressButton.NONE)
         private set
@@ -910,8 +907,7 @@ internal class Model(
         submitTurnedAway = false
         progressItems = items(4, from, true)
         progressMessage = null
-        progressRequestId = null
-        progressReport = false
+        progressStop = null
         progressButton = ProgressButton.NONE
         if (from == 0) signed = false
         step = Step.PROGRESS
@@ -944,8 +940,7 @@ internal class Model(
                 }
                 progressItems = items(4, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
-                progressRequestId = stop.requestId
-                progressReport = Messages.reportable(stop)
+                progressStop = PastStop(stop.requestId, Messages.reportable(stop))
                 progressButton = progressButtonAfter(stop)
             },
         )

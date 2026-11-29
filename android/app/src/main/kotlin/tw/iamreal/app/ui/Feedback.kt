@@ -89,9 +89,14 @@ internal class FeedbackModel(
         private set
 
     /** The form, empty, or with [requestId]'s line first (design/copy/app.md, "從過卡出錯的畫面打開時"). */
-    fun open(requestId: String?) {
+    fun open(requestId: String?) = reset(Feedback.firstLine(requestId, app.say("feedback.request_line")) ?: "")
+
+    /** The form closed: nothing of it is kept, and what comes back for it is dropped. */
+    fun close() = reset("")
+
+    /** An empty form, its box beginning with [first]; what comes back for the form before is dropped. */
+    private fun reset(first: String) {
         opened++
-        val first = Feedback.firstLine(requestId, app.say("feedback.request_line")) ?: ""
         text = TextFieldValue(first, TextRange(first.length))
         email = ""
         shots.clear()
@@ -99,19 +104,6 @@ internal class FeedbackModel(
         sending = false
         problem = null
         requestNote = first.isNotEmpty()
-        received = false
-    }
-
-    /** The form closed: nothing of it is kept, and what comes back for it is dropped. */
-    fun close() {
-        opened++
-        text = TextFieldValue("")
-        email = ""
-        shots.clear()
-        making = 0
-        sending = false
-        problem = null
-        requestNote = false
         received = false
     }
 
@@ -197,7 +189,8 @@ internal class FeedbackModel(
         get() = listOfNotNull(
             app.say("feedback.client_android"),
             device.appVersion?.let { app.say("feedback.app_version", "app_version" to it) },
-            app.say("feedback.os", "os" to listOfNotNull(ANDROID, device.osVersion).joinToString(" ")),
+            // No version, no part: as app.md has it, and as iOS writes it.
+            device.osVersion?.let { app.say("feedback.os", "os" to "$ANDROID $it") },
             device.model?.let { app.say("feedback.model", "model" to it) },
         ).joinToString(card.say("confirm.platform_separator"))
 

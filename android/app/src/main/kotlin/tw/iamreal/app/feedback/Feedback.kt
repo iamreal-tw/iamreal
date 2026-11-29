@@ -80,7 +80,7 @@ object Feedback {
         val feedback = JSONObject()
         feedback.put("message", text)
         if (email.isNotEmpty()) feedback.put("email", email)
-        for ((name, value) in device.fields()) feedback.put(name, value)
+        for ((name, value) in device.fields) feedback.put(name, value)
         val json = feedback.toString().toByteArray(Charsets.UTF_8)
         if (shots.isEmpty()) return Request(json, "application/json")
         val out = ByteArrayOutputStream()
@@ -118,9 +118,9 @@ object Feedback {
  * as it checks them for a count ([DeviceCore.feedbackDevice], `idc_feedback_device`): a version or a model not in its
  * format is left out; nothing is shortened or rewritten. No `os`: an app's counts have none, the client says it.
  */
-class Device(client: String, appVersion: String, osVersion: String, model: String) {
+class Device(val client: String, appVersion: String, osVersion: String, model: String) {
     /** The members sent, in spec/counts.md's order. */
-    private val fields: List<Pair<String, String>> = run {
+    val fields: List<Pair<String, String>> = run {
         val given = JSONObject()
         given.put("client", client)
         given.put("os_version", osVersion)
@@ -130,12 +130,10 @@ class Device(client: String, appVersion: String, osVersion: String, model: Strin
         ORDER.filter { kept.has(it) }.map { it to kept.getString(it) }
     }
 
-    val client: String = client
-    val appVersion: String? = fields.firstOrNull { it.first == "app_version" }?.second
-    val osVersion: String? = fields.firstOrNull { it.first == "os_version" }?.second
-    val model: String? = fields.firstOrNull { it.first == "model" }?.second
-
-    fun fields(): List<Pair<String, String>> = fields
+    private val kept = fields.toMap()
+    val appVersion: String? = kept["app_version"]
+    val osVersion: String? = kept["os_version"]
+    val model: String? = kept["model"]
 
     private companion object {
         /** spec/counts.md's order of these members, which the core writes them in. */
