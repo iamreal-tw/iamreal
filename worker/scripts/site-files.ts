@@ -46,7 +46,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COUNT_ID, SOURCE, VERSION, VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
-import { MESSAGE_MOST } from "../src/feedback-limits.ts";
+import { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_LONG_SIDE, SCREENSHOT_MOST_BYTES } from "../src/feedback-limits.ts";
 import { ADMIN_HOSTS, ADMIN_SITE_FILE_HEADERS, EVERY_RESPONSE, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS, proofPageHeaders } from "../src/headers.ts";
 
 const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
@@ -163,8 +163,8 @@ export const FEEDBACK_SOURCES: readonly string[] = [
 /**
  * The text of site/feedback.js: protocol/src/families.ts and
  * protocol/src/versions.ts with their types and imports taken off, the form
- * of a version (protocol/src/counts.ts) and the longest text a feedback may
- * have (src/feedback-limits.ts), then feedback/form.js, in one function of their own
+ * of a version (protocol/src/counts.ts) and the limits of a feedback, its
+ * text and its screenshots (src/feedback-limits.ts), then feedback/form.js, in one function of their own
  * so that nothing of them is a name of the page. The lines the stripping left
  * empty are taken out, and `export`, which a script that is not a module
  * cannot say.
@@ -173,9 +173,12 @@ export function feedbackScript(): string {
   const [families, versions, form] = FEEDBACK_SOURCES.map((file) => readFileSync(file, "utf8")) as [string, string, string];
   const strip = (ts: string): string => stripTypeScriptTypes(ts).replace(/^export /gm, "").replace(/^import [^;]*;$/gm, "");
   const values = [
-    "// From protocol/src/counts.ts and src/feedback-limits.ts: the form of a version, and the longest text, in characters.",
+    "// From protocol/src/counts.ts and src/feedback-limits.ts: the form of a version; the longest text, in characters; the most screenshots, the largest, in bytes, and the longest side of one, in pixels.",
     `const VERSION = ${VERSION.toString()};`,
     `const MESSAGE_MOST = ${MESSAGE_MOST};`,
+    `const SCREENSHOTS_MOST = ${SCREENSHOTS_MOST};`,
+    `const SCREENSHOT_MOST_BYTES = ${SCREENSHOT_MOST_BYTES};`,
+    `const SCREENSHOT_LONG_SIDE = ${SCREENSHOT_LONG_SIDE};`,
   ].join("\n");
   const lines = `${strip(families)}\n${strip(versions)}\n${values}\n\n${form}`.split("\n").map((line) => line.trimEnd());
   const body = lines.filter((line, i) => line !== "" || (i > 0 && lines[i - 1] !== "")).join("\n").trim();
