@@ -10,6 +10,8 @@
 //   /check            how to check an account's proof (design/copy/check.md)
 //   /prepare          what a card proof needs (design/copy/prepare.md)
 //   /privacy          the privacy statement (design/copy/privacy.md)
+//   /feedback         the feedback page (design/copy/feedback.md), which
+//                     is not counted (ADR-0041) and loads its form's script
 //   /hang, /hang/…    hanging a proof on a profile (design/copy/hang.md)
 //   anything else     the page for what is not there
 //                     (design/copy/not-found.md), with 404
@@ -22,12 +24,12 @@
 // Every page here that is there (200) loads the counts' script (/count.js,
 // ADR-0032), which sends which page it is, and on the page of a card its
 // short ID, from its <script> element: the HTML is still the same for
-// everyone. The pages that say a thing is not there, and the one that says
-// there were too many requests, load none.
+// everyone. The pages that say a thing is not there, the one that says
+// there were too many requests, and the feedback page load none.
 //
 // Their style sheet (/pages.css), the counts' script (/count.js), the copy
 // buttons' script that /faq, /verify and /hang/… load (/copy.js), the player of the demonstration that /hang and
-// /hang/… load (/demo.js) and the card proof page (/proof and everything
+// /hang/… load (/demo.js), the feedback form's script that /feedback loads (/feedback.js) and the card proof page (/proof and everything
 // under it) are not: they are files of Static Assets, which
 // sends them itself, and a request for one of those paths does not run the
 // Worker at all (wrangler.jsonc, "assets"; README.md, "Static Assets"). The
@@ -43,6 +45,7 @@ import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
 import { faqPage } from "./pages/faq.ts";
+import { feedbackPage } from "./pages/feedback.ts";
 import { hangPage, hangWithout } from "./pages/hang.ts";
 import { homePage } from "./pages/home.ts";
 import { type Document, type Site, layout } from "./pages/layout.ts";
@@ -84,7 +87,7 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Which kind of page a path is, for the log and the counts (spec/counts.md, "Pages"): never the short ID or the account in it. */
-type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "none";
+type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "feedback" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -96,6 +99,7 @@ function kindOf(pathname: string): Kind {
   if (pathname === "/check") return "check";
   if (pathname === "/prepare") return "prepare";
   if (pathname === "/privacy") return "privacy";
+  if (pathname === "/feedback") return "feedback";
   if (pathname === "/hang" || pathname.startsWith("/hang/")) return "hang";
   return "none";
 }
@@ -124,7 +128,7 @@ function page(site: Site, status: number, document: Document, counted?: Document
   } catch (e) {
     throw new Internal("render", e);
   }
-  return { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body, script: d.script === true || d.demo === true || d.count !== undefined };
+  return { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body, script: d.script === true || d.demo === true || d.feedback === true || d.count !== undefined };
 }
 
 /** `GET /`: the home page, with the proof log's two numbers. */
@@ -276,6 +280,8 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (kind === "check") answer = page(site, 200, checkPage(site), { page: kind });
     else if (kind === "prepare") answer = page(site, 200, preparePage(), { page: kind });
     else if (kind === "privacy") answer = page(site, 200, privacyPage(), { page: kind });
+    // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").
+    else if (kind === "feedback") answer = page(site, 200, feedbackPage());
     else answer = page(site, 404, notFoundPage());
   } catch (e) {
     const cause = e instanceof Internal ? e.cause : e;

@@ -27,6 +27,9 @@ export const COUNT_JS_PATH = "/count.js";
 /** Where the player of the demonstration is (site/demo.js, sent by Static Assets): loaded by /hang and /hang/<short ID> only (design/copy/hang.md, 示範). */
 export const DEMO_JS_PATH = "/demo.js";
 
+/** Where the feedback form's script is (site/feedback.js, sent by Static Assets): loaded by /feedback only (design/copy/feedback.md). */
+export const FEEDBACK_JS_PATH = "/feedback.js";
+
 /**
  * The alt text of the image of every page's link preview
  * (design/copy/proof-page.md, section 7, 預覽圖). The image is
@@ -65,6 +68,8 @@ export interface Document {
   readonly script?: boolean;
   /** True for a page that loads the demonstration's player (`DEMO_JS_PATH`): the two pages of hanging a proof. */
   readonly demo?: boolean;
+  /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
+  readonly feedback?: boolean;
   /** og:description, for the one page that has one. */
   readonly description?: string;
   /**
@@ -133,6 +138,7 @@ const FOOT = html`<footer class="foot">
 <a href="/faq">常見問題</a>
 <a href="/prepare">過卡需要什麼</a>
 <a href="/privacy">隱私權說明</a>
+<a href="/feedback">意見回饋</a>
 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>
 </div>
 </footer>`;
@@ -164,6 +170,7 @@ ${d.preview === false ? new Html("") : html`<meta property="og:title" content="$
 ${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" defer data-page="${d.count.page}"${d.count.shortId === undefined ? new Html("") : html` data-short-id="${d.count.shortId}"`}></script>
 `}${d.script === true ? html`<script src="${COPY_JS_PATH}" defer></script>
 ` : new Html("")}${d.demo === true ? html`<script src="${DEMO_JS_PATH}" defer></script>
+` : new Html("")}${d.feedback === true ? html`<script src="${FEEDBACK_JS_PATH}" defer></script>
 ` : new Html("")}</head>
 <body class="${d.kind}">
 ${test === null ? new Html("") : html`${testProofLogMark(test)}

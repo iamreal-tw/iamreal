@@ -40,8 +40,8 @@ export const FEEDBACK_OLDEST_KEY = "feedback/oldest.json";
  */
 export const FEEDBACK_OVERDUE_DAYS = 92;
 
-/** The longest text, in characters (Unicode code points): ADR-0041's 4,000. */
-export const MESSAGE_MOST = 4000;
+export { MESSAGE_MOST } from "./feedback-limits.ts";
+import { MESSAGE_MOST } from "./feedback-limits.ts";
 
 /**
  * The largest body read, in bytes. 4,000 characters of four bytes each, every
