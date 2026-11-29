@@ -79,14 +79,14 @@ Google Play 的「完整說明」、App Store 的「描述」。
 原始碼：github.com/iamreal-tw/iamreal
 ```
 
-- 第一段排在最前面：看的人最容易誤會的是這是政府的 app（原則 2）。Google 不讓 app 假稱和政府有關（[Deceptive Behavior](https://support.google.com/googleplay/android-developer/answer/9888077)：「Don't falsely claim affiliation with a government or an established entity when not properly authorized to do so.」）。「個人開發及維護」照 #599 改寫後的 `privacy.md` 第 1 段（「個人開發及維護本網站」），#599 合併後兩邊相同
+- 第一段排在最前面：看的人最容易誤會的是這是政府的 app（原則 2）。Google 不讓 app 假稱和政府有關（[Deceptive Behavior](https://support.google.com/googleplay/android-developer/answer/9888077)：「Don't falsely claim affiliation with a government or an established entity when not properly authorized to do so.」）。「個人開發及維護」和 `privacy.md` 第 1 段（「個人開發及維護本網站」）相同
 - 島民證明是「公開的頁面」，不寫「網址」：`GLOSSARY.md`「島民證明」是證明和顯示它的頁面
 - 「需要什麼」：本國國民的自然人憑證、行動自然人憑證不能用，和 `prepare.md` 第 2 段相同；第一代的卡片 app 不能用（`card-proof.md` 第 2 步的 app 停止原因）。「大約 3 分鐘」和過卡提醒的通知（`app.md`）相同
 - 「怎麼過卡」是 app 八步裡要持卡人做事的五步，句子照 `card-proof.md` 第 2 到 6 步。不寫第幾步：商店頁不是過卡的畫面
-- 「留在手機上的資料」前兩條和 `privacy.md` 第 2、3 段說的是同一件事；PIN 那一句和島民編號的前半句照 #599 改寫後的寫法，島民編號的後半句照 ADR-0022 寫「從證明紀錄」。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的三樣（廢止清冊的版本號、提醒、過卡裝置編號）都不是卡片的資料（`privacy.md` 第 3 段）
+- 「留在手機上的資料」前兩條和 `privacy.md` 第 2、3 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy.md` 第 2、3 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的三樣（廢止清冊的版本號、提醒、過卡裝置編號）都不是卡片的資料（`privacy.md` 第 3 段）
 - 「公開的內容」：公開的內容照 `privacy.md` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「拿到你的卡片和 PIN 的人……」是 `privacy.md` 第 4 段「要知道的事」的第一條，app 在第 5 步確認時才講（`card-proof.md`）。商店頁也寫，是因為它會改變要不要裝
 - 「沒有帳號和廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy.md` 第 12 段）
-- 「我們收到的資料」：IP 位址那一條和 `privacy.md` 開頭摘要的第四條相同（main 上叫「先講結論」，#599 改名「重點摘要」，這裡照 #599 改寫後的句子寫），那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy.md` 第 7 段；過卡裝置編號照同一段。同一支手機連得起來那一句和 `privacy.md` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
+- 「我們收到的資料」：IP 位址那一條和 `privacy.md`「重點摘要」的第四條相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy.md` 第 7 段；過卡裝置編號照同一段。同一支手機連得起來那一句和 `privacy.md` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
 - 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy.md` 一起改
 - 字數：1,266 字；加上下面「上線之前」那一段是 1,329 字
 
