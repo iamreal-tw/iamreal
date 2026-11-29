@@ -2220,13 +2220,13 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ### 網域和登入
 
-- **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。所以 `site/_headers` 有一條只對這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`，瀏覽器同時照檔案自己的和這一個。打開過卡頁面這類帶程式的頁面時，程式一行也不執行，頁面的來源也不是管理後台的來源：在管理後台的網域上，沒有任何一頁的程式能借維護者的登入讀回饋或按按鈕。部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAdmins`）核對 `vars.ADMIN.host` 就是這條規則寫的網域。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
+- **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](#部署後的確認)）。部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAdmins`）核對 `vars.ADMIN.host` 是 `src/headers.ts` 的 `ADMIN_HOSTS`，也就是這條規則寫的網域。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
 - **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。登入之後，Access 以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker。
 - **Worker 自己再驗一次 JWT**（[`src/admin/access.ts`](src/admin/access.ts)，照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
   - 標頭的 `alg` 是 `RS256`，有 `kid`；簽章用團隊網域公布的、和 `kid` 對應的金鑰驗證得過
   - `iss` 是團隊網域，`aud` 含應用程式的 AUD，`exp` 在現在之後；有 `nbf` 的話，`nbf` 不在現在之後
   - JWT 是維護者的：`email` 和 `sub` 都不是空的（[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)）。service token 的 JWT 沒有 `email`，現在和其他驗不過的 JWT 一樣回 `403`
-- **金鑰不寫在程式裡**：Worker 從 `<團隊網域>/cdn-cgi/access/certs` 讀，照 `kid` 找出對應的金鑰；讀到的金鑰保存在記憶體裡一小時。JWT 的 `kid` 不在記憶體裡的金鑰之中時重讀一次，但一分鐘內最多重讀一次：亂填 `kid` 的請求不能讓 Worker 每次都向團隊網域重讀金鑰。重讀失敗時沿用記憶體裡的金鑰，但最多用到讀進來之後一天；一把都沒有時回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"access_keys",…}`。
+- **金鑰不寫在程式裡**：Worker 從 `<團隊網域>/cdn-cgi/access/certs` 讀，照 `kid` 找出對應的金鑰；讀到的金鑰保存在記憶體裡一小時。JWT 的 `kid` 不在記憶體裡的金鑰之中時重讀一次，但一分鐘內最多重讀一次：亂填 `kid` 的請求不能讓 Worker 每次都向團隊網域重讀金鑰。重讀失敗時沿用記憶體裡的金鑰，但從讀到起最多沿用一天，超過一天就當作一把都沒有；一把都沒有時回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"access_keys",…}`。
 - **團隊網域和 AUD 寫在設定裡**：`vars.ADMIN.team_domain`、`vars.ADMIN.aud`，值見下面[設定 `ADMIN` 裡的團隊網域和 AUD](#設定-admin-裡的團隊網域和-aud)。團隊網域只能是 `https://<名稱>.cloudflareaccess.com` 這種形式。設定格式不對時，管理後台的每個請求回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"settings"}`；網站照常。
 
 ### 每個請求怎麼檢查
@@ -2289,7 +2289,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 ### 部署後的確認
 
-維護者用一次性密碼登入 `https://test-admin.iamreal.tw/admin/`，看得到從表單送出的回饋，改得了處理狀態。沒有登入時同一個網址被 Access 轉到登入頁（`302`）；`https://test.iamreal.tw/admin/` 回 `404`。
+維護者用一次性密碼登入 `https://test-admin.iamreal.tw/admin/`，看得到從表單送出的回饋，改得了處理狀態。沒有登入時同一個網址被 Access 轉到登入頁（`302`）；`https://test.iamreal.tw/admin/` 回 `404`。登入之後，在同一個瀏覽器的開發者工具看 `https://test-admin.iamreal.tw/pages.css` 和 `/proof` 的回應：`Content-Security-Policy` 有檔案原本的那一個和 `sandbox` 兩個；`https://test.iamreal.tw/pages.css` 沒有 `sandbox`。看到的結果寫進這一節。
 
 ### Cloudflare 上設了什麼
 
