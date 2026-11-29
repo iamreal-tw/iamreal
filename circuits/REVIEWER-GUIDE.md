@@ -21,9 +21,9 @@ maintainer.
 
 The statement a verifying proof makes is written in English in
 [`spec/proof-verification.md`](../spec/proof-verification.md), "What a proof
-guarantees". The public inputs and how they are encoded are in the same
-document; the private inputs the device supplies are in
-[`spec/circuit-inputs.md`](../spec/circuit-inputs.md).
+guarantees". The public inputs, how they are encoded and the checks a verifier
+makes around `bb verify` are in the same document; the private inputs the
+device supplies are in [`spec/circuit-inputs.md`](../spec/circuit-inputs.md).
 
 ## What would break the project
 
@@ -34,12 +34,14 @@ In order of how much they would hurt:
    encoding (`rsa.nr`, `canonical_signature`) and on the cardholder not being
    able to choose the card's key ([`REVIEW.md`](REVIEW.md), item 11).
 2. **A proof for a certificate the circuit should reject**: not signed by the
-   issuer key, expired, revoked, the encryption certificate instead of the
-   signing one (ADR-0010), not a citizen's primary card (ADR-0011).
+   issuer key, outside its validity period, the encryption certificate instead
+   of the signing one (ADR-0010), not a citizen's primary card (ADR-0011), or a
+   revoked certificate under a tree root that the verifier has matched to the
+   issuer key ([`REVIEW.md`](REVIEW.md), item 19).
 3. **Breaking the binding between the parts**: signatures checked under a key
    other than the certificate's, or the scope string and the declaration code
-   swapped. The declaration code is what binds the challenge and the account
-   list to the proof (ADR-0013).
+   swapped. The challenge and the account list are bound to the proof only
+   through the declaration code, when the verifier recomputes it (ADR-0013).
 4. **A proof that reveals which certificate it came from**, or a scoped ID that
    someone other than the cardholder can compute.
 
@@ -48,7 +50,7 @@ side.
 
 ## Where to start reading
 
-The circuit is 518 lines of Noir in [`lib/src/`](lib/src/). The two entry
+The circuit is about 500 lines of Noir in [`lib/src/`](lib/src/). The two entry
 points, [`card_proof_rs2048/`](card_proof_rs2048/) and
 [`card_proof_rs4096/`](card_proof_rs4096/), only differ in the issuer key size
 (MOICA's G2 and G3 issuer keys).
@@ -73,11 +75,10 @@ both, and they must accept and reject the same certificates and signatures,
 except for differences that each have an ADR (ADR-0012).
 
 - **The reference** is [`iamreal-tw/zkID`](https://github.com/iamreal-tw/zkID)
-  at `e95abdf` (pinned in [`zkid-commit`](zkid-commit)): `ethereum/zkID`'s
-  `RSA-X.509-Cert` branch at `97210ba`, plus 7 commits that add the checks
-  below. The validity period, modulus offset and keyUsage checks were since
-  merged upstream (ethereum/zkID#117, #118). The primary-card check was not
-  proposed upstream, because PSE's mobile examples use the mobile certificate.
+  at the commit pinned in [`zkid-commit`](zkid-commit): `ethereum/zkID`'s
+  `RSA-X.509-Cert` branch at `97210ba`, plus 7 commits. Most of them add the
+  checks below; one connects `currentTime` to the input builder, the prover
+  and the web client ([`README.md`](README.md), "circom 的見證產生器").
 - **Checks added to the reference, and to the Noir circuit** (each is a change
   in what the circuit accepts):
 
@@ -88,6 +89,12 @@ except for differences that each have an ADR (ADR-0012).
   | 0010 | keyUsage is exactly digitalSignature |
   | 0011 | A citizen's primary card only |
 
+  The first three were merged upstream on 2026-11-24, in
+  [ethereum/zkID#117](https://github.com/ethereum/zkID/pull/117) (validity
+  period and modulus offset) and
+  [ethereum/zkID#118](https://github.com/ethereum/zkID/pull/118) (keyUsage).
+  The primary-card check was not proposed upstream: PSE's mobile examples use
+  the mobile certificate, which it rejects (ADR-0011).
 - **Differences between the Noir circuit and the reference**: one proof instead
   of three, no challenge input, a check on the first byte of each signed
   message (ADR-0013), Poseidon2 over BN254 for the scoped ID and the revocation
@@ -95,8 +102,8 @@ except for differences that each have an ADR (ADR-0012).
   differences in input shape. The full list is in [`README.md`](README.md),
   "和 circom 電路不同的地方".
 - **The comparison**: [`results/equivalence.md`](results/equivalence.md) (in
-  English) has 110 cases: 29 intended differences, 1 part-level difference,
-  0 other disagreements. Its header explains how "same behaviour" is judged.
+  English). Its first line gives the number of cases and of differences; its
+  header explains how "same behaviour" is judged.
 
 ## Known, and left as is
 
@@ -115,33 +122,51 @@ except for differences that each have an ADR (ADR-0012).
   (`gcd(65537, λ(n)) = 1`). Card keys are generated on the card; the mobile
   certificate, whose key is generated on the phone, is rejected (ADR-0011).
 
-Items 12 to 21 are requirements on the device and the verifier, not on the
-circuit.
+Items 12 to 21 are requirements on what is outside the circuit (the device,
+the verifier, the revocation-tree builder, the backend), not on the circuit.
 
-## What has not been checked
+## What we are least sure about
 
-From [`REVIEW.md`](REVIEW.md), "修正之後還沒重新檢查的部分" and "沒有檢查的範圍":
+Everything [`REVIEW.md`](REVIEW.md) lists under "修正之後還沒重新檢查的部分"
+and "沒有檢查的範圍", plus one item from "找到的問題":
 
-- No review by a person. No solver or formal method; the bignum carry bounds
-  were only worked out and estimated by hand.
-- Many rejections were shown only at the level of Noir's executor (ACVM), not
-  `bb verify`. A malicious prover can change hints, so this is weaker.
-- RS4096 had less testing than RS2048 (byte flips and some hint tampering were
-  done on RS2048 only).
-- Several guarantees rest on particular lines in the Noir libraries. Each has a
-  test that fails if the line disappears
-  ([`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs)).
-- The fixes after the two rounds were checked by one AI session of the same
-  model that made them.
-- The proving system and the compiler (UltraHonk, Barretenberg's black-box
-  functions, Noir's compilation to ACIR) were treated as black boxes; only
-  their security advisories were checked.
-- Only self-made certificates were used. The format of real cards was checked
-  separately, on a few cards (ADR-0009).
+- **Method.** No review by a person. No solver or formal method; the bignum
+  carry bounds were only worked out and estimated by hand; hint tampering was
+  a selection of representative changes plus sampling, not exhaustive.
+- **Evidence level.** Many rejections were shown only at the level of Noir's
+  executor (ACVM), not `bb verify`, including every random differential test.
+  A malicious prover can change hints, so this is weaker.
+- **RS4096** had less testing than RS2048 (byte flips and some hint tampering
+  were done on RS2048 only). The two share the same code.
+- **Library lines.** Several guarantees rest on particular lines in the Noir
+  libraries (`REVIEW.md` item 4). Each but one has a test that fails if the
+  line disappears
+  ([`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs));
+  the exception is `noir_rsa`'s check that `sig^e` is canonical, for which no
+  input exists that only that line rejects.
+- **The fixes** after the two rounds were checked by one AI session of the
+  same model that made them, and:
+  - "the fix does not change what the circuit accepts" comes from comparing
+    the ACIR before and after, trusting that `nargo compile --print-acir`
+    prints what is compiled into the circuit file;
+  - only one honest RS2048 proof was taken to `bb verify` after the fix;
+  - the matching check added to the circom reference (`e95abdf`) was checked
+    only by its behaviour, not read as code;
+  - random differential testing with a new seed and the circom column was run
+    by the same session that made the fix.
+- **Out of scope.** The proving system and the compiler (UltraHonk,
+  Barretenberg's black-box functions, Noir's compilation to ACIR) were treated
+  as black boxes; only their security advisories were checked. bb.js ran only
+  as WASM in Node, not in a browser or on a phone. The Aztec Ignition ceremony
+  behind the common reference string was not checked. Only self-made
+  certificates were used; the format of real cards was checked separately, on
+  a few cards (ADR-0009).
 
 ## Running it
 
-From this directory, on macOS on Apple silicon or Linux on x86-64:
+[`README.md`](README.md), "重建並比對" and "測試", has the commands, what
+each test covers, and the pinned tool and library versions ("工具和函式庫").
+In short, from this directory, on macOS on Apple silicon or Linux on x86-64:
 
 ```
 pnpm install
@@ -153,9 +178,7 @@ pnpm test                                     # all JavaScript tests, including 
 ```
 
 The tests use self-made keys and certificates only; no card or card reader is
-needed. [`README.md`](README.md), "測試", says what each test file covers. The
-tool and library versions are pinned in the same README, "工具和函式庫":
-`nargo` 1.0.0, `bb` 6.0.0, `noir_rsa` v0.12.1, `noir-bignum` v0.11.0-1.
+needed.
 
 ## Reporting
 
