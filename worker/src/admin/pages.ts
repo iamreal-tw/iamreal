@@ -12,9 +12,15 @@
 // A screenshot is an <img> of the admin's own address for it, which answers
 // it as one of the two types it was checked as when it was received, with
 // nosniff (index.ts): a file that only says it is an image is not a page.
+//
+// How they look is the style sheet's (style.ts); the markup only names the
+// parts. A row of the list is one link, so it has the feedback's issues as
+// text, not as links of their own.
 import { type Html, html } from "../pages/html.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
+
+export { ADMIN_CSS } from "./style.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -55,9 +61,11 @@ export function deletion(received: string, now: Date): { day: string; daysLeft: 
 const untilText = (daysLeft: number): string => (daysLeft === 0 ? "今天" : `還有 ${daysLeft} 天`);
 
 const issueLinks = (issues: readonly number[]): Html[] => issues.map((n) => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`);
+const issueTexts = (issues: readonly number[]): Html[] => issues.map((n) => html`#${n}`);
 
-/** The marks of a feedback in one line: its state, its issues, whether it was replied to. */
-const marksLine = (m: Marks): Html => html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${issueLinks(m.issues)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
+/** The marks of a feedback in one line: its state as a label, its issues (as links, or as text inside a link), whether it was replied to. */
+const marksLine = (m: Marks, links: boolean): Html =>
+  html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${links ? issueLinks(m.issues) : issueTexts(m.issues)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
 
 function layout(title: string, host: string, body: Html): string {
   return html`<!doctype html>
@@ -70,7 +78,7 @@ function layout(title: string, host: string, body: Html): string {
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<header><a href="/admin/">管理後台</a> <span class="host">${host}</span></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span></div></header>
 <main>
 ${body}
 </main>
@@ -86,24 +94,25 @@ export interface ListItem extends Listed {
 
 /** The list (`GET /admin/`): the feedback of one filter, a page of them, oldest first, and the address of the next page if there is one. */
 export function listPage(host: string, filter: (typeof FILTERS)[number], total: number, items: readonly ListItem[], next: string | null, now: Date): string {
-  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong>${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
+  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
   const rows = items.map((item) => {
     const received = receivedOf(item.name);
-    return html`<li>
-<p><a href="/admin/feedback/${item.name}">${shortTime(received)}</a> · ${marksLine(item.marks)} · ${untilText(deletion(received, now).daysLeft)}刪除</p>
-<p class="opening">${item.opening ?? "（已經刪除）"}</p>
-</li>`;
+    const opening = item.opening === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${item.opening}</span>`;
+    return html`<li><a class="row" href="/admin/feedback/${item.name}">
+<span class="when">${shortTime(received)}</span><span class="sep"> · </span><span class="marks">${marksLine(item.marks, false)}</span><span class="sep"> · </span><span class="until">${untilText(deletion(received, now).daysLeft)}刪除</span>
+${opening}
+</a></li>`;
   });
   return layout(
     "回饋",
     host,
     html`<h1>回饋</h1>
 <nav class="filters">${filters}</nav>
-<p>${filter.name}：${total} 份，舊的在前。</p>
-${items.length > 0 ? html`<ol class="feedback">
+<p class="count">${filter.name}：${total} 份，舊的在前。</p>
+${items.length > 0 ? html`<ol class="rows">
 ${rows}
 </ol>` : html``}
-${next !== null ? html`<p><a href="${next}">下一頁</a></p>` : html``}`,
+${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : html``}`,
   );
 }
 
@@ -119,34 +128,56 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
   return layout(
     "一份回饋",
     host,
-    html`<p><a href="/admin/">回到清單</a></p>
+    html`<p><a class="back" href="/admin/">回到清單</a></p>
+<div class="head">
 <h1>${shortTime(f.received)} 收到的回饋</h1>
-<p>${marksLine(f.marks)}</p>
-<p>${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+<p class="marks">${marksLine(f.marks, true)}</p>
+<p class="due">${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+</div>
+<div class="one">
+<div>
+<section class="panel">
 <h2>內文</h2>
 <pre class="message">${f.message}</pre>
+</section>
+<section class="panel">
 <h2>Email</h2>
-<p>${f.email ?? "沒有填"}</p>
+${f.email !== null ? html`<p>${f.email}</p>` : html`<p class="none">沒有填</p>`}
+</section>
+<section class="panel">
 <h2>裝置</h2>
 ${device.length > 0 ? html`<table class="device">
 ${device}
-</table>` : html`<p>沒有帶</p>`}
+</table>` : html`<p class="none">沒有帶</p>`}
+</section>
+<section class="panel">
 <h2>截圖</h2>
-${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p>沒有附</p>`}
+${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p class="none">沒有附</p>`}
+</section>
+</div>
+<aside>
+<section class="panel">
 <h2>處理狀態</h2>
 <form method="post" action="/admin/feedback/${name}/state">
 <fieldset><legend>狀態</legend>
+<div class="choices">
 ${states}
+</div>
 </fieldset>
-<p><label>issue 編號（用逗號或空白隔開，可以不只一個）<br><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label></p>
-<p><label><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label></p>
+<label class="field"><span>issue 編號（用逗號或空白隔開，可以不只一個）</span><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label>
+<label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
 <p><button type="submit">存下</button></p>
 </form>
+</section>
+<section class="panel delete">
 <h2>提早刪除</h2>
 <form method="post" action="/admin/feedback/${name}/delete">
-<p><label><input type="checkbox" name="confirm" value="yes" required> 刪除這一份回饋和它的處理狀態。刪了就救不回來。</label></p>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> 刪除這一份回饋和它的處理狀態。刪了就救不回來。</label>
 <p><button type="submit">刪除</button></p>
-</form>`,
+</form>
+</section>
+</aside>
+</div>`,
   );
 }
 
@@ -154,27 +185,5 @@ ${states}
 export function problemPage(host: string, problem: string, back: string): string {
   return layout("沒有存下", host, html`<h1>沒有存下</h1>
 <p>${problem}</p>
-<p><a href="${back}">回上一頁</a></p>`);
+<p><a class="back" href="${back}">回上一頁</a></p>`);
 }
-
-/** The admin's style sheet (`GET /admin/admin.css`). */
-export const ADMIN_CSS = `body { margin: 0 auto; max-width: 48rem; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.6; color: #1a1a1a; background: #fff; }
-header { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid #ccc; padding-bottom: .5rem; }
-header .host { color: #666; font-size: .875rem; }
-h1 { font-size: 1.5rem; }
-h2 { font-size: 1.125rem; margin-top: 2rem; }
-.filters { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-ol.feedback { padding-left: 1.5rem; }
-ol.feedback li { margin-bottom: 1rem; }
-ol.feedback p { margin: 0; }
-.opening { color: #444; overflow-wrap: anywhere; }
-.state { font-weight: 600; }
-.state-new { color: #b00020; }
-.state-pending { color: #8a5a00; }
-pre.message { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; background: #f5f5f5; padding: .75rem; border-radius: 4px; }
-.screenshots { display: flex; flex-direction: column; gap: 1rem; }
-.screenshots img { display: block; max-width: 100%; height: auto; border: 1px solid #ccc; }
-table.device th { text-align: left; padding-right: 1rem; font-weight: normal; color: #666; }
-fieldset { border: none; padding: 0; display: flex; gap: 1rem; flex-wrap: wrap; }
-input[type="text"] { width: 100%; max-width: 20rem; }
-`;

@@ -1,11 +1,16 @@
 // The admin's buttons pressed in headless Chrome, against the Worker
 // (worker/) in the local workerd (#644): a maintainer opens a feedback,
-// changes its state, writes its issues and presses 存下, then ticks the box
-// and presses 刪除. The browser fills in `Origin` and `Sec-Fetch-Site`
-// itself, by the admin's own `Referrer-Policy`: with `no-referrer` it sends
-// `Origin: null` with the form's POST, which the admin refuses (403), and
-// this test fails. worker/test/admin.test.ts sends the headers it writes
-// itself, and cannot see that.
+// changes its state, writes its issues and presses 存下, at a phone's width
+// (#645), then ticks the box and presses 刪除. The browser fills in `Origin`
+// and `Sec-Fetch-Site` itself, by the admin's own `Referrer-Policy`: with
+// `no-referrer` it sends `Origin: null` with the form's POST, which the admin
+// refuses (403), and this test fails. worker/test/admin.test.ts sends the
+// headers it writes itself, and cannot see that.
+//
+// Before that, the list and the feedback's page at a desktop's width and at
+// a phone's (#645): neither scrolls sideways, and each is saved as a
+// screenshot (test-output/worker-admin/screens/). What they show is made up
+// here, a few feedback in each state.
 //
 //   node --experimental-strip-types test/worker-admin.ts   (part of pnpm test:worker)
 //
@@ -17,7 +22,7 @@
 // not here: every request of the tab carries a maintainer's JWT, signed with
 // a key of the test's own that the test build is told to trust
 // (worker/test/access.ts).
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
@@ -61,18 +66,8 @@ let browser: Browser | undefined;
 try {
   const key = await signingKey("test-key-1");
   await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
-  const jwt = await accessJwt(key, maintainerClaims(START));
-
-  const sent = await worker.fetch("/api/v1/feedback", { method: "POST", body: JSON.stringify({ message: "按鈕按不下去", client: "web" }), headers: { "CF-Connecting-IP": "203.0.113.1" } });
-  if (sent.status !== 204) throw new Error(`sending the feedback: HTTP ${sent.status}`);
-  const kept = (await worker.connectionLog()).filter((o) => /^feedback\/\d{4}-\d{2}-\d{2}\/[^/]+\.json$/.test(o.key));
-  if (kept.length !== 1) throw new Error(`the bucket holds ${kept.length} feedback`);
-  const feedbackKey = kept[0]!.key;
-  const name = /^feedback\/[^/]+\/(.+)\.json$/.exec(feedbackKey)![1]!;
-  const feedbackPath = `/admin/feedback/${name}`;
-  /** The keys of the feedback and of what is kept under it (its state). */
-  const keyBase = feedbackKey.slice(0, -".json".length);
+  /** The time the Worker's clock is at: a maintainer's JWT is made for it. */
+  let clock = START;
 
   // The admin's domain, at the Worker's port.
   const ORIGIN = `http://${ADMIN.host}:${worker.url.port}`;
@@ -81,12 +76,106 @@ try {
     args: [`--host-resolver-rules=MAP ${ADMIN.host} 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=${ORIGIN}`],
   });
   const page = await browser.newPage();
+
+  /** A screenshot of a phone's screen, drawn in the browser: a PNG of `width` by `height`. */
+  const drawnScreen = async (width: number, height: number): Promise<Uint8Array> =>
+    Buffer.from(
+      (
+        await page.eval<string>(`(() => {
+          const c = document.createElement("canvas");
+          c.width = ${width}; c.height = ${height};
+          const g = c.getContext("2d");
+          g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+          g.fillStyle = "#141414"; g.font = "bold 28px sans-serif"; g.fillText("@alice", 32, 96);
+          g.font = "20px sans-serif";
+          for (let y = 160; y < c.height - 160; y += 48) g.fillText("7K2Q9FM4XD", 32, y);
+          g.fillStyle = "#bf2150"; g.fillRect(32, c.height - 120, c.width - 64, 56);
+          return c.toDataURL("image/png");
+        })()`)
+      ).split(",")[1]!,
+      "base64",
+    );
+
+  /** Sends one feedback through the form's API, with screenshots if any, at `at`; returns its name. */
+  const send = async (at: Date, feedback: Record<string, unknown>, screenshots: readonly Uint8Array[] = []): Promise<string> => {
+    clock = at;
+    await worker.setClock(at);
+    const before = new Set((await worker.connectionLog()).map((o) => o.key));
+    const form = new FormData();
+    form.append("feedback", JSON.stringify(feedback));
+    for (const shot of screenshots) form.append("screenshot", new Blob([shot as BlobPart], { type: "image/png" }), "screenshot.png");
+    const encoded = new Response(form);
+    const sent = await worker.fetch("/api/v1/feedback", { method: "POST", body: new Uint8Array(await encoded.arrayBuffer()), headers: { "CF-Connecting-IP": "203.0.113.1", "Content-Type": encoded.headers.get("Content-Type")! } });
+    if (sent.status !== 204) throw new Error(`sending a feedback: HTTP ${sent.status} ${await sent.text()}`);
+    const added = (await worker.connectionLog()).filter((o) => !before.has(o.key) && /^feedback\/\d{4}-\d{2}-\d{2}\/[^/]+\.json$/.test(o.key));
+    if (added.length !== 1) throw new Error(`the bucket holds ${added.length} new feedback`);
+    return /^feedback\/[^/]+\/(.+)\.json$/.exec(added[0]!.key)![1]!;
+  };
+  /** Marks a feedback as a maintainer's page would, without the browser. */
+  const mark = async (name: string, body: string): Promise<void> => {
+    const res = await worker.fetch(`https://${ADMIN.host}/admin/feedback/${name}/state`, {
+      method: "POST",
+      body,
+      redirect: "manual",
+      headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(clock)), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: `https://${ADMIN.host}` },
+    });
+    if (res.status !== 303) throw new Error(`marking ${name}: HTTP ${res.status}`);
+  };
+
+  // Made-up feedback over a few days, the one the buttons are pressed on first.
+  const hours = (n: number): Date => new Date(START.getTime() + n * 3_600_000);
+  const name = await send(
+    hours(0),
+    { message: "第 6 步按「送出」之後一直轉圈，等了兩分鐘還是沒有反應。\n重新整理之後要從頭再過一次卡。\n\n請求編號 0123456789abcdef", email: "alice@example.com", client: "web", browser: "chrome", browser_version: "131.0", os: "android", os_version: "14" },
+    [await drawnScreen(390, 844), await drawnScreen(390, 844)],
+  );
+  await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面。@alice_with_a_very_long_name_for_testing", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
+  await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" });
+  await mark(await send(hours(30), { message: "測試", client: "web" }), "state=wontfix");
+  await mark(await send(hours(50), { message: "掛上去那一步的示範影片在 Safari 上不會動，換 Chrome 就可以。", email: "alice@example.com", client: "web", browser: "safari", browser_version: "18.1", os: "macos", os_version: "15.1" }), "state=done&issues=640, 641&replied=yes");
+  // Ten days on: each says how many days are left until it is deleted.
+  clock = hours(10 * 24);
+  await worker.setClock(clock);
+  const jwt = await accessJwt(key, maintainerClaims(clock));
+
+  const feedbackKey = (await worker.connectionLog()).find((o) => o.key.endsWith(`/${name}.json`))!.key;
+  const feedbackPath = `/admin/feedback/${name}`;
+  /** The keys of the feedback and of what is kept under it (its state). */
+  const keyBase = feedbackKey.slice(0, -".json".length);
+
   await page.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": jwt } });
 
-  await page.goto(`${ORIGIN}${feedbackPath}`);
-  must((await page.text("h1")).endsWith("收到的回饋"), "the page of the feedback opens", await page.text("body"));
+  // The list and the feedback's page, at a desktop's width and at a phone's.
+  const screens = join(out, "screens");
+  mkdirSync(screens, { recursive: true });
+  const PHONE = 375;
+  const DESKTOP = 1280;
+  const width = (w: number): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+  const shot = async (file: string): Promise<void> => {
+    const m = await page.send("Page.getLayoutMetrics");
+    const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
+    const height = Math.ceil(m.cssContentSize?.height ?? m.contentSize.height);
+    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    writeFileSync(join(screens, file), Buffer.from(data, "base64"));
+  };
+  /** How far the page is wider than the window: 0 when it does not scroll sideways. */
+  const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await page.goto(`${ORIGIN}/admin/?show=all`);
+    must((await page.text("h1")) === "回饋", `${which}: the list opens`, await page.text("body"));
+    check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 5, `${which}: the list has a row for each feedback`, await page.text("main"));
+    check((await sideways()) === 0, `${which}: the list does not scroll sideways`, String(await sideways()));
+    await shot(`list-${which}.png`);
+    await page.goto(`${ORIGIN}${feedbackPath}`);
+    must((await page.text("h1")).endsWith("收到的回饋"), `${which}: the page of the feedback opens`, await page.text("body"));
+    check(await page.eval<boolean>(`[...document.querySelectorAll(".screenshots img")].every((i) => i.complete && i.naturalWidth === 390)`), `${which}: its screenshots are shown`);
+    check((await sideways()) === 0, `${which}: the page of the feedback does not scroll sideways`, String(await sideways()));
+    await shot(`feedback-${which}.png`);
+  }
 
-  // 存下: pending, two issues, replied.
+  // 存下, at a phone's width: pending, two issues, replied.
+  await width(PHONE);
   await page.click('input[name="state"][value="pending"]');
   await page.eval(`document.querySelector('input[name="issues"]').value = ""`);
   await page.type('input[name="issues"]', "34, #12");
@@ -106,7 +195,8 @@ try {
   const state = (await worker.connectionLog()).find((o) => o.key === `${keyBase}/state.json`);
   check(JSON.stringify(state?.entry) === JSON.stringify({ state: "pending", issues: [12, 34], replied: true }), "the bucket holds the state saved", JSON.stringify(state?.entry));
 
-  // 刪除: the box ticked, then the button.
+  // 刪除, at a desktop's width: the box ticked, then the button.
+  await width(DESKTOP);
   await page.click('input[name="confirm"]');
   await loads(page, () => page.clickButton("刪除"));
   const afterDelete = await page.eval<string>("location.href");

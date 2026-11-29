@@ -1,16 +1,24 @@
-// The visitors' style sheet (site/pages.css) against design/tokens.json:
-// every value it sets is the token's of the same name, every colour comes
-// from one, and the narrow layout starts where --breakpoint says
-// (design/DESIGN.md, 數值怎麼用). Read from the file: what the browser is
-// sent is checked in test/pages.test.ts.
+// The visitors' style sheet (site/pages.css) and the admin's
+// (src/admin/style.ts) against design/tokens.json: every value each sets is
+// the token's of the same name, every colour comes from one, and the narrow
+// layout starts where --breakpoint says (design/DESIGN.md, 數值怎麼用). The
+// visitors' is read from the file: what the browser is sent is checked in
+// test/pages.test.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
-const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const withoutComments = (sheet: string): string => sheet.replace(/\/\*[\s\S]*?\*\//g, "");
+const css = withoutComments(readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8"));
+/** Each sheet, by what it is: the checks of the tokens are the same for both. */
+const SHEETS: readonly (readonly [string, string])[] = [
+  ["site/pages.css", css],
+  ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS)],
+];
 
 /** The declarations of the rule whose selector is `:root`, by property. */
 function rootValues(text: string): Map<string, string> {
@@ -27,32 +35,34 @@ function rootValues(text: string): Map<string, string> {
   return out;
 }
 
-test("every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses", () => {
-  const root = rootValues(css);
-  assert.ok(root.size > 10, "the check read :root");
-  for (const [name, value] of root) {
-    assert.ok(name in tokens, `${name} is not a token of design/tokens.json`);
-    assert.equal(value, tokens[name], `${name}`);
-  }
-  const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!));
-  for (const name of used) assert.ok(root.has(name), `${name} is used and not set in :root`);
-  // A custom property is set nowhere but in :root: a value cannot drift from the token there.
-  assert.equal([...css.matchAll(/(^|[{;\s])--[a-z0-9-]+\s*:/g)].length, root.size, "custom properties are set in :root only");
-});
-
-test("every colour is a token: no colour is written outside :root", () => {
-  const outside = css.replace(/(^|\})\s*:root\s*\{[^}]*\}/, "$1");
-  assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
-});
-
-/** The one media query that is not about the width: reduced motion (the next test but one). */
+/** The one media query that is not about the width: reduced motion (the test of what moves). */
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
-test("the narrow layout starts below --breakpoint", () => {
-  const queries = [...css.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION);
-  assert.ok(queries.length > 0, "the sheet has a narrow layout");
-  for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
-});
+for (const [which, css] of SHEETS) {
+  test(`${which}: every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses`, () => {
+    const root = rootValues(css);
+    assert.ok(root.size > 10, "the check read :root");
+    for (const [name, value] of root) {
+      assert.ok(name in tokens, `${name} is not a token of design/tokens.json`);
+      assert.equal(value, tokens[name], `${name}`);
+    }
+    const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!));
+    for (const name of used) assert.ok(root.has(name), `${name} is used and not set in :root`);
+    // A custom property is set nowhere but in :root: a value cannot drift from the token there.
+    assert.equal([...css.matchAll(/(^|[{;\s])--[a-z0-9-]+\s*:/g)].length, root.size, "custom properties are set in :root only");
+  });
+
+  test(`${which}: every colour is a token: no colour is written outside :root`, () => {
+    const outside = css.replace(/(^|\})\s*:root\s*\{[^}]*\}/, "$1");
+    assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
+  });
+
+  test(`${which}: the narrow layout starts below --breakpoint`, () => {
+    const queries = [...css.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION);
+    assert.ok(queries.length > 0, "the sheet has a narrow layout");
+    for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
+  });
+}
 
 test("the one thing that moves by itself: the home page's 你 pulses --pulse-count times of --pulse-duration, then stops; still from the start for reduced motion", () => {
   // design/DESIGN.md, 動態. Every animation of the sheet, and every place one is set.
