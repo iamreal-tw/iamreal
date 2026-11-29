@@ -27,8 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import androidx.activity.result.PickVisualMediaRequest
+import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.feedback.Device
+import tw.iamreal.app.feedback.Feedback
+import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.ui.FeedbackModel
+import tw.iamreal.app.ui.FeedbackScreen
 import tw.iamreal.app.reminder.Phone
 import tw.iamreal.app.ui.CardProofScreens
 import tw.iamreal.app.ui.Copy
@@ -95,6 +102,24 @@ class MainActivity : ComponentActivity() {
             },
             time = { initial, picked -> TimePickerDialog(this, { _, h, m -> picked(LocalTime.of(h, m)) }, initial.hour, initial.minute, false).show() },
         )
+        // The feedback form (ui/Feedback.kt): opened from the settings and from a card proof that stopped, each time anew.
+        val feedback = feedback(applicationContext)
+        reminder.onFeedback = { requestId -> feedback.open(requestId) }
+        reminder.onFeedbackClosed = { feedback.close() }
+        model.onReport = { requestId -> reminder.openFeedback(requestId) }
+        // The system's photo picker, pictures only, for as many as the form still takes; on a phone without it, the system's
+        // own choice of files (ActivityResultContracts.PickVisualMedia). It hands the app the ones chosen, and no more.
+        val picked = { uris: List<Uri> -> feedback.picked(uris) }
+        val pickOne = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> picked(listOfNotNull(uri)) }
+        val pickSome = (2..Feedback.SCREENSHOTS_MOST).associateWith { most -> registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(most), picked) }
+        val pick = { most: Int ->
+            val pictures = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            try {
+                if (most <= 1) pickOne.launch(pictures) else pickSome.getValue(minOf(most, Feedback.SCREENSHOTS_MOST)).launch(pictures)
+            } catch (e: ActivityNotFoundException) {
+                // Nothing on the phone to choose pictures with: the form goes on without them.
+            }
+        }
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         // Not when the system makes the activity again (its process was ended in the background): the intent is the one it was first opened with.
         if (savedInstanceState == null) handle(intent)
@@ -152,6 +177,9 @@ class MainActivity : ComponentActivity() {
                             Screen.CARD_PROOF -> CardProofScreens(model, reminder, outside)
                             Screen.SETTINGS -> SettingsScreen(reminder, outside, version, model.site)
                             Screen.SCHEDULE -> ScheduleScreen(reminder, pickers, serviceName)
+                            Screen.FEEDBACK -> FeedbackScreen(feedback, reminder.app.say("settings.back"), { reminder.closeFeedback() }, pick) {
+                                outside.open("${model.site}/privacy#feedback")
+                            }
                         }
                     }
                 }
@@ -256,6 +284,24 @@ class MainActivity : ComponentActivity() {
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
         ).also { model = it }
+
+        private var feedback: FeedbackModel? = null
+
+        /**
+         * The feedback form of this process: to the build's site, with the same values of the phone as the counts
+         * (spec/counts.md), and nothing that identifies a card proof.
+         */
+        private fun feedback(context: Context): FeedbackModel = feedback ?: FeedbackModel(
+            Phone.words(context),
+            model(context).copy,
+            Device("android", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Build.VERSION.RELEASE ?: "", Build.MODEL ?: ""),
+            send = Backend(wiring(context).site, wiring(context).data)::feedback,
+            make = { uri -> Screenshots.make(context.contentResolver, uri) },
+            boundary = {
+                val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+                "iamreal-" + bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            },
+        ).also { feedback = it }
 
         /** The reminder as the screens show it, for this process. */
         private fun reminder(context: Context): ReminderModel = reminder ?: ReminderModel(

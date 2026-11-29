@@ -51,8 +51,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** The app's screens: the card proof, the settings, the reminder's interval and time. */
-internal enum class Screen { CARD_PROOF, SETTINGS, SCHEDULE }
+/** The app's screens: the card proof, the settings, the reminder's interval and time, the feedback form. */
+internal enum class Screen { CARD_PROOF, SETTINGS, SCHEDULE, FEEDBACK }
 
 /** The system's pickers of a day and of a time, from the activity. */
 internal class Pickers(
@@ -184,6 +184,30 @@ internal class ReminderModel(
         screen = Screen.SETTINGS
     }
 
+    /** The screen the feedback form goes back to: the settings, or the card proof that stopped. */
+    private var feedbackFrom = Screen.SETTINGS
+
+    /**
+     * The feedback form opens (design/copy/app.md, "意見回饋"), from the settings' 提供回饋 or a stop's 回報問題 ([screen] is
+     * the one it goes back to). Set by the activity: the form is made anew there, with the request ID if any.
+     */
+    var onFeedback: (requestId: String?) -> Unit = {}
+
+    /** 提供回饋 of the settings, or 回報問題 under a card proof that stopped with [requestId]. */
+    fun openFeedback(requestId: String? = null) {
+        feedbackFrom = screen
+        onFeedback(requestId)
+        screen = Screen.FEEDBACK
+    }
+
+    /** Told when the feedback form closes: it is emptied then (set by the activity). */
+    var onFeedbackClosed: () -> Unit = {}
+
+    fun closeFeedback() {
+        onFeedbackClosed()
+        screen = feedbackFrom
+    }
+
     fun closeSettings() {
         screen = Screen.CARD_PROOF
     }
@@ -206,6 +230,7 @@ internal class ReminderModel(
         Screen.CARD_PROOF -> false
         Screen.SETTINGS -> true.also { closeSettings() }
         Screen.SCHEDULE -> true.also { closeSchedule() }
+        Screen.FEEDBACK -> true.also { closeFeedback() }
     }
 
     /** `2027-02-08（星期一）晚上 9:00`. */
@@ -317,7 +342,7 @@ internal fun FromReminder(r: ReminderModel) {
 /** A screen of the app besides the card proof: the bar at the top, the screen under it, scrolled. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun Page(tag: String, bar: @Composable () -> Unit, content: @Composable () -> Unit) {
+internal fun Page(tag: String, bar: @Composable () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
             bar()
@@ -362,7 +387,7 @@ private fun Radio(selected: Boolean) = Box(
 
 /** An arrow of a row: to the right (goes somewhere), or to the left (back). */
 @Composable
-private fun Arrow(left: Boolean = false) = Canvas(Modifier.size(width = 8.dp, height = 12.dp)) {
+internal fun Arrow(left: Boolean = false) = Canvas(Modifier.size(width = 8.dp, height = 12.dp)) {
     val w = size.width
     val h = size.height
     val tip = if (left) 0f else w
@@ -453,19 +478,7 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
 @Composable
 internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String) {
     val a = r.app
-    Page("settings", {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.height(56.dp).clickable(role = Role.Button) { r.closeSettings() }.padding(horizontal = Type.gutter),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Arrow(left = true)
-                BasicText(a.say("settings.back"), style = TextStyle(color = Colours.ink, fontSize = 16.sp))
-            }
-            Rule()
-        }
-    }) {
+    Page("settings", { BackBar(a.say("settings.back")) { r.closeSettings() } }) {
         Title(a.say("settings.title"))
         Column(Modifier.fillMaxWidth()) {
             Label(a.say("settings.reminder"), Modifier.padding(bottom = 8.dp))
@@ -488,12 +501,27 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             Label(a.say("settings.about"), Modifier.padding(bottom = 8.dp))
             Rule()
             SettingRow(a.say("settings.version")) { Value(version, Modifier.testTag("version")) }
+            SettingRow(a.say("settings.feedback"), Modifier.clickable(role = Role.Button) { r.openFeedback() }.testTag("settings-feedback")) { Arrow() }
             SettingRow(a.say("settings.faq"), Modifier.clickable(role = Role.Button) { outside.open("$site/faq") }) { Arrow() }
             SettingRow(a.say("settings.privacy"), Modifier.clickable(role = Role.Button) { outside.open("$site/privacy") }) { Arrow() }
             SettingRow(a.say("settings.source"), Modifier.clickable(role = Role.Button) { outside.open(SOURCE) }) { Arrow() }
         }
         Spacer(Modifier.height(8.dp))
     }
+}
+
+/** The bar at the top of a screen that goes back: an arrow to the left and "返回" (design/copy/app.md, "設定"). */
+@Composable
+internal fun BackBar(back: String, onBack: () -> Unit) = Column(Modifier.fillMaxWidth()) {
+    Row(
+        Modifier.height(56.dp).clickable(role = Role.Button, onClick = onBack).padding(horizontal = Type.gutter).testTag("back"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Arrow(left = true)
+        BasicText(back, style = TextStyle(color = Colours.ink, fontSize = 16.sp))
+    }
+    Rule()
 }
 
 /** Where the app's code is: this repository. */

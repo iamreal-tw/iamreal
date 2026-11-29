@@ -201,7 +201,7 @@ internal fun TextButton(label: String, modifier: Modifier = Modifier, action: Bo
     style = TextStyle(color = if (action) Colours.ink else Colours.mute, fontSize = if (action) Type.sizeBody else 15.sp, textDecoration = TextDecoration.Underline),
 )
 
-/** A link inside the body: the red of what you do, underlined, bold. Opens a page outside the app. */
+/** A link inside the body: the red of what you do, underlined, bold. Opens a page outside the app, or the feedback form (stops.report). */
 @Composable
 internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 17.sp, onClick: () -> Unit) = BasicText(
     text,

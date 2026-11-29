@@ -98,6 +98,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Emulator, type Node, sleep } from "./emulator.ts";
+import { PHOTO_CAMERA, holds, jpegMarkers, jpegSize, photo } from "./photo.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const android = join(here, "..");
@@ -232,6 +233,11 @@ const turnAway = new Map<string, { status: 429 | 503; code: "rate_limited" | "bu
 const asked = new Map<string, number>();
 /** The next request `line` that comes is turned away as too many. */
 const away = (line: string, status: 429 | 503, code: "rate_limited" | "busy"): void => void turnAway.set(line, [...(turnAway.get(line) ?? []), { status, code }]);
+/**
+ * The requests the server here answers with an error of the back end's, with a request ID, by `METHOD /path?query`: the next
+ * one that comes gets it, not handed on (#618: a stop with 回報問題 and its request ID). Each is taken once.
+ */
+const failNext = new Map<string, { status: number; code: string; requestId: string }>();
 /** What the app's requests called themselves (User-Agent), each once. */
 const userAgents = new Set<string>();
 /** The counts the app sent (`POST /api/v1/counts`), read, in the order they came. */
@@ -279,6 +285,12 @@ const front = createServer(async (req, res) => {
     if (path.startsWith("/api/") || path.startsWith("/crl/")) userAgents.add(req.headers["user-agent"] ?? "");
     const line = `${req.method} ${req.url}`;
     asked.set(line, (asked.get(line) ?? 0) + 1);
+    const failed = failNext.get(line);
+    if (failed !== undefined) {
+      failNext.delete(line);
+      for await (const _ of req) void _;
+      return void res.writeHead(failed.status, { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Request-Id": failed.requestId }).end(JSON.stringify({ error: failed.code }));
+    }
     const turned = turnAway.get(line)?.shift();
     if (turned !== undefined) {
       for await (const _ of req) void _;
@@ -1504,6 +1516,195 @@ async function oldVersionAndNoNfc(): Promise<void> {
   taps = 0;
 }
 
+// 4½. The feedback form (#618) -------------------------------------------------------
+
+/** The photo the test chooses: on the emulator, where the system's choice of files lists it (its Downloads). */
+const PHOTO_FILE = "iamreal-photo.jpg";
+
+/** A feedback the back end kept, and its screenshots (web/test/app-backend.ts, `GET /__app-test/feedback`). */
+interface Kept {
+  key: string;
+  feedback: Record<string, unknown>;
+  screenshots: { type: string; base64: string }[];
+}
+
+async function keptFeedback(): Promise<Kept[]> {
+  const res = await fetch(`${backend.origin}/__app-test/feedback`);
+  if (res.status !== 200) throw new Error(`reading the feedback kept: HTTP ${res.status}`);
+  return (await res.json()) as Kept[];
+}
+
+/** The form's sentences, as design/copy/app.md has them, top to bottom; the count, the device's and the request ID's apart. */
+const FORM = ["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note", "screenshots_made", "who", "privacy", "send"].map((k) => app(`feedback.${k}`));
+
+/** Waits until the screen has a node that `match`es, or stops with what it shows. */
+async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
+  const until = Date.now() + ms;
+  let last: Node[] = [];
+  while (Date.now() < until) {
+    last = visible();
+    const found = last.find(match);
+    if (found) return found;
+    await sleep(300);
+  }
+  throw new Error(`${what} never came. The screen shows: ${JSON.stringify(textsOf(last))}`);
+}
+
+/**
+ * What the back end kept of the feedback just sent: the one more than `before` (the keys kept before it; two in the same
+ * second are listed by their keys, not by when they came). Checked to be the text, the email and the device's fields only.
+ */
+async function lastKept(before: Set<string>, where: string, message: string, email: string | null, device: Record<string, string>): Promise<Kept | undefined> {
+  const added = (await keptFeedback()).filter((k) => !before.has(k.key));
+  if (!check(added.length === 1, `${where}: the back end kept the feedback, one more (${added.length})`)) return undefined;
+  const k = added[0]!;
+  const f = k.feedback;
+  check(JSON.stringify(Object.keys(f).sort()) === JSON.stringify(["device", "email", "message", "received"]), `${where}: what was kept is the time, the text, the email and the device: ${JSON.stringify(Object.keys(f))}`);
+  check(f.message === message && f.email === email, `${where}: the text and the email as written: ${JSON.stringify([f.message, f.email])}`);
+  const sorted = (o: unknown): string => JSON.stringify(Object.entries(o as Record<string, string>).sort());
+  check(sorted(f.device) === sorted(device), `${where}: the device's fields are the counts' (no app version for \`dev\`): ${JSON.stringify(f.device)}`);
+  // No card proof device ID, attempt ID or other ID of 32 hexadecimal digits (ADR-0041, "不和過卡連起來").
+  check(!/[0-9a-f]{32}/.test(JSON.stringify(f)), `${where}: no ID of 32 hexadecimal digits in what was kept`);
+  return k;
+}
+
+/**
+ * The feedback form (design/copy/app.md, "意見回饋"): from the settings' 提供回饋, with a large photo with a place and a
+ * camera in its EXIF, chosen in the system's choice of files (Android 10 has no photo picker); and from a card proof that
+ * stopped at step 3 with an error and a request ID, its 回報問題, with that ID as the text's first line. Each is sent to
+ * the back end, which keeps it. Starts and ends at step 1.
+ */
+async function feedbackForms(): Promise<void> {
+  console.log("\nthe feedback form: from the settings with a photo, and from a card proof that stopped with a request ID");
+  const keys = async (): Promise<Set<string>> => new Set((await keptFeedback()).map((k) => k.key));
+  const keptBefore = await keys();
+  const release = emulator.shell("getprop ro.build.version.release").trim();
+  const model = emulator.shell("getprop ro.product.model").trim();
+  const device = { client: "android", os_version: release, model };
+  const deviceLine = app("feedback.device", { device: [app("feedback.client_android"), app("feedback.os", { os: `Android ${release}` }), app("feedback.model", { model })].join(say("confirm.platform_separator")) });
+  const big = photo(4000, 3000, 25.0478, 121.5319);
+  check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, PHOTO_FILE), big);
+  emulator.adb("push", join(out, PHOTO_FILE), `/sdcard/Download/${PHOTO_FILE}`);
+  emulator.shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/${PHOTO_FILE}`);
+
+  // From the settings.
+  await waitText(step(1), "step 1");
+  await pressBar(app("settings.open"));
+  await waitText(app("settings.back"), "the settings");
+  press(app("settings.feedback"));
+  await waitText(app("feedback.title"), "the feedback form, from the settings", 10_000);
+  shot("feedback");
+  {
+    const s = wholeScreen();
+    shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 }), deviceLine]);
+    check(!s.includes(app("feedback.request_note")), "the feedback form, from the settings: no sentence of a request ID");
+    check(field("feedback-message").text === "", "the feedback form, from the settings: the box is empty");
+    check(!field("feedback-send").enabled, "the feedback form: nothing written, 送出 cannot be pressed");
+  }
+  // The photo.
+  press(app("feedback.pick"));
+  // It opens where it was left: its recent images (which do not list a file pushed by adb), or its Downloads.
+  const isPhoto = (n: Node): boolean => n.description.startsWith(`${PHOTO_FILE},`);
+  const opened = await waitNode((n) => isPhoto(n) || n.description === "Show roots", "the system's choice of files");
+  if (!isPhoto(opened)) {
+    await sleep(1_000);
+    if (!visible().some(isPhoto)) {
+      emulator.tap(opened);
+      emulator.tap(await waitText("Downloads", "its Downloads"));
+    }
+  }
+  emulator.tap(await waitNode(isPhoto, `${PHOTO_FILE} in its Downloads`));
+  await waitText(app("feedback.screenshot", { number: 1 }), "the photo, listed on the form", 30_000);
+  {
+    const s = wholeScreen();
+    shows(s, "the form with the photo", [app("feedback.screenshot", { number: 1 }), app("feedback.remove")]);
+    check(!s.some((t) => t.includes(PHOTO_FILE)), "the form does not show the file's name");
+  }
+  // Written: the count follows; an email not in its form is said before sending.
+  const MESSAGE = "step_3_keeps_turning";
+  emulator.tap(field("feedback-message"));
+  emulator.type(MESSAGE);
+  emulator.tap(field("feedback-email"));
+  emulator.type("alice");
+  hideKeyboard();
+  check(field("feedback-count").text === app("feedback.count", { count: MESSAGE.length }), `the count is the text's: ${field("feedback-count").text}`);
+  press(app("feedback.send"));
+  await waitText(app("feedback.email_invalid"), "the sentence of an email not in its form", 10_000);
+  check((await keys()).size === keptBefore.size, "an email not in its form: nothing sent");
+  emulator.tap(field("feedback-email"));
+  emulator.type("@example.com");
+  hideKeyboard();
+  press(app("feedback.send"));
+  await waitText(app("feedback.received"), "收到了, after 送出", 30_000);
+  shot("feedback-received");
+  check(!textsOf(visible()).includes(app("feedback.send")), "received: the form is replaced by the one sentence");
+  const fromSettings = await lastKept(keptBefore, "from the settings", MESSAGE, "alice@example.com", device);
+  if (fromSettings !== undefined && check(fromSettings.screenshots.length === 1, `one screenshot kept: ${fromSettings.screenshots.length}`)) {
+    const kept = Buffer.from(fromSettings.screenshots[0]!.base64, "base64");
+    const size = jpegSize(kept);
+    check(fromSettings.screenshots[0]!.type === "image/jpeg" && kept[0] === 0xff && kept[1] === 0xd8, "the screenshot kept is a JPEG");
+    check(!jpegMarkers(kept).includes(0xe1) && !holds(kept, "Exif") && !holds(kept, PHOTO_CAMERA), `the screenshot kept has no EXIF, neither the place nor the camera (its segments: ${jpegMarkers(kept).map((m) => m.toString(16)).join(" ")})`);
+    check(size.width === 2000 && size.height === 1500 && kept.length <= 1_048_576, `the screenshot kept is 2,000 pixels on its long side, and 1 MiB at most: ${size.width}×${size.height}, ${kept.length} bytes`);
+  }
+  // 返回: the settings; 返回: step 1.
+  await pressBar(app("settings.back"));
+  await waitText(app("settings.feedback"), "the settings, after 返回", 10_000);
+  await pressBar(app("settings.back"));
+  await waitText(step(1), "step 1, after 返回", 10_000);
+
+  // From a card proof that stopped: step 3's card state answered with an error, with a request ID.
+  const REQUEST_ID = "3f9c2a7e5b1d4c80";
+  press(say("common.next"));
+  await waitText(step(2), "step 2");
+  press(say("app_read.tap_card"));
+  await tap();
+  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
+  press(say("common.next"));
+  await waitText(step(3), "step 3");
+  // The app does not keep the system from taking a picture of the screen, even of step 3, which shows the card's name (ADR-0041).
+  {
+    const ours = emulator.shell("dumpsys window windows").split(/\n(?=  Window #)/).filter((w) => w.includes(`${APP}/tw.iamreal.app.MainActivity`));
+    check(ours.length > 0 && ours.every((w) => /\bfl=/.test(w) && !/\bSECURE\b/.test(w)), "step 3, with the card's name: the app's window is not FLAG_SECURE, so a screenshot can be taken");
+  }
+  failNext.set("POST /api/v1/card-state", { status: 500, code: "internal", requestId: REQUEST_ID });
+  emulator.tap(field("pin"));
+  emulator.type(PIN);
+  press(say("pin.confirm_card"));
+  await tap();
+  const idLine = say("stops.request_id", { request_id: REQUEST_ID });
+  await waitText(idLine, "step 3: the request ID of the card state that failed", 60_000);
+  shot("feedback-from-stop");
+  {
+    const s = wholeScreen();
+    const at = (t: string): number => s.indexOf(t);
+    shows(s, "step 3, the card state failed,", [say("stops.server_unreadable", { code: "internal" }), idLine, say("stops.report"), say("app_read.restart")]);
+    check(at(say("stops.server_unreadable", { code: "internal" })) < at(idLine) && at(idLine) < at(say("stops.report")) && at(say("stops.report")) < at(say("app_read.restart")), "step 3: the sentence, the request ID, 回報問題, then the button");
+  }
+  press(say("stops.report"));
+  await waitText(app("feedback.title"), "the feedback form, from 回報問題", 10_000);
+  const first = `${app("feedback.request_line", { request_id: REQUEST_ID })}\n\n`;
+  {
+    const s = wholeScreen();
+    shows(s, "the feedback form, from 回報問題,", [app("feedback.request_note"), deviceLine]);
+    check(field("feedback-message").text.startsWith(app("feedback.request_line", { request_id: REQUEST_ID })), `the text's first line is the request ID: ${JSON.stringify(field("feedback-message").text)}`);
+  }
+  hideKeyboard();
+  const keptThen = await keys();
+  press(app("feedback.send"));
+  await waitText(app("feedback.received"), "收到了, from 回報問題", 30_000);
+  // The request ID is in the text only: what was kept has no other member, no other ID.
+  await lastKept(keptThen, "from 回報問題", first, null, device);
+  // 返回: step 3 as it stopped. The system's back: step 2, then step 1.
+  await pressBar(app("settings.back"));
+  await waitText(idLine, "step 3 as it stopped, after 返回", 10_000);
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await waitText(step(2), "step 2, after the system's back", 10_000);
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await waitText(step(1), "step 1, after the system's back", 10_000);
+}
+
 // 5. The reminder ---------------------------------------------------------------------
 
 /** Where the app keeps the reminder (src/main/…/reminder/Phone.kt), and what is in it. */
@@ -1777,6 +1978,7 @@ try {
   await noSecureChannel();
   await interruptions();
   await oldVersionAndNoNfc();
+  await feedbackForms();
   // Card proofs stopped and taken again (#394, #402): the first declaration below is the card proof that goes through after.
   await stoppedTakingCardProofs();
 
@@ -2008,7 +2210,7 @@ async function stepFiveStopped(item: string, where: string): Promise<void> {
   const halted = s.indexOf(say("common.halted"));
   check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.paused"), `${where}: stopped at "${item}" with stops.paused (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
   check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), `${where}: the request ID under the sentence`);
-  for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.restart"), say("common.cancel"), say("stops.submit_failed")]) check(!s.includes(a), `${where}: step 5 does not offer or say "${a}"`);
+  for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.restart"), say("common.cancel"), say("stops.submit_failed"), say("stops.report")]) check(!s.includes(a), `${where}: step 5 does not offer or say "${a}"`);
   shot(`paused-5-${where.replaceAll(" ", "-")}`);
   press(say("accounts.restart"));
   await stepOneStopped(`${where}, 回到開頭`);
@@ -2104,6 +2306,7 @@ async function turnedAwayAtCardState(): Promise<void> {
   await waitText(say("stops.too_many"), "step 3: the card's state turned away", 60_000);
   const s = wholeScreen();
   shows(s, "step 3, the card's state turned away,", [step(3), say("stops.too_many"), say("progress.retry"), say("common.back")]);
+  check(!s.includes(say("stops.report")), "step 3, the card's state turned away: no 回報問題 (too many people is no error)");
   check(!s.includes(say("pin.confirm_card")) && !s.includes(say("app_read.tap_again")), "step 3, the card's state turned away: 再試一次 in place of 確認卡片, and no tap offered");
   check(field("pin").text === "", "step 3, the card's state turned away: the PIN's field is empty");
   shot("busy-3-pin");
@@ -2121,6 +2324,7 @@ async function turnedAwayAtStepFive(item: string, what: string): Promise<void> {
   await waitText(say("stops.too_many"), `step 5: ${what} turned away`, 300_000);
   const s = wholeScreen();
   shows(s, `step 5, ${what} turned away,`, [step(5), item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
+  check(!s.includes(say("stops.report")), `step 5, ${what} turned away: no 回報問題`);
   const halted = s.indexOf(say("common.halted"));
   check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.too_many"), `step 5, ${what} turned away: stopped at "${item}" (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
   for (const a of [say("app_read.tap_again"), say("accounts.restart"), say("stops.submit_failed")]) check(!s.includes(a), `step 5, ${what} turned away: does not offer or say "${a}"`);

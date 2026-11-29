@@ -71,6 +71,14 @@ object DeviceCore {
     fun count(count: ByteArray): ByteArray = nativeCount(count)
 
     /**
+     * The device's fields of a feedback (docs/api/feedback.md), as members of `POST /api/v1/feedback`, from [device]: a JSON
+     * object of `client` and, as the app has them, `os_version`, `app_version`, `model`, every value a string. A version or the
+     * phone's model not in its format is left out, as [count] leaves it out; another member or client is [DeviceCoreException]
+     * `INPUT`. JSON, in spec/counts.md's order.
+     */
+    fun feedbackDevice(device: ByteArray): ByteArray = nativeFeedbackDevice(device)
+
+    /**
      * The card proof device ID at [now] (seconds since 1970) from [stored], the value the app keeps ("" for none), and
      * 16 [random] bytes (spec/counts.md, "The card proof device ID"): JSON, `{"device_id":"…","store":"…"}`, `store`
      * null when what the app keeps stays as it is.
@@ -160,6 +168,8 @@ object DeviceCore {
     private external fun nativeCount(count: ByteArray): ByteArray
 
     private external fun nativeCountTook(ms: Long): ByteArray
+
+    private external fun nativeFeedbackDevice(device: ByteArray): ByteArray
 
     private external fun nativeCountDeviceId(stored: ByteArray, now: Long, random: ByteArray): ByteArray
 

@@ -63,6 +63,12 @@ internal enum class Gate { NO_NFC, TOO_OLD }
 internal enum class ProgressButton { NONE, TAP_AGAIN, RETRY, RESTART }
 
 /**
+ * What a step that stopped shows under its sentence besides: the server's request ID, if the stop has one
+ * (stops.request_id), and whether it is an error the cardholder can report (stops.report, [Messages.reportable]).
+ */
+internal class PastStop(val requestId: String?, val report: Boolean)
+
+/**
  * Step 2's button after a stop: a tap that did not happen is made again on the same card proof; anything else, the server's
  * `paused` among them, starts a new one.
  */
@@ -269,6 +275,10 @@ internal class Model(
         private set
     var readMessage by mutableStateOf<String?>(null)
         private set
+
+    /** Where step 2 stopped, for its request ID and stops.report. */
+    var readStop by mutableStateOf<PastStop?>(null)
+        private set
     var readButton by mutableStateOf(ReadButton.TAP)
         private set
     var readBusy by mutableStateOf(false)
@@ -295,6 +305,10 @@ internal class Model(
     var pinBusy by mutableStateOf<String?>(null)
         private set
     var pinMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** Where step 3 stopped, for its request ID and stops.report. */
+    var pinStop by mutableStateOf<PastStop?>(null)
         private set
 
     /** What step 3 says under the PIN's field. "請輸入 PIN。" and the sentence of the PIN's form only while the field is empty (design/copy/card-proof.md, "3. 輸入 PIN", app). */
@@ -336,7 +350,8 @@ internal class Model(
         private set
     var progressMessage by mutableStateOf<String?>(null)
         private set
-    var progressRequestId by mutableStateOf<String?>(null)
+    /** Where step 5 stopped, for its request ID and stops.report. */
+    var progressStop by mutableStateOf<PastStop?>(null)
         private set
     var progressButton by mutableStateOf(ProgressButton.NONE)
         private set
@@ -378,6 +393,15 @@ internal class Model(
 
     /** Told of every card proof that is completed: the reminder comes again from today. */
     var onDone: (CardProof.Done) -> Unit = {}
+
+    /**
+     * stops.report of a step that stopped: the feedback form, opened with the request ID the screen shows, if any
+     * (design/copy/app.md, "意見回饋"). Set by the activity. Nothing else of the card proof goes with it.
+     */
+    var onReport: (requestId: String?) -> Unit = {}
+
+    /** stops.report pressed under [requestId]'s stop. */
+    fun report(requestId: String?) = onReport(requestId)
 
     /** The address of a card's page on the site. */
     fun proofUrl(shortId: String): String = "${wiring.site}/p/$shortId"
@@ -537,6 +561,7 @@ internal class Model(
         senseDemo = SenseDemoPlayer(senseJson)
         readItems = items(4, 0, false)
         readMessage = null
+        readStop = null
         readButton = ReadButton.TAP
         readBusy = false
         step = Step.READ
@@ -571,6 +596,7 @@ internal class Model(
         senseDemo?.stop()
         readBusy = true
         readMessage = null
+        readStop = null
         readItems = items(4, 0, true)
         step(
             f,
@@ -598,6 +624,7 @@ internal class Model(
                 }
                 readItems = items(4, doneCount, false, halted = true)
                 readMessage = messages.stop(stop, Messages.At.READ)
+                readStop = PastStop(stop.requestId, Messages.reportable(stop))
                 readButton = readButtonAfter(stop)
             },
         )
@@ -616,6 +643,7 @@ internal class Model(
         keptPinSince = null
         pinBusy = null
         pinMessage = null
+        pinStop = null
         pinEnded = false
         pinKept = false
         pinRetry = false
@@ -633,6 +661,7 @@ internal class Model(
         if (pin.length == 0) {
             // Never sent without a PIN: no panel.
             pinMessage = copy.say("app_pin.need_pin")
+            pinStop = null
             return
         }
         val typed = pin.bytes()
@@ -642,10 +671,12 @@ internal class Model(
             typed.fill(0)
             pin.clear()
             pinMessage = copy.say("app_pin.pin_format")
+            pinStop = null
             return
         }
         block.fill(0)
         pinMessage = null
+        pinStop = null
         pinBusy = ""
         step(
             f,
@@ -666,6 +697,7 @@ internal class Model(
         val f = flow ?: return
         if (pinExpired()) return stopped(Stop("idle"))
         pinMessage = null
+        pinStop = null
         // The card has signed: the line beside the button says what is being done.
         pinBusy = pinSays("app_pin.signed", "app_pin.signed_single")
         step(f, { f.retryCardState() }, ::cardStateKnown, ::pinStopped)
@@ -686,6 +718,7 @@ internal class Model(
         pinBusy = null
         if (replacesStepOne(stop)) return
         pinMessage = messages.stop(stop, Messages.At.PIN)
+        pinStop = PastStop(stop.requestId, Messages.reportable(stop))
         pinRetry = false
         val reason = stop.values["reason"]
         when {
@@ -874,7 +907,7 @@ internal class Model(
         submitTurnedAway = false
         progressItems = items(4, from, true)
         progressMessage = null
-        progressRequestId = null
+        progressStop = null
         progressButton = ProgressButton.NONE
         if (from == 0) signed = false
         step = Step.PROGRESS
@@ -907,7 +940,7 @@ internal class Model(
                 }
                 progressItems = items(4, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
-                progressRequestId = stop.requestId
+                progressStop = PastStop(stop.requestId, Messages.reportable(stop))
                 progressButton = progressButtonAfter(stop)
             },
         )
@@ -1023,6 +1056,7 @@ internal class Model(
         keptPinSince = null
         pinBusy = null
         pinMessage = null
+        pinStop = null
         pinRetry = false
         submitTurnedAway = false
         // A start whose answer will not be told any more (step() tells only the card proof that is there): 下一步 is pressed again.

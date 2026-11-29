@@ -212,6 +212,16 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeCount(JNI
   return result(env, code, &out);
 }
 
+JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeFeedbackDevice(JNIEnv *env, jobject self, jbyteArray device) {
+  (void)self;
+  copy in;
+  if (!copy_in(env, device, &in)) return NULL;
+  idc_buf out = {NULL, 0};
+  int32_t code = idc_feedback_device(in.ptr, in.len, &out);
+  copy_free(&in);
+  return result(env, code, &out);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeCountDeviceId(JNIEnv *env, jobject self, jbyteArray stored,
                                                                                      jlong now, jbyteArray random) {
   (void)self;
