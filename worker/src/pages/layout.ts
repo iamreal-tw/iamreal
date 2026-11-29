@@ -3,6 +3,12 @@
 // design/DESIGN.md, 元件), and on a test log the mark above everything else
 // (design/copy/test-site.md).
 import { Html, html } from "./html.ts";
+// Where the pages' og:image points: /og-image.png with the image's hash as a
+// query, which scripts/site-files.ts writes when the image changes, so that a
+// platform fetches a new image again (#631). The deploy build's checks see
+// that address (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and
+// `checkOgImagePath`).
+import { OG_IMAGE_PATH } from "./og-image-path.ts";
 
 /** Where the style sheet is served, and what the pages link to. */
 export const CSS_PATH = "/pages.css";
@@ -34,9 +40,7 @@ export const FEEDBACK_JS_PATH = "/feedback.js";
  * The alt text of the image of every page's link preview
  * (design/copy/proof-page.md, section 7, 預覽圖). The image is
  * site/og-image.png, sent by Static Assets at /og-image.png, the same on
- * every page, with nothing of the page on it; its address is written whole
- * in `layout`, for the deploy build's check of addresses
- * (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
+ * every page, with nothing of the page on it.
  */
 export const OG_IMAGE_ALT = "島民證明：在 Threads 上證明你是台灣人。iamreal.tw";
 
@@ -52,7 +56,7 @@ export interface Site {
    * The site's domain, as a page writes it where it writes its own address
    * (`iamreal.tw/p/…`; on a test log's site its own,
    * design/copy/test-site.md), and the domain of the link preview's image
-   * (/og-image.png): each site's own.
+   * (`OG_IMAGE_PATH`): each site's own.
    */
   readonly host: string;
 }
@@ -159,7 +163,7 @@ export function layout(site: Site, d: Document): string {
 ${test === null ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
 ${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
 <meta property="og:site_name" content="島民證明 iamreal.tw">
-<meta property="og:image" content="https://${site.host}/og-image.png">
+<meta property="og:image" content="https://${site.host}${OG_IMAGE_PATH}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
