@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Store } from "../scripts/connection-log.ts";
-import { FEEDBACK_PREFIX, feedbackOf } from "../scripts/feedback.ts";
+import { FEEDBACK_PREFIX, feedbackOf, oneFeedback } from "../scripts/feedback.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const objects: Readonly<Record<string, string>> = {
@@ -35,6 +35,15 @@ test("the feedback of the days asked, oldest first, with their keys; not what is
 test("an object that is not JSON stops it, saying which", async () => {
   const bad: Store = { keys: async () => ["feedback/2026-11-29/x.json"], text: async () => "not json" };
   await assert.rejects(feedbackOf(bad, "2026-11-29", "2026-11-29"), /feedback\/2026-11-29\/x\.json is not a feedback/);
+});
+
+test("one feedback by its key, and nothing else: not what is under it, not another prefix", async () => {
+  const key = "feedback/2026-11-29/2026-11-29T01:00:00Z-0000000000000001.json";
+  assert.deepEqual(await oneFeedback(store, key), { key, feedback: { received: "2026-11-29T01:00:00Z", message: "先來的" } });
+  assert.equal(await oneFeedback(store, "feedback/2026-11-29/gone.json"), null);
+  for (const other of ["feedback/2026-11-29/2026-11-29T01:00:00Z-0000000000000001/1.png", "connection/2026-11-29/2026-11-29T01:00:00Z-0123456789abcdef.json", "feedback/2026-11-29/"]) {
+    await assert.rejects(oneFeedback(store, other), /is not the key of a feedback/, other);
+  }
 });
 
 test("its prefix is src/feedback.ts's", () => {
