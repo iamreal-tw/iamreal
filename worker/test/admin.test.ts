@@ -271,13 +271,14 @@ describe("the setting of a deploy", () => {
     const good = { kind: "test", admin: ADMIN };
     checkAdmins({ test: good, production: { kind: "production", admin: undefined } });
     checkAdmins({ production: { kind: "production", admin: { ...ADMIN, host: "admin.iamreal.tw" } } });
-    for (const bad of [
+    const bads: Record<string, { kind: unknown; admin: unknown }>[] = [
       { test: { kind: "test", admin: { ...ADMIN, host: "admin.iamreal.tw" } } },
       { test: { kind: "test", admin: { ...ADMIN, host: "test.iamreal.tw" } } },
       { test: { kind: "test", admin: undefined } },
       { test: { kind: "test", admin: { ...ADMIN, aud: "x" } } },
       { production: { kind: "production", admin: ADMIN } },
-    ]) {
+    ];
+    for (const bad of bads) {
       assert.throws(() => checkAdmins(bad), JSON.stringify(bad));
     }
   });
