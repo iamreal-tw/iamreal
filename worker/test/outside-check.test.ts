@@ -229,8 +229,7 @@ test("the command: over HTTP, a FAIL line naming what failed, and the number of 
     missing = "/proof-log/card-state/2026-11-21.jsonl";
     assert.equal(await run(), 1, "one failure: the command exits with 1");
     assert.deepEqual(printed.filter((l) => l.startsWith("FAIL")), ["FAIL   the data domain: the card state file of 2026-11-21 or later is there: there is no proof-log/card-state/2026-11-21.jsonl"]);
-    // Every line is checked but the ones not on yet: none is neither ok nor FAIL.
-    assert.deepEqual(printed.filter((l) => l.startsWith("--")), FEEDBACK_CHECKED ? [] : ["--     not checked yet: feedback/oldest.json, the feedback's age (#610)"]);
+    assert.ok(!printed.some((l) => l.startsWith("--")), "every line is checked: none is neither ok nor FAIL");
     assert.equal(printed.at(-1), "1 check(s) failed");
   } finally {
     console.log = log;
