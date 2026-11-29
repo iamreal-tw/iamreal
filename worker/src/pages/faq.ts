@@ -29,7 +29,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "personal-data",
         question: "我的個資會外流嗎？",
-        answer: new Html(`<p>你的姓名、身分證字號、自然人憑證和 PIN 都不會離開你的裝置。公開的證明紀錄會記載哪個 Threads 帳號有島民證明，但無法從中查出是哪一張卡片。</p>
+        answer: new Html(`<p>你的姓名、身分證字號、自然人憑證和 PIN 都不會離開你的裝置，除非你自己寫在回饋裡。公開的證明紀錄會記載哪個 Threads 帳號有島民證明，但無法從中查出是哪一張卡片。</p>
 <p><strong>注意：</strong>拿到你的卡片和 PIN 的人，查得出這張卡片宣告過哪些帳號，所以請小心保管卡片。</p>`),
       },
       {
