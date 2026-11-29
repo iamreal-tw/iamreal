@@ -26,7 +26,12 @@
 //    (`G2` or `G3`): the fake MOICA publishes that issuer's next CRL (the
 //    next CRL number, dated the latest time the Worker's clock was set to,
 //    the same cards), and the schedule mirrors it before the answer, for the
-//    tests of a CRL that changes during a card proof (#553).
+//    tests of a CRL that changes during a card proof (#553). And
+//    `GET /__app-test/feedback`: every feedback the Worker kept (#618,
+//    #619), in the order received, as JSON `[{key, feedback, screenshots}]`:
+//    the object kept (docs/api/feedback.md, "What the server keeps") and its
+//    screenshots, each `{type, base64}`, in their order; for the tests to
+//    see what was kept of what an app sent.
 // 4. Writes test-output/app/backend.json, which the tests read from the
 //    disk (a simulator sees the files of the machine it runs on), and
 //    prints `listening on <origin>`. The file is removed when the command
@@ -150,9 +155,26 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return check(round.outcome === "ok", `the Worker's schedule mirrored ${body}'s CRL number ${crlNumbers[body]} (${round.outcome})`) ? 204 : 500;
   },
 };
+/** GET /__app-test/feedback (3.): each feedback kept, and its screenshots. */
+const keptFeedback = async (): Promise<string> => {
+  const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
+  return JSON.stringify(
+    kept
+      .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
+      .map((o) => {
+        const own = `${o.key.slice(0, -".json".length)}/`;
+        const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+        return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
+      }),
+  );
+};
 const front = await startWorkerSite({
   issuers,
   own: async (req, res, path) => {
+    if (req.method === "GET" && path === "/__app-test/feedback") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(await keptFeedback());
+      return true;
+    }
     const answer = APP_TEST[path];
     if (req.method !== "PUT" || answer === undefined) return false;
     res.writeHead(await answer(await bodyOf(req))).end();

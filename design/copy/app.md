@@ -245,7 +245,7 @@ Email（選填）
 
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
 - 選好的每一張列一行「截圖 {number}」，`{number}` 是它在列表裡的順序（1、2、3，移除一張之後重新編號），後面是「移除」。不顯示檔名，也不放縮圖：兩個 app 一樣
-- `{device}` 是下面這幾段，用「、」接起來；沒有值的那一段不寫（開發用 build 的版本 `dev` 不合版本號的格式，不送，也不寫）。值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」）：
+- `{device}` 是下面這幾段，用「、」（`card-proof.json` 的 `confirm.platform_separator`）接起來；沒有值、或值不合格式的那一段不寫，也不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」）：
 
 ```
 iOS app
