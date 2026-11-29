@@ -132,6 +132,8 @@ describe("every route answers a maintainer", () => {
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
       assert.equal(res.headers.get("cache-control"), "no-store");
+      // Not no-referrer: a browser would send the admin's own forms with Origin: null, which is refused (#644; web/test/worker-admin.ts).
+      assert.equal(res.headers.get("referrer-policy"), "same-origin");
       assert.equal(res.headers.get("x-content-type-options"), "nosniff");
       assert.equal(res.headers.get("x-robots-tag"), "noindex");
       assert.equal(res.headers.get("set-cookie"), null);
