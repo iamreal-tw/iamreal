@@ -149,8 +149,8 @@ export function engineFiles(): Record<string, string> {
  *     component and its home page (design/copy/prepare.md, sections 3 and
  *     4). Links only: the CRLs, the one thing fetched from MOICA, are on
  *     plain HTTP and in crl/README.md.
- *   - The privacy statement's links (design/copy/privacy.md, sections 6, 12
- *     and 14): its own history on GitHub, and the privacy policies of
+ *   - The privacy statement's links (design/copy/privacy.md, sections 6, 13
+ *     and 15): its own history on GitHub, and the privacy policies of
  *     Cloudflare, Apple and Google. Links only.
  *   - The page of the app domain for a phone without the app
  *     (design/copy/app-domain.md): the store's test (src/pages/no-app.ts)

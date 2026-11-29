@@ -1,11 +1,12 @@
-// The privacy statement: design/copy/privacy.md, its fourteen sections in
+// The privacy statement: design/copy/privacy.md, its fifteen sections in
 // its order. Section 1's first line is the page's title; each of the others
 // has its heading as the page's heading and its code block as the text (a
 // blank line a new paragraph, a line that starts with · an item of a list,
 // the lines of one paragraph on lines of their own). What privacy.md says
 // under the blocks is done here: the first sentence of each point of section
 // 2, and of section 4's 要知道的事 and its points, in bold; the links of
-// sections 6, 8, 12 and 14. Every page's foot links here (home.md, 頁尾), and
+// sections 6, 8, 13 and 15; the id of section 12, which the feedback page
+// links to. Every page's foot links here (home.md, 頁尾), and
 // so do the apps' settings (design/copy/app.md).
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -13,6 +14,8 @@ import type { Document } from "./layout.ts";
 /** One section of privacy.md after the first: its heading and the paragraphs of its code block. */
 interface Section {
   readonly heading: string;
+  /** The section's id on the page, for the one a page links to (privacy.md, section 12: feedback.md links to it). */
+  readonly id?: string;
   readonly paragraphs: readonly string[];
 }
 
@@ -20,16 +23,16 @@ interface Section {
 const OPENING: readonly string[] = [
   "隱私權說明",
   "最後修改：2026-11-29",
-  "本說明介紹我們透過 iamreal.tw（以下簡稱本網站）和 app 蒐集哪些資料、公開哪些資料、不蒐集哪些資料、保存多久，以及你可以行使的權利。我們蒐集這些資料，是為了維持一份任何人皆可獨立驗證的公開的證明紀錄，以及讓本網站正常運作、防止濫用。",
+  "本說明介紹我們透過 iamreal.tw（以下簡稱本網站）和 app 蒐集哪些資料、公開哪些資料、不蒐集哪些資料、保存多久，以及你可以行使的權利。我們蒐集這些資料，是為了維持一份任何人皆可獨立驗證的公開的證明紀錄，以及讓本網站正常運作、防止濫用、處理你送出的回饋。",
   "本說明也適用於測試網站 test.iamreal.tw 和 test-data.iamreal.tw。",
-  "維護者：Opass Chang，個人開發及維護本網站\n聯絡信箱：th33ts@gmail.com",
+  "維護者：Opass Chang 與他所信任的維護者\n聯絡信箱：th33ts@gmail.com",
 ];
 
 const SECTIONS: readonly Section[] = [
   {
     heading: "重點摘要",
     paragraphs: [
-      "· 連維護者也無法從證明紀錄查出持卡人是誰。你的姓名、身分證字號、自然人憑證、PIN 和卡片的簽章都不會離開你的裝置。你的裝置送出的是一份零知識證明，和一個由你的卡片算出的島民編號；維護者算不出這個編號，也無法從它反推出是哪一張卡片。",
+      "· 連維護者也無法從證明紀錄查出持卡人是誰。你的姓名、身分證字號、自然人憑證、PIN 和卡片的簽章都不會離開你的裝置，除非你自己寫在回饋裡。你的裝置送出的是一份零知識證明，和一個由你的卡片算出的島民編號；維護者算不出這個編號，也無法從它反推出是哪一張卡片。",
       "· 宣告會公開，而且永久保存。任何人都看得到「有一張卡片宣告了 Threads 的 @alice」，也可以下載整份證明紀錄自行獨立驗證。",
       "· 宣告無法刪除，只能收回。理由見下方「為什麼無法刪除宣告」。",
       "· 過卡時連線的 IP 位址，我們和 Cloudflare 會保存 31 天。在這段期間內，我們或依法調閱的機關，可以透過電信業者查出一筆紀錄是從哪一條網路線路送出的。",
@@ -63,7 +66,7 @@ const SECTIONS: readonly Section[] = [
       "你送出證明時，只要後端開始驗證你送出的證明，就會寫入一筆連線紀錄：請求編號、時間、結果、錯誤代碼、IP 位址、國家、網路業者的編號、過卡裝置編號（見下方「Cookie 和使用統計」）。送出成功時，另外記錄這筆是證明紀錄的第幾筆。在開始驗證之前就被拒絕的請求，例如格式錯誤、題目已經過期，後端不記錄。",
       "· 連線紀錄保存 31 天，期滿自動刪除。",
       "· 開始驗證之後沒有成功時，送出的內容（島民編號、帳號、題目、證明）和 IP 位址記錄在同一筆，同樣保存 31 天，用來重現問題。這些內容沒有公開在任何地方：例如一張卡片曾試圖宣告某個帳號但沒有成功，這件事不會公開。送出成功時不另外記錄內容，因為內容已經在證明紀錄中。",
-      "· 後端不記錄其他的請求：瀏覽頁面、開始過卡、查詢卡片現況，以及因為請求太多而被拒絕的請求。本網站透過 Cloudflare 提供服務，Cloudflare 自己會保存連線的資料 31 天，其中包含 IP 位址，我們看得到；這份資料是抽樣的，不一定涵蓋每一個請求。",
+      "· 後端不記錄其他的請求：瀏覽頁面、開始過卡、查詢卡片現況、送出回饋，以及因為請求太多而被拒絕的請求。本網站透過 Cloudflare 提供服務，Cloudflare 自己會保存連線的資料 31 天，其中包含 IP 位址，我們看得到；這份資料是抽樣的，不一定涵蓋每一個請求。",
       "· 頁面和 app 傳送的使用統計不記錄在連線紀錄中，也不記錄 IP 位址（見下方「Cookie 和使用統計」）。",
       "· IP 位址僅用於限制每個來源的請求次數、阻擋濫用的連線，以及排查問題。證明紀錄中的紀錄不會因為 IP 位址而被標記或移除：證明成立的紀錄就算數。",
       "有些請求不經過後端，直接由 Cloudflare 回應：下載證明紀錄和廢止清冊（data.iamreal.tw，包括過卡時頁面自動下載的廢止清冊）、過卡頁面的程式和電路檔，以及由 Cloudflare 的快取直接回應的頁面。這些請求不在上述的連線紀錄中；Cloudflare 的後台同樣列得出它們的來源 IP 位址、網址和時間，由 Cloudflare 保存 31 天，我們看得到。",
@@ -72,7 +75,7 @@ const SECTIONS: readonly Section[] = [
   {
     heading: "Cloudflare",
     paragraphs: [
-      "本網站整個託管在 Cloudflare 上：頁面、後端、證明紀錄和連線紀錄都存放在 Cloudflare 的機器上，沒有其他的主機。",
+      "本網站整個託管在 Cloudflare 上：頁面、後端、證明紀錄、連線紀錄和回饋都存放在 Cloudflare 的機器上，沒有其他的主機。",
       "· Cloudflare 看得到所有連線。它自己的紀錄依照它的隱私權政策保存，連維護者也無法控制。\n· Cloudflare 的機房遍布世界各地，資料的存放位置可能在台灣以外。",
     ],
   },
@@ -121,6 +124,17 @@ const SECTIONS: readonly Section[] = [
     heading: "我們不蒐集的資料",
     paragraphs: [
       "· 身分證字號、姓名、出生日期\n· 自然人憑證本身，包括憑證序號和公鑰（後端只收到簽發它的是第幾代發證金鑰，見上方「持卡人：送出並公開的資料」）；卡片的簽章\n· PIN\n· 你在 Threads 的登入資訊、密碼、私訊、追蹤名單。過卡不需要登入 Threads",
+      "你自己寫在回饋裡的內容除外，見下方「回饋」。",
+    ],
+  },
+  {
+    heading: "回饋",
+    id: "feedback",
+    paragraphs: [
+      "你在「意見回饋」頁送出回饋時，我們蒐集下列資料，用來了解問題、改進本網站，以及在需要時回覆你：",
+      "· 你寫的內容\n· 你填的電子郵件地址（選填）\n· 送出時自動帶上的瀏覽器和版本、作業系統和版本",
+      "回饋不帶過卡裝置編號、造訪編號、嘗試編號和請求編號。除非你自己寫在內容裡，連維護者也無法把一份回饋對到某一次過卡。",
+      "· 回饋在收到 90 天後自動刪除，不論是否處理完。\n· 回饋只有我們看得到，不會公開。我們處理時，可能把回饋的內容交給 AI 工具（Anthropic 的 Claude）協助整理。回饋的原文不會放上 GitHub：要開成公開的 issue 時，我們改寫成不含個人資料的內容。\n· 送出回饋的請求不記錄在連線紀錄中。IP 位址只用於限制每個來源的請求次數，不和回饋一起保存。\n· 我們回覆你時往來的信件，保存在我們的信箱（Gmail）中，不受 90 天的限制。\n· 你可以來信要求提早刪除你的回饋。",
     ],
   },
   {
@@ -132,20 +146,21 @@ const SECTIONS: readonly Section[] = [
       "· 內政部的讀卡元件：在電腦上過卡時，讀取卡片上的自然人憑證和請卡片簽章，都透過你電腦上的內政部讀卡元件，和其他使用自然人憑證的網站相同。元件會經手你的自然人憑證、你輸入的 PIN、要簽章的內容和卡片的簽章。這些都在你自己的電腦上：網頁把 PIN 交給元件時不經過網路，也不經過後端。我們沒有檢查過元件是否會留存或傳送這些資料。",
       "· Threads：我們不和 Threads 交換資料。島民證明的頁面會向 Threads 載入個人檔案，見上方「訪客：瀏覽島民證明時」。",
       "· Apple 和 Google：app 從 App Store、Google Play 安裝。商店自行蒐集安裝數、各版本的使用量和當機報告；當機報告只來自在手機設定中同意分享的人，我們看得到報告，但不知道是誰。這些資料依照 Apple 的隱私權政策和 Google 的隱私權政策處理。",
-      "· 來信：你寄來的信和你的電子郵件地址，保存在我們的信箱（Gmail）中。",
+      "· Anthropic：我們處理回饋時，可能把回饋的內容交給 Anthropic 的 AI 工具 Claude，見上方「回饋」。",
+      "· 來信：你寄來的信、我們回覆回饋時往來的信件，和你的電子郵件地址，保存在我們的信箱（Gmail）中。",
     ],
   },
   {
     heading: "保存期限",
     paragraphs: [
-      "· 證明紀錄、雜湊清單、每天的指紋、廢止清冊的存檔：永久保存。這是任何人皆可獨立驗證的前提。\n· 每天公開的卡片狀態檔：7 天。\n· 連線紀錄，包括送出沒有成功時記錄的內容：31 天。每一筆使用統計：31 天。\n· 使用統計加總成的每天和每月的次數：永久保存，其中沒有 IP 位址，也沒有造訪編號、過卡裝置編號或嘗試編號。每張島民證明只有每個月的總數。\n· 測試網站的證明紀錄會不定期清空。清空之後，其中的紀錄和島民證明就找不到了；別人已經下載保存的證明紀錄無法收回。",
+      "· 證明紀錄、雜湊清單、每天的指紋、廢止清冊的存檔：永久保存。這是任何人皆可獨立驗證的前提。\n· 每天公開的卡片狀態檔：7 天。\n· 連線紀錄，包括送出沒有成功時記錄的內容：31 天。每一筆使用統計：31 天。\n· 回饋：90 天。\n· 使用統計加總成的每天和每月的次數：永久保存，其中沒有 IP 位址，也沒有造訪編號、過卡裝置編號或嘗試編號。每張島民證明只有每個月的總數。\n· 測試網站的證明紀錄會不定期清空。清空之後，其中的紀錄和島民證明就找不到了；別人已經下載保存的證明紀錄無法收回。",
     ],
   },
   {
     heading: "你的權利，和本說明的修改",
     paragraphs: [
-      "依《個人資料保護法》，你可以就你的個人資料行使下列權利：查詢或請求閱覽、請求製給複製本、請求補充或更正、請求停止蒐集、處理或利用，以及請求刪除。證明紀錄的內容本來就公開；不提供刪除的理由見上方「為什麼無法刪除宣告」。如果你認為自己依法有權要求刪除或停止處理，或想查詢連線紀錄中和你有關的部分，請寫信到 th33ts@gmail.com，我們會個別處理。",
-      "過卡時送出的證明（見上方「持卡人：送出並公開的資料」）和連線的 IP 位址，是完成過卡所必需的；不提供，就無法過卡。過卡裝置編號和使用統計不提供退出的選項（見上方「Cookie 和使用統計」）。",
+      "依《個人資料保護法》，你可以就你的個人資料行使下列權利：查詢或請求閱覽、請求製給複製本、請求補充或更正、請求停止蒐集、處理或利用，以及請求刪除。證明紀錄的內容本來就公開；不提供刪除的理由見上方「為什麼無法刪除宣告」。如果你認為自己依法有權要求刪除或停止處理，想查詢連線紀錄中和你有關的部分，或想提早刪除你送出的回饋，請寫信到 th33ts@gmail.com，我們會個別處理。",
+      "過卡時送出的證明（見上方「持卡人：送出並公開的資料」）和連線的 IP 位址，是完成過卡所必需的；不提供，就無法過卡。過卡裝置編號和使用統計不提供退出的選項（見上方「Cookie 和使用統計」）。回饋的電子郵件地址是選填的；不填，我們就無法回覆你。",
       "本說明存放在公開的程式庫中，每一次修改都有紀錄，任何人都看得到修改了什麼、在什麼時候修改。　修改紀錄",
     ],
   },
@@ -229,7 +244,7 @@ export function privacyPage(): Document {
 ${body("", opening)}
 </section>
 ${SECTIONS.map((s) => html`<section class="part">
-<h2>${s.heading}</h2>
+<h2${s.id === undefined ? new Html("") : html` id="${s.id}"`}>${s.heading}</h2>
 ${body(s.heading, s.paragraphs)}
 </section>`)}`;
   return { title: title!, kind: "privacy", content };
