@@ -669,7 +669,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const one = doneView(done(expected, [k("threads", "first", "alice")]), "Threads");
     assert.deepEqual([t(one.hangTitle), t(one.why)], ["把證明掛上你的 Threads 個人檔案", "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。"]);
     assert.deepEqual(one.card, [{ name: null, account: "@alice", raw: false }]);
-    assert.equal(t(one.recordedOn), "2026-11-16 記進了證明紀錄。");
+    assert.equal(t(one.recordedOn), "2026-11-16 已寫入證明紀錄。");
   });
 
   test("where the links go: the QR code to /hang/ on the build's site, 打開你的島民證明 to the card's page on this one, each account's profile, Threads' page to post the link from", () => {
