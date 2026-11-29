@@ -27,16 +27,17 @@
 // kept are used for a day after they were read, and no longer.
 import { accessCerts, now } from "#target";
 import type { AdminSetting } from "./setting.ts";
+import type { Who } from "./routes.ts";
 
 /** A maintainer, who logged in with a one-time PIN. */
 export interface Maintainer {
-  readonly kind: "maintainer";
+  readonly kind: Extract<Who, "maintainer">;
   readonly email: string;
 }
 
 /** The AI on a maintainer's computer, by the admin's service token (ADR-0041). */
 export interface ServiceToken {
-  readonly kind: "ai";
+  readonly kind: Extract<Who, "ai">;
 }
 
 /** Who a request is from, when its JWT is accepted. */

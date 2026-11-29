@@ -1,10 +1,10 @@
 // The admin (ADR-0041, "管理後台"; README.md, "管理後台"): the maintainers'
 // pages, and the same routes as JSON for the AI on a maintainer's computer
-// (README.md, "AI 用 service token 進來"), on a domain of their own (the setting `ADMIN`, setting.ts) with
-// Cloudflare Access in front. The Worker hands a request to this module when
-// its host is that domain, before it looks at the path (src/index.ts); on that
-// domain there is nothing but this. On every other domain a path under
-// /admin/ is 404 (`isAdminPath`).
+// (README.md, "AI 用 service token 進來"), on a domain of their own (the
+// setting `ADMIN`, setting.ts) with Cloudflare Access in front. The Worker
+// hands a request to this module when its host is that domain, before it
+// looks at the path (src/index.ts); on that domain there is nothing but this.
+// On every other domain a path under /admin/ is 404 (`isAdminPath`).
 //
 // Every request is answered in this order, whatever its path:
 //
@@ -75,9 +75,9 @@ const page = (status: number, body: string): Response => answer(status, { "Conte
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
 
-/** A feedback's marks and when it is deleted, as the AI reads them (`json`). */
-const marksAndDeletion = (name: string, marks: Marks, at: Date): Record<string, unknown> => {
-  const d = deletion(receivedOf(name), at);
+/** A feedback's marks and when it is deleted, the feedback received at `received`, as the AI reads them (`json`). */
+const marksAndDeletion = (received: string, marks: Marks, at: Date): Record<string, unknown> => {
+  const d = deletion(received, at);
   return { state: marks.state, issues: marks.issues, replied: marks.replied, deleted_on: d.day, days_left: d.daysLeft };
 };
 
@@ -112,7 +112,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const onPage = rest.slice(0, LIST_PAGE);
     const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(filter !== DEFAULT_FILTER && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
     // The AI is not given any feedback's text in the list: it reads one feedback at a time (ADR-0041, "交給 AI、回信、開票").
-    if (who.kind === "ai") return json(200, { show: filter.show, count: shown.length, feedback: onPage.map((l) => ({ name: l.name, received: receivedOf(l.name), ...marksAndDeletion(l.name, l.marks, now()) })), next });
+    if (who.kind === "ai") return json(200, { show: filter.show, count: shown.length, feedback: onPage.map((l) => ({ name: l.name, received: receivedOf(l.name), ...marksAndDeletion(receivedOf(l.name), l.marks, now()) })), next });
     const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
     return page(200, listPage(setting.host, filter, shown.length, items, next, now()));
   },
@@ -122,7 +122,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (f === null) return text(404, "not found\n");
     if (who.kind === "ai") {
       const screenshots = f.screenshots.map((s) => ({ type: s.type, path: `/admin/feedback/${name}/screenshots/${s.n}` }));
-      return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(name, f.marks, now()), screenshots });
+      return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(f.received, f.marks, now()), screenshots });
     }
     return page(200, feedbackPage(setting.host, name, f, now()));
   },

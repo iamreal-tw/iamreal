@@ -604,6 +604,8 @@ describe("the AI, with a service token's JWT", () => {
     const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await ai(), ...(method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }), ...init.headers };
     return worker.fetch(`${ADMIN_ORIGIN}${path}`, { method, headers, redirect: "manual", ...(init.body !== undefined && { body: init.body }) });
   }
+  /** The day a feedback of `name` is deleted, 90 days after the day it was received. */
+  const deletedOnOf = (name: string): string => new Date(Date.parse(`${name.slice(0, 10)}T00:00:00Z`) + 90 * 24 * 3_600_000).toISOString().slice(0, 10);
   const json = async (res: Response): Promise<unknown> => {
     assert.equal(res.headers.get("content-type"), "application/json; charset=utf-8");
     return res.json();
@@ -621,7 +623,7 @@ describe("the AI, with a service token's JWT", () => {
     const res = await askAsAi("/admin/");
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
-    const deletedOn = new Date(Date.parse(`${first.slice(0, 10)}T00:00:00Z`) + 90 * 24 * 3_600_000).toISOString().slice(0, 10);
+    const deletedOn = deletedOnOf(first);
     assert.deepEqual(await json(res), {
       show: "open",
       count: 2,
@@ -640,7 +642,7 @@ describe("the AI, with a service token's JWT", () => {
     const name = await sendFeedback("看圖 <b>bold</b>", { email: "alice@example.com", app_version: "1.0.0" }, [png, jpeg]);
     const res = await askAsAi(`/admin/feedback/${name}`);
     assert.equal(res.status, 200);
-    const deletedOn = new Date(Date.parse(`${name.slice(0, 10)}T00:00:00Z`) + 90 * 24 * 3_600_000).toISOString().slice(0, 10);
+    const deletedOn = deletedOnOf(name);
     assert.deepEqual(await json(res), {
       name,
       received: name.slice(0, 20),

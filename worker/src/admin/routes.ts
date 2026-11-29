@@ -4,7 +4,7 @@
 // route cannot be added without the test listing it. This file holds no code
 // of the routes, so that the test reads it without the Worker's runtime.
 
-/** Who may ask a route (access.ts, `Identity`): a maintainer, or the AI by the admin's service token. */
+/** Who may ask a route: a maintainer, or the AI by the admin's service token (access.ts, `Identity`). */
 export type Who = "maintainer" | "ai";
 
 /** One route. */
