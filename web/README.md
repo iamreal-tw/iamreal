@@ -378,7 +378,7 @@ pnpm typecheck
 pnpm test             # Node 裡的測試，約 20 秒（含一次正式的建置）
 IAMREAL_BB=/path/to/bb pnpm test:e2e     # 引擎對本機的 Worker，無頭的 Chrome，約 3 分鐘
 IAMREAL_BB=/path/to/bb pnpm test:ui      # 畫面、橋接對本機的 Worker，無頭的 Chrome，約 6 分鐘（要 Go：建置 iamreal-verify）
-pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 1 分鐘
+pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 40 秒
 pnpm build            # 正式的建置，到 dist/
 IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網站的建置，到 dist/
 ```
