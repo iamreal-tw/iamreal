@@ -1548,7 +1548,8 @@ await tryStep("the server finds 3 records today when the list is sent (daily_lim
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}\n${C.stops.report}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  await checkReport("daily_limit", id);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
   check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id && refused("daily_limit", id), `the request ID on the screen (${id}) is the response's, and the Worker answered it daily_limit`);
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");
@@ -1910,7 +1911,8 @@ await tryStep("5 switches: step 4 says none is left; another account typed anywa
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${C.stops.switch_limit}\n${fill(C.stops.request_id, { request_id: id })}`, `the record rules' switch_limit, under 送出: ${JSON.stringify(d.message)}`);
+  check(!d.done && d.item === "submit" && d.message === `${C.stops.switch_limit}\n${fill(C.stops.request_id, { request_id: id })}\n${C.stops.report}`, `the record rules' switch_limit, under 送出: ${JSON.stringify(d.message)}`);
+  await checkReport("switch_limit", id);
   check((await recordCount()) === before && refused("switch_limit"), "nothing appended; the Worker answered switch_limit");
   await screenshot("switch-limit-5-progress");
 });
@@ -2137,6 +2139,16 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
 });
 
 /** A case that stops on step 2, before the PIN is asked: the reason under its item. */
+/**
+ * 回報問題 under a stop with a request ID (card-proof.md, 後端回錯誤時): the
+ * one link of the message, to the feedback page in a new tab, with that ID
+ * after the # and nothing else, no other ID of the card proof's.
+ */
+async function checkReport(label: string, id: string): Promise<void> {
+  const links = await page.eval<string[]>(`[...document.querySelectorAll('[data-message] a')].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`);
+  check(/^[0-9a-f]{16}$/.test(id) && JSON.stringify(links) === JSON.stringify([`${C.stops.report} /feedback#${id} _blank noopener noreferrer`]), `${label}: 回報問題 opens /feedback#${id} in a new tab, and nothing else ${JSON.stringify(links)}`);
+}
+
 async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected: string, item: string, o: { setup?: () => Promise<() => Promise<void>>; silent?: boolean; screenshot?: string; requestId?: boolean; link?: string } = {}): Promise<void> {
   component.card = card;
   component.silent = o.silent ?? false;
@@ -2150,7 +2162,11 @@ async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected
   const why = o.requestId ? r.why.split("\n")[0] : r.why;
   const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
   check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
-  if (o.requestId) check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
+  if (o.requestId) {
+    check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
+    check(r.why.split("\n")[2] === C.stops.report, `${label}: 回報問題 on the line after it: "${r.why}"`);
+    await checkReport(label, await page.text("[data-request-id]"));
+  }
   const list = await items("read");
   const at = READ_KEYS.indexOf(item);
   check(list[at]?.st === C.common.halted && list.slice(at + 1).every((i) => i.state === ""), `${label}: 停在這裡, nothing after it ${JSON.stringify(list.map((i) => i.state))}`);
