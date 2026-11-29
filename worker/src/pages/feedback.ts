@@ -58,7 +58,7 @@ export function feedbackPage(): Document {
 <input type="email" id="feedback-email" name="email" maxlength="254" autocomplete="email" aria-describedby="feedback-email-note">
 <p class="small" id="feedback-email-note">需要進一步了解時，我們會寫信給你。不填也可以送出。</p>
 <p class="device" data-device hidden>送出時會一起帶上：<span data-device-list></span></p>
-<p class="small who">回饋不會公開，收到 90 天後自動刪除。我們處理時，可能把回饋的內容，包括你填的 Email，交給 AI 工具（Anthropic 的 Claude）。　<a href="/privacy#feedback">隱私權說明</a></p>
+<p class="small who">回饋不會公開，收到 90 天後自動刪除。我們處理時，可能把回饋，包括你填的 Email，交給 AI 工具（Anthropic 的 Claude）。　<a href="/privacy#feedback">隱私權說明</a></p>
 <p class="error" data-error role="alert" hidden></p>
 <button type="submit" class="button" disabled hidden>送出</button>
 <noscript><p class="error">這一頁要開啟 JavaScript 才能送出。</p></noscript>
