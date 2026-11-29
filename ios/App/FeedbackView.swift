@@ -27,6 +27,7 @@ struct FeedbackView: View {
         .foregroundColor(Theme.text.color)
         .environment(\.colorScheme, .light)
         .transaction { $0.animation = nil }
+        .keyboardGoesAwayByDragOrTap()
         .sheet(isPresented: $picking) {
             PhotoPicker(limit: form.pickable) { chosen in
                 picking = false
@@ -80,6 +81,7 @@ struct FeedbackView: View {
             .keyboardType(.emailAddress)
             .textInputAutocapitalization(.never)
             .disableAutocorrection(true)
+            // The last field: its return key is the system's 完成, and puts the keyboard away. The text above keeps its return for a new line.
             .submitLabel(.done)
             .padding(.horizontal, 14)
             .frame(height: Theme.buttonHeight.value)

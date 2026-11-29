@@ -57,6 +57,7 @@
 | `App/Reminder.swift` | 過卡提醒：下次提醒的日子怎麼算（間隔是整數週，落在同一個星期幾；選日期；一週後再提醒；每次過卡完成重排），和手機上存的四樣（開關、間隔、時刻、下次提醒的日子，存在偏好設定，關掉就一起刪掉；ADR-0016「app 在手機上留下什麼」） |
 | `App/ReminderScreens.swift`、`App/ReminderPages.swift`、`App/ReminderViews.swift` | 提醒的畫面：日子和時刻的寫法、選間隔和時刻、設定、從通知點進來的第 1 步上面那一段（句子從 `design/copy/app.json` 讀；過卡第 7 步在 `Screens.swift`，句子在 `card-proof.json`）；兩個畫面的按鈕要做的事；系統的通知（`UNUserNotificationCenter`，通知上有「一週後再提醒我」）。通知的權限在持卡人於選間隔和時刻那一頁按「開啟提醒」時才要（第 7 步的「設定提醒」和設定頁的開關都先到那一頁）；系統不允許時什麼都不存，留在那一頁說明，過卡照常完成。點通知打開第 1 步；正在過卡（第 2 到 5 步，可能有 PIN 在記憶體裡）時不丟掉，第 1 步上面那一段等回到第 1 步才出現，過完卡就不再出現。app 開著的時候通知照樣跳出來 |
 | `App/Feedback.swift`、`App/FeedbackView.swift` | 意見回饋（[#619](https://github.com/iamreal-tw/iamreal/issues/619)，`design/copy/app.md`「意見回饋」，ADR-0041）：表單、截圖在手機上重新編碼、送到 `POST /api/v1/feedback`（`docs/api/feedback.md`）。見下面「意見回饋」 |
+| `App/Keyboard.swift` | 有輸入框的畫面收起鍵盤的方式（現在是意見回饋）：往下拖畫面把鍵盤拉下來（`scrollDismissesKeyboard`，iOS 16 起），點輸入框以外的地方收起（視窗上的點按，不吃掉按鈕的點按） |
 | `App/AppEnvironment.swift` | 這個 build 連哪個網站、簽哪一份證明紀錄的場合字串，是三種 app 的哪一種，正式 app 在 App Store 的頁面。建置時寫死 |
 | `App/BundledFile.swift` | 包進 app 的檔案 |
 | `App/IamrealApp.swift` | app 的進入點：用上面那些組出這個 build 的過卡 |
