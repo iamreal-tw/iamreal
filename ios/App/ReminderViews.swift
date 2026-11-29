@@ -51,7 +51,7 @@ struct AppHeader: View {
 }
 
 /// The parts the two reminder screens share with the card proof's.
-private enum Parts {
+enum Parts {
     static func label(_ text: String) -> some View {
         Text(text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.mute.color)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,7 +276,7 @@ struct SettingsView: View {
                     Text(screen.version.value).font(Theme.body(Theme.sizeBody))
                 }
             }
-            ForEach(Array(zip(screen.links, [pages.openFAQ, pages.openPrivacy, pages.openSource]).enumerated()), id: \.offset) { _, link in
+            ForEach(Array(zip(screen.links, [{ pages.openFeedback() }, pages.openFAQ, pages.openPrivacy, pages.openSource]).enumerated()), id: \.offset) { _, link in
                 Parts.row {
                     SwiftUI.Button(action: link.1) {
                         HStack {

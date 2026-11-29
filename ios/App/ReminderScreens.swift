@@ -182,7 +182,7 @@ struct ReminderScreens {
             rows: rows,
             about: appCopy("settings.about"),
             version: .init(label: appCopy("settings.version"), value: version, change: nil),
-            links: [appCopy("settings.faq"), appCopy("settings.privacy"), appCopy("settings.source")])
+            links: [appCopy("settings.feedback"), appCopy("settings.faq"), appCopy("settings.privacy"), appCopy("settings.source")])
     }
 
     /// On top of step 1, opened from the notification: the note and its

@@ -3,7 +3,8 @@ import UIKit
 
 /// The iOS app: the splash screen (SplashView), then the card proof, eight
 /// steps (CardProofView); over it the settings and the screen to choose
-/// the reminder's interval and time (ReminderViews).
+/// the reminder's interval and time (ReminderViews), and the feedback
+/// (FeedbackView).
 @main
 struct IamrealApp: App {
     @StateObject private var model: CardProofModel
@@ -25,7 +26,15 @@ struct IamrealApp: App {
             serviceName: copy("common.service_name"),
             site: AppEnvironment.site,
             version: Self.version,
-            open: { UIApplication.shared.open($0) }))
+            open: { UIApplication.shared.open($0) },
+            feedback: { requestID in
+                FeedbackForm(FeedbackForm.Dependencies(
+                    appCopy: appCopy,
+                    copy: copy,
+                    device: .ofThisPhone(),
+                    backend: HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles),
+                    openPrivacy: { UIApplication.shared.open(AppEnvironment.privacyOnFeedback) }), requestID: requestID)
+            }))
         let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages)
         notifier.snoozed = { [weak model] in await model?.snoozeReminder() }
         notifier.opened = { [weak model, weak pages] in
@@ -58,6 +67,8 @@ struct IamrealApp: App {
                             switch pages.pages.last {
                             case .schedule: ScheduleView(pages: pages)
                             case .settings: SettingsView(pages: pages)
+                            case .feedback:
+                                if let form = pages.feedback { FeedbackView(pages: pages, form: form) }
                             case nil: CardProofView(model: model)
                             }
                         }
@@ -110,7 +121,8 @@ extension CardProofModel {
             share: share,
             canReadCards: { NFCCard.available },
             minApp: { config, now in MinApp.read(config: config, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, now: now) },
-            storePage: AppEnvironment.storePage))
+            storePage: AppEnvironment.storePage,
+            openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) }))
     }
 
     /// The system's share sheet with `text`, over what the app shows.

@@ -1,15 +1,17 @@
 import Foundation
 import UserNotifications
 
-/// The two screens of the reminder, over the card proof: the settings,
-/// and the screen to choose the interval and time (from step 7 of the
-/// card proof or the settings). What they show is `schedule` and `settings`; what
-/// their buttons do is here.
+/// The screens over the card proof: the settings, the screen to choose
+/// the reminder's interval and time (from step 7 of the card proof or the
+/// settings), and the feedback (from the settings, or 回報問題 of a card
+/// proof that stopped). What they show is `schedule`, `settings` and
+/// `feedback`; what their buttons do is here.
 @MainActor
 final class ReminderPages: ObservableObject {
     enum Page: Equatable {
         case settings
         case schedule
+        case feedback
     }
 
     struct Dependencies {
@@ -23,12 +25,16 @@ final class ReminderPages: ObservableObject {
         var version: String
         /// Opens an address in the browser.
         var open: (URL) -> Void
+        /// A new feedback form, the request ID of a card proof that stopped in its text if there was one.
+        var feedback: ((String?) -> FeedbackForm)?
     }
 
     /// The screens on top of the card proof, the last one showing.
     @Published private(set) var pages: [Page] = []
     @Published private(set) var schedule: ScheduleScreen
     @Published private(set) var settings: SettingsScreen
+    /// The feedback being written, while its screen is open: dropped when it is left.
+    @Published private(set) var feedback: FeedbackForm?
 
     private let deps: Dependencies
     private let screens: ReminderScreens
@@ -86,6 +92,14 @@ final class ReminderPages: ObservableObject {
         } else {
             deps.reminders.turnOff()
         }
+    }
+
+    /// The feedback, on top of what is showing (the settings, or the card
+    /// proof's screen that stopped, which is there again when it is left).
+    func openFeedback(requestID: String? = nil) {
+        guard let make = deps.feedback else { return }
+        feedback = make(requestID)
+        pages.append(.feedback)
     }
 
     func openFAQ() { deps.open(deps.site.appendingPathComponent("faq")) }
@@ -150,12 +164,13 @@ final class ReminderPages: ObservableObject {
     }
 
     func back() {
-        _ = pages.popLast()
+        if pages.popLast() == .feedback { feedback = nil }
     }
 
-    /// Back to the card proof, from either screen.
+    /// Back to the card proof, from any of the screens.
     func close() {
         pages = []
+        feedback = nil
     }
 
     private func drawSchedule() {

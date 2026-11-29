@@ -507,7 +507,7 @@ final class ScreensTests: XCTestCase {
         let (reminders, pages) = reminderPages()
         XCTAssertEqual(pages.settings.texts, [
             "返回", "設定", "過卡提醒", "提醒我回來過卡",
-            "關於", "版本", "dev", "常見問題", "隱私權說明", "原始碼（GitHub）",
+            "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明", "原始碼（GitHub）",
         ])
         await reminders.turnOn(interval: .weeks12, time: .evening)
         XCTAssertEqual(pages.settings.rows, [
@@ -766,6 +766,16 @@ final class ScreensTests: XCTestCase {
         await reminders.turnOn(interval: .weeks12, time: .evening)
         let settings = await Self.draw(SettingsView(pages: pages, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(settings), as: "app-settings-phone")
+        // The feedback (app.md, "意見回饋"): from the settings, and from a card proof that stopped with a request ID,
+        // with a screenshot chosen.
+        let device = FeedbackDevice(appVersion: "2026.11.21", osVersion: "18.1", model: "iPhone15,2")
+        let blank = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()))
+        let drawnBlank = await Self.draw(FeedbackView(pages: pages, form: blank, unscrolled: true), height: nil)
+        try Self.save(try XCTUnwrap(drawnBlank), as: "app-feedback-phone")
+        let reported = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()), requestID: "3f9c2a7e5b1d4c80")
+        await reported.take([FeedbackTests.picture(width: 1170, height: 2532)])
+        let drawnReported = await Self.draw(FeedbackView(pages: pages, form: reported, unscrolled: true), height: nil)
+        try Self.save(try XCTUnwrap(drawnReported), as: "app-feedback-from-error-phone")
 
         let splashView = SplashView(appCopy: Copy(json: try Repository.data("design/copy/app.json")))
         let drawnSplash = await Self.draw(splashView, height: 844)

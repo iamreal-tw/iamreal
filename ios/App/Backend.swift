@@ -71,7 +71,7 @@ struct BackendFailure: Error, Equatable {
 /// Accept-Language (the system's is the phone's list of languages). The
 /// others the system adds (Accept, Accept-Encoding, Connection) had, when
 /// measured, values that name nothing of the phone (UserAgentTests).
-struct HTTPBackend: Backend {
+struct HTTPBackend: Backend, FeedbackBackend {
     let site: URL
     let publicFiles: URL
     private let session: URLSession
@@ -232,6 +232,21 @@ struct HTTPBackend: Backend {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // Taken or dropped, answered or not: the same.
         _ = try? await session.data(for: request)
+    }
+
+    /// POST /api/v1/feedback (docs/api/feedback.md): FeedbackForm's body,
+    /// on the same session as the card proof's, so with the same fixed
+    /// headers and nothing stored. The answer is read for its status and
+    /// error code only.
+    func feedback(_ body: Data, contentType: String) async throws {
+        var request = URLRequest(url: site.appendingPathComponent("api/v1/feedback"))
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await send(request)
+        guard response.statusCode == 204 else {
+            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: nil, status: response.statusCode)
+        }
     }
 
     /// What every request calls itself: the same for every phone and every
