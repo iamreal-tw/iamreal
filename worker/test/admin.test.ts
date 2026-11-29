@@ -9,7 +9,7 @@
 // route added to the table and not here fails the first test.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { ADMIN_ROUTES } from "../src/admin/index.ts";
+import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START } from "./records.ts";
@@ -192,7 +192,7 @@ describe("a route that changes something takes only what the admin's own page se
       assert.equal(res.status, 403);
     });
     test(`${route}, only one of the two, and it is this site's: taken`, async () => {
-      for (const headers of [{ "Sec-Fetch-Site": "same-origin" }, { Origin: ADMIN_ORIGIN }]) {
+      for (const headers of [{ "Sec-Fetch-Site": "same-origin" }, { Origin: ADMIN_ORIGIN }] as Record<string, string>[]) {
         const name = await sendFeedback("hello");
         const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: BODIES[route]!, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": "application/x-www-form-urlencoded", ...headers } });
         assert.equal(res.status, 303);

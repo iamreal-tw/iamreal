@@ -9,14 +9,15 @@
 //
 //   1. The setting is in its form, or 500.
 //   2. Its Access JWT is a maintainer's (access.ts), or 403.
-//   3. Its method and path are a route of ADMIN_ROUTES, or 404.
+//   3. Its method and path are a route of ADMIN_ROUTES (routes.ts), or 404.
 //   4. A route that changes something takes only a request this domain's own
 //      page sent, by `Sec-Fetch-Site` and `Origin` (`fromThisSite`), or 403:
 //      another site cannot press a button for a maintainer who is logged in.
 //   5. The route's answer.
 //
-// ADMIN_ROUTES is every path there is; test/admin.test.ts goes through each
-// of them, and fails when one is added here that it does not list. Nothing
+// ADMIN_ROUTES is every path there is, and ANSWERS has an answer for each
+// and no other; test/admin.test.ts goes through each of them, and fails when
+// one is added that it does not list. Nothing
 // here writes the connection log or counts anything, and no per-IP limit is
 // counted: Access is in front, and the requests are the maintainers'.
 import { now } from "#target";
@@ -24,6 +25,7 @@ import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, STATES, type State, deleteFeedback, listFeedback, markFeedback, openingOf, readFeedbackOf } from "./feedback-store.ts";
 import { ADMIN_CSS, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
+import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, adminSettingOf, adminSettingProblem } from "./setting.ts";
 
 export { isAdminHost } from "./setting.ts";
@@ -45,17 +47,6 @@ interface Asked {
   readonly setting: AdminSetting;
   /** The feedback's name, for a route with `{name}`. */
   readonly name: string;
-}
-
-interface Route {
-  readonly method: "GET" | "POST";
-  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME). */
-  readonly path: string;
-  /** Whether it changes something: only this domain's own page may ask (`fromThisSite`). */
-  readonly changes: boolean;
-  /** What it does, in a few words. */
-  readonly what: string;
-  answer(asked: Asked): Promise<Response>;
 }
 
 const answer = (status: number, headers: Record<string, string>, body: string | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
@@ -80,90 +71,54 @@ function readIssues(typed: string): number[] | null {
   return [...new Set(parts.map(Number))].sort((a, b) => a - b);
 }
 
-/** Every route of the admin. */
-export const ADMIN_ROUTES: readonly Route[] = [
-  {
-    method: "GET",
-    path: "/",
-    changes: false,
-    what: "to the list (303)",
-    answer: async () => seeOther("/admin/"),
+/** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
+const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
+  "GET /": async () => seeOther("/admin/"),
+  "GET /admin/": async ({ url, env, setting }) => {
+    const show = url.searchParams.get("show") ?? "open";
+    const filter = FILTERS.find((f) => f.show === show);
+    if (filter === undefined) return text(404, "not found\n");
+    const after = url.searchParams.get("after");
+    if (after !== null && !NAME.test(after)) return text(404, "not found\n");
+    const shown = (await listFeedback(env.CONNECTION_LOG)).filter((l) => filter.states.includes(l.marks.state));
+    const rest = after === null ? shown : shown.filter((l) => l.name > after);
+    const onPage = rest.slice(0, LIST_PAGE);
+    const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
+    const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(show !== "open" && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
+    return page(200, listPage(setting.host, filter, shown.length, items, next, now()));
   },
-  {
-    method: "GET",
-    path: "/admin/",
-    changes: false,
-    what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after",
-    answer: async ({ url, env, setting }) => {
-      const show = url.searchParams.get("show") ?? "open";
-      const filter = FILTERS.find((f) => f.show === show);
-      if (filter === undefined) return text(404, "not found\n");
-      const after = url.searchParams.get("after");
-      if (after !== null && !NAME.test(after)) return text(404, "not found\n");
-      const shown = (await listFeedback(env.CONNECTION_LOG)).filter((l) => filter.states.includes(l.marks.state));
-      const rest = after === null ? shown : shown.filter((l) => l.name > after);
-      const onPage = rest.slice(0, LIST_PAGE);
-      const items = await Promise.all(onPage.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
-      const next = rest.length > LIST_PAGE ? `/admin/?${new URLSearchParams({ ...(show !== "open" && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
-      return page(200, listPage(setting.host, filter, shown.length, items, next, now()));
-    },
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
+  "GET /admin/feedback/{name}": async ({ env, setting, name }) => {
+    const f = await readFeedbackOf(env.CONNECTION_LOG, name);
+    if (f === null) return text(404, "not found\n");
+    return page(200, feedbackPage(setting.host, name, f, now()));
   },
-  {
-    method: "GET",
-    path: "/admin/admin.css",
-    changes: false,
-    what: "the admin's style sheet",
-    answer: async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
+  "POST /admin/feedback/{name}/state": async ({ request, env, setting, name }) => {
+    const back = `/admin/feedback/${name}`;
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const state = form.get("state");
+    if (!(STATES as readonly string[]).includes(state ?? "")) return page(400, problemPage(setting.host, "沒有選狀態。", back));
+    const issues = readIssues(form.get("issues") ?? "");
+    if (issues === null) return page(400, problemPage(setting.host, "issue 編號只能是數字，用逗號或空白隔開。", back));
+    if (issues.length > MOST_ISSUES) return page(400, problemPage(setting.host, `issue 編號最多 ${MOST_ISSUES} 個。`, back));
+    const replied = form.get("replied");
+    if (replied !== null && replied !== "yes") return text(400, "bad request\n");
+    const marks: Marks = { state: state as State, issues, replied: replied === "yes" };
+    if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return text(404, "not found\n");
+    return seeOther(back);
   },
-  {
-    method: "GET",
-    path: "/admin/feedback/{name}",
-    changes: false,
-    what: "one feedback: its text, email, device and marks, the form of its marks and the button that deletes it",
-    answer: async ({ env, setting, name }) => {
-      const f = await readFeedbackOf(env.CONNECTION_LOG, name);
-      if (f === null) return text(404, "not found\n");
-      return page(200, feedbackPage(setting.host, name, f, now()));
-    },
+  "POST /admin/feedback/{name}/delete": async ({ request, env, setting, name }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    if (form.get("confirm") !== "yes") return page(400, problemPage(setting.host, "要先勾選確定刪除。", `/admin/feedback/${name}`));
+    if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return text(404, "not found\n");
+    return seeOther("/admin/");
   },
-  {
-    method: "POST",
-    path: "/admin/feedback/{name}/state",
-    changes: true,
-    what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page",
-    answer: async ({ request, env, setting, name }) => {
-      const back = `/admin/feedback/${name}`;
-      const form = await formOf(request);
-      if (form === null) return text(400, "bad request\n");
-      const state = form.get("state");
-      if (!(STATES as readonly string[]).includes(state ?? "")) return page(400, problemPage(setting.host, "沒有選狀態。", back));
-      const issues = readIssues(form.get("issues") ?? "");
-      if (issues === null) return page(400, problemPage(setting.host, "issue 編號只能是數字，用逗號或空白隔開。", back));
-      if (issues.length > MOST_ISSUES) return page(400, problemPage(setting.host, `issue 編號最多 ${MOST_ISSUES} 個。`, back));
-      const replied = form.get("replied");
-      if (replied !== null && replied !== "yes") return text(400, "bad request\n");
-      const marks: Marks = { state: state as State, issues, replied: replied === "yes" };
-      if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return text(404, "not found\n");
-      return seeOther(back);
-    },
-  },
-  {
-    method: "POST",
-    path: "/admin/feedback/{name}/delete",
-    changes: true,
-    what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list",
-    answer: async ({ request, env, setting, name }) => {
-      const form = await formOf(request);
-      if (form === null) return text(400, "bad request\n");
-      if (form.get("confirm") !== "yes") return page(400, problemPage(setting.host, "要先勾選確定刪除。", `/admin/feedback/${name}`));
-      if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return text(404, "not found\n");
-      return seeOther("/admin/");
-    },
-  },
-];
+};
 
 /** The route of a method and a path, with the name in it, or null. */
-function routeOf(method: string, pathname: string): { route: Route; name: string } | null {
+function routeOf(method: string, pathname: string): { route: AdminRoute; name: string } | null {
   for (const route of ADMIN_ROUTES) {
     if (route.method !== method) continue;
     const [before, after] = route.path.split("{name}") as [string, string | undefined];
@@ -214,7 +169,7 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   if (found === null) return text(404, "not found\n");
   if (found.route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
   try {
-    return await found.route.answer({ request, url, env, setting: s, name: found.name });
+    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting: s, name: found.name });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");
