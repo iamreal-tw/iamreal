@@ -52,7 +52,7 @@ async function sendText(body: string | Uint8Array, init: { headers?: Record<stri
 const send = (feedback: unknown): Promise<Answer> => sendText(JSON.stringify(feedback));
 
 /** What the bucket that is not public holds, apart: the feedback, and the rest. */
-async function bucket(): Promise<{ feedback: { key: string; text: string; entry: Record<string, unknown>; contentType: string | undefined }[]; others: string[] }> {
+async function bucket(): Promise<{ feedback: { key: string; text: string; bytes: Uint8Array; entry: Record<string, unknown>; contentType: string | undefined }[]; others: string[] }> {
   const all = await worker.connectionLog();
   return { feedback: all.filter((o) => o.key.startsWith("feedback/")), others: all.filter((o) => !o.key.startsWith("feedback/")).map((o) => o.key) };
 }
@@ -191,6 +191,119 @@ describe("feedback that is refused whole", () => {
     const lines = worker.logLines().slice(before).join("\n");
     assert.match(lines, /"endpoint":"\/api\/v1\/feedback"/);
     assert.ok(!/壞掉的時候|alice|chrome/.test(lines), "nothing of the feedback in the live log");
+  });
+});
+
+/** The first bytes of a PNG and a JPEG: what the back end reads a screenshot's type by. */
+const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG_HEAD = [0xff, 0xd8, 0xff];
+/** A file of `length` bytes that begins as `head` does. */
+const fileOf = (head: readonly number[], length: number, fill = 0x41): Uint8Array => {
+  const bytes = new Uint8Array(length).fill(fill);
+  bytes.set(head);
+  return bytes;
+};
+const png = (length = 300): Uint8Array => fileOf(PNG_HEAD, length, 0x01);
+const jpeg = (length = 400): Uint8Array => fileOf(JPEG_HEAD, length, 0x02);
+
+/** One part of a form: a name, and a text or a file (bytes, its type and a file name). */
+type Part = readonly [string, string | { readonly bytes: Uint8Array; readonly type: string; readonly filename?: string }];
+/** A feedback with screenshots, as a page or an app sends one (docs/api/feedback.md): `multipart/form-data`. */
+async function sendForm(parts: readonly Part[]): Promise<Answer> {
+  const form = new FormData();
+  for (const [name, value] of parts) {
+    if (typeof value === "string") form.append(name, value);
+    else form.append(name, new Blob([value.bytes as BlobPart], { type: value.type }), value.filename ?? "screenshot");
+  }
+  const encoded = new Response(form);
+  return sendText(new Uint8Array(await encoded.arrayBuffer()), { headers: { "Content-Type": encoded.headers.get("Content-Type")! } });
+}
+const feedbackPart = (feedback: unknown): Part => ["feedback", JSON.stringify(feedback)];
+const shot = (bytes: Uint8Array, type: string, filename?: string): Part => ["screenshot", { bytes, type, ...(filename !== undefined && { filename }) }];
+
+describe("feedback with screenshots", () => {
+  test("is one object as without them, and one object for each screenshot under its own key, of the type its first bytes are, in the order sent", async () => {
+    const a = png();
+    const b = jpeg();
+    const res = await sendForm([feedbackPart({ message: "第 3 步的畫面", email: "alice@example.com", ...WEB }), shot(a, "image/png", "我的截圖.png"), shot(b, "image/jpeg")]);
+    assert.equal(res.status, 204, res.body);
+    assert.equal(res.body, "");
+    const { feedback, others } = await bucket();
+    assert.deepEqual(others, []);
+    const [one, ...shots] = feedback;
+    const name = /^feedback\/\d{4}-\d{2}-\d{2}\/(.+)\.json$/.exec(one!.key)?.[1];
+    assert.ok(name !== undefined, one!.key);
+    assert.equal(one!.text, `${JSON.stringify({ received: received(), message: "第 3 步的畫面", email: "alice@example.com", device: WEB })}\n`);
+    assert.deepEqual(
+      shots.map((o) => [o.key, o.contentType, Buffer.from(o.bytes).equals(Buffer.from(o.key.endsWith(".png") ? a : b))]),
+      [
+        [`feedback/${day()}/${name}/screenshot-1.png`, "image/png", true],
+        [`feedback/${day()}/${name}/screenshot-2.jpg`, "image/jpeg", true],
+      ],
+    );
+    assert.ok(!shots.some((o) => o.key.includes("我的截圖")), "not the file's name");
+  });
+
+  test("three are taken, of 1 MiB (1,048,576 bytes) each at most; a form with none is a feedback without screenshots", async () => {
+    assert.equal((await sendForm([feedbackPart({ message: "三張" }), shot(png(1_048_576), "image/png"), shot(jpeg(1_048_576), "image/jpeg"), shot(png(), "image/png")])).status, 204);
+    IP = "198.51.100.201";
+    assert.equal((await sendForm([feedbackPart({ message: "沒有截圖" })])).status, 204);
+    const keys = (await bucket()).feedback.map((o) => o.key);
+    assert.equal(keys.filter((k) => k.endsWith(".json")).length, 2);
+    assert.equal(keys.filter((k) => /\/screenshot-[123]\.(png|jpg)$/.test(k)).length, 3);
+  });
+});
+
+describe("feedback with screenshots that is refused whole", () => {
+  const refused = async (what: string, res: Answer, status: number, code: string): Promise<void> => {
+    assert.equal(res.status, status, `${what}: ${status} ${res.body}`);
+    assert.deepEqual(JSON.parse(res.body), { error: code }, `${what}: ${code}`);
+    assert.deepEqual((await bucket()).feedback, [], `${what}: nothing kept, neither the feedback nor any screenshot`);
+  };
+
+  test("a screenshot over 1 MiB, or a body over what a feedback and three of them take: 413 too_large", async () => {
+    await refused("a screenshot of 1 MiB and one byte", await sendForm([feedbackPart({ message: "hi" }), shot(png(), "image/png"), shot(jpeg(1_048_577), "image/jpeg")]), 413, "too_large");
+    IP = "198.51.100.202";
+    await refused("a text over 4,000 characters", await sendForm([feedbackPart({ message: "字".repeat(4001) }), shot(png(), "image/png")]), 413, "too_large");
+    IP = "198.51.100.203";
+    const big = new Uint8Array(4 * 1024 * 1024).fill(0x41);
+    await refused("a body of 4 MiB", await sendText(big, { headers: { "Content-Type": "multipart/form-data; boundary=x" } }), 413, "too_large");
+  });
+
+  test("four screenshots, one that is not a PNG or a JPEG by its first bytes, or a form not as docs/api/feedback.md has it: 400 malformed", async () => {
+    const html = new TextEncoder().encode("<!doctype html><script>alert(1)</script>");
+    const cases: readonly (readonly [string, readonly Part[]])[] = [
+      ["four screenshots", [feedbackPart({ message: "hi" }), shot(png(), "image/png"), shot(png(), "image/png"), shot(png(), "image/png"), shot(png(), "image/png")]],
+      ["an HTML file named .png, said to be image/png", [feedbackPart({ message: "hi" }), shot(html, "image/png", "screenshot.png")]],
+      ["a GIF", [feedbackPart({ message: "hi" }), shot(fileOf([0x47, 0x49, 0x46, 0x38, 0x39, 0x61], 100), "image/gif")]],
+      ["a JPEG said to be image/png", [feedbackPart({ message: "hi" }), shot(jpeg(), "image/png")]],
+      ["a PNG said to be image/webp", [feedbackPart({ message: "hi" }), shot(png(), "image/webp")]],
+      ["an empty file", [feedbackPart({ message: "hi" }), shot(new Uint8Array(0), "image/png")]],
+      ["no feedback part", [shot(png(), "image/png")]],
+      ["the feedback part twice", [feedbackPart({ message: "hi" }), feedbackPart({ message: "again" })]],
+      ["the feedback part as a file", [["feedback", { bytes: new TextEncoder().encode(JSON.stringify({ message: "hi" })), type: "application/json" }]]],
+      ["a screenshot part that is text", [feedbackPart({ message: "hi" }), ["screenshot", "iVBORw0KGgo="]]],
+      ["a part it does not know", [feedbackPart({ message: "hi" }), ["attachment", { bytes: png(), type: "image/png" }]]],
+      ["a feedback with a card proof device ID", [feedbackPart({ message: "hi", device_id: "0123456789abcdef0123456789abcdef" }), shot(png(), "image/png")]],
+      ["a feedback that is not JSON", [["feedback", "message=hi"], shot(png(), "image/png")]],
+    ];
+    for (const [i, [what, parts]] of cases.entries()) {
+      IP = `192.0.2.${150 + i}`;
+      await refused(what, await sendForm(parts), 400, "malformed");
+    }
+    IP = "192.0.2.199";
+    await refused("a body that is not a form", await sendText("not a form", { headers: { "Content-Type": "multipart/form-data; boundary=x" } }), 400, "malformed");
+  });
+
+  test("when the bucket does not take the feedback, or one of its screenshots: 500 internal, and no feedback is kept", async () => {
+    for (const fails of [true, "images"] as const) {
+      await worker.failConnectionLog(fails);
+      const res = await sendForm([feedbackPart({ message: "壞掉的時候" }), shot(png(), "image/png"), shot(jpeg(), "image/jpeg")]);
+      assert.equal(res.status, 500, `${fails}`);
+      assert.deepEqual(JSON.parse(res.body), { error: "internal" });
+      await worker.failConnectionLog(false);
+      assert.deepEqual((await bucket()).feedback, [], `${fails}: nothing of it is left`);
+    }
   });
 });
 

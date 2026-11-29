@@ -33,7 +33,7 @@ export async function oneFeedback(store: Store, key: string): Promise<{ key: str
   }
 }
 
-/** Every feedback of the days from `from` to `to` (UTC, YYYY-MM-DD), oldest first, each with its key. Only the objects directly under a day's prefix: anything under them (a screenshot, later) is not a feedback. */
+/** Every feedback of the days from `from` to `to` (UTC, YYYY-MM-DD), oldest first, each with its key. Only the objects directly under a day's prefix: anything under them (its state, its screenshots) is not a feedback. */
 export async function feedbackOf(store: Store, from: string, to: string): Promise<{ key: string; feedback: unknown }[]> {
   const found: { key: string; feedback: unknown }[] = [];
   for (const day of daysOf(from, to)) {

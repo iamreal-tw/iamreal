@@ -4387,6 +4387,67 @@ body.feedback .count {
   color: var(--mute);
 }
 
+/* 選擇截圖: a secondary button, an ink frame on white (design/DESIGN.md, 元件); grey once three are chosen. */
+body.feedback .pick {
+  display: block;
+  margin-top: 8px;
+  min-height: 48px;
+  padding: 0 26px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font: 700 16px var(--font-body);
+  cursor: pointer;
+}
+
+body.feedback .pick:hover {
+  background: var(--soft);
+}
+
+body.feedback .pick:disabled {
+  border-color: var(--dot);
+  background: var(--bg);
+  color: var(--mute);
+  cursor: default;
+}
+
+/* The screenshots chosen: one line each, its file's name and 移除 at the end; nothing while there is none. */
+body.feedback .screenshots {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+body.feedback .screenshots:empty {
+  display: none;
+}
+
+body.feedback .screenshots li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--dot);
+  overflow-wrap: anywhere;
+}
+
+body.feedback .screenshots li:last-child {
+  border-bottom: 1px solid var(--dot);
+}
+
+body.feedback .screenshots .remove {
+  flex: none;
+  margin-left: auto;
+  min-height: var(--min-target);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--you);
+  font: 700 15px var(--font-body);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 body.feedback .device,
 body.feedback .who {
   margin-top: 28px;

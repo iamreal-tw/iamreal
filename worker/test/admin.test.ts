@@ -23,7 +23,7 @@ const APP = "https://test-app.iamreal.tw";
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/index.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete"];
 
 let worker: TestWorker;
 let key: SigningKey;
@@ -64,20 +64,37 @@ async function ask(path: string, init: { method?: string; jwt?: string | null; h
   return worker.fetch(`${init.host ?? ADMIN_ORIGIN}${path}`, { method, headers, redirect: "manual", ...(init.body !== undefined && { body: init.body }) });
 }
 
-/** Sends one feedback through the form's API and returns its name (src/admin/feedback-store.ts, NAME). */
-async function sendFeedback(message: string, extra: Record<string, unknown> = {}): Promise<string> {
+/** A PNG and a JPEG as far as the back end reads them: their first bytes, then anything. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8]);
+/** A screenshot to send: its bytes and the type it says it is. */
+type Shot = { readonly bytes: Uint8Array; readonly type: "image/png" | "image/jpeg" };
+const png: Shot = { bytes: PNG, type: "image/png" };
+const jpeg: Shot = { bytes: JPEG, type: "image/jpeg" };
+
+/** Sends one feedback through the form's API, with `screenshots` if any, and returns its name (src/admin/feedback-store.ts, NAME). */
+async function sendFeedback(message: string, extra: Record<string, unknown> = {}, screenshots: readonly Shot[] = []): Promise<string> {
   const before = new Set((await worker.connectionLog()).map((o) => o.key));
-  const res = await worker.fetch("/api/v1/feedback", { method: "POST", body: JSON.stringify({ message, client: "web", ...extra }), headers: { "CF-Connecting-IP": IP } });
+  const feedback = JSON.stringify({ message, client: "web", ...extra });
+  let res: Response;
+  if (screenshots.length === 0) res = await worker.fetch("/api/v1/feedback", { method: "POST", body: feedback, headers: { "CF-Connecting-IP": IP } });
+  else {
+    const form = new FormData();
+    form.append("feedback", feedback);
+    for (const shot of screenshots) form.append("screenshot", new Blob([shot.bytes as BlobPart], { type: shot.type }), "screenshot");
+    const encoded = new Response(form);
+    res = await worker.fetch("/api/v1/feedback", { method: "POST", body: new Uint8Array(await encoded.arrayBuffer()), headers: { "CF-Connecting-IP": IP, "Content-Type": encoded.headers.get("Content-Type")! } });
+  }
   assert.equal(res.status, 204, await res.text());
-  const added = (await worker.connectionLog()).filter((o) => !before.has(o.key));
+  const added = (await worker.connectionLog()).filter((o) => !before.has(o.key) && o.key.endsWith(".json"));
   assert.equal(added.length, 1);
   const name = /^feedback\/\d{4}-\d{2}-\d{2}\/(.+)\.json$/.exec(added[0]!.key)?.[1];
   assert.ok(name !== undefined, added[0]!.key);
   return name;
 }
 
-/** A route's path with `name` in it. */
-const pathOf = (route: string, name: string): string => route.slice(route.indexOf(" ") + 1).replace("{name}", name);
+/** A route's path with `name` in it, and the first screenshot. */
+const pathOf = (route: string, name: string): string => route.slice(route.indexOf(" ") + 1).replace("{name}", name).replace("{n}", "1");
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 
 /** The body a route that changes something is sent, to do what it does. */
@@ -87,7 +104,7 @@ const BODIES: Readonly<Record<string, string>> = {
 };
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -102,7 +119,7 @@ test("the admin's table of routes is the one this test goes through", () => {
 describe("every route answers a maintainer", () => {
   for (const route of ROUTES) {
     test(`${route}: ${ANSWERED[route]}, with the admin's headers`, async () => {
-      const name = await sendFeedback("hello");
+      const name = await sendFeedback("hello", {}, [png]);
       const res = await ask(pathOf(route, name), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
@@ -224,7 +241,7 @@ describe("the admin is on its own domain only", () => {
 
   test("a path that is not in the table is 404 on the admin's domain, to a maintainer", async () => {
     const name = await sendFeedback("hello");
-    for (const route of ["GET /admin", "GET /feedback", "GET /api/v1/config", "POST /api/v1/feedback", "GET /hang", "GET /admin/nothing", "HEAD /admin/", "POST /admin/", "GET /admin/feedback/{name}/state", "DELETE /admin/feedback/{name}", "GET /admin/feedback/2026-11-29T03:04:05Z-0123", "GET /admin/feedback/../../connection/x", `GET /admin/feedback/${name}.json`]) {
+    for (const route of ["GET /admin", "GET /feedback", "GET /api/v1/config", "POST /api/v1/feedback", "GET /hang", "GET /admin/nothing", "HEAD /admin/", "POST /admin/", "GET /admin/feedback/{name}/state", "DELETE /admin/feedback/{name}", "GET /admin/feedback/2026-11-29T03:04:05Z-0123", "GET /admin/feedback/../../connection/x", `GET /admin/feedback/${name}.json`, "GET /admin/feedback/{name}/screenshots/0", "GET /admin/feedback/{name}/screenshots/4", "GET /admin/feedback/{name}/screenshots/1.png", "GET /admin/feedback/{name}/screenshots/", "GET /admin/feedback/{name}/screenshot-1.png", "POST /admin/feedback/{name}/screenshots/1"]) {
       const res = await ask(pathOf(route, name), { method: methodOf(route) });
       assert.equal(res.status, 404, route);
     }
@@ -386,6 +403,47 @@ describe("a feedback is shown as text", () => {
   });
 });
 
+describe("a feedback's screenshots", () => {
+  test("are on its page in the order they were sent, each answered as the type it was taken as, with nosniff, as it was sent", async () => {
+    const name = await sendFeedback("看圖", {}, [png, jpeg]);
+    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    const shown = [...body.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
+    assert.deepEqual(shown, [`/admin/feedback/${name}/screenshots/1`, `/admin/feedback/${name}/screenshots/2`]);
+    for (const [n, shot] of [[1, png], [2, jpeg]] as const) {
+      const res = await ask(`/admin/feedback/${name}/screenshots/${n}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), shot.type);
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
+      assert.deepEqual(new Uint8Array(await res.arrayBuffer()), shot.bytes);
+    }
+    assert.equal((await ask(`/admin/feedback/${name}/screenshots/3`)).status, 404, "one that is not there");
+  });
+
+  test("a feedback with none says so, and has no picture", async () => {
+    const name = await sendFeedback("沒有圖");
+    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    assert.ok(!/<img/i.test(body));
+    assert.ok(visible(body).includes("截圖 沒有附"), visible(body));
+  });
+
+  test("an object under a screenshot's key is answered as the type its key says, whatever it holds or says it is", async () => {
+    const name = await sendFeedback("hello");
+    // Put behind the Worker's back, with no type of its own: the API would not take it.
+    await worker.putInConnectionLogBucket(`feedback/${name.slice(0, 10)}/${name}/screenshot-1.png`, "<!doctype html><script>alert(1)</script>");
+    const res = await ask(`/admin/feedback/${name}/screenshots/1`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  });
+
+  test("of a feedback that is not there: 404", async () => {
+    const name = await sendFeedback("hello", {}, [png]);
+    await worker.deleteInConnectionLogBucket(`feedback/${name.slice(0, 10)}/${name}.json`);
+    assert.equal((await ask(`/admin/feedback/${name}/screenshots/1`)).status, 404);
+  });
+});
+
 describe("marking a feedback", () => {
   test("its state, issues and replied are read back as written; the feedback's own object is not written again", async () => {
     const name = await sendFeedback("the button does nothing", { email: "alice@example.com" });
@@ -485,15 +543,16 @@ describe("the list", () => {
 });
 
 describe("deleting a feedback early", () => {
-  test("deletes it and its state; its page is 404 and the list does not show it", async () => {
+  test("deletes it, its state and its screenshots; its page is 404 and the list does not show it", async () => {
     const keep = await sendFeedback("keep me");
-    const name = await sendFeedback("delete me", { email: "alice@example.com" });
+    const name = await sendFeedback("delete me", { email: "alice@example.com" }, [png, jpeg]);
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=7" })).status, 303);
     const res = await ask(`/admin/feedback/${name}/delete`, { method: "POST", body: "confirm=yes" });
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/admin/");
     assert.deepEqual((await worker.connectionLog()).map((o) => o.key), [`feedback/${keep.slice(0, 10)}/${keep}.json`]);
     assert.equal((await ask(`/admin/feedback/${name}`)).status, 404);
+    assert.equal((await ask(`/admin/feedback/${name}/screenshots/1`)).status, 404);
     assert.ok(!(await (await ask("/admin/?show=all")).text()).includes(name));
   });
 
@@ -506,8 +565,8 @@ describe("deleting a feedback early", () => {
 });
 
 describe("the hourly schedule", () => {
-  test("deletes the state of a feedback the lifecycle rule deleted, before it publishes the oldest feedback's date", async () => {
-    const old = await sendFeedback("old");
+  test("deletes the state and the screenshots of a feedback the lifecycle rule deleted, before it publishes the oldest feedback's date", async () => {
+    const old = await sendFeedback("old", {}, [png]);
     assert.equal((await ask(`/admin/feedback/${old}/state`, { method: "POST", body: "state=pending" })).status, 303);
     time = new Date(time.getTime() + 2 * 24 * 3_600_000);
     await worker.setClock(time);

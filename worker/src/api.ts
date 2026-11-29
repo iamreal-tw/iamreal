@@ -25,7 +25,7 @@ import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
-import { MAX_FEEDBACK_BYTES, dayIsFull, feedbackFile, feedbackKey, feedbackPerDayOf, readFeedback, receivedAt } from "./feedback.ts";
+import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
@@ -140,29 +140,36 @@ async function askProofLog<T>(run: () => T | Promise<T>): Promise<T> {
 /**
  * The request's body as text, or why it is not read: `too_long` if it is
  * longer than `most` bytes, `not_utf8` if it is not UTF-8. No more than the
- * limit and one byte is kept.
+ * limit is kept (`readBodyBytes`).
  */
 async function readBodyText(request: Request, most: number): Promise<{ readonly text: string } | { readonly error: "too_long" | "not_utf8" }> {
-  if (request.body === null) return { text: "" };
+  const bytes = await readBodyBytes(request, most);
+  if (bytes === null) return { error: "too_long" };
+  try {
+    // A byte order mark is not dropped, so a body that starts with one is not JSON.
+    return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) };
+  } catch {
+    return { error: "not_utf8" };
+  }
+}
+
+/** The request's body, or null if it is longer than `most` bytes. No more than the limit is kept. */
+async function readBodyBytes(request: Request, most: number): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array(0);
   const reader = request.body.getReader();
-  const bytes = new Uint8Array(most + 1);
+  const bytes = new Uint8Array(most);
   let length = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     if (length + value.length > most) {
       await reader.cancel();
-      return { error: "too_long" };
+      return null;
     }
     bytes.set(value, length);
     length += value.length;
   }
-  try {
-    // A byte order mark is not dropped, so a body that starts with one is not JSON.
-    return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length)) };
-  } catch {
-    return { error: "not_utf8" };
-  }
+  return bytes.subarray(0, length);
 }
 
 /**
@@ -335,8 +342,35 @@ async function postCount(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
- * `POST /api/v1/feedback`: one feedback (feedback.ts; ADR-0041). Read and
- * checked first, then the day's cap, then written as one object of its own.
+ * A feedback's request, read and checked whole (docs/api/feedback.md): a
+ * body of `multipart/form-data` is a form of a feedback and its screenshots
+ * (feedback.ts, `readFeedbackForm`); any other is the feedback's JSON alone,
+ * as it was before there were screenshots. A body over the limit of its kind
+ * is too large, whatever it holds.
+ */
+async function readFeedbackRequest(request: Request): Promise<{ feedback: Feedback; screenshots: readonly Screenshot[] } | "malformed" | "too_large"> {
+  const contentType = request.headers.get("Content-Type") ?? "";
+  if (/^multipart\/form-data\s*;/i.test(contentType)) {
+    const body = await readBodyBytes(request, MAX_FEEDBACK_FORM_BYTES);
+    return body === null ? "too_large" : readFeedbackForm(body, contentType);
+  }
+  const read = await readBodyText(request, MAX_FEEDBACK_BYTES);
+  if (!("text" in read)) return read.error === "too_long" ? "too_large" : "malformed";
+  const feedback = readFeedback(read.text);
+  return typeof feedback === "string" ? feedback : { feedback, screenshots: [] };
+}
+
+/**
+ * `POST /api/v1/feedback`: one feedback (feedback.ts; ADR-0041), its JSON
+ * alone, or a form of it and its screenshots (`multipart/form-data`). Read
+ * and checked first, the whole of it, then the day's cap, then written: the
+ * feedback, and then its screenshots, one object each. A screenshot is never
+ * there without its feedback, which the hourly schedule would delete as
+ * left over (admin/feedback-store.ts, `clearLeftOver`); if one cannot be
+ * written, the feedback is deleted again with what was written of them, and
+ * the answer is `500`. If the bucket takes no deletion either, the feedback
+ * stays with fewer screenshots, and its sender, told it was not kept, may
+ * send it again.
  * The answer says received or not and why, and nothing of what was sent.
  * The IP address is used for the per-IP limit, before this runs, and for
  * nothing else; the request is not in the connection log. A bucket that
@@ -351,16 +385,23 @@ async function postFeedback(request: Request, env: Env): Promise<Reply> {
   } catch (e) {
     throw new Internal("feedback", e);
   }
-  // A body over the limit is too large, whatever it holds.
-  const read = await readBodyText(request, MAX_FEEDBACK_BYTES);
-  if (!("text" in read)) return read.error === "too_long" ? fail(413, "too_large") : MALFORMED;
-  const feedback = readFeedback(read.text);
-  if (feedback === "too_large") return fail(413, "too_large");
-  if (feedback === "malformed") return MALFORMED;
+  const read = await readFeedbackRequest(request);
+  if (read === "too_large") return fail(413, "too_large");
+  if (read === "malformed") return MALFORMED;
+  const { feedback, screenshots } = read;
   const received = receivedAt(now());
+  const name = feedbackName(received);
   try {
     if (await dayIsFull(env.CONNECTION_LOG, received.slice(0, 10), perDay)) return fail(503, "full_today");
-    await env.CONNECTION_LOG.put(feedbackKey(received), feedbackFile(received, feedback), { httpMetadata: { contentType: "application/json" } });
+    await env.CONNECTION_LOG.put(feedbackKeyOf(name), feedbackFile(received, feedback), { httpMetadata: { contentType: "application/json" } });
+    const keys = screenshots.map((shot, i) => screenshotKeyOf(name, i + 1, shot.type));
+    try {
+      await Promise.all(screenshots.map((shot, i) => env.CONNECTION_LOG.put(keys[i]!, shot.bytes, { httpMetadata: { contentType: shot.type } })));
+    } catch (e) {
+      // Not kept, then: the feedback goes, and what was written of its screenshots with it, as far as the bucket takes it.
+      await env.CONNECTION_LOG.delete([feedbackKeyOf(name), ...keys]).catch(() => undefined);
+      throw e;
+    }
   } catch (e) {
     throw new Internal("feedback", e);
   }

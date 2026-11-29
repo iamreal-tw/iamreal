@@ -9,6 +9,9 @@
 // as the characters it is. There is no script on these pages at all
 // (headers.ts, ADMIN_HEADERS), and nothing a feedback holds is put in an
 // address, but its name, which is in its form (feedback-store.ts, NAME).
+// A screenshot is an <img> of the admin's own address for it, which answers
+// it as one of the two types it was checked as when it was received, with
+// nosniff (index.ts): a file that only says it is an image is not a page.
 import { type Html, html } from "../pages/html.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
@@ -108,6 +111,10 @@ ${next !== null ? html`<p><a href="${next}">下一頁</a></p>` : html``}`,
 export function feedbackPage(host: string, name: string, f: Stored, now: Date): string {
   const d = deletion(f.received, now);
   const device = DEVICE_FIELD_NAMES.filter(([field]) => f.device[field] !== undefined).map(([field, label]) => html`<tr><th>${label}</th><td>${f.device[field]!}</td></tr>`);
+  const screenshots = f.screenshots.map(({ n }) => {
+    const src = `/admin/feedback/${name}/screenshots/${n}`;
+    return html`<a href="${src}"><img src="${src}" alt="截圖 ${n}"></a>`;
+  });
   const states = STATES.map((s) => html`<label><input type="radio" name="state" value="${s}"${f.marks.state === s ? html` checked` : html``}> ${STATE_NAMES[s]}</label>`);
   return layout(
     "一份回饋",
@@ -124,6 +131,8 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
 ${device.length > 0 ? html`<table class="device">
 ${device}
 </table>` : html`<p>沒有帶</p>`}
+<h2>截圖</h2>
+${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p>沒有附</p>`}
 <h2>處理狀態</h2>
 <form method="post" action="/admin/feedback/${name}/state">
 <fieldset><legend>狀態</legend>
@@ -163,6 +172,8 @@ ol.feedback p { margin: 0; }
 .state-new { color: #b00020; }
 .state-pending { color: #8a5a00; }
 pre.message { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; background: #f5f5f5; padding: .75rem; border-radius: 4px; }
+.screenshots { display: flex; flex-direction: column; gap: 1rem; }
+.screenshots img { display: block; max-width: 100%; height: auto; border: 1px solid #ccc; }
 table.device th { text-align: left; padding-right: 1rem; font-weight: normal; color: #666; }
 fieldset { border: none; padding: 0; display: flex; gap: 1rem; flex-wrap: wrap; }
 input[type="text"] { width: 100%; max-width: 20rem; }
