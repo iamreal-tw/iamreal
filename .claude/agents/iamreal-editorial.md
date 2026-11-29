@@ -32,8 +32,8 @@ A reviewer asked for problems always finds some. A line that already reads like 
 In Traditional Chinese, with headings at `###` or below (the skill nests the report under its own `##`), two lists. **違反規則**: the line breaks a rule or a checklist item as written. **判斷題**: a collocation or register call the rules guide but do not settle. One entry per finding:
 
 ```
-1. `design/copy/faq.md:88`「後端記下這些資料 31 天」
-   建議：「後端保存這些資料 31 天」
+1. `design/copy/faq.md:88`「伺服器記下這些資料 31 天」
+   建議：「伺服器保存這些資料 31 天」
    依據：`docs/design/writing-reference.md`「檢查清單」改不夠第 1 條（口語的萬用動詞）
 ```
 

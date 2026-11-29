@@ -9,6 +9,8 @@ status: accepted
 > 補充（2026-11-26，[#418](https://github.com/iamreal-tw/iamreal/issues/418)）：再多一種，公開的讀取（`GET /api/v1/config`、`fingerprint`、`rebuild`），三個合起來算。後兩個每次都問 Durable Object；`config` 不問，放在這一類是因為它同樣是誰都能隨時問的讀取。
 >
 > 補充（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）：Rate Limiting binding 在 Cloudflare 上的計數器是每台機器各一份，不是每個機房一份。在測試網站量到：同一條連線送 50 次，從第 30 次起被擋；每次開新連線送 100 次，一次都沒擋。照 IP 的上限因此只擋得住在同一條連線上連發的來源，每次開新連線的來源要靠第二層的 WAF 規則；全站的總量上限改用一個 Durable Object 來數。
+>
+> 補充（2026-11-29）：再多一種，送出回饋（ADR-0041）。另外有全站每天收的份數上限，數的是存下來的回饋，不是請求。
 
 會打到 Durable Object 的請求，由三層限流擋：Cloudflare 自動的 DDoS 防護、一條 WAF 的限流規則、Worker 裡的 Rate Limiting binding。請求多到撐不住時，先放掉過卡，留住訪客的頁面；全站的總量上限擋在「開始過卡」，持卡人在插卡之前就知道現在人太多。
 
