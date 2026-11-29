@@ -46,7 +46,7 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | 10 | 隨每一筆送出、寫進公開的證明紀錄的其他欄位：題目、發證金鑰是第幾代、廢止清冊的樹根、證明。永久 | `spec/record.md`；隱私權說明第 4 段 | 有 | Other Data › Other Data Types（多報） | App Functionality | 是 | 沒有合適的類別，不報（下面第 4 項） | — | — |
 | 11 | 回饋：選填的 email。和那一份回饋存在一起，90 天；維護者回信時，往來的信留在維護者的信箱，不受 90 天的限制 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | Android 有（[#618](https://github.com/iamreal-tw/iamreal/issues/618)）；iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) | Contact Info › Email Address | App Functionality | 是 | Personal info › Email address | App functionality | 可選 |
 | 12 | 回饋：使用者寫的內文（從過卡出錯的畫面打開時，第一行先填好請求編號，使用者可以刪掉）。90 天 | ADR-0041「回饋收什麼」「不和過卡連起來」；隱私權說明第 12 段 | 同第 11 列 | User Content › Customer Support | App Functionality；Analytics | 是 | App activity › Other user-generated content | App functionality；Analytics | 可選 |
-| 13 | 回饋：最多三張截圖，在手機上重新編碼、拿掉 EXIF 之後送出。90 天 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | 同第 11 列 | User Content › Photos or Videos | App Functionality；Analytics | 是 | Photos and videos › Photos | App functionality；Analytics | 可選 |
+| 13 | 回饋：最多三張截圖，在手機上重新編碼、移除 EXIF 之後送出。90 天 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | 同第 11 列 | User Content › Photos or Videos | App Functionality；Analytics | 是 | Photos and videos › Photos | App functionality；Analytics | 可選 |
 | 14 | 回饋：送出時自動帶上的手機型號、系統版本、app 版本，和使用統計同樣的值。90 天 | ADR-0041「回饋收什麼」；`spec/counts.md`；隱私權說明第 12 段 | 同第 11 列 | Diagnostics › Other Diagnostic Data（同第 9 列，多一個用途） | App Functionality | 是 | App info and performance › Diagnostics（同第 9 列，多一個用途） | App functionality | 可選 |
 
 各列的類別為什麼這樣選：
@@ -90,7 +90,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 | app 存在手機上的：用過的廢止清冊的版本號、過卡提醒的設定 | 不送出 | 廢止清冊的版本號：ADR-0015；提醒的設定：ADR-0016「app 在手機上留下什麼」；隱私權說明第 3 段 |
 | 查卡片現況、拿題目、問設定的請求 | 查卡片現況的請求帶著島民編號，後端不記（ADR-0022：「看頁面、問設定、拿題目、查卡片現況……後端不寫紀錄」）。這一類資料反正因為第 1 列報了；請求的 IP 在 Cloudflare 的那一份，第 3 列 | ADR-0022；隱私權說明第 5 段 |
 | 送出回饋的請求的 IP 位址 | 後端只用來限流，不存，也不和回饋一起保存（ADR-0041「不和過卡連起來」）。Apple 的那一句同下一列。IP 這一類反正因為第 3 列報了 | ADR-0041；隱私權說明第 12 段 |
-| 回饋裡選的截圖原本的檔案、檔名、EXIF | 不送出：送出的是在手機上重新畫過、重新存的圖片，檔名也不送（ADR-0041「回饋收什麼」） | `android/…/feedback/Screenshots.kt`；隱私權說明第 12 段 |
+| 回饋裡選的截圖原本的檔案、檔名、EXIF | 不送出：送出的是在手機上重新編碼的圖片，檔名也不送出（ADR-0041「回饋收什麼」） | `android/…/feedback/Screenshots.kt`；隱私權說明第 12 段 |
 | 使用統計的請求的 IP 位址 | 後端只用來限流，不存（ADR-0032）。Apple（Additional guidance）：「if an authentication token or IP address is sent on a server call and not retained … you do not need to disclose this」。IP 這一類反正因為第 3 列報了 | ADR-0032「存什麼、留多久」 |
 | 商店自己收的安裝數、各版本的使用量、當機報告 | 不是 app 送出的。Apple（Additional guidance）：「You are not responsible for disclosing data collected by Apple.」Google 的文件沒有講（下面第 6 項） | #94 第 6、7 點；隱私權說明第 13 段 |
 | 島民證明上「下載 app」的連結帶的短編號 | 是網頁上的連結帶給商店的，app 不讀（ADR-0039） | 隱私權說明第 7 段 |
@@ -112,7 +112,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 
 ## 現在的程式做到哪裡
 
-2026-11-29 的狀況：表上第 1 到 10 列，現在的程式都送了；第 11 到 14 列（回饋）Android 送了（#618），iOS 的是 #619。兩個 app 送出手機的是過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`）；使用統計（`POST /api/v1/counts`，`spec/counts.md`）；和下載公開的清冊。
+2026-11-29 的狀況：表上第 1 到 10 列，現在的程式都送了；第 11 到 14 列（回饋）Android 送了（#618），iOS 的實作在 #619。兩個 app 送出手機的是過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`）；使用統計（`POST /api/v1/counts`，`spec/counts.md`）；和下載公開的清冊。
 
 | 列 | 現在 | 哪裡做的 |
 |---|---|---|
@@ -149,7 +149,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 
 沒有一項說的和隱私權說明不一樣。
 
-2026-11-29 加了回饋（第 11 到 14 列，#618），對第 12 段「回饋」：email、內文、截圖、自動帶上的 app 版本、系統版本和手機型號是第 11 到 14 列；IP 只用來限流、不和回饋一起保存，在「不報的」；截圖在裝置上拿掉拍攝地點和拍攝裝置，在第 13 列和「不報的」；收到 90 天後刪除，在各列的「依據」。不帶過卡裝置編號、嘗試編號、請求編號，請求編號只在使用者留著的內文裡，在第 12 列。
+2026-11-29 加了回饋（第 11 到 14 列，#618），對第 12 段「回饋」：email、內文、截圖、自動帶上的 app 版本、系統版本和手機型號是第 11 到 14 列；IP 只用來限流、不和回饋一起保存，在「不報的」；截圖在裝置上移除拍攝地點和拍攝裝置，在第 13 列和「不報的」；收到 90 天後刪除，在各列的「依據」。不帶過卡裝置編號、嘗試編號、請求編號，請求編號只在使用者留著的內文裡，在第 12 列。
 
 2026-11-29 隱私權說明改寫（#583）之後再對一次：第 5 段改成只記後端開始驗證之後的送出，第 7 段補了頁面的種類、來源網域和短編號，並照 `worker/src/count-totals.ts` 寫手機型號不加總、只在每一筆使用統計裡留 31 天（第 9 列的「加總按月」是 ADR-0039 的寫法，程式還沒加總型號）。這些都不改變標示怎麼填：第 2 列照樣有沒有成功的送出的內容，第 9 列照樣是收、連結、用於分析。
 

@@ -38,7 +38,7 @@ object Feedback {
     fun tooLong(text: String): Boolean = length(text) > MESSAGE_MOST
 
     /** Not only white space, as JavaScript's `trim` takes it. */
-    private fun written(text: String): Boolean = text.any { !it.isWhitespace() && it != '﻿' }
+    private fun written(text: String): Boolean = text.any { !it.isWhitespace() && it != '\uFEFF' }
 
     /** Whether the feedback can be sent as it is: a text, not over [MESSAGE_MOST]. */
     fun sendable(text: String): Boolean = written(text) && !tooLong(text)
