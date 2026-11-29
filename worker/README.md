@@ -2151,6 +2151,83 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 三種請求各自的這三樣原文（不含 IP、`CF-Connecting-IP`、cookie）貼在 #52。
 
+## 管理後台
+
+ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設好的東西，和施工前要查清楚的事（[#611](https://github.com/iamreal-tw/iamreal/issues/611)，2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建）。
+
+### Cloudflare 上設了什麼
+
+- **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是加網域時自動加的那一筆。後台的程式還沒進來之前，這個主機只是網站的另一個名字，前面擋著 Access。
+- **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 一個月。兩條政策：
+  - `iamreal-test-admin: maintainer`：Allow，Include → Emails，名單只有維護者的 Gmail
+  - `iamreal-test-admin: ai`：Service Auth，Include → Service Token，只有 `iamreal-test-admin-ai`
+- **Service token** `iamreal-test-admin-ai`：2026-11-29 建的，有效期限一年，2027-11-29 到期。Client ID 和 Secret 只在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`。
+- **一次性密碼的身分提供者**：這個帳號的 Zero Trust 組織之前就有一個，沒有另外加。新的組織不會自動加（[One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)，2026-11-29 讀的：「OTP is no longer added automatically」）。
+
+沒登入打開 `https://test-admin.iamreal.tw/` 回 `302`，轉到團隊網域的 `/cdn-cgi/access/login/test-admin.iamreal.tw`。
+
+### Worker 要放進設定的兩個值
+
+不是秘密：任何人打開後台的網址，被轉去的登入頁網址裡就有（[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。
+
+| | 值 |
+|---|---|
+| 團隊網域（JWT 的 `iss`；簽章的金鑰在 `<團隊網域>/cdn-cgi/access/certs`） | `https://steep-sea-44e4.cloudflareaccess.com` |
+| 應用程式的 AUD（JWT 的 `aud`） | `9cbff6d4482b96b8e3079763f4fd93e7c46b80a4301bd728c49239ab33c19dd7` |
+
+### Zero Trust 的方案
+
+儀表板的 Zero Trust → Settings → Cloudflare One plan（2026-11-29 看的）：方案是「Zero Trust Free」，`$0 / month`，50 個座位，和同一個帳號裡其他的 Access 應用程式共用。Access 和一次性密碼在這個方案上都用得到：上面的應用程式就建在這個方案上，維護者用一次性密碼登入過（JWT_LOGIN_DATE）。文件沒寫免費方案收幾個人：[Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) 只寫「Cloudflare Zero Trust offers both Free and Paid plans」，[Account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) 的 Access 上限沒有分方案，都是 2026-11-29 讀的。
+
+### service token 和一般登入在 JWT 裡怎麼分
+
+2026-11-29 帶著 `iamreal-test-admin-ai` 打一次 `https://test-admin.iamreal.tw/`：Access 放行（`200`，沒帶的是 `302`），回應的 `CF_Authorization` cookie 就是送給 Worker 的那一份 JWT。由維護者在自己的終端機跑，只印欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。它的欄位：
+
+| 欄位 | service token 的值 |
+|---|---|
+| `type` | `"app"` |
+| `aud` | 上面那個 AUD |
+| `iss` | 上面那個團隊網域 |
+| `common_name` | 等於這把 service token 的 Client ID（`CF-Access-Client-Id`） |
+| `sub` | 空字串 |
+| `iat`、`exp` | 相差 2,628,000 秒，等於應用程式的 session（一個月） |
+| `policy_id` | 字串，放行的那一條政策 |
+| `h_INTERNAL_DO_NOT_USE` | 字串，Cloudflare 自己用的 |
+
+沒有 `email`。和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；一般登入的 JWT 有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。
+
+所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的就拒絕。帶 service token 拿到的 cookie 也是一個月有效，和維護者登入的一樣。
+
+### 寄件的子網域
+
+只查，沒有登記：登記在通知信那張票做。
+
+[Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/)（2026-11-29 讀的）寫的紀錄都放在登記的網域底下的 `cf-bounce`：「Email Sending creates DNS records on a cf-bounce. subdomain of your domain」。儀表板的 Email Sending → Onboard Domain 選了 zone 之後有一欄 Subdomain（「Leave blank to use the top level」）；文件的例子只寫了登記整個網域的情形，下表照它的寫法換成登記 `notify.iamreal.tw`，名稱是推出來的，登記時以儀表板列出的為準：
+
+| 類型 | 名稱 | 內容 |
+|---|---|---|
+| MX | `cf-bounce.notify.iamreal.tw` | `route1.mx.cloudflare.net`、`route2…`、`route3…`，收退信用 |
+| TXT（SPF） | `cf-bounce.notify.iamreal.tw` | `v=spf1 include:_spf.mx.cloudflare.net ~all` |
+| TXT（DKIM） | `cf-bounce._domainkey.notify.iamreal.tw` | Cloudflare 產生的公鑰 |
+| TXT（DMARC） | `_dmarc.notify.iamreal.tw` | `v=DMARC1; p=reject;`，「Cloudflare adds this record only if the domain has no DMARC record」 |
+
+和 `iamreal.tw` 現在的紀錄（2026-11-29 用 `dig` 查的：MX `0 .`、SPF `v=spf1 -all`、`_dmarc` `v=DMARC1; p=reject;`）：
+
+- **MX 不衝突**：寄件的 MX 在 `cf-bounce.notify.iamreal.tw`，`iamreal.tw` 的 null MX 不動。`iamreal.tw` 本身照舊不收信。
+- **DMARC 不衝突**：新的一筆在 `_dmarc.notify.iamreal.tw`，`_dmarc.iamreal.tw` 不動。就算沒有那一筆，`iamreal.tw` 的 `p=reject` 也管到子網域；從 `notify.iamreal.tw` 寄的信，DKIM 簽在 `notify.iamreal.tw`、退信地址在 `cf-bounce.notify.iamreal.tw`，兩個都和寄件人的網域同屬 `iamreal.tw`，照 DMARC 預設的 relaxed 對齊過得了。
+- **SPF 不衝突**：`iamreal.tw` 的 `-all` 只管退信地址是 `iamreal.tw` 的信。
+- **還沒確定，通知信那張票要先看的**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，就破了 null MX（文件：Email Routing 的紀錄加在「your root domain」）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。
+
+### 上線那天
+
+正式網站照同一份做，名稱換成正式的：
+
+1. 正式的 Worker 加自訂網域 `admin.iamreal.tw`
+2. Access 的應用程式 `iamreal-admin`：只涵蓋 `admin.iamreal.tw`，登入方法只開一次性密碼，名單只有維護者的 email，另一條 Service Auth 只選正式的 service token。一次性密碼的身分提供者和團隊網域，正式和測試共用同一個 Zero Trust 組織
+3. 維護者自己建 service token `iamreal-admin-ai`，值寫進 `.env.local` 的 `ADMIN_ACCESS_CLIENT_ID`、`ADMIN_ACCESS_CLIENT_SECRET`
+4. 正式環境的設定寫正式應用程式的 AUD
+5. 測試的應用程式和 service token 留著：測試網站的後台照舊用
+
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
 部署的權杖做不到、由維護者在儀表板手動做的事（ADR-0029）。測試網站的這幾項是 2026-11-19 做的（[#58](https://github.com/iamreal-tw/iamreal/issues/58)，那裡有做的時候和原本計畫不同的地方）；之後加正式環境時照同一份做，名稱換成正式的。程式和部署靠的是右邊那一欄。
@@ -2159,7 +2236,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 |---|---|---|
 | Cloudflare 的 DNS | `iamreal.tw` 的名稱伺服器在 Cloudflare | 兩個自訂網域要這個 zone 在 Cloudflare 上 |
 | Cloudflare 的帳號 | Workers 的付費方案 | 驗一筆證明、建一棵樹的 CPU 時間（ADR-0023；[設定檔](#設定檔)的 `limits.cpu_ms`） |
-| Workers | Worker `iamreal-test`，從 Hello World 範本建的（儀表板不能建空的）；自訂網域 `test.iamreal.tw`，和 app 網域 `test-app.iamreal.tw`（2026-11-28，[#528](https://github.com/iamreal-tw/iamreal/issues/528)） | 部署的權杖建不了 Worker、改不了自訂網域。`workers.dev` 的網址由 `wrangler.jsonc` 的 `workers_dev: false` 關掉 |
+| Workers | Worker `iamreal-test`，從 Hello World 範本建的（儀表板不能建空的）；自訂網域 `test.iamreal.tw`，app 網域 `test-app.iamreal.tw`（2026-11-28，[#528](https://github.com/iamreal-tw/iamreal/issues/528)），和管理後台的網域 `test-admin.iamreal.tw`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)） | 部署的權杖建不了 Worker、改不了自訂網域。`workers.dev` 的網址由 `wrangler.jsonc` 的 `workers_dev: false` 關掉 |
 | R2 | 儲存桶 `iamreal-test-data`，位置 Automatic、存放等級 Standard；自訂網域 `test-data.iamreal.tw` | `wrangler.jsonc` 的 `r2_buckets`；部署不建任何資源（`--experimental-provision=false`，[第一次部署量到的](#第一次部署量到的)） |
 | R2 儲存桶的 CORS | 只允許 `https://test.iamreal.tw` 用 `GET` | 過卡的頁面從資料網域下載清冊存檔（ADR-0027） |
 | R2 儲存桶的生命週期規則 | `card-state-7-days`：前綴 `proof-log/card-state/`（[#277](https://github.com/iamreal-tw/iamreal/issues/277) 之前是改名之前的目錄），物件建立 7 天後刪除（[#185](https://github.com/iamreal-tw/iamreal/issues/185)） | 程式不刪卡片狀態檔（[每天換日公布證明紀錄](#每天換日公布證明紀錄)「部署後要維護者做的」） |
@@ -2169,6 +2246,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
+| Zero Trust（Access） | 方案 Zero Trust Free。應用程式 `iamreal-test-admin` 只涵蓋 `test-admin.iamreal.tw`，一次性密碼，名單只有維護者的 Gmail；Service Auth 只認 service token `iamreal-test-admin-ai`，2027-11-29 到期，值在維護者電腦的 `.env.local`（`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`）（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)） | 管理後台的登入（ADR-0041，[管理後台](#管理後台)）；Worker 照團隊網域和 AUD 再驗一次 JWT |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |
 
