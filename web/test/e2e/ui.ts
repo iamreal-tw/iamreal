@@ -353,7 +353,12 @@ await browser.send("Browser.grantPermissions", { origin: PAGE_ORIGIN, permission
 const results: Record<string, unknown> = {};
 
 const step = (name: string) => `document.querySelector('[data-step="${name}"]')`;
-const messageText = () => page.text("[data-message]");
+/**
+ * A stop's text without 回報問題 on its last line (card-proof.md: under every stop that is an error, whose own
+ * checks are `checkReport`'s), so that the checks of the sentences read the sentences.
+ */
+const withoutReport = (text: string): string => (text.endsWith(`\n${C.stops.report}`) ? text.slice(0, -(C.stops.report.length + 1)) : text);
+const messageText = async () => withoutReport(await page.text("[data-message]"));
 const waitStep = (name: string, what: string, ms = 30_000) => page.waitFor(step(name), what, ms);
 const whereText = () => page.text("[data-where]");
 /** The href of each link on the screen. */
@@ -451,7 +456,7 @@ async function watchList(): Promise<void> {
 async function readCard(label = C.read.read_card): Promise<{ done: boolean; item: string; why: string; message: string }> {
   await watchList();
   await page.clickButton(label);
-  return page.waitFor<{ done: boolean; item: string; why: string; message: string }>(
+  const r = await page.waitFor<{ done: boolean; item: string; why: string; message: string }>(
     `(() => {
       const m = document.querySelector('[data-message]')?.innerText;
       if (m) return { done: false, item: "", why: "", message: m };
@@ -464,6 +469,7 @@ async function readCard(label = C.read.read_card): Promise<{ done: boolean; item
     "step 2's list to end",
     30_000,
   );
+  return { ...r, why: withoutReport(r.why), message: withoutReport(r.message) };
 }
 
 /** The states step 2's list went through, each "state,state,…" ("-" for none). */
@@ -655,7 +661,7 @@ async function waitDoneOrMessage(): Promise<{ done: boolean; main: string; messa
     120_000,
   );
   const halted = await page.eval<string>(`document.querySelector('[data-list="progress"] [data-state="halt"]')?.dataset.item ?? ""`);
-  const message = (await page.text("[data-why]")) || (await messageText());
+  const message = withoutReport(await page.text("[data-why]")) || (await messageText());
   return { done: r === "done", main: await page.text(), message, item: halted };
 }
 
@@ -1548,7 +1554,7 @@ await tryStep("the server finds 3 records today when the list is sent (daily_lim
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}\n${C.stops.report}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
   await checkReport("daily_limit", id);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
   check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id && refused("daily_limit", id), `the request ID on the screen (${id}) is the response's, and the Worker answered it daily_limit`);
@@ -1911,7 +1917,7 @@ await tryStep("5 switches: step 4 says none is left; another account typed anywa
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${C.stops.switch_limit}\n${fill(C.stops.request_id, { request_id: id })}\n${C.stops.report}`, `the record rules' switch_limit, under 送出: ${JSON.stringify(d.message)}`);
+  check(!d.done && d.item === "submit" && d.message === `${C.stops.switch_limit}\n${fill(C.stops.request_id, { request_id: id })}`, `the record rules' switch_limit, under 送出: ${JSON.stringify(d.message)}`);
   await checkReport("switch_limit", id);
   check((await recordCount()) === before && refused("switch_limit"), "nothing appended; the Worker answered switch_limit");
   await screenshot("switch-limit-5-progress");
@@ -1978,8 +1984,9 @@ async function toPin(card: FakeCardSpec): Promise<void> {
 await tryStep("a wrong PIN that locks the card", async () => {
   await toPin(lockable.spec());
   await confirmPin("000000");
-  const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the message");
+  const m = withoutReport(await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the message"));
   check(m === C.stops.card_locked, `locked: "${m}"`);
+  await checkReport("locked", null);
   check(await pinGone(), "locked: the PIN is nowhere");
   const b = await buttons();
   check(b.find((x) => x.text === C.common.back)?.disabled === false && b.find((x) => x.text === C.pin.confirm_card)?.disabled === true, `locked: 上一步 (to read the card again); 確認卡片 cannot be pressed ${JSON.stringify(b)}`);
@@ -2010,7 +2017,7 @@ await tryStep("a card's state the page cannot read (no platforms): stopped under
   const undo = await rewrite("*/api/v1/card-state", (b) => void delete b.platforms);
   try {
     await confirmPin(PIN);
-    const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText || null`, "the message");
+    const m = withoutReport(await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText || null`, "the message"));
     const id = await page.text("[data-request-id]");
     check(m.startsWith(fill(C.stops.server_unreadable, { code: "malformed_response" })), `card-state without platforms: "${m}" (${id})`);
   } finally {
@@ -2139,13 +2146,19 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
 });
 
 /**
- * 回報問題 under a stop with a request ID (card-proof.md, 後端回錯誤時): the
- * one link of the message that holds the request ID, to the feedback page in a new tab, with that ID
- * after the # and nothing else, no other ID of the card proof's.
+ * 回報問題 under a stop that is an error (card-proof.md, 後端回錯誤時): the last line of the stop's text, a link to
+ * the feedback page in a new tab, with the stop's request ID after the # if it has one (`id`), and no other ID.
  */
-async function checkReport(label: string, id: string): Promise<void> {
-  const links = await page.eval<string[]>(`[...(document.querySelector('[data-request-line]')?.parentElement?.querySelectorAll('a') ?? [])].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`);
-  check(/^[0-9a-f]{16}$/.test(id) && JSON.stringify(links) === JSON.stringify([`${C.stops.report} /feedback#${id} _blank noopener noreferrer`]), `${label}: 回報問題 opens /feedback#${id} in a new tab, and nothing else ${JSON.stringify(links)}`);
+async function checkReport(label: string, id: string | null): Promise<void> {
+  const links = await page.eval<string[]>(`[...document.querySelectorAll('[data-report]')].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel, a.nextSibling === null].join(" "))`);
+  const href = id === null ? "/feedback" : `/feedback#${id}`;
+  check((id === null || /^[0-9a-f]{16}$/.test(id)) && JSON.stringify(links) === JSON.stringify([`${C.stops.report} ${href} _blank noopener noreferrer true`]), `${label}: 回報問題 last, opening ${href} in a new tab, and nothing else ${JSON.stringify(links)}`);
+}
+
+/** No 回報問題 under a stop that is no error: paused, too many people (card-proof.md, 後端回錯誤時). */
+async function checkNoReport(label: string): Promise<void> {
+  const n = await page.eval<number>(`document.querySelectorAll('[data-report]').length`);
+  check(n === 0, `${label}: no 回報問題 (${n})`);
 }
 
 /** A case that stops on step 2, before the PIN is asked: the reason under its item. */
@@ -2164,14 +2177,13 @@ async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected
   check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
   if (o.requestId) {
     check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
-    check(r.why.split("\n")[2] === C.stops.report, `${label}: 回報問題 on the line after it: "${r.why}"`);
     await checkReport(label, await page.text("[data-request-id]"));
-  }
+  } else await checkReport(label, null);
   const list = await items("read");
   const at = READ_KEYS.indexOf(item);
   check(list[at]?.st === C.common.halted && list.slice(at + 1).every((i) => i.state === ""), `${label}: 停在這裡, nothing after it ${JSON.stringify(list.map((i) => i.state))}`);
   if (o.link) {
-    const links = await page.eval<string[]>(`[...document.querySelectorAll('main a')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
+    const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
     check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
   }
   if (o.screenshot) await screenshot(o.screenshot);
@@ -2559,6 +2571,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await setPaused(true);
     const r = await readCard();
     check(!r.done && r.item === "server" && r.why.startsWith(C.stops.paused), `step 2, stopped on the way: under 連上島民證明的伺服器 "${r.why}" (${r.item})`);
+    await checkNoReport("paused");
     check((await buttonTexts()).includes(C.read.read_again), `step 2, stopped: 再讀一次卡片, as every stop of step 2 ${JSON.stringify(await buttonTexts())}`);
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "step 2, stopped: no PIN field");
     await screenshot("paused-2-read");
@@ -2581,6 +2594,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
     check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused), `step 5, stopped: under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    await checkNoReport("paused");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([A.restart]), `step 5, stopped: 回到開頭 only ${JSON.stringify(await buttonTexts())}`);
     check(refused("paused") && componentCount("MakeSignature") === signs && (await recordCount()) === records, "step 5, stopped: the server answered paused; no second signature, nothing recorded");
     await screenshot("paused-5-progress");
@@ -2699,6 +2713,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     await page.waitFor(`document.querySelector('[data-retry]') || null`, "step 3: 再試一次", 30_000);
     const m = await page.text("[data-message]");
     check(m.startsWith(C.stops.too_many), `step 3, card state busy: "${m}"`);
+    await checkNoReport("too many");
     check(componentCount("MakeSignature") === signs + 1 && (await pinGone()), "step 3, card state busy: the card signed once, the PIN is nowhere on the page");
     await screenshot("busy-3-pin");
     await page.clickButton(C.progress.retry);
@@ -2718,6 +2733,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
     check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many), `step 5, challenge rate limited: under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.progress.back, C.progress.retry]), `step 5, challenge rate limited: 回到上一步 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
     check(componentCount("MakeSignature") === signs, "step 5, challenge rate limited: no second signature");
     await screenshot("busy-5-challenge");
@@ -2744,6 +2760,7 @@ await tryStep("too many people at the submission: 再試一次 sends the same re
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
     check(!d.done && d.item === "submit" && d.message.startsWith(C.stops.too_many), `the submission busy: under 送出 "${d.message}" (${d.item})`);
+    await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again, C.progress.retry]), `the submission busy: 再讀一次卡片 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
     const signs = componentCount("MakeSignature");
     await page.clickButton(C.progress.retry);
@@ -2772,6 +2789,7 @@ await tryStep("the proof log overloaded (the Worker's own 503 busy): the screen 
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
     check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many) && refused("busy"), `overloaded: as when rate limited, under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.progress.back, C.progress.retry]), `overloaded: 回到上一步 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
   } finally {
     await worker.overloadProofLog(false);

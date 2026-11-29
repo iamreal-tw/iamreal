@@ -33,9 +33,9 @@
 // step 1, why); and the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
 // stops.component_unreachable, to the site's page /prepare); and, under a
-// stop with a request ID, stops.report to the site's feedback page with that
-// ID after the # (reportHref), which the page puts in the text and no
-// request carries. The new tab gets the account typed, a fixed address or
+// stop that is an error, stops.report to the site's feedback page, with the
+// stop's request ID after the # if it has one (reportHref), which the page
+// puts in the text and no request carries. The new tab gets the account typed, a fixed address or
 // that ID and nothing else; this page
 // loads nothing from the platform, and asks for no location.
 //
@@ -130,14 +130,14 @@ function say(s: Sentence): DocumentFragment {
 }
 
 /**
- * The feedback page, with a request ID after the # (card-proof.md, step 5, the request ID;
- * ADR-0041): the page puts it in the text, where the cardholder sees it and
- * can take it out. A browser sends nothing after the # to any server, and the
- * link carries no other ID.
+ * The feedback page; with the stop's request ID after the # when it has one
+ * (card-proof.md, step 5, the request ID; ADR-0041): the page puts it in the
+ * text, where the cardholder sees it and can take it out. A browser sends
+ * nothing after the # to any server, and the link carries no other ID.
  */
-const reportHref = (requestId: string): string => `/feedback#${requestId}`;
+const reportHref = (requestId: string | undefined): string => (requestId ? `/feedback#${requestId}` : "/feedback");
 
-/** A message: the sentence (or the code alone), the help link, the request ID on a line of its own, and the link to report it (stops.report) under it. */
+/** A message: the sentence (or the code alone), the help link, the request ID on a line of its own, and under them the link to report an error (stops.report). */
 function messageNodes(m: Message): Node[] {
   const out: Node[] = [];
   if ("code" in m) out.push(el("code", { attrs: { "data-code": "" } }, m.code));
@@ -147,8 +147,9 @@ function messageNodes(m: Message): Node[] {
     const line = parts(COPY.stops.request_id, { request_id: m.requestId }).map((p) =>
       p.placeholder === null ? p.text : el("code", { class: "request-id", attrs: { "data-request-id": "" } }, p.text),
     );
-    out.push(el("br"), el("span", { attrs: { "data-request-line": "" } }, ...line), el("br"), newTab(reportHref(m.requestId), { "data-report": "" }, COPY.stops.report));
+    out.push(el("br"), el("span", { attrs: { "data-request-line": "" } }, ...line));
   }
+  if (m.report) out.push(el("br"), newTab(reportHref(m.requestId), { "data-report": "" }, COPY.stops.report));
   return out;
 }
 
