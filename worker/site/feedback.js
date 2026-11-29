@@ -130,6 +130,13 @@ const SCREENSHOT_LONG_SIDE = 2000;
 // The browser's own canvas does it; nothing else is loaded. What is sent is
 // what was made here, never the file chosen, nor its name.
 //
+// Each is shown as it was made, as a thumbnail in a row of them
+// (feedback.md, 選好的截圖): the picture that is sent, read back from what was
+// made and drawn on a canvas of its own, its middle square, so that what is
+// seen is what goes. A canvas, not an image: the page loads images of this
+// site only (its Content-Security-Policy, src/headers.ts), and nothing more
+// is sent for a thumbnail. A cell says 處理中 until its picture is made.
+//
 // One request, to `POST /api/v1/feedback` of this site, when the button is
 // pressed: the text, the email if one was written, and the device's fields
 // (the privacy page says which; the form does not list them), as JSON; with
@@ -145,6 +152,8 @@ const SCREENSHOT_LONG_SIDE = 2000;
 // browser does not send what is after the # to any server. It goes with the
 // feedback only as a part of the text, if the sender leaves it there.
 const REQUEST_ID = /^#([0-9a-f]{1,64})$/;
+/** A thumbnail's side, in the canvas's pixels: twice the widest a cell is shown (a third of the form's measure), for a screen of two pixels to one. */
+const THUMBNAIL_SIDE = 384;
 const form = document.getElementById("feedback");
 if (form !== null) {
   const text = form.querySelector("textarea");
@@ -175,10 +184,14 @@ if (form !== null) {
   let sending = false;
   /** Whether the sentence shown is the one this script showed for a text over the limit, which it takes away again when the text is within it. */
   let shownTooLong = false;
-  /** The screenshots made anew, in the order chosen: each the name of the file it was made from, shown and not sent, and what was made. */
+  /**
+   * The screenshots, in the order chosen: each a cell of the row from when
+   * it is chosen, with what was made of it and its thumbnail, or neither
+   * while it is being made. One that cannot be made is taken out.
+   */
   const shots = [];
-  /** How many chosen files are being made anew: until they are, the feedback is not sent. */
-  let making = 0;
+  /** How many are being made anew: until they are, the feedback is not sent. */
+  const making = () => shots.filter((shot) => shot.made === null).length;
   /** The sentence shown above the button, or none. */
   const tell = (sentence) => {
     errorLine.textContent = sentence ?? "";
@@ -188,8 +201,8 @@ if (form !== null) {
   const tooLong = () => [...text.value].length > MESSAGE_MOST;
   const update = () => {
     counter.textContent = String([...text.value].length);
-    if (!sending) button.disabled = text.value.trim() === "" || tooLong() || making > 0;
-    pick.disabled = sending || shots.length + making >= SCREENSHOTS_MOST;
+    if (!sending) button.disabled = text.value.trim() === "" || tooLong() || making() > 0;
+    pick.disabled = sending || shots.length >= SCREENSHOTS_MOST;
     if (tooLong()) {
       tell(sentences.messageTooLong);
       shownTooLong = true;
@@ -199,26 +212,40 @@ if (form !== null) {
   for (const shown of [button, counter.parentElement, pick]) shown.hidden = false;
   update();
 
-  /** The list of the screenshots: each file's name, and its button that removes it. */
+  /**
+   * The row of the screenshots (feedback.md, the screenshots chosen): a cell each, in their order.
+   * One being made says so; one made is its thumbnail and, under it, the
+   * button that removes it. A screen reader reads each by its place in the
+   * row, which is counted again when one is removed.
+   */
   const showShots = () => {
     list.replaceChildren(
-      ...shots.map((shot) => {
+      ...shots.map((shot, at) => {
         const item = document.createElement("li");
-        const name = document.createElement("span");
-        name.textContent = shot.name;
+        if (shot.made === null) {
+          const wait = document.createElement("span");
+          wait.className = "making";
+          wait.textContent = sentences.making;
+          item.append(wait);
+          return item;
+        }
+        const number = String(at + 1);
+        const { thumbnail } = shot;
+        thumbnail.setAttribute("aria-label", sentences.screenshot.replace("{number}", number));
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "remove";
         remove.textContent = sentences.remove;
+        remove.setAttribute("aria-label", sentences.removeScreenshot.replace("{number}", number));
         remove.addEventListener("click", () => {
-          const at = shots.indexOf(shot);
-          if (at >= 0) shots.splice(at, 1);
+          const i = shots.indexOf(shot);
+          if (i >= 0) shots.splice(i, 1);
           tell(undefined);
           showShots();
           update();
           pick.focus();
         });
-        item.append(name, " ", remove);
+        item.append(thumbnail, remove);
         return item;
       }),
     );
@@ -274,11 +301,32 @@ if (form !== null) {
     return null;
   };
 
-  /** One file chosen, made anew and listed; or the name of the sentence of why it is not. */
-  const take = async (file) => {
-    if (shots.length + making >= SCREENSHOTS_MOST) return "messageScreenshotsMost";
-    making++;
+  /**
+   * The thumbnail of what was made: its middle square, drawn on a canvas
+   * THUMBNAIL_SIDE pixels a side, which the page shows at the cell's size.
+   */
+  const thumbnailOf = async (made) => {
+    const picture = await createImageBitmap(made);
+    const side = Math.min(picture.width, picture.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = THUMBNAIL_SIDE;
+    canvas.setAttribute("role", "img");
+    canvas.getContext("2d").drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE);
+    picture.close();
+    return canvas;
+  };
+
+  /** One file chosen, made anew into its cell; or, its cell taken out, the name of the sentence of why it is not. */
+  const take = async (file, shot) => {
+    const why = await makeOf(file, shot);
+    if (why !== undefined) shots.splice(shots.indexOf(shot), 1);
+    showShots();
     update();
+    return why;
+  };
+
+  /** What `take` makes of a file, into its cell; or the name of the sentence of why it is not. */
+  const makeOf = async (file, shot) => {
     try {
       const type = typeOf(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
       if (type === null) return "messageScreenshotType";
@@ -291,14 +339,11 @@ if (form !== null) {
       const made = await makeAnew(picture, type);
       picture.close();
       if (made === null) return "messageScreenshotTooLarge";
-      shots.push({ name: file.name, made });
-      showShots();
+      shot.thumbnail = await thumbnailOf(made);
+      shot.made = made;
       return undefined;
     } catch {
       return "messageScreenshotType";
-    } finally {
-      making--;
-      update();
     }
   };
 
@@ -308,9 +353,18 @@ if (form !== null) {
     // So that the same file can be chosen again after it is removed.
     files.value = "";
     tell(undefined);
+    // A cell for each, in the order chosen, as long as there is room: those over the most are not taken.
+    const cells = chosen.map(() => {
+      if (shots.length >= SCREENSHOTS_MOST) return null;
+      const shot = { made: null, thumbnail: null };
+      shots.push(shot);
+      return shot;
+    });
+    showShots();
+    update();
     let problem;
-    for (const file of chosen) {
-      const why = await take(file);
+    for (const [i, file] of chosen.entries()) {
+      const why = cells[i] === null ? "messageScreenshotsMost" : await take(file, cells[i]);
       problem ??= why;
     }
     if (problem !== undefined) tell(sentences[problem]);

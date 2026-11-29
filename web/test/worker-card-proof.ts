@@ -51,10 +51,14 @@
 //    it; over 4,000 characters it says so and 送出 is disabled; a feedback
 //    sent is the one the Worker's bucket then holds, and the form gives way
 //    to 收到了; with screenshots, a JPEG longer than 2,000 pixels with a
-//    place and a camera in its EXIF and a PNG, each is kept as it was made
-//    anew in the browser: no EXIF, no longer than 2,000 pixels, no larger
-//    than 1 MiB; a file that is not a PNG or a JPEG is not taken, and says
-//    so; 移除 takes one away; on a full day it says so and stays. Opened as a
+//    place, a camera and a turn in its EXIF and a PNG, each is kept as it
+//    was made anew in the browser: no EXIF, turned as it is to be seen, no
+//    longer than 2,000 pixels, no larger than 1 MiB; each is shown as a
+//    thumbnail of what is sent (選好的截圖), square, named for a screen reader
+//    by its place in the row, with 處理中 and 送出 disabled while it is
+//    being made; a file that is not a PNG or a JPEG is not taken, and says
+//    so; 移除 takes one away, and the rest are numbered again; on a full day
+//    it says so and stays. Opened as a
 //    card proof that stopped opens it, with a request ID after the #: the ID
 //    is the box's first line, with the sentence that says what it is for; no
 //    request holds it, and with the line deleted the feedback kept has it
@@ -682,7 +686,8 @@ try {
       ).split(",")[1]!,
       "base64",
     );
-  const photo = withExifPlace(await drawn(3000, 2000, "image/jpeg"), 25.0478, 121.5319);
+  // Turned a quarter clockwise (EXIF orientation 6): it is to be seen 2,000 pixels wide and 3,000 high.
+  const photo = withExifPlace(await drawn(3000, 2000, "image/jpeg"), 25.0478, 121.5319, 6);
   const photoPath = join(out, "photo-with-place.jpg");
   writeFileSync(photoPath, photo);
   const screen = await drawn(1170, 2532, "image/png", true);
@@ -693,19 +698,37 @@ try {
   check(holds(photo, "Exif") && holds(photo, EXIF_CAMERA) && jpegMarkers(photo).includes(0xe1) && jpegSize(photo).width === 3000, "the photo chosen has a place and a camera in its EXIF, and is 3,000 pixels wide");
   await form.goto(`${ORIGIN}/feedback`);
   await form.waitFor<boolean>(`!document.querySelector('#feedback button[type="submit"]').hidden`, "the form's script to show its button", 5_000);
-  const listed = (): Promise<string[]> => form.eval<string[]>(`[...document.querySelectorAll("[data-screenshots] li span")].map((s) => s.textContent)`);
+  /** The thumbnails shown (選好的截圖), by the names a screen reader reads of each and of its 移除. */
+  const listed = (): Promise<string[]> => form.eval<string[]>(`[...document.querySelectorAll("[data-screenshots] li [role=img]")].map((i) => i.getAttribute("aria-label"))`);
+  const removes = (): Promise<string[]> => form.eval<string[]>(`[...document.querySelectorAll("[data-screenshots] li .remove")].map((b) => b.textContent + "|" + b.getAttribute("aria-label"))`);
+  const [making] = feedbackBlock("選好的截圖", 0);
+  const [thumbnailName, removeName] = feedbackBlock("選好的截圖", 1) as [string, string];
+  const named = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => name.replace("{number}", String(i + 1)));
+  // A text, so that 送出 is held back by the screenshots being made and nothing else.
+  await form.type("#feedback-message", "第 3 步的畫面，附兩張截圖。");
+  // Each change of the row, as it is: the cells with no thumbnail yet, and whether 送出 is disabled then.
+  await form.eval(`(() => {
+    window.rowSeen = [];
+    const row = document.querySelector("[data-screenshots]");
+    new MutationObserver(() => window.rowSeen.push({ making: [...row.children].filter((c) => c.querySelector("canvas") === null).map((c) => c.textContent), disabled: document.querySelector('#feedback button[type="submit"]').disabled })).observe(row, { childList: true, subtree: true });
+  })()`);
   await choose([photoPath, screenPath, screenPath]);
-  await form.waitFor<boolean>(`document.querySelectorAll("[data-screenshots] li").length === 3`, "three screenshots to be listed", 20_000);
-  check(JSON.stringify(await listed()) === JSON.stringify(["photo-with-place.jpg", "screen.png", "screen.png"]) && (await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)), `three chosen are listed by their files' names, and 選擇截圖 is disabled: ${JSON.stringify(await listed())}`);
+  await form.waitFor<boolean>(`document.querySelectorAll("[data-screenshots] li canvas").length === 3`, "three thumbnails to be shown", 20_000);
+  check(JSON.stringify(await listed()) === JSON.stringify(named(thumbnailName, 3)) && JSON.stringify(await removes()) === JSON.stringify(named(removeName, 3).map((n) => `移除|${n}`)) && (await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)), `three chosen are three thumbnails, named 截圖 1 to 3, each with its 移除 (移除截圖 1 to 3), and 選擇截圖 is disabled: ${JSON.stringify([await listed(), await removes()])}`);
+  check(!(await form.text("#feedback")).includes("photo-with-place.jpg") && !(await form.text("#feedback")).includes("screen.png"), "no file's name is shown");
+  const rowSeen = await form.eval<{ making: string[]; disabled: boolean }[]>("window.rowSeen");
+  check(rowSeen.some((r) => r.making.length > 0 && r.making.every((t) => t === making)) && rowSeen.every((r) => r.making.length === 0 || r.disabled), `while one is being made its cell says ${making}, and 送出 is disabled: ${JSON.stringify(rowSeen)}`);
+  const cells = await form.eval<{ width: number; height: number; top: number; enlarges: boolean }[]>(`[...document.querySelectorAll("[data-screenshots] li canvas")].map((i) => { const r = i.getBoundingClientRect(); return { width: Math.round(r.width), height: Math.round(r.height), top: Math.round(r.top), enlarges: i.closest("a, button") !== null || i.tabIndex >= 0 }; })`);
+  check(cells.every((c) => c.width > 0 && c.width === c.height && c.width === cells[0]!.width && c.top === cells[0]!.top && !c.enlarges), `the thumbnails are squares of one size, in one row, and none is a link or a button: ${JSON.stringify(cells)}`);
   await choose([screenPath]);
   const fourth = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why a fourth is not taken", 10_000).catch(() => "");
   check(fourth === screenshotSentences[0] && (await listed()).length === 3, `a fourth: ${fourth}, and it is not listed`);
-  await form.eval(`document.querySelectorAll("[data-screenshots] li .remove")[2].click()`);
-  check((await listed()).length === 2 && !(await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)) && (await form.text("[data-error]")) === "", "移除 takes one away: two are left, 選擇截圖 is enabled again, and the sentence is gone");
+  await form.eval(`document.querySelectorAll("[data-screenshots] li .remove")[1].click()`);
+  check(JSON.stringify(await listed()) === JSON.stringify(named(thumbnailName, 2)) && JSON.stringify(await removes()) === JSON.stringify(named(removeName, 2).map((n) => `移除|${n}`)) && !(await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)) && (await form.text("[data-error]")) === "", `移除 takes the second away: two are left, numbered 1 and 2 again, 選擇截圖 is enabled again, and the sentence is gone: ${JSON.stringify([await listed(), await removes()])}`);
   await choose([notImagePath]);
   const notImage = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why a file that is not an image is not taken", 10_000).catch(() => "");
   check(notImage === screenshotSentences[1] && (await listed()).length === 2, `an HTML file named .png: ${notImage}, and it is not listed`);
-  await form.type("#feedback-message", "第 3 步的畫面，附兩張截圖。");
+  await shot(form, "feedback-screenshots-desktop.png", 1100);
   await shot(form, "feedback-screenshots-phone.png", 390);
   await form.click('#feedback button[type="submit"]');
   const sentWithShots = await form.waitFor<boolean>(`!document.querySelector("[data-done]").hidden`, "the form with screenshots to say it was received", 20_000).catch(() => false);
@@ -720,8 +743,24 @@ try {
   if (keptPhoto !== undefined) {
     const photoSize = jpegSize(keptPhoto.bytes);
     check(!jpegMarkers(keptPhoto.bytes).includes(0xe1) && !holds(keptPhoto.bytes, "Exif") && !holds(keptPhoto.bytes, EXIF_CAMERA), `the photo kept has no EXIF, neither the place nor the camera (its segments: ${jpegMarkers(keptPhoto.bytes).map((m) => m.toString(16)).join(" ")})`);
-    check(photoSize.width === 2000 && photoSize.height === 1333 && keptPhoto.bytes.length <= 1_048_576, `the photo kept is 2,000 pixels on its long side, and 1 MiB at most: ${photoSize.width}×${photoSize.height}, ${keptPhoto.bytes.length} bytes`);
+    check(photoSize.width === 1333 && photoSize.height === 2000 && keptPhoto.bytes.length <= 1_048_576, `the photo kept is turned as its EXIF says, 2,000 pixels on its long side, and 1 MiB at most: ${photoSize.width}×${photoSize.height}, ${keptPhoto.bytes.length} bytes`);
   }
+  // Each thumbnail, pixel for pixel, is the middle square of the picture kept (選好的截圖), not of the file chosen: the photo's, turned as it is sent.
+  const sent = shotsKept.map((o) => ({ type: o.contentType, base64: Buffer.from(o.bytes).toString("base64") }));
+  const sameAsSent = await form.eval<boolean[]>(`(async () => {
+    const shown = [...document.querySelectorAll("[data-screenshots] li canvas")];
+    return Promise.all(${JSON.stringify(sent)}.map(async ({ type, base64 }, i) => {
+      const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type }));
+      const side = Math.min(picture.width, picture.height);
+      const c = document.createElement("canvas");
+      c.width = c.height = shown[i].width;
+      c.getContext("2d").drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, c.width, c.height);
+      const want = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      const got = shown[i].getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      return shown.length === ${sent.length} && want.length === got.length && want.every((v, j) => v === got[j]);
+    }));
+  })()`);
+  check(sameAsSent.length === 2 && sameAsSent.every(Boolean), `each thumbnail is the picture sent, in its order: ${JSON.stringify(sameAsSent)}`);
   const keptScreen = shotsKept.find((o) => o.contentType === "image/png");
   if (keptScreen !== undefined) {
     const screenSize = pngSize(keptScreen.bytes);

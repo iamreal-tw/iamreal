@@ -14,7 +14,7 @@
 // puts it (feedback.md, 從過卡出錯的畫面打開時), and the server gets it only as
 // a part of the text, if the sender leaves it there. So are the screenshots:
 // the script makes each anew in the browser when it is chosen (ADR-0041),
-// and lists them in the empty list here.
+// and shows what it made, a thumbnail each, in the empty list here.
 import { MESSAGE_MOST } from "../feedback-limits.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -42,7 +42,7 @@ export function feedbackPage(): Document {
 <h1 class="title">意見回饋</h1>
 <p>哪裡不好用、哪裡看不懂，或有改進的想法，歡迎告訴我們。</p>
 </section>
-<form id="feedback" method="post" action="/feedback" novalidate data-sending="送出中……" data-remove="移除" data-request-line="請求編號：{request_id}"${messages}>
+<form id="feedback" method="post" action="/feedback" novalidate data-sending="送出中……" data-remove="移除" data-making="處理中" data-screenshot="截圖 {number}" data-remove-screenshot="移除截圖 {number}" data-request-line="請求編號：{request_id}"${messages}>
 <label for="feedback-message">想告訴我們的事</label>
 <textarea id="feedback-message" name="message" rows="10" aria-describedby="feedback-message-note"></textarea>
 <p class="small count" hidden><span data-count>0</span> / ${MESSAGE_MOST_WRITTEN}</p>

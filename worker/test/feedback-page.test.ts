@@ -40,8 +40,8 @@ describe("the feedback page", () => {
     const { status, page, res } = await getPage(worker, "/feedback");
     assert.equal(status, 200);
     checkVisitorHeaders("/feedback", res, { cache: "public, max-age=60", script: true });
-    // The screenshots chosen, each with its 移除, are listed by the script; the page has an empty list.
-    wantLines(page, copyLines(block("feedback.md", "頁面"), "{file}", "", "移除", ""));
+    // The screenshots chosen, each with its 移除, are shown by the script (選好的截圖); the page has an empty list.
+    wantLines(page, copyLines(block("feedback.md", "頁面")));
     assert.ok(page.includes("<title>意見回饋｜島民證明</title>"));
     assert.ok(!page.includes('property="og:title"'), "no link preview");
     checkNavAndFoot("/feedback", page);
@@ -92,7 +92,17 @@ describe("the feedback page", () => {
       assert.equal(data(page, `message-${name}`), sentence, `${reason}: data-message-${name}`);
     }
     assert.equal(data(page, "remove"), "移除");
-    assert.match(block("feedback.md", "頁面").join("\n"), /\{file\}　\[ 移除 \]/);
+    assert.match(copySection("feedback.md", "選好的截圖"), /下面是「移除」/);
+  });
+
+  test("the words of the screenshots chosen (選好的截圖) are feedback.md's, on the form: 處理中 in a cell being made, and the names a screen reader reads of a thumbnail and of its 移除", async () => {
+    const { page } = await getPage(worker, "/feedback");
+    assert.deepEqual(block("feedback.md", "選好的截圖", 0), ["處理中"]);
+    assert.equal(data(page, "making"), "處理中");
+    const [thumbnail, remove] = block("feedback.md", "選好的截圖", 1);
+    assert.equal(data(page, "screenshot"), thumbnail);
+    assert.equal(data(page, "remove-screenshot"), remove);
+    assert.deepEqual([thumbnail, remove], ["截圖 {number}", "移除截圖 {number}"], "the names #643 gives them");
   });
 
   test("its screenshots: PNG and JPEG are what can be chosen, several at a time; the button to choose them and their list, hidden until the script shows them", async () => {
