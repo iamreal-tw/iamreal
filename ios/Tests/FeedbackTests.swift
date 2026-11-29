@@ -1,5 +1,7 @@
 import Foundation
 import ImageIO
+import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import IamrealApp
@@ -187,6 +189,88 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(none.fields, ["client": "ios"])
         XCTAssertEqual(none.written(appCopy: appCopy, joiner: "、"), "iOS app")
         XCTAssertEqual(device.fields, ["client": "ios", "app_version": "2026.11.21", "os_version": "18.1", "model": "iPhone15,2"])
+    }
+
+    // The keyboard -----------------------------------------------------------------------
+
+    /// The form as a phone shows it, scrolled, in a window of the app: the
+    /// text's return is a new line, the Email's the system's 完成; a drag
+    /// down the screen pulls the keyboard down; a tap anywhere but in a field
+    /// or by one puts it away and goes on to what it was on; with the keyboard away the
+    /// screen scrolls down to 送出. The tap itself is the real-device check's:
+    /// a test cannot make the system's touches.
+    func testTheKeyboardGoesAwayByADragOrATapAndLeavesTheSendButtonInSight() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let pages = pages()
+        pages.openSettings()
+        pages.open(.feedback)
+        let host = UIHostingController(rootView: FeedbackView(pages: pages, form: try XCTUnwrap(pages.feedback)))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+
+        func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+        let views = all(window)
+        let text = try XCTUnwrap(views.compactMap { $0 as? UITextView }.first)
+        let email = try XCTUnwrap(views.compactMap { $0 as? UITextField }.first)
+        XCTAssertEqual(text.returnKeyType, .default, "the text's return is a new line")
+        XCTAssertEqual(email.returnKeyType, .done, "the last field's return puts the keyboard away")
+        let screen = try XCTUnwrap(views.compactMap { $0 as? UIScrollView }.first { !($0 is UITextView) && $0.contentSize.height > 844 })
+        if #available(iOS 16, *) {
+            // SwiftUI's interactively: the keyboard follows the finger, with what is above it.
+            XCTAssertTrue([.interactive, .interactiveWithAccessory].contains(screen.keyboardDismissMode), "a drag down pulls the keyboard down, as in Messages")
+        }
+
+        // Watching the window, only while the form is in it.
+        let tapAway = try XCTUnwrap(views.compactMap { $0 as? TapAwayView }.first)
+        XCTAssertTrue(window.gestureRecognizers?.contains(tapAway.tap) == true)
+        XCTAssertFalse(tapAway.tap.cancelsTouchesInView, "a tap on a button or the picker still works")
+        func away(_ point: CGPoint, on view: UIView? = nil) -> Bool {
+            TapAwayView.putsTheKeyboardAway(at: point, on: view ?? host.view, screen: host.view)
+        }
+        let textBox = text.convert(text.bounds, to: window)
+        let emailBox = email.convert(email.bounds, to: window)
+        XCTAssertFalse(away(CGPoint(x: textBox.midX, y: textBox.midY), on: text), "in the text")
+        XCTAssertFalse(away(CGPoint(x: emailBox.midX, y: emailBox.midY), on: email), "in the Email")
+        // The box drawn around a field is larger than the field: a tap by it is one on the field.
+        XCTAssertFalse(away(CGPoint(x: emailBox.minX - 10, y: emailBox.minY - 10)))
+        XCTAssertFalse(away(CGPoint(x: textBox.maxX + 8, y: textBox.maxY + 8)))
+        XCTAssertTrue(away(CGPoint(x: emailBox.midX, y: emailBox.minY - TapAwayView.margin - 4)), "the field's label above it")
+        XCTAssertTrue(away(CGPoint(x: 20, y: 10)), "the header")
+        // What the system draws over the screen, as the menu of 貼上: not the screen's.
+        let over = UIView(frame: window.bounds)
+        window.addSubview(over)
+        XCTAssertFalse(away(CGPoint(x: 20, y: 10), on: over))
+        over.removeFromSuperview()
+        if #available(iOS 16, *) {
+            XCTAssertEqual(text.keyboardDismissMode, .none, "a drag in the text scrolls it, and leaves the keyboard")
+        }
+
+        for field in [text as UIView, email] {
+            XCTAssertTrue(field.becomeFirstResponder())
+            XCTAssertTrue(field.isFirstResponder)
+            tapAway.tapped()
+            XCTAssertFalse(field.isFirstResponder, "a tap outside the fields puts the keyboard away")
+        }
+
+        // With the keyboard away the screen is the window's whole height again, and scrolls to its end,
+        // where 送出 is (app.md, "意見回饋"). SwiftUI's button is not found from here: where it is
+        // is the order of the form, and the real-device check's.
+        try await Task.sleep(nanoseconds: 500_000_000)
+        // A keyboard is over 200 points high; SwiftUI keeps a few of its own.
+        XCTAssertLessThan(screen.adjustedContentInset.bottom, 100, "no keyboard over the bottom of the screen")
+        let end = screen.contentSize.height - screen.bounds.height
+        screen.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(screen.contentOffset.y + screen.bounds.height, screen.contentSize.height, accuracy: 1)
+        XCTAssertEqual(screen.convert(screen.bounds, to: window).maxY, window.bounds.maxY, accuracy: 1, "the screen ends at the window's bottom")
+
+        window.rootViewController = nil
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(window.gestureRecognizers?.contains(tapAway.tap) == true, "no longer watched once the form is left")
     }
 
     func testWhatCannotBeSentIsSaidBefore() async {
