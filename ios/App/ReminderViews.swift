@@ -65,6 +65,23 @@ enum Parts {
         }
     }
 
+    /// A sentence with a link in it: only the link looks like one, as on
+    /// Android; the words around it are the text's (design/DESIGN.md, the
+    /// components: links). `small`: in small print, as a note.
+    static func linkedSentence(_ before: String, _ link: String, _ after: String, small: Bool = false, action: @escaping () -> Void) -> some View {
+        let size = small ? Theme.sizeSmall : Theme.sizeBody
+        let colour = small ? Theme.mute.color : Theme.ink.color
+        return SwiftUI.Button(action: action) {
+            (Text(before).foregroundColor(colour)
+                + Text(link).font(Theme.body(size, Theme.weightHeading)).underline().foregroundColor(Theme.you.color)
+                + Text(after).foregroundColor(colour))
+                .font(Theme.body(size))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
+        }
+    }
+
     static func row<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) {
             content().frame(minHeight: 52)

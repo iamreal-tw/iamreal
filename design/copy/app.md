@@ -224,18 +224,15 @@ Android 的通知要歸在一個類別，類別的名稱顯示在手機的設定
 最多 4,000 字。請不要寫下 PIN 或身分證字號。
 
 Email（選填）
-需要進一步了解時，我們會寫信給你。不填也可以送出。
+需要進一步討論或回信時，請填寫 Email。不填也可以送出。
 
 截圖（選填）
 選擇截圖
-最多三張，PNG 或 JPEG。截圖中可能有真實姓名、PIN 的長度等個資，介意的話，請先自行打上馬賽克。我們處理時，可能把回饋的文字和截圖交給 AI 工具。
-送出前，會在你的裝置上拿掉圖片裡的拍攝地點、拍攝裝置等資料，太大的圖片會先縮小。
+最多三張，PNG 或 JPEG。我們處理時，可能把回饋的文字和截圖交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。
 截圖 {number}
 移除
 
-送出時會一起帶上：{device}
-
-回饋不會公開，收到 90 天後自動刪除。我們處理時，可能把回饋，包括你填的 Email 和附上的截圖，交給 AI 工具（Anthropic 的 Claude）；交給 AI 工具的資料不受 90 天的限制。
+回饋怎麼保存、誰看得到，見{privacy}。
 隱私權說明
 
 送出
@@ -245,18 +242,8 @@ Email（選填）
 
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
 - 選好的每一張列一行「截圖 {number}」，`{number}` 是它在列表裡的順序（1、2、3，移除一張之後重新編號），後面是「移除」。不顯示檔名，也不放縮圖：兩個 app 一樣
-- `{device}` 是下面這幾段，用「、」（`card-proof.json` 的 `confirm.platform_separator`）接起來；沒有值、或值不合格式的那一段不寫，也不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」）：
-
-```
-iOS app
-Android app
-app 版本 {app_version}
-作業系統 {os}
-手機型號 {model}
-```
-
-  例如 `iOS app、app 版本 2026.11.21、作業系統 iOS 18.1、手機型號 iPhone15,2`。第一段照客戶端是「iOS app」或「Android app」；`{os}` 是 `iOS 18.1`、`Android 14`，名字照 `feedback.md` 的表。送出的欄位是 `client`、`app_version`、`os_version`、`model`，和使用統計相同（app 的計數沒有 `os`，回饋也不送）
-- 「隱私權說明」用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`
+- 送出時一起帶上裝置的欄位 `client`（`ios`、`android`）、`app_version`、`os_version`、`model`，值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」；app 的計數沒有 `os`，回饋也不送）。沒有值、或值不合格式的那一欄不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。和網頁一樣，表單上不列出來
+- `{privacy}` 是「隱私權說明」，是連結，用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`。整句單獨一行，在「送出」上方
 - 截圖、字數、送出時按不下去的條件，和重新畫截圖的做法照 `feedback.md`「頁面」
 - 沒有「這一頁要開啟 JavaScript 才能送出」那一句
 - 鍵盤：內容的 Enter 是換行；Email 欄位的鍵盤右下角是系統的「完成」，按了收起鍵盤。往下滑動畫面時，鍵盤會跟著收起（像 iPhone 的「訊息」；iOS 16 起），點輸入框以外的地方也會收起；點到按鈕（包括「選擇截圖」）時，那個按鈕照常作用。鍵盤上方不另外加「完成」（專案擁有者 2026-11-29 實測後定的。和 `card-proof.md`「app：鍵盤」不同：那裡的欄位都是單行，按右下角的「完成」就收起；這裡內容的 Enter 用來換行，鍵盤上沒有收起的鍵）

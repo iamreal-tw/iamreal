@@ -769,10 +769,10 @@ final class ScreensTests: XCTestCase {
         // The feedback (app.md, "意見回饋"): from the settings, and from a card proof that stopped with a request ID,
         // with a screenshot chosen.
         let device = FeedbackDevice(appVersion: "2026.11.21", osVersion: "18.1", model: "iPhone15,2")
-        let blank = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()))
+        let blank = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend()))
         let drawnBlank = await Self.draw(FeedbackView(pages: pages, form: blank, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(drawnBlank), as: "app-feedback-phone")
-        let reported = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()), requestID: "3f9c2a7e5b1d4c80")
+        let reported = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend()), requestID: "3f9c2a7e5b1d4c80")
         await reported.take([FeedbackTests.picture(width: 1170, height: 2532)])
         let drawnReported = await Self.draw(FeedbackView(pages: pages, form: reported, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(drawnReported), as: "app-feedback-from-error-phone")

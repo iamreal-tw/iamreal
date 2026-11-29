@@ -4448,8 +4448,8 @@ body.feedback .screenshots .remove {
   cursor: pointer;
 }
 
-body.feedback .device,
-body.feedback .who {
+/* Its own line above 送出, set apart as the other parts of the form are (and after `form .small`, which it is too). */
+body.feedback form .privacy {
   margin-top: 28px;
 }
 

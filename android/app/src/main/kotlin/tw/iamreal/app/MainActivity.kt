@@ -293,7 +293,6 @@ class MainActivity : ComponentActivity() {
          */
         private fun feedback(context: Context): FeedbackModel = feedback ?: FeedbackModel(
             Phone.words(context),
-            model(context).copy,
             Device("android", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Build.VERSION.RELEASE ?: "", Build.MODEL ?: ""),
             send = Backend(wiring(context).site, wiring(context).data)::feedback,
             make = { uri -> Screenshots.make(context.contentResolver, uri) },

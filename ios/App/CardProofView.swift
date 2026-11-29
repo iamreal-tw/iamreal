@@ -232,17 +232,8 @@ struct ScreenView: View {
             }
             .padding(.top, 20)
         case .linked(let before, let link, let after):
-            SwiftUI.Button { perform(link.action) } label: {
-                // Only the link looks like one, as on Android: the words around it are the text's (design/DESIGN.md, the components: links).
-                (Text(before).foregroundColor(Theme.ink.color)
-                    + Text(link.label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).underline().foregroundColor(Theme.you.color)
-                    + Text(after).foregroundColor(Theme.ink.color))
-                    .font(Theme.body(Theme.sizeBody))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
-            }
-            .padding(.top, 28)
+            Parts.linkedSentence(before, link.label, after) { perform(link.action) }
+                .padding(.top, 28)
         case .points(let points, let bold):
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
