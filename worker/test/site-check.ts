@@ -12,7 +12,8 @@
 // - no page has a script that is not a file of the site itself. The pages
 //   are asked for as a browser asks (`Accept: text/html`): what stands
 //   between the Worker and the visitor may add to a page only then;
-// - the style sheet, the scripts and the card proof page are
+// - the style sheet, the scripts, the link preview's image (also at the
+//   address with its hash that the pages give, #631) and the card proof page are
 //   there (the page in a browser, up to its first screen, is another check:
 //   web/test/e2e/smoke.ts), and the old address of its help page goes to
 //   /prepare;
@@ -49,6 +50,7 @@ import { fileURLToPath } from "node:url";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { ISSUER_NAMES } from "../src/issuers.ts";
 import { FAVICON_FILE, FONT_FILE, OG_IMAGE_FILE } from "../scripts/site-files.ts";
+import { OG_IMAGE_PATH } from "../src/pages/og-image-path.ts";
 import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
@@ -145,7 +147,7 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
 
   // The files Static Assets sends.
   const fileHeaders = { ...EVERY_RESPONSE, ...VISITOR_HEADERS, ...TEST_SITE_HEADERS, "Cache-Control": VISITOR_FILE_CACHE };
-  for (const path of ["/pages.css", "/copy.js", "/count.js", "/demo.js", `/${FAVICON_FILE}`, `/${FONT_FILE}`, `/${OG_IMAGE_FILE}`]) {
+  for (const path of ["/pages.css", "/copy.js", "/count.js", "/demo.js", `/${FAVICON_FILE}`, `/${FONT_FILE}`, `/${OG_IMAGE_FILE}`, OG_IMAGE_PATH]) {
     await check(`GET ${path}`, async () => {
       const res = await file(path);
       await res.arrayBuffer();

@@ -1,7 +1,8 @@
 // The checks of a deploy build, a directory made by `buildDeploy`
 // (deploy.ts): what gets deployed holds MOICA's two issuer keys and MOICA's
 // two CRL addresses, written into the code, no other address but the ones
-// the pages write (`PAGE_ADDRESSES`), and nothing of the test build:
+// the pages write (`PAGE_ADDRESSES`), the link preview's image at the path
+// with its hash (`checkOgImagePath`), and nothing of the test build:
 // no other key, no fake MOICA, no switch for the clock; none of these is a
 // setting (ADR-0028); and its other modules are the proof verifier's files
 // with their SHA-256 (engine-files.ts).
@@ -47,7 +48,7 @@ import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, FONT_SOURCE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "./site-files.ts";
+import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, FONT_SOURCE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, ogImagePath, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -149,7 +150,9 @@ export function engineFiles(): Record<string, string> {
  *   - the page of a card on this site, as 複製連結 of /hang/<short ID>
  *     copies it (hang.md, part 2), in the site's own domain;
  *   - the image of every page's link preview, site/og-image.png, in the
- *     site's own domain (proof-page.md, section 7, 預覽圖);
+ *     site's own domain, at the path with the image's hash that
+ *     src/pages/og-image-path.ts holds (proof-page.md, section 7, 預覽圖;
+ *     `checkOgImagePath`);
  *   - MOICA's site, which /prepare links to: its download page of the
  *     component and its home page (design/copy/prepare.md, sections 3 and
  *     4). Links only: the CRLs, the one thing fetched from MOICA, are on
@@ -175,7 +178,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://www.threads.com/@${account}/embed/",
   "https://www.threads.com;",
   "https://${site.host}/p/${short}",
-  "https://${site.host}/og-image.png",
+  "https://${site.host}${OG_IMAGE_PATH}",
   "https://moica.nat.gov.tw/",
   "https://moica.nat.gov.tw/rac_plugin.html",
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy.md",
@@ -194,6 +197,20 @@ export function checkAddresses(b: BuildContents): void {
     [...addressesInCrlReadme(), ...PAGE_ADDRESSES].sort(),
     "the only addresses in the deploy build are MOICA's two, the ones crl/README.md gives, and the ones the pages write",
   );
+}
+
+/**
+ * The image's path the pages give (`PAGE_ADDRESSES`) carries the hash of
+ * design/screens/og-image.png (`ogImagePath`, #631): every path of the image
+ * in the code is that one, so a deploy after a new image that
+ * scripts/site-files.ts has not written into the code does not pass, and
+ * platforms would not be left showing the old one.
+ */
+export function checkOgImagePath(b: BuildContents): void {
+  // Read up to a quote or a space, as `urlsIn` reads an address.
+  const paths = [...b.code.matchAll(/\/og-image\.png[^\s"'`\\)]*/g)].map((m) => m[0]);
+  assert.ok(paths.length > 0, `the deploy build gives the path of ${OG_IMAGE_FILE}`);
+  assert.deepEqual([...new Set(paths)], [ogImagePath()], `every path of ${OG_IMAGE_FILE} in the deploy build has the hash of design/screens/og-image.png: run scripts/site-files.ts after changing the image`);
 }
 
 /**
@@ -639,6 +656,7 @@ export { PROOF_DIR };
 export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   const b = readBuild(dir);
   checkAddresses(b);
+  checkOgImagePath(b);
   checkKeys(b);
   checkNothingOfTheTestBuild(b);
   checkBindings(wranglerOutput);

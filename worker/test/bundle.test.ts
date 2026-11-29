@@ -19,6 +19,7 @@ import {
   checkEngineFiles,
   checkKeys,
   checkNothingOfTheTestBuild,
+  checkOgImagePath,
   engineFiles,
   isCrsPoint,
   keySizedRuns,
@@ -27,6 +28,7 @@ import {
   urlsIn,
 } from "../scripts/deploy-build-checks.ts";
 import { WRANGLER, buildDeploy, bundleWorker, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { ogImagePath } from "../scripts/site-files.ts";
 import { type TestBuildValues, WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./harness.ts";
 
@@ -56,12 +58,24 @@ test("the only addresses in the deploy build are MOICA's two, the ones crl/READM
   // The pages' are the repository, Threads, the site's own domain (the link /hang/<short ID> copies), MOICA's site
   // (the two links of /prepare), the maintainer's blog (the FAQ's 誰在做島民證明？) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), and the production app's closed test on Google Play, which the app domain's page links to, each over HTTPS. (The data
-  // domain is in the card proof page's policy, which is in site/_headers and no longer in the Worker.)
-  for (const address of PAGE_ADDRESSES) assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|opasschang\.com$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/apps\/testing\/tw\.iamreal\.app$)/);
+  // domain is in the card proof page's policy, which is in site/_headers and no longer in the Worker.) The link preview's image is in the site's own domain, at the path
+  // src/pages/og-image-path.ts holds, which the next test checks.
+  for (const address of PAGE_ADDRESSES) assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{OG_IMAGE_PATH\}$|opasschang\.com$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/apps\/testing\/tw\.iamreal\.app$)/);
   // The data domains as origins, the way the card proof page's policy writes them: the privacy statement names them as words
   // (privacy.md, sections 1 and 5). A policy that wrote one without its scheme would no longer be caught here.
   assert.ok(!deploy.code.includes("https://data.iamreal.tw") && !deploy.code.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
   assert.throws(() => checkAddresses({ ...deploy, code: `${deploy.code}\nfetch("https://example.org/");` }));
+});
+
+test("the link preview's image in the deploy build is at the path with the hash of design/screens/og-image.png, and at no other (#631)", () => {
+  checkOgImagePath(deploy);
+  assert.match(ogImagePath(), /^\/og-image\.png\?v=[0-9a-f]{12}$/);
+  // The code from before a new image: the hash of the old one.
+  const stale = ogImagePath().replace(/[0-9a-f]{12}$/, "000000000000");
+  assert.throws(() => checkOgImagePath({ ...deploy, code: deploy.code.replaceAll(ogImagePath(), stale) }), /has the hash of design\/screens\/og-image\.png/);
+  // The path without the hash, beside the one with it.
+  assert.throws(() => checkOgImagePath({ ...deploy, code: `${deploy.code}\nconst image = "/og-image.png";` }), /has the hash/);
+  assert.throws(() => checkOgImagePath({ ...deploy, code: deploy.code.replaceAll(ogImagePath(), "/preview.png") }), /gives the path/);
 });
 
 test("the issuer keys in the deploy build are exactly the two of spec/vectors/issuers.json", () => {

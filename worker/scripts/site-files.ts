@@ -33,14 +33,17 @@
 //                    protocol/src/families.ts, protocol/src/versions.ts and
 //                    feedback/form.js (`feedbackScript`).
 //
-// And one file of the Worker's own code, src/pages/hang-timeline.ts: its copy
-// of design/motion/hang.json, which that page writes into itself.
+// And two files of the Worker's own code: src/pages/hang-timeline.ts, its copy
+// of design/motion/hang.json, which that page writes into itself; and
+// src/pages/og-image-path.ts, the address of the link preview's image with
+// the image's hash in it (`ogImagePathModule`).
 //
 // `node --experimental-strip-types scripts/site-files.ts` writes all of them again,
 // after a change of src/headers.ts, of the subset or of the image.
 //
 // Static Assets also sends site/favicon.ico, the site's icon, which
 // scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`).
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
@@ -82,6 +85,31 @@ export const OG_IMAGE_FILE = "og-image.png";
 
 /** The image OG_IMAGE_FILE is a copy of (design/screens/README.md). */
 export const OG_IMAGE_SOURCE = join(SITE_DIR, "..", "..", "design", "screens", "og-image.png");
+
+/**
+ * The address the pages' og:image gives (src/pages/layout.ts): the image's
+ * path with the first 12 hex digits of its SHA-256 as a query. A platform
+ * keeps a link preview's image by its address (#631): a new image is a new
+ * address, which it fetches again. Static Assets sends the same file
+ * whatever the query, without the Worker ("!/og-image.png" of
+ * `RUN_WORKER_FIRST` matches the path only).
+ */
+export function ogImagePath(): string {
+  return `/${OG_IMAGE_FILE}?v=${createHash("sha256").update(readFileSync(OG_IMAGE_SOURCE)).digest("hex").slice(0, 12)}`;
+}
+
+/** Where the Worker has it from: computed here, when the image changes, and not on each request. */
+export const OG_IMAGE_PATH_FILE = join(SITE_DIR, "..", "src", "pages", "og-image-path.ts");
+
+/**
+ * The text of src/pages/og-image-path.ts: `ogImagePath` as a constant.
+ * test/pages.test.ts checks that it is the one design/screens/og-image.png
+ * gives, and a deploy build that the code holds no other address of the
+ * image (deploy-build-checks.ts, `checkOgImagePath`).
+ */
+export function ogImagePathModule(): string {
+  return `// Written by scripts/site-files.ts from design/screens/og-image.png: run that script after changing the image, not this file.\n\n/** Where the link preview's image is, with the first 12 hex digits of its SHA-256 (scripts/site-files.ts, \`ogImagePath\`). */\nexport const OG_IMAGE_PATH = ${JSON.stringify(ogImagePath())};\n`;
+}
 
 /**
  * The player of the demonstration on the page of hanging a proof
@@ -304,5 +332,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(SITE_DIR, COUNT_FILE), countScript());
   writeFileSync(join(SITE_DIR, FEEDBACK_SCRIPT_FILE), feedbackScript());
   writeFileSync(HANG_TIMELINE_FILE, hangTimelineModule());
-  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FEEDBACK_SCRIPT_FILE}, ${FONT_FILE} and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE}.`);
+  writeFileSync(OG_IMAGE_PATH_FILE, ogImagePathModule());
+  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FEEDBACK_SCRIPT_FILE}, ${FONT_FILE} and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE} and ${OG_IMAGE_PATH_FILE}.`);
 }

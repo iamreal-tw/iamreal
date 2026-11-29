@@ -10,10 +10,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
+import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
 import { WORKER_DIR } from "./build.ts";
 import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, FONT_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, FONT_PATH, OG_IMAGE_ADDRESS, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
 import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
 
 let worker: TestWorker;
@@ -579,7 +580,17 @@ describe("every page", () => {
     const again = await worker.fetch(OG_IMAGE_PATH, { headers: { "If-None-Match": etag! } });
     assert.equal(again.status, 304);
     checkVisitorHeaders(`${OG_IMAGE_PATH} again`, again, { cache: "no-cache" });
-    assert.deepEqual(await worker.seen(), [], "the Worker's code ran for neither request");
+    // The address the pages give, with the image's hash as a query (#631): the same file, still without the Worker.
+    const versioned = await worker.fetch(OG_IMAGE_ADDRESS);
+    assert.deepEqual([versioned.status, versioned.headers.get("content-type"), versioned.headers.get("etag")], [200, "image/png", etag]);
+    checkVisitorHeaders(OG_IMAGE_ADDRESS, versioned, { cache: "no-cache" });
+    assert.ok(Buffer.from(await versioned.arrayBuffer()).equals(png), `${OG_IMAGE_ADDRESS}: the same image`);
+    assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of the requests");
+  });
+
+  test("the address of the link preview's image is computed when the image changes, not on each request: src/pages/og-image-path.ts is the one scripts/site-files.ts writes from design/screens/og-image.png", () => {
+    assert.equal(readFileSync(OG_IMAGE_PATH_FILE, "utf8"), ogImagePathModule(), "run scripts/site-files.ts after changing design/screens/og-image.png");
+    assert.ok(ogImagePathModule().includes(JSON.stringify(OG_IMAGE_ADDRESS)));
   });
 
   test("the icon: site/favicon.ico, the mark at 16, 32 and 48 pixels, sent by Static Assets without the Worker, with the pages' headers and an ETag to ask again by", async () => {
