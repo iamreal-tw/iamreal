@@ -15,18 +15,25 @@
 // request ID or visit ID: a request with one is refused whole, as is any
 // member this module does not know (ADR-0041, "不和過卡連起來").
 //
+// A feedback may come with up to three screenshots (`readFeedbackForm`):
+// each is an object of its own, the bytes as they were sent, of the type
+// their first bytes are, PNG or JPEG, and nothing else is taken. The page
+// and the apps make them anew before they send them (ADR-0041): the place
+// and the camera in their EXIF are gone by then. The back end does not
+// decode them; it checks how many, how large and what they begin with.
+//
 // An object is never written again: the lifecycle rule counts its days from
 // when it was written. What the maintainers mark of it (its state, the
-// issues it became), and its screenshots, will be objects of their own under
-// its own key without `.json` (`feedback/<day>/<key>/…`), never directly
+// issues it became), and its screenshots, are objects of their own under
+// its own key without `.json` (`feedback/<day>/<name>/…`), never directly
 // under the day's prefix: what is directly there is the day's feedback, and
 // nothing else, as `dayIsFull` and scripts/feedback.ts count and read them.
 import { VERSION, BROWSERS, CLIENTS, MODEL, OSES } from "iamreal-protocol/counts.ts";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { MESSAGE_MOST } from "./feedback-limits.ts";
+import { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_MOST_BYTES } from "./feedback-limits.ts";
 import { parseJson } from "./json.ts";
 
-export { MESSAGE_MOST };
+export { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_MOST_BYTES };
 
 /**
  * Under this prefix, and under no other, the bucket's lifecycle rule
@@ -119,15 +126,97 @@ export function readFeedback(text: string): Feedback | "malformed" | "too_large"
 export const receivedAt = (time: Date): string => `${time.toISOString().slice(0, 19)}Z`;
 
 /**
- * The key of a feedback: the prefix, the day it was received (UTC), then the
- * time and 8 random bytes, so that a day's feedback lists in order and the
- * oldest is the first key under the prefix. The random part names the
- * feedback and nothing else; it is not 32 hexadecimal digits, the form of
- * the counts' IDs (spec/counts.md), so nothing in a feedback looks like one.
+ * The name of a new feedback: the time it was received, then 8 random bytes,
+ * so that a day's feedback lists in order and the oldest is the first key
+ * under the prefix. The random part names the feedback and nothing else; it
+ * is not 32 hexadecimal digits, the form of the counts' IDs
+ * (spec/counts.md), so nothing in a feedback looks like one.
  */
-export function feedbackKey(received: string): string {
-  const id = hexOf(crypto.getRandomValues(new Uint8Array(8)));
-  return `${FEEDBACK_PREFIX}${received.slice(0, 10)}/${received}-${id}.json`;
+export function feedbackName(received: string): string {
+  return `${received}-${hexOf(crypto.getRandomValues(new Uint8Array(8)))}`;
+}
+
+/** The key of the feedback of `name`: the prefix, the day it was received (UTC), the name. */
+export const feedbackKeyOf = (name: string): string => `${FEEDBACK_PREFIX}${name.slice(0, 10)}/${name}.json`;
+
+/** The prefix of what goes with the feedback of `name`: its state, its screenshots (admin/feedback-store.ts). */
+export const ownPrefixOf = (name: string): string => `${FEEDBACK_PREFIX}${name.slice(0, 10)}/${name}/`;
+
+/** The two types a screenshot may be, and what the name of its object ends with. */
+export const SCREENSHOT_TYPES = { "image/png": "png", "image/jpeg": "jpg" } as const;
+export type ScreenshotType = keyof typeof SCREENSHOT_TYPES;
+
+/** The key of the `n`th screenshot (1 to 3) of the feedback of `name`, of `type`: `…/<name>/screenshot-<n>.png` or `.jpg`. */
+export const screenshotKeyOf = (name: string, n: number, type: ScreenshotType): string => `${ownPrefixOf(name)}screenshot-${n}.${SCREENSHOT_TYPES[type]}`;
+
+/** What the name of a screenshot's object is, under its feedback's own prefix: the number and the type it was taken as. */
+export const SCREENSHOT_OBJECT = /^screenshot-([1-3])\.(png|jpg)$/;
+
+/**
+ * The type a file is by its first bytes, PNG's signature (PNG, 5.2) or the
+ * start of a JPEG (SOI and the next marker's FF, ITU T.81, B.1.1.2); null
+ * for anything else, whatever its name or what it says it is.
+ */
+export function screenshotTypeOf(bytes: Uint8Array): ScreenshotType | null {
+  const begins = (head: readonly number[]): boolean => bytes.length > head.length && head.every((b, i) => bytes[i] === b);
+  if (begins([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (begins([0xff, 0xd8, 0xff])) return "image/jpeg";
+  return null;
+}
+
+/** A screenshot as it is kept: its bytes, and the type they are. */
+export interface Screenshot {
+  readonly type: ScreenshotType;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * The largest body read of a feedback with screenshots, in bytes: the
+ * feedback's own, three screenshots of the largest, and what the form's
+ * boundaries and the parts' headers take.
+ */
+export const MAX_FEEDBACK_FORM_BYTES = MAX_FEEDBACK_BYTES + SCREENSHOTS_MOST * SCREENSHOT_MOST_BYTES + 16 * 1024;
+
+/**
+ * Reads a feedback with screenshots (docs/api/feedback.md): a body of
+ * `multipart/form-data` with one part `feedback`, the feedback's JSON as
+ * `readFeedback` reads it, and up to three files `screenshot`, each a PNG or
+ * a JPEG by its first bytes and of the type it says it is. Anything else
+ * refuses the whole of it: `too_large` for a text over MESSAGE_MOST
+ * characters, a `feedback` over MAX_FEEDBACK_BYTES or a screenshot over
+ * SCREENSHOT_MOST_BYTES; `malformed` for the rest, a fourth screenshot too.
+ * The files' names are not read.
+ */
+export async function readFeedbackForm(body: Uint8Array, contentType: string): Promise<{ feedback: Feedback; screenshots: Screenshot[] } | "malformed" | "too_large"> {
+  let form: FormData;
+  try {
+    form = await new Response(body, { headers: { "Content-Type": contentType } }).formData();
+  } catch {
+    return "malformed";
+  }
+  for (const name of form.keys()) if (name !== "feedback" && name !== "screenshot") return "malformed";
+  const parts = form.getAll("feedback");
+  const text = parts[0];
+  if (parts.length !== 1 || typeof text !== "string") return "malformed";
+  if (new TextEncoder().encode(text).length > MAX_FEEDBACK_BYTES) return "too_large";
+  const feedback = readFeedback(text);
+  if (typeof feedback === "string") return feedback;
+  const files = form.getAll("screenshot");
+  if (files.length > SCREENSHOTS_MOST) return "malformed";
+  const screenshots: Screenshot[] = [];
+  let tooLarge = false;
+  for (const file of files) {
+    if (typeof file === "string") return "malformed";
+    if (file.size > SCREENSHOT_MOST_BYTES) {
+      tooLarge = true;
+      continue;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const type = screenshotTypeOf(bytes);
+    if (type === null || file.type !== type) return "malformed";
+    screenshots.push({ type, bytes });
+  }
+  return tooLarge ? "too_large" : { feedback, screenshots };
 }
 
 /** What a feedback's object holds, and all it holds. */

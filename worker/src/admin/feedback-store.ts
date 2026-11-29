@@ -5,7 +5,7 @@
 //   feedback/<day>/<name>/state.json     what the maintainers marked of it
 //
 // `<name>` is the time it was received and its 16 hexadecimal digits
-// (feedback.ts, `feedbackKey`). The state is an object of its own because a
+// (feedback.ts, `feedbackName`). The state is an object of its own because a
 // feedback's object is never written again: the lifecycle rule counts its 90
 // days from when it was written. It holds the state, the issues and whether
 // the maintainers replied, and nothing of the feedback: no note, no text.
@@ -17,7 +17,9 @@
 // them too, and the hourly schedule deletes what is left there of a feedback
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
-import { FEEDBACK_PREFIX } from "../feedback.ts";
+import { FEEDBACK_PREFIX, feedbackKeyOf, ownPrefixOf } from "../feedback.ts";
+
+export { feedbackKeyOf };
 
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
 export const STATES = ["new", "pending", "wontfix", "done"] as const;
@@ -47,10 +49,6 @@ const dayOf = (name: string): string => name.slice(0, 10);
 /** The time a feedback of `name` was received, as its object writes it (feedback.ts, `receivedAt`). */
 export const receivedOf = (name: string): string => name.slice(0, 20);
 
-/** The key of the feedback of `name` (NAME). */
-export const feedbackKeyOf = (name: string): string => `${FEEDBACK_PREFIX}${dayOf(name)}/${name}.json`;
-/** The prefix of what goes with the feedback of `name`. */
-const ownPrefixOf = (name: string): string => `${FEEDBACK_PREFIX}${dayOf(name)}/${name}/`;
 /** The key of its state object. */
 export const stateKeyOf = (name: string): string => `${ownPrefixOf(name)}state.json`;
 

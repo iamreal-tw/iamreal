@@ -169,7 +169,8 @@ export interface TestWorker {
    * The objects of the connection log's bucket (ADR-0022), in the order of
    * their keys: each one's key and the JSON it holds, as text and read.
    */
-  connectionLog(): Promise<{ key: string; text: string; entry: Record<string, unknown>; contentType: string | undefined; uploaded: Date; etag: string }[]>;
+  /** Every object of the bucket that is not public, sorted by key: its text read as JSON (`entry`), but a screenshot's (an `image/` type), whose `entry` is empty and whose bytes are `bytes`. */
+  connectionLog(): Promise<{ key: string; text: string; bytes: Uint8Array; entry: Record<string, unknown>; contentType: string | undefined; uploaded: Date; etag: string }[]>;
   /**
    * Rings the alarm of the counts' object (test build, `POST
    * /__test/counts/alarm`): the minute it holds is written if, by the
@@ -177,7 +178,8 @@ export interface TestWorker {
    */
   ringCounts(): Promise<void>;
   /** From now on every write to the connection log's bucket fails, or, with false, none does. */
-  failConnectionLog(fails: boolean): Promise<void>;
+  /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), or none (false). */
+  failConnectionLog(fails: boolean | "images"): Promise<void>;
   /** From now on every call to the proof log's object is turned away as overloaded, or, with false, none is. */
   overloadProofLog(overloaded: boolean): Promise<void>;
   /**
@@ -665,8 +667,11 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       for (const key of keys.sort()) {
         const object = await CONNECTION_LOG.get(key);
         if (!object) throw new Error(`${key} was listed but is not there`);
-        const text = new TextDecoder().decode(await object.arrayBuffer());
-        out.push({ key, text, entry: JSON.parse(text) as Record<string, unknown>, contentType: object.httpMetadata?.contentType, uploaded: object.uploaded, etag: object.etag });
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        const text = new TextDecoder().decode(bytes);
+        const contentType = object.httpMetadata?.contentType;
+        const entry = contentType?.startsWith("image/") ? {} : (JSON.parse(text) as Record<string, unknown>);
+        out.push({ key, text, bytes, entry, contentType, uploaded: object.uploaded, etag: object.etag });
       }
       return out;
     },

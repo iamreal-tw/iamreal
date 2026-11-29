@@ -63,14 +63,19 @@ import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./t
 let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
-/** Whether every write to the connection log's bucket fails, as the test chose (`PUT /__test/connection-log-fault`). */
-let connectionLogFails = false;
+/** Which writes to the connection log's bucket fail, as the test chose (`PUT /__test/connection-log-fault`): none, every one, or a screenshot's only (a type of `image/`). */
+let connectionLogFails: false | "all" | "images" = false;
 
-/** The connection log's bucket with every `put` failing: a bucket that cannot be written to. */
-const failingBucket = (real: R2Bucket): R2Bucket =>
+/** The connection log's bucket with every `put` failing, a bucket that cannot be written to, or with a screenshot's failing only. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
-      if (name === "put") return () => Promise.reject(new Error("the test makes this write fail"));
+      if (name === "put")
+        return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+          const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
+          if (which === "all" || type?.startsWith("image/")) return Promise.reject(new Error("the test makes this write fail"));
+          return target.put(key, value, options);
+        };
       const value = Reflect.get(target, name) as unknown;
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
@@ -105,7 +110,7 @@ const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
-  ...(connectionLogFails && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG) }),
+  ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
 });
 
@@ -164,7 +169,7 @@ export class Counts extends DeployedCounts {
     super(ctx, {
       ...env,
       get CONNECTION_LOG() {
-        return connectionLogFails ? failingBucket(env.CONNECTION_LOG) : env.CONNECTION_LOG;
+        return connectionLogFails !== false ? failingBucket(env.CONNECTION_LOG, connectionLogFails) : env.CONNECTION_LOG;
       },
     });
   }
@@ -659,8 +664,9 @@ export default {
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
    *   the CRL archive (src/proof-log.ts, `newestCrls`).
    *
-   * - `PUT /__test/connection-log-fault` with `true` or `false`: from now on
-   *   every write to the connection log's bucket fails, or none does.
+   * - `PUT /__test/connection-log-fault` with `true`, `images` or `false`:
+   *   from now on every write to the connection log's bucket fails, every
+   *   write of a screenshot (a type of `image/`) does, or none does.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -700,7 +706,8 @@ export default {
     }
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
-      connectionLogFails = (await request.text()) === "true";
+      const fails = await request.text();
+      connectionLogFails = fails === "true" ? "all" : fails === "images" ? "images" : false;
       return done();
     }
     if (route === "PUT /__test/proof-log-overloaded") {
