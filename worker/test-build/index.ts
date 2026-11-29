@@ -58,7 +58,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
-import { now, setTestClock } from "./target.ts";
+import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
 
@@ -663,6 +663,10 @@ export default {
    *   every write to the connection log's bucket fails, or none does.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
+   * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
+   *   Access team domain's certs answer (test-build/target.ts), the keys the
+   *   admin trusts (src/admin/access.ts). `GET` answers the addresses the
+   *   admin asked for them at since it was last asked.
    * - `GET /__test/seen` answers the method and path of every request that
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
@@ -690,6 +694,11 @@ export default {
       standIn = which === "stand-in";
       return done();
     }
+    if (route === "PUT /__test/access-certs") {
+      setTestAccessCerts(await request.json());
+      return done();
+    }
+    if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       connectionLogFails = (await request.text()) === "true";
       return done();

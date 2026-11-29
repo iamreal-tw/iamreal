@@ -143,7 +143,7 @@ interface Bucket {
   put(key: string, value: Uint8Array | string, options?: { httpMetadata?: { cacheControl?: string; contentType?: string } }): Promise<unknown>;
   delete(key: string): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
-  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { cacheControl?: string; contentType?: string }; uploaded: Date } | null>;
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { cacheControl?: string; contentType?: string }; uploaded: Date; etag: string } | null>;
 }
 
 export interface TestWorker {
@@ -169,7 +169,7 @@ export interface TestWorker {
    * The objects of the connection log's bucket (ADR-0022), in the order of
    * their keys: each one's key and the JSON it holds, as text and read.
    */
-  connectionLog(): Promise<{ key: string; text: string; entry: Record<string, unknown>; contentType: string | undefined }[]>;
+  connectionLog(): Promise<{ key: string; text: string; entry: Record<string, unknown>; contentType: string | undefined; uploaded: Date; etag: string }[]>;
   /**
    * Rings the alarm of the counts' object (test build, `POST
    * /__test/counts/alarm`): the minute it holds is written if, by the
@@ -180,6 +180,13 @@ export interface TestWorker {
   failConnectionLog(fails: boolean): Promise<void>;
   /** From now on every call to the proof log's object is turned away as overloaded, or, with false, none is. */
   overloadProofLog(overloaded: boolean): Promise<void>;
+  /**
+   * From now on the Access team domain's certs are `certs` (test build, `PUT
+   * /__test/access-certs`): the keys the admin trusts (src/admin/access.ts).
+   */
+  setAccessCerts(certs: unknown): Promise<void>;
+  /** The addresses the admin asked for the team domain's certs at since this was last asked (test build, `GET /__test/access-certs`). */
+  accessCertsAsked(): Promise<string[]>;
   /** Takes every object out of the connection log's bucket. */
   emptyConnectionLog(): Promise<void>;
   /** Puts an object into the connection log's bucket behind the Worker's back, under any key. */
@@ -659,13 +666,22 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         const object = await CONNECTION_LOG.get(key);
         if (!object) throw new Error(`${key} was listed but is not there`);
         const text = new TextDecoder().decode(await object.arrayBuffer());
-        out.push({ key, text, entry: JSON.parse(text) as Record<string, unknown>, contentType: object.httpMetadata?.contentType });
+        out.push({ key, text, entry: JSON.parse(text) as Record<string, unknown>, contentType: object.httpMetadata?.contentType, uploaded: object.uploaded, etag: object.etag });
       }
       return out;
     },
     async ringCounts() {
       const res = await server.fetch("/__test/counts/alarm", { method: "POST" });
       if (res.status !== 204) throw new Error(`ringing the counts' alarm: HTTP ${res.status} ${await res.text()}`);
+    },
+    async setAccessCerts(certs) {
+      const res = await server.fetch("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
+      if (res.status !== 204) throw new Error(`setting the Access certs: HTTP ${res.status}`);
+    },
+    async accessCertsAsked() {
+      const res = await server.fetch("/__test/access-certs");
+      if (res.status !== 200) throw new Error(`reading what was asked of the Access certs: HTTP ${res.status}`);
+      return (await res.json()) as string[];
     },
     async putInConnectionLogBucket(key, text) {
       await (await worker.getEnv()).CONNECTION_LOG.put(key, text);

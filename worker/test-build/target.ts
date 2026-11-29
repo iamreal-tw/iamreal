@@ -36,3 +36,24 @@ export function now(): Date {
 export function setTestClock(ms: number): void {
   testClock = ms;
 }
+
+/** The certs the test set (`PUT /__test/access-certs`): the team domain's keys, as the test's own. None until then. */
+let testAccessCerts: unknown = { keys: [] };
+/** Every address the admin asked for the keys at, since the test last looked (`GET /__test/access-certs`). */
+const accessCertsAsked: string[] = [];
+
+/** In place of the team domain: the certs the test set, as JSON. */
+export function accessCerts(url: string): Promise<Response> {
+  accessCertsAsked.push(url);
+  return Promise.resolve(new Response(JSON.stringify(testAccessCerts), { headers: { "Content-Type": "application/json" } }));
+}
+
+/** From now on the team domain's certs are these. */
+export function setTestAccessCerts(certs: unknown): void {
+  testAccessCerts = certs;
+}
+
+/** The addresses the keys were asked for at since this was last called. */
+export function takeAccessCertsAsked(): string[] {
+  return accessCertsAsked.splice(0);
+}

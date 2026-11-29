@@ -118,7 +118,7 @@ export function bindingsIn(output: string): Record<string, string> {
  * What only the test build holds, the build for a real card on this computer (local-build/, which sends the bucket's
  * files), and the measurement's build (measure-build/, whose doors write records no one verified: measure/README.md).
  */
-export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAMREAL_TEST", "/__test/", "setTestClock", "testClock", "test-build", "crl-paths", "/g2/complete.crl", "local-build", "measure-build", "/__measure/", "MEASURE_KEY"];
+export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAMREAL_TEST", "/__test/", "setTestClock", "testClock", "test-build", "crl-paths", "/g2/complete.crl", "local-build", "measure-build", "/__measure/", "MEASURE_KEY", "testAccessCerts"];
 
 /** The proof verifier's files, by the name they are imported by, and their SHA-256. */
 export function engineFiles(): Record<string, string> {
@@ -129,7 +129,9 @@ export function engineFiles(): Record<string, string> {
  * The addresses the pages and their headers write, each as the code has it
  * (`urlsIn` reads up to the next quote or space, so what follows an address
  * in the same string is part of it here). None of them is fetched: the
- * Worker requests nothing but MOICA's two CRLs.
+ * Worker requests nothing but MOICA's two CRLs and the keys of the Access
+ * team domain of the setting `ADMIN` (src/admin/access.ts), whose address is
+ * made from that setting and is not in the code.
  *
  *   - the repository, linked from every page (design/copy/home.md, 導覽列),
  *     iamreal-verify's README in it (how to verify, and its section 下載
@@ -179,6 +181,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://policies.google.com/privacy",
   GOOGLE_PLAY_TEST,
   "https://${site.host}/",
+  // The admin's links to the issues a feedback became (src/admin/pages.ts).
+  "https://github.com/iamreal-tw/iamreal/issues/${n}",
 ];
 
 export function checkAddresses(b: BuildContents): void {
@@ -222,7 +226,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
  * the per-IP limits and the object that keeps the site-wide limit with its
- * number (README.md, "限流"), and the app domain with the apps it opens (README.md, "app 網域"): so the issuer keys, MOICA's addresses and the clock cannot be
+ * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), and the admin's
+ * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"): so the issuer keys, MOICA's addresses and the clock cannot be
  * read from a setting, and the Worker has no binding to read the files of
  * Static Assets by (`checkSiteFiles`). (A secret set on the Worker with
  * `wrangler secret` is not in the configuration and is not seen here.)
@@ -230,7 +235,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }

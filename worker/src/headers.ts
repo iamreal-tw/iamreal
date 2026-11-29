@@ -55,6 +55,29 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Sent with everything the admin answers (src/admin/; ADR-0041, "後台本身的
+ * 攻擊面"), besides EVERY_RESPONSE: what a stranger wrote is on its pages, so
+ * they are as strict as the visitors' and stricter.
+ *
+ *   - Content-Security-Policy: no script at all, inline or not; the admin's
+ *     style sheet and images of this origin only, nothing of another site;
+ *     forms sent to this origin only; the page cannot be framed.
+ *   - Cache-Control: no cache keeps anything of it.
+ *   - Referrer-Policy: a link on a page (an issue on GitHub) tells the site it
+ *     leads to nothing of the page's address.
+ *   - Cross-Origin-Opener-Policy: a page that opened this one, or that this
+ *     one opens, has no hold on it.
+ *   - X-Robots-Tag: not to be listed, on either site.
+ */
+export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "X-Robots-Tag": "noindex",
+};
+
+/**
  * The data domain of each kind of proof log (ADR-0027, ADR-0028): where its
  * public files are downloaded from, the CRL archive the card proof page
  * reads among them. The page's build names the same one (web/README.md,

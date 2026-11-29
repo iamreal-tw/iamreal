@@ -49,3 +49,12 @@ export { CRL_CATCH_UP_MS } from "./round-budget.ts";
 export function now(): Date {
   return new Date();
 }
+
+/**
+ * Asks the Access team domain for the keys its JWTs are signed with
+ * (src/admin/access.ts): `url` is `<team_domain>/cdn-cgi/access/certs`. The
+ * test build answers with keys a test made instead (test-build/target.ts).
+ */
+export function accessCerts(url: string): Promise<Response> {
+  return fetch(url, { headers: { Accept: "application/json" } });
+}
