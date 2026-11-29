@@ -62,7 +62,7 @@ export class Emulator {
     return { width: this.#width, height: this.#height };
   }
 
-  /** Every node on the screen that has a text or a name. */
+  /** Every node on the screen that has a text, a name or a description (the system's choice of files names its files so). */
   dump(): Node[] {
     let xml = "";
     for (let i = 0; i < 5 && !xml.includes("<hierarchy"); i++) {
@@ -81,8 +81,9 @@ export class Emulator {
       const [left, top, right, bottom] = b.slice(1).map(Number) as [number, number, number, number];
       const text = attr("text");
       const id = attr("resource-id");
-      if (text === "" && id === "") continue;
-      nodes.push({ text, id, description: attr("content-desc"), clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom });
+      const description = attr("content-desc");
+      if (text === "" && id === "" && description === "") continue;
+      nodes.push({ text, id, description, clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom });
     }
     return nodes;
   }
@@ -147,7 +148,7 @@ export class Emulator {
 
   /** Types into the field that has the focus. Letters, digits, `.` and `_` only. */
   type(text: string): void {
-    if (!/^[A-Za-z0-9._]+$/.test(text)) throw new Error("not typed: only letters, digits, . and _");
+    if (!/^[A-Za-z0-9._@]+$/.test(text)) throw new Error("not typed: only letters, digits, ., _ and @");
     this.shell(`input text ${text}`);
   }
 
