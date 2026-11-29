@@ -384,13 +384,13 @@ final class DoneScreenTests: XCTestCase {
     func testTheTextSuggestedForSharingTheOrdinalWithACommaEveryThreeDigitsOrTheSentenceWithoutANumber() {
         let expected = [row("threads", "refresh", "alice", current: "alice")]
         let text = { (ordinal: Int?) in self.screens.shareText(self.done(expected, [self.recorded("threads", "refresh", "alice")], ordinal: ordinal)) }
-        XCTAssertEqual(text(1), "我剛剛換了第 1 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(999), "我剛剛換了第 999 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(1284), "我剛剛換了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(1_234_567), "我剛剛換了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(nil), "我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(1), "我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(999), "我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(1284), "我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(1_234_567), "我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(nil), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。")
         // Nothing of the answer told: no ordinal either.
-        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil)), "我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil)), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。")
     }
 
     /// The titles of the last step, by what this card proof did (card-proof.md, step 8, the table).

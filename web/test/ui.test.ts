@@ -726,7 +726,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     // test-example has no public page.
     assert.deepEqual(v.profiles.map((p) => [t(p.text), p.url]), [["打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
     // The sentence with the card's ordinal, and on the line under it the card's page.
-    const text = encodeURIComponent("我剛剛換了第 128 張島民證明，宣告本帳號背後是一名台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD");
+    const text = encodeURIComponent("我換到了第 128 張島民證明，宣告本帳號背後是一名台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD");
     assert.deepEqual(
       v.shares.map((sh) => [t(sh.button), sh.url]),
       [["分享到 Threads", `https://www.threads.com/intent/post?text=${text}`]],
@@ -743,11 +743,11 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       assert.equal(link, "https://iamreal.tw/p/7K2Q9FM4XD");
       return sentence!;
     };
-    assert.equal(shared(1), "我剛剛換了第 1 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(999), "我剛剛換了第 999 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(1284), "我剛剛換了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(1234567), "我剛剛換了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(null), "我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(1), "我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(999), "我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(1284), "我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(1234567), "我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(null), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。");
   });
 
   test("the record's line: the list, or with one platform the account", () => {
