@@ -396,9 +396,3 @@ node --experimental-strip-types --test test/workflows.test.ts
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑。
 
 `worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_BB` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。
-
-## 討論區的發文範本
-
-[`DISCUSSION_TEMPLATE/`](DISCUSSION_TEMPLATE/) 是 GitHub Discussions 三個分類的發文表單：`q-a.yml`（Q&A）、`ideas.yml`（Ideas）、`general.yml`（General）。檔名要和分類的代號相同（[Syntax for discussion category forms](https://docs.github.com/en/discussions/managing-discussions-for-your-community/syntax-for-discussion-category-forms)）。代號跟著分類名稱產生；名稱用中文時代號也是中文，表單對不上（#271 試過，表單沒有出現），所以分類名稱用英文、說明用中文。Announcements 只有維護者能發，沒有範本。
-
-三份都在最上面提醒不要貼出姓名、身分證字號、PIN 碼、卡片的照片或看得到姓名的截圖，送出前要勾選確認；Q&A 多一欄選填的請求編號（`design/copy/faq.md`「回報問題時要附的請求編號是什麼？」）。討論區最上面置頂的說明是同一件事（[#269](https://github.com/iamreal-tw/iamreal/discussions/269)）。這些檔不會被建置或部署執行。

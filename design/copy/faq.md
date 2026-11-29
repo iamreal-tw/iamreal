@@ -303,11 +303,9 @@
 
 ```
 Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 [Blog](https://opasschang.com)。
-
-如果是關於島民證明的技術問題或建議，歡迎到 [GitHub 的公開討論區](https://github.com/iamreal-tw/iamreal/discussions) 留言討論。
 ```
 
-「Blog」是連結，連到維護者的部落格（https://opasschang.com）；「GitHub 的公開討論區」是連結，連到公開程式庫的討論區（GitHub Discussions）。名字和隱私權說明的維護者（`privacy.md` 第 1 段）寫法相同。誰出錢只寫現在的事實。首頁的常見問題有這一題。
+「Blog」是連結，連到維護者的部落格（https://opasschang.com）。名字和隱私權說明的維護者（`privacy.md` 第 1 段）寫法相同。誰出錢只寫現在的事實。首頁的常見問題有這一題。
 
 這一題在頁面上的 `id`：`who`，連到這一題寫 `/faq#who`。
 
