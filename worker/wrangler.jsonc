@@ -99,7 +99,8 @@
         { "name": "RATE_RECORDS", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_PUBLIC_READS", "namespace_id": "1004", "simple": { "limit": 180, "period": 60 } },
         { "name": "RATE_PAGES", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } },
-        { "name": "RATE_COUNTS", "namespace_id": "1006", "simple": { "limit": 120, "period": 60 } }
+        { "name": "RATE_COUNTS", "namespace_id": "1006", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_FEEDBACK", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } }
       ],
       "vars": {
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
@@ -132,6 +133,10 @@
         // minute, all networks together, counted on `GET /api/v1/config?start` only, by the object STARTS.
         // Plain digits, 0 to 100000. A starting value for the maintainer to set (README.md, "全站的總量上限").
         "CARD_PROOF_STARTS_PER_MINUTE": "60",
+        // How many feedback the site keeps in a day (UTC) at most, all networks together (ADR-0041; src/feedback.ts):
+        // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
+        // maintainer to set (README.md, "回饋").
+        "FEEDBACK_PER_DAY": "200",
         // The app domain (ADR-0040; README.md, "app 網域"): a second custom domain of this Worker, set in the
         // dashboard, whose every address opens the apps named here. On it the Worker answers the two files a
         // phone's system reads, made from this setting, and the page for a phone without the app; nothing else

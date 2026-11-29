@@ -1,5 +1,5 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, config and counts.
+// records, config and counts; and feedback (docs/api/feedback.md).
 //
 // Every answer is JSON with `Cache-Control: no-store` and an `X-Request-Id`
 // of its own (the answer to a count has no body); none sets a cookie or a
@@ -25,6 +25,7 @@ import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
+import { MAX_FEEDBACK_BYTES, dayIsFull, feedbackFile, feedbackKey, feedbackPerDayOf, readFeedback, receivedAt } from "./feedback.ts";
 import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
@@ -102,9 +103,12 @@ const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_
  *              broken among it
  *   verifier   the proof verifier could not run (verify.ts): no verdict on
  *              the proof, and nothing is written
+ *   feedback   the bucket that is not public could not be listed or
+ *              written for a feedback (feedback.ts), or its setting is not
+ *              a number
  *   handler    anywhere else
  */
-type Where = "settings" | "schema" | "proof_log" | "verifier" | "handler";
+type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "handler";
 
 /** A failure of the back end itself. */
 class Internal extends Error {
@@ -134,10 +138,11 @@ async function askProofLog<T>(run: () => T | Promise<T>): Promise<T> {
 }
 
 /**
- * The request's body as text, or null if it is longer than `most` bytes or
- * not UTF-8. No more than the limit and one byte is kept.
+ * The request's body as text, or why it is not read: `too_long` if it is
+ * longer than `most` bytes, `not_utf8` if it is not UTF-8. No more than the
+ * limit and one byte is kept.
  */
-async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promise<string | null> {
+async function readBodyText(request: Request, most: number): Promise<string | "too_long" | "not_utf8"> {
   if (request.body === null) return "";
   const reader = request.body.getReader();
   const bytes = new Uint8Array(most + 1);
@@ -147,7 +152,7 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
     if (done) break;
     if (length + value.length > most) {
       await reader.cancel();
-      return null;
+      return "too_long";
     }
     bytes.set(value, length);
     length += value.length;
@@ -156,8 +161,17 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
     // A byte order mark is not dropped, so a body that starts with one is not JSON.
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
   } catch {
-    return null;
+    return "not_utf8";
   }
+}
+
+/**
+ * The request's body as text, or null if it is longer than `most` bytes or
+ * not UTF-8 (`readBodyText`).
+ */
+async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promise<string | null> {
+  const text = await readBodyText(request, most);
+  return text === "too_long" || text === "not_utf8" ? null : text;
 }
 
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
@@ -320,6 +334,40 @@ async function postCount(request: Request, env: Env): Promise<Reply> {
   return { status: 204, body: undefined };
 }
 
+/**
+ * `POST /api/v1/feedback`: one feedback (feedback.ts; ADR-0041). Read and
+ * checked first, then the day's cap, then written as one object of its own.
+ * The answer says received or not and why, and nothing of what was sent.
+ * The IP address is used for the per-IP limit, before this runs, and for
+ * nothing else; the request is not in the connection log. A bucket that
+ * cannot be listed or written is `500`, and the one line about it has
+ * nothing of the feedback.
+ */
+async function postFeedback(request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  let perDay: number;
+  try {
+    perDay = feedbackPerDayOf(env);
+  } catch (e) {
+    throw new Internal("feedback", e);
+  }
+  // A body over the limit is too large, whatever it holds.
+  const text = await readBodyText(request, MAX_FEEDBACK_BYTES);
+  if (text === "too_long") return fail(413, "too_large");
+  if (text === "not_utf8") return MALFORMED;
+  const feedback = readFeedback(text);
+  if (feedback === "too_large") return fail(413, "too_large");
+  if (feedback === "malformed") return MALFORMED;
+  const received = receivedAt(now());
+  try {
+    if (await dayIsFull(env.CONNECTION_LOG, received.slice(0, 10), perDay)) return fail(503, "full_today");
+    await env.CONNECTION_LOG.put(feedbackKey(received), feedbackFile(received, feedback), { httpMetadata: { contentType: "application/json" } });
+  } catch (e) {
+    throw new Internal("feedback", e);
+  }
+  return { status: 204, body: undefined };
+}
+
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
 export interface ApiParts {
   /** Verifies the proof of a submitted record (verify.ts). */
@@ -334,7 +382,8 @@ interface Endpoint {
    * own. `config`, `fingerprint` and `rebuild` are public reads, counted
    * together: anyone may ask them at any time, and two of them ask the
    * proof log's object every time. Counts are a class of their own
-   * (ADR-0032): a page sends several for one card proof.
+   * (ADR-0032): a page sends several for one card proof. Feedback is one
+   * too (ADR-0041): each is stored, and for 90 days.
    */
   readonly rate: RateClass;
   readonly handle: (request: Request, env: Env, parts: ApiParts, notes: Notes) => Promise<Reply>;
@@ -348,6 +397,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
   ["/api/v1/rebuild", { method: "GET", rate: "public_reads", handle: getRebuild }],
   ["/api/v1/counts", { method: "POST", rate: "counts", handle: postCount }],
+  ["/api/v1/feedback", { method: "POST", rate: "feedback", handle: postFeedback }],
 ]);
 
 /** Whether the API answers for this path: everything under /api/. */
