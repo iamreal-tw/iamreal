@@ -4,9 +4,10 @@
 // place of the team domain's (test/access.ts).
 //
 // Every route of the admin's table (src/admin/index.ts, ADMIN_ROUTES) is
-// listed here, ROUTES, and each is refused without a maintainer's valid JWT,
-// from another site when it changes something, and on every other domain. A
-// route added to the table and not here fails the first test.
+// listed here, ROUTES, and each is refused without a valid JWT, from another
+// site when it changes something, to the AI by a service token's JWT when it
+// is not one of AI_ROUTES, and on every other domain. A route added to the
+// table and not here fails the first test.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";

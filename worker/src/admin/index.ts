@@ -1,5 +1,6 @@
 // The admin (ADR-0041, "管理後台"; README.md, "管理後台"): the maintainers'
-// pages, on a domain of their own (the setting `ADMIN`, setting.ts) with
+// pages, and the same routes as JSON for the AI on a maintainer's computer
+// (README.md, "AI 用 service token 進來"), on a domain of their own (the setting `ADMIN`, setting.ts) with
 // Cloudflare Access in front. The Worker hands a request to this module when
 // its host is that domain, before it looks at the path (src/index.ts); on that
 // domain there is nothing but this. On every other domain a path under
@@ -8,18 +9,21 @@
 // Every request is answered in this order, whatever its path:
 //
 //   1. The setting is in its form, or 500.
-//   2. Its Access JWT is a maintainer's (access.ts), or 403.
+//   2. Its Access JWT is a maintainer's or the AI's (access.ts), or 403.
 //   3. Its method and path are a route of ADMIN_ROUTES (routes.ts), or 404.
-//   4. A route that changes something takes only a request this domain's own
-//      page sent, by `Sec-Fetch-Site` and `Origin` (`fromThisSite`), or 403:
-//      another site cannot press a button for a maintainer who is logged in.
-//   5. The route's answer.
+//   4. The route is one the JWT's kind may ask (its `who`), or 403.
+//   5. A route that changes something takes no request a browser says another
+//      site sent, by `Sec-Fetch-Site` and `Origin`, and a maintainer's only
+//      if it has one of them (`fromThisSite`), or 403: another site cannot
+//      press a button for a maintainer who is logged in.
+//   6. The route's answer: a page to a maintainer, JSON to the AI.
 //
 // ADMIN_ROUTES is every path there is, and ANSWERS has an answer for each
 // and no other; test/admin.test.ts goes through each of them, and fails when
 // one is added that it does not list. Nothing
 // here writes the connection log or counts anything, and no per-IP limit is
-// counted: Access is in front, and the requests are the maintainers'.
+// counted: Access is in front, and the requests are the maintainers' and
+// the AI's.
 import { now } from "#target";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
