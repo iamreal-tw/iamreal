@@ -44,8 +44,8 @@
 //   feedback, in the same bucket under its own prefix, kept 90 days, as
 //   feedback/oldest.json. It passes when `oldest` is null or at most 92 days
 //   before today in UTC (90, a day for R2's lifecycle rule, a day of margin).
-//   Off until #610 is deployed and the file appears on the test site
-//   (`FEEDBACK_CHECKED`).
+//   On since #610 was deployed and the file appeared on the test site
+//   (`FEEDBACK_CHECKED`, 2026-11-29): a missing file fails.
 //
 // The proof log is published at midnight in Taiwan, and retried every
 // minute in the first hour (README.md, "每天公布"): until 01:00 in Taiwan
@@ -95,10 +95,10 @@ export const COUNT_TOTALS_FIRST: string | null = "2026-11-26";
 /** The file the back end writes every hour about the counts' totals (#435), on the data domain. */
 export const COUNT_TOTALS_FILE = "count-totals/oldest.json";
 /**
- * Whether the line of feedback (#610) is checked: off until the back end
- * writes feedback/oldest.json on the test site.
+ * Whether the line of feedback (#610) is checked: on since the back end
+ * writes feedback/oldest.json on the test site (2026-11-29).
  */
-export const FEEDBACK_CHECKED = false;
+export const FEEDBACK_CHECKED = true;
 /** The file the back end writes every hour about the feedback it keeps (#610), on the data domain. */
 export const FEEDBACK_FILE = "feedback/oldest.json";
 /** How old the oldest feedback may be, in days (UTC): 90, a day for R2's lifecycle rule, a day of margin. */

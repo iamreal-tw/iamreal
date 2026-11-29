@@ -54,8 +54,8 @@ type Parts = Parameters<typeof checkFromOutside>[0];
 /** 2026-11-21, 09:30 in Taiwan: the day of the publication above, after it was due. */
 const AS_RUNNING: Parts = { site, data, now: tw("2026-11-21", "09:30:00").getTime(), clearedOn: CLEARED_ON };
 const failed = async (parts: Partial<Parts>): Promise<string[]> => (await checkFromOutside({ ...AS_RUNNING, ...parts })).filter((l) => !l.ok).map((l) => l.what);
-/** For a test of other lines on another day: the three lines of the bucket that is not public, whose files say when the back end looked, are left out. */
-const OTHER_DAY = { connectionLog: false, countEvents: false, countTotalsFirst: null };
+/** For a test of other lines on another day: the four lines of the bucket that is not public, whose files say when the back end looked, are left out. */
+const OTHER_DAY = { connectionLog: false, countEvents: false, countTotalsFirst: null, feedback: false };
 const answering = (path: string, answer: () => Response, reader: Reader): Reader => async (p, headers) => (p === path ? answer() : reader(p, headers));
 
 /** Fails exactly the line that starts with `line`, saying `saying`. */
@@ -77,9 +77,9 @@ test("every check passes on a Worker that published today and has CRLs of both i
   assert.equal(lines.at(-3)!.what, "the data domain: count-events/oldest.json says the back end looked in the last 2 hours, and no file of counts is older than 33 days");
   assert.equal(COUNT_TOTALS_FIRST, "2026-11-26");
   assert.equal(lines.at(-2)!.what, "the data domain: count-totals/oldest.json says the back end looked in the last 2 hours, and the counts' totals still begin on 2026-11-26");
-  // The line of feedback is off until #610 is deployed.
-  assert.equal(FEEDBACK_CHECKED, false);
-  assert.equal(lines.at(-1)!.what, "not checked yet: feedback/oldest.json, the feedback's age (#610)");
+  // The line of feedback is on (#610 deployed): checked, and passed.
+  assert.equal(FEEDBACK_CHECKED, true);
+  assert.equal(lines.at(-1)!.what, "the data domain: feedback/oldest.json says the back end looked in the last 2 hours, and no feedback is older than 92 days");
 });
 
 test("the connection logs (#20), when checked: the back end looked in the last 2 hours, and none is older than 33 days in UTC; a missing file fails", async () => {
