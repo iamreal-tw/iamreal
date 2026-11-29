@@ -2153,22 +2153,22 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ## 管理後台
 
-ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設好的東西，和施工前要查清楚的事（[#611](https://github.com/iamreal-tw/iamreal/issues/611)，2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建）。
+管理後台的設計見 ADR-0041。Worker 還沒有管理後台的程式；這一節記錄 Cloudflare 上已經先設好的項目，和施工前要查清楚的事（[#611](https://github.com/iamreal-tw/iamreal/issues/611)，2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建）。
 
 ### Cloudflare 上設了什麼
 
-- **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是加網域時自動加的那一筆。後台的程式還沒進來之前，這個主機只是網站的另一個名字，前面擋著 Access。
-- **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 一個月。兩條政策：
+- **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是新增自訂網域時自動建立的那一筆。管理後台的程式部署之前，這個主機只是網站的另一個名字，前面擋著 Access。
+- **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有限定路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 的有效期限是一個月。兩條政策：
   - `iamreal-test-admin: maintainer`：Allow，Include → Emails，名單只有維護者的 Gmail
   - `iamreal-test-admin: ai`：Service Auth，Include → Service Token，只有 `iamreal-test-admin-ai`
 - **Service token** `iamreal-test-admin-ai`：2026-11-29 建的，有效期限一年（ADR-0041），**2027-11-29 到期**。Client ID 和 Secret 只在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`。到期、外流時怎麼做見下面[service token 到期和更換](#service-token-到期和更換)。
-- **一次性密碼的身分提供者**：這個帳號的 Zero Trust 組織之前就有一個，沒有另外加。新的組織不會自動加（[One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)，2026-11-29 讀的：「OTP is no longer added automatically」）。
+- **一次性密碼的身分提供者**：這個帳號的 Zero Trust 組織之前就有一個，沒有另外加。新建的 Zero Trust 組織，Cloudflare 不會自動加上這個身分提供者（[One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)，2026-11-29 讀的：「OTP is no longer added automatically」）。
 
-沒登入打開 `https://test-admin.iamreal.tw/` 回 `302`，轉到團隊網域的 `/cdn-cgi/access/login/test-admin.iamreal.tw`。
+沒有登入時打開 `https://test-admin.iamreal.tw/`，會回 `302`，轉到團隊網域的 `/cdn-cgi/access/login/test-admin.iamreal.tw`。
 
 ### Worker 要放進設定的兩個值
 
-不是秘密：任何人打開後台的網址，被轉去的登入頁網址裡就有（[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。
+這兩個值不是秘密：任何人打開管理後台的網址，被轉去的登入頁網址裡就有這兩個值（[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。
 
 | | 值 |
 |---|---|
@@ -2177,11 +2177,11 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 
 ### Zero Trust 的方案
 
-儀表板的 Zero Trust → Settings → Cloudflare One plan（2026-11-29 看的）：方案是「Zero Trust Free」，`$0 / month`，50 個座位，和同一個帳號裡其他的 Access 應用程式共用。Access 和一次性密碼在這個方案上都用得到：上面的應用程式就建在這個方案上，維護者 2026-11-29 用一次性密碼登入過。文件沒寫免費方案收幾個人：[Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) 只寫「Cloudflare Zero Trust offers both Free and Paid plans」，[Account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) 的 Access 上限沒有分方案，都是 2026-11-29 讀的。
+儀表板的 Zero Trust → Settings → Cloudflare One plan（2026-11-29 看的）：方案是「Zero Trust Free」，`$0 / month`，50 個座位，和同一個帳號裡其他的 Access 應用程式共用。Access 和一次性密碼在這個方案上都用得到：上面的應用程式就建在這個方案上，維護者 2026-11-29 用一次性密碼登入過。文件沒有寫免費方案的人數上限：[Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) 只寫「Cloudflare Zero Trust offers both Free and Paid plans」，[Account limits](https://developers.cloudflare.com/cloudflare-one/account-limits/) 的 Access 上限沒有分方案，都是 2026-11-29 讀的。
 
 ### service token 和一般登入在 JWT 裡怎麼分
 
-2026-11-29 帶著 `iamreal-test-admin-ai` 打一次 `https://test-admin.iamreal.tw/`：Access 放行（`200`，沒帶的是 `302`），回應的 `CF_Authorization` cookie 就是送給 Worker 的那一份 JWT。由維護者在自己的終端機跑，只印欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。它的欄位：
+2026-11-29 帶著 `iamreal-test-admin-ai` 對 `https://test-admin.iamreal.tw/` 送出一次請求：Access 放行（`200`，沒帶的是 `302`），回應的 `CF_Authorization` cookie，就是傳給 Worker 的那一份 JWT。這次請求由維護者在自己的終端機執行，只印出欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。這份 JWT 的欄位：
 
 | 欄位 | service token 的值 |
 |---|---|
@@ -2190,27 +2190,27 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 | `iss` | 上面那個團隊網域 |
 | `common_name` | 等於這把 service token 的 Client ID（`CF-Access-Client-Id`） |
 | `sub` | 空字串 |
-| `iat`、`exp` | 相差 2,628,000 秒，等於應用程式的 session（一個月） |
-| `policy_id` | 字串，放行的那一條政策 |
-| `h_INTERNAL_DO_NOT_USE` | 字串，Cloudflare 自己用的 |
+| `iat`、`exp` | 相差 2,628,000 秒，等於應用程式的 session 長度（一個月） |
+| `policy_id` | 字串，放行的那一條政策的編號 |
+| `h_INTERNAL_DO_NOT_USE` | 字串，Cloudflare 內部用的欄位 |
 
-沒有 `email`。和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；一般登入的 JWT 有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。
+這份 JWT 沒有 `email`，和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；一般登入的 JWT 有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。
 
-所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的就拒絕。帶 service token 拿到的 cookie 也是一個月有效，和維護者登入的一樣。
+所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後，這樣分辨：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的，是維護者；兩種都不是的請求就拒絕。帶 service token 取得的 cookie 也是一個月有效，和維護者登入後取得的 cookie 一樣。
 
 ### service token 到期和更換
 
 都由維護者在儀表板做：Zero Trust → Access controls → Service credentials → Service Tokens。新的值只寫進 `.env.local`，不貼到 issue、PR 或任何對話裡。做法照 [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)（2026-11-29 讀的）。
 
 - **快到期時（2027-11-29 之前）**：在這把 token 上續期，到期日從續期那天重新算一年，Client ID 和 Secret 不變，`.env.local` 不用改。
-- **要換 Secret 時**：輪替這把 token，拿到新的 Secret 寫進 `.env.local`；舊的 Secret 在輪替時選的寬限期（一小時到 30 天）後失效。
-- **確定外流時**：刪掉這把 token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，值寫進 `.env.local`。拿到 token 的人最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
+- **要換 Secret 時**：輪替這把 token，把取得的新 Secret 寫進 `.env.local`；舊的 Secret 在輪替時選的寬限期（一小時到 30 天）後失效。
+- **確定外流時**：刪掉這把 token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的 service token（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，新的值寫進 `.env.local`。取得這把 token 的人，最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
 
 ### 寄件的子網域
 
-只查，沒有登記：登記在通知信那張票做。
+這一節只做了查證，還沒有登記寄件的子網域：登記留到通知信的那張票做。
 
-[Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/)（2026-11-29 讀的）寫的紀錄都放在登記的網域底下的 `cf-bounce`：「Email Sending creates DNS records on a cf-bounce. subdomain of your domain」。儀表板的 Email Sending → Onboard Domain 選了 zone 之後有一欄 Subdomain（「Leave blank to use the top level」）；文件的例子只寫了登記整個網域的情形，下表照它的寫法換成登記 `notify.iamreal.tw`，名稱是推出來的，登記時以儀表板列出的為準：
+[Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/)（2026-11-29 讀的）寫的 DNS 紀錄，都建立在登記的網域底下的 `cf-bounce` 子網域：「Email Sending creates DNS records on a cf-bounce. subdomain of your domain」。儀表板的 Email Sending → Onboard Domain 選了 zone 之後有一欄 Subdomain（「Leave blank to use the top level」）；文件的例子只寫了登記整個網域的情形，下表照它的寫法換成登記 `notify.iamreal.tw`，名稱是推算出來的，登記時以儀表板列出的名稱為準：
 
 | 類型 | 名稱 | 內容 |
 |---|---|---|
@@ -2219,22 +2219,22 @@ ADR-0041。Worker 還沒有後台的程式；這一節記 Cloudflare 上先設�
 | TXT（DKIM） | `cf-bounce._domainkey.notify.iamreal.tw` | Cloudflare 產生的公鑰 |
 | TXT（DMARC） | `_dmarc.notify.iamreal.tw` | `v=DMARC1; p=reject;`，「Cloudflare adds this record only if the domain has no DMARC record」 |
 
-和 `iamreal.tw` 現在的紀錄（2026-11-29 用 `dig` 查的：MX `0 .`、SPF `v=spf1 -all`、`_dmarc` `v=DMARC1; p=reject;`）：
+和 `iamreal.tw` 現在的紀錄（2026-11-29 用 `dig` 查的：MX `0 .`、SPF `v=spf1 -all`、`_dmarc` `v=DMARC1; p=reject;`）比較：
 
 - **MX 不衝突**：寄件的 MX 在 `cf-bounce.notify.iamreal.tw`，`iamreal.tw` 的 null MX 不動。`iamreal.tw` 本身照舊不收信。
-- **DMARC 不衝突**：新的一筆在 `_dmarc.notify.iamreal.tw`，`_dmarc.iamreal.tw` 不動。就算沒有那一筆，`iamreal.tw` 的 `p=reject` 也管到子網域；從 `notify.iamreal.tw` 寄的信，DKIM 簽在 `notify.iamreal.tw`、退信地址在 `cf-bounce.notify.iamreal.tw`，兩個都和寄件人的網域同屬 `iamreal.tw`，照 DMARC 預設的 relaxed 對齊過得了。
-- **SPF 不衝突**：`iamreal.tw` 的 `-all` 只管退信地址是 `iamreal.tw` 的信。
-- **還沒確定，通知信那張票要先看的**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，就破了 null MX（文件：Email Routing 的紀錄加在「your root domain」）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。
+- **DMARC 不衝突**：新的一筆在 `_dmarc.notify.iamreal.tw`，`_dmarc.iamreal.tw` 不動。就算沒有 `_dmarc.notify.iamreal.tw` 那一筆，`iamreal.tw` 的 `p=reject` 也適用於子網域；從 `notify.iamreal.tw` 寄的信，DKIM 簽在 `notify.iamreal.tw`、退信地址在 `cf-bounce.notify.iamreal.tw`，兩個都和寄件人的網域同屬 `iamreal.tw`，照 DMARC 預設的 relaxed 對齊過得了。
+- **SPF 不衝突**：`iamreal.tw` 的 `-all` 只適用於退信地址是 `iamreal.tw` 的信。
+- **還沒確定、通知信那張票要先看的事**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，`iamreal.tw` 就不再是 null MX（文件：Email Routing 的紀錄加在「your root domain」）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。
 
 ### 上線那天
 
-正式網站照同一份做，名稱換成正式的：
+正式網站照上面的設定再做一次，換成正式網站的名稱：
 
 1. 正式的 Worker 加自訂網域 `admin.iamreal.tw`
-2. Access 的應用程式 `iamreal-admin`：只涵蓋 `admin.iamreal.tw`，登入方法只開一次性密碼，名單只有維護者的 email，另一條 Service Auth 只選正式的 service token。一次性密碼的身分提供者和團隊網域，正式和測試共用同一個 Zero Trust 組織
+2. Access 的應用程式 `iamreal-admin`：只涵蓋 `admin.iamreal.tw`，登入方法只開一次性密碼，名單只有維護者的 email，另一條 Service Auth 的政策只選正式的 service token。正式和測試在同一個 Zero Trust 組織裡，共用一次性密碼的身分提供者和團隊網域
 3. 維護者自己建 service token `iamreal-admin-ai`，值寫進 `.env.local` 的 `ADMIN_ACCESS_CLIENT_ID`、`ADMIN_ACCESS_CLIENT_SECRET`
 4. 正式環境的設定寫正式應用程式的 AUD
-5. 測試的應用程式和 service token 留著：測試網站的後台照舊用
+5. 測試的應用程式和 service token 留著：測試網站的管理後台照舊用
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
