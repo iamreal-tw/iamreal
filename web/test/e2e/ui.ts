@@ -371,7 +371,7 @@ async function checkHeader(name: string, what: string, p: Page = page): Promise<
   }))`);
   const home = [{ href: "/", target: "", mark: true, name: C.common.service_name, site: C.common.site_name }];
   if (HOME_IN_HEADER.has(name)) check(JSON.stringify(links) === JSON.stringify(home), `${what}: the mark, "${C.common.service_name}" and the site are one link to the home page, in this tab ${JSON.stringify(links)}`);
-  else check(links.length === 0, `${what}: the header links nowhere, leaving would drop the card read and the PIN ${JSON.stringify(links)}`);
+  else check(links.length === 0, `${what}: the header links nowhere (steps 2 to 6) ${JSON.stringify(links)}`);
 }
 /** Waits for a step's screen, then checks its header (checkHeader). */
 async function waitStep(name: string, what: string, ms = 30_000): Promise<void> {
@@ -1346,8 +1346,9 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   const clip = await page.eval<string>(`navigator.clipboard.readText()`).catch((e) => `(${e.message})`);
   check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製證明連結 copied ${clip}`);
   check((await buttons()).some((b) => b.text === C.done.copied), "the button says 已複製");
-  // Every link of both screens opens a new tab: leaving the page would end it.
-  const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main a')].map((a) => a.target + " " + a.rel)`);
+  // Every link of both screens under the header opens a new tab: leaving the page would end it. The last step's header
+  // is the link home, in this tab (checkHeader).
+  const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main .col a')].map((a) => a.target + " " + a.rel)`);
   const hrefs6 = await newTabs();
   check(hrefs6.length >= 2 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
   // The QR code is drawn on the page from what it holds, and nothing is asked of another origin for it.
