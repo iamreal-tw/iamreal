@@ -150,9 +150,42 @@ adb shell pm verify-app-links --re-verify tw.iamreal.app   # 改了 assetlinks.j
 
 ## 上傳到 Google Play
 
-正式 app 和測試 app 只從 GitHub Actions 上傳（ADR-0036、ADR-0040）：維護者在 `main` 上手動觸發 [`.github/workflows/upload-android.yml`](../.github/workflows/upload-android.yml)（正式 app，建置 `bundleRelease`）或 [`.github/workflows/upload-android-test.yml`](../.github/workflows/upload-android-test.yml)（測試 app，建置 `bundleTrial`），連 `build.gradle.kts` 的 bundle 檢查（「建置時的檢查」），用上傳金鑰簽章，傳到那個 app 的內部測試。簽章、上傳、版本號怎麼算，見 [`.github/README.md`「上傳 Android 的 app」](../.github/README.md#上傳-android-的-app175)。
+正式 app 和測試 app 只從 GitHub Actions 上傳（ADR-0036、ADR-0040）：維護者在 `main` 上手動觸發 [`.github/workflows/upload-android.yml`](../.github/workflows/upload-android.yml)（正式 app，建置 `bundleRelease`）或 [`.github/workflows/upload-android-test.yml`](../.github/workflows/upload-android-test.yml)（測試 app，建置 `bundleTrial`）。測試 app 建最新的 `main`；正式 app 建觸發時給的提交，那個提交要先上傳過測試 app，否則在建置之前就停（「發正式版」）。兩個都連 `build.gradle.kts` 的 bundle 檢查（「建置時的檢查」），用上傳金鑰簽章，傳到那個 app 的內部測試。簽章、上傳、版本號怎麼算，見 [`.github/README.md`「上傳 Android 的 app」](../.github/README.md#上傳-android-的-app175)。
 
 版本由兩個 Gradle 屬性給：`-Piamreal.versionName=2026.11.21 -Piamreal.versionCode=42`（`app/build.gradle.kts`）。沒給的時候顯示的版本是 `dev`，build 號碼是那個 build type 範圍裡的第一個：正式 app `1`、測試 app `1000000`；開發用 build 不收這個屬性，固定 `2000000`。
+
+## 發正式版
+
+正式 app 傳上去的，一定是測試 app 測過的那一份原始碼（ADR-0040「誰上傳、誰發布」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在的封閉測試）也一樣，先在同一個提交上傳一次測試 app。
+
+1. 要發的改動合併到 `main`
+2. 上傳測試 app，在測試網站上測：
+
+   ```
+   gh workflow run upload-android-test.yml --repo iamreal-tw/iamreal --ref main
+   ```
+
+   從 Google Play 的內部測試裝測試 app
+3. 用同一個提交上傳正式 app，到 Google Play 的內部測試。測試 app 那次上傳的提交，在那次執行的頁面上看得到，也可以這樣列出來：
+
+   ```
+   gh run list --repo iamreal-tw/iamreal --workflow upload-android-test.yml --branch main --status success --limit 5 --json headSha,createdAt,url
+   gh workflow run upload-android.yml --repo iamreal-tw/iamreal --ref main -f commit=<提交>
+   ```
+
+   給的提交不在 `main` 的歷史裡，或 `upload-android-test.yml` 沒有在它上面成功跑過，第一個工作 `tested` 就停下來，訊息寫的是哪一個條件
+4. 從 Google Play 的內部測試裝那一個 build，在正式網站上照下面的清單試
+5. 在 Play Console 把那一個 build 升上正式版
+6. 在那個提交推標籤 `android/v…`（ADR-0036「版本號和標籤」）
+
+清單（從商店裝的那一個 build，維護者用自己的手機和卡片）：
+
+1. 打開 app，看版本和 build 號碼：「設定」的「版本」是正式 app 上傳那天的台灣日期；build 號碼是 `upload-android.yml` 那次執行的編號，Play Console 的內部測試版本裡看得到
+2. 讀卡（第 2 步）
+3. 查卡片現況（第 4 步「你的帳號」）
+4. 用維護者自己的卡片再次過卡，走到最後。這會寫進一筆真的紀錄，只更新上次過卡日，不用掉更換的次數
+
+上線前正式 app 還連測試網站，第 4 步寫進的是測試的證明紀錄；清單照樣走一次。
 
 ## 商店頁的圖片
 

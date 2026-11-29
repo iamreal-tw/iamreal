@@ -34,12 +34,13 @@ Android 和 iOS 各有兩個商店的 app：測試 app `tw.iamreal.app.test` 和
 
 | | 做什麼 | 誰 |
 |---|---|---|
-| 上傳 | GitHub Actions 建置，傳到 Google Play 的內部測試和 TestFlight；兩個 app 各一個工作流程 | 維護者手動觸發；維護者電腦上的 coding agent 也可以觸發 |
+| 上傳 | GitHub Actions 建置，傳到 Google Play 的內部測試和 TestFlight；兩個 app 各一個工作流程。測試 app 建最新的 `main`；正式 app 建維護者指定的提交，那個提交要先上傳過測試 app | 維護者手動觸發；維護者電腦上的 coding agent 也可以觸發 |
 | 給測試者 | 把一個 build 推到封閉測試、TestFlight 的外部測試 | 維護者在商店的後台按 |
 | 發布正式版 | 把正式 app 的一個 build 升到 Google Play 的正式版、送 App Store 審查 | 維護者在商店的後台按 |
 | 標籤 | 升上正式版的 build 的提交，推 `android/v…`、`ios/v…` | 維護者；標籤不觸發上傳 |
 
 - **CI 的金鑰只能上傳到測試軌道。** Google Play 的服務帳號在兩個 app 都只有「將應用程式發布至測試群組」。
+- **正式 app 只從上傳過測試 app 的提交上傳**（#641）。正式 app 的上傳工作流程一定要給一個提交，建置之前檢查兩件事，任一件不成立就停：這個提交在 `main` 的歷史裡；同一個平台的測試 app 上傳工作流程，在這個提交上成功跑過一次。通過了才建那個提交。測試 app 測了幾天，`main` 這段時間又合了別的 PR；正式 app 照樣建當時測過的那一份原始碼，不會帶著沒測過的提交。這是 ADR-0036 的「標籤指到的提交，Actions 已經用測試 app 的識別碼建置並上傳過；沒有就直接失敗」，改成手動觸發之後放在這裡。發正式版的步驟和清單寫在 `android/`、`ios/` 的 README。
 - **兩個 app 共用 GitHub 的 environment `app-test`。** 兩個工作流程拿的金鑰都只能傳到測試軌道；Apple 的 API 金鑰本來就碰得到帳號裡所有的 app（ADR-0036），分開也沒有隔離。
 
 ## 理由

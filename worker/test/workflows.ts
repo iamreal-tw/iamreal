@@ -16,9 +16,10 @@
 // request's checks can only read. It is a whitelist: the files are read by
 // a reader of a small part of YAML (below) and anything outside that part
 // is a problem, and the deploy workflow's two jobs, the device-core and
-// android jobs of checks.yml, the jobs of cache.yml, the two jobs of
-// upload-android.yml and of upload-android-test.yml, the two jobs of
-// upload-ios.yml and of upload-ios-test.yml (only the upload job in the
+// android jobs of checks.yml, the jobs of cache.yml, the jobs of
+// upload-android.yml and of upload-android-test.yml, the jobs of
+// upload-ios.yml and of upload-ios-test.yml (the production app's with a
+// first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, and the one job each of
 // checks-ios.yml and checks-circuits.yml, must be exactly the ones written
@@ -34,6 +35,9 @@
 // - what the scripts the two Android uploads run do (android-version.sh,
 //   android-sign.sh, play-upload.sh): test/upload-android.test.ts runs them,
 //   with curl replaced, and Google Play's own answers are seen only on GitHub;
+// - what tested-commit.sh, the first job of the production apps' uploads,
+//   does: test/tested-commit.test.ts runs it in a repository it makes, with
+//   curl replaced, and GitHub's own answers are seen only on GitHub;
 // - what gradle-retry.sh, which every job that runs Gradle runs it through,
 //   does: test/gradle-retry.test.ts runs it, with Gradle replaced;
 // - what reverify.yml runs: the repository's Go (the build of
@@ -765,8 +769,9 @@ const testedParts = (tested: string | undefined): { first: YamlMap; needs: YamlM
  * The two workflows that upload the iPhone app to App Store Connect (#176,
  * #484, ADR-0036, ADR-0040): the production app's and the test app's, each
  * its own so that their run numbers, which their build numbers come from,
- * are counted apart. Each is started by hand only, one run at a time, none
- * cancelled; the group's name is no other workflow's. Their environment is
+ * are counted apart. Each is started by hand only (the production app's
+ * with the commit to build, above), one run at a time, none cancelled; the
+ * group's name is no other workflow's. Their environment is
  * the one Xcode of checks-ios.yml.
  */
 export const IOS_UPLOAD_WORKFLOW = "upload-ios.yml";
@@ -778,9 +783,10 @@ export const IOS_TEST_UPLOAD_GROUP = "upload-ios-test";
 /** The GitHub environment whose keys (App Store Connect's, #161; the Android upload key and Google Play's, #162) only main's runs get (ADR-0037), the same for the two apps of each store (ADR-0040). */
 export const APP_ENVIRONMENT = "app-test";
 /**
- * The two jobs of each, exactly, the same but for the step that archives and
- * the app the signing is for. "build" has no key and runs the repository's
- * code: the core for an iPhone (ios/build-core.sh, which checks
+ * The jobs of each, exactly, the same but for the step that archives, the
+ * app the signing is for, and the production app's first job, "tested"
+ * (above). "build" has no key and runs the repository's code, of the commit
+ * "tested" handed on in the production app's: the core for an iPhone (ios/build-core.sh, which checks
  * Barretenberg's library and the CRS against their SHA-256), then
  * ios/archive.sh, which archives the app unsigned and checks it
  * (ios/check-archive.sh): the production app with the run number as its
@@ -1040,10 +1046,13 @@ export const CACHE_JOBS: YamlMap = {
  * the test app (tw.iamreal.app.test), and put it on its internal testing
  * track of Google Play, when the maintainer starts it by hand
  * (workflow_dispatch) on main. A file for each app, so that their runs are
- * counted apart (the build number, ADR-0040). The two jobs of each, exactly,
- * the same but for the app (androidUploadJobs):
+ * counted apart (the build number, ADR-0040). The jobs of each, exactly,
+ * the same but for the app (androidUploadJobs), and the production app's
+ * first job, "tested" (above), which the build job needs:
  *
- * - build: no secret. It stops first when the run is not on main. Then
+ * - build: no secret. It stops first when the run is not on main, and
+ *   checks out main, or in the production app's the commit "tested" handed
+ *   on. Then
  *   the version (.github/workflows/android-version.sh: the date in Taiwan
  *   and the run's number, plus the app's number), the steps of the android
  *   check up to Gradle, and the app's bundle task with that version, which
