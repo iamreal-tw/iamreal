@@ -491,6 +491,12 @@ struct ScreenView: View {
                     Text(line).font(Theme.body(Theme.sizeKicker, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let report = item.report {
+                    SwiftUI.Button { perform(report.action) } label: {
+                        Text(report.label).font(Theme.body(Theme.sizeKicker)).underline().foregroundColor(Theme.you.color)
+                            .frame(minHeight: Theme.minTarget.value, alignment: .leading)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !item.status.isEmpty {

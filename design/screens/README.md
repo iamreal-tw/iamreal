@@ -111,6 +111,8 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-reminder-3-notification-phone.png` | 提醒的通知（示意，不是系統的實際畫面） | 定稿版 |
 | `app-reminder-4-from-notification-phone.png` | 從通知點進來的第 1 步 | 實作版（iOS） |
 | `app-settings-phone.png` | 設定，提醒開著 | 實作版（iOS） |
+| `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
+| `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |
 | `app-splash-phone.png` | 啟動畫面（Android 的實作版由模擬器上的過卡測試拍，同上） | 實作版（Android） |
 | `app-update-soon-phone.png` | 這一版快不能過卡了。這一張和下一張是商店的 build 的畫面，有「到 App Store 更新」的按鈕；開發用 build 沒有（`ios/README.md`） | 實作版（iOS） |
 | `app-update-required-phone.png` | 這一版不能過卡了 | 實作版（iOS） |

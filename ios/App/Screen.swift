@@ -153,7 +153,7 @@ enum Block: Equatable {
         case .linked(let before, let link, let after): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
-        case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why }
+        case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
         case .cardName(let label, let name, let note): return [label, name, note]
         case .pinField(let label): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
@@ -260,6 +260,8 @@ struct Item: Equatable {
     var status: String
     /// Under a halted item: why, and the request ID to report.
     var why: [String] = []
+    /// Under `why`: 回報問題, where the stop is an error to report.
+    var report: Button?
 }
 
 struct AccountRow: Equatable {
@@ -361,4 +363,7 @@ enum Action: Equatable {
     case adjustReminder
     /// "一週後再提醒我", on step 1 opened from the notification.
     case snoozeReminder
+    /// 回報問題 under why a step stopped: the feedback in the app, with the
+    /// server's request ID, if there was one, as the first line of its text.
+    case report(String?)
 }

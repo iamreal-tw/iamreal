@@ -57,6 +57,11 @@ struct BackendFailure: Error, Equatable {
     /// (503 `busy`). The same request can be sent again later
     /// (docs/api/card-proof.md, "Rules for every endpoint").
     var tooMany: Bool { status == 429 || (status == 503 && code == "busy") }
+
+    /// A request ID as the server writes one: 1 to 64 of 0–9, a–f.
+    static func isRequestID(_ id: String) -> Bool {
+        (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
 }
 
 /// The back end over HTTPS. The two hosts are fixed when the app is built
@@ -71,7 +76,7 @@ struct BackendFailure: Error, Equatable {
 /// Accept-Language (the system's is the phone's list of languages). The
 /// others the system adds (Accept, Accept-Encoding, Connection) had, when
 /// measured, values that name nothing of the phone (UserAgentTests).
-struct HTTPBackend: Backend {
+struct HTTPBackend: Backend, FeedbackBackend {
     let site: URL
     let publicFiles: URL
     private let session: URLSession
@@ -234,6 +239,21 @@ struct HTTPBackend: Backend {
         _ = try? await session.data(for: request)
     }
 
+    /// POST /api/v1/feedback (docs/api/feedback.md): FeedbackForm's body,
+    /// on a session made as the card proof's is, so with the same fixed
+    /// headers and nothing stored. The answer is read for its status and
+    /// error code only.
+    func feedback(_ body: Data, contentType: String) async throws {
+        var request = URLRequest(url: site.appendingPathComponent("api/v1/feedback"))
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await send(request)
+        guard response.statusCode == 204 else {
+            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: nil, status: response.statusCode)
+        }
+    }
+
     /// What every request calls itself: the same for every phone and every
     /// version of the app, and the same as Android's (Backend.kt, USER_AGENT).
     static let userAgent = "iamreal"
@@ -299,10 +319,7 @@ struct HTTPBackend: Backend {
 
     /// The server's request ID: hex digits, or nothing is shown.
     private static func requestID(_ response: HTTPURLResponse) -> String? {
-        guard let id = response.value(forHTTPHeaderField: "X-Request-Id"),
-              (1...64).contains(id.utf8.count),
-              id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
-        else { return nil }
+        guard let id = response.value(forHTTPHeaderField: "X-Request-Id"), BackendFailure.isRequestID(id) else { return nil }
         return id
     }
 }

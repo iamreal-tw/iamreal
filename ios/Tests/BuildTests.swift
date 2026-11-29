@@ -209,11 +209,12 @@ final class BuildTests: XCTestCase {
         }
         XCTAssertGreaterThan(keys["copy", default: 0], 100)
         // Every sentence of app.json but the names under the icon, which
-        // the project file holds, Android's category of notifications, and
-        // the purpose of reading NFC, which Config/Info.plist holds.
+        // the project file holds, Android's category of notifications and
+        // its client's name on the feedback, and the purpose of reading
+        // NFC, which Config/Info.plist holds.
         let app = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data("design/copy/app.json")) as? [String: [String: String]])
         let all = Set(app.flatMap { group, entries in entries.keys.map { "\(group).\($0)" } })
-        XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "nfc.usage"]))
+        XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "feedback.client_android", "nfc.usage"]))
     }
 
     /// The PIN and a card proof under way are in memory only: the sources

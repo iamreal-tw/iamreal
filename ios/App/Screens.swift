@@ -122,10 +122,11 @@ struct Screens {
     /// The items of a list: those before `reached` are done, the one at
     /// `reached` is in progress while `running`, or stopped there with
     /// `why`; the ones after it show nothing yet.
-    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?) -> [Item] {
+    /// `report`: 回報問題 under why the halted item stopped.
+    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?, report: Button? = nil) -> [Item] {
         labels.enumerated().map { index, label in
             if index < reached { return Item(label: label, state: .done, status: copy("common.done")) }
-            if index == reached, let why { return Item(label: label, state: .halted, status: copy("common.halted"), why: why) }
+            if index == reached, let why { return Item(label: label, state: .halted, status: copy("common.halted"), why: why, report: report) }
             if index == reached, running { return Item(label: label, state: .working, status: copy("common.working")) }
             return Item(label: label, state: .pending, status: "")
         }
@@ -156,7 +157,7 @@ struct Screens {
             blocks.append(.senseDemo(SenseDemo(
                 description: copy("app_demo.sense_iphone"), control: control, playing: playing, played: playing || demoPlayed || running)))
         }
-        let list = Block.items(items(labels, reached: reached, running: running, why: stop.map { message($0, tap: 1) }))
+        let list = Block.items(items(labels, reached: reached, running: running, why: stop.map { message($0, tap: 1) }, report: stop.flatMap(reportButton)))
         // Once the list has something to say (all done, where it stopped and why), it is read before the button.
         if done { return Screen(step: 2, blocks: blocks + [list], buttons: [Button(label: copy("common.next"), action: .toPIN)]) }
         if let stop {
@@ -191,7 +192,8 @@ struct Screens {
         case stopped([String])
     }
 
-    func pin(name: String, state: PINState) -> Screen {
+    /// `stop`: why the step stopped, for 回報問題 under its sentence where it is one to report.
+    func pin(name: String, state: PINState, stop: Flow.Stop? = nil) -> Screen {
         var blocks: [Block] = [
             .title(copy("pin.title")),
             .cardName(label: copy("pin.card_read"), name: name, note: copy("pin.name_note")),
@@ -201,6 +203,7 @@ struct Screens {
         switch state {
         case .waiting(let message):
             if let message { blocks.append(.message(message)) }
+            blocks += stop.map(report) ?? []
         case .tapping:
             buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
         case .signed:
@@ -215,6 +218,7 @@ struct Screens {
             buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("progress.retry"), action: .retryCardState)]
         case .stopped(let why):
             blocks += why.map(Block.message)
+            blocks += stop.map(report) ?? []
             buttons = [Button(label: copy("app_read.restart"), action: .readAgain)]
         }
         blocks.append(.points([pinSays("pin.purpose", single: "pin.purpose_single"), copy("app_pin.stays")]))
@@ -557,7 +561,7 @@ struct Screens {
         // The card signed: it can be taken away.
         if reached >= 2 { blocks.append(.strong(copy("app_read.lift"))) }
         let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 3, recordsPerDay: recordsPerDay) }
-        blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why)))
+        blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton))))
         guard let stop else { return Screen(step: 5, blocks: blocks) }
         if Self.tapsAgain(stop) {
             // The PIN is still there: only this tap again.
@@ -909,6 +913,37 @@ struct Screens {
     }
 
     // Why a step stopped -------------------------------------------------------------
+
+    /// 回報問題 under why a step stopped, where it is an error to report
+    /// (card-proof.md, "後端回錯誤時", app): it opens the feedback in the
+    /// app, with the server's request ID if there is one. Not where the
+    /// screen already says how to go on: the tap to make again, a PIN that
+    /// is not the card's, an account's form, a list that cannot be sent;
+    /// nor when card proofs are stopped or there are too many.
+    func report(_ stop: Flow.Stop) -> [Block] {
+        reportButton(stop).map { [.action($0)] } ?? []
+    }
+
+    /// 回報問題 for `stop`, or none where it is not one to report: in a
+    /// progress list, under the halted item's why (steps 2 and 5); a block
+    /// under the sentence elsewhere (step 3, `report`).
+    func reportButton(_ stop: Flow.Stop) -> Button? {
+        Self.reportable(stop) ? Button(label: copy("stops.report"), action: .report(Self.requestID(of: stop))) : nil
+    }
+
+    static func reportable(_ stop: Flow.Stop) -> Bool {
+        switch stop {
+        case .card(.noTap), .card(.cancelled), .card(.pinIncorrect), .card(.otherCard), .card(.dropped): return false
+        case .username, .blocked: return false
+        case .server(let failure): return failure.code != "paused" && !failure.tooMany
+        default: return true
+        }
+    }
+
+    private static func requestID(of stop: Flow.Stop) -> String? {
+        if case .server(let failure) = stop { return failure.requestID }
+        return nil
+    }
 
     /// The sentence for a stop, and after it the server's request ID when
     /// there is one. `tap`: in which tap a card failure happened (the
