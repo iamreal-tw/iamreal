@@ -21,11 +21,11 @@ record is or how it is verified. It can change without invalidating records.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in six
+  itself and an IPv6 address by its /64, and counts them apart in seven
   classes, so that being over one's limit does not stop the others
   (ADR-0026): `challenges`; `card-state`; `records`; the public reads
-  `config`, `fingerprint` and `rebuild` together; `counts`; and the
-  visitors' pages.
+  `config`, `fingerprint` and `rebuild` together; `counts`; `feedback`
+  ([`feedback.md`](feedback.md)); and the visitors' pages.
   A request that is answered `429` was not read: it does not count towards
   a challenge's five submissions, and nothing is kept of it. The limits
   are more than a household or an office behind one address uses; they
@@ -62,7 +62,8 @@ record is or how it is verified. It can change without invalidating records.
 
   Nothing is written for any other request: a page, a static file,
   `config`, `challenges`, `card-state`, `fingerprint`, a count (`counts`,
-  which is kept elsewhere and without an address: see there), and a
+  which is kept elsewhere and without an address: see there), a feedback
+  (`feedback.md`, kept elsewhere and without an address too), and a
   submission that was not counted: one that is not well formed, one refused because
   card proofs are stopped, and one whose challenge does not pass the first
   look (the server did not issue it or it has expired, a record was
@@ -83,7 +84,7 @@ record is or how it is verified. It can change without invalidating records.
   cardholder can report it.
 - A request body that the endpoint reads is at most 64 KB (65,536 bytes); a
   larger one is `400` `malformed`. (`counts` has a limit and an answer of
-  its own: see there.) `challenges` takes no body and does not
+  its own: see there; so has `feedback`, `feedback.md`.) `challenges` takes no body and does not
   read one: whatever is sent with it, of any length, is ignored.
 - A body that is read is `400` `malformed` unless it is UTF-8 without a byte
   order mark and one JSON value with nothing but whitespace around it. No
@@ -621,6 +622,7 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/crl/<SHA-256>.crl` | One CRL of the archive, the original bytes; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits |
 | `https://data.iamreal.tw/connection-log/oldest.json` | `{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-10-27"}`: when the server last looked at its connection log (UTC), every hour, and the date (UTC) of the oldest entry it then held, `null` if it held none. Nothing else of the connection log is published. An `oldest` more than 33 days before today means the entries are not being deleted after the 31 days of "Rules for every endpoint" (31 days, up to a day for the deletion to happen, and the dates being UTC); a `checked` more than two hours old means the server no longer looks. No device reads this file |
 | `https://data.iamreal.tw/count-events/oldest.json` | The same of the counts the server keeps (`counts`): `{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-10-27"}`, when the server last looked (UTC), every hour, and the date (UTC) of the oldest minute of counts it then held, `null` if it held none. Nothing else of the counts is published. Read in the same way: an `oldest` more than 33 days before today means the counts are not being deleted after their 31 days. No device reads this file |
+| `https://data.iamreal.tw/feedback/oldest.json` | The same of the feedback the server keeps, which is kept 90 days: [`feedback.md`](feedback.md), "Public file" |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../spec/record-rules.md), "The card state file") |
 
 Only `GET` from the card proof page's origin is allowed across origins
