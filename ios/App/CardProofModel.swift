@@ -865,7 +865,7 @@ final class CardProofModel: ObservableObject {
 
     /// What is wrong with the list, on the row it is about or under the list.
     private func show(_ stop: CardProofFlow.Stop, in status: CardProofFlow.CardStatus) {
-        let why = screens.message(stop, tap: 2).first ?? ""
+        let why = screens.message(stop, tap: 2, dailyLimit: status.recordsPerDay).first ?? ""
         switch stop {
         case .username(let platform), .blocked(_, let platform?):
             screen = accounts(status, errors: [platform: why])
@@ -943,7 +943,7 @@ final class CardProofModel: ObservableObject {
             redraw()
         } catch {
             guard self.flow === flow else { return }
-            screen = screens.progress(reached: 3, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed)
+            screen = screens.progress(reached: 3, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed, dailyLimit: status.recordsPerDay)
         }
     }
 }

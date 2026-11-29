@@ -835,7 +835,7 @@ internal class Model(
             when (e.reason) {
                 "username" -> rowMessages[e.platform!!] = messages.formatHint(e.platform)
                 "switch_limit" -> rowMessages[e.platform!!] = copy.say("accounts.row_cannot_switch")
-                "daily_limit" -> listMessage = copy.say("stops.daily_limit")
+                "daily_limit" -> listMessage = status?.let(messages::dailyLimit)
                 else -> listMessage = copy.say("accounts.need_one")
             }
         } catch (e: Stop) {

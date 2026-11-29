@@ -19,8 +19,8 @@ class AccountsViewTest {
     private fun slot(platform: String, current: String?, lastDeclared: String? = current, switchCount: Int = 0, known: Boolean = true) =
         Slot(platform, known, current, lastDeclared, switchCount, 5 - switchCount)
 
-    private fun status(vararg slots: Slot, daysSince: Int? = null, dailyLimit: Boolean = false, table: List<String> = listOf("threads")) =
-        Status("7K2Q9FM4XD", daysSince?.let { "2026-11-04" }, daysSince, slots.toList(), table, dailyLimit, "2026-11-16")
+    private fun status(vararg slots: Slot, daysSince: Int? = null, dailyLimit: Boolean = false, table: List<String> = listOf("threads"), recordsPerDay: Int = 3) =
+        Status("7K2Q9FM4XD", daysSince?.let { "2026-11-04" }, daysSince, slots.toList(), table, dailyLimit, recordsPerDay, "2026-11-16")
 
     /** Under the field of a row never declared: with the switches a typo costs. */
     private val preview = "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。"
@@ -103,6 +103,17 @@ class AccountsViewTest {
         assertEquals(false, messages.canHangFromLimit(status(slot("threads", null, lastDeclared = "alice"), daysSince = 0, dailyLimit = true)))
         // Only an account on a platform the app does not know: no profile to open, no demonstration.
         assertEquals(false, messages.canHangFromLimit(status(slot("example", "a-b", known = false), slot("threads", null), daysSince = 0, dailyLimit = true, table = listOf("example", "threads"))))
+    }
+
+    @Test
+    fun `the sentence says the server's limit of a day, not 3`() {
+        for (limit in listOf(1, 3, 20)) {
+            val want = "這張卡片今天已經過卡 $limit 次，明天才能再過卡。"
+            val declared = messages.accountsView(status(slot("threads", "alice"), daysSince = 0, dailyLimit = true, recordsPerDay = limit)) as Messages.DeclaredView
+            assertEquals("$limit", want, declared.dailyLimit)
+            val none = messages.accountsView(status(slot("threads", null, lastDeclared = "alice"), daysSince = 0, dailyLimit = true, recordsPerDay = limit)) as Messages.FillView
+            assertEquals("$limit", want, none.dailyLimit)
+        }
     }
 
     @Test

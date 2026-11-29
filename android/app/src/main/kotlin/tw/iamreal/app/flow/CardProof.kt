@@ -156,6 +156,8 @@ class CardProof(
         val tablePlatforms: List<String>,
         /** The server writes no more records of the card today (`card-state`'s `daily_limit`). */
         val dailyLimit: Boolean,
+        /** The most records of one card the server writes with one date (`card-state`'s `daily_limit`): the number the screen says. */
+        val recordsPerDay: Int,
         val today: String,
     )
 
@@ -278,7 +280,7 @@ class CardProof(
     private var cardStateTurnedAway = false
 
     /** The record the server turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
-    private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String)
+    private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int)
 
     private var unsent: Unsent? = null
 
@@ -728,6 +730,7 @@ class CardProof(
             slots,
             (0 until known.length()).map { known.getString(it) },
             status.getBoolean("daily_limit"),
+            status.getInt("records_per_day"),
             today,
         )
     }
@@ -887,7 +890,7 @@ class CardProof(
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
-        return submit(Unsent(record, shown, challenge, status.shortId))
+        return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay))
     }
 
     /** The record [declare] made, sent again after the server turned it away as too many: nothing signed or computed again. */
@@ -908,7 +911,9 @@ class CardProof(
             deps.backend.submit(deps.counts.deviceIdOrNull()?.let { withDeviceId(record.record, it) } ?: record.record)
         } catch (e: ServerException) {
             live()
-            val stop = Stop.server(e, "submitting" to "true")
+            // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
+            val limit = if (e.code == "daily_limit") arrayOf("daily_limit" to record.recordsPerDay.toString()) else emptyArray()
+            val stop = Stop.server(e, "submitting" to "true", *limit)
             if (!e.tooMany) fail(stop)
             keep { unsent = record }
             throw stop

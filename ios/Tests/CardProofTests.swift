@@ -675,6 +675,40 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.signatures, 1, "the card signed the scope string only")
     }
 
+    /// The limit of a day is the server's (card-state's `daily_limit`; ADR-0018), not 3: on a site whose limit is 20,
+    /// a card at it hears 20 on step 4, and a card that reached it between step 4 and 送出 hears 20 under 送出
+    /// (card-proof.md, 今天已經過卡 3 次).
+    func testTheLimitOfADayIsTheServers() async throws {
+        let today = CardProofFlow.dateInTaiwan(now)
+        func limit(_ n: Int, recordsToday: Int?) -> (Data) throws -> Data {
+            { answer in
+                var state = try XCTUnwrap(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
+                state["daily_limit"] = n
+                if let recordsToday {
+                    var platforms = try XCTUnwrap(state["platforms"] as? [String: Any])
+                    platforms["threads"] = ["current": "alice", "last_declared": "alice", "switch_count": 0]
+                    state["platforms"] = platforms
+                    state["last_card_proof"] = today
+                    state["proofs_on_last_date"] = recordsToday
+                }
+                return try JSONSerialization.data(withJSONObject: state)
+            }
+        }
+        let atIt = makeModel()
+        asked.cardStateAnswer = limit(20, recordsToday: 20)
+        try await toAccounts(atIt)
+        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經過卡 20 次，明天才能再過卡。"), "\(atIt.screen.texts)")
+
+        let reachedIt = makeModel()
+        asked.cardStateAnswer = limit(20, recordsToday: nil)
+        try await toAccounts(reachedIt)
+        try await typeBob(in: reachedIt)
+        asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "0123456789abcdef", status: 400)]
+        try await press(try XCTUnwrap(reachedIt.screen.buttons.last?.label), in: reachedIt)
+        XCTAssertEqual(reachedIt.screen.step, 5)
+        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經過卡 20 次，明天才能再過卡。"), "\(reachedIt.screen.texts)")
+    }
+
     /// The card has had its 3 card proofs today (card-proof.md, 今天已經過卡 3 次): step 4 drops the PIN as it comes
     /// up, and offers the card's page, 重新掛上連結 and 回到開頭. 重新掛上連結 is the whole of step 6 for the account the
     /// card declares, out of the eight steps, with no record of today; its 上一步 goes back to step 4. Nothing is signed

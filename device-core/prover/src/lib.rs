@@ -472,7 +472,7 @@ pub unsafe extern "C" fn idc_list_consequence(
 ///
 /// ```text
 /// {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
-///  "known_platforms":["threads"],
+///  "records_per_day":3,"known_platforms":["threads"],
 ///  "rows":[{"platform":"test-example","known":false,"current":"alice-b"},
 ///          {"platform":"threads","known":true,"current":"alice","last_declared":"alice",
 ///           "switch_count":1,"switches_left":4}]}
@@ -483,6 +483,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 /// - `daily_limit`: the server has written its `daily_limit` of records of
 ///   the card dated today, so no list can be declared today
 ///   (docs/api/card-proof.md, `card-state`).
+/// - `records_per_day`: the server's `daily_limit`, the most records of one
+///   card it writes with one date; the screen says it when `daily_limit` is
+///   true.
 /// - `known_platforms`: the platforms of the table the device knows, in
 ///   ascending order, offered or not.
 /// - `rows`, in ascending order of platform: one for every platform
@@ -556,6 +559,7 @@ pub unsafe extern "C" fn idc_card_status(
                 .last_card_proof
                 .map(|date| today.days_since_1970() - date.days_since_1970()),
             "daily_limit": state.daily_limit_reached(today),
+            "records_per_day": state.daily_limit,
             "known_platforms": table.iter().map(|row| row.id()).collect::<Vec<_>>(),
             "rows": rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
         });

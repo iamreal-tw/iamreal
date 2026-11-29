@@ -149,6 +149,9 @@ final class CardProofFlow {
         let lastCardProof: String?
         let daysSince: Int?
         let dailyLimit: Bool
+        /// The most records of one card the server writes with one date
+        /// (`card-state`'s `daily_limit`): the number the screen says.
+        let recordsPerDay: Int
         /// The platforms of the server's table the app knows.
         let knownPlatforms: [String]
         let rows: [StatusRow]
@@ -759,6 +762,7 @@ final class CardProofFlow {
             lastCardProof: status["last_card_proof"] as? String,
             daysSince: status["days_since"] as? Int,
             dailyLimit: status["daily_limit"] as? Bool ?? false,
+            recordsPerDay: status["records_per_day"] as? Int ?? 0,
             knownPlatforms: status["known_platforms"] as? [String] ?? [],
             rows: rows)
     }

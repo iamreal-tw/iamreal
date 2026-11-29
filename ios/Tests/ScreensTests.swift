@@ -42,14 +42,14 @@ final class ScreensTests: XCTestCase {
 
     /// A card that has declared nothing, on the one platform the app knows.
     private let newCard = Flow.CardStatus(
-        shortID: "7K2Q9FM4XD", lastCardProof: nil, daysSince: nil, dailyLimit: false, knownPlatforms: ["threads"],
+        shortID: "7K2Q9FM4XD", lastCardProof: nil, daysSince: nil, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
         rows: [Flow.StatusRow(platform: "threads", known: true, current: nil, lastDeclared: nil, switchCount: 0, switchesLeft: 5)])
 
     /// A card that declares @alice, `days` days after its last card proof,
     /// with `used` of its 5 switches used.
-    private func card(days: Int = 12, used: Int = 1, dailyLimit: Bool = false) -> Flow.CardStatus {
+    private func card(days: Int = 12, used: Int = 1, dailyLimit: Bool = false, recordsPerDay: Int = 3) -> Flow.CardStatus {
         Flow.CardStatus(
-            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: days, dailyLimit: dailyLimit, knownPlatforms: ["threads"],
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: days, dailyLimit: dailyLimit, recordsPerDay: recordsPerDay, knownPlatforms: ["threads"],
             rows: [Flow.StatusRow(platform: "threads", known: true, current: "alice", lastDeclared: "alice", switchCount: used, switchesLeft: 5 - used)])
     }
 
@@ -146,7 +146,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screens.pin(name: "王小明", state: .waiting("x")).page, screens.pin(name: "王小明", state: .waiting(nil)).page)
         // When the card declares no account the app knows, switching shows what the card declares: that page.
         let elsewhere = Flow.CardStatus(
-            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, knownPlatforms: ["threads"],
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
             rows: [Flow.StatusRow(platform: "test-example", known: false, current: "alice-b", lastDeclared: "alice-b", switchCount: 0, switchesLeft: 5)])
         let none = screens.accounts(elsewhere, mode: .switching, typed: [:], errors: [:], message: nil)
         XCTAssertEqual(none.page, screens.accounts(elsewhere, typed: [:], errors: [:], message: nil).page)
@@ -218,7 +218,7 @@ final class ScreensTests: XCTestCase {
     /// Everything was withdrawn: the field, and under it the account declared last and the switches left.
     func testStepFourOfACardThatWithdrewEverything() {
         let withdrawn = Flow.CardStatus(
-            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, knownPlatforms: ["threads"],
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
             rows: [Flow.StatusRow(platform: "threads", known: true, current: nil, lastDeclared: "bob", switchCount: 1, switchesLeft: 4)])
         let screen = screens.accounts(withdrawn, typed: ["threads": ""], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
@@ -289,6 +289,22 @@ final class ScreensTests: XCTestCase {
         }
     }
 
+    /// The number in the sentence is the server's limit of a day (card-state's `daily_limit`), not 3: on step 4, under
+    /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經過卡 3 次).
+    func testTheDailyLimitSaysTheServersNumber() {
+        for limit in [1, 3, 20] {
+            let want = "這張卡片今天已經過卡 \(limit) 次，明天才能再過卡。"
+            let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
+            XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
+            XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, dailyLimit: limit), [want])
+            let refused = BackendFailure(code: "daily_limit", requestID: "0123456789abcdef", status: 400)
+            XCTAssertEqual(screens.message(.server(refused), tap: 3, dailyLimit: limit), [want, "回報問題時請附上這個編號：0123456789abcdef"])
+            XCTAssertTrue(screens.progress(reached: 3, stop: .server(refused), dailyLimit: limit).texts.contains(want), "\(limit)")
+        }
+        // Without the card's state there is no number to say: the code alone, as for a code the app has no sentence for.
+        XCTAssertEqual(screens.message(.server(BackendFailure(code: "daily_limit", requestID: nil, status: 400)), tap: 3), ["daily_limit"])
+    }
+
     /// 3 records today: what the card declares, and the way back to the start; whatever the screen was.
     func testStepFourOnADayWithThreeRecords() {
         for mode in [Screens.AccountsMode.open, .switching] {
@@ -316,10 +332,10 @@ final class ScreensTests: XCTestCase {
     /// app does not know): the card's page, and 回到開頭 alone.
     func testStepFourOnADayWithThreeRecordsAndNothingToHang() {
         let withdrawn = Flow.CardStatus(
-            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-16", daysSince: 0, dailyLimit: true, knownPlatforms: ["threads"],
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-16", daysSince: 0, dailyLimit: true, recordsPerDay: 3, knownPlatforms: ["threads"],
             rows: [Flow.StatusRow(platform: "threads", known: true, current: nil, lastDeclared: "alice", switchCount: 0, switchesLeft: 5)])
         let unknown = Flow.CardStatus(
-            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-16", daysSince: 0, dailyLimit: true, knownPlatforms: ["threads"],
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-16", daysSince: 0, dailyLimit: true, recordsPerDay: 3, knownPlatforms: ["threads"],
             rows: [
                 Flow.StatusRow(platform: "test-example", known: false, current: "alice-b", lastDeclared: "alice-b", switchCount: 0, switchesLeft: 5),
                 Flow.StatusRow(platform: "threads", known: true, current: nil, lastDeclared: nil, switchCount: 0, switchesLeft: 5),
@@ -367,7 +383,7 @@ final class ScreensTests: XCTestCase {
             Flow.StatusRow(platform: "test-example", known: false, current: "alice-b", lastDeclared: "alice-b", switchCount: 0, switchesLeft: 5),
             Flow.StatusRow(platform: "threads", known: true, current: "alice", lastDeclared: "alice", switchCount: 1, switchesLeft: 4),
         ]
-        let status = Flow.CardStatus(shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, knownPlatforms: ["threads"], rows: rows)
+        let status = Flow.CardStatus(shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"], rows: rows)
         let declared = screens.accounts(status, typed: [:], errors: [:], message: nil)
         XCTAssertEqual(declared.texts, [
             "你的帳號",
