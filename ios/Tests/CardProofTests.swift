@@ -265,7 +265,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 6)
         let link = "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)"
         XCTAssertEqual(model.screen.texts, [
-            "\(today) 記進了證明紀錄。",
+            "\(today) 已寫入證明紀錄。",
             "把證明掛上你的 Threads 個人檔案",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             link,
@@ -433,7 +433,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 6)
         let shortID = try XCTUnwrap(shortIDInTheLink(on: model.screen))
         XCTAssertEqual(model.screen.texts, [
-            "\(CardProofFlow.dateInTaiwan(now)) 記進了證明紀錄。",
+            "\(CardProofFlow.dateInTaiwan(now)) 已寫入證明紀錄。",
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)",
             "打開你的島民證明看看。",
@@ -623,7 +623,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 8)
         XCTAssertEqual(model.screen.texts, [
             "已全部收回",
-            "\(CardProofFlow.dateInTaiwan(now)) 記進了證明紀錄。",
+            "\(CardProofFlow.dateInTaiwan(now)) 已寫入證明紀錄。",
             "你可以拿掉 Threads 個人檔案上的證明連結。",
             "完成",
         ])
@@ -741,7 +741,7 @@ final class CardProofTests: XCTestCase {
         try await press("重新掛上連結", in: model)
         XCTAssertFalse(model.screen.inSteps)
         XCTAssertEqual(model.screen.texts.first, "把證明掛上你的 Threads 個人檔案")
-        XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("記進了證明紀錄。") })
+        XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("已寫入證明紀錄。") })
         try await press("複製證明連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
         XCTAssertTrue(model.screen.texts.contains("已複製"))

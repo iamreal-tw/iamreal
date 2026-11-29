@@ -30,6 +30,7 @@ Cloudflare 的 API 權杖可以只給一個 Worker 的 `Editor`，能部署那�
 | 正式部署 | Cloudflare 權杖，只有正式的 Worker 的 `Editor` | 只放在 GitHub 的 `production` environment |
 | 測試部署 | Cloudflare 權杖，只有測試的 Worker 的 `Editor`，兩把 | 一把放 GitHub 的 `test` environment，一把放維護者電腦上的 `.env.local`；可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
+| 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限 90 天；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
 
 - **維護者的電腦上不用 `wrangler login`。** 它的授權不能只給一個 Worker（[Workers authorization](https://developers.cloudflare.com/workers/authorization/)）；電腦上跑的程式和 coding agent 就碰得到正式網站。

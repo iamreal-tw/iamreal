@@ -20,7 +20,7 @@ export const GOOGLE_PLAY_TEST = "https://play.google.com/apps/testing/tw.iamreal
 
 /** The page of a test log's app domain: a site with the date its log was last cleared on. There is none of the production log's yet: it is made at launch (app-domain.md). */
 export function noAppPage(site: Site & { readonly testProofLogClearedOn: string }): string {
-  const title = "「島民證明」測試版 app";
+  const title = "「島民證明」測試 app";
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>

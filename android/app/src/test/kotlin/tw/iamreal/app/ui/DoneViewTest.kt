@@ -50,7 +50,7 @@ class DoneViewTest {
         val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)
         val view = messages.done(d, "Threads")
         // Step 6, as design/copy/card-proof.md's example writes it (app).
-        assertEquals("2026-11-16 記進了證明紀錄。", view.recordedOn)
+        assertEquals("2026-11-16 已寫入證明紀錄。", view.recordedOn)
         assertEquals("把證明掛上你的 Threads 個人檔案", view.hangTitle)
         assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
@@ -139,7 +139,7 @@ class DoneViewTest {
         val view = messages.done(d, "Threads")
         assertEquals("已全部收回", view.title)
         assertEquals(true, view.withdrawAll)
-        assertEquals("2026-11-16 記進了證明紀錄。", view.recordedOn)
+        assertEquals("2026-11-16 已寫入證明紀錄。", view.recordedOn)
         assertEquals("你可以拿掉 Threads 個人檔案上的證明連結。", view.unlink)
         // With several platforms, the sentence of an account withdrawn.
         assertEquals("已經收回的帳號，個人檔案上的連結可以拿掉。", messages.done(d, null).unlink)
