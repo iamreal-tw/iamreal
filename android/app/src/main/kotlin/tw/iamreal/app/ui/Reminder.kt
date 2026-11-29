@@ -414,7 +414,6 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
     val a = r.app
     Page("schedule", { Header(serviceName) }) {
         Title(a.say("reminder.title"))
-        Body(a.say("reminder.from_today"))
         Column(Modifier.fillMaxWidth()) {
             Label(a.say("reminder.how_often"), Modifier.padding(bottom = 8.dp))
             Rule()
@@ -504,7 +503,6 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             SettingRow(a.say("settings.feedback"), Modifier.clickable(role = Role.Button) { r.openFeedback() }.testTag("settings-feedback")) { Arrow() }
             SettingRow(a.say("settings.faq"), Modifier.clickable(role = Role.Button) { outside.open("$site/faq") }) { Arrow() }
             SettingRow(a.say("settings.privacy"), Modifier.clickable(role = Role.Button) { outside.open("$site/privacy") }) { Arrow() }
-            SettingRow(a.say("settings.source"), Modifier.clickable(role = Role.Button) { outside.open(SOURCE) }) { Arrow() }
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -523,6 +521,3 @@ internal fun BackBar(back: String, onBack: () -> Unit) = Column(Modifier.fillMax
     }
     Rule()
 }
-
-/** Where the app's code is: this repository. */
-private const val SOURCE = "https://github.com/iamreal-tw/iamreal"
