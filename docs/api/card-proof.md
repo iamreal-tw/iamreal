@@ -168,7 +168,8 @@ for all of them (ADR-0017).
     of the record rules' state: the server counts it for its own limit
     (`daily_limit`, below), and anyone can count it from the proof log.
   - `daily_limit` is the most records of one card the server writes with
-    one date: 3 on the production site and on the test site. It is the
+    one date: 3 on the production site; on the test site a setting the
+    maintainer can change, usually 20 (`worker/README.md`, "一天的上限"). It is the
     server's rule, not the record rules' ([`spec/record-rules.md`](../../spec/record-rules.md),
     "Not part of these rules"; ADR-0018); each site has its own, and it is
     the same for every card.
