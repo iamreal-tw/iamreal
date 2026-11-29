@@ -141,6 +141,7 @@ today's date; every client shows the same for the same answers and date.
 | `last_card_proof` | The answer's `last_card_proof`: a date, or null |
 | `days_since` | The days from `last_card_proof` to today; null without one. Negative when the date is after today (at most 3 days, by the reading above); what the screen says then is the client's, not defined here |
 | `daily_limit` | True when the card's records of today are `daily_limit` or more: the server writes no list of the card today. The records of today are `proofs_on_last_date` when `last_card_proof` is today, and 0 otherwise |
+| `records_per_day` | The answer's `daily_limit`: the most records of one card the server writes with one date. It is the server's and can differ from one server to another; the screen says it when `daily_limit` is true |
 | `known_platforms` | The platforms the device knows, in ascending order, offered or not |
 | `rows` | One row for every platform offered and one for every kept account, in ascending order of platform |
 

@@ -813,7 +813,7 @@ final class CardProofModel: ObservableObject {
     /// Step 4, as it opens for the card's state.
     private func showAccounts(_ status: CardProofFlow.CardStatus) {
         // The card has had its 3 card proofs today: it signs nothing more in this card proof, so the PIN the flow keeps
-        // for the last tap goes now, not when 回到開頭 is pressed (card-proof.md, 今天已經過卡 3 次).
+        // for the last tap goes now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
         if status.dailyLimit { dropPIN() }
         self.status = status
         mode = .open
@@ -865,7 +865,7 @@ final class CardProofModel: ObservableObject {
 
     /// What is wrong with the list, on the row it is about or under the list.
     private func show(_ stop: CardProofFlow.Stop, in status: CardProofFlow.CardStatus) {
-        let why = screens.message(stop, tap: 2).first ?? ""
+        let why = screens.message(stop, tap: 2, recordsPerDay: status.recordsPerDay).first ?? ""
         switch stop {
         case .username(let platform), .blocked(_, let platform?):
             screen = accounts(status, errors: [platform: why])
@@ -943,7 +943,7 @@ final class CardProofModel: ObservableObject {
             redraw()
         } catch {
             guard self.flow === flow else { return }
-            screen = screens.progress(reached: 3, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed)
+            screen = screens.progress(reached: 3, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
         }
     }
 }

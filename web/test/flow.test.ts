@@ -854,20 +854,20 @@ describe("the card's list: what the device makes of the card's state", () => {
     assert.equal(status.dailyLimit, true);
     const n = s.backend.log.length;
     for (const changes of [{}, { threads: "bob" }, { threads: "" }, { "test-example": "a-b" }] as Record<string, string>[]) {
-      assert.deepEqual(refused(() => pick(s, changes)), { code: "blocked", reason: "daily_limit" }, JSON.stringify(changes));
+      assert.deepEqual(refused(() => pick(s, changes)), { code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, JSON.stringify(changes));
     }
     assert.equal(s.flow.stop, null, "the screen goes back to the beginning; the engine does not end the flow by itself");
     assert.equal(s.flow.phase, "status_known");
     assert.deepEqual(await stopOf(s.flow.proceed(status.accounts)), { code: "state" });
     assert.equal(s.card.signed.length, 1);
-    await assertQuiet(s, { code: "blocked", reason: "daily_limit" }, n);
+    await assertQuiet(s, { code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, n);
   });
 
   test("3 records today and the switches used up: the switch is refused for the switch limit first, as the rules order them", async () => {
     const s = await setup({ backend: { cardState: cardState({ last_card_proof: "2026-11-16", proofs_on_last_date: 3, platforms: { threads: has("bob", { switch_count: 5 }) } }) } });
     await toStatus(s);
     assert.deepEqual(refused(() => pick(s, { threads: "alice" })), { code: "blocked", reason: "switch_limit", platform: "threads" });
-    assert.deepEqual(refused(() => pick(s, {})), { code: "blocked", reason: "daily_limit" });
+    assert.deepEqual(refused(() => pick(s, {})), { code: "blocked", reason: "daily_limit", recordsPerDay: 3 });
   });
 
   test("fewer than 3 records today, or 3 on another date: every list as before", async () => {
@@ -883,10 +883,24 @@ describe("the card's list: what the device makes of the card's state", () => {
   test("the server rejects the card proof as the fourth of today (daily_limit): the flow ends", async () => {
     const s = await setup({ echoPublicInputs: true, backend: { submit: () => ({ status: 400, body: { error: "daily_limit" } }) } });
     const cq = await toChosen(s);
-    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "daily_limit", status: 400 });
+    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 });
     assert.notEqual(s.flow.stop, null);
     assert.equal(s.flow.phase, "stopped");
     assert.equal(s.backend.submissions.length, 1);
+  });
+
+  test("the limit of a day is the card state's, not 3: at step 4 and when the server refuses the record", async () => {
+    for (const limit of [1, 3, 20]) {
+      // At the limit when the state is asked: step 4 says it, and no list is offered.
+      const full = await setup({ backend: { cardState: cardState({ last_card_proof: "2026-11-16", proofs_on_last_date: limit, daily_limit: limit, platforms: { threads: has("alice") } }) } });
+      const status = await toStatus(full);
+      assert.deepEqual([status.dailyLimit, status.recordsPerDay], [true, limit], `${limit}`);
+      assert.deepEqual(refused(() => pick(full)), { code: "blocked", reason: "daily_limit", recordsPerDay: limit }, `${limit}`);
+      // One short of it when the state is asked, at it when the record is sent.
+      const late = await setup({ echoPublicInputs: true, backend: { cardState: cardState(limit > 1 ? { last_card_proof: "2026-11-16", proofs_on_last_date: limit - 1, daily_limit: limit, platforms: { threads: has("alice") } } : { daily_limit: limit }), submit: () => ({ status: 400, body: { error: "daily_limit" } }) } });
+      const cq = await toChosen(late);
+      assert.deepEqual(await stopOf(late.flow.proceed(cq.accounts)), { code: "server", server: "daily_limit", status: 400, recordsPerDay: limit }, `${limit}`);
+    }
   });
 
   test("an account not in its platform's format: refused, under that platform; the cardholder can type again", async () => {
@@ -1670,7 +1684,7 @@ describe("a card proof that crosses midnight", () => {
   test("3 records before midnight: after it, the same list is shown again as it was and can be signed", async () => {
     const s = await setup({ echoPublicInputs: true, start: LATE, backend: { challenge: () => "2026-11-17.000G40R40M30E209185GR38E1W", cardState: cardState({ last_card_proof: "2026-11-16", proofs_on_last_date: 3, platforms: { threads: has("alice") } }) } });
     await toStatus(s);
-    assert.deepEqual(refused(() => pick(s)), { code: "blocked", reason: "daily_limit" });
+    assert.deepEqual(refused(() => pick(s)), { code: "blocked", reason: "daily_limit", recordsPerDay: 3 });
     s.advance(3 * 60_000);
     const cq = pick(s);
     assert.deepEqual(cq.today, "2026-11-17");

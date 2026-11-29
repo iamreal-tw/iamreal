@@ -136,14 +136,16 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  *
  * *out is:
  *   {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
- *    "known_platforms":["threads"],
+ *    "records_per_day":3,"known_platforms":["threads"],
  *    "rows":[{"platform":"test-example","known":false,"current":"alice-b"},
  *            {"platform":"threads","known":true,"current":"alice","last_declared":"alice",
  *             "switch_count":1,"switches_left":4}]}
  * last_card_proof is the date of the card's last valid record, or null;
  * days_since the days from it to today, or null; daily_limit that the
  * server has written its daily_limit of records of the card dated today,
- * so no list can be declared today;
+ * so no list can be declared today; records_per_day the server's
+ * daily_limit, the most records of one card it writes with one date, which
+ * the screen says when daily_limit is true;
  * known_platforms the platforms of the table the device knows, in
  * ascending order, offered or not. rows, in ascending order of platform:
  * one for every platform offered (known true: the entry of the state and
