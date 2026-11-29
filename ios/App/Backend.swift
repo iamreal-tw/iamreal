@@ -57,6 +57,11 @@ struct BackendFailure: Error, Equatable {
     /// (503 `busy`). The same request can be sent again later
     /// (docs/api/card-proof.md, "Rules for every endpoint").
     var tooMany: Bool { status == 429 || (status == 503 && code == "busy") }
+
+    /// A request ID as the server writes one: 1 to 64 of 0–9, a–f.
+    static func isRequestID(_ id: String) -> Bool {
+        (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
 }
 
 /// The back end over HTTPS. The two hosts are fixed when the app is built
@@ -235,7 +240,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
     }
 
     /// POST /api/v1/feedback (docs/api/feedback.md): FeedbackForm's body,
-    /// on the same session as the card proof's, so with the same fixed
+    /// on a session made as the card proof's is, so with the same fixed
     /// headers and nothing stored. The answer is read for its status and
     /// error code only.
     func feedback(_ body: Data, contentType: String) async throws {
@@ -314,10 +319,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
 
     /// The server's request ID: hex digits, or nothing is shown.
     private static func requestID(_ response: HTTPURLResponse) -> String? {
-        guard let id = response.value(forHTTPHeaderField: "X-Request-Id"),
-              (1...64).contains(id.utf8.count),
-              id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
-        else { return nil }
+        guard let id = response.value(forHTTPHeaderField: "X-Request-Id"), BackendFailure.isRequestID(id) else { return nil }
         return id
     }
 }

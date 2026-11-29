@@ -42,7 +42,11 @@ final class FeedbackForm: ObservableObject {
         let made: Screenshot.Made
     }
 
-    @Published var text: String
+    @Published var text: String {
+        // Over the limit, its sentence takes the place of what was said before, which does not come back under it
+        // (feedback.md, 送出之後: that sentence goes once the text is within the limit).
+        didSet { if tooLong { problem = nil } }
+    }
     @Published var email = ""
     @Published private(set) var shots: [Shot] = []
     /// How many chosen pictures are being made anew: until they are, the feedback is not sent.
@@ -71,9 +75,7 @@ final class FeedbackForm: ObservableObject {
         }
     }
 
-    static func isRequestID(_ id: String) -> Bool {
-        (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-    }
+    static func isRequestID(_ id: String) -> Bool { BackendFailure.isRequestID(id) }
 
     // What the screen shows ---------------------------------------------------------------
 
@@ -157,21 +159,17 @@ final class FeedbackForm: ObservableObject {
         }
         making += pending.count
         for data in pending {
-            let made = Screenshot.typeOf(data) == nil ? nil : await deps.makeAnew(data)
+            let isPicture = Screenshot.typeOf(data) != nil
+            let made = isPicture ? await deps.makeAnew(data) : nil
             making -= 1
             if let made {
                 nextID += 1
                 shots.append(Shot(id: nextID, made: made))
             } else {
-                first = first ?? (Screenshot.typeOf(data) == nil ? .screenshotType : .screenshotTooLarge)
+                first = first ?? (isPicture ? .screenshotTooLarge : .screenshotType)
             }
         }
         problem = first
-    }
-
-    /// The picker said what it could not read: as a picture that is not PNG or JPEG.
-    func couldNotRead() {
-        problem = .screenshotType
     }
 
     func remove(_ shot: Shot) {
@@ -217,7 +215,8 @@ protocol FeedbackBackend {
 
 /// The device's fields of a feedback: the same as the counts send
 /// (spec/counts.md; Counts.ofThisDevice), each left out when it is not in
-/// its form. No `os`: an app's counts have none (spec/counts.md); its
+/// its form, by the core's rule (`idc_feedback_device`, the one the counts
+/// are sent by). No `os`: an app's counts have none (spec/counts.md); its
 /// system is its client's.
 struct FeedbackDevice: Equatable {
     static let client = "ios"
@@ -226,9 +225,13 @@ struct FeedbackDevice: Equatable {
     let model: String?
 
     init(appVersion: String, osVersion: String, model: String) {
-        self.appVersion = Self.isVersion(appVersion) ? appVersion : nil
-        self.osVersion = Self.isVersion(osVersion) ? osVersion : nil
-        self.model = Self.isModel(model) ? model : nil
+        let given = ["client": Self.client, "app_version": appVersion, "os_version": osVersion, "model": model]
+        let kept = (try? JSONSerialization.data(withJSONObject: given))
+            .flatMap { try? DeviceCore.feedbackDevice($0) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+        self.appVersion = kept["app_version"]
+        self.osVersion = kept["os_version"]
+        self.model = kept["model"]
     }
 
     /// This phone's, as its counts have them.
@@ -254,23 +257,10 @@ struct FeedbackDevice: Equatable {
     func written(appCopy: Copy, joiner: String) -> String {
         var parts = [appCopy("feedback.client_ios")]
         if let appVersion { parts.append(appCopy("feedback.app_version", ["app_version": appVersion])) }
-        // The system's name, as feedback.md's table writes the code `ios`.
-        parts.append(appCopy("feedback.os", ["os": osVersion.map { "iOS \($0)" } ?? "iOS"]))
+        // The system's name as feedback.md's table writes the code `ios`, with the version that is sent.
+        if let osVersion { parts.append(appCopy("feedback.os", ["os": "iOS \(osVersion)"])) }
         if let model { parts.append(appCopy("feedback.model", ["model": model])) }
         return parts.joined(separator: joiner)
-    }
-
-    /// spec/counts.md, "A version number": 1 to 4 parts joined by `.`, each 1 to 5 decimal digits.
-    static func isVersion(_ version: String) -> Bool {
-        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
-        return (1...4).contains(parts.count) && parts.allSatisfy { (1...5).contains($0.utf8.count) && $0.utf8.allSatisfy { (48...57).contains($0) } }
-    }
-
-    /// spec/counts.md, "A phone's model": 1 to 32 of ASCII letters, digits, space, `-` `_` `.` `,` `(` `)` `+`.
-    static func isModel(_ model: String) -> Bool {
-        (1...32).contains(model.utf8.count) && model.utf8.allSatisfy { byte in
-            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || Array(" -_.,()+".utf8).contains(byte)
-        }
     }
 }
 
@@ -370,8 +360,8 @@ enum Screenshot {
         for round in 0..<6 {
             defer { scale *= 0.7 }
             let side = max(1, Int((Double(max(width, height)) * scale).rounded()))
-            guard let picture = drawn(source, longSide: side, opaque: false) else { return nil }
-            if round == 0, type == .png, let made = encoded(picture, as: .png), made.count <= mostBytes {
+            if round == 0, type == .png, let picture = drawn(source, longSide: side, opaque: false),
+               let made = encoded(picture, as: .png), made.count <= mostBytes {
                 return Made(bytes: made, type: .png)
             }
             // A JPEG has no transparency: what is transparent is white, as on the web page.
@@ -421,7 +411,9 @@ enum Screenshot {
 
     /// A JPEG with its application segments taken off but the JFIF one
     /// (APP0) and the colour profile (APP2): no EXIF (APP1) or other
-    /// metadata, whatever the encoder wrote of its own.
+    /// metadata, whatever the encoder wrote of its own. Adobe's (APP14),
+    /// which says how a CMYK picture's colours are stored, goes too: the
+    /// picture drawn here is RGB, which needs none.
     static func jpegWithoutMetadata(_ data: Data) -> Data? {
         let bytes = [UInt8](data)
         guard bytes.count > 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }

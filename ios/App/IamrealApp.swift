@@ -19,6 +19,8 @@ struct IamrealApp: App {
         let appCopy = Copy.bundled("app")
         let copy = Copy.bundled()
         let notifier = SystemNotifier(appCopy: appCopy)
+        // Feedback goes to the site of this build, on a session of its own made as the card proof's is.
+        let feedbackBackend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let reminders = Reminders(store: StoredReminder(), notifier: notifier)
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders,
@@ -32,7 +34,7 @@ struct IamrealApp: App {
                     appCopy: appCopy,
                     copy: copy,
                     device: .ofThisPhone(),
-                    backend: HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles),
+                    backend: feedbackBackend,
                     openPrivacy: { UIApplication.shared.open(AppEnvironment.privacyOnFeedback) }), requestID: requestID)
             }))
         let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages)

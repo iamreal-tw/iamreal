@@ -39,8 +39,8 @@ final class FeedbackTests: XCTestCase {
     func testTheSettingsOpenTheFeedbackAndItsBackGoesToThem() {
         let pages = pages()
         pages.openSettings()
-        XCTAssertEqual(pages.settings.links.first, "提供回饋")
-        pages.openFeedback()
+        XCTAssertEqual(pages.settings.links.first, SettingsScreen.Link(label: "提供回饋", opens: .feedback))
+        pages.open(.feedback)
         XCTAssertEqual(pages.pages, [.settings, .feedback])
         let form = try? XCTUnwrap(pages.feedback)
         XCTAssertEqual(form?.text, "", "no request ID from the settings")
@@ -182,9 +182,10 @@ final class FeedbackTests: XCTestCase {
     }
 
     func testTheDeviceLineLeavesOutWhatIsNotSent() {
+        // By the core's rule (idc_feedback_device), the counts' own.
         let none = FeedbackDevice(appVersion: "dev", osVersion: "18.1 beta", model: "Alice's iPhone")
         XCTAssertEqual(none.fields, ["client": "ios"])
-        XCTAssertEqual(none.written(appCopy: appCopy, joiner: "、"), "iOS app、作業系統 iOS")
+        XCTAssertEqual(none.written(appCopy: appCopy, joiner: "、"), "iOS app")
         XCTAssertEqual(device.fields, ["client": "ios", "app_version": "2026.11.21", "os_version": "18.1", "model": "iPhone15,2"])
     }
 
@@ -199,6 +200,14 @@ final class FeedbackTests: XCTestCase {
         form.text = String(repeating: "字", count: 4000)
         XCTAssertTrue(form.canSend)
         XCTAssertNil(form.sentence)
+        // What was said before the text went over the limit does not come back when it is within it again.
+        let offline = self.form(backend: NoFeedbackBackend(failure: BackendFailure(code: "network", requestID: nil)))
+        offline.text = "第 3 步一直轉圈。"
+        await offline.send()
+        XCTAssertEqual(offline.sentence, "送不出去，請檢查網路連線後再試一次。")
+        offline.text = String(repeating: "字", count: 4001)
+        offline.text = "第 3 步一直轉圈。"
+        XCTAssertNil(offline.sentence)
         form.email = "alice"
         await form.send()
         XCTAssertEqual(form.sentence, "Email 的格式不對，請檢查後再送出。")

@@ -102,6 +102,16 @@ final class ReminderPages: ObservableObject {
         pages.append(.feedback)
     }
 
+    /// A row under the version on the settings: what it opens.
+    func open(_ page: SettingsScreen.Link.Opens) {
+        switch page {
+        case .feedback: openFeedback()
+        case .faq: openFAQ()
+        case .privacy: openPrivacy()
+        case .source: openSource()
+        }
+    }
+
     func openFAQ() { deps.open(deps.site.appendingPathComponent("faq")) }
     func openPrivacy() { deps.open(deps.site.appendingPathComponent("privacy")) }
     func openSource() {

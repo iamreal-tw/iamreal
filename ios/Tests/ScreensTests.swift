@@ -531,9 +531,9 @@ final class ScreensTests: XCTestCase {
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: "",
             site: URL(string: "https://test.iamreal.tw")!, version: "dev", open: { opened.append($0.absoluteString) }))
-        pages.openFAQ()
-        pages.openPrivacy()
-        pages.openSource()
+        // Each row as the settings list it: the feedback is the app's own (FeedbackTests), the rest the browser's.
+        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .privacy, .source])
+        for link in pages.settings.links.dropFirst() { pages.open(link.opens) }
         XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy", "https://github.com/iamreal-tw/iamreal"])
     }
 
