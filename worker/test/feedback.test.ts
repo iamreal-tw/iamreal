@@ -157,6 +157,7 @@ describe("feedback that is refused whole", () => {
       ["a text of white space", JSON.stringify({ message: " \n\t　" })],
       ["a text that is not a string", JSON.stringify({ message: 42 })],
       ["an email that is not a string", JSON.stringify({ message: "hi", email: 1 })],
+      ["an email that is null: left out, or a string", JSON.stringify({ message: "hi", email: null })],
       ["an email without @", JSON.stringify({ message: "hi", email: "alice.example.com" })],
       ["an email with a space", JSON.stringify({ message: "hi", email: "alice @example.com" })],
       ["an email longer than 254", JSON.stringify({ message: "hi", email: `${"a".repeat(250)}@b.co` })],

@@ -22,6 +22,8 @@
 | `card-state-file.ts` | `spec/record-rules.md`「The card state file」 | 卡片狀態檔：`cardStateFile` 收每張有過有效紀錄的卡片（狀態和它最後一筆有效紀錄的序號），照樣板寫出整個檔，卡片自己排序、初始狀態的名額不列；`readCardStateFile` 讀一個檔的位元組（`Uint8Array`，下載到什麼就給什麼，不先解碼：解碼會把位元組順序記號吃掉、把不是 UTF-8 的位元組換掉），每一列解析、檢查每個值、照樣板重寫一次比對，再檢查列的順序，回每一列，或第一個不對的行號和代碼（`line`、`order`）。`cardStateFile` 回的是字串，每個字都是 ASCII，檔案的位元組就是它的 UTF-8。只檢查每個值各自的格式，不判斷這一列是不是規則留得下來的狀態：這個檔是拿來讓人比出存錯的狀態的。`cardStateFileWriter` 是一次寫一列的寫法：卡片要照檔的順序給，每一列寫的時候檢查格式、而且卡片比上一列大，接起來和 `cardStateFile` 寫出的位元組相同。後端每天寫這個檔時用它，一邊讀卡片狀態表的複本一邊寫（`worker/README.md`「每天換日公布證明紀錄」）；`cardStateFile` 留著當逐位元組的對照 |
 | `min-app.ts` | `spec/min-app.md` | 最低版本：app 怎麼讀 `config` 的 `min_app`，這一版照常過卡、先提醒從哪天起不能過卡、還是停下來。網頁版不讀它；後端（`worker/`）的測試拿它讀自己送出的值 |
 | `counts.ts` | `spec/counts.md` | 使用統計的表（頁面、步驟、停下來的原因、動作、花了多久的分級、瀏覽器和作業系統的大類，各適用哪些客戶端）、毫秒數換成分級的 `tookOf`，和唯一的讀法 `readCount`：一筆使用統計收下（照表重新組出來的那一筆）或整筆丟掉。後端拿它讀收到的，過卡的頁面的測試拿它讀自己送出的 |
+| `families.ts` | `spec/counts.md`「Browsers」「Operating systems」 | 從 `User-Agent` 認出瀏覽器和作業系統的大類（`familiesOf`）和瀏覽器的主要版本（`browserOf`）。過卡的頁面和訪客頁面的使用統計、回饋的表單頁都用它；它也是 `worker/site/count.js`、`worker/site/feedback.js` 的一部分，所以只引用型別 |
+| `versions.ts` | `spec/counts.md`「A version number」 | 從 `User-Agent` 讀瀏覽器和作業系統的版本（`versionsOf`），只在 `User-Agent` 寫的是真的版本時才給。過卡的頁面的使用統計和回饋的表單頁都用它；它也是 `worker/site/feedback.js` 的一部分。測試在 `web/test/counts.test.ts` |
 | `date.ts` | | 日期換成天數、台灣的日期（UTC+8，不看裝置的時區） |
 | `base32.ts` | | 題目和匿名編號用的 base32，只認一種寫法 |
 | `field.ts` | `spec/scoped-id.md`、`spec/proof-verification.md` | BN254 的模數、公開輸入的 32 個位元組、31 個位元組打包成一個值 |

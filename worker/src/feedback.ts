@@ -17,10 +17,16 @@
 //
 // An object is never written again: the lifecycle rule counts its days from
 // when it was written. What the maintainers mark of it (its state, the
-// issues it became) will be small objects of their own, beside it.
+// issues it became), and its screenshots, will be objects of their own under
+// its own key without `.json` (`feedback/<day>/<key>/…`), never directly
+// under the day's prefix: what is directly there is the day's feedback, and
+// nothing else, as `dayIsFull` and scripts/feedback.ts count and read them.
 import { VERSION, BROWSERS, CLIENTS, MODEL, OSES } from "iamreal-protocol/counts.ts";
 import { hexOf } from "iamreal-protocol/bytes.ts";
+import { MESSAGE_MOST } from "./feedback-limits.ts";
 import { parseJson } from "./json.ts";
+
+export { MESSAGE_MOST };
 
 /**
  * Under this prefix, and under no other, the bucket's lifecycle rule
@@ -40,8 +46,6 @@ export const FEEDBACK_OLDEST_KEY = "feedback/oldest.json";
  */
 export const FEEDBACK_OVERDUE_DAYS = 92;
 
-export { MESSAGE_MOST } from "./feedback-limits.ts";
-import { MESSAGE_MOST } from "./feedback-limits.ts";
 
 /**
  * The largest body read, in bytes. 4,000 characters of four bytes each, every
@@ -50,7 +54,7 @@ import { MESSAGE_MOST } from "./feedback-limits.ts";
  */
 export const MAX_FEEDBACK_BYTES = 32 * 1024;
 
-/** The longest email: what fits in a path of SMTP (RFC 5321, 4.5.3.1.3). */
+/** The longest email, in characters (Unicode code points), as the text is counted: what fits in a path of SMTP (RFC 5321, 4.5.3.1.3). */
 const EMAIL_MOST = 254;
 
 /**
@@ -97,8 +101,9 @@ export function readFeedback(text: string): Feedback | "malformed" | "too_large"
   const message = v.get("message");
   if (typeof message !== "string" || message.trim() === "") return "malformed";
   if ([...message].length > MESSAGE_MOST) return "too_large";
-  const email = v.has("email") ? v.get("email") : null;
-  if (email !== null && (typeof email !== "string" || email.length > EMAIL_MOST || !EMAIL.test(email))) return "malformed";
+  // Left out, or a string in its form: `null` is neither (docs/api/feedback.md).
+  const email = v.has("email") ? v.get("email") : undefined;
+  if (email !== undefined && (typeof email !== "string" || [...email].length > EMAIL_MOST || !EMAIL.test(email))) return "malformed";
   const device: Record<string, string> = {};
   for (const [name, inForm] of DEVICE_FIELDS) {
     const value = v.get(name);

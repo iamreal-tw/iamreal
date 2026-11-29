@@ -129,53 +129,62 @@ if (form !== null) {
   const text = form.querySelector("textarea");
   const email = form.querySelector('input[type="email"]');
   const button = form.querySelector('button[type="submit"]');
-  const count = form.querySelector("[data-count]");
-  const told = form.querySelector("[data-error]");
-  const device = form.querySelector("[data-device]");
-  const done = document.querySelector("[data-done]");
-  const words = form.dataset;
-  const names = JSON.parse(words.names);
+  const counter = form.querySelector("[data-count]");
+  const errorLine = form.querySelector("[data-error]");
+  const deviceLine = form.querySelector("[data-device]");
+  const received = document.querySelector("[data-done]");
+  /** The page's words: every sentence this script shows. */
+  const sentences = form.dataset;
+  const names = JSON.parse(sentences.names);
 
   const { browser, os } = familiesOf(navigator.userAgent);
   const versions = versionsOf(navigator.userAgent);
   const fields = { client: "web", browser, os, ...versions };
-  const named = (code, version) => (version === undefined ? names[code] : `${names[code]} ${version}`);
-  device.querySelector("[data-device-list]").textContent = `${words.browserWord} ${named(browser, versions.browser_version)}${words.joiner}${words.osWord} ${named(os, versions.os_version)}`;
+  const nameOf = (code, version) => (version === undefined ? names[code] : `${names[code]} ${version}`);
+  deviceLine.querySelector("[data-device-list]").textContent = `${sentences.browserWord} ${nameOf(browser, versions.browser_version)}${sentences.joiner}${sentences.osWord} ${nameOf(os, versions.os_version)}`;
 
+  /** While the feedback is being sent: the button stays disabled, whatever is typed meanwhile. */
+  let sending = false;
+  /** Whether the sentence shown is the one this script showed for a text over the limit, which it takes away again when the text is within it. */
+  let shownTooLong = false;
   /** The sentence shown above the button, or none. */
   const tell = (sentence) => {
-    told.textContent = sentence ?? "";
-    told.hidden = sentence === undefined;
+    errorLine.textContent = sentence ?? "";
+    errorLine.hidden = sentence === undefined;
+    shownTooLong = false;
   };
   const tooLong = () => [...text.value].length > MESSAGE_MOST;
   const update = () => {
-    count.textContent = String([...text.value].length);
-    button.disabled = text.value.trim() === "" || tooLong();
-    if (tooLong()) tell(words.messageTooLong);
-    else if (told.textContent === words.messageTooLong) tell(undefined);
+    counter.textContent = String([...text.value].length);
+    if (!sending) button.disabled = text.value.trim() === "" || tooLong();
+    if (tooLong()) {
+      tell(sentences.messageTooLong);
+      shownTooLong = true;
+    } else if (shownTooLong) tell(undefined);
   };
   text.addEventListener("input", update);
-  for (const shown of [button, device, count.parentElement]) shown.hidden = false;
+  for (const shown of [button, deviceLine, counter.parentElement]) shown.hidden = false;
   update();
 
-  const CODES = { too_large: words.messageTooLong, rate_limited: words.messageRateLimited, full_today: words.messageFullToday, malformed: words.messageMalformed };
+  const CODES = { too_large: sentences.messageTooLong, rate_limited: sentences.messageRateLimited, full_today: sentences.messageFullToday, malformed: sentences.messageMalformed };
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (sending || button.disabled) return;
     if (!email.checkValidity()) {
-      tell(words.messageEmail);
+      tell(sentences.messageEmail);
       return;
     }
     tell(undefined);
     const label = button.textContent;
-    button.textContent = words.sending;
+    button.textContent = sentences.sending;
     button.disabled = true;
+    sending = true;
     const body = JSON.stringify({ message: text.value, ...(email.value !== "" && { email: email.value }), ...fields });
     try {
       const res = await fetch("/api/v1/feedback", { method: "POST", body, headers: { "Content-Type": "application/json" }, credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" });
       if (res.status === 204) {
         form.hidden = true;
-        done.hidden = false;
+        received.hidden = false;
         return;
       }
       let code = "";
@@ -184,12 +193,14 @@ if (form !== null) {
       } catch {
         // An answer that is not the API's: the sentence for any other trouble.
       }
-      tell(Object.hasOwn(CODES, code) ? CODES[code] : words.messageOther);
+      tell(Object.hasOwn(CODES, code) ? CODES[code] : sentences.messageOther);
     } catch {
-      tell(words.messageNetwork);
+      tell(sentences.messageNetwork);
+    } finally {
+      sending = false;
     }
     button.textContent = label;
-    update();
+    button.disabled = text.value.trim() === "" || tooLong();
   });
 }
 })();

@@ -189,7 +189,7 @@ test("a configuration that runs the Worker for the card proof page's files, lets
     ["no _redirects", { redirects: null }, /_redirects of the test environment/],
     ["another redirect", { redirects: `${SITE_REDIRECTS}/proof/other.html https://example.org/ 302\n` }, /_redirects of the test environment/],
     ["a kind that is none", { kind: "staging" }, /PROOF_LOG_KIND of the test environment/],
-    ["another file beside the nine", { files: [...real.files, "robots.txt"] }, /files of the test environment/],
+    ["another file beside the ten", { files: [...real.files, "robots.txt"] }, /files of the test environment/],
     ["no style sheet", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png"], styleSheetSha256: null }, /files of the test environment/],
     ["a style sheet that is not the one of HEAD: changed and not committed, or changed by the build", { styleSheetSha256: "0".repeat(64) }, /pages\.css of the test environment is the one of HEAD/],
     ["a style sheet that is not in HEAD, or a checkout that is not git's", { committedStyleSheetSha256: null }, /pages\.css of the test environment is the one of HEAD/],

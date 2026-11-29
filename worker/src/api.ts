@@ -142,8 +142,8 @@ async function askProofLog<T>(run: () => T | Promise<T>): Promise<T> {
  * longer than `most` bytes, `not_utf8` if it is not UTF-8. No more than the
  * limit and one byte is kept.
  */
-async function readBodyText(request: Request, most: number): Promise<string | "too_long" | "not_utf8"> {
-  if (request.body === null) return "";
+async function readBodyText(request: Request, most: number): Promise<{ readonly text: string } | { readonly error: "too_long" | "not_utf8" }> {
+  if (request.body === null) return { text: "" };
   const reader = request.body.getReader();
   const bytes = new Uint8Array(most + 1);
   let length = 0;
@@ -152,16 +152,16 @@ async function readBodyText(request: Request, most: number): Promise<string | "t
     if (done) break;
     if (length + value.length > most) {
       await reader.cancel();
-      return "too_long";
+      return { error: "too_long" };
     }
     bytes.set(value, length);
     length += value.length;
   }
   try {
     // A byte order mark is not dropped, so a body that starts with one is not JSON.
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
+    return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length)) };
   } catch {
-    return "not_utf8";
+    return { error: "not_utf8" };
   }
 }
 
@@ -170,8 +170,8 @@ async function readBodyText(request: Request, most: number): Promise<string | "t
  * not UTF-8 (`readBodyText`).
  */
 async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promise<string | null> {
-  const text = await readBodyText(request, most);
-  return text === "too_long" || text === "not_utf8" ? null : text;
+  const read = await readBodyText(request, most);
+  return "text" in read ? read.text : null;
 }
 
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
@@ -352,10 +352,9 @@ async function postFeedback(request: Request, env: Env): Promise<Reply> {
     throw new Internal("feedback", e);
   }
   // A body over the limit is too large, whatever it holds.
-  const text = await readBodyText(request, MAX_FEEDBACK_BYTES);
-  if (text === "too_long") return fail(413, "too_large");
-  if (text === "not_utf8") return MALFORMED;
-  const feedback = readFeedback(text);
+  const read = await readBodyText(request, MAX_FEEDBACK_BYTES);
+  if (!("text" in read)) return read.error === "too_long" ? fail(413, "too_large") : MALFORMED;
+  const feedback = readFeedback(read.text);
   if (feedback === "too_large") return fail(413, "too_large");
   if (feedback === "malformed") return MALFORMED;
   const received = receivedAt(now());
