@@ -679,6 +679,8 @@ final class CardProofTests: XCTestCase {
     /// a card at it hears 20 on step 4, and a card that reached it between step 4 and 送出 hears 20 under 送出
     /// (card-proof.md, 今天已經過卡 3 次).
     func testTheLimitOfADayIsTheServers() async throws {
+        // The phone's clock and the back end's on the same day: the challenge is dated today on both.
+        try await onTheSecondDay()
         let today = CardProofFlow.dateInTaiwan(now)
         func limit(_ n: Int, recordsToday: Int?) -> (Data) throws -> Data {
             { answer in
