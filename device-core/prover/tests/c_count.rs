@@ -1,4 +1,4 @@
-//! `idc_count` and `idc_count_took`, called the way an app calls them,
+//! `idc_count`, `idc_count_took` and `idc_feedback_device`, called the way an app calls them,
 //! against spec/vectors/counts.json.
 
 mod common;
@@ -6,7 +6,7 @@ mod common;
 use common::vectors;
 use iamreal_device_core::{
     IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_OK, IdcBuf, idc_buf_free, idc_count, idc_count_device_id,
-    idc_count_took,
+    idc_count_took, idc_feedback_device,
 };
 use serde_json::Value;
 
@@ -236,5 +236,76 @@ fn every_device_id_of_the_vectors() {
     assert_eq!(
         call(|out| unsafe { idc_count_device_id(std::ptr::null(), 0, 0, r.as_ptr(), 16, out) }),
         Err(IDC_ERR_INPUT)
+    );
+}
+
+fn feedback_device(json: &str) -> Result<String, i32> {
+    call(|out| unsafe { idc_feedback_device(json.as_ptr(), json.len(), out) })
+}
+
+/// A feedback's device fields are what a count of the same app sends of
+/// them: every app's count the vectors take, its client, versions and model
+/// kept as they are, in the order of the table.
+#[test]
+fn a_feedbacks_device_is_what_the_count_sends() {
+    let v = vectors("counts.json");
+    let mut checked = 0;
+    for c in v["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        // An app's count the vectors take (some cases are not even an object).
+        let Some(given) = c["count"].as_object() else {
+            continue;
+        };
+        let client = given.get("client").and_then(Value::as_str);
+        if !matches!(client, Some("android" | "ios")) || !c["taken"].as_bool().unwrap() {
+            continue;
+        }
+        let device: serde_json::Map<String, Value> = given
+            .iter()
+            .filter(|(n, _)| ["client", "os_version", "app_version", "model"].contains(&n.as_str()))
+            .map(|(n, v)| (n.clone(), v.clone()))
+            .collect();
+        let mut expected: Vec<(String, String)> = device
+            .iter()
+            .map(|(n, v)| (n.clone(), v.as_str().unwrap().to_string()))
+            .collect();
+        expected.sort_by_key(|(n, _)| ORDER.iter().position(|o| o == n).unwrap());
+        let sent = feedback_device(&Value::Object(device).to_string())
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(members(&sent), expected, "{name}");
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+#[test]
+fn a_feedbacks_device_leaves_out_what_is_not_in_its_format() {
+    let sent = feedback_device(
+        r#"{"model":"Alice's iPhone","app_version":"dev","os_version":"18.1 beta","client":"ios"}"#,
+    );
+    assert_eq!(sent.as_deref(), Ok(r#"{"client":"ios"}"#));
+    let sent = feedback_device(
+        r#"{"client":"android","app_version":"2026.11.21","os_version":"14","model":"SM-S918B"}"#,
+    );
+    assert_eq!(
+        sent.as_deref(),
+        Ok(
+            r#"{"client":"android","os_version":"14","app_version":"2026.11.21","model":"SM-S918B"}"#
+        )
+    );
+    for wrong in [
+        r#"{"client":"web"}"#,
+        r#"{"os_version":"18.1"}"#,
+        r#"{"client":"ios","device_id":"0123456789abcdef0123456789abcdef"}"#,
+        r#"{"client":"ios","os":"ios"}"#,
+        r#"{"client":"ios","model":1}"#,
+        r#"{"client":"ios","client":"ios"}"#,
+        r#"["ios"]"#,
+    ] {
+        assert_eq!(feedback_device(wrong), Err(IDC_ERR_INPUT), "{wrong}");
+    }
+    assert_eq!(
+        unsafe { idc_feedback_device(std::ptr::null(), 1, std::ptr::null_mut()) },
+        IDC_ERR_ARGUMENT
     );
 }
