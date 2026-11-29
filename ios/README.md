@@ -375,9 +375,11 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 測試 app 建最新的 `main`；正式 app 建給的提交，那個提交要先上傳過測試 app，否則第一個工作 `tested` 在建置之前就停（「發正式版」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）。
 
-合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程的 `build`、`upload` 只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼），用同一個 environment `app-test`、同一把金鑰；正式 app 在它們前面多一個 `tested`。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
+合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程用同一個 environment `app-test`、同一把金鑰。`build` 除了取出的提交（正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`），只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼）；`upload` 只差在描述檔和核對的識別碼；正式 app 在它們前面多一個 `tested`（下面「發正式版」）。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
 
-### 兩個工作
+### 工作
+
+正式 app 的 `upload-ios.yml` 在這兩個工作前面多一個 `tested`，在 Ubuntu 的 runner 上確認給的提交上傳過測試 app（[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）；測試 app 沒有。
 
 | | `build` | `upload` |
 |---|---|---|
@@ -435,7 +437,7 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 ## 發正式版
 
-正式 app 傳上去的，一定是測試 app 測過的那一份原始碼（ADR-0040「誰上傳、誰發布」）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在的封閉測試）也一樣，先在同一個提交上傳一次測試 app。
+正式 app 上傳的 build，一定是從上傳過測試 app 的那一個提交建置的（ADR-0040「誰上傳、誰發布」）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在給測試者的 TestFlight）也一樣，先用同一個提交上傳一次測試 app。
 
 1. 要發的改動合併到 `main`
 2. 上傳測試 app（`gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main`），從 TestFlight 裝，在測試網站上測
@@ -446,19 +448,19 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
    gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main -f commit=<提交>
    ```
 
-   給的提交不在 `main` 的歷史裡，或 `upload-ios-test.yml` 沒有在它上面成功跑過，第一個工作 `tested` 就停下來，訊息寫的是哪一個條件
+   給的提交不在 `main` 的歷史裡，或 `upload-ios-test.yml` 沒有在它上面成功跑過，第一個工作 `tested` 就停下來，訊息寫出停下的原因
 4. 從 TestFlight 裝那一個 build，在正式網站上照下面的清單試
 5. 在 App Store Connect 用那一個 build 送 App Store 審查
 6. 在那個提交推標籤 `ios/v…`（ADR-0036「版本號和標籤」）
 
 清單（從商店裝的那一個 build，維護者用自己的手機和卡片）：
 
-1. 打開 app，看版本和 build 號碼：「設定」的「版本」是正式 app 上傳那天的台灣日期；build 號碼是 `upload-ios.yml` 那次執行的編號，TestFlight 裡看得到
-2. 讀卡（第 2 步）
-3. 查卡片現況（第 4 步「你的帳號」）
-4. 用維護者自己的卡片再次過卡，走到最後。這會寫進一筆真的紀錄，只更新上次過卡日，不用掉更換的次數
+1. 打開 app，看版本：「設定」的「版本」是正式 app 上傳那天的台灣日期。build 號碼是 `upload-ios.yml` 那次執行的編號；app 裡看不到，在 TestFlight 裡核對
+2. 讀卡（app 的第 2 步）
+3. 查卡片現況（app 的第 4 步「你的帳號」）
+4. 用維護者自己的卡片再次過卡，走到最後。這會寫進一筆真的紀錄，只更新上次過卡日，不用掉更換的次數。卡片在那一份證明紀錄上還沒有宣告時（例如正式網站第一次發版），這一步是新宣告
 
-上線前正式 app 還連測試網站，第 4 步寫進的是測試的證明紀錄；清單照樣走一次。
+上線前正式 app 還連測試網站，清單第 4 項寫進的是測試的證明紀錄；清單照樣走一次。
 
 ## 工具和版本
 

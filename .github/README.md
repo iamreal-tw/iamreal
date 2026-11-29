@@ -48,9 +48,9 @@
 - `/Applications/Xcode_27.2.app`（build 27B52）和 iOS 27.2 的模擬器 `iPhone 17`：[這個映像的說明](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)的「Xcode」和「Installed Simulators」。映像上也有 Rust 和 rustup
 - 選它是因為 `ios/` 是用同一版 Xcode（27.2，27B52）開發和測試的。另一個選擇是正式的 `macos-26`，上面最新的是 Xcode 26.6（[macos-26-arm64 的說明](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)）；`ios/` 沒有在 26.6 上建置過
 - 這個工作流程還沒有在 GitHub 上跑過（寫的時候分支還沒推送）；第一次跑的結果記在加它的 PR
-- `upload-ios.yml`、`upload-ios-test.yml` 的兩個工作用同一個 runner 和同一個 Xcode，`worker/test/workflows.ts` 用同一組常數寫
+- `upload-ios.yml`、`upload-ios-test.yml` 的 `build`、`upload` 用同一個 runner 和同一個 Xcode，`worker/test/workflows.ts` 用同一組常數寫；正式 app 的 `tested` 不建置，跑在 `ubuntu-24.04`
 
-**`upload-ios.yml`、`upload-ios-test.yml`：上傳的工作還信任什麼。** 它不取出程式庫、不跑程式庫的腳本。發布憑證（`.p12`）只在匯入它的那一步，匯入到這個工作自己的鑰匙圈、只有 `codesign` 能用私鑰，匯入後刪掉檔案；描述檔只在安裝它的那一步；App Store Connect 的金鑰只在最後一步（寫到 runner 的暫存目錄裡只有自己讀得到的檔，交給 `xcodebuild -exportArchive`）。runner 是 GitHub 的，工作結束就銷毀，所以沒有另外刪鑰匙圈的一步（[Installing an Apple certificate on macOS runners for Xcode development](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)：清理只在自架的 runner 上需要）。它信任的是：釘住的 `actions/download-artifact`、runner 映像上的 Xcode 和 `security`、`codesign`、`PlistBuddy` 這些系統工具，`build` 從同一個提交做出來、交下來的 archive 和 `ExportOptions.plist`，和 environment 的 variable `APPLE_TEAM_ID`（團隊代號，寫進 `ExportOptions.plist`）。`build` 跑程式庫的程式，所以上傳的是那個提交建出來的東西，這和部署測試網站相同；Xcode 匯出時不執行 archive 裡的程式。`worker/test/workflows.ts` 擋下：手動以外的觸發、`build` 拿到 environment、金鑰或發布憑證、`upload` 不在 `app-test`、`upload` 多了任何一步，和工作與寫死的不同。environment `app-test` 只讓 `main` 上的執行拿金鑰是 GitHub 上的設定，不在程式庫裡（#161）。
+**`upload-ios.yml`、`upload-ios-test.yml`：上傳的工作還信任什麼。** 它不取出程式庫、不跑程式庫的腳本。發布憑證（`.p12`）只在匯入它的那一步，匯入到這個工作自己的鑰匙圈、只有 `codesign` 能用私鑰，匯入後刪掉檔案；描述檔只在安裝它的那一步；App Store Connect 的金鑰只在最後一步（寫到 runner 的暫存目錄裡只有自己讀得到的檔，交給 `xcodebuild -exportArchive`）。runner 是 GitHub 的，工作結束就銷毀，所以沒有另外刪鑰匙圈的一步（[Installing an Apple certificate on macOS runners for Xcode development](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)：清理只在自架的 runner 上需要）。它信任的是：釘住的 `actions/download-artifact`、runner 映像上的 Xcode 和 `security`、`codesign`、`PlistBuddy` 這些系統工具，`build` 從同一個提交做出來、交下來的 archive 和 `ExportOptions.plist`，和 environment 的 variable `APPLE_TEAM_ID`（團隊代號，寫進 `ExportOptions.plist`）。`build` 跑程式庫的程式，所以上傳的是那個提交建出來的東西，這和部署測試網站相同；Xcode 匯出時不執行 archive 裡的程式。`worker/test/workflows.ts` 擋下：手動以外的觸發、`build` 拿到 environment、金鑰或發布憑證、`upload` 不在 `app-test`、`upload` 多了任何一步，和任何一個工作與寫死的不同。environment `app-test` 只讓 `main` 上的執行拿金鑰是 GitHub 上的設定，不在程式庫裡（#161）。
 
 **`checks-ios.yml` 的時間上限是 45 分鐘。** 它 archive 正式 app 和測試 app 各一次之後（#496），跑了 26 分 21 秒（[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/45970030103/job/140407942105)，2026-11-27），離原本的 30 分鐘太近：macOS 的 runner 慢一點就會被中斷。45 分鐘約是那一次的 1.7 倍。
 
@@ -220,9 +220,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 兩個檔的工作除了上表和 artifact 的名稱（`android-bundle`、`android-test-bundle`，簽好的各加 `-signed`）、`play-upload.sh` 傳到哪個 app 以外完全相同，`worker/test/workflows.ts` 用同一個函式寫出兩份來比對。分成兩個檔，是讓兩個 app 的執行編號各自數，號碼不會交錯（ADR-0036 的版本號那一段）。下面寫的每一點兩個都適用。
 
-**怎麼觸發。** 只能手動：GitHub 的 Actions 頁面選 `upload-android`（或 `upload-android-test`）、「Run workflow」，分支選 `main`；或在維護者的電腦上 `gh workflow run upload-android.yml --ref main -f commit=<提交>`（測試 app 是 `gh workflow run upload-android-test.yml --ref main`；coding agent 也可以，ADR-0036）。正式 app 要給一個上傳過測試 app 的提交，沒給不能觸發（下面「正式 app 只建上傳過測試 app 的提交」）；測試 app 不收任何輸入。推送、合併、別的工作流程都不會觸發它們。一次只跑一個，不取消正在跑的（`concurrency`）；在它跑的時候再觸發，新的那次等著，但同時只能有一次在等：再觸發一次，等著的那次會被取消（「By default, any existing pending job or workflow in the same concurrency group will be canceled and the new queued job or workflow will take its place」，[workflow syntax 的 `concurrency`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)，2026-11-21 讀）。
+**怎麼觸發。** 只能手動：GitHub 的 Actions 頁面選 `upload-android`（或 `upload-android-test`）、「Run workflow」，分支選 `main`；或在維護者的電腦上 `gh workflow run upload-android.yml --ref main -f commit=<提交>`（測試 app 是 `gh workflow run upload-android-test.yml --ref main`；coding agent 也可以，ADR-0036）。正式 app 要給一個提交，沒給不能觸發；給的提交沒上傳過測試 app 時，`tested` 在建置之前就停（下面「正式 app 只建上傳過測試 app 的提交」）；測試 app 不收任何輸入。推送、合併、別的工作流程都不會觸發它們。一次只跑一個，不取消正在跑的（`concurrency`）；在它跑的時候再觸發，新的那次等著，但同時只能有一次在等：再觸發一次，等著的那次會被取消（「By default, any existing pending job or workflow in the same concurrency group will be canceled and the new queued job or workflow will take its place」，[workflow syntax 的 `concurrency`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency)，2026-11-21 讀）。
 
-**工作。** 正式 app 有三個，測試 app 沒有第一個。
+**工作。** 正式 app 有三個，測試 app 沒有第一個 `tested`。
 
 | 工作 | 拿得到什麼 | 做什麼 |
 |---|---|---|
@@ -230,7 +230,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 | `build` | 沒有 secret；權杖只能讀程式 | 不在 `main` 上就停。取出要建的提交：正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`。用 [`android-version.sh`](workflows/android-version.sh) 算版本。和 `checks.yml` 的 `android` 一樣裝 libc++、Rust、SDK、參數檔，再經過 `gradle-retry.sh` 跑 `./gradlew bundleRelease`（測試 app 是 `bundleTrial`），帶上版本（「Gradle 拿不到外掛或程式庫時重跑」）。它會接著跑 bundle 的檢查（`checkBundle`、`checkManifest`、`checkLibraries`，`android/README.md`「建置時的檢查」）：識別碼、build 號碼在這個 app 的範圍裡、宣告的 app 網域是 `test-app.iamreal.tw`、連測試網站、沒有正式網站和正式的證明紀錄的場合字串、沒有假卡片和測試的發證金鑰、沒有廣告編號的權限。檢查不過就停，不會上傳。簽哪一份證明紀錄的場合字串由 Kotlin 傳給核心的證明紀錄編號決定（各個 build type 的 `Environment.kt` 的 `PROOF_LOG`），編進 dex 時只是一個數字，bundle 的檢查找不到它；它由 `BuildTest` 的「an app on the test site talks to it and signs for the test log」看著，正式 app 和測試 app 各在自己的 build type 裡跑（`testReleaseUnitTest`、`testTrialUnitTest`），那是 `checks.yml` 的 `android` 每次都跑的單元測試，`main` 上的每個提交都在合併佇列裡跑過（「合併佇列」），所以這裡不再跑一次。沒有簽章的 `.aab` 留成 artifact |
 | `upload` | environment `app-test` 的三個 secret | 不建置、不跑 Gradle。拿 `build` 留下的 `.aab`，用 [`android-sign.sh`](workflows/android-sign.sh) 以上傳金鑰簽章，簽好的留成 artifact，再用 [`play-upload.sh`](workflows/play-upload.sh) 傳到這個 app 的內部測試（app 的套件名稱由工作流程交給它，不寫在腳本裡） |
 
-- **金鑰只在 `upload`。** 兩個工作流程用 environment `app-test` 的同一組 secret（ADR-0040），名稱照 #162：`ANDROID_UPLOAD_KEYSTORE_BASE64`、`ANDROID_UPLOAD_KEYSTORE_PASSWORD` 只在簽章那一步的 `env`，`PLAY_SERVICE_ACCOUNT_JSON` 只在上傳那一步的 `env`。`app-test` 只把 secret 給 `main` 上的工作（#162 的設定），所以在別的分支上觸發時，`build` 先停下來；就算它沒停，`upload` 也拿不到金鑰。
+- **金鑰只在 `upload`。** 兩個工作流程用 environment `app-test` 的同一組 secret（ADR-0040），名稱照 #162：`ANDROID_UPLOAD_KEYSTORE_BASE64`、`ANDROID_UPLOAD_KEYSTORE_PASSWORD` 只在簽章那一步的 `env`，`PLAY_SERVICE_ACCOUNT_JSON` 只在上傳那一步的 `env`。`app-test` 只把 secret 給 `main` 上的工作（#162 的設定），所以在別的分支上觸發時，`build`（正式 app 是更早的 `tested`）先停下來；就算它沒停，`upload` 也拿不到金鑰。
 - **跑 Gradle 的工作拿不到金鑰。** Gradle 的外掛、建置腳本、`build-native.sh` 都在 `build` 裡跑；`upload` 只跑釘住的三個 action、runner 上的 JDK（`jarsigner`）和工具（`bash`、`base64`、`unzip`、`awk`、`curl`、`openssl`、`jq`），和同一個提交的兩個腳本。
 - **傳上去的就是檢查過的。** `android-sign.sh` 簽完先用 `jarsigner -verify` 驗，再比對簽好的檔和 `build` 留下的檔：每個檔的 CRC-32 相同，只多了簽章的三個檔（`META-INF/MANIFEST.MF`、`UPLOAD.SF`、`UPLOAD.RSA`），否則停下來。
 - **app 的簽章金鑰不在這裡。** 上傳金鑰只對 Google Play 證明這個檔是我們傳的；手機上的 app 由 Google Play 用 app 的簽章金鑰重簽。兩個 app 的簽章金鑰都由 Google 產生（Play App Signing 的預設，ADR-0040），維護者和 GitHub 都沒有。
@@ -266,11 +266,11 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 1. 這個提交在 `main` 的歷史裡：是觸發時 `main` 最新的提交，或在它之前（`git merge-base --is-ancestor`）。不成立時，訊息是「… is not in main's history」
 2. 同一個平台的測試 app 上傳工作流程（`upload-android-test.yml`、`upload-ios-test.yml`）在 `main` 上、在這個提交上成功跑過一次。用 GitHub 的 API 查（[List workflow runs for a workflow](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)），條件是這個提交（`head_sha`）、`main`、成功；回答裡的每一筆再照這三個條件核對一次。不成立時，訊息是「upload-…-test.yml has not succeeded on …」
 
-兩件都成立時，`tested` 把完整的提交編號交給 `build`，在紀錄和這次執行的摘要裡寫出是哪一次測試 app 的上傳；`build` 取出的就是那個提交，`actions/checkout` 的紀錄裡也看得到。給的不像提交編號（分支名稱、`HEAD~1`、大寫）時，在問 git 和 GitHub 之前就停。
+兩件都成立時，`tested` 把完整的提交編號交給 `build`，在紀錄和這次執行的摘要裡寫出是哪一次測試 app 的上傳；`build` 取出的就是那個提交，`actions/checkout` 的紀錄裡也看得到。另外兩種情況也停，各有自己的訊息：給的輸入不像提交編號（分支名稱、`HEAD~1`、大寫）時，`tested` 在問 git 和 GitHub 之前就停；編號在程式庫裡找不到、或開頭對到不只一個提交時，也停在第 1 項之前。GitHub 的 API 不回答時，`tested` 停下、印出它的回答。
 
-- **為什麼。** 上傳只能在 `main` 上手動觸發（ADR-0040）。測試 app 測了幾天，`main` 這段時間又合了別的 PR；之前的工作流程建的是按下去那一刻的 `main`，正式 app 會帶著沒測過的提交。測試 app 照舊建最新的 `main`：上傳測試 app，就是開始測觸發時的那一個提交。
+- **為什麼。** 上傳只能在 `main` 上手動觸發（ADR-0040）。測試 app 測了幾天，`main` 這段時間又合了別的 PR；之前的工作流程建的是觸發時的 `main`，正式 app 會帶著沒測過的提交。測試 app 照舊建最新的 `main`：上傳測試 app，就是開始測試觸發時 `main` 最新的那一個提交。
 - **`tested` 拿得到什麼。** 沒有 secret。它的權杖能讀程式和 Actions 的執行紀錄（`permissions` 的 `actions: read`、`contents: read`；工作的權限會取代工作流程的，所以兩項都寫），用來查測試 app 的執行；權杖經由管線交給 `curl`，不出現在命令列。它取出 `main` 的完整歷史（`fetch-depth: 0`），讓 git 判斷提交在不在裡面。輸入經由 `env` 交給腳本，不寫進指令的文字裡：寫進指令的話，輸入的內容會被當成指令執行（[Script injections](https://docs.github.com/en/actions/concepts/security/script-injections)）。
-- **工作流程的步驟是 `main` 最新的。** 建的是給的提交，但工作流程檔、`upload` 取出的腳本（Android 的 `android-sign.sh`、`play-upload.sh`）是觸發時的 `main`。兩次上傳之間改了建置的步驟（例如 SDK 的版本、`archive.sh` 的參數），舊的提交可能用新的步驟建不起來；這時候在新的 `main` 上重新上傳測試 app、測過，再用那個提交上傳正式 app。
+- **工作流程的步驟用的是 `main` 最新的版本。** 建的是給的提交，但工作流程檔、`upload` 取出的腳本（Android 的 `android-sign.sh`、`play-upload.sh`）取自觸發時的 `main`。兩次上傳之間改了建置的步驟（例如 SDK 的版本、`archive.sh` 的參數），舊的提交可能用新的步驟建不起來；這時候在新的 `main` 上重新上傳測試 app、測過，再用那個提交上傳正式 app。
 - **`worker/test/workflows.ts` 擋下的改動**：正式 app 的上傳沒給提交也能觸發、多收別的輸入；測試 app 的上傳收輸入；`build` 不等 `tested`、取出的不是 `tested` 交下來的提交（包括直接用輸入）；輸入寫進指令的文字裡；`tested` 查的是別的工作流程、權杖能寫、失敗了還往下跑。腳本的測試在 `worker/test/tested-commit.test.ts`（「在本機檢查」）。
 - **合併後才驗得到的**：維護者在同一個提交上先觸發 `upload-android-test.yml`、`upload-ios-test.yml`，再用那個提交觸發 `upload-android.yml`、`upload-ios.yml`，各一次：`tested` 通過，`build` 建的是那個提交。也各試一次沒上傳過測試 app 的提交，在 `tested` 停下、訊息是第 2 項。兩個測試 app 的上傳工作流程到 2026-11-30 還沒跑過，所以合併之後第一次上傳正式 app 之前，要先跑一次測試 app 的上傳。GitHub 的 API 對這個權杖的回答，只有在 GitHub 上看得到。
 
@@ -412,7 +412,7 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 `upload-android.yml`、`upload-android-test.yml` 的三個腳本的測試在 `worker/test/upload-android.test.ts`：版本號（台灣的日期、`versionCode` 的範圍、測試 app 加的 1,000,000）、用測試當場產生的上傳金鑰簽章並驗證、對 Google Play 的每一個呼叫（`curl` 換成一個照 API 的文件回答的替身，核對 JWT 的簽章和內容、呼叫的順序、token 沒有出現在命令列、上傳失敗時不提交、傳到工作流程給的那一個 app、不像套件名稱的不送出）。簽章的測試要有 JDK（`JAVA_HOME`，或 Mac 上 `java_home` 找得到的）；沒有時跳過，設了 `CI` 時是失敗。
 
-`tested-commit.sh` 的測試在 `worker/test/tested-commit.test.ts`：在測試當場建的 git 程式庫裡（`main` 兩個提交，另一個分支一個），`curl` 換成一個照 GitHub 的 API 回答的替身，核對 `main` 上測過的提交交出完整的編號（給開頭 7 個字元也是）、問的是那個平台的測試 app 的執行和那個提交、權杖不在命令列；不在 `main` 的歷史裡、測試 app 沒有成功跑過（包括 API 沒照條件篩、回了別的提交、失敗的、別的分支的）時各停在自己的訊息；不像提交編號的不問 git 和 GitHub；GitHub 不回答時停下、印出它的回答。
+`tested-commit.sh` 的測試在 `worker/test/tested-commit.test.ts`：在測試當場建的 git 程式庫裡（`main` 兩個提交，另一個分支一個），`curl` 換成一個照 GitHub 的 API 回答的替身，核對 `main` 上測過的提交交出完整的編號（給開頭 7 個字元也是）、問的是那個平台的測試 app 的執行和那個提交、權杖不在命令列；不在 `main` 的歷史裡、測試 app 沒有成功跑過（包括 API 沒照條件篩、回了別的提交、失敗的、別的分支的）時各自停下、印出自己的訊息；不像提交編號的不問 git 和 GitHub；GitHub 不回答時停下、印出它的回答。
 
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑。
 
