@@ -15,7 +15,7 @@ export interface Sentence {
   values: Values;
 }
 
-/** The one link of steps 1 to 5 (links.prepare, after stops.component_unreachable): to the site's page /prepare. */
+/** The one help link of steps 1 to 5 (links.prepare, after stops.component_unreachable): to the site's page /prepare. The other link under a stop, stops.report, is `report`. */
 export type HelpTopic = "prepare";
 
 export type Message =
@@ -26,9 +26,11 @@ export type Message =
       requestId?: string;
       /** The screen offers the retry button (the same record, sent again). */
       retry?: boolean;
+      /** stops.report under it: the stop is an error the cardholder can report (`reportable`). */
+      report?: boolean;
     })
   /** No sentence in the copy: the screen shows the code. */
-  | { code: string; requestId?: string };
+  | { code: string; requestId?: string; report?: boolean };
 
 const s = COPY.stops;
 const say = (template: string, values: Values = {}): Sentence => ({ template, values });
@@ -54,11 +56,42 @@ export function formatHint(platform: string): Sentence | null {
 }
 
 /**
+ * Whether a stop is an error the cardholder can report, with stops.report
+ * to the feedback page under its sentence (design/copy/card-proof.md, step 5, the request ID and stops.report).
+ * Every stop is, but these: the server taking no card proof for now
+ * (`paused`) or too many people (429, `busy`), which are no fault; nor a
+ * hint about what was typed or clicked (a wrong PIN, a PIN the bridge does
+ * not send, a blocked window, an account's format, a list that cannot be
+ * sent), nor the PIN's 5 minutes running out.
+ */
+function reportable(stop: Stop): boolean {
+  switch (stop.code) {
+    case "card":
+      return stop.card !== "pin_incorrect" && stop.card !== "popup_blocked" && !(stop.card === "card_error" && stop.detail === "pin_characters");
+    case "server":
+      return stop.server !== "paused" && stop.server !== "rate_limited" && stop.server !== "busy";
+    case "username":
+    case "blocked":
+    case "idle":
+      return false;
+    // Every other stop, the page's own mistakes (`state`) too.
+    default:
+      return true;
+  }
+}
+
+/**
  * The message for a stop. `submitFailed`: the flow's phase is
  * "submit_failed" (the submission did not get through and can be sent
  * again as it is).
  */
 export function stopMessage(stop: Stop, submitFailed = false): Message {
+  const m = messageOf(stop, submitFailed);
+  return reportable(stop) ? { ...m, report: true } : m;
+}
+
+/** The message for a stop, before `reportable` adds stops.report. */
+function messageOf(stop: Stop, submitFailed: boolean): Message {
   switch (stop.code) {
     case "card":
       switch (stop.card) {

@@ -54,8 +54,13 @@
 //    place and a camera in its EXIF and a PNG, each is kept as it was made
 //    anew in the browser: no EXIF, no longer than 2,000 pixels, no larger
 //    than 1 MiB; a file that is not a PNG or a JPEG is not taken, and says
-//    so; 移除 takes one away; on a full day it says so and stays; it asks for
-//    nothing of another site. Screenshots at a desktop's and a phone's width.
+//    so; 移除 takes one away; on a full day it says so and stays. Opened as a
+//    card proof that stopped opens it, with a request ID after the #: the ID
+//    is the box's first line, with the sentence that says what it is for; no
+//    request holds it, and with the line deleted the feedback kept has it
+//    nowhere; left there, it goes with the text only. Something after the #
+//    that is not a request ID is nothing. It asks for nothing of another site.
+//    Screenshots at a desktop's and a phone's width.
 //
 // The screens' own sentences, every way a card proof stops and every kind
 // of record are test/e2e/ui.ts's, which runs against the Worker too (#69);
@@ -609,9 +614,15 @@ try {
   await form.send("Page.enable");
   await form.send("Runtime.enable");
   await form.send("Network.enable");
-  const requested: string[] = [];
+  const requestUrls: string[] = [];
+  /** Every request of the form's tab, whole: its address, its headers, its body. Not CDP's `urlFragment`, the part after the #, which is not sent. */
+  const wholeRequests: string[] = [];
   const offRequests = browser.on((m, params, s) => {
-    if (m === "Network.requestWillBeSent" && s === form.sessionId) requested.push((params as { request: { url: string } }).request.url);
+    if (m === "Network.requestWillBeSent" && s === form.sessionId) {
+      const { urlFragment: _, ...request } = (params as { request: { url: string; urlFragment?: string } }).request;
+      requestUrls.push(request.url);
+      wholeRequests.push(JSON.stringify(request));
+    }
   });
   await desktop(form);
   await worker.emptyConnectionLog();
@@ -726,11 +737,62 @@ try {
   const fullToday = feedbackCopy("送出之後").find((sentence) => sentence.startsWith("現在收不下"))!;
   const full = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why it was not sent", 10_000).catch(() => "");
   check(full === fullToday && !(await form.eval<boolean>(`document.getElementById("feedback").hidden`)), `/feedback on a full day: ${fullToday}, and the form stays`);
-  await worker.setSettings({});
-  offRequests();
-  check(requested.length > 0 && requested.every((u) => u.startsWith(`${ORIGIN}/`)), `/feedback asks for nothing of another site: ${JSON.stringify([...new Set(requested.map((u) => new URL(u).origin))])}`);
   await shot(form, "feedback-desktop.png", 1100);
   await shot(form, "feedback-phone.png", 390);
+  await desktop(form);
+  await worker.setSettings({});
+  // From a card proof that stopped (feedback.md, 從過卡出錯的畫面打開時): the request ID after the # is the box's
+  // first line, with the sentence that says what it is for. No request holds it, but the one that sends a text that
+  // still has it; a feedback sent with that line deleted is kept without it.
+  const requestId = "3f9c2a7e5b1d4c80";
+  const [requestLine] = feedbackBlock("從過卡出錯的畫面打開時", 0);
+  const [requestNote] = feedbackBlock("從過卡出錯的畫面打開時", 1);
+  const openWith = async (hash: string): Promise<void> => {
+    await form.goto("about:blank");
+    await form.goto(`${ORIGIN}/feedback#${hash}`);
+    await form.waitFor<boolean>(`!document.querySelector('#feedback button[type="submit"]').hidden`, "the form's script to show its button", 5_000);
+  };
+  const box = () => form.eval<string>(`document.getElementById("feedback-message").value`);
+  const note = () => form.eval<string | null>(`(() => { const n = document.querySelector("[data-request-note]"); return n.hidden ? null : n.innerText; })()`);
+  /** The feedback the Worker's bucket holds. */
+  const keptFeedback = async () => (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
+  /** Opens the page with the request ID, on an empty bucket and with no request seen yet. */
+  const freshOpen = async (): Promise<void> => {
+    await worker.emptyConnectionLog();
+    wholeRequests.length = 0;
+    await openWith(requestId);
+  };
+  const send = async (): Promise<void> => {
+    await form.click('#feedback button[type="submit"]');
+    await form.waitFor<boolean>(`!document.querySelector("[data-done]").hidden`, "the form to say it was received", 10_000);
+  };
+  await openWith("not-a-request-id");
+  check((await box()) === "" && (await note()) === null, "/feedback#<not a request ID>: the box is empty, and no sentence of the request ID");
+  await freshOpen();
+  check((await box()) === `${requestLine}\n\n` && (await note()) === requestNote, `/feedback#<request ID>: the box's first line is ${requestLine}, with the sentence ${requestNote}: ${JSON.stringify([await box(), await note()])}`);
+  check(await form.eval<boolean>(`document.getElementById("feedback-message").getAttribute("aria-describedby").split(" ").includes("feedback-request-note")`), "the sentence describes the box");
+  check(!(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`)), "/feedback#<request ID>: 送出 enabled, as the box has a text");
+  check(wholeRequests.length > 0 && wholeRequests.every((r) => !r.includes(requestId)), `/feedback#<request ID>: no request the page made holds the ID ${JSON.stringify(wholeRequests.filter((r) => r.includes(requestId)))}`);
+  // The cardholder deletes the line, and writes.
+  await form.eval(`(() => { const t = document.getElementById("feedback-message"); t.value = ""; t.dispatchEvent(new Event("input")); })()`);
+  await form.type("#feedback-message", "第 5 步停住了。");
+  await send();
+  const withoutId = await keptFeedback();
+  check(withoutId.length === 1 && withoutId[0]!.entry.message === "第 5 步停住了。" && !JSON.stringify(withoutId[0]!.entry).includes(requestId), `the request ID deleted from the text: the feedback kept has it nowhere ${JSON.stringify(withoutId.map((o) => o.entry))}`);
+  check(wholeRequests.every((r) => !r.includes(requestId)), `the request ID deleted from the text: no request holds it ${JSON.stringify(wholeRequests.filter((r) => r.includes(requestId)))}`);
+  // Left in the text: it goes with the text, and in no other field.
+  await freshOpen();
+  await form.type("#feedback-message", "第 5 步停住了。");
+  await send();
+  const withId = await keptFeedback();
+  const holding = wholeRequests.filter((r) => r.includes(requestId)).map((r) => JSON.parse(r) as { url: string; postData?: string });
+  check(withId.length === 1 && withId[0]!.entry.message === `${requestLine}\n\n第 5 步停住了。`, `the request ID left in the text: the feedback kept has it as the text's first line ${JSON.stringify(withId.map((o) => o.entry))}`);
+  check(holding.length === 1 && holding[0]!.url === `${ORIGIN}/api/v1/feedback` && Object.entries(JSON.parse(holding[0]!.postData ?? "{}") as Record<string, string>).every(([k, v]) => k === "message" || !v.includes(requestId)), `the request ID left in the text: only the feedback's text holds it ${JSON.stringify(holding)}`);
+  await openWith(requestId);
+  offRequests();
+  check(requestUrls.length > 0 && requestUrls.every((u) => u.startsWith(`${ORIGIN}/`) || u === "about:blank"), `/feedback asks for nothing of another site: ${JSON.stringify([...new Set(requestUrls.map((u) => new URL(u).origin))])}`);
+  await shot(form, "feedback-request-id-desktop.png", 1100);
+  await shot(form, "feedback-request-id-phone.png", 390);
 
   const violations = browser.logs.filter((l) => /Content Security Policy/i.test(l.text) && !/threads\.com/.test(l.text));
   check(violations.length === 0, `no Content-Security-Policy violation on the card proof page or the visitors' pages ${JSON.stringify(violations.map((l) => l.text))}`);

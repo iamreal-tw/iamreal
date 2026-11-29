@@ -8,9 +8,12 @@
 // hidden, so that Enter in a box does not send the form either.
 //
 // The page is the same for everyone: what the script will send of the
-// device is worked out in the browser and shown there, not here. So are the
-// screenshots: the script makes each anew in the browser when it is chosen
-// (ADR-0041), and lists them in the empty list here.
+// device is worked out in the browser and shown there, not here; so is a
+// request ID, which a card proof that stopped puts after the address's #
+// (feedback.md, 從過卡出錯的畫面打開時), and which the server gets only as
+// a part of the text, if the sender leaves it there. So are the screenshots:
+// the script makes each anew in the browser when it is chosen (ADR-0041),
+// and lists them in the empty list here.
 import { MESSAGE_MOST } from "../feedback-limits.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -54,11 +57,12 @@ export function feedbackPage(): Document {
 <h1 class="title">意見回饋</h1>
 <p>哪裡不好用、哪裡看不懂，或有改進的想法，歡迎告訴我們。</p>
 </section>
-<form id="feedback" method="post" action="/feedback" novalidate data-names="${JSON.stringify(DEVICE_NAMES)}" data-client="網頁版" data-browser-word="瀏覽器" data-os-word="作業系統" data-joiner="、" data-sending="送出中……" data-remove="移除"${messages}>
+<form id="feedback" method="post" action="/feedback" novalidate data-names="${JSON.stringify(DEVICE_NAMES)}" data-client="網頁版" data-browser-word="瀏覽器" data-os-word="作業系統" data-joiner="、" data-sending="送出中……" data-remove="移除" data-request-line="請求編號：{request_id}"${messages}>
 <label for="feedback-message">想告訴我們的事</label>
 <textarea id="feedback-message" name="message" rows="10" aria-describedby="feedback-message-note"></textarea>
 <p class="small count" hidden><span data-count>0</span> / ${MESSAGE_MOST_WRITTEN}</p>
 <p class="small" id="feedback-message-note">最多 ${MESSAGE_MOST_WRITTEN} 字。請不要寫下 PIN 或身分證字號。</p>
+<p class="small" id="feedback-request-note" data-request-note hidden>第一行是過卡出錯時畫面上的請求編號。附上這個編號，我們可能查得到那一次過卡送出的島民編號和帳號；不想附上，送出前刪除這一行即可。</p>
 <label for="feedback-email">Email（選填）</label>
 <input type="email" id="feedback-email" name="email" maxlength="254" autocomplete="email" aria-describedby="feedback-email-note">
 <p class="small" id="feedback-email-note">需要進一步了解時，我們會寫信給你。不填也可以送出。</p>

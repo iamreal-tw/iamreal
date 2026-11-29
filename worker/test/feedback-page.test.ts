@@ -113,6 +113,17 @@ describe("the feedback page", () => {
     assert.equal(example, `${data(page, "client")}${data(page, "joiner")}${data(page, "browser-word")} ${names.chrome} 131${data(page, "joiner")}${data(page, "os-word")} ${names.windows} 10.0`);
   });
 
+  test("from a card proof that stopped (從過卡出錯的畫面打開時): the line of the request ID and the sentence under the box are feedback.md's, on the page for the script to show; the ID itself is not, as it is in the address's # only", async () => {
+    const { page } = await getPage(worker, "/feedback");
+    const [line] = block("feedback.md", "從過卡出錯的畫面打開時", 0);
+    assert.equal(line, "請求編號：3f9c2a7e5b1d4c80", "feedback.md's example ID is card-proof.md's");
+    assert.equal(data(page, "request-line"), line!.replace("3f9c2a7e5b1d4c80", "{request_id}"));
+    const [note] = block("feedback.md", "從過卡出錯的畫面打開時", 1);
+    assert.ok(page.includes(`<p class="small" id="feedback-request-note" data-request-note hidden>${note}</p>`), "the sentence, hidden until the script fills the box");
+    assert.ok(!page.includes("3f9c2a7e5b1d4c80"));
+    assert.match(copySection("feedback.md", "從過卡出錯的畫面打開時"), /1 到 64 個 0–9、a–f 的字元/);
+  });
+
   test("the box's limit is 4,000 characters, as the back end's; the counter's place and the button, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
     assert.ok(page.includes('<p class="small count" hidden><span data-count>0</span> / 4,000</p>'));

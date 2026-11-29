@@ -2,6 +2,8 @@
 
 過卡時算證明的電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。每次過卡算一份證明（ADR-0013）；發證金鑰有 2048 和 4096 位元兩種，各編一份電路。PSE 的 circom 電路留作對照，同一批測試案例兩邊逐案比對（ADR-0012）。放在這個程式庫的理由在 ADR-0038。
 
+給審查電路的人的英文導讀：[`REVIEWER-GUIDE.md`](REVIEWER-GUIDE.md)。
+
 這個目錄讓人檢查三件事：
 
 1. **電路檢查了什麼**：讀 `lib/` 的原始碼，對照下面「電路檢查哪些事」。
@@ -33,6 +35,7 @@
 | `results/equivalence.md` | 逐案比對表：每一案在三個電路的結果，有意的差異和對應的 ADR，開頭寫怎麼判斷「行為相同」 |
 | `results/counterfactual.md` | 反事實測試 2026-11-16 那次的結果 |
 | `REVIEW.md` | AI 輔助檢查的摘要 |
+| `REVIEWER-GUIDE.md` | 給審查電路的人的英文導讀：從哪裡讀起、和 circom 電路的關係、還沒檢查的地方 |
 | `rebuild.sh` | **重建並比對**：見下面 |
 | `fetch-nargo.sh`、`nargo.sha256` | 下載釘住的 `nargo`，核對 SHA-256 |
 | `sha256.sh` | 這裡的 shell 腳本算 SHA-256 都用它（JavaScript 的用 `node:crypto`） |

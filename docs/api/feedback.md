@@ -9,8 +9,15 @@ formats of the device's fields are in
 [`spec/counts.md`](../../spec/counts.md).
 
 A feedback is its text and the device's fields, with up to three
-screenshots. A request ID the cardholder chooses to put in the text from a
-screen of a card proof that stopped comes with a later ticket (#608).
+screenshots.
+
+A request ID is not a member of the request. When the web page's card proof
+stops with one, its link to the feedback page puts the ID after the
+address's `#`, which a browser sends to no server; the page's script writes
+it as the first line of the text, where the cardholder sees it and can
+delete it (`design/copy/feedback.md`, "從過卡出錯的畫面打開時"; ADR-0041,
+"不和過卡連起來"). If it is left there, it is a part of `message` and
+nothing else.
 
 ## `POST /api/v1/feedback`
 

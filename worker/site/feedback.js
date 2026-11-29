@@ -136,6 +136,14 @@ const SCREENSHOT_LONG_SIDE = 2000;
 // if any, in a form of the two (docs/api/feedback.md). Nothing else: no ID of
 // any kind, nothing kept in the browser, nothing of the page's address. The
 // answer is read for its status and its error code only.
+//
+// A request ID after the address's # (a card proof that stopped opens the
+// page so: design/copy/card-proof.md, feedback.md 從過卡出錯的畫面打開時;
+// ADR-0041, 不和過卡連起來) is put in the box as its first line, with the
+// sentence that says what it is for. It is read here and nowhere else: a
+// browser does not send what is after the # to any server. It goes with the
+// feedback only as a part of the text, if the sender leaves it there.
+const REQUEST_ID = /^#([0-9a-f]{1,64})$/;
 const form = document.getElementById("feedback");
 if (form !== null) {
   const text = form.querySelector("textarea");
@@ -157,6 +165,14 @@ if (form !== null) {
   const fields = { client: "web", browser, os, ...versions };
   const nameOf = (code, version) => (version === undefined ? names[code] : `${names[code]} ${version}`);
   deviceLine.querySelector("[data-device-list]").textContent = `${sentences.client}${sentences.joiner}${sentences.browserWord} ${nameOf(browser, versions.browser_version)}${sentences.joiner}${sentences.osWord} ${nameOf(os, versions.os_version)}`;
+
+  const requestId = REQUEST_ID.exec(location.hash)?.[1];
+  if (requestId !== undefined && text.value === "") {
+    text.value = `${sentences.requestLine.replace("{request_id}", requestId)}\n\n`;
+    const note = form.querySelector("[data-request-note]");
+    note.hidden = false;
+    text.setAttribute("aria-describedby", `${text.getAttribute("aria-describedby")} ${note.id}`);
+  }
 
   /** While the feedback is being sent: the button stays disabled, whatever is typed meanwhile. */
   let sending = false;
