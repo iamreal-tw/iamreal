@@ -859,9 +859,10 @@ function workspacePackages(): Map<string, string> {
 
 /**
  * What the browser tests (web/'s `pnpm test:e2e`, `pnpm test:ui` and
- * `pnpm test:worker`: test/e2e/run.ts, test/e2e/ui.ts and
- * test/worker-card-proof.ts) use, found by reading their source, from every
- * file of web/src/, web/test/e2e/, test/worker-card-proof.ts,
+ * `pnpm test:worker`: test/e2e/run.ts, test/e2e/ui.ts,
+ * test/worker-card-proof.ts and test/worker-admin.ts) use, found by reading
+ * their source, from every file of web/src/, web/test/e2e/,
+ * test/worker-card-proof.ts, test/worker-admin.ts,
  * web/vite.config.ts and the pages' HTML in web/ (Vite builds the page
  * from them), and the files those import (the Worker's test harness among
  * them, and through it the Worker's scripts and code):
@@ -912,6 +913,7 @@ function readBrowserTests(): { used: Set<string>; goPackages: Set<string> } {
     ...filesUnder(join(web, "src")),
     ...filesUnder(join(web, "test", "e2e")),
     join(web, "test", "worker-card-proof.ts"),
+    join(web, "test", "worker-admin.ts"),
     join(web, "vite.config.ts"),
     ...readdirSync(web)
       .filter((f) => f.endsWith(".html"))
