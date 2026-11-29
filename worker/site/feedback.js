@@ -267,7 +267,7 @@ if (form !== null) {
     making++;
     update();
     try {
-      const type = typeOf(new Uint8Array(await file.slice(0, 8).arrayBuffer()));
+      const type = typeOf(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
       if (type === null) return "messageScreenshotType";
       let picture;
       try {

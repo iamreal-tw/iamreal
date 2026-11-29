@@ -8,14 +8,14 @@ are in [`card-proof.md`](card-proof.md), "Rules for every endpoint"; the
 formats of the device's fields are in
 [`spec/counts.md`](../../spec/counts.md).
 
-This version takes text only. Screenshots, and a request ID the cardholder
-chooses to put in the text from a screen of a card proof that stopped,
-come with later tickets (#608).
+A feedback is its text and the device's fields, with up to three
+screenshots. A request ID the cardholder chooses to put in the text from a
+screen of a card proof that stopped comes with a later ticket (#608).
 
 ## `POST /api/v1/feedback`
 
 - Request: one JSON object, at most 32 KiB (32,768 bytes), with these
-  members and no other:
+  members and no other; or, with screenshots, a form of it and them (below):
 
   | Member | Value | |
   |---|---|---|
@@ -28,15 +28,38 @@ come with later tickets (#608).
 
   `{"message":"第 3 步一直轉圈。","email":"alice@example.com","client":"web","browser":"chrome","os":"windows","browser_version":"131","os_version":"10.0"}`
 
-- Response `204`, with no body: the feedback was received and kept. Nothing
-  of what was sent is answered back.
+- With screenshots: `Content-Type: multipart/form-data` (RFC 7578), at
+  most 3,194,880 bytes (32 KiB, three screenshots of 1 MiB, and 16 KiB for
+  the form's boundaries and headers), with these parts and no other:
+
+  | Part | Value | |
+  |---|---|---|
+  | `feedback` | The JSON object above, as text: a part with no file name | Required, once |
+  | `screenshot` | A file: a PNG or a JPEG of at most 1 MiB (1,048,576 bytes), whose `Content-Type` is `image/png` or `image/jpeg`, the type its first bytes are (a PNG's signature `89 50 4E 47 0D 0A 1A 0A`; a JPEG's `FF D8 FF`). Its file name is not read or kept | Up to three, in the order they are to be shown |
+
+  A client makes each screenshot anew on the device before it sends it
+  (ADR-0041, "回饋收什麼"): drawn again and saved from its pixels alone, so
+  that nothing of its EXIF (the place, the camera) is sent, its long side
+  at most 2,000 pixels. The server does not decode a screenshot: it checks
+  how many there are, how large each is and what each begins with.
+
+  A form with no `screenshot` is a feedback without screenshots, as the
+  JSON alone is.
+- Response `204`, with no body: the feedback was received and kept, with
+  its screenshots. Nothing of what was sent is answered back.
 - A device's field that is not a string in its form is dropped, and the
   rest of the feedback is kept. Anything else not as above refuses the
   feedback whole, and nothing of it is kept:
-  - `413` `too_large`: a text over 4,000 characters, or a body over 32 KiB;
+  - `413` `too_large`: a text over 4,000 characters, a body over its limit
+    (32 KiB, or 3,194,880 bytes for a form), a `feedback` part over 32 KiB,
+    or a screenshot over 1 MiB;
   - `400` `malformed`: not one JSON object (or not UTF-8, or a key twice),
     no text or a text of white space only, an email not in its form, or a
-    member that is not in the table. A feedback carries no card proof
+    member that is not in the table. For a form: one that cannot be read,
+    no `feedback` part or more than one, one that is a file, a part that is
+    not in the table, a `screenshot` that is not a file, more than three
+    screenshots, or one that is empty, is not a PNG or a JPEG by its first
+    bytes, or says it is another type than it is. A feedback carries no card proof
     device ID, attempt ID, request ID or visit ID (`device_id`,
     `attempt_id`, `request_id`, `visit_id`): a request with one is
     `malformed` (ADR-0041, "不和過卡連起來").
@@ -50,9 +73,9 @@ come with later tickets (#608).
   of the per-IP limits ("Rules for every endpoint"). The request is not
   read.
 - `405` for another method; `500` `internal` when the server's settings are
-  not right or the feedback could not be kept, as for every endpoint. The
-  one line the server then writes to its live log has nothing of the
-  feedback.
+  not right or the feedback or one of its screenshots could not be kept, as
+  for every endpoint; what was kept of it is then deleted. The one line the
+  server then writes to its live log has nothing of the feedback.
 
 ### What the server keeps
 
@@ -64,6 +87,12 @@ sent as read above, and the time it was received, to the second (UTC):
 
 - `email` is `null` when none was given; `device` holds the fields that
   were kept, in spec/counts.md's order.
+- Each screenshot is one object of its own beside it, the bytes as they
+  were sent, with the type they were checked as: the first sent is the
+  first, and so on. Deleted 90 days after it was received, as the feedback,
+  and with the feedback when the maintainers delete one early. The
+  maintainers see them in the admin (ADR-0041, "管理後台"), answered as
+  `image/png` or `image/jpeg` only, with `X-Content-Type-Options: nosniff`.
 - Not the IP address, which is used for the per-IP limit and for nothing
   else; no header of the request; not the request ID. A feedback is not in
   the connection log.

@@ -50,8 +50,12 @@
 //    what it will send of the device, as the card proof page's counts read
 //    it; over 4,000 characters it says so and 送出 is disabled; a feedback
 //    sent is the one the Worker's bucket then holds, and the form gives way
-//    to 收到了; on a full day it says so and stays; it asks for nothing of
-//    another site. Screenshots at a desktop's and a phone's width.
+//    to 收到了; with screenshots, a JPEG longer than 2,000 pixels with a
+//    place and a camera in its EXIF and a PNG, each is kept as it was made
+//    anew in the browser: no EXIF, no longer than 2,000 pixels, no larger
+//    than 1 MiB; a file that is not a PNG or a JPEG is not taken, and says
+//    so; 移除 takes one away; on a full day it says so and stays; it asks for
+//    nothing of another site. Screenshots at a desktop's and a phone's width.
 //
 // The screens' own sentences, every way a card proof stops and every kind
 // of record are test/e2e/ui.ts's, which runs against the Worker too (#69);
@@ -76,6 +80,7 @@ import { FakeComponent } from "./e2e/fake-component.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
+import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 
@@ -635,6 +640,83 @@ try {
   const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
   const want = { message: "第 3 步一直轉圈。", email: "alice@example.com", device: { client: "web", browser: browserCode, os, ...versions } };
   check(kept.length === 1 && JSON.stringify({ message: kept[0]!.entry.message, email: kept[0]!.entry.email, device: kept[0]!.entry.device }) === JSON.stringify(want), `the feedback kept is what was written and what the page showed of the device: ${JSON.stringify(kept.map((o) => o.entry))}`);
+  // With screenshots (ADR-0041, "回饋收什麼"): made anew in the browser, and kept as they were made.
+  const screenshotSentences = feedbackCopy("附上截圖時");
+  await form.send("DOM.enable");
+  /** Chooses `paths` in the form's file box, as the window to choose files does. */
+  const choose = async (paths: string[]): Promise<void> => {
+    const box = await form.send("Runtime.evaluate", { expression: `document.getElementById("feedback-screenshots")` });
+    await form.send("DOM.setFileInputFiles", { files: paths, objectId: box.result.objectId });
+  };
+  /** A picture drawn in the browser, `width` by `height`, saved as `type`: a photo's gradient, or, flat, what a screen looks like (flat colours and words), which a PNG keeps small. */
+  const drawn = async (width: number, height: number, type: string, flat = false): Promise<Uint8Array> =>
+    Buffer.from(
+      (
+        await form.eval<string>(`(() => {
+          const c = document.createElement("canvas");
+          c.width = ${width}; c.height = ${height};
+          const g = c.getContext("2d");
+          if (${flat}) {
+            g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+            g.fillStyle = "#bf2150"; g.fillRect(0, 0, c.width, 240);
+            g.fillStyle = "#141414"; g.font = "64px sans-serif";
+            for (let y = 400; y < c.height; y += 160) g.fillText("@alice 7K2Q9FM4XD", 80, y);
+          } else {
+            const fill = g.createLinearGradient(0, 0, c.width, c.height);
+            fill.addColorStop(0, "#bf2150"); fill.addColorStop(1, "#141414");
+            g.fillStyle = fill; g.fillRect(0, 0, c.width, c.height);
+            g.fillStyle = "#fff"; g.font = "120px sans-serif"; g.fillText("@alice 7K2Q9FM4XD", 100, 300);
+          }
+          return c.toDataURL(${JSON.stringify(type)}, 0.95);
+        })()`)
+      ).split(",")[1]!,
+      "base64",
+    );
+  const photo = withExifPlace(await drawn(3000, 2000, "image/jpeg"), 25.0478, 121.5319);
+  const photoPath = join(out, "photo-with-place.jpg");
+  writeFileSync(photoPath, photo);
+  const screen = await drawn(1170, 2532, "image/png", true);
+  const screenPath = join(out, "screen.png");
+  writeFileSync(screenPath, screen);
+  const notImagePath = join(out, "not-an-image.png");
+  writeFileSync(notImagePath, "<!doctype html><title>not an image</title>");
+  check(holds(photo, "Exif") && holds(photo, EXIF_CAMERA) && jpegMarkers(photo).includes(0xe1) && jpegSize(photo).width === 3000, "the photo chosen has a place and a camera in its EXIF, and is 3,000 pixels wide");
+  await form.goto(`${ORIGIN}/feedback`);
+  await form.waitFor<boolean>(`!document.querySelector('#feedback button[type="submit"]').hidden`, "the form's script to show its button", 5_000);
+  const listed = (): Promise<string[]> => form.eval<string[]>(`[...document.querySelectorAll("[data-screenshots] li span")].map((s) => s.textContent)`);
+  await choose([photoPath, screenPath, screenPath]);
+  await form.waitFor<boolean>(`document.querySelectorAll("[data-screenshots] li").length === 3`, "three screenshots to be listed", 20_000);
+  check(JSON.stringify(await listed()) === JSON.stringify(["photo-with-place.jpg", "screen.png", "screen.png"]) && (await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)), `three chosen are listed by their files' names, and 選擇截圖 is disabled: ${JSON.stringify(await listed())}`);
+  await choose([screenPath]);
+  const fourth = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why a fourth is not taken", 10_000).catch(() => "");
+  check(fourth === screenshotSentences[0] && (await listed()).length === 3, `a fourth: ${fourth}, and it is not listed`);
+  await form.eval(`document.querySelectorAll("[data-screenshots] li .remove")[2].click()`);
+  check((await listed()).length === 2 && !(await form.eval<boolean>(`document.getElementById("feedback-pick").disabled`)) && (await form.text("[data-error]")) === "", "移除 takes one away: two are left, 選擇截圖 is enabled again, and the sentence is gone");
+  await choose([notImagePath]);
+  const notImage = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why a file that is not an image is not taken", 10_000).catch(() => "");
+  check(notImage === screenshotSentences[1] && (await listed()).length === 2, `an HTML file named .png: ${notImage}, and it is not listed`);
+  await form.type("#feedback-message", "第 3 步的畫面，附兩張截圖。");
+  await shot(form, "feedback-screenshots-phone.png", 390);
+  await form.click('#feedback button[type="submit"]');
+  const sentWithShots = await form.waitFor<boolean>(`!document.querySelector("[data-done]").hidden`, "the form with screenshots to say it was received", 20_000).catch(() => false);
+  check(sentWithShots === true, "/feedback with screenshots sent: 收到了");
+  const keptAll = await worker.connectionLog();
+  const withShots = keptAll.find((o) => o.key.endsWith(".json") && o.entry.message === "第 3 步的畫面，附兩張截圖。");
+  const name = withShots?.key.slice(withShots.key.lastIndexOf("/") + 1, -".json".length) ?? "-";
+  const shotsKept = keptAll.filter((o) => o.key.includes(`/${name}/screenshot-`));
+  check(withShots !== undefined && JSON.stringify(Object.keys(withShots.entry)) === JSON.stringify(["received", "message", "email", "device"]), "the feedback with screenshots is kept as one without them is");
+  check(JSON.stringify(shotsKept.map((o) => [o.key.slice(o.key.lastIndexOf("/") + 1), o.contentType])) === JSON.stringify([["screenshot-1.jpg", "image/jpeg"], ["screenshot-2.png", "image/png"]]), `two screenshots kept under the feedback's name, in the order chosen, of the type each was: ${JSON.stringify(shotsKept.map((o) => o.key))}`);
+  const keptPhoto = shotsKept.find((o) => o.contentType === "image/jpeg");
+  if (keptPhoto !== undefined) {
+    const photoSize = jpegSize(keptPhoto.bytes);
+    check(!jpegMarkers(keptPhoto.bytes).includes(0xe1) && !holds(keptPhoto.bytes, "Exif") && !holds(keptPhoto.bytes, EXIF_CAMERA), `the photo kept has no EXIF, neither the place nor the camera (its segments: ${jpegMarkers(keptPhoto.bytes).map((m) => m.toString(16)).join(" ")})`);
+    check(photoSize.width === 2000 && photoSize.height === 1333 && keptPhoto.bytes.length <= 1_048_576, `the photo kept is 2,000 pixels on its long side, and 1 MiB at most: ${photoSize.width}×${photoSize.height}, ${keptPhoto.bytes.length} bytes`);
+  }
+  const keptScreen = shotsKept.find((o) => o.contentType === "image/png");
+  if (keptScreen !== undefined) {
+    const screenSize = pngSize(keptScreen.bytes);
+    check(Math.max(screenSize.width, screenSize.height) === 2000 && keptScreen.bytes.length <= 1_048_576, `the screen kept is 2,000 pixels on its long side, and 1 MiB at most: ${screenSize.width}×${screenSize.height}, ${keptScreen.bytes.length} bytes`);
+  }
   // The day is full: the form says so, and stays.
   await worker.setSettings({ FEEDBACK_PER_DAY: "1" });
   await form.goto(`${ORIGIN}/feedback`);

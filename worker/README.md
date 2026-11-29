@@ -13,7 +13,7 @@
 | 限流（[限流](#限流)）：照 IP 的上限，題目、卡片現況、送出、公開的讀取、使用統計、回饋、頁面七類分開算，IPv4 照單一位址、IPv6 照 /64，超過回 `429` 和 `Retry-After`，訪客頁面回一頁說明；全站的總量上限，只數開始過卡的那一次 `config?start`；Durable Object 撐不住時介面回 `503` `busy`、頁面回人太多的那一頁。第二層的 WAF 限流規則（整個 zone，照 IP 每 10 秒 100 次）開著，緊急時的挑戰頁做好、關著，2026-11-27 在測試網站設好、實際打過一次（[維護者的說明](#維護者的說明)，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 正式上線時挑戰頁的規則要加 `iamreal.tw`；資料網域多一個目錄時，WAF 的規則要加進排除；兩層的上限照量測再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)） |
 | 收使用統計（[使用統計](#使用統計)，ADR-0032、ADR-0039）：`POST /api/v1/counts` 照 `spec/counts.md` 的表收，不合的整筆丟掉；收下的交給專門收使用統計的 Durable Object，每分鐘寫成不公開的儲存桶裡 `count-events/` 底下的一個檔，裡面沒有 IP，留 31 天；每分鐘的明細有上限；每小時公布最舊一檔的日期。送使用統計的客戶端有網頁版的過卡和訪客頁面（[頁面和檔案](#頁面和檔案)「訪客頁面送使用統計」）。加總（[使用統計的加總](#使用統計的加總)）：每天的、每月的、每張島民證明每月一筆、每月送出好幾張卡片的裝置，永久存在 `count-totals/`，裡面沒有 IP 和編號；每小時公布最早一天的加總的日期，外部檢查每小時讀它（[#435](https://github.com/iamreal-tw/iamreal/issues/435)，2026-11-27 打開）。維護者在自己的電腦上產生看數字的那一頁（[維護者看數字的那一頁](#維護者看數字的那一頁)） | 兩個 app 送使用統計（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；島民證明的「下載 app」和商店的來源參數（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；這個物件一秒收得了多少還沒量；手機型號的加總（表上還沒有這個欄位） |
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文），留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
-| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email 和裝置欄位，存進不公開的儲存桶 `feedback/` 底下，一份一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)） | 截圖、從過卡出錯的畫面帶請求編號、兩個 app 的表單、AI 用 service token 進管理後台、從管理後台停止和恢復收過卡、通知信（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
+| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613） | 從過卡出錯的畫面帶請求編號、兩個 app 的表單、AI 用 service token 進管理後台、從管理後台停止和恢復收過卡、通知信（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
 | API 的八個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges` 和 `records` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
@@ -499,7 +499,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/copy.js` | 複製按鈕的程式，只有 `/faq`、`/verify` 和 `/hang/<短編號>` 載入；在常見問題上也展開網址指到的那一題 | Static Assets 直接送 `site/copy.js`，不跑 Worker |
 | `/demo.js` | 掛上去的示範的播放程式（`design/copy/hang.md`「示範」），只有 `/hang` 和 `/hang/<短編號>` 載入 | Static Assets 直接送 `site/demo.js`，不跑 Worker |
 | `/count.js` | 訪客頁面的使用統計（ADR-0032、ADR-0039，`spec/counts.md`），上面每一頁回 `200` 時都載入，`/feedback` 除外 | Static Assets 直接送 `site/count.js`，不跑 Worker |
-| `/feedback.js` | 意見回饋的表單的程式，只有 `/feedback` 載入：算出要帶的裝置欄位、送出、顯示結果，句子都在頁面上 | Static Assets 直接送 `site/feedback.js`，不跑 Worker |
+| `/feedback.js` | 意見回饋的表單的程式，只有 `/feedback` 載入：算出要帶的裝置欄位、在瀏覽器裡重新存檔選好的截圖、送出、顯示結果，句子都在頁面上 | Static Assets 直接送 `site/feedback.js`，不跑 Worker |
 | `/pages.css` | 訪客頁面的樣式表 | Static Assets 直接送 `site/pages.css`，不跑 Worker |
 | `/og-image.png` | 連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」） | Static Assets 直接送 `site/og-image.png`，不跑 Worker |
 | `/favicon.ico` | 網站的圖示：每一頁的 `<link rel="icon">` 指到這裡，瀏覽器和連結預覽也會自己來要（[#356](https://github.com/iamreal-tw/iamreal/issues/356)） | Static Assets 直接送 `site/favicon.ico`，不跑 Worker |
@@ -1878,15 +1878,17 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 
 ## 回饋
 
-網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../docs/api/feedback.md)。程式在 [`src/feedback.ts`](src/feedback.ts)，表單頁是 [`src/pages/feedback.ts`](src/pages/feedback.ts)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](scripts/site-files.ts) 從 [`feedback/form.js`](feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](#頁面和檔案)）。這一版只收文字；截圖、兩個 app 是 #608 的其他子票。維護者在[管理後台](#管理後台)看回饋、標處理狀態。
+網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../docs/api/feedback.md)。程式在 [`src/feedback.ts`](src/feedback.ts)，表單頁是 [`src/pages/feedback.ts`](src/pages/feedback.ts)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](scripts/site-files.ts) 從 [`feedback/form.js`](feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](#頁面和檔案)）。截圖從 [#613](https://github.com/iamreal-tw/iamreal/issues/613) 起收；兩個 app 是 #608 的其他子票。維護者在[管理後台](#管理後台)看回饋和截圖、標處理狀態。
 
-**收什麼**：內文最多 4,000 字（照 Unicode 的字元數算）、選填的 email、裝置欄位（客戶端、瀏覽器、作業系統、它們的版本、app 版本、手機型號，格式照 `spec/counts.md`）。
+**收什麼**：內文最多 4,000 字（照 Unicode 的字元數算）、選填的 email、裝置欄位（客戶端、瀏覽器、作業系統、它們的版本、app 版本、手機型號，格式照 `spec/counts.md`），和最多三張截圖。只有內文的回饋是一個 JSON；有截圖時是 `multipart/form-data`，一個 `feedback` 放那個 JSON，每張截圖一個 `screenshot`（`src/feedback.ts` 的 `readFeedbackForm`）。
+
+- **截圖**：表單頁的程式（[`feedback/form.js`](feedback/form.js)）在選好的時候就用瀏覽器的 canvas 重新畫一次再存檔：EXIF 裡的定位、拍攝的裝置跟著拿掉，長邊超過 2,000 像素的縮到 2,000，PNG 存不進 1 MiB 的改存 JPEG（ADR-0041「回饋收什麼」）。後端不解碼圖片，只檢查張數（最多三張）、每張的大小（1 MiB 內）、開頭的位元組確實是 PNG 或 JPEG 而且和它寫的型別相同；不合就整份不收。檔名不讀也不存。不做自動偵測個資
 
 - 裝置欄位格式不對的，那一欄丟掉，其他照收
-- 內文超過 4,000 字、內文是空的、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）：整份不收
+- 內文超過 4,000 字、內文是空的、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）、截圖超過三張或超過 1 MiB、截圖不是 PNG 或 JPEG：整份不收
 - 回應只有收到（`204`）或沒收到和原因代碼，不回回饋的內容
 
-**存在哪裡**：連線紀錄的那個不公開的儲存桶（`CONNECTION_LOG`），前綴 `feedback/`，一份一個物件：`feedback/<日期>/<收到的時間>-<16 位十六進位>.json`，日期和時間是 UTC。物件裡只有 `received`（到秒）、`message`、`email`、`device`，沒有 IP、標頭、請求編號（`test/feedback.test.ts` 逐字比對）。物件寫了就不再改：R2 的生命週期規則從物件建立的時間算 90 天。之後的處理狀態和截圖另存物件，放在那一份回饋自己的鍵底下（`feedback/<日期>/<鍵，不含 .json>/…`），不直接放在當天的前綴底下：當天的前綴底下直接的物件就是當天的回饋，每天的上限和讀回饋的指令都照這樣數（ADR-0041）。
+**存在哪裡**：連線紀錄的那個不公開的儲存桶（`CONNECTION_LOG`），前綴 `feedback/`，一份一個物件：`feedback/<日期>/<收到的時間>-<16 位十六進位>.json`，日期和時間是 UTC。物件裡只有 `received`（到秒）、`message`、`email`、`device`，沒有 IP、標頭、請求編號（`test/feedback.test.ts` 逐字比對）。物件寫了就不再改：R2 的生命週期規則從物件建立的時間算 90 天。截圖和處理狀態另存物件，放在那一份回饋自己的鍵底下（`feedback/<日期>/<鍵，不含 .json>/…`）：截圖是 `screenshot-<n>.png` 或 `.jpg`，`n` 是送來的順序（1 到 3），內容是收到的位元組，型別是檢查過的那一種。先寫回饋、再寫截圖；有一張寫不進去時，刪掉這一份回饋和已經寫進去的截圖，回 `500`。不直接放在當天的前綴底下：當天的前綴底下直接的物件就是當天的回饋，每天的上限和讀回饋的指令都照這樣數（ADR-0041）。
 
 - 送出回饋的請求不寫連線紀錄；IP 只在 Worker 裡拿來算照 IP 的上限（[限流](#限流)），不交給存回饋的程式
 - **全站每天的上限**：`FEEDBACK_PER_DAY`（[設定檔](#設定檔)，起始值 200）。存之前列出當天（UTC）`feedback/<日期>/` 底下的物件，滿了回 `503` `full_today`，表單頁照 `design/copy/feedback.md` 說「現在收不下，請明天再試。」。同一瞬間來的兩份可能都收下：上限是讓存下來的量不由送的人決定，不是精確的計數
@@ -2216,7 +2218,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ## 管理後台
 
-管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。這一版只接受維護者一般登入的身分，功能也只有回饋；AI 用 service token 進來、截圖、停止和恢復收過卡，是 #608 的其他子票。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
+管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。這一版只接受維護者一般登入的身分，功能也只有回饋；AI 用 service token 進來、停止和恢復收過卡，是 #608 的其他子票。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
 ### 網域和登入
 
@@ -2249,9 +2251,10 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `GET /` | `303`，轉到 `/admin/` |
 | `GET /admin/` | 回饋的清單。預設列「新的」和「待處理」，`?show=` 換篩選：`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/admin.css` | 管理後台的樣式表 |
-| `GET /admin/feedback/<名稱>` | 一份回饋：內文、email、裝置欄位、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
+| `GET /admin/feedback/<名稱>` | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
+| `GET /admin/feedback/<名稱>/screenshots/<n>` | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404` |
 | `POST /admin/feedback/<名稱>/state` | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
-| `POST /admin/feedback/<名稱>/delete` | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋和它的處理狀態之後 `303` 回到清單 |
+| `POST /admin/feedback/<名稱>/delete` | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
 
 `<名稱>` 是回饋的鍵去掉 `feedback/<日期>/` 和 `.json` 的部分：收到的時間和 16 位十六進位數字，例如 `2026-11-29T03:04:05Z-0123456789abcdef`。
 
