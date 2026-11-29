@@ -44,7 +44,7 @@ import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FONT_FILE, FONT_SOURCE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "./site-files.ts";
+import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, FONT_SOURCE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -149,8 +149,8 @@ export function engineFiles(): Record<string, string> {
  *     component and its home page (design/copy/prepare.md, sections 3 and
  *     4). Links only: the CRLs, the one thing fetched from MOICA, are on
  *     plain HTTP and in crl/README.md.
- *   - The privacy statement's links (design/copy/privacy.md, sections 6, 12
- *     and 14): its own history on GitHub, and the privacy policies of
+ *   - The privacy statement's links (design/copy/privacy.md, sections 6, 13
+ *     and 15): its own history on GitHub, and the privacy policies of
  *     Cloudflare, Apple and Google. Links only.
  *   - The page of the app domain for a phone without the app
  *     (design/copy/app-domain.md): the store's test (src/pages/no-app.ts)
@@ -230,7 +230,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }
@@ -410,6 +410,10 @@ export interface ConfiguredSite {
   readonly faviconSha256: string | null;
   /** The SHA-256 of the icon there as the commit checked out holds it; null if there is none to read. */
   readonly committedFaviconSha256: string | null;
+  /** The SHA-256 of the feedback form's script there (`FEEDBACK_SCRIPT_FILE`); null if the file is not there. */
+  readonly feedbackSha256: string | null;
+  /** The SHA-256 of the feedback form's script there as the commit checked out holds it; null if there is none to read. */
+  readonly committedFeedbackSha256: string | null;
   /** The SHA-256 of the typeface there (`FONT_FILE`); null if the file is not there. */
   readonly fontSha256: string | null;
   /** The SHA-256 of the link preview's image there (`OG_IMAGE_FILE`); null if the file is not there. */
@@ -480,6 +484,8 @@ export function configuredSites(): Record<string, ConfiguredSite> {
       committedDemoSha256: committedSha256Of(DEMO_FILE),
       faviconSha256: sha256Of(FAVICON_FILE),
       committedFaviconSha256: committedSha256Of(FAVICON_FILE),
+      feedbackSha256: sha256Of(FEEDBACK_SCRIPT_FILE),
+      committedFeedbackSha256: committedSha256Of(FEEDBACK_SCRIPT_FILE),
       fontSha256: sha256Of(FONT_FILE),
       ogImageSha256: sha256Of(OG_IMAGE_FILE),
     };
@@ -489,7 +495,7 @@ export function configuredSites(): Record<string, ConfiguredSite> {
 
 /**
  * In every environment, Cloudflare sends the card proof page's files, the
- * style sheet, the copy buttons' script, the icon, the typeface and the link preview's image itself, and the Worker's code has no part in what a file
+ * style sheet, the copy buttons' script, the icon, the feedback form's script, the typeface and the link preview's image itself, and the Worker's code has no part in what a file
  * is sent as (README.md, "Static Assets"):
  *
  *   - their paths are kept out of the Worker's (`RUN_WORKER_FIRST`), and
@@ -533,6 +539,7 @@ export function checkSiteFiles(sites: Readonly<Record<string, ConfiguredSite>>):
       [COUNT_FILE, site.countSha256, site.committedCountSha256],
       [DEMO_FILE, site.demoSha256, site.committedDemoSha256],
       [FAVICON_FILE, site.faviconSha256, site.committedFaviconSha256],
+      [FEEDBACK_SCRIPT_FILE, site.feedbackSha256, site.committedFeedbackSha256],
     ] as const) {
       const message = `${name} of the ${env} environment is the one of HEAD, byte for byte: commit it before a deploy, and have nothing change it after`;
       assert.notEqual(committed, null, message);

@@ -14,7 +14,8 @@
 //   memory, and dropped when the card proof stops or is done.
 // - The browser and the operating system are sent as one of a few names,
 //   worked out from the `User-Agent` (protocol/src/families.ts, which the
-//   visitors' pages use too), with the versions it holds (`versionsOf`);
+//   visitors' pages use too), with the versions it holds (`versionsOf`,
+//   protocol/src/versions.ts, which the feedback page uses too);
 //   the text itself is not sent in a count.
 // - The card reader's name is the one field the component reports for it,
 //   sent only in its form (letters, digits and spaces, at most 64), with
@@ -25,12 +26,13 @@
 //   and one that fails is not sent again. The request is marked to be kept
 //   alive, so that the last count of a page being left is still sent.
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
-import { type Browser, COUNT_ID, type CardProofAction, READER, REASONS, type Reason, type Step, type TimedStep, VERSION, VISIT_ID_KEY, tookOf } from "iamreal-protocol/counts.ts";
-import { browserOf, familiesOf } from "iamreal-protocol/families.ts";
+import { COUNT_ID, type CardProofAction, READER, REASONS, type Reason, type Step, type TimedStep, VISIT_ID_KEY, tookOf } from "iamreal-protocol/counts.ts";
+import { familiesOf } from "iamreal-protocol/families.ts";
+import { versionsOf } from "iamreal-protocol/versions.ts";
 import type { Fetch } from "./api.ts";
 import type { Stop } from "./flow.ts";
 
-export { familiesOf };
+export { familiesOf, versionsOf };
 
 /** Where the card proof device ID is kept in `localStorage`: `<ID>.<the date it was made on>`. */
 export const DEVICE_ID_KEY = "iamreal.card_proof_device_id";
@@ -67,54 +69,6 @@ export function deviceIdOn(today: Day, storage: IdStorage, random: (bytes: Uint8
   } catch {
     return fallback();
   }
-}
-
-/** Browsers of Chromium's, whose `User-Agent` holds frozen system versions. */
-const CHROMIUM: ReadonlySet<Browser> = new Set(["chrome", "edge", "samsung"]);
-
-/**
- * The browser's and the system's versions, from a `User-Agent`, as far as
- * it holds them (ADR-0032; the `User-Agent` only, and nothing else the
- * browser could be asked):
- *
- * - The browser: its major version, and nothing after it. A browser the
- *   table does not name has none.
- * - The system: only where the `User-Agent` holds the true one: Windows'
- *   NT number (10.0 is Windows 10 or 11), iOS but 18.6, and Android in a
- *   browser that is not Chromium's. Where it holds a frozen value, none is
- *   sent: none is better than a false one.
- *   - Chromium's reduced `User-Agent` writes literal values for macOS
- *     (10_15_7), ChromeOS and Android ("Android 10; K"), "they will not
- *     update even if a user is on an updated operating system"
- *     (https://www.chromium.org/updates/ua-reduction/).
- *   - Firefox caps macOS at 10.15 (https://bugzilla.mozilla.org/show_bug.cgi?id=1679929),
- *     and so does Safari, which "first started freezing the Mac OS string"
- *     in 2017: so no browser's macOS version is sent.
- *   - Safari on iOS 26 "no longer lists the current version of the
- *     operating system", and writes 18_6
- *     (https://webkit.org/blog/17333/webkit-features-in-safari-26-0/): a real
- *     18.6 is not told apart from it.
- *
- * A value not in the form of a version (VERSION) is left out, not shortened.
- */
-export function versionsOf(userAgent: string): { browser_version?: string; os_version?: string } {
-  const { browser, major } = browserOf(userAgent);
-  const { os } = familiesOf(userAgent);
-  const out: { browser_version?: string; os_version?: string } = {};
-  if (browser !== "other" && major !== undefined && VERSION.test(major)) out.browser_version = major;
-  const ios = os === "ios" ? /\bOS (\d+(?:_\d+){0,2}) like Mac OS X/.exec(userAgent)?.[1]?.replaceAll("_", ".") : undefined;
-  const system =
-    os === "windows"
-      ? /\bWindows NT (\d+\.\d+)/.exec(userAgent)?.[1]
-      : ios !== undefined
-        ? ios === "18.6"
-          ? undefined
-          : ios
-        : os === "android" && !CHROMIUM.has(browser)
-          ? /\bAndroid (\d+(?:\.\d+){0,2})/.exec(userAgent)?.[1]
-          : undefined;
-  if (system !== undefined && VERSION.test(system)) out.os_version = system;
-  return out;
 }
 
 /**

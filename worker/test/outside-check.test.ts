@@ -10,7 +10,7 @@ import { type TestWorker, startWorker } from "./harness.ts";
 import { CRL_TIME, freshProofLog, publishCrl, tw } from "./records.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { CONNECTION_LOG_CHECKED, COUNT_EVENTS_CHECKED, COUNT_EVENTS_FILE, COUNT_TOTALS_FILE, COUNT_TOTALS_FIRST, CONNECTION_LOG_FILE, checkFromOutside, runOutsideCheck } from "./outside-check.ts";
+import { CONNECTION_LOG_CHECKED, COUNT_EVENTS_CHECKED, COUNT_EVENTS_FILE, COUNT_TOTALS_FILE, COUNT_TOTALS_FIRST, CONNECTION_LOG_FILE, FEEDBACK_CHECKED, FEEDBACK_FILE, checkFromOutside, runOutsideCheck } from "./outside-check.ts";
 import type { Reader } from "./site-check.ts";
 
 /** The date this test's proof log was cleared on: the day its object first runs. */
@@ -44,7 +44,7 @@ const looked = (oldest: string | null): Response =>
   new Response(`${JSON.stringify({ checked: "2026-11-21T01:00:05.000Z", oldest })}\n`, { headers: { "Content-Type": "application/json" } });
 const data: Reader = async (path) => {
   // Nothing under the prefixes that expire; the totals begin on the test site's first day.
-  if (path === `/${CONNECTION_LOG_FILE}` || path === `/${COUNT_EVENTS_FILE}`) return looked(null);
+  if (path === `/${CONNECTION_LOG_FILE}` || path === `/${COUNT_EVENTS_FILE}` || path === `/${FEEDBACK_FILE}`) return looked(null);
   if (path === `/${COUNT_TOTALS_FILE}`) return looked(COUNT_TOTALS_FIRST);
   const file = (await worker.files(path.slice(1))).find((f) => `/${f.key}` === path);
   return file === undefined ? new Response(null, { status: 404 }) : new Response(new Blob([new Uint8Array(file.bytes)]));
@@ -68,15 +68,18 @@ async function failsOnly(parts: Partial<Parts>, line: string, saying: RegExp): P
 
 test("every check passes on a Worker that published today and has CRLs of both issuer keys", async () => {
   const lines = await checkFromOutside(AS_RUNNING);
-  assert.equal(lines.length, 9, "a line for each thing checked");
+  assert.equal(lines.length, 10, "a line for each thing checked");
   assert.deepEqual(lines.filter((l) => !l.ok), []);
   // The connection logs' line, the counts' line and the totals' line are on (#20, #54, #435 deployed): checked, and passed.
   assert.equal(CONNECTION_LOG_CHECKED, true);
-  assert.equal(lines.at(-3)!.what, "the data domain: connection-log/oldest.json says the back end looked in the last 2 hours, and no connection log is older than 33 days");
+  assert.equal(lines.at(-4)!.what, "the data domain: connection-log/oldest.json says the back end looked in the last 2 hours, and no connection log is older than 33 days");
   assert.equal(COUNT_EVENTS_CHECKED, true);
-  assert.equal(lines.at(-2)!.what, "the data domain: count-events/oldest.json says the back end looked in the last 2 hours, and no file of counts is older than 33 days");
+  assert.equal(lines.at(-3)!.what, "the data domain: count-events/oldest.json says the back end looked in the last 2 hours, and no file of counts is older than 33 days");
   assert.equal(COUNT_TOTALS_FIRST, "2026-11-26");
-  assert.equal(lines.at(-1)!.what, "the data domain: count-totals/oldest.json says the back end looked in the last 2 hours, and the counts' totals still begin on 2026-11-26");
+  assert.equal(lines.at(-2)!.what, "the data domain: count-totals/oldest.json says the back end looked in the last 2 hours, and the counts' totals still begin on 2026-11-26");
+  // The line of feedback is off until #610 is deployed.
+  assert.equal(FEEDBACK_CHECKED, false);
+  assert.equal(lines.at(-1)!.what, "not checked yet: feedback/oldest.json, the feedback's age (#610)");
 });
 
 test("the connection logs (#20), when checked: the back end looked in the last 2 hours, and none is older than 33 days in UTC; a missing file fails", async () => {
@@ -105,6 +108,27 @@ test("the connection logs (#20), when checked: the back end looked in the last 2
   assert.deepEqual(await only("not json"), [`${line}: it is not JSON`]);
   assert.deepEqual(await only('{"oldest":null}'), [`${line}: it has no time of checking in UTC`]);
   assert.deepEqual(await only('{"checked":"2026-11-26T12:00:07Z","oldest":"27 Oct"}'), [`${line}: its oldest is neither a date nor null`]);
+});
+
+test("the feedback (#610), when checked: the back end looked in the last 2 hours, and none is older than 92 days in UTC", async () => {
+  const now = Date.parse("2026-11-26T12:30:00Z");
+  const withFile = (body: string | null): Partial<Parts> => ({
+    now,
+    feedback: true,
+    clearedOn: "2026-11-25",
+    data: async (p) => {
+      if (p === `/${FEEDBACK_FILE}`) return body === null ? new Response(null, { status: 404 }) : new Response(body, { headers: { "Content-Type": "application/json" } });
+      if (p.startsWith("/proof-log/")) return new Response(null, { status: 404 });
+      return answering("/crl/index.jsonl", () => new Response(null, { status: 404 }), data)(p);
+    },
+  });
+  const line = "the data domain: feedback/oldest.json says the back end looked in the last 2 hours, and no feedback is older than 92 days";
+  const only = async (body: string | null): Promise<string[]> => (await failed(withFile(body))).filter((l) => l.startsWith("the data domain: feedback/"));
+  assert.deepEqual(await only('{"checked":"2026-11-26T12:00:07.123Z","oldest":null}'), []);
+  assert.deepEqual(await only('{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-08-26"}'), [], "92 days");
+  assert.deepEqual(await only('{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-08-25"}'), [`${line}: the oldest feedback is of 2026-08-25`]);
+  assert.deepEqual(await only('{"checked":"2026-11-26T10:29:00Z","oldest":null}'), [`${line}: the back end last looked 2 hours ago`]);
+  assert.deepEqual(await only(null), [`${line}: there is no file`]);
 });
 
 test("the counts' totals (#435), when checked: the back end looked in the last 2 hours, and the earliest day of totals is still the first", async () => {
@@ -205,7 +229,8 @@ test("the command: over HTTP, a FAIL line naming what failed, and the number of 
     missing = "/proof-log/card-state/2026-11-21.jsonl";
     assert.equal(await run(), 1, "one failure: the command exits with 1");
     assert.deepEqual(printed.filter((l) => l.startsWith("FAIL")), ["FAIL   the data domain: the card state file of 2026-11-21 or later is there: there is no proof-log/card-state/2026-11-21.jsonl"]);
-    assert.ok(!printed.some((l) => l.startsWith("--")), "every line is checked: none is neither ok nor FAIL");
+    // Every line is checked but the ones not on yet: none is neither ok nor FAIL.
+    assert.deepEqual(printed.filter((l) => l.startsWith("--")), FEEDBACK_CHECKED ? [] : ["--     not checked yet: feedback/oldest.json, the feedback's age (#610)"]);
     assert.equal(printed.at(-1), "1 check(s) failed");
   } finally {
     console.log = log;

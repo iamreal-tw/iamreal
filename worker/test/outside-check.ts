@@ -40,6 +40,12 @@
 //   date of the test site's first day of totals (`COUNT_TOTALS_FIRST`): a
 //   later date is a rule that deleted it. On since the test site's first day
 //   of totals, 2026-11-26, appeared in the file (read 2026-11-27).
+// - no feedback is kept past its time (#610; ADR-0041): the same of the
+//   feedback, in the same bucket under its own prefix, kept 90 days, as
+//   feedback/oldest.json. It passes when `oldest` is null or at most 92 days
+//   before today in UTC (90, a day for R2's lifecycle rule, a day of margin).
+//   Off until #610 is deployed and the file appears on the test site
+//   (`FEEDBACK_CHECKED`).
 //
 // The proof log is published at midnight in Taiwan, and retried every
 // minute in the first hour (README.md, "每天公布"): until 01:00 in Taiwan
@@ -88,6 +94,15 @@ export const COUNT_EVENTS_FILE = "count-events/oldest.json";
 export const COUNT_TOTALS_FIRST: string | null = "2026-11-26";
 /** The file the back end writes every hour about the counts' totals (#435), on the data domain. */
 export const COUNT_TOTALS_FILE = "count-totals/oldest.json";
+/**
+ * Whether the line of feedback (#610) is checked: off until the back end
+ * writes feedback/oldest.json on the test site.
+ */
+export const FEEDBACK_CHECKED = false;
+/** The file the back end writes every hour about the feedback it keeps (#610), on the data domain. */
+export const FEEDBACK_FILE = "feedback/oldest.json";
+/** How old the oldest feedback may be, in days (UTC): 90, a day for R2's lifecycle rule, a day of margin. */
+export const FEEDBACK_DAYS = 92;
 /** How long ago the back end may have looked last, in hours. */
 const CONNECTION_LOG_CHECKED_HOURS = 2;
 /** How old the oldest connection log, or the oldest file of counts, may be, in days (UTC): 31, a day for R2's lifecycle rule, a day of margin. */
@@ -108,7 +123,7 @@ const taiwanHour = (now: number): number => new Date(now + 8 * HOUR_MS).getUTCHo
  * each thing checked. `clearedOn` is the date the test log was last cleared
  * on (YYYY-MM-DD).
  */
-export async function checkFromOutside(parts: { site: Reader; data: Reader; now: number; clearedOn: string; connectionLog?: boolean; countEvents?: boolean; countTotalsFirst?: string | null }): Promise<CheckLine[]> {
+export async function checkFromOutside(parts: { site: Reader; data: Reader; now: number; clearedOn: string; connectionLog?: boolean; countEvents?: boolean; countTotalsFirst?: string | null; feedback?: boolean }): Promise<CheckLine[]> {
   const lines: CheckLine[] = [];
   const check = async (what: string, problem: () => Promise<string | null>): Promise<void> => {
     let found: string | null;
@@ -211,14 +226,14 @@ export async function checkFromOutside(parts: { site: Reader; data: Reader; now:
     if (parts.now - at > CONNECTION_LOG_CHECKED_HOURS * HOUR_MS) return `the back end last looked ${Math.floor((parts.now - at) / HOUR_MS)} hours ago`;
     return { at, oldest };
   };
-  /** The file the back end writes about what it keeps for 31 days under one prefix: it looked lately, and nothing there is older than it may be. */
-  const nothingOverdue = (file: string, things: string, thing: string): Promise<void> =>
-    check(`the data domain: ${file} says the back end looked in the last ${CONNECTION_LOG_CHECKED_HOURS} hours, and no ${things} older than ${CONNECTION_LOG_DAYS} days`, async () => {
+  /** The file the back end writes about what it keeps for a time under one prefix (31 days, unless `days` says otherwise): it looked lately, and nothing there is older than it may be. */
+  const nothingOverdue = (file: string, things: string, thing: string, days: number = CONNECTION_LOG_DAYS): Promise<void> =>
+    check(`the data domain: ${file} says the back end looked in the last ${CONNECTION_LOG_CHECKED_HOURS} hours, and no ${things} older than ${days} days`, async () => {
       const read = await readOldest(file);
       if (typeof read === "string") return read;
       const { oldest } = read;
       const todayUtc = Math.floor(parts.now / (24 * HOUR_MS));
-      if (oldest !== null && todayUtc - parseDay(oldest)! > CONNECTION_LOG_DAYS) return `the oldest ${thing} is of ${oldest}`;
+      if (oldest !== null && todayUtc - parseDay(oldest)! > days) return `the oldest ${thing} is of ${oldest}`;
       return null;
     });
   if (parts.connectionLog ?? CONNECTION_LOG_CHECKED) await nothingOverdue(CONNECTION_LOG_FILE, "connection log is", "connection log");
@@ -233,6 +248,8 @@ export async function checkFromOutside(parts: { site: Reader; data: Reader; now:
       return read.oldest === first ? null : `the earliest day of totals is ${read.oldest ?? "none"}`;
     });
   else lines.push({ ok: true, what: `not checked yet: ${COUNT_TOTALS_FILE}, the counts' totals are kept (#435)` });
+  if (parts.feedback ?? FEEDBACK_CHECKED) await nothingOverdue(FEEDBACK_FILE, "feedback is", "feedback", FEEDBACK_DAYS);
+  else lines.push({ ok: true, what: `not checked yet: ${FEEDBACK_FILE}, the feedback's age (#610)` });
   return lines;
 }
 

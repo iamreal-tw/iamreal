@@ -29,6 +29,9 @@
 //   site/count.js    the counts of the visitors' pages, from
 //                    protocol/src/families.ts and count/visitor.js
 //                    (`countScript`).
+//   site/feedback.js the form of the feedback page, from
+//                    protocol/src/families.ts, protocol/src/versions.ts and
+//                    feedback/form.js (`feedbackScript`).
 //
 // And one file of the Worker's own code, src/pages/hang-timeline.ts: its copy
 // of design/motion/hang.json, which that page writes into itself.
@@ -42,7 +45,8 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COUNT_ID, SOURCE, VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
+import { COUNT_ID, SOURCE, VERSION, VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
+import { MESSAGE_MOST } from "../src/feedback-limits.ts";
 import { EVERY_RESPONSE, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS, proofPageHeaders } from "../src/headers.ts";
 
 const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
@@ -56,7 +60,7 @@ const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
  * "Static Assets"). The Worker cannot send a file either way: it has no
  * binding to them.
  */
-export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
+export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
 
 /**
  * The headings' typeface under site/, where the style sheet loads it from
@@ -140,6 +144,44 @@ export function countScript(): string {
   return `// Written by scripts/site-files.ts from protocol/src/families.ts and count/visitor.js: change those, not this file.\n"use strict";\n(() => {\n${body}\n})();\n`;
 }
 
+/**
+ * The form of the feedback page (design/copy/feedback.md; ADR-0041) under
+ * site/, loaded by /feedback only: written by this script from the three
+ * files of `FEEDBACK_SOURCES`, and in the repository as written, like the
+ * counts' script. test/feedback-script.test.ts checks that it is the one
+ * those files give.
+ */
+export const FEEDBACK_SCRIPT_FILE = "feedback.js";
+
+/** What FEEDBACK_SCRIPT_FILE is made of besides two values: the names of the browser and the operating system and their versions, as the card proof page has them, and the form. */
+export const FEEDBACK_SOURCES: readonly string[] = [
+  join(SITE_DIR, "..", "..", "protocol", "src", "families.ts"),
+  join(SITE_DIR, "..", "..", "protocol", "src", "versions.ts"),
+  join(SITE_DIR, "..", "feedback", "form.js"),
+];
+
+/**
+ * The text of site/feedback.js: protocol/src/families.ts and
+ * protocol/src/versions.ts with their types and imports taken off, the form
+ * of a version (protocol/src/counts.ts) and the longest text a feedback may
+ * have (src/feedback-limits.ts), then feedback/form.js, in one function of their own
+ * so that nothing of them is a name of the page. The lines the stripping left
+ * empty are taken out, and `export`, which a script that is not a module
+ * cannot say.
+ */
+export function feedbackScript(): string {
+  const [families, versions, form] = FEEDBACK_SOURCES.map((file) => readFileSync(file, "utf8")) as [string, string, string];
+  const strip = (ts: string): string => stripTypeScriptTypes(ts).replace(/^export /gm, "").replace(/^import [^;]*;$/gm, "");
+  const values = [
+    "// From protocol/src/counts.ts and src/feedback-limits.ts: the form of a version, and the longest text, in characters.",
+    `const VERSION = ${VERSION.toString()};`,
+    `const MESSAGE_MOST = ${MESSAGE_MOST};`,
+  ].join("\n");
+  const lines = `${strip(families)}\n${strip(versions)}\n${values}\n\n${form}`.split("\n").map((line) => line.trimEnd());
+  const body = lines.filter((line, i) => line !== "" || (i > 0 && lines[i - 1] !== "")).join("\n").trim();
+  return `// Written by scripts/site-files.ts from protocol/src/families.ts, protocol/src/versions.ts and feedback/form.js: change those, not this file.\n"use strict";\n(() => {\n${body}\n})();\n`;
+}
+
 /** The timeline the demonstration plays: design/motion/hang.json (design/motion/README.md). */
 export const HANG_TIMELINE_SOURCE = join(SITE_DIR, "..", "..", "design", "motion", "hang.json");
 
@@ -166,13 +208,13 @@ export const FAVICON_FILE = "favicon.ico";
 
 /**
  * Every file of site/ a deploy uploads besides the card proof page's, by
- * its path under site/, sorted: the copy buttons' script, the visitors' counts, the demonstration's player, the icon, the typeface, the
+ * its path under site/, sorted: the copy buttons' script, the visitors' counts, the demonstration's player, the icon, the feedback page's form, the typeface, the
  * link preview's image, the style sheet and the two files of rules. The page's files are under site/proof/, which
  * is not in the repository (.gitignore): a deploy builds them there
  * (deploy.ts, `buildSite`) and checks what the directory then holds
  * (proof-page.ts).
  */
-export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FONT_FILE, OG_IMAGE_FILE, "pages.css"];
+export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, OG_IMAGE_FILE, "pages.css"];
 
 /** Which proof log a site is of (wrangler.jsonc, `PROOF_LOG_KIND`). */
 export type ProofLogKind = "test" | "production";
@@ -191,7 +233,7 @@ const visitorFile = (path: string, every: Readonly<Record<string, string>>): str
  *   not there is a file, so a 404, a redirect and a 405 under /proof have
  *   them too. On Cloudflare the 404 and the redirect were seen to; the
  *   405 needs a file to be there (README.md, "Static Assets").
- * - /pages.css, /copy.js, /count.js, /demo.js, /favicon.ico, /fonts/* and /og-image.png: the visitors' pages' headers
+ * - /pages.css, /copy.js, /count.js, /demo.js, /favicon.ico, /feedback.js, /fonts/* and /og-image.png: the visitors' pages' headers
  *   (`VISITOR_HEADERS`), and `VISITOR_FILE_CACHE` in place of the
  *   Cache-Control Static Assets sends by itself (taken off with "!", then
  *   set: two values would be joined). The script's policy has no
@@ -218,6 +260,8 @@ export function siteHeaders(kind: ProofLogKind): string {
     visitorFile(`/${DEMO_FILE}`, every),
     "",
     visitorFile(`/${FAVICON_FILE}`, every),
+    "",
+    visitorFile(`/${FEEDBACK_SCRIPT_FILE}`, every),
     "",
     visitorFile("/fonts/*", every),
     "",
@@ -249,6 +293,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   copyFileSync(OG_IMAGE_SOURCE, join(SITE_DIR, OG_IMAGE_FILE));
   writeFileSync(join(SITE_DIR, DEMO_FILE), demoScript());
   writeFileSync(join(SITE_DIR, COUNT_FILE), countScript());
+  writeFileSync(join(SITE_DIR, FEEDBACK_SCRIPT_FILE), feedbackScript());
   writeFileSync(HANG_TIMELINE_FILE, hangTimelineModule());
-  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FONT_FILE} and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE}.`);
+  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FEEDBACK_SCRIPT_FILE}, ${FONT_FILE} and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE}.`);
 }

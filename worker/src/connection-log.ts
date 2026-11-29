@@ -140,9 +140,9 @@ export const oldestFile = (checked: Date, oldest: string | null): string => `${J
  */
 export const OVERDUE_DAYS = 33;
 
-/** Whether an entry of the day `oldest` is older, at `time`, than any entry should be (`OVERDUE_DAYS`). */
-export function isOverdue(oldest: string | null, time: Date): boolean {
+/** Whether an entry of the day `oldest` is older, at `time`, than any entry should be (`OVERDUE_DAYS`, or `days` for what is kept longer). */
+export function isOverdue(oldest: string | null, time: Date, days: number = OVERDUE_DAYS): boolean {
   if (oldest === null) return false;
   const today = Date.parse(`${time.toISOString().slice(0, 10)}T00:00:00Z`);
-  return today - Date.parse(`${oldest}T00:00:00Z`) > OVERDUE_DAYS * 24 * 60 * 60 * 1000;
+  return today - Date.parse(`${oldest}T00:00:00Z`) > days * 24 * 60 * 60 * 1000;
 }

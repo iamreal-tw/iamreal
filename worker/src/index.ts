@@ -11,6 +11,7 @@ import { checkIssuerTable } from "./issuers.ts";
 import { CONNECTION_LOG_PREFIX, OLDEST_KEY, isOverdue, oldestDay, oldestFile } from "./connection-log.ts";
 import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countTotals } from "./count-totals.ts";
 import { COUNT_EVENTS_OLDEST_KEY, COUNT_EVENTS_PREFIX } from "./counts.ts";
+import { FEEDBACK_OLDEST_KEY, FEEDBACK_OVERDUE_DAYS, FEEDBACK_PREFIX } from "./feedback.ts";
 import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -41,8 +42,9 @@ export default {
   /**
    * The hourly schedule (wrangler.jsonc, "triggers"): the date of the
    * connection log's oldest entry is published (connection-log.ts), the
-   * date of the oldest file of counts (counts.ts), and that of the earliest
-   * day of the counts' totals (count-totals.ts), each by itself; then one
+   * date of the oldest file of counts (counts.ts), that of the earliest
+   * day of the counts' totals (count-totals.ts), and that of the oldest
+   * feedback (feedback.ts), each by itself; then one
    * round of the CRL mirror, and then the counts' totals.
    */
   async scheduled(_controller, env): Promise<void> {
@@ -62,14 +64,14 @@ export default {
     /**
      * Publishes the date of the oldest object under one prefix of the bucket that is not public, as the file
      * `key` of the public data. With `overdue`, a date older than any should be (the bucket's lifecycle rule
-     * is not deleting) is said in the live log too; whoever checks from outside reads the same from the file.
-     * By itself: one's trouble is not the others'.
+     * is not deleting; `days` for what is kept longer than 31) is said in the live log too; whoever checks
+     * from outside reads the same from the file. By itself: one's trouble is not the others'.
      */
-    const publishOldest = async (prefix: string, key: string, event: string, overdue: boolean): Promise<void> => {
+    const publishOldest = async (prefix: string, key: string, event: string, overdue: boolean, days?: number): Promise<void> => {
       try {
         const oldest = await inTime(oldestDay(env.CONNECTION_LOG, prefix));
         await inTime(env.DATA.put(key, oldestFile(time, oldest), { httpMetadata: { cacheControl: "public, max-age=60", contentType: "application/json" } }));
-        if (overdue && isOverdue(oldest, time)) console.error(JSON.stringify({ event: `${event}_overdue`, oldest }));
+        if (overdue && isOverdue(oldest, time, days)) console.error(JSON.stringify({ event: `${event}_overdue`, oldest }));
       } catch (e) {
         console.error(JSON.stringify({ event: `${event}_oldest_not_published`, error: e instanceof Error ? e.name : "unknown" }));
       }
@@ -80,6 +82,8 @@ export default {
     // The counts' totals are kept for good (count-totals.ts): the earliest day's must stay, and whoever checks from
     // outside sees its date move if a rule deleted it. No bound.
     await publishOldest(DAY_TOTALS_PREFIX, COUNT_TOTALS_OLDEST_KEY, "count_totals", false);
+    // Feedback is in the same bucket under its own prefix, kept 90 days (feedback.ts): the same file, a bound of its own.
+    await publishOldest(FEEDBACK_PREFIX, FEEDBACK_OLDEST_KEY, "feedback", true, FEEDBACK_OVERDUE_DAYS);
 
     // The mirror's trouble does not keep the totals from being made: it is thrown after them.
     let mirrorFailed: { error: unknown } | null = null;
