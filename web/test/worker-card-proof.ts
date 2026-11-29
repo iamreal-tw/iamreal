@@ -46,6 +46,12 @@
 //    new one; the visitors' counts carry no card proof device ID, and the
 //    card proof's no visit ID; without the script (/count.js, blocked) the
 //    page is the same.
+// 10. Opens the feedback page (/feedback, design/copy/feedback.md): it shows
+//    what it will send of the device, as the card proof page's counts read
+//    it; over 4,000 characters it says so and 送出 is disabled; a feedback
+//    sent is the one the Worker's bucket then holds, and the form gives way
+//    to 收到了; on a full day it says so and stays; it asks for nothing of
+//    another site. Screenshots at a desktop's and a phone's width.
 //
 // The screens' own sentences, every way a card proof stops and every kind
 // of record are test/e2e/ui.ts's, which runs against the Worker too (#69);
@@ -61,6 +67,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
+import { familiesOf } from "iamreal-protocol/families.ts";
+import { versionsOf } from "iamreal-protocol/versions.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
@@ -79,6 +88,15 @@ const COMPONENT_PORT = 61171;
 const COMPONENT = `http://localhost:${COMPONENT_PORT}`;
 const PIN = "834271";
 const C = COPY;
+/** A code block of design/copy/feedback.md, its lines. */
+const feedbackBlock = (heading: string, n = 0): string[] => block("feedback.md", heading, n);
+/** The sentences of a table of design/copy/feedback.md's section: the last cell of each row, its backquotes taken off. */
+const feedbackCopy = (heading: string): string[] =>
+  copySection("feedback.md", heading)
+    .split("\n")
+    .filter((l) => l.startsWith("| ") && !l.startsWith("|---"))
+    .slice(1)
+    .map((l) => l.slice(2, -2).split(" | ").at(-1)!.replace(/^`(.*)`$/, "$1"));
 
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
@@ -580,6 +598,57 @@ try {
   check(JSON.stringify(second.map((c) => c.page)) === JSON.stringify(kinds.map(([, kind]) => kind)), `after the card proof page, one count for each page opened, of its kind: ${second.map((c) => c.page).join(", ")}`);
   check(second.every((c) => (c.page === "card") === (c.short_id === short)), "the page of the card has its short ID, and no other page has one");
   check(second.filter((c) => c.source !== undefined).every((c) => c.source === new URL(ORIGIN).hostname), `a page opened from the card proof page has this site as its source, and none has another (${JSON.stringify(second.map((c) => c.source ?? null))})`);
+
+  // 10. The feedback page (design/copy/feedback.md; ADR-0041) ----------------------------------------
+  const form = await browser.newPage();
+  await form.send("Page.enable");
+  await form.send("Runtime.enable");
+  await form.send("Network.enable");
+  const requested: string[] = [];
+  const offRequests = browser.on((m, params, s) => {
+    if (m === "Network.requestWillBeSent" && s === form.sessionId) requested.push((params as { request: { url: string } }).request.url);
+  });
+  await desktop(form);
+  await worker.emptyConnectionLog();
+  await form.goto(`${ORIGIN}/feedback`);
+  await form.waitFor<boolean>(`!document.querySelector('#feedback button[type="submit"]').hidden`, "the form's script to show its button", 5_000);
+  const userAgent = await form.eval<string>("navigator.userAgent");
+  const { browser: browserCode, os } = familiesOf(userAgent);
+  const versions = versionsOf(userAgent);
+  const names = JSON.parse(await form.eval<string>(`document.getElementById("feedback").dataset.names`)) as Record<string, string>;
+  const named = (code: string, version: string | undefined): string => (version === undefined ? names[code]! : `${names[code]} ${version}`);
+  const deviceLine = await form.text("[data-device]");
+  check(deviceLine === `送出時會一起帶上：瀏覽器 ${named(browserCode, versions.browser_version)}、作業系統 ${named(os, versions.os_version)}`, `/feedback shows what it will send of the device: ${deviceLine}`);
+  check(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`), "/feedback: 送出 is disabled while there is no text");
+  // Over 4,000 characters: the sentence, and 送出 disabled; back within them, both gone.
+  const tooLong = feedbackCopy("送出之後")[0]!;
+  await form.eval(`(() => { const t = document.getElementById("feedback-message"); t.value = "字".repeat(4001); t.dispatchEvent(new Event("input")); })()`);
+  check((await form.text("[data-error]")) === tooLong && (await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`)), `/feedback over 4,000 characters: ${tooLong}, and 送出 disabled`);
+  check((await form.text(".count")).replace(/\s/g, "") === "4001/4,000", "/feedback counts the characters");
+  await form.eval(`(() => { const t = document.getElementById("feedback-message"); t.value = ""; t.dispatchEvent(new Event("input")); })()`);
+  await form.type("#feedback-message", "第 3 步一直轉圈。");
+  await form.type("#feedback-email", "alice@example.com");
+  check((await form.text("[data-error]")) === "" && !(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`)), "/feedback within 4,000 characters: no sentence, 送出 enabled");
+  await form.click('#feedback button[type="submit"]');
+  const received = await form.waitFor<boolean>(`!document.querySelector("[data-done]").hidden && document.getElementById("feedback").hidden`, "the form to say it was received", 10_000).catch(() => false);
+  check(received === true && (await form.text("[data-done]")) === feedbackBlock("送出之後", 1)[0], "/feedback sent: the form gives way to 收到了");
+  const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
+  const want = { message: "第 3 步一直轉圈。", email: "alice@example.com", device: { client: "web", browser: browserCode, os, ...versions } };
+  check(kept.length === 1 && JSON.stringify({ message: kept[0]!.entry.message, email: kept[0]!.entry.email, device: kept[0]!.entry.device }) === JSON.stringify(want), `the feedback kept is what was written and what the page showed of the device: ${JSON.stringify(kept.map((o) => o.entry))}`);
+  // The day is full: the form says so, and stays.
+  await worker.setSettings({ FEEDBACK_PER_DAY: "1" });
+  await form.goto(`${ORIGIN}/feedback`);
+  await form.waitFor<boolean>(`!document.querySelector('#feedback button[type="submit"]').hidden`, "the form's script to show its button", 5_000);
+  await form.type("#feedback-message", "今天的第二份");
+  await form.click('#feedback button[type="submit"]');
+  const fullToday = feedbackCopy("送出之後").find((sentence) => sentence.startsWith("現在收不下"))!;
+  const full = await form.waitFor<string>(`document.querySelector("[data-error]").hidden ? "" : document.querySelector("[data-error]").innerText`, "the form to say why it was not sent", 10_000).catch(() => "");
+  check(full === fullToday && !(await form.eval<boolean>(`document.getElementById("feedback").hidden`)), `/feedback on a full day: ${fullToday}, and the form stays`);
+  await worker.setSettings({});
+  offRequests();
+  check(requested.length > 0 && requested.every((u) => u.startsWith(`${ORIGIN}/`)), `/feedback asks for nothing of another site: ${JSON.stringify([...new Set(requested.map((u) => new URL(u).origin))])}`);
+  await shot(form, "feedback-desktop.png", 1100);
+  await shot(form, "feedback-phone.png", 390);
 
   const violations = browser.logs.filter((l) => /Content Security Policy/i.test(l.text) && !/threads\.com/.test(l.text));
   check(violations.length === 0, `no Content-Security-Policy violation on the card proof page or the visitors' pages ${JSON.stringify(violations.map((l) => l.text))}`);
