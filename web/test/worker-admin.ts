@@ -1,7 +1,7 @@
 // The admin's buttons pressed in headless Chrome, against the Worker
 // (worker/) in the local workerd (#644): a maintainer opens a feedback,
-// changes its state, writes its issues and presses 存下, at a phone's width
-// (#645), then ticks the box and presses 刪除. The browser fills in `Origin`
+// changes its state, writes its issues and presses 存下, then ticks the box
+// and presses 刪除, both at a phone's width (#645). The browser fills in `Origin`
 // and `Sec-Fetch-Site` itself, by the admin's own `Referrer-Policy`: with
 // `no-referrer` it sends `Origin: null` with the form's POST, which the admin
 // refuses (403), and this test fails. worker/test/admin.test.ts sends the
@@ -129,7 +129,7 @@ try {
     { message: "第 6 步按「送出」之後一直轉圈，等了兩分鐘還是沒有反應。\n重新整理之後要從頭再過一次卡。\n\n請求編號 0123456789abcdef", email: "alice@example.com", client: "web", browser: "chrome", browser_version: "131.0", os: "android", os_version: "14" },
     [await drawnScreen(390, 844), await drawnScreen(390, 844)],
   );
-  await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面。@alice_with_a_very_long_name_for_testing", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
+  await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面，例如 @alice 後面再接二十幾個字的名稱。", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
   await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" });
   await mark(await send(hours(30), { message: "測試", client: "web" }), "state=wontfix");
   await mark(await send(hours(50), { message: "掛上去那一步的示範影片在 Safari 上不會動，換 Chrome 就可以。", email: "alice@example.com", client: "web", browser: "safari", browser_version: "18.1", os: "macos", os_version: "15.1" }), "state=done&issues=640, 641&replied=yes");
@@ -169,7 +169,8 @@ try {
     await shot(`list-${which}.png`);
     await page.goto(`${ORIGIN}${feedbackPath}`);
     must((await page.text("h1")).endsWith("收到的回饋"), `${which}: the page of the feedback opens`, await page.text("body"));
-    check(await page.eval<boolean>(`[...document.querySelectorAll(".screenshots img")].every((i) => i.complete && i.naturalWidth === 390)`), `${which}: its screenshots are shown`);
+    const pictures = await page.eval<number[]>(`[...document.querySelectorAll(".screenshots img")].map((i) => (i.complete ? i.naturalWidth : 0))`);
+    check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
     check((await sideways()) === 0, `${which}: the page of the feedback does not scroll sideways`, String(await sideways()));
     await shot(`feedback-${which}.png`);
   }
@@ -195,8 +196,7 @@ try {
   const state = (await worker.connectionLog()).find((o) => o.key === `${keyBase}/state.json`);
   check(JSON.stringify(state?.entry) === JSON.stringify({ state: "pending", issues: [12, 34], replied: true }), "the bucket holds the state saved", JSON.stringify(state?.entry));
 
-  // 刪除, at a desktop's width: the box ticked, then the button.
-  await width(DESKTOP);
+  // 刪除, at a phone's width too: the box ticked, then the button.
   await page.click('input[name="confirm"]');
   await loads(page, () => page.clickButton("刪除"));
   const afterDelete = await page.eval<string>("location.href");

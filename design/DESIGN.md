@@ -35,7 +35,7 @@
 
 ## 數值怎麼用
 
-`tokens.json` 裡除了 `$description`，每個 key 都是 CSS 變數的名稱，值照 CSS 的寫法。兩份樣式表（訪客的頁面、過卡的網頁）和兩個 app 的主題各自寫數值，不從它產生檔案；各自有測試讀 `tokens.json` 比對。樣式表和主題只寫自己用到的變數，寫了的，數值要和 `tokens.json` 相同。
+`tokens.json` 裡除了 `$description`，每個 key 都是 CSS 變數的名稱，值照 CSS 的寫法。三份樣式表（訪客的頁面、過卡的網頁、管理後台）和兩個 app 的主題各自寫數值，不從它產生檔案；各自有測試讀 `tokens.json` 比對。樣式表和主題只寫自己用到的變數，寫了的，數值要和 `tokens.json` 相同。
 
 - 名稱後面加 `-phone` 的是手機排法用的值；沒有對應的 `-phone` 的，兩種排法都用同一個值（主標在手機上照寬度算，見「字」）
 - `--breakpoint` 寫在 CSS 的 `@container`、`@media` 裡時不能用變數，直接寫數字，數字和它相同

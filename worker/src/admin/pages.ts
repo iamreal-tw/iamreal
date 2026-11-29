@@ -20,8 +20,6 @@ import { type Html, html } from "../pages/html.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 
-export { ADMIN_CSS } from "./style.ts";
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What each state is called (ADR-0041, "處理狀態"). */
@@ -60,12 +58,14 @@ export function deletion(received: string, now: Date): { day: string; daysLeft: 
 /** How long until it is deleted: 今天, or 還有 N 天. */
 const untilText = (daysLeft: number): string => (daysLeft === 0 ? "今天" : `還有 ${daysLeft} 天`);
 
-const issueLinks = (issues: readonly number[]): Html[] => issues.map((n) => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`);
-const issueTexts = (issues: readonly number[]): Html[] => issues.map((n) => html`#${n}`);
+/** An issue as a link to it, on the page of one feedback. */
+const issueLink = (n: number): Html => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`;
+/** An issue as text, in a row of the list, which is a link itself. */
+const issueText = (n: number): Html => html`#${n}`;
 
-/** The marks of a feedback in one line: its state as a label, its issues (as links, or as text inside a link), whether it was replied to. */
-const marksLine = (m: Marks, links: boolean): Html =>
-  html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${links ? issueLinks(m.issues) : issueTexts(m.issues)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
+/** The marks of a feedback in one line: its state as a label, its issues each as `issue` writes it, whether it was replied to. */
+const marksLine = (m: Marks, issue: (n: number) => Html): Html =>
+  html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${m.issues.map(issue)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
 
 function layout(title: string, host: string, body: Html): string {
   return html`<!doctype html>
@@ -99,7 +99,7 @@ export function listPage(host: string, filter: (typeof FILTERS)[number], total: 
     const received = receivedOf(item.name);
     const opening = item.opening === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${item.opening}</span>`;
     return html`<li><a class="row" href="/admin/feedback/${item.name}">
-<span class="when">${shortTime(received)}</span><span class="sep"> · </span><span class="marks">${marksLine(item.marks, false)}</span><span class="sep"> · </span><span class="until">${untilText(deletion(received, now).daysLeft)}刪除</span>
+<span class="when">${shortTime(received)}</span><span class="sep"> · </span><span class="marks">${marksLine(item.marks, issueText)}</span><span class="sep"> · </span><span class="until">${untilText(deletion(received, now).daysLeft)}刪除</span>
 ${opening}
 </a></li>`;
   });
@@ -131,7 +131,7 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
     html`<p><a class="back" href="/admin/">回到清單</a></p>
 <div class="head">
 <h1>${shortTime(f.received)} 收到的回饋</h1>
-<p class="marks">${marksLine(f.marks, true)}</p>
+<p class="marks">${marksLine(f.marks, issueLink)}</p>
 <p class="due">${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
 </div>
 <div class="one">

@@ -8,9 +8,10 @@
 //
 // What each colour stands for here, as design/DESIGN.md has it:
 // raspberry red is what you have to do, so a feedback that is 新的 or
-// 待處理, the button that saves, and the links; the others are greys. The
-// button that deletes is drawn in ink, apart from the others, never in red:
-// red is not a warning. Teal is not used: it is the proof's colour.
+// 待處理, the button that saves, and the links; 不處理 and 處理完 are on the
+// soft grey. The button that deletes is drawn in ink, apart from the others,
+// never in red: red is not a warning. Teal is not used: it is the proof's
+// colour. The parts of a page are set apart by lines, not boxes (線).
 //
 // The page has no script and no inline style (headers.ts, ADMIN_HEADERS):
 // a radio that is chosen is drawn by `:has(:checked)`. This file holds no
@@ -30,16 +31,19 @@ export const ADMIN_CSS = `:root {
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --size-h3: 26px;
   --size-h3-phone: 21px;
+  --size-body: 18px;
   --size-body-phone: 16px;
   --size-small: 14px;
   --weight-heading: 700;
+  --leading-h3: 1.5;
   --leading-body: 1.85;
   --leading-kicker: 1.6;
+  --leading-small: 1.7;
   --gutter: 40px;
   --gutter-phone: 20px;
   --max-width: 1200px;
   --radius: 4px;
-  --radius-panel: 12px;
+  --button-height: 56px;
   --min-target: 44px;
   --focus-ring: 3px;
 }
@@ -53,8 +57,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: var(--size-body-phone);
-  line-height: var(--leading-kicker);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
 
@@ -69,7 +73,7 @@ input:focus-visible {
 }
 
 h1, h2 { color: var(--ink); font-weight: var(--weight-heading); }
-h1 { font-size: var(--size-h3); line-height: 1.4; margin: 0 0 8px; }
+h1 { font-size: var(--size-h3); line-height: var(--leading-h3); margin: 0 0 8px; }
 h2 { font-size: var(--size-small); line-height: var(--leading-kicker); margin: 0 0 12px; color: var(--mute); }
 p { margin: 0 0 8px; }
 
@@ -78,6 +82,7 @@ p { margin: 0 0 8px; }
 .bar-in, main { max-width: var(--max-width); margin: 0 auto; padding: 0 var(--gutter); }
 .bar-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 12px; padding-bottom: 12px; }
 .bar-in > a { color: var(--ink); font-weight: var(--weight-heading); text-decoration: none; }
+.bar-in > a:hover { color: var(--ink); text-decoration: underline; }
 .host { color: var(--mute); font-family: var(--font-mono); font-size: var(--size-small); }
 main { padding-top: 32px; padding-bottom: 64px; }
 
@@ -91,7 +96,7 @@ main { padding-top: 32px; padding-bottom: 64px; }
   color: var(--mute);
   font-size: var(--size-small);
   font-weight: var(--weight-heading);
-  line-height: 1.7;
+  line-height: var(--leading-small);
   white-space: nowrap;
 }
 .state-new { background: var(--you); border-color: var(--you); color: var(--bg); }
@@ -149,9 +154,9 @@ ol.rows > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgri
 .head .marks { color: var(--text); }
 .due { color: var(--mute); font-size: var(--size-small); }
 .one { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; }
-.one > div { display: grid; gap: 16px; min-width: 0; }
-.one > aside { display: grid; gap: 40px; position: sticky; top: 16px; }
-.panel { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 20px; min-width: 0; }
+.one > div { display: grid; gap: 32px; min-width: 0; }
+.one > aside { display: grid; gap: 56px; }
+.panel { border-top: 1px solid var(--line); padding-top: 16px; min-width: 0; }
 .panel > :last-child { margin-bottom: 0; }
 .none { color: var(--mute); }
 
@@ -198,7 +203,7 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--min-target);
+  min-height: var(--button-height);
   min-width: 7em;
   padding: 0 20px;
   border: 1px solid var(--you);
@@ -231,8 +236,8 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .row > .when { grid-area: when; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .one { grid-template-columns: minmax(0, 1fr); }
-  .one > aside { position: static; }
-  .panel { padding: 16px; }
+  body { font-size: var(--size-body-phone); }
+  .one { gap: 32px; }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   button { width: 100%; }
 }

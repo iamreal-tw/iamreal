@@ -38,27 +38,27 @@ function rootValues(text: string): Map<string, string> {
 /** The one media query that is not about the width: reduced motion (the test of what moves). */
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
-for (const [which, css] of SHEETS) {
+for (const [which, sheet] of SHEETS) {
   test(`${which}: every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses`, () => {
-    const root = rootValues(css);
+    const root = rootValues(sheet);
     assert.ok(root.size > 10, "the check read :root");
     for (const [name, value] of root) {
       assert.ok(name in tokens, `${name} is not a token of design/tokens.json`);
       assert.equal(value, tokens[name], `${name}`);
     }
-    const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!));
+    const used = new Set([...sheet.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!));
     for (const name of used) assert.ok(root.has(name), `${name} is used and not set in :root`);
     // A custom property is set nowhere but in :root: a value cannot drift from the token there.
-    assert.equal([...css.matchAll(/(^|[{;\s])--[a-z0-9-]+\s*:/g)].length, root.size, "custom properties are set in :root only");
+    assert.equal([...sheet.matchAll(/(^|[{;\s])--[a-z0-9-]+\s*:/g)].length, root.size, "custom properties are set in :root only");
   });
 
   test(`${which}: every colour is a token: no colour is written outside :root`, () => {
-    const outside = css.replace(/(^|\})\s*:root\s*\{[^}]*\}/, "$1");
+    const outside = sheet.replace(/(^|\})\s*:root\s*\{[^}]*\}/, "$1");
     assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
   });
 
   test(`${which}: the narrow layout starts below --breakpoint`, () => {
-    const queries = [...css.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION);
+    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION);
     assert.ok(queries.length > 0, "the sheet has a narrow layout");
     for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
   });
