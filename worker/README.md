@@ -794,7 +794,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 | `/.well-known/assetlinks.json` | `200`，`application/json`：每個有 Android 簽章金鑰的 app 一筆，`delegate_permission/common.handle_all_urls` |
 | `/.well-known/apple-app-site-association` | `200`，`application/json`：`applinks.details` 一項，`appIDs` 是團隊代號加每個 app 的識別碼，`components` 是 `{"/": "*"}`（每一條路徑、任何查詢字串） |
 | `/.well-known/` 底下其他的 | `404`，純文字 |
-| `/admin`、`/admin/` 底下的 | `404`，純文字：管理後台的路徑，只在管理後台的網域上有（[管理後台](#管理後台)） |
+| `/admin`、`/admin/` 底下的 | 任何方法都回 `404`，純文字，`Cache-Control: no-store`：管理後台的路徑，只在管理後台的網域上有（[管理後台](#管理後台)）。下一點的方法、快取和 `X-Robots-Tag` 不適用於這一列 |
 | 其他每一條路徑，帶查詢字串的也一樣 | `200`，沒裝 app 時的那一頁 |
 
 - 只收 `GET`、`HEAD`，其他的方法回 `405`。不轉址，不看 User-Agent，不設 cookie。快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。測試網站上每個回應帶 `X-Robots-Tag: noindex`。
@@ -2220,7 +2220,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ### 網域和登入
 
-- **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：這個網域上只有管理後台。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
+- **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，帶的是 `site/_headers` 的標頭，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
 - **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。登入之後，Access 以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker。
 - **Worker 自己再驗一次 JWT**（[`src/admin/access.ts`](src/admin/access.ts)，照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
   - 標頭的 `alg` 是 `RS256`，有 `kid`；簽章用團隊網域公布的、和 `kid` 對應的金鑰驗證得過
@@ -2231,18 +2231,18 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ### 每個請求怎麼檢查
 
-不論路徑是什麼，Worker 都照這個順序檢查：
+Worker 收到的每個請求，不論路徑是什麼，都照這個順序檢查：
 
 1. 設定 `ADMIN` 的格式對，否則回 `500`
 2. JWT 是維護者的、驗證得過，否則回 `403`
 3. 方法和路徑在下面的表上，否則回 `404`
 4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），兩個都沒送也不接受。別的網站不能借維護者的登入替他按按鈕。
 
-Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入照 IP 的上限：前面有 Access，請求都是維護者的。
+Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。
 
 ### 路徑
 
-[`src/admin/index.ts`](src/admin/index.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答。測試照這張表逐條檢查上一節的每一項；表上多一條、測試沒有跟著列，測試就失敗。
+[`src/admin/routes.ts`](src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條的回答在 [`src/admin/index.ts`](src/admin/index.ts) 的 `ANSWERS`，一條一個。測試照這張表逐條檢查：沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕。表上多一條、測試沒有跟著列，測試就失敗。
 
 | 方法和路徑 | 回什麼 |
 |---|---|
@@ -2255,9 +2255,9 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 `<名稱>` 是回饋的鍵去掉 `feedback/<日期>/` 和 `.json` 的部分：收到的時間和 16 位十六進位數字，例如 `2026-11-29T03:04:05Z-0123456789abcdef`。
 
-「還有幾天刪除」從收到的時間加 90 天算：儲存桶的生命週期規則從物件建立的時間算（[回饋](#回饋)），R2 在期滿後 24 小時內刪除。
+「還有幾天刪除」從收到的時間加 90 天算：儲存桶的生命週期規則從物件建立的時間算（[回饋](#回饋)），文件寫通常在期滿後 24 小時內刪除。這要儲存桶設了 `feedback-90-days` 規則之後才成立。
 
-**每個回應的標頭**（`src/headers.ts` 的 `ADMIN_HEADERS`，加上每個回應都有的 `X-Content-Type-Options: nosniff`）：
+**Worker 的每個回應的標頭**（`src/headers.ts` 的 `ADMIN_HEADERS`，加上每個回應都有的 `X-Content-Type-Options: nosniff`；Static Assets 的檔案不在內）：
 
 | 標頭 | 值 | 理由 |
 |---|---|---|
@@ -2292,6 +2292,8 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 維護者用一次性密碼登入 `https://test-admin.iamreal.tw/admin/`，看得到從表單送出的回饋，改得了處理狀態。沒有登入時同一個網址被 Access 轉到登入頁（`302`）；`https://test.iamreal.tw/admin/` 回 `404`。
 
 ### Cloudflare 上設了什麼
+
+下面幾項是 2026-11-29 由 agent 用 Claude in Chrome 在維護者登入的儀表板設的，service token 由維護者自己建（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
 - **自訂網域**：`test-admin.iamreal.tw` 是 Worker `iamreal-test` 的第三個自訂網域，DNS 紀錄是新增自訂網域時自動建立的那一筆。
 - **Access 的應用程式** `iamreal-test-admin`（self-hosted）：只涵蓋 `test-admin.iamreal.tw`，沒有限定路徑。登入方法只開一次性密碼，打開「Apply instant authentication」，沒登入的請求直接被導到輸入 email 的畫面。Session 的有效期限是一個月。兩條政策：
@@ -2422,7 +2424,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 |---|---|
 | `wrangler.jsonc` | Worker 專案的設定 |
 | `src/index.ts` | 進入點：HTTP（管理後台的網域交給 `src/admin/`，app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
-| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`index.ts`（路徑的表、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
+| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
 | `src/app-domain.ts`、`src/app-domain-setting.ts`、`src/pages/no-app.ts` | app 網域（[app 網域](#app-網域)）：照主機分流和每一種回答；設定 `APP_DOMAIN` 的格式和從它產生的兩個檔；沒裝 app 時的那一頁 |
 | `src/visitor.ts` | `/api/` 以外的網址：每一種訪客頁面和複製按鈕的程式；方法、轉址、`404`、快取、出錯時的那一行 |
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
@@ -2469,7 +2471,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/crl-testdata.test.ts` | 清冊鏡像和 Go 的 `crl/` 逐案比對（第三項要有 `go`） |
 | `test/mirror-invariant.test.ts` | 寫索引出錯時，鏡像交給 Durable Object 的樹根仍然都列在索引裡（在 Node 裡，用假的儲存桶和假的雜湊） |
 | `test/mirror-faults.test.ts` | 清冊鏡像出錯和遇到大東西的時候：拿不到行的檔、拖時間的檔、太大的回應、超過一頁的儲存桶、之前留下的檔和補它們的界線、建樹到一半被停掉的一輪、兩輪同時寫索引 |
-| `test/admin.test.ts`、`test/access.ts` | 管理後台：路徑的表上每一條路徑的請求，在沒有有效的 JWT、從別的網站送來、送到其他網域時都被拒絕；回饋的欄位當文字顯示；處理狀態、清單、提早刪除；團隊網域的金鑰怎麼讀、保存多久。`access.ts` 產生測試自己的金鑰、簽 JWT |
+| `test/admin.test.ts`、`test/access.ts` | 管理後台：路徑的表上每一條路徑的請求，在沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕；回饋的欄位當文字顯示；處理狀態、清單、提早刪除；團隊網域的金鑰怎麼讀、保存多久。`access.ts` 產生測試自己的金鑰、簽 JWT |
 | `test/app-domain.test.ts` | app 網域：兩個檔的內容和標頭、`/.well-known/` 的其他路徑、沒裝 app 時的那一頁逐字照 `design/copy/app-domain.md`、`test.iamreal.tw` 上沒有兩個檔、設定不對時、部署前的檢查擋得下的每一種設定 |
 | `test/api.test.ts` | `challenges`、`card-state`、`config` 和 `/api/` 的外框，整個 Worker 在本機的 workerd 裡 |
 | `test/records.test.ts`、`test/records.ts` | `records` 的每個錯誤代碼和先後順序、題目、清冊、午夜、`201` 的內容（Go 的舊後端的 `api_test.go` 的案例），用只看第一個位元組的驗證器 |
