@@ -39,8 +39,8 @@ import java.util.concurrent.Executors
 
 /**
  * The feedback form (design/copy/app.md, "意見回饋"; ADR-0041): the same form as the site's page, sent to the same
- * endpoint ([Feedback]). It is made anew each time it opens ([open]): what was written last time is not kept, on the
- * phone or anywhere. From a card proof that stopped, the request ID the screen showed is the text's first line, and
+ * endpoint ([Feedback]). What is written is in memory only, never stored, and is emptied when the form closes ([close])
+ * and made anew when it opens ([open]). From a card proof that stopped, the request ID the screen showed is the text's first line, and
  * nothing else of the card proof goes with it.
  */
 internal class FeedbackModel(
@@ -99,6 +99,19 @@ internal class FeedbackModel(
         sending = false
         problem = null
         requestNote = first.isNotEmpty()
+        received = false
+    }
+
+    /** The form closed: nothing of it is kept, and what comes back for it is dropped. */
+    fun close() {
+        opened++
+        text = TextFieldValue("")
+        email = ""
+        shots.clear()
+        making = 0
+        sending = false
+        problem = null
+        requestNote = false
         received = false
     }
 

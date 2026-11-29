@@ -200,7 +200,11 @@ internal class ReminderModel(
         screen = Screen.FEEDBACK
     }
 
+    /** Told when the feedback form closes: it is emptied then (set by the activity). */
+    var onFeedbackClosed: () -> Unit = {}
+
     fun closeFeedback() {
+        onFeedbackClosed()
         screen = feedbackFrom
     }
 

@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         // The feedback form (ui/Feedback.kt): opened from the settings and from a card proof that stopped, each time anew.
         val feedback = feedback(applicationContext)
         reminder.onFeedback = { requestId -> feedback.open(requestId) }
+        reminder.onFeedbackClosed = { feedback.close() }
         model.onReport = { requestId -> reminder.openFeedback(requestId) }
         // The system's photo picker, pictures only, for as many as the form still takes; on a phone without it, the system's
         // own choice of files (ActivityResultContracts.PickVisualMedia). It hands the app the ones chosen, and no more.
