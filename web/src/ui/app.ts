@@ -35,9 +35,9 @@
 // stops.component_unreachable, to the site's page /prepare); and, under a
 // stop that is an error, stops.report to the site's feedback page, with the
 // stop's request ID after the # if it has one (reportHref), which the page
-// puts in the text and no request carries. The new tab gets the account typed, a fixed address or
-// that ID and nothing else; this page
-// loads nothing from the platform, and asks for no location.
+// puts in the text and no request carries. The new tab gets the account
+// typed, a fixed address or that ID and nothing else; this page loads
+// nothing from the platform, and asks for no location.
 //
 // Every sentence comes from copy.ts; the platforms, their display names and
 // formats from the server's table (the engine's CardStatus); each
@@ -131,7 +131,7 @@ function say(s: Sentence): DocumentFragment {
 
 /**
  * The feedback page; with the stop's request ID after the # when it has one
- * (card-proof.md, step 5, the request ID; ADR-0041): the page puts it in the
+ * (card-proof.md, step 5, the request ID and stops.report; ADR-0041): the page puts it in the
  * text, where the cardholder sees it and can take it out. A browser sends
  * nothing after the # to any server, and the link carries no other ID.
  */

@@ -144,14 +144,26 @@ describe("stops", () => {
     });
   }
 
-  test("回報問題 under every stop that is an error (card-proof.md, 回報問題); not under 暫停受理, 人太多, nor a hint about what was typed or clicked", () => {
-    const notAnError = (stop: Stop): boolean =>
-      (stop.code === "card" && (stop.card === "pin_incorrect" || stop.card === "popup_blocked" || stop.detail === "pin_characters")) ||
-      stop.code === "username" ||
-      stop.code === "blocked" ||
-      stop.code === "idle" ||
-      (stop.code === "server" && ["paused", "rate_limited", "busy"].includes(stop.server));
-    for (const [stop] of cases) assert.equal(stopMessage(stop).report === true, !notAnError(stop), JSON.stringify(stop, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+  test("回報問題 under every stop that is an error (card-proof.md, step 5, the request ID and stops.report); not under 暫停受理, 人太多, nor a hint about what was typed or clicked", () => {
+    // The stops of `cases` with no 回報問題, written out: every other one has it.
+    const notReported: Stop[] = [
+      { code: "card", card: "pin_incorrect" },
+      { code: "card", card: "popup_blocked" },
+      { code: "server", server: "paused", status: 503 },
+      { code: "card", card: "card_error", detail: "pin_characters" },
+      { code: "username", platform: "threads" },
+      { code: "username", platform: "test-example" },
+      { code: "idle" },
+      { code: "blocked", reason: "empty" },
+      { code: "blocked", reason: "daily_limit", recordsPerDay: 3 },
+      { code: "blocked", reason: "daily_limit", recordsPerDay: 1 },
+      { code: "blocked", reason: "daily_limit", recordsPerDay: 20 },
+      { code: "blocked", reason: "switch_limit", platform: "threads" },
+    ];
+    const key = (stop: Stop): string => JSON.stringify(stop, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+    const none = new Set(notReported.map(key));
+    assert.equal(cases.filter(([stop]) => none.has(key(stop))).length, notReported.length, "every one of them is a case");
+    for (const [stop] of cases) assert.equal(stopMessage(stop).report === true, !none.has(key(stop)), key(stop));
     for (const server of ["rate_limited", "busy"]) {
       const m = stopMessage({ code: "server", server, status: 429, requestId: "ab" });
       assert.ok(!m.report && m.requestId === "ab", `${server}: the request ID, and no 回報問題`);

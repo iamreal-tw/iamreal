@@ -2146,7 +2146,7 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
 });
 
 /**
- * 回報問題 under a stop that is an error (card-proof.md, 後端回錯誤時): the last line of the stop's text, a link to
+ * 回報問題 under a stop that is an error (card-proof.md, step 5, the request ID and stops.report): the last line of the stop's text, a link to
  * the feedback page in a new tab, with the stop's request ID after the # if it has one (`id`), and no other ID.
  */
 async function checkReport(label: string, id: string | null): Promise<void> {
@@ -2155,7 +2155,7 @@ async function checkReport(label: string, id: string | null): Promise<void> {
   check((id === null || /^[0-9a-f]{16}$/.test(id)) && JSON.stringify(links) === JSON.stringify([`${C.stops.report} ${href} _blank noopener noreferrer true`]), `${label}: 回報問題 last, opening ${href} in a new tab, and nothing else ${JSON.stringify(links)}`);
 }
 
-/** No 回報問題 under a stop that is no error: paused, too many people (card-proof.md, 後端回錯誤時). */
+/** No 回報問題 under a stop that is no error: paused, too many people (card-proof.md, step 5, the request ID and stops.report). */
 async function checkNoReport(label: string): Promise<void> {
   const n = await page.eval<number>(`document.querySelectorAll('[data-report]').length`);
   check(n === 0, `${label}: no 回報問題 (${n})`);
