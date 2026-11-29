@@ -66,7 +66,7 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | Apple：這些資料有沒有用來追蹤（Tracking） | 沒有，每一類都是 | Apple（Tracking）：追蹤是把 app 收的資料「with Third-Party Data for targeted advertising or advertising measurement purposes」連起來，或交給資料仲介。app 沒有廣告，不放 IDFA、AAID、`identifierForVendor`，沒有第三方的分析（ADR-0039，照 #94 第 3 點）；Android 的 manifest 移除了 `AD_ID` 的權限（`android/app/src/main/AndroidManifest.xml`） |
 | Google：資料有沒有分享給第三方 | 沒有 | Google（Data sharing）列出不算分享的情形。**Cloudflare**：「Transferring user data to a "service provider" that processes it on behalf of the developer.」（隱私權說明第 6 段）。**寫進公開的證明紀錄**：「Transferring user data to a third party based on a specific user-initiated action, where the user reasonably expects the data to be shared」：宣告是持卡人自己在確認的畫面按下的，畫面寫明會公開。文件沒有直接講「公開」這一種（下面第 5 項）；這一格照 #94 填「沒有」 |
 | Google：傳輸時有沒有加密 | 有 | app 只連 `https://` 的網址（`ios/App/AppEnvironment.swift`、Android 的 `usesCleartextTraffic="false"`）。Google：「Common encryption protocols include TLS (Transport Layer Security) and HTTPS.」 |
-| Google：有沒有讓使用者要求刪除資料的方式 | 沒有 | 證明紀錄只增不改，宣告不能刪除、只能收回（ADR-0005；隱私權說明第 10 段）；連線紀錄和使用統計的明細 31 天自動刪除，個別的要求寫信、個別處理（隱私權說明第 14 段），不是一個刪除的機制。Google 只要求照實答有沒有：「you are required to indicate if you provide such a mechanism.」 |
+| Google：有沒有讓使用者要求刪除資料的方式 | 沒有 | 證明紀錄只增不改，宣告不能刪除、只能收回（ADR-0005；隱私權說明第 10 段）；連線紀錄和使用統計的明細 31 天自動刪除，個別的要求寫信、個別處理（隱私權說明第 15 段），不是一個刪除的機制。Google 只要求照實答有沒有：「you are required to indicate if you provide such a mechanism.」 |
 | Google：帳號 | app 沒有帳號 | 過卡不建立帳號、不登入；宣告的是 Threads 的帳號名稱，不是 app 的帳號 |
 | Google：每一類是必要還是可選 | 都是必要 | 使用統計和編號不提供退出（ADR-0032、ADR-0039）。Google：「You should not describe collection as optional if it is required for any of your app's users.」 |
 
@@ -78,10 +78,10 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | app 存在手機上的：用過的廢止清冊的版本號、過卡提醒的設定 | 不送出 | 廢止清冊的版本號：ADR-0015；提醒的設定：ADR-0016「app 在手機上留下什麼」；隱私權說明第 3 段 |
 | 查卡片現況、拿題目、問設定的請求 | 查卡片現況的請求帶著島民編號，後端不記（ADR-0022：「看頁面、問設定、拿題目、查卡片現況……後端不寫紀錄」）。這一類資料反正因為第 1 列報了；請求的 IP 在 Cloudflare 的那一份，第 3 列 | ADR-0022；隱私權說明第 5 段 |
 | 使用統計的請求的 IP 位址 | 後端只用來限流，不存（ADR-0032）。Apple（Additional guidance）：「if an authentication token or IP address is sent on a server call and not retained … you do not need to disclose this」。IP 這一類反正因為第 3 列報了 | ADR-0032「存什麼、留多久」 |
-| 商店自己收的安裝數、各版本的使用量、當機報告 | 不是 app 送出的。Apple（Additional guidance）：「You are not responsible for disclosing data collected by Apple.」Google 的文件沒有講（下面第 6 項） | #94 第 6、7 點；隱私權說明第 12 段 |
+| 商店自己收的安裝數、各版本的使用量、當機報告 | 不是 app 送出的。Apple（Additional guidance）：「You are not responsible for disclosing data collected by Apple.」Google 的文件沒有講（下面第 6 項） | #94 第 6、7 點；隱私權說明第 13 段 |
 | 島民證明上「下載 app」的連結帶的短編號 | 是網頁上的連結帶給商店的，app 不讀（ADR-0039） | 隱私權說明第 7 段 |
 | app 裡點開的網頁（常見問題、隱私權說明、Threads） | app 沒有內嵌的網頁，連結交給系統的瀏覽器開（`ios/App/IamrealApp.swift` 的 `UIApplication.shared.open`、Android 的 `Intent.ACTION_VIEW`） | Apple（Additional guidance）：「Data collected via web traffic must be declared, unless you are enabling the user to navigate the open web.」 |
-| 寫給維護者的信 | 不在 app 裡 | 隱私權說明第 12 段 |
+| 寫給維護者的信 | 不在 app 裡 | 隱私權說明第 13 段 |
 
 ## 文件沒有回答的
 
