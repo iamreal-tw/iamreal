@@ -222,7 +222,7 @@ final class CardProofTests: XCTestCase {
             "這張卡片還沒有宣告過帳號。",
             "填上你要宣告的 Threads 帳號。",
             "Threads", "預覽",
-            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡終身最多只能更換 5 次。",
+            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。",
             "下一步",
             "取消",
         ])
@@ -251,7 +251,7 @@ final class CardProofTests: XCTestCase {
             "Threads", "@alice", "新宣告",
             "日期", today,
             "島民編號", "\(shortID) 開頭",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
+            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
             "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
             "上一步",
             "宣告這個帳號",
@@ -267,7 +267,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "\(today) 記進了證明紀錄。",
             "把證明掛上你的 Threads 個人檔案",
-            "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。",
+            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             link,
             "複製證明連結",
             "打開 Threads",
@@ -371,7 +371,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "恭喜你完成島民證明",
             "島民證明", "@alice", "島民編號 \(shortID) 開頭",
-            "這是第 \(ordinal) 張島民證明，感謝你的參與。", "愈多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。",
+            "這是第 \(ordinal) 張島民證明，感謝你的參與。", "越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。",
             "分享到 Threads", "用其他 app 分享", "上一步", "完成",
         ])
         await Snapshot.save(model, as: "8-done")
@@ -406,7 +406,7 @@ final class CardProofTests: XCTestCase {
             "@alice",
             "上次過卡是今天",
             "更新島民證明",
-            "宣告帳號不變，把島民證明上的日期更新成今天。",
+            "宣告的帳號不變，把島民證明上的日期更新成今天。",
             "改成別的帳號",
             "收回對 @alice 的宣告",
             "取消",
@@ -437,7 +437,7 @@ final class CardProofTests: XCTestCase {
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)",
             "打開你的島民證明看看。",
-            "在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。",
+            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "重新掛上連結",
             "下一步",
         ])
@@ -512,7 +512,7 @@ final class CardProofTests: XCTestCase {
             "這張卡片目前宣告 @alice。",
             "改成別的帳號",
             "Threads", "預覽",
-            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡終身最多更換 5 次，這次之後還可以更換 4 次。",
+            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -599,7 +599,7 @@ final class CardProofTests: XCTestCase {
         try await backend.setClock(now)
         // Changed today, and changing it again today is another switch all the same (rules version 3: no correction).
         try await press("改成別的帳號", in: model)
-        XCTAssertTrue(model.screen.texts.contains("一張卡終身最多更換 5 次，這次之後還可以更換 3 次。"))
+        XCTAssertTrue(model.screen.texts.contains("一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。"))
         try await press("上一步", in: model)
         try await press("收回對 @carol.tw 的宣告", in: model)
         let shortID = try shortID(on: model.screen)
@@ -609,8 +609,8 @@ final class CardProofTests: XCTestCase {
             "Threads", "@carol.tw", "收回",
             "日期", CardProofFlow.dateInTaiwan(now),
             "島民編號", "\(shortID) 開頭",
-            "歷史證明紀錄無法刪除，依然看得出這張卡片過去曾宣告過的帳號。",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都查不出這是誰的卡片。",
+            "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
+            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
             "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
             "上一步",
             "收回對 @carol.tw 的宣告",
@@ -1109,7 +1109,7 @@ final class CardProofTests: XCTestCase {
         let signatures = card.signatures
         let left = "卡片在感應途中離開了手機。請再感應一次。"
         var button = try XCTUnwrap(model.screen.buttons.last?.label)
-        for (failure, sentence) in [(CardFailure.dropped(.notSent), left), (.dropped(.sent), left), (.dropped(.accepted), left), (.cancelled, "感應取消了，卡片沒有簽。"), (.noTap, "沒有感應到卡片。請再感應一次，把卡片平貼在手機背面的上方。")] {
+        for (failure, sentence) in [(CardFailure.dropped(.notSent), left), (.dropped(.sent), left), (.dropped(.accepted), left), (.cancelled, "已取消感應，卡片沒有簽章。"), (.noTap, "沒有感應到卡片。請再感應一次，把卡片平貼在手機背面的上方。")] {
             card.nextTapsFail = [failure]
             try await press(button, in: model)
             XCTAssertEqual(model.screen.step, 5)
