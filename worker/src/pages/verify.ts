@@ -9,7 +9,7 @@ import type { Document } from "./layout.ts";
 export function verifyPage(): Document {
   const content = html`<section class="intro">
 <h1 class="title">如何驗證證明紀錄</h1>
-<p>每一張島民證明都附著一份零知識證明，公布在證明紀錄裡。任何人下載證明紀錄、用公開的程式重算，都會得到和這個網站相同的結果。</p>
+<p>每一張島民證明都附有一份零知識證明，公布在證明紀錄裡。任何人下載證明紀錄、用公開的程式重算，都會得到和本網站相同的結果。</p>
 </section>
 <section class="checks">
 <div>
@@ -17,7 +17,7 @@ export function verifyPage(): Document {
 <ul>
 <li>每一筆紀錄都來自一張內政部簽發、當時在效期內、不在廢止清冊上的國民自然人憑證</li>
 <li>一張自然人憑證在 Threads 同一時間只把名額給一個帳號，更換沒有超過 5 次</li>
-<li>這個網站顯示的島民證明，和證明紀錄算出來的相同</li>
+<li>本網站顯示的島民證明，和證明紀錄算出來的相同</li>
 </ul>
 </div>
 <div>

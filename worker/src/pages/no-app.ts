@@ -37,9 +37,9 @@ ${testProofLogMark(site.testProofLogClearedOn)}
 <h1 class="title">${title}</h1>
 <p>用手機感應自然人憑證，換一張島民證明。不需要讀卡機。</p>
 <p class="stores"><a class="button" href="${GOOGLE_PLAY_TEST}">Android：加入 Google Play 測試</a></p>
-<p class="small">Android 要先被加進測試名單。</p>
+<p class="small">Android 要先列入測試名單。</p>
 <h2>已經裝了 app？</h2>
-<p>直接從手機的主畫面打開「島民證明」。從哪裡打開，接下來的步驟都一樣。</p>
+<p>直接從手機的主畫面打開島民證明的 app。從哪裡打開，接下來的步驟都一樣。</p>
 <p class="small">需要有 NFC 的手機：iPhone（iOS 15 以上）或 Android（10 以上）。</p>
 <p class="back"><a href="https://${site.host}/">回到 ${site.host}</a></p>
 </main>

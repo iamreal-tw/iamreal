@@ -202,7 +202,7 @@ ${youDot(HERO_YOU, true)}
 </div>
 <div>
 <p class="lede">島民證明用台灣自然人憑證和零知識證明，在你自己的裝置上算出一份證明，內容是<span class="claim">「有一張有效的台灣自然人憑證，宣稱自己是某個 Threads 帳號的持有者」</span></p>
-<p class="lede">這張證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每張證明都會公開在網站上，任何人都能驗證「這段宣告簽署自一張有效的自然人憑證」和「每張卡片只能宣告一個 Threads 帳號」。</p>
+<p class="lede">這份證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每一份證明都會公開在網站上，任何人都能驗證「這段宣告由一張有效的自然人憑證簽章」和「每張卡片只能宣告一個 Threads 帳號」。</p>
 </div>
 </div>
 <figure class="flow">
@@ -213,7 +213,7 @@ ${youDot(HERO_YOU, true)}
 <div class="base"></div>
 <div class="reader"><div class="id-card"><span class="chip"></span><span class="stripe"></span><span class="stripe short"></span></div></div>
 </div>
-<p class="caption"><b>個資不離開你的設備</b>自然人憑證、姓名、身分證字號和 PIN，只會留在你的電腦或手機。</p>
+<p class="caption"><b>個資不離開你的裝置</b>自然人憑證、姓名、身分證字號和 PIN，只會留在你的電腦或手機上。</p>
 </div>
 <div class="sent">
 <p class="label">只送出這張零知識證明</p>
@@ -223,14 +223,14 @@ ${youDot(HERO_YOU, true)}
 <div class="public">
 <div class="log-mock" aria-hidden="true"><p class="log-title">公開的證明紀錄</p><p class="row first">@alice　<span><span class="id">7K2Q9FM4XD</span> 開頭</span></p><p class="row"><i></i><i class="end"></i></p><p class="row"><i class="mid"></i><i class="end"></i></p><p class="row"><i class="long"></i><i class="end"></i></p></div>
 <div class="viewers" aria-hidden="true"><span class="phone"></span><span class="laptop-icon"></span><span class="window"></span></div>
-<div class="caption"><b>不需要信任我們，任何人都能驗證證明紀錄</b><ol class="checks"><li>1. 每個證明都來自一張當時有效的卡片簽署</li><li>2. 每張卡片同時只能宣告一個 Threads 帳號</li></ol></div>
+<div class="caption"><b>不需要信任我們，任何人都能驗證證明紀錄</b><ol class="checks"><li>1. 每一份證明都來自一張當時有效的卡片簽章</li><li>2. 每張卡片同時只能宣告一個 Threads 帳號</li></ol></div>
 </div>
 </figure>
 <p class="see"><a href="/proof-log">看一張島民證明的樣子</a></p>
 <dl class="tenets">
-<div><dt>保護個資</dt><dd>Threads、政府、甚至就連我們自己，都查不出一張島民證明背後是哪一張卡片。只知道你的自然人憑證在簽名當下是有效的。</dd></div>
+<div><dt>保護個資</dt><dd>Threads、政府，甚至連維護者自己，都無法從證明紀錄查出一張島民證明背後是哪一張卡片，只知道你的自然人憑證在過卡那一天是有效的。</dd></div>
 <div><dt>自願參與</dt><dd>要不要換、換給哪個帳號、要不要把證明連結放到個人檔案上，都由你決定。</dd></div>
-<div><dt>無關政治傾向</dt><dd>只要你持有台灣自然人憑證，就能夠使用本服務宣告你的帳號是台灣人所持有，無任何審查，任何政治立場都可以使用。</dd></div>
+<div><dt>無關政治傾向</dt><dd>只要你持有台灣國民的自然人憑證，就能用本服務宣告你的帳號由台灣人持有。我們不審查你宣告的帳號，任何政治立場都可以使用。</dd></div>
 </dl>
 <div class="limit">
 <p class="heading"><span class="line">一張自然人憑證，</span><span class="line">只能替一個 Threads 帳號背書。</span></p>
@@ -269,13 +269,13 @@ ${youDot(CROWD_YOU, false)}
 <div class="stack">
 <div class="layer ground"><p class="when"><i></i>現在</p>
 <b>查一個帳號有沒有台灣人背書</b>
-<p>任何人都能查閱一個 Threads 帳號，看看是否有島民證明替其背書，還可以檢查上次過卡更新是幾天前。</p></div>
+<p>任何人都能查詢一個 Threads 帳號有沒有島民證明背書，也看得到每一張島民證明上次過卡是幾天前。</p></div>
 <div class="layer up"><p class="when">基於島民證明的資料，分析 Threads 的聲量</p>
 <b>讓聲量更容易被檢視</b>
-<p>任何人都能夠使用證明紀錄，開發服務或外掛，分析一則 Threads 動態的留言裡，有島民證明的帳號比例。</p></div>
+<p>任何人都能使用證明紀錄開發服務或外掛，分析一則 Threads 動態的留言裡，有島民證明的帳號比例。</p></div>
 <div class="layer up"><p class="when">願景</p>
 <b>真實台灣人的討論空間</b>
-<p>其他網站可以整合或參考島民證明的技術，開設能驗證持有自然人憑證的討論區。在不揭露個資的情況下，確保一張卡只能註冊一個帳號。</p></div>
+<p>其他網站可以整合或參考島民證明的技術，開設能驗證持有自然人憑證的討論區，在不揭露個資的情況下，確保一張卡片只能註冊一個帳號。</p></div>
 </div>
 <p class="closing">當更多人參與島民證明，它就有機會成為讓網路討論更容易被檢視的共同基礎。</p>
 </div>
@@ -307,11 +307,11 @@ ${QUESTIONS.map((q) => html`<details><summary>${q.question}</summary>\n${q.answe
 <li><span class="n">1</span><div><b>準備自然人憑證</b><span class="small">實體的卡片，和支援 NFC 的手機（iPhone 或 Android 都可以）。用讀卡機和電腦也可以。</span></div></li>
 <li><span class="n">2</span><div><b>用卡片宣告你的帳號</b><span class="small">過卡：輸入你的 Threads 帳號名稱，用卡片在你的裝置上算出證明。</span></div></li>
 <li><span class="n">3</span><div><b>拿到島民證明</b><span class="small">過卡完成後，你會拿到這張證明的連結，任何人都能驗證：「有一張匿名的自然人憑證宣告自己持有某個 Threads 帳號」。</span></div></li>
-<li><span class="n">4</span><div><b><a href="/hang">用你的帳號承認這張證明</a></b><span class="small">把證明連結掛到 Threads 的個人檔案上。別人才看得出這個帳號承認這張證明（因為任何卡片都能宣告任何帳號，但一卡只能宣告一帳號）。</span></div></li>
+<li><span class="n">4</span><div><b><a href="/hang">用你的帳號承認這張證明</a></b><span class="small">把證明連結掛到 Threads 的個人檔案上，別人才看得出這個帳號承認這張證明：任何卡片都能宣告任何帳號，但一張卡片只能宣告一個 Threads 帳號。</span></div></li>
 </ol>
 <div class="after">
 <p class="small">還沒有自然人憑證？滿 18 歲，未受監護宣告，本人帶身分證到戶政事務所，250 元，當天拿到。任何一間戶政事務所都可以辦，不限戶籍地。</p>
-<p class="small">我們只收本國國民的自然人憑證。非本國國民持有的自然人憑證無法用於島民證明。</p>
+<p class="small">島民證明只接受本國國民的自然人憑證。非本國國民持有的自然人憑證無法用於島民證明。</p>
 </div>
 </div>
 </div>

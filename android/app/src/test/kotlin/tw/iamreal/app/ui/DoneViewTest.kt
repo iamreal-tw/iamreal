@@ -52,7 +52,7 @@ class DoneViewTest {
         // Step 6, as design/copy/card-proof.md's example writes it (app).
         assertEquals("2026-11-16 記進了證明紀錄。", view.recordedOn)
         assertEquals("把證明掛上你的 Threads 個人檔案", view.hangTitle)
-        assertEquals("在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。", view.why)
+        assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
         assertEquals(listOf("按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」"), view.steps)
         assertEquals("掛好了嗎？打開你的島民證明看看。", view.hung)
@@ -61,7 +61,7 @@ class DoneViewTest {
         // Step 8.
         assertEquals("恭喜你完成島民證明", view.title)
         assertEquals(listOf<Pair<String?, String>>(null to "@alice"), view.card)
-        assertEquals("這是第 128 張島民證明，感謝你的參與。愈多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。", view.invite)
+        assertEquals("這是第 128 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。", view.invite)
         assertEquals(listOf("分享到 Threads"), view.shares.map { it.label })
         assertEquals(listOf("threads"), view.shares.map { it.platform.platform })
         assertEquals("我剛剛換了第 128 張島民證明，宣告本帳號背後是一名台灣人。", view.shareText)
@@ -75,7 +75,7 @@ class DoneViewTest {
         assertEquals(true, view.short)
         assertEquals("你的 Threads 個人檔案上，還有這個連結嗎？", view.stillThere)
         assertEquals("打開你的島民證明看看。", view.look)
-        assertEquals("在個人檔案添加證明連結，別人才知道這個帳號承認這張證明。", view.why)
+        assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
         assertEquals("島民證明已更新", view.title)
         assertEquals(emptyList<String>(), view.notes)
     }
@@ -101,7 +101,7 @@ class DoneViewTest {
     @Test
     fun `without an ordinal in the answer, step 8 thanks without a number`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
-        val invite = "愈多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。"
+        val invite = "越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。"
         assertEquals("感謝你的參與。$invite", messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = null), "Threads").invite)
         assertEquals("這是第 1,284 張島民證明，感謝你的參與。$invite", messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = 1284), "Threads").invite)
     }
