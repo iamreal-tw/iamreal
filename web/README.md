@@ -378,7 +378,7 @@ pnpm typecheck
 pnpm test             # Node 裡的測試，約 20 秒（含一次正式的建置）
 IAMREAL_BB=/path/to/bb pnpm test:e2e     # 引擎對本機的 Worker，無頭的 Chrome，約 3 分鐘
 IAMREAL_BB=/path/to/bb pnpm test:ui      # 畫面、橋接對本機的 Worker，無頭的 Chrome，約 6 分鐘（要 Go：建置 iamreal-verify）
-pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 40 秒加 20 秒
+pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 1 分鐘
 pnpm build            # 正式的建置，到 dist/
 IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網站的建置，到 dist/
 ```
@@ -469,7 +469,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 `test/worker-card-proof.ts`：同樣的 Worker 和小服務，從畫面走完七步宣告 `@alice`，然後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子和測試的證明紀錄的標示，各拍桌機和手機寬度的截圖（`test-output/worker/screens/`）。
 
-`test/worker-admin.ts`：接著另外啟動一個 Worker，在管理後台的網域（`worker/wrangler.jsonc` 的 `vars.ADMIN.host`）打開一份回饋，改處理狀態、填 issue 編號、勾選已回覆之後按「存下」，回到那一份的頁面，讀回來的處理狀態和存進儲存桶的相同；再勾選確定刪除、按「刪除」，回到清單，那一份已經不在。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填，所以管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，這個測試會失敗（`worker/README.md`「管理後台」）。瀏覽器把那個網域解析到 127.0.0.1，其他網域除了 localhost 都解析不到；Cloudflare Access 不在這裡，分頁的每個請求都帶一個用測試自己的金鑰簽的 JWT。
+`test/worker-admin.ts`：接著另外啟動一個 Worker，在管理後台的網域（`worker/wrangler.jsonc` 的 `env.test.vars.ADMIN.host`）打開一份回饋，改處理狀態、填 issue 編號、勾選已回覆之後按「存下」。頁面回到這份回饋，頁面上讀回的處理狀態和儲存桶裡存下的處理狀態相同。接著勾選確定刪除、按「刪除」，頁面回到清單，清單上已經沒有這份回饋，儲存桶裡也沒有。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填寫，所以管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，這個測試會失敗（`worker/README.md`「管理後台」）。瀏覽器把管理後台的網域解析到 127.0.0.1，除了 localhost 以外的網域都解析不到。這個測試不經過 Cloudflare Access：分頁送出的每個請求都帶一個 JWT，由測試自己的金鑰簽署。
 
 ### 其他的小程式（不在測試裡）
 

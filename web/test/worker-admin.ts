@@ -9,7 +9,7 @@
 //
 //   node --experimental-strip-types test/worker-admin.ts   (part of pnpm test:worker)
 //
-// The admin is on its own domain (wrangler.jsonc, `vars.ADMIN.host`). The
+// The admin is on its own domain (wrangler.jsonc, `env.test.vars.ADMIN.host`). The
 // browser resolves that one name to 127.0.0.1, and no other but localhost
 // (--host-resolver-rules), opens it at the Worker's port, and takes it as a
 // secure origin (it is http here, not https), so that it sends
@@ -70,7 +70,9 @@ try {
   if (kept.length !== 1) throw new Error(`the bucket holds ${kept.length} feedback`);
   const feedbackKey = kept[0]!.key;
   const name = /^feedback\/[^/]+\/(.+)\.json$/.exec(feedbackKey)![1]!;
-  const page_ = `/admin/feedback/${name}`;
+  const feedbackPath = `/admin/feedback/${name}`;
+  /** The keys of the feedback and of what is kept under it (its state). */
+  const keyBase = feedbackKey.slice(0, -".json".length);
 
   // The admin's domain, at the Worker's port.
   const ORIGIN = `http://${ADMIN.host}:${worker.url.port}`;
@@ -81,7 +83,7 @@ try {
   const page = await browser.newPage();
   await page.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": jwt } });
 
-  await page.goto(`${ORIGIN}${page_}`);
+  await page.goto(`${ORIGIN}${feedbackPath}`);
   must((await page.text("h1")).endsWith("收到的回饋"), "the page of the feedback opens", await page.text("body"));
 
   // 存下: pending, two issues, replied.
@@ -89,28 +91,28 @@ try {
   await page.eval(`document.querySelector('input[name="issues"]').value = ""`);
   await page.type('input[name="issues"]', "34, #12");
   await page.click('input[name="replied"]');
-  const posted = browser.requests.length;
+  const requestsBefore = browser.requests.length;
   await loads(page, () => page.clickButton("存下"));
-  const post = browser.requests.slice(posted).find((r) => r.method === "POST");
-  check(post?.url === `${ORIGIN}${page_}/state`, "存下 sends the form to the admin", JSON.stringify(post));
+  const post = browser.requests.slice(requestsBefore).find((r) => r.method === "POST");
+  check(post?.url === `${ORIGIN}${feedbackPath}/state`, "存下 sends the form to the admin", JSON.stringify(post));
   const back = await page.eval<string>("location.href");
-  must(back === `${ORIGIN}${page_}`, "after 存下 the page of the feedback is back", `${back}: ${await page.text("body")}`);
+  must(back === `${ORIGIN}${feedbackPath}`, "after 存下 the page of the feedback is back", `${back}: ${await page.text("body")}`);
   const shown = await page.eval<{ state: string | null; issues: string; replied: boolean }>(`({
     state: document.querySelector('input[name="state"]:checked')?.value ?? null,
     issues: document.querySelector('input[name="issues"]').value,
     replied: document.querySelector('input[name="replied"]').checked,
   })`);
   check(JSON.stringify(shown) === JSON.stringify({ state: "pending", issues: "12, 34", replied: true }), "the page reads back what was saved", JSON.stringify(shown));
-  const state = (await worker.connectionLog()).find((o) => o.key === `${feedbackKey.slice(0, -".json".length)}/state.json`);
+  const state = (await worker.connectionLog()).find((o) => o.key === `${keyBase}/state.json`);
   check(JSON.stringify(state?.entry) === JSON.stringify({ state: "pending", issues: [12, 34], replied: true }), "the bucket holds the state saved", JSON.stringify(state?.entry));
 
   // 刪除: the box ticked, then the button.
   await page.click('input[name="confirm"]');
   await loads(page, () => page.clickButton("刪除"));
-  const list = await page.eval<string>("location.href");
-  must(list === `${ORIGIN}/admin/`, "after 刪除 the list is back", `${list}: ${await page.text("body")}`);
+  const afterDelete = await page.eval<string>("location.href");
+  must(afterDelete === `${ORIGIN}/admin/`, "after 刪除 the list is back", `${afterDelete}: ${await page.text("body")}`);
   check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
-  const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(feedbackKey.slice(0, -".json".length)));
+  const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
   check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
 } finally {
   await browser?.close();
