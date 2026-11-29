@@ -100,7 +100,7 @@ final class DoneScreenTests: XCTestCase {
         let screen = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads", copied: false)
         XCTAssertEqual(screen.step, 6)
         XCTAssertEqual(screen.texts, [
-            "2026-11-16 記進了證明紀錄。",
+            "2026-11-16 已寫入證明紀錄。",
             "把證明掛上你的 Threads 個人檔案",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "iamreal.tw/p/7K2Q9FM4XD",
@@ -135,7 +135,7 @@ final class DoneScreenTests: XCTestCase {
     func testStepSixOfACardProofAgainIsTheShortOne() throws {
         let screen = screens.hang(again, single: "Threads", copied: false)
         XCTAssertEqual(screen.texts, [
-            "2026-11-16 記進了證明紀錄。",
+            "2026-11-16 已寫入證明紀錄。",
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "iamreal.tw/p/7K2Q9FM4XD",
             "打開你的島民證明看看。",
@@ -431,7 +431,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(screen.step, 8)
         XCTAssertEqual(screen.texts, [
             "已全部收回",
-            "2026-11-16 記進了證明紀錄。",
+            "2026-11-16 已寫入證明紀錄。",
             "你可以拿掉 Threads 個人檔案上的證明連結。",
             "完成",
         ])
