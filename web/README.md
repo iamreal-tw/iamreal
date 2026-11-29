@@ -378,7 +378,7 @@ pnpm typecheck
 pnpm test             # Node 裡的測試，約 20 秒（含一次正式的建置）
 IAMREAL_BB=/path/to/bb pnpm test:e2e     # 引擎對本機的 Worker，無頭的 Chrome，約 3 分鐘
 IAMREAL_BB=/path/to/bb pnpm test:ui      # 畫面、橋接對本機的 Worker，無頭的 Chrome，約 6 分鐘（要 Go：建置 iamreal-verify）
-pnpm test:worker      # 過卡之後訪客的頁面，對本機的 Worker，無頭的 Chrome，約 40 秒
+pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 40 秒
 pnpm build            # 正式的建置，到 dist/
 IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網站的建置，到 dist/
 ```
@@ -465,9 +465,11 @@ node --experimental-strip-types test/generate/records-response.ts
 
 截圖在 `test-output/ui/screens/`，獨立驗證的輸出在 `test-output/ui/verify.json`，Worker 寫的紀錄在 `test-output/ui/worker.log`。
 
-### 過卡之後訪客的頁面（`pnpm test:worker`）
+### 過卡之後訪客的頁面、管理後台的按鈕（`pnpm test:worker`）
 
 `test/worker-card-proof.ts`：同樣的 Worker 和小服務，從畫面走完七步宣告 `@alice`，然後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子和測試的證明紀錄的標示，各拍桌機和手機寬度的截圖（`test-output/worker/screens/`）。
+
+`test/worker-admin.ts`：接著另外啟動一個 Worker，在管理後台的網域（`worker/wrangler.jsonc` 的 `env.test.vars.ADMIN.host`）打開一份回饋，改處理狀態、填 issue 編號、勾選「已回覆」之後按「存下」。瀏覽器回到這份回饋的頁面，測試從頁面讀回的處理狀態，和儲存桶裡存下的處理狀態相同。接著勾選刪除的確認、按「刪除」，頁面回到清單，清單上已經沒有這份回饋，儲存桶裡也沒有。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填寫；管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，瀏覽器把 `Origin` 填成 `null`，Worker 回 `403`，這個測試就會失敗（`worker/README.md`「管理後台」）。瀏覽器把管理後台的網域解析到 127.0.0.1，其他網域除了 localhost 都解析不到。這個測試不經過 Cloudflare Access：分頁送出的每個請求都帶一個 JWT，由測試自己的金鑰簽署。
 
 ### 其他的小程式（不在測試裡）
 
