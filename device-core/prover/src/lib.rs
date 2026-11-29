@@ -637,13 +637,14 @@ pub unsafe extern "C" fn idc_count(count: *const u8, count_len: usize, out: *mut
 
 /// The device's fields of a feedback an app sends (docs/api/feedback.md),
 /// as the members of `POST /api/v1/feedback`: JSON in `*out`, in the order
-/// of spec/counts.md's table.
+/// of spec/counts.md's table, `app_build` after `app_version`.
 ///
 /// `device` is a JSON object whose every value is a string: `client`
 /// (`android` or `ios`), and as the app has them `os_version`,
-/// `app_version`, `model`, each of which may be left out. A version or a
-/// phone's model that is not in its format is left out, as `idc_count`
-/// leaves it out; another member, another client or none is
+/// `app_version`, `app_build`, `model`, each of which may be left out. A
+/// version or a phone's model that is not in its format is left out, as
+/// `idc_count` leaves it out, and so is a build number that is not 1 to 7
+/// decimal digits; another member, another client or none is
 /// `IDC_ERR_INPUT`. A key written twice is `IDC_ERR_INPUT`.
 ///
 /// # Safety

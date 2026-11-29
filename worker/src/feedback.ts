@@ -74,7 +74,16 @@ const EMAIL_MOST = 254;
  */
 const EMAIL = /^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+$/u;
 
-/** The device's fields of a feedback, in spec/counts.md's order, each with its form there. */
+/**
+ * An app's build number (docs/api/feedback.md, "A build number"): 1 to 7
+ * decimal digits. It tells apart two uploads of one day, which have the same
+ * version (ADR-0036). Not a count's field: it does not fit spec/counts.md's
+ * version number, whose parts are at most 5 digits, and the counts need no
+ * build (#637).
+ */
+const BUILD = /^[0-9]{1,7}$/;
+
+/** The device's fields of a feedback, in spec/counts.md's order, each with its form there; the build number, which is not in it, after the app's version. */
 const DEVICE_FIELDS: readonly (readonly [string, (value: string) => boolean])[] = [
   ["client", (v) => (CLIENTS as readonly string[]).includes(v)],
   ["browser", (v) => (BROWSERS as readonly string[]).includes(v)],
@@ -82,6 +91,7 @@ const DEVICE_FIELDS: readonly (readonly [string, (value: string) => boolean])[] 
   ["browser_version", (v) => VERSION.test(v)],
   ["os_version", (v) => VERSION.test(v)],
   ["app_version", (v) => VERSION.test(v)],
+  ["app_build", (v) => BUILD.test(v)],
   ["model", (v) => MODEL.test(v)],
 ];
 
@@ -92,7 +102,7 @@ const MEMBERS: ReadonlySet<string> = new Set(["message", "email", ...DEVICE_FIEL
 export interface Feedback {
   readonly message: string;
   readonly email: string | null;
-  /** The device's fields that were given in their form, in spec/counts.md's order. */
+  /** The device's fields that were given in their form, in DEVICE_FIELDS's order. */
   readonly device: Readonly<Record<string, string>>;
 }
 

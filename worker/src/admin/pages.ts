@@ -31,7 +31,7 @@ export const FILTERS: readonly { readonly show: string; readonly name: string; r
 /** The filter of the list with no `?show=`: 新的和待處理 (ADR-0041). */
 export const DEFAULT_FILTER = FILTERS[0]!;
 
-/** What the device's fields are called, in spec/counts.md's order. */
+/** What the device's fields are called, in spec/counts.md's order; an app's build number under its version (feedback.ts, DEVICE_FIELDS). */
 const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
   ["client", "客戶端"],
   ["browser", "瀏覽器"],
@@ -39,6 +39,7 @@ const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
   ["os", "作業系統"],
   ["os_version", "作業系統版本"],
   ["app_version", "app 版本"],
+  ["app_build", "build 號碼"],
   ["model", "手機型號"],
 ];
 

@@ -278,6 +278,37 @@ fn a_feedbacks_device_is_what_the_count_sends() {
     assert!(checked > 0);
 }
 
+/// The build number, which a count does not carry (docs/api/feedback.md,
+/// "A build number"): 1 to 7 decimal digits, after the app's version; one
+/// that is anything else is left out, and the rest is kept.
+#[test]
+fn a_feedbacks_device_carries_the_build_number() {
+    let sent = feedback_device(
+        r#"{"app_build":"1000042","model":"iPhone15,2","client":"ios","app_version":"2026.11.30"}"#,
+    );
+    assert_eq!(
+        sent.as_deref(),
+        Ok(
+            r#"{"client":"ios","app_version":"2026.11.30","app_build":"1000042","model":"iPhone15,2"}"#
+        )
+    );
+    let sent = feedback_device(r#"{"client":"android","app_build":"2000000"}"#);
+    assert_eq!(
+        sent.as_deref(),
+        Ok(r#"{"client":"android","app_build":"2000000"}"#)
+    );
+    for wrong in ["12345678", "1.0", "", "-1", "1e6", " 1", "１２"] {
+        let device =
+            serde_json::json!({ "client": "android", "app_build": wrong, "os_version": "14" });
+        let sent = feedback_device(&device.to_string());
+        assert_eq!(
+            sent.as_deref(),
+            Ok(r#"{"client":"android","os_version":"14"}"#),
+            "{wrong}"
+        );
+    }
+}
+
 #[test]
 fn a_feedbacks_device_leaves_out_what_is_not_in_its_format() {
     let sent = feedback_device(
