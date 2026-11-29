@@ -210,16 +210,17 @@ export const testProofLogMark = (date: string): string => `<p class="test-proof-
 export const FONT_PATH = `/${FONT_FILE}`;
 
 /** Where the link preview's image is: a file of Static Assets, a copy of design/screens/og-image.png. */
-export const OG_IMAGE_PATH = "/og-image.png";
+export const OG_IMAGE_FILE_PATH = "/og-image.png";
 
 /**
- * The address the pages give it (#631): the path with the first 12 hex
- * digits of design/screens/og-image.png's SHA-256 as a query, so a new
+ * The path the pages give it (#631; src/pages/og-image-path.ts has the same
+ * name): the file's path with the first 12 hex digits of
+ * design/screens/og-image.png's SHA-256 as a query, so a new
  * image is a new address, which a platform fetches again. Computed here from
  * the image, not read from the Worker's code: after a new image the pages
  * do not pass until scripts/site-files.ts has written the code again.
  */
-export const OG_IMAGE_ADDRESS = `${OG_IMAGE_PATH}?v=${createHash("sha256").update(readFileSync(OG_IMAGE_SOURCE)).digest("hex").slice(0, 12)}`;
+export const OG_IMAGE_PATH = `${OG_IMAGE_FILE_PATH}?v=${createHash("sha256").update(readFileSync(OG_IMAGE_SOURCE)).digest("hex").slice(0, 12)}`;
 
 /** Where the site's icon is: a file of Static Assets (scripts/favicon.ts), at the address a browser or a link preview asks for by itself. */
 export const FAVICON_PATH = "/favicon.ico";
@@ -230,12 +231,12 @@ export const FAVICON_LINK = `<link rel="icon" href="${FAVICON_PATH}">`;
 /**
  * The link preview's image as every page that has a link preview writes it
  * (proof-page.md, section 7, 預覽圖): the same image on each, at the address
- * of the site's own domain with the image's hash (`OG_IMAGE_ADDRESS`), with
+ * of the site's own domain with the image's hash (`OG_IMAGE_PATH`), with
  * its size and the alt text of the copy.
  */
 export const previewImageMeta = (host: string): string =>
   [
-    `<meta property="og:image" content="https://${host}${OG_IMAGE_ADDRESS}">`,
+    `<meta property="og:image" content="https://${host}${OG_IMAGE_PATH}">`,
     '<meta property="og:image:type" content="image/png">',
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',

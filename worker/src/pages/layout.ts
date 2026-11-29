@@ -3,6 +3,11 @@
 // design/DESIGN.md, 元件), and on a test log the mark above everything else
 // (design/copy/test-site.md).
 import { Html, html } from "./html.ts";
+// Where the pages' og:image points: /og-image.png with the image's hash as a
+// query, which scripts/site-files.ts writes when the image changes, so that a
+// platform fetches a new image again (#631). The deploy build's checks see
+// that address (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and
+// `checkOgImagePath`).
 import { OG_IMAGE_PATH } from "./og-image-path.ts";
 
 /** Where the style sheet is served, and what the pages link to. */
@@ -35,11 +40,7 @@ export const FEEDBACK_JS_PATH = "/feedback.js";
  * The alt text of the image of every page's link preview
  * (design/copy/proof-page.md, section 7, 預覽圖). The image is
  * site/og-image.png, sent by Static Assets at /og-image.png, the same on
- * every page, with nothing of the page on it. The pages give it with the
- * image's hash as a query (`OG_IMAGE_PATH`, which scripts/site-files.ts
- * writes when the image changes), so that a platform fetches a new image
- * again (#631); the deploy build's checks see that address
- * (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and `checkOgImagePath`).
+ * every page, with nothing of the page on it.
  */
 export const OG_IMAGE_ALT = "島民證明：在 Threads 上證明你是台灣人。iamreal.tw";
 

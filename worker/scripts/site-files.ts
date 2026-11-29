@@ -108,7 +108,7 @@ export const OG_IMAGE_PATH_FILE = join(SITE_DIR, "..", "src", "pages", "og-image
  * image (deploy-build-checks.ts, `checkOgImagePath`).
  */
 export function ogImagePathModule(): string {
-  return `// Written by scripts/site-files.ts from design/screens/og-image.png: run that script after changing the image, not this file.\n\n/** Where the link preview's image is, with the first 12 hex digits of its SHA-256 (scripts/site-files.ts, \`ogImagePath\`). */\nexport const OG_IMAGE_PATH = ${JSON.stringify(ogImagePath())};\n`;
+  return `// Written by scripts/site-files.ts from design/screens/og-image.png: change that file and run the script, not this one.\n\n/** Where the link preview's image is, with the first 12 hex digits of its SHA-256 (scripts/site-files.ts, \`ogImagePath\`). */\nexport const OG_IMAGE_PATH = ${JSON.stringify(ogImagePath())};\n`;
 }
 
 /**

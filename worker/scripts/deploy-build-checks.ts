@@ -204,7 +204,9 @@ export function checkAddresses(b: BuildContents): void {
  * design/screens/og-image.png (`ogImagePath`, #631): every path of the image
  * in the code is that one, so a deploy after a new image that
  * scripts/site-files.ts has not written into the code does not pass, and
- * platforms would not be left showing the old one.
+ * platforms would not be left showing the old one. Like `urlsIn`, it sees
+ * the paths the code writes out; one put together when the Worker runs is not
+ * seen.
  */
 export function checkOgImagePath(b: BuildContents): void {
   // Read up to a quote or a space, as `urlsIn` reads an address.
