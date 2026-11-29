@@ -188,7 +188,7 @@ internal class Messages(private val c: Copy) {
     private fun previewNotes(rows: List<AccountRow>, single: String?, counted: Boolean): List<String> =
         if (rows.any { it.editable }) listOf(previewNote(single, counted)) else emptyList()
 
-    /** The card is at the server's limit of a day ("今天已經過卡 3 次"): the sentence, with that limit. */
+    /** The card is at the server's limit of a day ("今天已經到了一天的上限"): the sentence, with that limit. */
     fun dailyLimit(status: CardProof.Status): String = c.say("stops.daily_limit", "daily_limit" to status.recordsPerDay)
 
     /** Step 4 as it opens ("4. 你的帳號"): rows to fill when the card declares nothing; what it declares and the actions when it does. */
@@ -414,12 +414,12 @@ internal class Messages(private val c: Copy) {
 
     /**
      * The whole of step 6 for the accounts the card declares now, from step 4 where the card has had its 3 card proofs today
-     * (design/copy/card-proof.md, "今天已經過卡 3 次"): no record this time, so no date and no notes of one.
+     * (design/copy/card-proof.md, "今天已經到了一天的上限"): no record this time, so no date and no notes of one.
      */
     class HangFromLimitView(val title: String, val why: String, val profiles: List<OpensProfile>, val steps: List<String>, val hung: String, val account: String?)
 
     /**
-     * Whether step 4's 今天已經過卡 3 次 offers 重新掛上連結: the card declares an account on a platform the app knows. Not when
+     * Whether step 4's 今天已經到了一天的上限 offers 重新掛上連結: the card declares an account on a platform the app knows. Not when
      * it declares nothing now (everything withdrawn today), nor only accounts on platforms the app does not know: no profile
      * to open, no demonstration.
      */

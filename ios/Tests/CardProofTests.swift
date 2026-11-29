@@ -677,7 +677,7 @@ final class CardProofTests: XCTestCase {
 
     /// The limit of a day is the server's (card-state's `daily_limit`; ADR-0018), not 3: on a site whose limit is 20,
     /// a card at it hears 20 on step 4, and a card that reached it between step 4 and 送出 hears 20 under 送出
-    /// (card-proof.md, 今天已經過卡 3 次).
+    /// (card-proof.md, 今天已經到了一天的上限).
     func testTheLimitOfADayIsTheServers() async throws {
         // The phone's clock and the back end's on the same day: the challenge is dated today on both.
         try await onTheSecondDay()
@@ -699,7 +699,7 @@ final class CardProofTests: XCTestCase {
         let atIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: 20)
         try await toAccounts(atIt)
-        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經過卡 20 次，明天才能再過卡。"), "\(atIt.screen.texts)")
+        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。"), "\(atIt.screen.texts)")
 
         let reachedIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: nil)
@@ -708,10 +708,10 @@ final class CardProofTests: XCTestCase {
         asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "3f9c2a7e5b1d4c80", status: 400)]
         try await press(try XCTUnwrap(reachedIt.screen.buttons.last?.label), in: reachedIt)
         XCTAssertEqual(reachedIt.screen.step, 5)
-        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經過卡 20 次，明天才能再過卡。"), "\(reachedIt.screen.texts)")
+        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。"), "\(reachedIt.screen.texts)")
     }
 
-    /// The card has had its 3 card proofs today (card-proof.md, 今天已經過卡 3 次): step 4 drops the PIN as it comes
+    /// The card has had its 3 card proofs today (card-proof.md, 今天已經到了一天的上限): step 4 drops the PIN as it comes
     /// up, and offers the card's page, 重新掛上連結 and 回到開頭. 重新掛上連結 is the whole of step 6 for the account the
     /// card declares, out of the eight steps, with no record of today; its 上一步 goes back to step 4. Nothing is signed
     /// again or sent.
@@ -733,7 +733,7 @@ final class CardProofTests: XCTestCase {
         }
         try await toAccounts(model)
         XCTAssertFalse(model.holdsPIN, "dropped as the screen came up")
-        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經過卡 3 次，明天才能再過卡。", "打開你的島民證明看看。", "重新掛上連結", "回到開頭"])
+        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", "打開你的島民證明看看。", "重新掛上連結", "回到開頭"])
         try await press("打開你的島民證明", in: model)
         let shortID = try XCTUnwrap(opened.last?.lastPathComponent)
         XCTAssertEqual(opened.last, backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))

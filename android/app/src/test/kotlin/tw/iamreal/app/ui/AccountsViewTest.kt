@@ -77,7 +77,7 @@ class AccountsViewTest {
         val view = messages.accountsView(status(slot("threads", "alice"), daysSince = 0, dailyLimit = true)) as Messages.DeclaredView
         assertEquals(listOf("@alice"), view.current.map { it.account })
         assertEquals("上次過卡是今天", view.last)
-        assertEquals("這張卡片今天已經過卡 3 次，明天才能再過卡。", view.dailyLimit)
+        assertEquals("這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", view.dailyLimit)
         assertEquals(listOf<String?>(null, null, null), listOf(view.switchAccount, view.withdraw, view.editList))
     }
 
@@ -108,7 +108,7 @@ class AccountsViewTest {
     @Test
     fun `the sentence says the server's limit of a day, not 3`() {
         for (limit in listOf(1, 3, 20)) {
-            val want = "這張卡片今天已經過卡 $limit 次，明天才能再過卡。"
+            val want = "這張卡片今天已經到了一天 $limit 次的上限，明天才能再過卡。"
             val declared = messages.accountsView(status(slot("threads", "alice"), daysSince = 0, dailyLimit = true, recordsPerDay = limit)) as Messages.DeclaredView
             assertEquals("$limit", want, declared.dailyLimit)
             val none = messages.accountsView(status(slot("threads", null, lastDeclared = "alice"), daysSince = 0, dailyLimit = true, recordsPerDay = limit)) as Messages.FillView
@@ -119,7 +119,7 @@ class AccountsViewTest {
     @Test
     fun `3 records today and nothing declared, the row as it is`() {
         val view = messages.accountsView(status(slot("threads", null, lastDeclared = "alice"), daysSince = 0, dailyLimit = true)) as Messages.FillView
-        assertEquals("這張卡片今天已經過卡 3 次，明天才能再過卡。", view.dailyLimit)
+        assertEquals("這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", view.dailyLimit)
         assertEquals(false, view.rows[0].editable)
         assertEquals(emptyList<String>(), view.rows[0].lines)
         assertEquals(emptyList<String>(), view.notes)

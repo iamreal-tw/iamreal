@@ -813,7 +813,7 @@ final class CardProofModel: ObservableObject {
     /// Step 4, as it opens for the card's state.
     private func showAccounts(_ status: CardProofFlow.CardStatus) {
         // The card has had its 3 card proofs today: it signs nothing more in this card proof, so the PIN the flow keeps
-        // for the last tap goes now, not when 回到開頭 is pressed (card-proof.md, 今天已經過卡 3 次).
+        // for the last tap goes now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
         if status.dailyLimit { dropPIN() }
         self.status = status
         mode = .open

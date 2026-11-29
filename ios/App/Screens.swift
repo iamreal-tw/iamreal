@@ -394,12 +394,12 @@ struct Screens {
     }
 
     /// The card is at the server's limit of a day, `limit` (card-state's
-    /// `daily_limit`, card-proof.md, 今天已經過卡 3 次): the sentence with it.
+    /// `daily_limit`, card-proof.md, 今天已經到了一天的上限): the sentence with it.
     private func dailyLimitSentence(_ limit: Int) -> String {
         copy("stops.daily_limit", ["daily_limit": String(limit)])
     }
 
-    /// The server's limit of records of the card today (card-proof.md, 今天已經過卡 3 次): under
+    /// The server's limit of records of the card today (card-proof.md, 今天已經到了一天的上限): under
     /// what the card declares, the sentence and the card's page; 重新掛上連結
     /// where the card declares an account the app can hang, and 回到開頭.
     /// Neither is the main button: the card proof goes no further today.
@@ -419,7 +419,7 @@ struct Screens {
     }
 
     /// 重新掛上連結 of 3 records today: the whole of step 6 for the
-    /// accounts the card declares now (card-proof.md, 今天已經過卡 3 次,
+    /// accounts the card declares now (card-proof.md, 今天已經到了一天的上限,
     /// app). Out of the eight steps, and no record this time: no date, no
     /// notes of one. 上一步 back to step 4, 回到開頭 to step 1. `copied`,
     /// `demoPlaying`, `demoPlayed` as for step 6.

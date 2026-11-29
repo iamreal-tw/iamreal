@@ -9,8 +9,8 @@ import java.io.File
 
 /**
  * The limit of a day is the server's (`card-state`'s `daily_limit`, docs/api/card-proof.md; ADR-0018), and each site can have
- * its own: step 4's 今天已經過卡 3 次 and step 5's refusal under 送出 say the number the card's state had
- * (design/copy/card-proof.md, "今天已經過卡 3 次"). With 3 the sentence is the one it always was.
+ * its own: step 4's 今天已經到了一天的上限 and step 5's refusal under 送出 say the number the card's state had
+ * (design/copy/card-proof.md, "今天已經到了一天的上限"). The sentence says the limit, not how many times the card went through.
  */
 class DailyLimitTest : VectorCardProofFixture() {
     private val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
@@ -19,7 +19,7 @@ class DailyLimitTest : VectorCardProofFixture() {
     /** The day of the card's vector, in Taiwan: the date of a record made today. */
     private val today = declared.getString("challenge").substring(0, 10)
 
-    private fun sentence(limit: Int) = "這張卡片今天已經過卡 $limit 次，明天才能再過卡。"
+    private fun sentence(limit: Int) = "這張卡片今天已經到了一天 $limit 次的上限，明天才能再過卡。"
 
     /** A server whose card state has [limit] and [today] records dated today (@alice declared when there are any). */
     private fun serverWith(limit: Int, today: Int): Server = server().also {

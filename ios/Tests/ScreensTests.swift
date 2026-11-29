@@ -290,10 +290,10 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The number in the sentence is the server's limit of a day (card-state's `daily_limit`), not 3: on step 4, under
-    /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經過卡 3 次).
+    /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經過卡 \(limit) 次，明天才能再過卡。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再過卡。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -314,12 +314,12 @@ final class ScreensTests: XCTestCase {
                 "這張卡片目前宣告：",
                 "@alice",
                 "上次過卡是今天",
-                "這張卡片今天已經過卡 3 次，明天才能再過卡。",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。",
                 "打開你的島民證明看看。",
                 "重新掛上連結", "回到開頭",
             ])
             // The card's page, and the two ways out of the card proof, neither the main button: there is no way on
-            // (card-proof.md, 今天已經過卡 3 次).
+            // (card-proof.md, 今天已經到了一天的上限).
             XCTAssertEqual(screen.blocks.last, .linked("", Button(label: "打開你的島民證明", action: .openProof), "看看。"))
             XCTAssertEqual(screen.buttons, [Button(label: "重新掛上連結", action: .hangFromLimit), Button(label: "回到開頭", action: .restart)])
             XCTAssertFalse(screen.mainButton)
@@ -349,7 +349,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// 重新掛上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
-    /// with no record of today (no date, no sentence of a new card), 上一步 back and 回到開頭 (card-proof.md, 今天已經過卡 3 次, app).
+    /// with no record of today (no date, no sentence of a new card), 上一步 back and 回到開頭 (card-proof.md, 今天已經到了一天的上限, app).
     func testTheWholeStepSixFromThreeRecordsToday() throws {
         let screen = screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: false)
         XCTAssertEqual(screen.step, 4)
