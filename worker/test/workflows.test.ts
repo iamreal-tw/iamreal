@@ -383,9 +383,6 @@ const UT = "upload-ios-test.yml";
 const IOS_TEST_ARCHIVE = './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"';
 Object.assign(CHANGES, {
   "ios-test-upload 1 triggered by a push to main too": [replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
-  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
-    replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-ios-test.yml uploaded the test app from\n        required: true\n        type: string\n"),
-  ],
   "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    runs-on: xcode-27\n", "  build:\n    runs-on: xcode-27\n    environment: app-test\n")],
   "ios-test-upload 3 the key given to the step that archives": [replace(UT, "      - name: Archive the test app and check it\n        working-directory: ios\n", `      - name: Archive the test app and check it\n        working-directory: ios\n${IOS_KEY_ENV}`)],
   "ios-test-upload 4 the upload job outside the environment": [replace(UT, "    environment: app-test\n", "")],
@@ -398,6 +395,8 @@ Object.assign(CHANGES, {
   ],
   "ios-test-upload 10 the signed app's associated domains not checked": [
     replace(UT, ` && test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$RUNNER_TEMP/entitlements.plist")" = applinks:test-app.iamreal.tw && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
+  ],  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
+    replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-ios-test.yml uploaded the test app from\n        required: true\n        type: string\n"),
   ],
 });
 

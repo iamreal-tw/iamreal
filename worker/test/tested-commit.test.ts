@@ -1,5 +1,5 @@
-// .github/workflows/tested-commit.sh, run as the first job of upload-android.yml
-// and upload-ios.yml runs it (#641, ADR-0040): in a git repository made here,
+// .github/workflows/tested-commit.sh, run the way the first job of
+// upload-android.yml and upload-ios.yml runs it (#641, ADR-0040): in a git repository made here,
 // with main and a branch off it, and with curl replaced by a stand-in that
 // answers as GitHub's REST API answers "List workflow runs for a workflow".
 // The workflows themselves are checked by test/workflows.test.ts.
@@ -75,8 +75,8 @@ const run = (headSha: string, more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
-/** Runs the script as the job does, in the repository, with curl replaced: its result, what it wrote to GITHUB_OUTPUT and the calls it made. */
-function check(dir: string, args: string[], runs: unknown[], fakeExit = "") {
+/** Runs the script as the job does, in the repository, with curl replaced (answering with these runs, or with `answer` as it is): its result, what it wrote to GITHUB_OUTPUT and the calls it made. */
+function check(dir: string, args: string[], runs: unknown[], fakeExit = "", answer = JSON.stringify({ total_count: runs.length, workflow_runs: runs })) {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "curl"), CURL, { mode: 0o755 });
@@ -84,7 +84,7 @@ function check(dir: string, args: string[], runs: unknown[], fakeExit = "") {
   const output = join(dir, "output");
   const summary = join(dir, "summary");
   for (const f of [log, output, summary]) rmSync(f, { force: true });
-  writeFileSync(join(dir, "answer"), JSON.stringify({ total_count: runs.length, workflow_runs: runs }));
+  writeFileSync(join(dir, "answer"), answer);
   const r = spawnSync("bash", [SCRIPT, ...args], {
     cwd: join(dir, "repo"),
     encoding: "utf8",
@@ -169,6 +169,21 @@ test("tested-commit.sh: what is not a commit's SHA, or no commit of the reposito
   }
   assert.match(check(dir, ["upload-android-test.yml", "main"], []).stdout, /^::error::not a commit's SHA: main/m);
   assert.match(check(dir, ["upload-android-test.yml", "0123456789abcdef0123456789abcdef01234567"], []).stdout, /^::error::no commit 0123456789abcdef0123456789abcdef01234567 in this repository/m);
+  // What whoever started the run gave is quoted in the one line of the stop: a newline in it starts no workflow command.
+  for (const args of [["upload-android-test.yml", `${head}\n::add-mask::x`], [`x\n::warning::y`, head]]) {
+    const r = check(dir, args, [run(head)]);
+    assert.notEqual(r.status, 0);
+    assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("::")).map((l) => l.split("::")[1]), ["error"], r.stdout);
+  }
+});
+
+test("tested-commit.sh: an answer of GitHub that is not a list of runs stops, saying so, with the answer", (t) => {
+  const { dir, head } = repository(t);
+  const r = check(dir, ["upload-android-test.yml", head], [], "", JSON.stringify({ message: "Not Found" }));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^::error::GitHub's answer for the runs of upload-android-test\.yml is not a list of runs/m);
+  assert.match(r.stderr, /^  \{"message":"Not Found"\}$/m);
+  assert.equal(r.output, "");
 });
 
 test("tested-commit.sh: when GitHub does not answer, it stops, with GitHub's answer, and hands nothing on", (t) => {
