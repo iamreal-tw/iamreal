@@ -35,6 +35,11 @@ name: upload-android
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -50,7 +55,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The commit to build: in main's history, and one upload-android-test.yml succeeded on
+  # (tested-commit.sh, #641). It hands the whole SHA on; nothing is built when
+  # it stops. The input reaches the script through env only.
+  tested:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.tested.outputs.commit }}
+    steps:
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The commit is in main's history, and upload-android-test.yml uploaded the test app from it
+        id: tested
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/tested-commit.sh upload-android-test.yml "$COMMIT"
+
   build:
+    needs: tested
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -59,6 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.tested.outputs.commit }}
       - name: The version, the date in Taiwan, and the run's number
         id: version
         run: bash .github/workflows/android-version.sh "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 0 >> "$GITHUB_OUTPUT"

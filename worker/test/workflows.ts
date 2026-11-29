@@ -712,6 +712,56 @@ export const DEPLOY_JOBS: YamlMap = {
 };
 
 /**
+ * The commit a production app's upload builds (#641; ADR-0040, on who uploads):
+ * one the test app of the same store was uploaded from, so that what the
+ * production app's testers get is what was tested on the test site, not
+ * what main has become since. upload-android.yml and upload-ios.yml are
+ * started by hand with one input, the commit, which they may not be started
+ * without (`required`); the test apps' uploads take no input and build main
+ * as it is. The production app's upload has a first job, "tested", before
+ * the build: it stops unless the commit is in main's history and the test
+ * app's upload succeeded on it (TESTED_COMMIT_SCRIPT), and hands the
+ * commit's whole SHA on; the build job needs it and checks out that commit.
+ * The rest of the workflow (its steps, the upload job's checkout and the
+ * scripts there) is main's, where the run was started.
+ *
+ * "tested" holds no secret. Its token may read the code and, to list the
+ * test app's runs, the runs (`actions: read`); a job's permissions replace
+ * the workflow's, so both are named. It checks out main with its whole
+ * history, for git to tell whether the commit is in it. The input reaches
+ * the script through env, not through the text of a command: "an attacker
+ * could inject their own malicious commands" through an expression in a
+ * run (GitHub's "Script injections",
+ * https://docs.github.com/en/actions/concepts/security/script-injections).
+ */
+export const TESTED_COMMIT_SCRIPT = "tested-commit.sh";
+const TESTED_JOB = "tested";
+const productionUploadOn = (testWorkflow: string): Yaml => ({
+  workflow_dispatch: { inputs: { commit: { description: `The commit of main to build, one that ${testWorkflow} uploaded the test app from`, required: "true", type: "string" } } },
+});
+const testedJob = (testWorkflow: string): YamlMap => ({
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": "5",
+  permissions: { actions: "read", contents: "read" },
+  outputs: { commit: "${{ steps.tested.outputs.commit }}" },
+  steps: [
+    { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' },
+    { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0" } },
+    {
+      name: `The commit is in main's history, and ${testWorkflow} uploaded the test app from it`,
+      id: "tested",
+      env: { COMMIT: "${{ inputs.commit }}", GH_TOKEN: "${{ github.token }}" },
+      run: `bash .github/workflows/${TESTED_COMMIT_SCRIPT} ${testWorkflow} "$COMMIT"`,
+    },
+  ],
+});
+/** The build job's checkout, in a production app's upload: the commit "tested" handed on. */
+const TESTED_CHECKOUT: YamlMap = { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: `\${{ needs.${TESTED_JOB}.outputs.commit }}` } };
+/** The first job and the build job's start, for an upload that builds a tested commit (`tested`: the test app's upload workflow), or none. */
+const testedParts = (tested: string | undefined): { first: YamlMap; needs: YamlMap; checkout: YamlMap } =>
+  tested === undefined ? { first: {}, needs: {}, checkout: step("actions/checkout") } : { first: { [TESTED_JOB]: testedJob(tested) }, needs: { needs: TESTED_JOB }, checkout: TESTED_CHECKOUT };
+
+/**
  * The two workflows that upload the iPhone app to App Store Connect (#176,
  * #484, ADR-0036, ADR-0040): the production app's and the test app's, each
  * its own so that their run numbers, which their build numbers come from,
@@ -721,7 +771,8 @@ export const DEPLOY_JOBS: YamlMap = {
  */
 export const IOS_UPLOAD_WORKFLOW = "upload-ios.yml";
 export const IOS_TEST_UPLOAD_WORKFLOW = "upload-ios-test.yml";
-export const IOS_UPLOAD_ON: Yaml = { workflow_dispatch: null };
+export const IOS_TEST_UPLOAD_ON: Yaml = { workflow_dispatch: null };
+export const IOS_UPLOAD_ON: Yaml = productionUploadOn(IOS_TEST_UPLOAD_WORKFLOW);
 export const IOS_UPLOAD_GROUP = "upload-ios";
 export const IOS_TEST_UPLOAD_GROUP = "upload-ios-test";
 /** The GitHub environment whose keys (App Store Connect's, #161; the Android upload key and Google Play's, #162) only main's runs get (ADR-0037), the same for the two apps of each store (ADR-0040). */
@@ -775,12 +826,16 @@ const IOS_ENTITLEMENTS = '"$RUNNER_TEMP/entitlements.plist"';
 const IOS_ARCHIVE = '-archivePath "$RUNNER_TEMP/IamrealApp.xcarchive"';
 /** The app domain both apps declare until launch (ADR-0040, #532): the test site's. */
 const IOS_APP_DOMAIN = "test-app.iamreal.tw";
-const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string }): YamlMap => ({
+const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string; tested?: string }): YamlMap => {
+  const tested = testedParts(app.tested);
+  return {
+  ...tested.first,
   build: {
+    ...tested.needs,
     "runs-on": IOS_RUNNER,
     "timeout-minutes": "30",
     steps: [
-      step("actions/checkout"),
+      tested.checkout,
       { name: "Install the Rust of rust-toolchain.toml, with the iPhone's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios" },
       { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
       { name: app.archive.name, "working-directory": "ios", run: app.archive.run },
@@ -875,11 +930,13 @@ const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier
       },
     ],
   },
-});
+  };
+};
 export const IOS_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the production app and check it", run: './archive.sh "$RUNNER_TEMP/IamrealApp.xcarchive" "$GITHUB_RUN_NUMBER"' },
   identifier: "tw.iamreal.app",
   profileSecret: "IOS_APPSTORE_PROFILE_BASE64",
+  tested: IOS_TEST_UPLOAD_WORKFLOW,
 });
 export const IOS_TEST_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the test app and check it", run: './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"' },
@@ -1006,7 +1063,8 @@ export const CACHE_JOBS: YamlMap = {
  */
 export const UPLOAD_ANDROID_WORKFLOW = "upload-android.yml";
 export const UPLOAD_ANDROID_TEST_WORKFLOW = "upload-android-test.yml";
-export const UPLOAD_ANDROID_ON: Yaml = { workflow_dispatch: null };
+export const UPLOAD_ANDROID_TEST_ON: Yaml = { workflow_dispatch: null };
+export const UPLOAD_ANDROID_ON: Yaml = productionUploadOn(UPLOAD_ANDROID_TEST_WORKFLOW);
 export const UPLOAD_ANDROID_GROUP = "upload-android";
 export const UPLOAD_ANDROID_TEST_GROUP = "upload-android-test";
 /** The scripts of .github/workflows/ that the two upload workflows run. */
@@ -1026,6 +1084,8 @@ interface AndroidApp {
   /** The step's name for the upload, and the package on Google Play. */
   uploadStep: string;
   packageName: string;
+  /** For the production app: the test app's upload workflow, which must have succeeded on the commit built. */
+  tested?: string;
 }
 
 /** The two jobs of an app's upload workflow. */
@@ -1035,13 +1095,16 @@ function androidUploadJobs(app: AndroidApp): YamlMap {
   // Where the build job leaves the bundle (AGP's place for it), and where the upload job puts the signed one.
   const unsigned: YamlMap = { name: app.artifact, path: `android/app/build/outputs/bundle/${app.buildType}/${file}` };
   const signed = `signed/${file}`;
+  const tested = testedParts(app.tested);
   return {
+    ...tested.first,
     build: {
+      ...tested.needs,
       "runs-on": "ubuntu-24.04",
       "timeout-minutes": "30",
       steps: [
         { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' },
-        step("actions/checkout"),
+        tested.checkout,
         {
           name: app.versionStep,
           id: "version",
@@ -1089,6 +1152,7 @@ export const UPLOAD_ANDROID_JOBS: YamlMap = androidUploadJobs({
   artifact: "android-bundle",
   uploadStep: "Upload to Google Play's internal testing",
   packageName: "tw.iamreal.app",
+  tested: UPLOAD_ANDROID_TEST_WORKFLOW,
 });
 export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
   buildType: "trial",
@@ -1634,7 +1698,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === UPLOAD_ANDROID_WORKFLOW || f === UPLOAD_ANDROID_TEST_WORKFLOW) {
       const [group, jobs] = f === UPLOAD_ANDROID_WORKFLOW ? [UPLOAD_ANDROID_GROUP, UPLOAD_ANDROID_JOBS] : [UPLOAD_ANDROID_TEST_GROUP, UPLOAD_ANDROID_TEST_JOBS];
       // By hand only: no push, pull request or other workflow starts an upload.
-      if (!same(doc.on, UPLOAD_ANDROID_ON)) p(`not triggered by hand (workflow_dispatch) only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.on, f === UPLOAD_ANDROID_WORKFLOW ? UPLOAD_ANDROID_ON : UPLOAD_ANDROID_TEST_ON)) p(`not triggered by hand (workflow_dispatch) only, with the inputs written in test/workflows.ts: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group, "cancel-in-progress": "false" })) p(`concurrency is not group ${group}, one run at a time and none cancelled`);
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, jobs)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
@@ -1643,7 +1707,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === IOS_UPLOAD_WORKFLOW || f === IOS_TEST_UPLOAD_WORKFLOW) {
       const [group, jobs] = f === IOS_UPLOAD_WORKFLOW ? [IOS_UPLOAD_GROUP, IOS_UPLOAD_JOBS] : [IOS_TEST_UPLOAD_GROUP, IOS_TEST_UPLOAD_JOBS];
       // Started by hand only: not on a push, a pull request or any event a change can bring about.
-      if (!same(doc.on, IOS_UPLOAD_ON)) p(`not triggered by hand only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.on, f === IOS_UPLOAD_WORKFLOW ? IOS_UPLOAD_ON : IOS_TEST_UPLOAD_ON)) p(`not triggered by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.env, { DEVELOPER_DIR: IOS_DEVELOPER_DIR })) p("the env at the top is not the one in test/workflows.ts");
       if (!same(doc.concurrency, { group, "cancel-in-progress": "false" })) p(`concurrency is not group ${group}, one run at a time and none cancelled`);
       if (!same(doc.jobs, jobs)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);

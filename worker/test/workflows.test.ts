@@ -41,6 +41,7 @@ import {
   IOS_PATHS,
   REQUIRED_CHECKS,
   REVERIFY_SCRIPT,
+  TESTED_COMMIT_SCRIPT,
   UPLOAD_ANDROID_SCRIPTS,
   WORKFLOW_FILES,
   type Yaml,
@@ -56,7 +57,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -334,7 +335,7 @@ const IOS_UNPACK_STEP = "      - name: Unpack the archive\n";
 Object.assign(CHANGES, {
   "ios-upload 1 triggered by a push to main too": [replace(U, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
   "ios-upload 2 triggered by a pull request instead": [replace(U, "on:\n  workflow_dispatch:\n", "on:\n  pull_request:\n")],
-  "ios-upload 3 the build job in the environment that has the key": [replace(U, "  build:\n    runs-on: xcode-27\n", "  build:\n    runs-on: xcode-27\n    environment: app-test\n")],
+  "ios-upload 3 the build job in the environment that has the key": [replace(U, "  build:\n    needs: tested\n    runs-on: xcode-27\n", "  build:\n    needs: tested\n    runs-on: xcode-27\n    environment: app-test\n")],
   "ios-upload 4 the key given to the step that archives": [replace(U, `${IOS_ARCHIVE_STEP}        working-directory: ios\n`, `${IOS_ARCHIVE_STEP}        working-directory: ios\n${IOS_KEY_ENV}`)],
   "ios-upload 5 the upload job outside the environment": [replace(U, "    environment: app-test\n", "")],
   "ios-upload 6 the upload job checking out the repository and running a script of it": [
@@ -370,6 +371,11 @@ Object.assign(CHANGES, {
   "ios-upload 21 the app signed ad hoc with the development build's entitlements": [
     replace(U, "--entitlements ios/Config/IamrealApp.entitlements", "--entitlements ios/Config/IamrealAppDev.entitlements"),
   ],
+  // The commit it builds (#641): one upload-ios-test.yml uploaded the test app from.
+  "ios-upload 22 started without a commit": [replace(U, "        required: true\n", "        required: false\n")],
+  "ios-upload 23 the build job building main as it is now, not the tested commit": [replace(U, "          ref: ${{ needs.tested.outputs.commit }}\n", "")],
+  "ios-upload 24 the commit checked against the Android test app's uploads": [replace(U, "tested-commit.sh upload-ios-test.yml", "tested-commit.sh upload-android-test.yml")],
+  "ios-upload 25 the build not waiting for the commit to be checked": [replace(U, "  build:\n    needs: tested\n", "  build:\n")],
 });
 
 // The upload of the iPhone's test app (#484): the same rules, its own group, the test app archived with its build numbers.
@@ -377,6 +383,9 @@ const UT = "upload-ios-test.yml";
 const IOS_TEST_ARCHIVE = './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"';
 Object.assign(CHANGES, {
   "ios-test-upload 1 triggered by a push to main too": [replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
+  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
+    replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-ios-test.yml uploaded the test app from\n        required: true\n        type: string\n"),
+  ],
   "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    runs-on: xcode-27\n", "  build:\n    runs-on: xcode-27\n    environment: app-test\n")],
   "ios-test-upload 3 the key given to the step that archives": [replace(UT, "      - name: Archive the test app and check it\n        working-directory: ios\n", `      - name: Archive the test app and check it\n        working-directory: ios\n${IOS_KEY_ENV}`)],
   "ios-test-upload 4 the upload job outside the environment": [replace(UT, "    environment: app-test\n", "")],
@@ -639,8 +648,8 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     changes: [replace(A, "on:\n  workflow_dispatch:\n", "on:\n  workflow_run:\n    workflows:\n      - deploy-test\n")],
     problem: /^upload-android\.yml: not triggered by hand \(workflow_dispatch\) only/,
   },
-  "252 upload-android.yml taking inputs from whoever starts it": {
-    changes: [replace(A, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      track:\n        default: production\n")],
+  "252 upload-android.yml taking more inputs from whoever starts it than the commit": {
+    changes: [replace(A, "        type: string\n", "        type: string\n      track:\n        default: production\n")],
     problem: /^upload-android\.yml: not triggered by hand \(workflow_dispatch\) only/,
   },
   "253 the upload key given to the build job, where Gradle runs": {
@@ -648,7 +657,7 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     problem: UPLOAD_JOBS_PROBLEM,
   },
   "254 the build job in the environment app-test": {
-    changes: [replace(A, "  build:\n    runs-on: ubuntu-24.04\n", "  build:\n    environment: app-test\n    runs-on: ubuntu-24.04\n")],
+    changes: [replace(A, "  build:\n    needs: tested\n    runs-on: ubuntu-24.04\n", "  build:\n    needs: tested\n    environment: app-test\n    runs-on: ubuntu-24.04\n")],
     problem: UPLOAD_JOBS_PROBLEM,
   },
   "255 the upload job out of the environment app-test (its secrets would be the repository's, on any branch)": {
@@ -668,7 +677,7 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     problem: SECRETS_PROBLEM,
   },
   "259 the build job's token given more than the workflow's": {
-    changes: [replace(A, "  build:\n    runs-on: ubuntu-24.04\n", "  build:\n    permissions:\n      actions: write\n    runs-on: ubuntu-24.04\n")],
+    changes: [replace(A, "  build:\n    needs: tested\n    runs-on: ubuntu-24.04\n", "  build:\n    needs: tested\n    permissions:\n      actions: write\n    runs-on: ubuntu-24.04\n")],
     problem: UPLOAD_JOBS_PROBLEM,
   },
   "260 the upload job's token able to write the code": {
@@ -715,6 +724,47 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
   "270 the upload's build running the wrapper without the retry of gradle-retry.sh": {
     changes: [replace(A, "bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon bundleRelease", "./gradlew --no-daemon bundleRelease")],
     problem: UPLOAD_JOBS_PROBLEM,
+  },
+  // The commit the production app's upload builds (#641): one upload-android-test.yml uploaded the test app from.
+  "271 upload-android.yml started without a commit": {
+    changes: [replace(A, "        required: true\n", "        required: false\n")],
+    problem: /^upload-android\.yml: not triggered by hand \(workflow_dispatch\) only/,
+  },
+  "272 upload-android.yml taking no commit, building main as it is now": {
+    changes: [replace(A, "    inputs:\n      commit:\n        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from\n        required: true\n        type: string\n", "")],
+    problem: /^upload-android\.yml: not triggered by hand \(workflow_dispatch\) only/,
+  },
+  "273 the build job building main as it is now, not the tested commit": {
+    changes: [replace(A, "          ref: ${{ needs.tested.outputs.commit }}\n", "")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "274 the build job building the commit as given, not the one the first job checked": {
+    changes: [replace(A, "          ref: ${{ needs.tested.outputs.commit }}\n", "          ref: ${{ inputs.commit }}\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "275 the build not waiting for the commit to be checked": {
+    changes: [replace(A, "  build:\n    needs: tested\n", "  build:\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "276 the commit put into the text of the command, where it could be a command": {
+    changes: [replace(A, 'run: bash .github/workflows/tested-commit.sh upload-android-test.yml "$COMMIT"', 'run: bash .github/workflows/tested-commit.sh upload-android-test.yml "${{ inputs.commit }}"')],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "277 the commit checked against the production app's own uploads": {
+    changes: [replace(A, "tested-commit.sh upload-android-test.yml", "tested-commit.sh upload-android.yml")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "278 the first job's token able to start or cancel runs": {
+    changes: [replace(A, "      actions: read\n", "      actions: write\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "279 the first job going on when the check fails": {
+    changes: [replace(A, "        id: tested\n", "        id: tested\n        continue-on-error: true\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "280 the test app's upload built from a commit given by whoever starts it": {
+    changes: [replace(T, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from\n        required: true\n        type: string\n")],
+    problem: /^upload-android-test\.yml: not triggered by hand \(workflow_dispatch\) only/,
   },
 };
 
