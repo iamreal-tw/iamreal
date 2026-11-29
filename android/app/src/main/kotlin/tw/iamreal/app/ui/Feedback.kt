@@ -184,11 +184,12 @@ internal class FeedbackModel(
         }
     }
 
-    /** What is sent of the phone, as the form says it: `Android app、app 版本 2026.11.21、作業系統 Android 14、手機型號 SM-S918B`. */
+    /** What is sent of the phone, as the form says it: `Android app、app 版本 2026.11.30、build 號碼 1000042、作業系統 Android 14、手機型號 SM-S918B`. */
     val deviceLine: String
         get() = listOfNotNull(
             app.say("feedback.client_android"),
             device.appVersion?.let { app.say("feedback.app_version", "app_version" to it) },
+            device.appBuild?.let { app.say("feedback.app_build", "app_build" to it) },
             // No version, no part: as app.md has it, and as iOS writes it.
             device.osVersion?.let { app.say("feedback.os", "os" to "$ANDROID $it") },
             device.model?.let { app.say("feedback.model", "model" to it) },

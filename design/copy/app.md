@@ -204,7 +204,13 @@ Android 的通知要歸在一個類別，類別的名稱顯示在手機的設定
 - 「多久一次」寫一個月、三個月或六個月（上次選了日期也寫間隔），右邊有「更改」；「時刻」寫時刻，右邊有「更改」；兩個「更改」都打開「選間隔和時刻」那個畫面
 - 「下次提醒」寫 `{day}`；那一天的提醒已經通知過了，寫「下次過卡完成後排」
 - 不寫手機上存了什麼、提醒不經過伺服器：對持卡人沒有用處（專案擁有者 2026-11-28）。手機上存的東西寫在「隱私權說明」（`privacy.md`），設定頁下面的「隱私權說明」打開它
-- 「版本」的右邊是 app 的版本，上傳到商店時給的台灣日期（`2026.11.21`，`android/README.md`「三種 app」）；開發用 build 寫 `dev`
+- 「版本」的右邊是 app 的版本和 build 號碼。版本是上傳到商店時給的台灣日期（`2026.11.21`，`android/README.md`「三種 app」），同一天上傳兩次時相同；分得出是哪一次的是 build 號碼（ADR-0036、ADR-0040），寫在括號裡：
+
+```
+{app_version}（{app_build}）
+```
+
+  例如 `2026.11.30（1000042）`。三種 app 都一樣，不另外寫「測試」（主畫面的名稱已經分得出是哪一種 app）。開發用 build 寫 `dev`，不寫 build 號碼（專案擁有者 2026-11-30，#637）
 - 「提供回饋」打開 app 裡的意見回饋（下一節）
 - 「常見問題」「隱私權說明」用瀏覽器打開網站的 `/faq`、`/privacy`；「原始碼（GitHub）」打開 `https://github.com/iamreal-tw/iamreal`。網站是這個 build 連的那一個（測試的 build 是測試網站）
 
@@ -245,17 +251,18 @@ Email（選填）
 
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
 - 選好的每一張列一行「截圖 {number}」，`{number}` 是它在列表裡的順序（1、2、3，移除一張之後重新編號），後面是「移除」。不顯示檔名，也不放縮圖：兩個 app 一樣
-- `{device}` 是下面這幾段，用「、」（`card-proof.json` 的 `confirm.platform_separator`）接起來；沒有值、或值不合格式的那一段不寫，也不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」）：
+- `{device}` 是下面這幾段，用「、」（`card-proof.json` 的 `confirm.platform_separator`）接起來；沒有值、或值不合格式的那一段不寫，也不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）。版本和型號的值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」）；build 號碼是 1 到 7 位數字，和設定頁括號裡的相同（`docs/api/feedback.md`「A build number」）：
 
 ```
 iOS app
 Android app
 app 版本 {app_version}
+build 號碼 {app_build}
 作業系統 {os}
 手機型號 {model}
 ```
 
-  例如 `iOS app、app 版本 2026.11.21、作業系統 iOS 18.1、手機型號 iPhone15,2`。第一段照客戶端是「iOS app」或「Android app」；`{os}` 是 `iOS 18.1`、`Android 14`，名字照 `feedback.md` 的表。送出的欄位是 `client`、`app_version`、`os_version`、`model`，和使用統計相同（app 的計數沒有 `os`，回饋也不送）
+  例如 `iOS app、app 版本 2026.11.30、build 號碼 1000042、作業系統 iOS 18.1、手機型號 iPhone15,2`。第一段照客戶端是「iOS app」或「Android app」；`{os}` 是 `iOS 18.1`、`Android 14`，名字照 `feedback.md` 的表。送出的欄位是 `client`、`app_version`、`app_build`、`os_version`、`model`；除了 `app_build`，和使用統計相同（使用統計不帶 build 號碼，#637；app 的計數沒有 `os`，回饋也不送）。開發用 build 的 build 號碼（2,000,000）照樣送，維護者看得出回饋來自開發用 build
 - 「隱私權說明」用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`
 - 截圖、字數、送出時按不下去的條件，和重新畫截圖的做法照 `feedback.md`「頁面」
 - 沒有「這一頁要開啟 JavaScript 才能送出」那一句
