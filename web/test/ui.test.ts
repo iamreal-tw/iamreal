@@ -116,9 +116,9 @@ describe("stops", () => {
     [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, 4],
     // The record rules, when the card's state changed after it was asked.
     // The server's limit of a day, from the card's state (`card-state`'s `daily_limit`): 3 on both sites is the sentence as it always was.
-    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, dailyLimit: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", 4],
     // Without the card's state there is no number to say: the code alone.
     [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
     [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再更換，整份清單都沒有記下，證明紀錄沒有變動。請再讀一次卡片。", 4],
@@ -131,9 +131,9 @@ describe("stops", () => {
     [{ code: "state" }, "[state]", null],
     [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
     [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
-    [{ code: "blocked", reason: "daily_limit", dailyLimit: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", null],
-    [{ code: "blocked", reason: "daily_limit", dailyLimit: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", null],
-    [{ code: "blocked", reason: "daily_limit", dailyLimit: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經過卡 3 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經過卡 1 次，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經過卡 20 次，明天才能再過卡。", null],
     // A switch the row says cannot be made: no sentence in the copy for typing one anyway.
     [{ code: "blocked", reason: "switch_limit", platform: "threads" }, "這一列不能改成別的帳號。請填回原本的帳號，或清空。", null],
   ];

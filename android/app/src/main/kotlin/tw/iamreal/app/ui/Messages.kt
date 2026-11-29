@@ -66,7 +66,7 @@ internal class Messages(private val c: Copy) {
             "network" -> if (at == At.DECLARE && stop.values["submitting"] == "true") c.say("stops.submit_failed") else c.say("stops.server_unreadable", "code" to code)
             "crl_stale" -> c.say("stops.server_crl_stale")
             // The server's limit as the card's state had it; without it, no sentence.
-            "daily_limit" -> stop.values["daily_limit"]?.let { c.say("stops.daily_limit", "daily_limit" to it) }
+            "daily_limit" -> stop.values["records_per_day"]?.let { c.say("stops.daily_limit", "daily_limit" to it) }
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
             "paused" -> c.say("stops.paused")
             // The app's sentences for these three are not written yet.

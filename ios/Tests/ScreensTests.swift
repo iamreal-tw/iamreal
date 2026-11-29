@@ -296,10 +296,10 @@ final class ScreensTests: XCTestCase {
             let want = "這張卡片今天已經過卡 \(limit) 次，明天才能再過卡。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
-            XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, dailyLimit: limit), [want])
+            XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
             let refused = BackendFailure(code: "daily_limit", requestID: "0123456789abcdef", status: 400)
-            XCTAssertEqual(screens.message(.server(refused), tap: 3, dailyLimit: limit), [want, "回報問題時請附上這個編號：0123456789abcdef"])
-            XCTAssertTrue(screens.progress(reached: 3, stop: .server(refused), dailyLimit: limit).texts.contains(want), "\(limit)")
+            XCTAssertEqual(screens.message(.server(refused), tap: 3, recordsPerDay: limit), [want, "回報問題時請附上這個編號：0123456789abcdef"])
+            XCTAssertTrue(screens.progress(reached: 3, stop: .server(refused), recordsPerDay: limit).texts.contains(want), "\(limit)")
         }
         // Without the card's state there is no number to say: the code alone, as for a code the app has no sentence for.
         XCTAssertEqual(screens.message(.server(BackendFailure(code: "daily_limit", requestID: nil, status: 400)), tap: 3), ["daily_limit"])

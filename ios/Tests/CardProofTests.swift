@@ -705,7 +705,7 @@ final class CardProofTests: XCTestCase {
         asked.cardStateAnswer = limit(20, recordsToday: nil)
         try await toAccounts(reachedIt)
         try await typeBob(in: reachedIt)
-        asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "0123456789abcdef", status: 400)]
+        asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "3f9c2a7e5b1d4c80", status: 400)]
         try await press(try XCTUnwrap(reachedIt.screen.buttons.last?.label), in: reachedIt)
         XCTAssertEqual(reachedIt.screen.step, 5)
         XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經過卡 20 次，明天才能再過卡。"), "\(reachedIt.screen.texts)")

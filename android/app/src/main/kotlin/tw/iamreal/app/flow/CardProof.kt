@@ -912,7 +912,7 @@ class CardProof(
         } catch (e: ServerException) {
             live()
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
-            val limit = if (e.code == "daily_limit") arrayOf("daily_limit" to record.recordsPerDay.toString()) else emptyArray()
+            val limit = if (e.code == "daily_limit") arrayOf("records_per_day" to record.recordsPerDay.toString()) else emptyArray()
             val stop = Stop.server(e, "submitting" to "true", *limit)
             if (!e.tooMany) fail(stop)
             keep { unsent = record }
@@ -1060,7 +1060,8 @@ class CardProof(
  *   engine          the core failed
  *   server          `code`, the server's error code or what the app could not read;
  *                   `submitting` when it answered the submission; `too_many` when it
- *                   turned the request away as too many ([tooMany])
+ *                   turned the request away as too many ([tooMany]); for `daily_limit`
+ *                   when submitting, `records_per_day`, the limit the card's state had
  *   date_mismatch   the challenge is not dated today by the phone's clock
  *   idle            [CardProof.IDLE_MS] passed after tap 2
  *   min_app         this build is older than the server's minimum app version, since `from`

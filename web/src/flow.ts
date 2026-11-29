@@ -126,9 +126,9 @@ export type Stop =
    *   switch_limit      it switches a slot whose 5 switches are used up (`platform`)
    *   empty             the list is empty and the card declares no account
    *   daily_limit       the server has written its limit of records of the card today
-   * With `daily_limit`, `dailyLimit` is that limit, as the card's state had it (`card-state`'s `daily_limit`).
+   * With `daily_limit`, `recordsPerDay` is that limit, as the card's state had it (`card-state`'s `daily_limit`).
    */
-  | { code: "blocked"; reason: "switch_limit" | "empty" | "daily_limit"; platform?: string; dailyLimit?: number }
+  | { code: "blocked"; reason: "switch_limit" | "empty" | "daily_limit"; platform?: string; recordsPerDay?: number }
   /** The second signature was not made within IDLE_MS of the first: the PIN, the certificate and the signature were dropped. */
   | { code: "idle" }
   /** A circuit or CRS file did not match its SHA-256, or could not be fetched. */
@@ -141,10 +141,10 @@ export type Stop =
    * The server answered with an error, or a response the device cannot read.
    * `requestId` is the response's X-Request-Id, which the screen shows so
    * that the cardholder can report it (docs/api/card-proof.md). With
-   * `daily_limit`, `dailyLimit` is the server's limit of a day as the card's
+   * `daily_limit`, `recordsPerDay` is the server's limit of a day as the card's
    * state had it: the screen says that number.
    */
-  | { code: "server"; server: string; status: number; requestId?: string; dailyLimit?: number }
+  | { code: "server"; server: string; status: number; requestId?: string; recordsPerDay?: number }
   /** The account typed for `platform` is not in that platform's format. */
   | { code: "username"; platform: string }
   /** The caller called a step out of order. */
@@ -1173,7 +1173,7 @@ export class CardProofFlow {
       if (this.resubmitted && e instanceof ServerError && e.code === "challenge_used") return this.foundInCardState(s, e);
       const stop = toStop(e);
       // The card was not at the limit when its state was asked, and is now: the screen says the limit the state had.
-      if (stop.code === "server" && stop.server === "daily_limit" && this.state) stop.dailyLimit = this.state.dailyLimit;
+      if (stop.code === "server" && stop.server === "daily_limit" && this.state) stop.recordsPerDay = this.state.dailyLimit;
       this.fail(stop);
     }
   }
@@ -1294,7 +1294,7 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
   const { result } = applyList(table, card, accounts, today);
   if (!result.valid) throw new FlowStop(result.reason === "switch_limit" ? { code: "blocked", reason: result.reason, platform: result.blockedPlatform } : { code: "blocked", reason: result.reason });
   // Then the server's limit: a list the rules accept that it would not write today.
-  if (dailyLimitReached(state, today)) throw new FlowStop({ code: "blocked", reason: "daily_limit", dailyLimit: state.dailyLimit });
+  if (dailyLimitReached(state, today)) throw new FlowStop({ code: "blocked", reason: "daily_limit", recordsPerDay: state.dailyLimit });
   const rows: ConsequenceRow[] = result.kinds.map(({ platform, kind }) => {
     const { slot, row } = before.get(platform)!;
     const entry = list.get(platform) ?? null;

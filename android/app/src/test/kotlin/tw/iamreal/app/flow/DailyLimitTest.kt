@@ -57,7 +57,7 @@ class DailyLimitTest : VectorCardProofFixture() {
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
             f.choose(mapOf("threads" to "alice"))
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
-            assertEquals("$limit", "$limit", stop.values["daily_limit"])
+            assertEquals("$limit", "$limit", stop.values["records_per_day"])
             assertEquals("$limit", sentence(limit), messages.stop(stop, Messages.At.DECLARE))
         }
     }
