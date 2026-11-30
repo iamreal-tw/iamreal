@@ -11,11 +11,16 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
 import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
+import { DRAWING, cardImagePng } from "../src/pages/card-image.ts";
+import { ISLAND_FACE } from "../src/pages/proof-card.ts";
+import { parseDay } from "iamreal-protocol/date.ts";
+import { createHash } from "node:crypto";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
-import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
+import { readPng } from "./png.ts";
+import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -34,6 +39,11 @@ async function exampleCards(withB: boolean): Promise<void> {
   const b = cardStarting(CARD_B);
   const recs = [r("2026-03-02", a, "threads:bob"), r("2026-05-10", a, "threads:bob"), r("2026-08-01", a, "threads:alice"), r("2026-09-01", b, "threads:alice"), r("2026-11-06", a, "threads:alice"), r("2026-11-15", b, "threads:alice")];
   await pagesWorld(worker, "2026-11-18", withB ? recs : recs.filter((x) => x.card === a));
+}
+
+/** The version of a card's image, as worker/README.md gives it (每一張島民證明的預覽圖): the first 12 hex digits of the SHA-256 of its lines. */
+function cardVersion(account: string, checked: string, ordinal: number, over = "none"): string {
+  return createHash("sha256").update(`iamreal card image ${DRAWING}\nface island\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover ${over}\n`).digest("hex").slice(0, 12);
 }
 
 /** The replacements of the example ordinal of proof-page.md (128) by `n`. */
@@ -151,6 +161,87 @@ describe("the page of a card", () => {
     wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
     // Right under the card, in the claim, not in the record.
     assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
+  });
+
+  test("one card with an account: the link preview's image is the card, at its address with its version; the image is a PNG kept for a year", async () => {
+    await exampleCards(false);
+    const version = cardVersion("alice", "2026-11-06", 1);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    assert.ok(page.includes(cardImageMeta("test.iamreal.tw", CARD_A, version, cardImageAltCopy().replace("第 128 張", "第 1 張"))), "the card's image and its alt text");
+    const path = `/p/${CARD_A}/card.png?v=${version}`;
+    for (const method of ["GET", "HEAD"]) {
+      const res = await worker.fetch(path, { method });
+      assert.equal(res.status, 200, `${method} ${path}`);
+      assert.equal(res.headers.get("content-type"), "image/png");
+      checkVisitorHeaders(`${method} ${path}`, res, { cache: "public, max-age=31536000, immutable" });
+      const body = new Uint8Array(await res.arrayBuffer());
+      if (method === "HEAD") {
+        assert.equal(body.length, 0, "HEAD: no body");
+        continue;
+      }
+      // The same pixels as the card drawn here: what the page shows at its top, on 2026-11-18.
+      const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, face: ISLAND_FACE, over: "none" }));
+      const got = readPng(body);
+      assert.deepEqual([got.width, got.height], [1200, 630]);
+      assert.ok(got.rgb.equals(want.rgb), "the card's image");
+    }
+    // Asked again, it is the same: kept by this data centre's cache or drawn again.
+    assert.equal((await worker.fetch(path)).status, 200);
+    // Withdrawn from every account: the same address is the 404 page, though a cache holds the image.
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", c, "threads:alice"), r("2026-11-10", c)]);
+    assert.equal((await worker.fetch(path)).status, 404, "withdrawn: no image of the card, cached or not");
+  });
+
+  test("the image's address changes with what is drawn on it: an old version or none is redirected (302) to the one now", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice")]);
+    const before = cardVersion("alice", "2026-11-01", 1);
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${before}"`));
+    // The same card the next day: the same address.
+    await worker.setClock(tw("2026-11-19", "12:00:00"));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${before}"`), "nothing drawn changed: the same address");
+    // Another account, checked again on another day: another address.
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-10", c, "threads:bob")]);
+    const after = cardVersion("bob", "2026-11-10", 1);
+    assert.notEqual(after, before);
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${after}"`));
+    // The version before the change too: an address that was the card's once, which a cache may hold.
+    for (const old of [`?v=${before}`, `?v=${"0".repeat(12)}`, "", "?v="]) {
+      const res = await worker.fetch(`/p/${CARD_A}/card.png${old}`, { redirect: "manual" });
+      assert.equal(res.status, 302, `card.png${old}`);
+      assert.equal(res.headers.get("location"), `/p/${CARD_A}/card.png?v=${after}`);
+      checkVisitorHeaders(`card.png${old}`, res, { cache: "public, max-age=60", more: ["location"] });
+    }
+  });
+
+  test("more than 90 days since the last card proof: the image has the amber line, and its alt text says so", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
+    const version = cardVersion("alice", "2026-08-19", 1, "three-months");
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const alt = `${cardImageAltCopy().replaceAll("2026-11-06", "2026-08-19").replace("第 128 張", "第 1 張")}${cardImageOverLine().replace("2026-08-01", "2026-08-19")}。`;
+    assert.ok(page.includes(cardImageMeta("test.iamreal.tw", CARD_A, version, alt)));
+    const got = readPng(new Uint8Array(await (await worker.fetch(`/p/${CARD_A}/card.png?v=${version}`)).arrayBuffer()));
+    const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-08-19")!, ordinal: 1 }, face: ISLAND_FACE, over: "three-months" }));
+    assert.ok(got.rgb.equals(want.rgb), "the card with the amber line");
+  });
+
+  test("withdrawn, a short ID of two cards, none, or not in its spelling: the page has the image of every page, and the address of a card's image is the 404 page", async () => {
+    const c = cardStarting(CARD_A);
+    const m1 = cardStarting(CARD_B + "3A");
+    const m2 = cardStarting(CARD_B + "3B");
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-05", c), r("2026-11-06", m1, "threads:alice"), r("2026-11-06", m2, "threads:bob")]);
+    // getPage holds the page of a withdrawn card and of two cards to the image of every page.
+    for (const short of [CARD_A, CARD_B]) {
+      const { status, page } = await getPage(worker, `/p/${short}`);
+      assert.equal(status, 200);
+      assert.ok(!page.includes("card.png"), `/p/${short}: no image of a card`);
+    }
+    for (const path of [`/p/${CARD_A}/card.png`, `/p/${CARD_B}/card.png?v=${cardVersion("alice", "2026-11-06", 2)}`, "/p/7K2Q9FM4XE/card.png", `/p/${CARD_A.toLowerCase()}/card.png`, "/p/7K2Q9FM4X/card.png"]) {
+      const { status } = await getPage(worker, path);
+      assert.equal(status, 404, path);
+    }
   });
 
   test("the card writes an account smaller the longer it is; the page of an account one size smaller when longer than 12 characters", async () => {

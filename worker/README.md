@@ -500,6 +500,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 |---|---|---|
 | `/` | 首頁（`design/copy/home.md`） | Worker 產生，兩個數字問證明紀錄 |
 | `/p/<短編號>` | 島民證明（`design/copy/proof-page.md`） | Worker 產生，問證明紀錄 |
+| `/p/<短編號>/card.png?v=<版本號>` | 這張島民證明的連結預覽圖（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)），PNG | Worker 畫，問證明紀錄；這個資料中心的快取有就不重畫 |
 | `/threads/@<名稱>` | 查詢頁（`design/copy/account-page.md`） | Worker 產生，名稱合 Threads 的格式才問證明紀錄 |
 | `/proof-log` | 「所有島民證明」頁（`design/copy/proof-log-page.md`，原本叫證明紀錄頁）：`?q=` 是查詢框，`?after=` 是「更多」 | Worker 產生，兩個數字和清單一次問證明紀錄；查詢框轉到查詢頁時不問 |
 | `/faq` | 常見問題（`design/copy/faq.md`） | Worker 產生，不問證明紀錄 |
@@ -523,7 +524,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/proof/…` | 那份建置的其他檔案 | 同上 |
 | 其他網址 | 「找不到這一頁」（`design/copy/not-found.md`），`404` | Worker 產生，不問證明紀錄 |
 
-**連結預覽圖每一頁都是同一張。** 有連結預覽（`og:title`）的每一頁，`<head>` 都多五行：`og:image` 是 `https://<網站的網域>/og-image.png?v=<圖的 SHA-256 前 12 碼>`（測試的證明紀錄是 `test.iamreal.tw`，正式的是 `iamreal.tw`，`src/settings.ts` 的 `SITE_HOSTS`），加上 `og:image:type`、`og:image:width`、`og:image:height`（`image/png`、1200、630）和替代文字 `og:image:alt`（逐字照 `design/copy/proof-page.md` 第 7 段）。圖是 `design/screens/og-image.png` 的拷貝，上面沒有帳號名稱、日期、島民編號，不隨頁面改變。沒有連結預覽的頁面（查詢頁打了不合 Threads 格式的名稱）也沒有圖。過卡的頁面 `/proof` 是 `web/` 的建置，沒有連結預覽，也沒有圖。`test/pages.ts` 的 `getPage` 對每一頁檢查這五行。
+**連結預覽圖除了有帳號的島民證明頁，每一頁都是同一張。** 有連結預覽（`og:title`）的每一頁，`<head>` 都多五行：`og:image` 是 `https://<網站的網域>/og-image.png?v=<圖的 SHA-256 前 12 碼>`（測試的證明紀錄是 `test.iamreal.tw`，正式的是 `iamreal.tw`，`src/settings.ts` 的 `SITE_HOSTS`），加上 `og:image:type`、`og:image:width`、`og:image:height`（`image/png`、1200、630）和替代文字 `og:image:alt`（逐字照 `design/copy/proof-page.md` 第 7 段）。圖是 `design/screens/og-image.png` 的拷貝，上面沒有帳號名稱、日期、島民編號，不隨頁面改變。例外是對到一張自然人憑證、而且它現在有 Threads 帳號的島民證明頁：圖是這張島民證明卡（下一節）。沒有連結預覽的頁面（查詢頁打了不合 Threads 格式的名稱）也沒有圖。過卡的頁面 `/proof` 是 `web/` 的建置，沒有連結預覽，也沒有圖。`test/pages.ts` 的 `getPage` 對每一頁檢查這五行；用卡的圖的島民證明頁，`getPage` 只看 `og:image` 的網址是這一頁的卡的、`og:image` 一共五行，五行的值由各自的測試用 `cardImageMeta` 檢查。
 
 **圖的網址帶圖的雜湊**（[#631](https://github.com/iamreal-tw/iamreal/issues/631)）。Threads 這類平台照圖的網址快取預覽圖，網址沒變就不重抓；換了圖，網址跟著變，平台就會去抓新的。雜湊不是每次請求時算的：`scripts/site-files.ts` 拷貝圖的時候一起寫出 `src/pages/og-image-path.ts`（`OG_IMAGE_PATH`），頁面照它寫。查詢字串不影響 Static Assets：`/og-image.png?v=…` 送的是同一個檔，也不跑 Worker（`run_worker_first` 的 `!/og-image.png` 只比路徑）。換了 `design/screens/og-image.png` 卻沒重跑那支腳本的話，`test/pages.test.ts` 不過（它自己從圖算雜湊，不讀 Worker 的程式），部署前的檢查也不過（`checkOgImagePath`）。
 
@@ -545,7 +546,52 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
   - 請求是 `POST /api/v1/counts`，`credentials: "omit"`、`referrerPolicy: "no-referrer"`、`keepalive`：點了連結離開頁面時也送得出去；不等回應、失敗不重送。頁面本來就是 `Referrer-Policy: no-referrer`，使用統計的請求不帶這一頁的網址
   - 擋掉這支程式時頁面照常顯示，只是數不到（`web/test/worker-card-proof.ts` 擋掉它看過）
   - `site/count.js` 由 `scripts/site-files.ts` 寫出，提交進版控：`protocol/src/families.ts`（去掉型別），`protocol/src/counts.ts` 的三個值（造訪編號的鍵名 `VISIT_ID_KEY`、編號的格式 `COUNT_ID`、來源的格式 `SOURCE`），再接 `count/visitor.js`。`test/count-script.test.ts` 檢查版控裡的那一份就是這樣寫出來的，並在假的頁面裡跑它，看送出的每一筆都是表上收的；在真的瀏覽器裡對本機的 Worker 跑一次是 `web/test/worker-card-proof.ts`
-- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
+- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
+
+### 每一張島民證明的預覽圖
+
+對到一張自然人憑證、而且它現在有 Threads 帳號的島民證明頁，連結預覽圖是這張島民證明卡（`design/copy/proof-page.md` 第 7 段「預覽圖」，[#694](https://github.com/iamreal-tw/iamreal/issues/694)）：`og:image` 是 `https://<網站的網域>/p/<短編號>/card.png?v=<版本號>`，替代文字是卡上的字。全部收回、短編號對到兩張以上、對不到任何卡片的頁面，照舊用全站那一張。
+
+**版本號**（[`src/pages/card-image.ts`](src/pages/card-image.ts) 的 `cardImageVersion`）是下面六行（每一行後面接一個換行，UTF-8）的 SHA-256 的前 12 個十六進位字：
+
+```
+iamreal card image <畫法的版本，DRAWING>
+face <卡面的名稱，現在只有 island>
+account <帳號名稱，不帶 @>
+checked <上次用自然人憑證確認的日期，YYYY-MM-DD>
+ordinal <第幾張，十進位>
+over <none 或 three-months：上次用自然人憑證確認超過 90 天（台灣日期）是 three-months>
+```
+
+圖上畫的每一樣東西都在這六行裡，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變（`test/pages.test.ts` 檢查換了帳號和日期的網址不同、隔一天沒變的相同）。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著兩張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。之後分享的連結會帶同一個版本號（[#695](https://github.com/iamreal-tw/iamreal/issues/695)，還沒做）；之後有了蜘蛛網和別的卡面，`over` 的值和 `face` 跟著加。
+
+**送圖。** `GET`、`HEAD` `/p/<短編號>/card.png`：
+
+- 短編號要是標準寫法；讀不成、不是標準寫法的，不問證明紀錄，回「找不到這一頁」（`404`）
+- 讀得成的，每一次都問證明紀錄，和島民證明頁一樣。現在對不到這樣的卡（全部收回、對到兩張以上、找不到），回 `404`，不管哪裡的快取存著舊的圖
+- `v` 和現在的版本號相同：回 PNG（`image/png`），`Cache-Control: public, max-age=31536000, immutable`（`src/headers.ts` 的 `CARD_IMAGE_CACHE`），帶訪客頁面的標頭。同一個版本號的圖永遠相同，所以可以放一年
+- `v` 是別的（包括以前對過的版本號）或沒有：轉（`302`）到現在的版本號，快取 60 秒。平台留著舊的網址時，拿到的是現在的卡，卡上寫著它自己的日期
+- 版本號對了，才查這個資料中心的快取（Cache API，`caches.default`，鍵是帶版本號的網址）：有就直接送，不重畫；沒有才畫，畫完放進去。快取省的是畫圖，不省問證明紀錄。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。圖的請求一樣算在照 IP 的「頁面」那一類
+- 後端出錯的那一行，`page` 是 `card_image`
+
+**怎麼畫。** 收到請求時在 Worker 裡畫，不引用別的套件：
+
+- [`src/raster.ts`](src/raster.ts) 把填滿的形狀畫進 RGB 的畫布，每個像素照形狀蓋住它的面積塗色，再寫成 PNG。算面積的 `line` 是 [font-rs](https://github.com/raphlinus/font-rs)（Raph Levien，Copyright 2015 Google Inc.，Apache License 2.0）`src/raster.rs` 的 `draw_line` 改寫成 TypeScript；每一行用 Sub 濾波，用執行環境的 `CompressionStream("deflate")` 壓縮
+- [`src/pages/card-image.ts`](src/pages/card-image.ts) 照樣式表（`site/pages.css` 的 `.proof-card`）排卡上的字、勾、號碼和卡面，用卡寬的百分比；1200 × 630 的白底，卡在中間，上下留 36 像素；超過三個月時卡下面多琥珀色那一行，卡跟著縮小。字和勾和頁面上的卡用同一份（`src/pages/proof-card.ts` 的 `CARD_NAME`、`CARD_SAY`、`CARD_CHECKS`、`TICK_DRAWING`）
+- 字的外框在 [`src/pages/card-glyphs.ts`](src/pages/card-glyphs.ts)，由 [`scripts/card-glyphs.ts`](scripts/card-glyphs.ts) 寫出（改了圖上的字時手動跑，部署和建置都不跑）：「島民證明」和號碼是 `design/fonts/` 的源流明體子集，其餘是 Noto Sans TC（頁面的黑體寫的是系統的字型，Worker 裡沒有，用頁面列的其中一個）的 400 和 800（帳號名稱）。腳本從 Google Fonts 的程式庫釘 commit 下載 Noto Sans TC、先核對 SHA-256 才讀，用釘版本的 fonttools（`uv run --with`）讀出外框；每一種字都收整段可列印的 ASCII。授權是 SIL OFL 1.1，附在 [`scripts/card-glyphs-OFL.txt`](scripts/card-glyphs-OFL.txt)
+- 和頁面上的卡的差別：不做字距調整。數字和頁面相同：日期用 Noto Sans TC 的等寬數字（`tnum`），號碼用源流明體子集本來的寬度（子集沒有等寬數字，頁面上也一樣）
+
+**量到的**（2026-12-01，Apple Silicon）：
+
+| | 中位數 |
+|---|---|
+| Node 25，畫一張（`drawCardImage`） | 12 ms |
+| Node 25，寫成 PNG（`png`，約 100 KB） | 19 ms |
+| 本機的 workerd，第一次要一張圖（問證明紀錄、畫、寫 PNG、放進快取），從測試的程序經 HTTP 量 | 32 ms（12 張：28 到 62 ms） |
+| 本機的 workerd，再要同一張（問證明紀錄，快取有，不重畫） | 8 ms |
+| 本機的 workerd，島民證明頁（多算一次版本號） | 9 ms |
+
+本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心的快取還留著時不重畫（同時進來的第一批請求各畫一次，快取也可能提早清掉）；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。
 
 ### 讀證明紀錄經過一個介面
 
@@ -1595,7 +1641,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 2. **Workers 的快取哪些方案能用**：
    - **Workers Cache**（[Workers Cache](https://developers.cloudflare.com/workers/cache/)：設定檔的 `cache.enabled`，Cloudflare 在跑 Worker 之前先查快取，命中就不跑 Worker）：文件沒有列方案的限制。[計價](https://developers.cloudflare.com/workers/platform/pricing/#workers)的請求那一欄（Free 和 Standard 兩列）的註腳寫，打開之後從快取回的請求「billed at the same per-request rate as requests that invoke the Worker」：不另外收費，但命中的也算請求數，只有 CPU 時間不算；註腳接著寫「This includes requests to static assets」：打開之後，平常免費、不限次數的 Static Assets 的請求（`/proof` 的檔、字型、樣式表）也照請求計費。
    - **Cache API**（[`caches.default`](https://developers.cloudflare.com/workers/runtime-apis/cache/)：程式自己存、自己讀，只在回答的那個機房）：Workers Free 和 Paid 都能用，差在每個請求能呼叫幾次，50 和 1,000（[Cache API limits](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits)）；要自訂網域（`test.iamreal.tw` 是）。
-   - **這個 Worker 兩樣都沒用**：`wrangler.jsonc` 沒有 `cache`，程式不用 `caches`。#423 量到會跑到 Worker 的路徑回應沒有 `cf-cache-status`；文件也寫「Cloudflare Workers runs before the Cloudflare cache」（[計價](https://developers.cloudflare.com/workers/platform/pricing/)）。所以頁面的 `Cache-Control: public, max-age=60`（[頁面和檔案](#頁面和檔案)「快取」）只對瀏覽器和中間的代理有用，每一個跑到 Worker 的頁面請求都跑一次 Worker。要不要打開 Workers Cache 在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)。
+   - **這個 Worker 沒有用 Workers Cache**：`wrangler.jsonc` 沒有 `cache`。Cache API 只有每一張島民證明的預覽圖用到，存的是畫好的圖，不是頁面（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)，2026-12-01 補）。#423 量到會跑到 Worker 的路徑回應沒有 `cf-cache-status`；文件也寫「Cloudflare Workers runs before the Cloudflare cache」（[計價](https://developers.cloudflare.com/workers/platform/pricing/)）。所以頁面的 `Cache-Control: public, max-age=60`（[頁面和檔案](#頁面和檔案)「快取」）只對瀏覽器和中間的代理有用，每一個跑到 Worker 的頁面請求都跑一次 Worker。要不要打開 Workers Cache 在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)。
    - 快取命中時 WAF 還跑不跑：文件寫 WAF 的各階段在請求進來時依序跑（[feature interoperability](https://developers.cloudflare.com/waf/feature-interoperability/)），沒有直接寫它和 Workers Cache 誰先；這個網站沒有打開 Workers Cache，沒有量過。
 3. **Rate Limiting binding 的計數器存在哪裡、留多久**：每台機器各一份，一分鐘內各台之間看不出同步（上面「這個綁定的性質」，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
 
