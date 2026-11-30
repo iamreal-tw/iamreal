@@ -2,8 +2,8 @@
 // 回饋時"; README.md, "回饋"). The hourly schedule (index.ts) runs it: when
 // feedback was received since the last mail, and no mail went in this hour
 // (UTC), it sends one through the `send_email` binding FEEDBACK_MAIL, which
-// sends to the one address the maintainer verified and from the one address
-// of the subdomain onboarded for sending, whatever it is asked (wrangler.jsonc).
+// sends to the maintainers' one address and from the one address of the
+// subdomain onboarded for sending, whatever it is asked (wrangler.jsonc).
 //
 // The mail says which site has how many new feedback and where its admin
 // is, and nothing else: no text, email, device or name of a feedback. What

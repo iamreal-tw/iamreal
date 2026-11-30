@@ -624,7 +624,8 @@ describe("the hourly schedule", () => {
     // As the lifecycle rule does: the feedback goes, its state object is younger and stays.
     await worker.deleteInConnectionLogBucket(`feedback/${old.slice(0, 10)}/${old}.json`);
     await worker.runSchedule();
-    assert.deepEqual((await worker.connectionLog()).map((o) => o.key), [`feedback/${kept.slice(0, 10)}/${kept}.json`, `feedback/${kept.slice(0, 10)}/${kept}/state.json`]);
+    // Under feedback/ only: the mail of new feedback keeps what it told of outside it (src/feedback-notice.ts).
+    assert.deepEqual((await worker.connectionLog()).map((o) => o.key).filter((k) => k.startsWith("feedback/")), [`feedback/${kept.slice(0, 10)}/${kept}.json`, `feedback/${kept.slice(0, 10)}/${kept}/state.json`]);
     const oldest = (await worker.files("feedback/oldest.json"))[0]!;
     assert.equal(JSON.parse(new TextDecoder().decode(oldest.bytes)).oldest, kept.slice(0, 10));
   });

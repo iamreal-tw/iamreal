@@ -9,7 +9,7 @@
 export interface FeedbackNotice {
   /** The address the mail is sent from, on the subdomain onboarded for sending. */
   readonly from: string;
-  /** The maintainers' address it is sent to, one verified in the dashboard. */
+  /** The maintainers' address it is sent to: the one the privacy page gives. */
   readonly to: string;
 }
 
