@@ -781,9 +781,8 @@ body.home main ol {
   list-style: none;
 }
 
-/* Read by a screen reader, not shown: each figure's one sentence; on how to check an account's proof and on hanging a proof, what each picture shows. */
+/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof, what each picture shows. */
 body.home .sr,
-body.check .sr,
 body.hang .sr {
   position: absolute;
   width: 1px;
@@ -1759,8 +1758,7 @@ body.faq .question summary::-webkit-details-marker {
 }
 
 body.home .questions summary::after,
-body.faq .question summary::after,
-body.check .trick summary::after {
+body.faq .question summary::after {
   content: "";
   position: absolute;
   right: 6px;
@@ -1774,8 +1772,7 @@ body.check .trick summary::after {
 }
 
 body.home .questions details[open] summary::after,
-body.faq .question[open] summary::after,
-body.check .trick[open] summary::after {
+body.faq .question[open] summary::after {
   margin-top: -2px;
   transform: rotate(-135deg);
 }
@@ -2392,7 +2389,7 @@ body.hang .sketch {
   max-width: 360px;
 }
 
-/* More than the panel's own margin (0, the rule shared with /check below): .steps outweighs it. */
+/* More than the panel's own margin (0, the rule of every picture below): .steps outweighs it. */
 body.hang .steps .sketch {
   grid-column: 2;
   margin-top: 16px;
@@ -3114,8 +3111,7 @@ body.feedback .intro p {
   max-width: var(--measure);
 }
 
-body.prepare h2,
-body.check h2 {
+body.prepare h2 {
   font-size: 24px;
   margin: 0 0 16px;
 }
@@ -3127,9 +3123,7 @@ body.prepare .columns {
   margin-top: 56px;
 }
 
-body.prepare .columns h2,
-body.check .walk h2,
-body.check .tells h2 {
+body.prepare .columns h2 {
   margin-bottom: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--ink);
@@ -3176,20 +3170,17 @@ body.prepare ol.items p {
   font-size: 16px;
 }
 
-body.prepare .situations,
-body.check .situations {
+body.prepare .situations {
   max-width: 800px;
   margin-top: 96px;
 }
 
-body.prepare .situation,
-body.check .situation {
+body.prepare .situation {
   padding: 28px 0;
   border-bottom: 1px solid var(--line);
 }
 
-body.prepare .situation h3,
-body.check .situation h3 {
+body.prepare .situation h3 {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: 22px;
@@ -3197,8 +3188,7 @@ body.check .situation h3 {
   margin: 0 0 12px;
 }
 
-body.prepare .situation p,
-body.check .situation p {
+body.prepare .situation p {
   margin: 0;
 }
 
@@ -3250,104 +3240,147 @@ body.privacy strong {
   color: var(--ink);
 }
 
-/* How to check an account's proof (/check) ------------------------------------------- */
+/* How to check a proof (/check) ------------------------------------------- */
 
-/* The width and the title of what a card proof needs. Each step a row: its words on the left, its picture on the right. */
-body.check .walk {
-  margin-top: 56px;
+/* Laid out after design/copy/check.md: one column, the same order on a desktop and a phone. The first screen of a phone
+   (390×700) holds the title, the list of three, the line about 上次過卡 and what a proof cannot tell: keep it short. */
+body.check .intro p {
+  margin: 0;
 }
 
-body.check .step-list {
-  margin: 0;
+body.check .checklist,
+body.check .last-proof,
+body.check .limits,
+body.check .why,
+body.check .verify-line {
+  max-width: var(--measure);
+}
+
+body.check .checklist {
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
+  border-top: 1px solid var(--ink);
 }
 
-body.check .step {
+body.check .checklist li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-  gap: var(--column-gap);
-  align-items: start;
-  padding: 48px 0;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 
-body.check .step .n {
-  display: block;
+body.check .checklist .n,
+body.check .point .n {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: var(--size-h2);
-  line-height: 1;
   color: var(--ink);
 }
 
-body.check .step h3 {
+body.check .checklist .n {
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+body.check .checklist p {
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+/* Item 2 breaks after its comma, or not at all (check.md, section 1). */
+body.check .checklist .phrase {
+  display: inline-block;
+}
+
+body.check .intro .last-proof {
+  margin: 20px 0 0;
+}
+
+body.check .limits {
+  margin-top: 32px;
+}
+
+body.check .limits h2 {
+  font-size: 22px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+
+body.check .limits p {
+  margin: 0;
+}
+
+body.check .limits p + p {
+  margin-top: 8px;
+}
+
+body.check .why {
+  margin-top: 96px;
+}
+
+body.check .why h2 {
+  font-size: 24px;
+  margin: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ink);
+}
+
+body.check .point {
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+body.check .point h3 {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
-  margin: 16px 0 12px;
+  margin: 0 0 10px;
 }
 
-body.check .step-text > p {
+body.check .point p {
   margin: 0;
 }
 
-/* 惡意手法: closed until it is opened, a thin line above it; its arrow is the one of the home page's questions. */
-body.check .trick {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
+body.check .verify-line {
+  margin: 40px 0 0;
 }
 
-body.check .trick summary {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: var(--min-target);
-  padding: 10px 32px 10px 0;
-  list-style: none;
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--ink);
-}
+/* The pictures of hanging a proof ------------------------------------------- */
 
-body.check .trick summary::-webkit-details-marker {
-  display: none;
-}
-
-body.check .trick p {
-  margin: 0 0 8px;
-  font-size: 16px;
-  line-height: var(--leading-small);
-}
-
-/* A picture, on how to check an account's proof and on hanging a proof (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only; on hanging a proof, raspberry where to press (below). */
-:is(body.check, body.hang) .sketch {
+/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and raspberry where to press (below). */
+body.hang .sketch {
   margin: 0;
   padding: 24px;
   background: var(--soft);
   border-radius: var(--radius-panel);
 }
 
-:is(body.check, body.hang) .sketch figcaption {
+body.hang .sketch figcaption {
   margin: 0 0 16px;
   font-size: var(--size-small);
   line-height: var(--leading-small);
   color: var(--mute);
 }
 
-:is(body.check, body.hang) .sketch p {
+body.hang .sketch p {
   margin: 0;
 }
 
-:is(body.check, body.hang) .sketch .sketch-note {
+body.hang .sketch .sketch-note {
   margin-top: 16px;
   font-size: 16px;
   line-height: var(--leading-small);
 }
 
-/* The example profile (check.md, steps 1 and 3; hang.md, pictures 1 and the result): a white card with a thin frame, nothing of Threads' own look. */
-:is(body.check, body.hang) .profile {
+/* The example profile (hang.md, pictures 1 and the result): a white card with a thin frame, nothing of Threads' own look. */
+body.hang .profile {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 16px;
@@ -3358,19 +3391,19 @@ body.check .trick p {
   line-height: 1.5;
 }
 
-:is(body.check, body.hang) .profile .name {
+body.hang .profile .name {
   display: block;
   font-size: 18px;
   color: var(--ink);
 }
 
-:is(body.check, body.hang) .profile .handle {
+body.hang .profile .handle {
   display: block;
   font-size: 15px;
   color: var(--text);
 }
 
-:is(body.check, body.hang) .profile .handle.same {
+body.hang .profile .handle.same {
   font-weight: 700;
   color: var(--ink);
   text-decoration: underline;
@@ -3378,7 +3411,7 @@ body.check .trick p {
   text-underline-offset: 4px;
 }
 
-:is(body.check, body.hang) .profile .avatar {
+body.hang .profile .avatar {
   grid-column: 2;
   grid-row: 1;
   width: 56px;
@@ -3387,7 +3420,7 @@ body.check .trick p {
   background: var(--line);
 }
 
-:is(body.check, body.hang) .profile .bio {
+body.hang .profile .bio {
   grid-column: 1 / -1;
   width: 88%;
   height: 10px;
@@ -3396,12 +3429,12 @@ body.check .trick p {
   background: var(--line);
 }
 
-:is(body.check, body.hang) .profile .bio.short {
+body.hang .profile .bio.short {
   width: 56%;
   margin-top: 8px;
 }
 
-:is(body.check, body.hang) .profile .link-row {
+body.hang .profile .link-row {
   grid-column: 1 / -1;
   justify-self: start;
   display: flex;
@@ -3417,14 +3450,14 @@ body.check .trick p {
   overflow-wrap: anywhere;
 }
 
-:is(body.check, body.hang) .profile .link-row.boxed {
+body.hang .profile .link-row.boxed {
   padding-left: 10px;
   border-color: var(--ink);
   border-radius: var(--radius);
 }
 
 /* A link's mark: a link of a chain, drawn with a border. */
-:is(body.check, body.hang) .profile .link-icon {
+body.hang .profile .link-icon {
   flex: none;
   width: 16px;
   height: 8px;
@@ -3433,7 +3466,7 @@ body.check .trick p {
   transform: rotate(-45deg);
 }
 
-:is(body.check, body.hang) .profile .tag {
+body.hang .profile .tag {
   grid-column: 1 / -1;
   justify-self: start;
   margin-top: 8px;
@@ -3445,208 +3478,11 @@ body.check .trick p {
   font-weight: 700;
 }
 
-:is(body.check, body.hang) .profile .followers {
+body.hang .profile .followers {
   grid-column: 1 / -1;
   margin-top: 12px;
   font-size: var(--size-small);
   color: var(--mute);
-}
-
-/* Step 2: three address bars, each with its label on the left; the characters that are too many in ink with white letters. */
-body.check .address {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-body.check .sketch .address-note + .address {
-  margin-top: 16px;
-}
-
-body.check .address .verdict {
-  flex: none;
-  min-width: 84px;
-  padding: 4px 8px;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  font-size: var(--size-small);
-  font-weight: 700;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--ink);
-  background: var(--bg);
-}
-
-body.check .address.right .verdict {
-  color: var(--bg);
-  background: var(--ink);
-}
-
-body.check .address .bar {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--bg);
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--mute);
-  overflow-wrap: anywhere;
-}
-
-body.check .address.right .bar {
-  border: 2px solid var(--ink);
-  color: var(--ink);
-}
-
-body.check .address .extra {
-  padding: 0 2px;
-  border-radius: 2px;
-  background: var(--ink);
-  color: var(--bg);
-}
-
-body.check .sketch .address-note {
-  margin-top: 6px;
-  padding-left: 94px;
-  font-size: var(--size-small);
-  line-height: var(--leading-small);
-  color: var(--mute);
-}
-
-body.check .sketch .not-these {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-  font-size: var(--size-small);
-  font-weight: 700;
-  color: var(--text);
-}
-
-body.check .sketch .not-these + .address {
-  margin-top: 12px;
-}
-
-/* Step 3: the profile and the page of the card side by side, an = between them. */
-body.check .compare .sketch-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-
-body.check .sketch .side-label {
-  margin-bottom: 8px;
-  font-size: 13px;
-  color: var(--mute);
-}
-
-body.check .compare .profile {
-  padding: 14px;
-  gap: 0 10px;
-}
-
-body.check .compare .profile .name {
-  font-size: 16px;
-}
-
-body.check .compare .profile .avatar {
-  width: 36px;
-  height: 36px;
-}
-
-body.check .compare .profile .link-row,
-body.check .compare .profile .followers {
-  font-size: 11px;
-}
-
-body.check .compare .equals {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: 32px;
-  line-height: 1;
-  color: var(--ink);
-  text-align: center;
-  align-self: center;
-}
-
-body.check .proof-sample {
-  padding: 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-}
-
-body.check .sketch .ordinal {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--mute);
-}
-
-body.check .sketch .sample-title {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink);
-}
-
-body.check .sketch .sample-account {
-  margin-top: 10px;
-  font-weight: var(--weight-account);
-  font-size: 30px;
-  line-height: var(--leading-account);
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-thickness: 3px;
-  text-underline-offset: 5px;
-  overflow-wrap: anywhere;
-}
-
-/* Step 4: two lines of the page of a card's section 2, in its style, the same for any number of days. */
-body.check .sketch .when {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-  color: var(--ink);
-}
-
-body.check .sketch .when + .when {
-  margin-top: 12px;
-}
-
-body.check .sketch .when .date {
-  margin-left: 8px;
-  font-family: var(--font-body);
-  font-weight: var(--weight-body);
-  font-size: var(--size-body);
-  color: var(--mute);
-}
-
-/* What a proof tells you: three side by side. */
-body.check .tells {
-  margin-top: 96px;
-}
-
-body.check .three {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 40px;
-}
-
-body.check .three h3 {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: 22px;
-  line-height: 1.5;
-  margin: 8px 0 10px;
-}
-
-body.check .three p {
-  margin: 0;
-  font-size: 16px;
 }
 
 /* The page of a card (proof-page.md) and the page of an account (account-page.md) ---------------------- */
@@ -4054,79 +3890,63 @@ body.account-not-a-name .title {
     margin-top: 36px;
   }
 
-  body.prepare .situations,
-  body.check .situations {
+  body.prepare .situations {
     margin-top: 56px;
   }
 
-  body.prepare .situation h3,
-  body.check .situation h3 {
+  body.prepare .situation h3 {
     font-size: 19px;
   }
 
-  /* How to check an account's proof: each step's words above its picture; the two sides of step 3, and the three of what a proof tells you, one under another. */
-  body.check .walk {
-    margin-top: 36px;
+  /* How to check a proof: sections 1 and 2 of check.md on the first screen of a phone. */
+  body.check .checklist {
+    margin-top: 16px;
   }
 
-  body.check .step {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    padding: 36px 0;
+  body.check .checklist li {
+    grid-template-columns: 32px minmax(0, 1fr);
+    padding: 9px 0;
   }
 
-  body.check .step .n {
-    font-size: var(--size-h2-phone);
+  body.check .checklist .n {
+    font-size: 22px;
   }
 
-  body.check .step h3 {
+  body.check .intro .last-proof {
+    margin-top: 16px;
+  }
+
+  body.check .limits {
+    margin-top: 22px;
+  }
+
+  body.check .limits h2 {
+    font-size: 19px;
+    margin-bottom: 6px;
+  }
+
+  body.check .limits p + p {
+    margin-top: 6px;
+  }
+
+  body.check .why {
+    margin-top: var(--section-phone);
+  }
+
+  body.check .why h2 {
+    font-size: var(--size-lead-phone);
+  }
+
+  body.check .point {
+    padding: 24px 0;
+  }
+
+  body.check .point h3 {
     font-size: var(--size-h3-phone);
-    margin-top: 12px;
   }
 
-  body.check .sketch,
   body.hang .sketch {
     padding: 20px 16px;
-  }
-
-  body.check .address {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  body.check .address .bar {
-    flex-basis: 100%;
-    padding: 8px 12px;
-    font-size: 14px;
-  }
-
-  body.check .sketch .address-note {
-    padding-left: 12px;
-  }
-
-  body.check .compare .sketch-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  body.check .sketch .when {
-    font-size: var(--size-h3-phone);
-  }
-
-  body.check .sketch .when .date {
-    font-size: 15px;
-  }
-
-  body.check .tells {
-    margin-top: 56px;
-  }
-
-  body.check .three {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-  }
-
-  body.check .three h3 {
-    font-size: 19px;
   }
 
   /* Hanging a proof: the two buttons share the row; the button of the page without a proof is as wide as the screen, under its question. */
