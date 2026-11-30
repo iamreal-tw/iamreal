@@ -166,16 +166,33 @@ export { Starts } from "../src/starts.ts";
  * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
  */
 export class CardProofsSwitch extends DeployedCardProofsSwitch {
-  #failWrites = false;
+  #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
-    return this.#failWrites ? failingBucket(super.bucket) : super.bucket;
+    const real = super.bucket;
+    if (this.#failWrites === "before") return failingBucket(real);
+    if (this.#failWrites === "after") return writtenThenFailingBucket(real);
+    return real;
   }
 
-  testFailWrites(fails: boolean): void {
+  testFailWrites(fails: false | "before" | "after"): void {
     this.#failWrites = fails;
   }
 }
+
+/** A bucket whose every `put` is done, then fails: a write whose answer does not come. */
+const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
+  new Proxy(real, {
+    get: (target, name) => {
+      if (name === "put")
+        return async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+          await target.put(key, value, options);
+          throw new Error("the test makes this write fail after it is done");
+        };
+      const value = Reflect.get(target, name) as unknown;
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
 
 /** Whether every call to the admin switch's object is turned away as overloaded, as the test chose (`PUT /__test/card-proofs-switch-overloaded`). */
 let cardProofsSwitchOverloaded = false;
@@ -692,8 +709,8 @@ export default {
    * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
    *   from now on every call to the admin switch's object is turned away as
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
-   *   with `true` or `false`: from now on its writes to the data bucket
-   *   fail, or none does.
+   *   with `before`, `after` or `false`: from now on its writes to the data
+   *   bucket fail without being done, fail after they are done, or none does.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -746,7 +763,8 @@ export default {
       return done();
     }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {
-      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites((await request.text()) === "true");
+      const fails = await request.text();
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
       return done();
     }
     const env = testEnv(deployedEnv);

@@ -9,10 +9,12 @@
 // - Every change of the switch adds a line to a public file of the data
 //   bucket, PAUSES_KEY: when (UTC), stopped or resumed, and the reason the
 //   maintainer wrote. The line is written first, and the switch changes only
-//   once it is: no change happens without its line. A line that was written
-//   while the answer of the bucket did not come (`not_written`) may be in the
-//   file for a change that did not happen; the maintainer tries again, and
-//   the later of two lines alike is when it did.
+//   once it is: no change happens without its line. A write that fails or
+//   whose answer does not come may have been done all the same, so the file
+//   is read again: if the line is its last, the switch changes. Only when the
+//   write is done after that reading too (the bucket answers neither in time)
+//   can the file have a line for a change that did not happen; the
+//   maintainer tries again, and the later of two lines alike is when it did.
 // - The file is only added to: it is written only over the object that was
 //   read, with the old lines as they were (`onlyIf`).
 // - Changes are one at a time (`#turning`); reading the switch does not wait
@@ -77,17 +79,17 @@ export class CardProofsSwitch extends DurableObject<Env> {
   }
 
   /** Changes the switch, with its line in the public file first (see above); `reason` is one `isReason` takes. */
-  turn(turn: Turn, reason: string): Promise<Turned> {
-    const done = this.#turning.then(() => this.#turn(turn, reason));
+  turn(action: Turn, reason: string): Promise<Turned> {
+    const done = this.#turning.then(() => this.#turn(action, reason));
     this.#turning = done.catch(() => {});
     return done;
   }
 
-  async #turn(turn: Turn, reason: string): Promise<Turned> {
+  async #turn(action: Turn, reason: string): Promise<Turned> {
     if (!isReason(reason)) throw new Error("not a reason");
-    const paused = turn === "pause";
+    const paused = action === "pause";
     if (paused === this.#paused) return "unchanged";
-    const line = `${JSON.stringify({ time: now().toISOString().slice(0, 19) + "Z", action: turn, reason })}\n`;
+    const line = `${JSON.stringify({ time: now().toISOString().slice(0, 19) + "Z", action, reason })}\n`;
     try {
       const old = await inTime(this.bucket.get(PAUSES_KEY));
       const before = old === null ? "" : await inTime(old.text());
@@ -96,13 +98,25 @@ export class CardProofsSwitch extends DurableObject<Env> {
       const written = await inTime(this.bucket.put(PAUSES_KEY, before + line, { httpMetadata: { cacheControl: PAUSES_CACHE, contentType: PAUSES_TYPE }, onlyIf }));
       if (written === null) throw new Error("the file changed in between");
     } catch (e) {
-      console.error(JSON.stringify({ event: "card_proof_pause_not_written", action: turn, error: e instanceof Error ? e.name : "unknown" }));
-      return "not_written";
+      if (!(await this.#endsWith(line))) {
+        console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: e instanceof Error ? e.name : "unknown" }));
+        return "not_written";
+      }
     }
     await this.ctx.storage.put(STORED, paused);
     this.#paused = paused;
     console.log(JSON.stringify({ event: paused ? "card_proofs_paused" : "card_proofs_resumed", by: "admin" }));
     return "turned";
+  }
+
+  /** Whether the public file ends with `line`: false when it does not, or cannot be read. */
+  async #endsWith(line: string): Promise<boolean> {
+    try {
+      const file = await inTime(this.bucket.get(PAUSES_KEY));
+      return file !== null && (await inTime(file.text())).endsWith(line);
+    } catch {
+      return false;
+    }
   }
 }
 

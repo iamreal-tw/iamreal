@@ -184,8 +184,8 @@ export interface TestWorker {
   overloadProofLog(overloaded: boolean): Promise<void>;
   /** From now on every call to the object of the admin's switch that stops taking card proofs is turned away as overloaded, or, with false, none is. */
   overloadCardProofsSwitch(overloaded: boolean): Promise<void>;
-  /** From now on every write of that object to the data bucket fails, or, with false, none does. Kept in its memory. */
-  failCardProofsSwitchWrites(fails: boolean): Promise<void>;
+  /** From now on every write of that object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. Kept in its memory. */
+  failCardProofsSwitchWrites(fails: false | "before" | "after"): Promise<void>;
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
    * /__test/access-certs`): the keys the admin trusts (src/admin/access.ts).

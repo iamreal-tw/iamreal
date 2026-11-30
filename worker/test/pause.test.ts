@@ -5,7 +5,7 @@
 // Everything else goes on. Every turn of the admin's switch adds a line to
 // the public file (docs/api/card-proof.md, "Public files").
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START, cardState, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit } from "./records.ts";
@@ -105,6 +105,14 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     await worker.setAccessCerts(certsOf(key));
   });
 
+  // Each test starts with the admin's switch taking card proofs, whatever the one before left it as: a line this writes
+  // is deleted with the rest of the bucket by the test's freshProofLog.
+  beforeEach(async () => {
+    await worker.setAccessCerts(certsOf(key));
+    await worker.failCardProofsSwitchWrites(false);
+    assert.ok([303, 409].includes(await turn("resume", "reset")));
+  });
+
   /** A JWT of a maintainer, or of the AI's service token, made at START: valid for a month, while the tests' clock is in it. */
   const jwtOf = (who: "maintainer" | "ai"): Promise<string> => accessJwt(key, who === "maintainer" ? maintainerClaims(START) : serviceTokenClaims(START));
 
@@ -190,7 +198,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(await turn("pause", " \u3000 "), 400);
     assert.equal(await turn("pause", "字".repeat(201)), 400);
     assert.equal(await turn("resume", "沒有停過。"), 409);
-    await worker.failCardProofsSwitchWrites(true);
+    await worker.failCardProofsSwitchWrites("before");
     assert.equal(await turn("pause", "寫不進去。"), 503);
     await worker.failCardProofsSwitchWrites(false);
     assert.equal((await config()).paused, false, "the switch did not change without its line");
@@ -201,6 +209,21 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(await turn("resume", "恢復。"), 303);
   });
 
+  test("a write of the line that is done but whose answer fails: the file is read again, and the switch changes", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    await worker.failCardProofsSwitchWrites("after");
+    try {
+      assert.equal(await turn("pause", "寫進去了，回答沒到。"), 303);
+    } finally {
+      await worker.failCardProofsSwitchWrites(false);
+    }
+    assert.equal((await config()).paused, true);
+    assert.deepEqual((await lines()).map((l) => l.action), ["pause"]);
+    assert.equal(await turn("resume", "恢復。"), 303);
+  });
+
+  // The page is the maintainer's too: what the AI is let do is ADR-0041's table, and the switch is not on its side of it.
   test("the AI's service token cannot turn the switch, nor see its page", async () => {
     name = await freshProofLog(worker);
     await worker.setAccessCerts(certsOf(key));
