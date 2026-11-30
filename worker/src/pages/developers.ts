@@ -16,7 +16,7 @@ export const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/ma
 export function developersPage(): Document {
   const content = html`<section class="intro">
 <h1 class="title">給開發者</h1>
-<p>證明紀錄和它的相關檔案都是公開的。任何人都可以利用這些資料製作瀏覽器外掛、統計頁，或自己驗證證明紀錄，不需要申請或登入。</p>
+<p>證明紀錄、廢止清冊的存檔和宣告總覽都是公開的。任何人都可以用這些資料製作瀏覽器外掛、統計頁，或自己驗證證明紀錄，不需要申請或登入。</p>
 </section>
 <section class="published">
 <h2>公開了什麼</h2>
@@ -25,7 +25,7 @@ export function developersPage(): Document {
 <div><dt>查詢頁</dt><dd><code>iamreal.tw/threads/@alice</code></dd><dd>現在宣告了這個 Threads 帳號的卡片。</dd></div>
 <div><dt>證明紀錄</dt><dd><code>data.iamreal.tw/proof-log/</code></dd><dd>每一次過卡寫入的紀錄和它的零知識證明，以及用來檢查紀錄有沒有被改過的雜湊清單和指紋檔。</dd></div>
 <div><dt>廢止清冊的存檔</dt><dd><code>data.iamreal.tw/crl/</code></dd><dd>從內政部下載的每一份廢止清冊的原始檔。</dd></div>
-<div><dt>宣告總覽</dt><dd><code>data.iamreal.tw/summary/</code></dd><dd>從證明紀錄算出，每天一份：每張卡片宣告過的帳號和起訖日期、上次過卡日。</dd></div>
+<div><dt>宣告總覽</dt><dd><code>data.iamreal.tw/summary/</code></dd><dd>每天從證明紀錄算出一份，列出每張卡片宣告過的帳號和起訖日期，以及上次過卡日。</dd></div>
 </dl>
 <p>資料網域 <code>data.iamreal.tw</code> 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。</p>
 <p class="limit">這些資料記錄的是哪一張卡片在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
@@ -47,7 +47,7 @@ export function developersPage(): Document {
 </section>
 <section class="document">
 <h2>開發者文件</h2>
-<p>對開發者的承諾、改動怎麼事先公布、怎麼下載比較好、呈現時的建議，以及這些資料說明不了的事，都寫在 GitHub 上的開發者文件：<a href="${DEVELOPER_DOCUMENT}">docs/developers.md</a></p>
+<p>對開發者的承諾、改動如何事先公布、下載和呈現時的建議，以及這些資料說明不了的事，都寫在 GitHub 上的開發者文件：<a href="${DEVELOPER_DOCUMENT}">docs/developers.md</a></p>
 </section>`;
   return { title: "給開發者", kind: "developers", content };
 }
@@ -55,7 +55,7 @@ export function developersPage(): Document {
 /** /llms.txt (design/copy/developers.md, llms.txt; https://llmstxt.org/): where an AI assistant finds the developer document and the specification. */
 export const LLMS_TXT = `# 島民證明 iamreal.tw
 
-> 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載並重算。
+> 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載這些檔案，自己重算每張卡片的現況。
 
 ## 給開發者
 
