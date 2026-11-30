@@ -1618,6 +1618,24 @@ const FORM = [
   app("feedback.send"),
 ];
 
+/**
+ * Slows the app's thread that makes screenshots anew (named `feedback`, made at the first choice), so that a cell is
+ * 處理中 for long enough to be read off the screen: that thread at the lowest priority, every core of the emulator kept
+ * busy by loops of a priority below the app's other threads, which go on as they were. Gives back what stops it.
+ */
+function slowMaking(): () => void {
+  const pid = emulator.shell(`pidof ${APP}`).trim();
+  const tid = emulator.shell(`ps -T -o TID,CMD -p ${pid}`).split("\n").map((l) => l.trim().split(/\s+/)).find((f) => f[1] === "feedback")?.[0];
+  if (tid === undefined) throw new Error("the app has no thread named feedback");
+  emulator.shell(`renice -n 19 -p ${tid}`);
+  const cores = Number(emulator.shell("nproc").trim());
+  const loops = emulator.shell(`for i in $(seq ${2 * cores}); do nohup nice -n 5 sh -c 'while :; do :; done' >/dev/null 2>&1 & echo $!; done`).trim().split(/\s+/);
+  return () => {
+    emulator.shell(`kill ${loops.join(" ")}`);
+    emulator.shell(`renice -n -19 -p ${tid}`);
+  };
+}
+
 /** Waits until `done`, at most `ms`: whether it came. */
 async function waitUntil(done: () => boolean, ms = 10_000): Promise<boolean> {
   for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) if (done()) return true;
@@ -1672,7 +1690,7 @@ async function feedbackForms(): Promise<void> {
   const big = photo(4000, 3000, 25.0478, 121.5319);
   check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
   mkdirSync(out, { recursive: true });
-  const noise = noisePng(6000, 6000);
+  const noise = noisePng(4000, 4000);
   for (const [file, bytes] of [[PHOTO_FILE, big], [TALL_FILE, photo(1200, 2000, 25.0478, 121.5319)], ...NOISE_FILES.map((f) => [f, noise] as const), [NOT_PICTURE_FILE, new TextEncoder().encode("not a picture")] as const] as const) {
     writeFileSync(join(out, file), bytes);
     emulator.adb("push", join(out, file), `/sdcard/Download/${file}`);
@@ -1710,21 +1728,27 @@ async function feedbackForms(): Promise<void> {
   // A cell each, in the order chosen, 處理中 until it is made anew, each in turn. A noise takes the app a while, and the
   // third cell waits for both: 處理中, no 移除, one of the three (選擇截圖 cannot be pressed), and 送出 cannot be pressed.
   const named = (n: number): string[] => [app("feedback.screenshot", { number: n }), app("feedback.remove_screenshot", { number: n })];
-  // From the bottom of the form: 送出 is then a scroll away from the cells.
+  // From the bottom of the form, so that 送出 is near the cells.
   wholeScreen();
-  await choose([...NOISE_FILES, TALL_FILE]);
-  const chosen = Date.now();
-  check(!textsOf(visible()).includes(app("feedback.screenshot_type")), "chosen again: the sentence goes");
-  {
-    let v: Node[] = [];
+  const fast = slowMaking();
+  try {
+    await choose([...NOISE_FILES, TALL_FILE]);
+    let v = visible();
+    check(!textsOf(v).includes(app("feedback.screenshot_type")), "chosen again: the sentence goes");
     for (const until = Date.now() + 10_000; !v.some((n) => n.id === "feedback-making-3") && Date.now() < until; ) v = visible();
     check(v.some((n) => n.id === "feedback-making-3" && n.text === app("feedback.making")), `the third cell says 處理中 (${JSON.stringify(textsOf(v))})`);
     check(v.some((n) => n.id === "feedback-making-3") && !v.some((n) => n.id === "feedback-remove-3"), "a cell 處理中 has no 移除");
-    check(!field("feedback-send").enabled, "a screenshot 處理中: 送出 cannot be pressed");
-    check(!field("feedback-pick").enabled, "three cells, one of them 處理中: 選擇截圖 cannot be pressed");
+    // While it is 處理中: from the same reading of the screen, or found below it.
+    const send = v.find((n) => n.id === "feedback-send") ?? field("feedback-send");
+    const pick = v.find((n) => n.id === "feedback-pick") ?? field("feedback-pick");
+    // Found again after them (find() scrolls to it, or stops the test when it is gone): they were read while it was 處理中.
+    field("feedback-making-3");
+    check(send !== undefined && !send.enabled, `a screenshot 處理中: 送出 cannot be pressed (${send === undefined ? "not on the screen" : send.enabled ? "enabled" : "disabled"})`);
+    check(pick !== undefined && !pick.enabled, `three cells, one of them 處理中: 選擇截圖 cannot be pressed (${pick === undefined ? "not on the screen" : pick.enabled ? "enabled" : "disabled"})`);
+  } finally {
+    fast();
   }
   for (const n of [1, 2, 3]) await waitNode((m) => m.description === app("feedback.screenshot", { number: n }), `the thumbnail of cell ${n}`, 60_000);
-  console.log(`       (the three made anew in ${((Date.now() - chosen) / 1000).toFixed(1)} s at most)`);
   check(field("feedback-send").enabled, "every screenshot made anew: 送出 can be pressed");
   /** What each cell's thumbnail shows, first to last: the test knows the screenshots by it. */
   const shapes = (count: number): string[] => [...Array(count).keys()].map((i) => shape(field(`feedback-shot-${i + 1}`)));
