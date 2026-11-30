@@ -132,10 +132,16 @@ export const REASONS = {
 } as const satisfies Codes;
 export type Reason = keyof typeof REASONS;
 
-/** The actions of a card proof. `tap_dropped` carries which tap it was (`tap`). */
+/**
+ * The actions of a card proof. `tap_dropped` carries which tap it was
+ * (`tap`). The two `done_` are pressed after the card proof was done, on the
+ * steps that follow it, and carry its attempt ID.
+ */
 export const CARD_PROOF_ACTIONS = {
   tap_dropped: APPS,
   resubmit: ALL,
+  done_copy_link: WEB,
+  done_share_threads: WEB,
 } as const satisfies Codes;
 export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
 

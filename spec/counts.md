@@ -53,7 +53,9 @@ A count is a JSON object whose values are all strings. Its members:
   random source and from nothing else. When each is made and thrown away is
   in ADR-0039: a visit ID lives in one tab; a card proof device ID is
   replaced 31 days after it was made; an attempt ID is kept in memory and
-  dropped when the card proof stops or is done. A card proof's count never
+  dropped when the card proof stops, or, when it is done, once the
+  cardholder leaves the steps that follow it (see "Actions of a card
+  proof"). A card proof's count never
   carries a visit ID, and a visitor's count never a card proof device ID or
   an attempt ID.
 - **A version number** is 1 to 4 parts joined by `.`, each part 1 to 5
@@ -269,6 +271,20 @@ again, and the card proof goes on.
 |---|---|---|
 | `tap_dropped` | android, ios | The card left the phone during a tap; the count says which tap (`tap`) |
 | `resubmit` | web, android, ios | The cardholder sent the same record again after a submission that did not get through |
+| `done_copy_link` | web | After the card proof was done, the cardholder pressed the button that copies their proof page's link, on the step that hangs it on a profile |
+| `done_share_threads` | web | After the card proof was done, the cardholder pressed the button that opens Threads to post their proof page's link |
+
+The two `done_` actions are the only counts sent after the step `done`.
+They carry the attempt ID of the card proof that was done: the device
+keeps it in memory while the cardholder is on the steps that follow
+`done`, and drops it when the cardholder leaves them (back to the
+beginning, or by closing the page) or a new card proof begins. Without
+them nothing says whether cardholders take the link anywhere; with the
+attempt ID, they say it of the card proofs that were done. They carry no
+short ID, no account, and no ID but the card proof's own. They count a
+button pressed, not a link pasted or a post made: the server reads
+nothing of Threads (ADR-0003). Opening a proof page is not joined to
+them: it is a visitor's `page` (ADR-0039).
 
 ### Actions of a visitor
 

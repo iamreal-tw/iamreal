@@ -45,6 +45,7 @@
 // attributes are for the headless browser test and hold no value.
 import { type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, FlowStop, type Progress, type Prover, type Stop, askToStart, cardProofsPaused, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import type { Card } from "../card/card.ts";
+import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { button, el, replace, sentence } from "./dom.ts";
@@ -117,6 +118,9 @@ const FIND_OFFICE_HREF = "https://www.google.com/maps/search/?api=1&query=%E6%88
 const MOICA_HREF = "https://moica.nat.gov.tw/rac.html";
 
 /** A link out of the page: in a new tab, as leaving this page would end the card proof. */
+/** The count of done.share pressed, for each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
+const SHARE_COUNTS: Readonly<Record<string, CardProofAction>> = { threads: "done_share_threads" };
+
 function newTab(href: string, attrs: Record<string, string>, ...children: (Node | string)[]): HTMLAnchorElement {
   return el("a", { attrs: { href, target: "_blank", rel: "noopener noreferrer", ...attrs } }, ...children);
 }
@@ -321,6 +325,8 @@ export function startApp(o: AppOptions): void {
    */
   function before(why: Message | null = null): void {
     drop();
+    // The steps after a card proof that was done are left: the two actions pressed there are not counted any more.
+    pageCounts().leave();
     const c = COPY.before;
     const view = beforeView();
     const message = messageArea();
@@ -1060,6 +1066,8 @@ export function startApp(o: AppOptions): void {
       ];
     } else {
       const copy = primary(h.copy, () => {
+        // Pressed is counted, whether or not the clipboard took it.
+        pageCounts().action("done_copy_link");
         // The whole https:// address, so that a profile turns it into a link.
         navigator.clipboard.writeText(view.url).then(
           () => replace(copy, t.copied),
@@ -1152,7 +1160,17 @@ export function startApp(o: AppOptions): void {
         // The call to share (principles: the one place of a fact page that may move the reader): the card's ordinal when the answer had it.
         // The thanks is in the ordinal's sentence; without an ordinal, on its own (card-proof.md, step 8).
         el("p", { class: "invite", attrs: { "data-invite": "" } }, view.ordinal ? say(view.ordinal) : f.thanks, f.invite),
-        el("div", { class: "share" }, ...view.shares.map((sh) => newTab(sh.url, { class: "btn", "data-share": "" }, say(sh.button)))),
+        el(
+          "div",
+          { class: "share" },
+          ...view.shares.map((sh) => {
+            const a = newTab(sh.url, { class: "btn", "data-share": "" }, say(sh.button));
+            const count = SHARE_COUNTS[sh.platform];
+            // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
+            if (count !== undefined) a.addEventListener("click", () => pageCounts().action(count));
+            return a;
+          }),
+        ),
         // The web has no reminder: when to come back, in words (the app's step 7).
         el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
         actions(back ? secondary(COPY.common.back, back) : null, secondary(f.done, () => before())),

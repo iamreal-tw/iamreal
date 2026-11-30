@@ -105,9 +105,12 @@ describe("a count as it is sent", () => {
     const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
     const p = page(userAgent);
     const forWeb = (codes: Record<string, string[]>): string[] => Object.keys(codes).filter((c) => codes[c]!.includes("web"));
+    const afterDone = (a: string): boolean => a.startsWith("done_");
     for (const step of forWeb(TABLE.steps)) p.counts.step(step as never);
+    // The actions pressed after the step done, while the card proof that was done is still the one on the screen.
+    for (const action of forWeb(TABLE.card_proof_actions).filter(afterDone)) p.counts.action(action as never);
     for (const reason of forWeb(TABLE.reasons)) p.counts.retry(reason as never);
-    for (const action of forWeb(TABLE.card_proof_actions)) p.counts.action(action as never);
+    for (const action of forWeb(TABLE.card_proof_actions).filter((a) => !afterDone(a))) p.counts.action(action as never);
     p.counts.stop("idle");
     await settled();
     assert.equal(p.sent.length, forWeb(TABLE.steps).length + forWeb(TABLE.reasons).length + forWeb(TABLE.card_proof_actions).length + 1);
@@ -119,6 +122,42 @@ describe("a count as it is sent", () => {
       assert.deepEqual([c.browser_version, "os_version" in c], ["18", false]);
     }
     for (const part of ["Mozilla", "605.1.15", "18.1", "10_15_7"]) assert.ok(!JSON.stringify(p.sent).includes(part), part);
+  });
+
+  test("after the step done, the two actions pressed on the steps that follow it carry its attempt ID; leaving them, or a new card proof, drops it, and they are sent no more", async () => {
+    const p = page("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+    // Pressed before any card proof was done: there is none to say it of.
+    p.counts.action("done_copy_link");
+    p.counts.step("read");
+    p.counts.reader("ACS ACR39U ICC Reader 0");
+    p.counts.action("done_share_threads");
+    p.counts.step("done");
+    p.counts.action("done_copy_link");
+    p.counts.action("done_share_threads");
+    p.counts.action("done_copy_link");
+    // Back to the beginning: the ID is dropped.
+    p.counts.leave();
+    p.counts.action("done_share_threads");
+    // Another card proof, done; then a new one begins with its steps still on the screen.
+    p.counts.step("read");
+    p.counts.step("done");
+    p.counts.action("done_share_threads");
+    p.counts.begin();
+    p.counts.action("done_copy_link");
+    p.counts.step("read");
+    await settled();
+    assert.deepEqual(
+      p.sent.map((c) => c.step ?? c.action),
+      ["read", "done", "done_copy_link", "done_share_threads", "done_copy_link", "read", "done", "done_share_threads", "read"],
+    );
+    for (const c of p.sent) assert.deepEqual(readCount(c), c);
+    const ids = p.sent.map((c) => c.attempt_id);
+    // The first card proof's four counts, then the second's three, then a third.
+    assert.equal(new Set(ids.slice(0, 5)).size, 1);
+    assert.equal(new Set(ids.slice(5, 8)).size, 1);
+    assert.equal(new Set(ids).size, 3);
+    // The card reader's name goes on with the attempt.
+    assert.deepEqual(p.sent.slice(1, 5).map((c) => c.reader), Array(4).fill("ACS ACR39U ICC Reader 0"));
   });
 
   test("each timed step's duration is one code of the table, sent as a count the table takes; the time itself is in none", async () => {

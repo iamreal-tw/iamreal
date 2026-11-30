@@ -138,6 +138,8 @@ describe("a day's totals", () => {
         app("android", a!, { event: "action", action: "tap_dropped", tap: "2" }),
         app("ios", a!, { event: "stop", reason: "nfc_off" }),
         visitor({ event: "action", action: "copy_proof_link" }),
+        web(a!, { event: "action", action: "done_copy_link" }),
+        web(a!, { event: "action", action: "done_share_threads" }),
       ],
       5,
     );
@@ -154,7 +156,9 @@ describe("a day's totals", () => {
     assert.equal(day.actions.android.tap_dropped, 1);
     assert.deepEqual(day.taps_dropped, { android: { 1: 0, 2: 1, 3: 0 }, ios: { 1: 0, 2: 0, 3: 0 } });
     assert.equal(day.actions.web.copy_proof_link, 1);
-    assert.deepEqual(day.clients, { web: 5, android: 1, ios: 1 });
+    assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [1, 1]);
+    assert.ok(!("done_copy_link" in day.actions.android), "an action the table has only for the web page");
+    assert.deepEqual(day.clients, { web: 7, android: 1, ios: 1 });
   });
 
   test("an attempt's steps are joined: tried again and then done is one attempt done; one across midnight is the day's it began on", async () => {

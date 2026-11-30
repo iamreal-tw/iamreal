@@ -11,7 +11,10 @@
 //   with the date it was made on; 31 days after that date it is replaced,
 //   and the old one is not kept anywhere. The submission of a record
 //   carries it too (api.ts). The attempt ID is 16 random bytes kept in
-//   memory, and dropped when the card proof stops or is done.
+//   memory, and dropped when the card proof stops; one that was done is
+//   kept while the steps after it are on the screen, for the two actions
+//   pressed there (`done_copy_link`, `done_share_threads`), and dropped
+//   when the cardholder leaves them or a new card proof begins.
 // - The browser and the operating system are sent as one of a few names,
 //   worked out from the `User-Agent` (protocol/src/families.ts, which the
 //   visitors' pages use too), with the versions it holds (`versionsOf`,
@@ -137,6 +140,9 @@ export function reasonOf(stop: Stop): Reason {
   }
 }
 
+/** The actions pressed on the steps after a card proof was done: sent with its attempt ID, and only then. */
+const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
+
 /** What the flow tells the counts (flow.ts). */
 export interface FlowCounts {
   /**
@@ -151,8 +157,14 @@ export interface FlowCounts {
   stop(reason: Reason): void;
   /** A step did not pass and can be tried again. */
   retry(reason: Reason): void;
-  /** An action of the cardholder's. */
+  /**
+   * An action of the cardholder's. The two `done_` are pressed on the steps
+   * after a card proof was done, and sent with its attempt ID; with none
+   * done, or after leave(), they are not sent.
+   */
   action(action: CardProofAction): void;
+  /** The cardholder left the steps after a card proof was done (back to the beginning): its attempt ID is dropped. */
+  leave(): void;
   /** A timed step was done, after `ms` milliseconds: sent as its duration, not the time. */
   duration(step: TimedStep, ms: number): void;
   /**
@@ -185,15 +197,23 @@ export function cardProofCounts(deps: CountsDeps): FlowCounts {
   /** For a browser whose storage cannot be used: one ID while the page is open. */
   let pageId: string | null = null;
   const deviceId = (): string => deviceIdOn(taiwanDay(deps.clock()), deps.storage, deps.random, () => (pageId ??= newId(deps.random)));
-  /** The attempt under way, the steps sent in it and its card reader's name; null when the next count begins one. */
+  /**
+   * The attempt under way, the steps sent in it and its card reader's name;
+   * null when the next count begins one. One that is done is kept for the
+   * actions after it (AFTER_DONE), and any other count begins a new one.
+   */
   type Attempt = { id: string; steps: Set<Step>; reader: string | null };
   let attempt: Attempt | null = null;
-  const current = (): Attempt => (attempt ??= { id: newId(deps.random), steps: new Set(), reader: null });
+  const isDone = (a: Attempt | null): a is Attempt => a !== null && a.steps.has("done");
+  const current = (): Attempt => {
+    if (isDone(attempt)) attempt = null;
+    return (attempt ??= { id: newId(deps.random), steps: new Set(), reader: null });
+  };
 
-  const send = (members: Record<string, string>): void => {
+  const send = (members: Record<string, string>, of: () => Attempt = current): void => {
     try {
       const device = deviceId();
-      const { id, reader } = current();
+      const { id, reader } = of();
       if (!COUNT_ID.test(device) || !COUNT_ID.test(id)) return;
       const body = JSON.stringify({ client: "web", ...members, device_id: device, attempt_id: id, browser, os, ...versions, ...(reader !== null && { reader }) });
       // Not awaited, and its failure is nobody's: a count never holds a card proof up, and is not sent again.
@@ -211,16 +231,17 @@ export function cardProofCounts(deps: CountsDeps): FlowCounts {
       if (attempt?.steps.has("read")) attempt = null;
     },
     step(step) {
+      let now: Attempt;
       try {
-        const now = current();
+        now = current();
         if (now.steps.has(step)) return;
         now.steps.add(step);
       } catch {
         // Without a random source there is no attempt, and no count.
         return;
       }
-      send({ event: "step", step });
-      if (step === "done") attempt = null;
+      // The attempt it was added to: once the step is done, the next count other than AFTER_DONE begins another.
+      send({ event: "step", step }, () => now);
     },
     stop(reason) {
       send({ event: "stop", reason });
@@ -230,7 +251,12 @@ export function cardProofCounts(deps: CountsDeps): FlowCounts {
       send({ event: "retry", reason });
     },
     action(action) {
-      send({ event: "action", action });
+      if (!AFTER_DONE.has(action)) return send({ event: "action", action });
+      const done = attempt;
+      if (isDone(done)) send({ event: "action", action }, () => done);
+    },
+    leave() {
+      if (isDone(attempt)) attempt = null;
     },
     duration(step, ms) {
       const took = tookOf(ms);
