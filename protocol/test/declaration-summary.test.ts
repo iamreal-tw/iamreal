@@ -1,5 +1,6 @@
 // The declaration summary (spec/declaration-summary.md) against
-// spec/vectors/declaration-summary.json, the file the Go tests read.
+// spec/vectors/declaration-summary.json, the file every implementation of it
+// reads.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { dayOf, parseDay } from "../src/date.ts";
@@ -112,6 +113,8 @@ describe("laying out the records", () => {
       [[rec("2026-01-01", ["threads", "first", "alice"]), rec("2026-01-02", ["threads", "withdraw", null]), rec("2026-01-03", ["threads", "first", "bob"])], /a first on a platform that has had an account/],
       [[rec("2026-01-01", ["threads", "first", "alice"]), rec("2026-01-02", ["threads", "withdraw", null]), rec("2026-01-03", ["threads", "withdraw", null])], /a withdraw on a platform without an open span/],
       [[rec("2026-01-01", ["threads", "withdraw", null])], /a withdraw on a platform without an open span/],
+      [[rec("2026-01-01", ["threads", "switch", "alice"])], /a switch on a platform that has never had an account/],
+      [[rec("2026-01-01", ["threads", "refresh", "alice"])], /a refresh on a platform that has never had an account/],
       [[rec("2026-01-01", ["threads", "first", "alice"]), rec("2026-01-02", ["threads", "refresh", "bob"])], /a refresh of another account than the open span's/],
       [[rec("2026-01-01", ["threads", "first", null])], /a first without an entry/],
       [[rec("2026-01-01", ["threads", "first", "alice"]), rec("2026-01-02", ["threads", "switch", null])], /a switch without an entry/],

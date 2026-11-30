@@ -77,9 +77,11 @@ function apply(spans: Span[], change: SummaryChange, d: Day): void {
       if (spans.length > 0) throw new Error("declaration summary: a first on a platform that has had an account");
       return opens();
     case "switch":
+      if (spans.length === 0) throw new Error("declaration summary: a switch on a platform that has never had an account");
       if (open !== undefined) close();
       return opens();
     case "refresh":
+      if (spans.length === 0) throw new Error("declaration summary: a refresh on a platform that has never had an account");
       if (open === undefined) return opens();
       if (change.username !== open.username) throw new Error("declaration summary: a refresh of another account than the open span's");
       return;
@@ -94,8 +96,9 @@ function apply(spans: Span[], change: SummaryChange, d: Day): void {
  * log, or the records of some of its cards, in `seq` order, each with what
  * the record rules gave it. The cards come in the order of their first
  * record among them. Throws on a kind the rules give in no such case (a
- * first on a platform that has had an account, a withdraw without an open
- * span, a refresh of another account than the open one, an entry missing).
+ * first on a platform that has had an account, a switch or a refresh on one
+ * that has never had one, a withdraw without an open span, a refresh of
+ * another account than the open one, an entry missing).
  */
 export function summaryCards(records: Iterable<SummaryRecord>): SummaryCard[] {
   const cards = new Map<string, Building>();

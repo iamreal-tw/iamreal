@@ -352,6 +352,9 @@ const CARD_STATE_BATCH = 1000;
  */
 const SUMMARY_BATCH = 1000;
 
+/** The headers of what the daily publication writes as lines of JSON: the card state file, the declaration summary. */
+const DAILY_JSON_LINES: FileHeaders = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
+
 /** A stream of what `chunks` gives, each chunk read when the stream is pulled for it. */
 function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -1344,7 +1347,7 @@ export class ProofLog extends DurableObject<Env> {
       throw new Error("the proof log is already published for a later date than today");
     }
     const { count, fingerprint } = this.#proofLogRow();
-    if (!this.#viewsAtLastRecord || viewSeq(sql) !== count) throw new Error("the views are not at the last record: the declaration summary cannot be written");
+    if (!this.#viewsAtLastRecord) throw new Error("the views are not at the last record: the declaration summary cannot be written");
     copyCards(sql);
     return { date, count, fingerprint };
   }
@@ -1377,9 +1380,19 @@ export class ProofLog extends DurableObject<Env> {
    * reading, before anything of the file is written.
    */
   async #writeCardStateFile(date: Day): Promise<void> {
-    const { length, sha256 } = await lengthAndSha256(this.#cardStateChunks());
-    const stream = streamOf(this.#cardStateChunks());
-    await writeStreamAndReadBack(this.bucket(), cardStateFileKey(date), { stream, length, sha256 }, { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES });
+    await this.#writeStreamed(cardStateFileKey(date), () => this.#cardStateChunks());
+  }
+
+  /**
+   * Writes the object `key` of what `chunks()` gives, holding no more than a
+   * chunk of it: `chunks()` is read twice, once for the length and the
+   * SHA-256, which are given to the bucket with it, then as the stream that
+   * is written (`writeStreamAndReadBack`). Returns the length and the SHA-256.
+   */
+  async #writeStreamed(key: string, chunks: () => AsyncGenerator<Uint8Array>): Promise<{ length: number; sha256: string }> {
+    const { length, sha256 } = await lengthAndSha256(chunks());
+    await writeStreamAndReadBack(this.bucket(), key, { stream: streamOf(chunks()), length, sha256 }, DAILY_JSON_LINES);
+    return { length, sha256 };
   }
 
   /**
@@ -1395,12 +1408,10 @@ export class ProofLog extends DurableObject<Env> {
    */
   async #writeSummary(date: Day, count: number): Promise<void> {
     const bucket = this.bucket();
-    const headers = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
-    const { length, sha256 } = await lengthAndSha256(this.#summaryChunks(count));
-    await writeStreamAndReadBack(bucket, summaryKey(date), { stream: streamOf(this.#summaryChunks(count)), length, sha256 }, headers);
+    const { length, sha256 } = await this.#writeStreamed(summaryKey(date), () => this.#summaryChunks(count));
     const dated = await bucket.get(summaryKey(date));
     if (dated === null) throw new Error(`${summaryKey(date)} is not in the bucket after it was written`);
-    await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, headers);
+    await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, DAILY_JSON_LINES);
     await deleteOldSummaries(bucket, date);
   }
 
@@ -1416,7 +1427,7 @@ export class ProofLog extends DurableObject<Env> {
     const write = declarationSummaryWriter(this.settings.kind);
     const encoder = new TextEncoder();
     for (let after = 0; ; ) {
-      const batch = summaryRecords(sql, after, SUMMARY_BATCH, count);
+      const batch = summaryRecords(sql, scopeOf(this.settings.kind), after, SUMMARY_BATCH, count);
       if (batch === null) return;
       let text = "";
       for (const card of summaryCards(batch.records)) text += write(card);

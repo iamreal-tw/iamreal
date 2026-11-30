@@ -69,8 +69,8 @@ export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise
   do {
     const listed = await bucket.list({ prefix: SUMMARY_DIRECTORY, ...(cursor !== undefined && { cursor }) });
     for (const { key } of listed.objects) {
-      const named = /^summary\/(.+)\.jsonl$/.exec(key);
-      const of = named === null ? null : parseDay(named[1]!);
+      // A date read from the name, and written back to the same name: only a summary of a date.
+      const of = key.endsWith(".jsonl") ? parseDay(key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length)) : null;
       if (of !== null && key === summaryKey(of) && of < earliestKept) await bucket.delete(key);
     }
     cursor = listed.truncated ? listed.cursor : undefined;

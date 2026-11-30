@@ -424,32 +424,35 @@ export function cardsOfShortId(sql: SqlStorage, scopeString: string, short: stri
 }
 
 /**
- * The valid records among the first `count` of the cards whose ordinals
- * come after `after`, at most `n` cards, as the declaration summary reads
+ * The valid records among the first `count` of the cards of a scope whose
+ * ordinals come after `after`, at most `cards` of them, as the declaration summary reads
  * them (spec/declaration-summary.md, "Input"): in the order of the cards'
  * ordinals, which is the order of their first valid records, and each
  * card's in `seq` order, each with the kinds the rules gave it and the
  * account it named on each platform (`after_username`, null for a
- * withdrawal). With the ordinal of the last card looked at, or null when
- * none of those cards has a valid record among the first `count`: a card
- * whose first valid record is after `count` has a later ordinal than every
- * card before it, so none after it has one either.
+ * withdrawal). With the ordinal of the last card that has such a record,
+ * from which the next batch goes on, or null when none of those cards has
+ * a valid record among the first `count`: a card whose first valid record
+ * is after `count` has a later ordinal than every card before it, so none
+ * after it has one either. The cards of another scope string are left out
+ * (spec/declaration-summary.md, "One scope string").
  *
  * It reads the primary key of `view_ordinals` and, for each card, the
  * index `view_history_card`. Records written after `count` are in the views
  * and left out, so the answer does not change while more are written.
  */
-export function summaryRecords(sql: SqlStorage, after: number, n: number, count: number): { last: number; records: SummaryRecord[] } | null {
+export function summaryRecords(sql: SqlStorage, scopeString: string, after: number, cards: number, count: number): { last: number; records: SummaryRecord[] } | null {
   type Row = { ordinal: number; scoped_id: string; seq: number; platform: string; date: number; kind: string; after_username: string | null };
   const rows = sql
     .exec<Row>(
       `SELECT o.ordinal, h.scoped_id, h.seq, h.platform, h.date, h.kind, h.after_username
-       FROM (SELECT ordinal, scope_string, scoped_id FROM view_ordinals WHERE ordinal > ? ORDER BY ordinal LIMIT ?) AS o
+       FROM (SELECT ordinal, scope_string, scoped_id FROM view_ordinals WHERE ordinal > ? AND scope_string = ? ORDER BY ordinal LIMIT ?) AS o
        JOIN view_history AS h INDEXED BY view_history_card ON h.scope_string = o.scope_string AND h.scoped_id = o.scoped_id
        WHERE h.seq <= ?
        ORDER BY o.ordinal, h.seq, h.platform`,
       after,
-      n,
+      scopeString,
+      cards,
       count,
     )
     .toArray();
