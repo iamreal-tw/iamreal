@@ -212,7 +212,14 @@ export class Canvas {
   }
 }
 
-/** Adds the area a line from (x0, y0) to (x1, y1) leaves to its right, row by row, into `acc` (font-rs's `draw_line`). */
+/**
+ * Adds the area a line from (x0, y0) to (x1, y1) leaves to its right, row by
+ * row, into `acc`. Adapted into TypeScript from font-rs's `draw_line`
+ * (src/raster.rs, "Copyright 2015 Google Inc. All rights reserved.",
+ * Apache License, Version 2.0, the licence of this repository too): the
+ * same arithmetic, with the column offset of the shape's box and no clamp
+ * at the left edge, which `Canvas.fill` keeps every point clear of.
+ */
 function line(acc: Float32Array, w: number, h: number, x0: number, y0: number, x1: number, y1: number): void {
   if (y0 === y1) return;
   let dir = 1;
