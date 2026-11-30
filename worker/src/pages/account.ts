@@ -7,7 +7,22 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { accountName, daysAgo, embed, isThreadsUsername, prefixes, profileLink } from "./proof.ts";
+import { daysAgo, embed, isThreadsUsername, prefixes, profileLink } from "./proof.ts";
+
+/**
+ * The longest account, in characters, written at the full size on the first
+ * screen of the page of an account (design/DESIGN.md, 字: 76 and 48 pixels,
+ * about as many characters as fill the column on a desktop and the width of
+ * a phone); a longer one is written one size smaller, so that it stays on
+ * one line where it can. The page of a card writes its account on the card,
+ * in the card's own sizes (proof-card.ts).
+ */
+const LONG_ACCOUNT = 12;
+
+/** The account as the first screen of the page of an account writes it: the largest words, one size smaller when it is long. */
+function accountName(account: string): Html {
+  return html`<span class="${account.length > LONG_ACCOUNT ? "account long" : "account"}">@${account}</span>`;
+}
 
 /**
  * The page of the account `username` on Threads (in its one spelling): the

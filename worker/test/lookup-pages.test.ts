@@ -58,7 +58,7 @@ describe("the page of an account", () => {
     wantLines(page, copyLines(block("account-page.md", "1. ", 0)));
     wantEmbed(page, "alice");
     assert.ok(page.includes(`<a href="/p/${CARD_A}">看這張島民證明</a>`), "the link to the card");
-    // The account at the size of the page of a card's (account-page.md): the same class, one size smaller past 12 characters.
+    // The account the largest words of the first screen (account-page.md): one size smaller past 12 characters.
     assert.ok(page.includes('<span class="account">@alice</span>'), "@alice is at the full size");
     const { title, site } = previewOf("account-page.md", "5. ");
     wantPreview(page, title, site);
@@ -199,7 +199,7 @@ describe("the proof log page", () => {
     wantLines(page, wholePage("1,284", "4", "1,031", "3").filter((l) => l !== "更多"));
     wantLines(page, [
       row("2026-11-18", CARD_A, "新宣告", "alice"),
-      row("2026-11-18", CARD_B, "再次過卡", "bob"),
+      row("2026-11-18", CARD_B, "再次過卡"),
       row("2026-11-17", CARD_C, "更換", "carol", "carol.tw"),
       row("2026-11-12", "8BN3TX5RJM", "收回", "dave"),
       row("2026-11-10", CARD_C, "新宣告", "carol"),
@@ -251,7 +251,7 @@ describe("the proof log page", () => {
       row("2026-10-04", id, "收回", "dave"),
       row("2026-10-03", id, "更換", "alice", "dave"),
       row("2026-10-03", id, "更換", "bob", "alice"),
-      row("2026-10-02", id, "再次過卡", "bob"),
+      row("2026-10-02", id, "再次過卡"),
       row("2026-10-01", id, "新宣告", "bob"),
     ]);
     assert.equal(rows(page), 11);
@@ -294,7 +294,7 @@ describe("the proof log page", () => {
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:a52"), "threads first");
     const next = (await getPage(worker, unescapeHtml(more[1]!))).page;
     assert.equal(rows(next), 2);
-    wantLines(next, ["新宣告：Threads 的 @a01", "新宣告：Threads 的 @a00"]);
+    wantLines(next, ["表示 Threads 的 @a01 是台灣人", "表示 Threads 的 @a00 是台灣人"]);
     notOnPage(next, "@a02", "@a52", "更多", empty());
     // The first page now starts with it.
     const again = (await getPage(worker, "/proof-log")).page;

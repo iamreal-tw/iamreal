@@ -66,6 +66,24 @@ function recordRow(kind: string, date: string, ...accounts: string[]): string {
   return words.replace(/\d{4}-\d{2}-\d{2}/, date).replace(/@[a-z0-9._]+/g, () => `@${accounts[i++]}`);
 }
 
+/** proof-page.md section 1: the card (block 0), the heading a screen reader reads (block 1), the line under a card not confirmed for more than 90 days (block 2). */
+const cardBlock = (): string[] => block("proof-page.md", "1. ", 0);
+/** Code block `n` of proof-page.md section 1, which is one line. */
+function sectionOneLine(n: number): string {
+  const b = block("proof-page.md", "1. ", n);
+  assert.equal(b.length, 1, `proof-page.md section 1's code block ${n} is one line`);
+  return b[0]!;
+}
+const headingLine = (): string => sectionOneLine(1);
+const amberLine = (): string => sectionOneLine(2);
+
+/** The island proof card of a page: from its opening tag to the line under it, or the end of the claim. */
+function cardOf(page: string, from = 0): string {
+  const at = page.indexOf('<div class="proof-card', from);
+  assert.ok(at >= 0, "the page has an island proof card");
+  return page.slice(at, page.indexOf("</section>", at));
+}
+
 /**
  * The page of a card (proof-page.md): how to check a proof is on the
  * navigation bar and in the foot, not a section of the page's own content;
@@ -84,12 +102,25 @@ describe("the page of a card", () => {
     await exampleCards(true);
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, ["1. ", "2. ", "3. ", "4. "].flatMap((s) => copyLines(block("proof-page.md", s), ...ordinal(1))));
-    // The ordinal above the title, in the secondary colour's small line; not beside the account (proof-page.md section 1).
-    assert.ok(page.includes('<p class="ordinal">第 1 張島民證明</p>\n<h1 class="title">'), "the ordinal, right above the title");
-    assert.equal(page.split("第 1 張島民證明").length - 1, 1, "the ordinal once, nowhere else");
+    wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...["2. ", "3. ", "4. "].flatMap((s) => copyLines(block("proof-page.md", s), ...ordinal(1)))]);
+    // The heading a screen reader reads is the whole sentence, the same as the tab's title (proof-page.md sections 1 and 7).
+    assert.ok(page.includes(`<h1 class="sr">${headingLine()}</h1>`), "the whole sentence is the page's heading");
+    // 12 days: no line under the card (section 1).
+    notOnPage(page, "超過建議的三個月");
+    const card = cardOf(page);
+    // The card's words (DESIGN.md, 島民證明卡): the sentence whole in one element, the account alone in its own with nothing
+    // after it, the check marks on lines of their own, the ordinal last; 是台灣人 only in that sentence.
+    const [beforeComma, afterComma] = cardBlock()[1]!.split("，");
+    assert.ok(card.includes(`<p class="card-say" aria-hidden="true">${beforeComma}，<br>${afterComma}</p>`), "the sentence in one element, broken after its comma");
+    assert.match(card, /<p class="card-account[^"]*" aria-hidden="true">@alice<\/p>/);
+    assert.equal(card.replace(/<h1 class="sr">[^<]*<\/h1>/, "").split("是台灣人").length - 1, 1, "是台灣人 once on what the card shows, in the sentence");
+    const checks = card.slice(card.indexOf('<ul class="card-checks">'));
+    assert.equal(checks.split('<svg class="tick"').length - 1, 2, "two check marks, under the account");
+    assert.equal(card.slice(0, card.indexOf('<ul class="card-checks">')).split('<svg class="tick"').length - 1, 0, "no check mark on the account's line or above it");
+    assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>'), "the ordinal at the bottom right of the card");
+    assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
-    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">過卡更新這張證明</a>', `<a href="/hang/${CARD_A}">把它掛到個人檔案上</a>`, '<a class="button" href="/proof" data-count="start_card_proof">我也要換島民證明</a>']) {
+    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張</a>']) {
       assert.ok(page.includes(link), `the page has ${link}`);
     }
     noCheckSection("one card", page);
@@ -108,15 +139,26 @@ describe("the page of a card", () => {
     assert.ok(!page.slice(page.indexOf("<main>"), page.indexOf("</main>")).includes("<details"), "no record is folded");
     const { title, site } = previewOf("proof-page.md", "7. ");
     wantPreview(page, title, site);
-    assert.ok(page.includes('<span class="account">@alice</span>'), "@alice is at the full size");
   });
 
-  test("an account longer than 12 characters is written one size smaller, on the page of a card and that of the account", async () => {
+  test("more than 90 days since the last card proof, by Taiwan's date: the line under the card; 90 days or fewer, none", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-20", c, "threads:alice")]);
+    let { page } = await getPage(worker, `/p/${CARD_A}`);
+    notOnPage(page, "超過建議的三個月");
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
+    ({ page } = await getPage(worker, `/p/${CARD_A}`));
+    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
+    // Right under the card, in the claim, not in the record.
+    assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
+  });
+
+  test("the card writes an account smaller the longer it is; the page of an account one size smaller when longer than 12 characters", async () => {
     const c12 = cardStarting(CARD_A);
     const c13 = cardStarting(CARD_B);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c12, `threads:${"a".repeat(12)}`), r("2026-11-01", c13, `threads:${"a".repeat(13)}`)]);
-    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
-    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(12)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(13)}</p>`));
     // The page of an account writes it at the same size (account-page.md).
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(12)}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(13)}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));
@@ -183,10 +225,10 @@ describe("the page of a card", () => {
       ...copyLines(block("proof-page.md", "4. ")),
     ]);
     // No account of section 1, no section 2, no small lines at the end of section 3.
-    const one = block("proof-page.md", "1. ");
     const two = block("proof-page.md", "2. ");
-    notOnPage(page, one[2]!, one[3]!, two[0]!, ...copyLines(recordBlock().slice(-2)), "過卡更新這張證明");
+    notOnPage(page, cardBlock()[1]!, two[0]!, ...copyLines(recordBlock().slice(-2)), "更新島民證明", "超過建議的三個月");
     assert.ok(!page.includes("<iframe"), "no profile on the page of a withdrawn card");
+    assert.ok(!page.includes('class="proof-card'), "no card on the page of a withdrawn card");
     noCheckSection("withdrawn", page);
     wantPreview(page, specialTitles()[0]!, "島民證明 iamreal.tw");
   });
@@ -201,7 +243,8 @@ describe("the page of a card", () => {
     wantLines(page, [
       ...copyLines(block("proof-page.md", "6. ", 0)),
       ...copyLines(each, "7K2Q9FM4XD3A", "7K2Q9FM4XD3A"),
-      ...copyLines(block("proof-page.md", "1. "), ...ordinal(2)),
+      headingLine(),
+      ...copyLines(cardBlock(), ...ordinal(2)),
       ...copyLines(block("proof-page.md", "2. ")),
       ...copyLines(recordBlock().slice(0, 3)),
       recordRow("新宣告", "2026-11-06", "alice"),
@@ -216,6 +259,8 @@ describe("the page of a card", () => {
     assert.equal(text.split(squash(longest(copyLines(block("proof-page.md", "4. "))))).length - 1, 1, "section 4 once");
     wantPreview(page, specialTitles()[1]!, "島民證明 iamreal.tw");
     noCheckSection("two cards", page);
+    // Each card's heading is under the page's: h2.
+    assert.ok(page.includes(`<h2 class="sr">${headingLine()}</h2>`) && !page.includes('<h1 class="sr">'), "a card's heading under the page's");
   });
 
   test("a short ID that resolves to no card, or does not read: 404 with section 8, what was typed written back; one that does not read is answered without the proof log's object", async () => {
@@ -277,14 +322,14 @@ describe("the page of a card", () => {
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     let { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, ["@alice", "上次過卡：今天（2026-11-20）", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["@alice", "上次用自然人憑證確認：今天（2026-11-20）", "2026-11-20　表示 @alice 是台灣人"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:bob"), "threads switch");
     ({ status, page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, ["@bob", "2026-11-20　更換：@alice 改成 @bob", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["@bob", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     // An account on another platform of the test log is not shown: the pages list Threads only.
     await mustSubmit(worker, await sub(worker, card, root, "test-example:a-b", "threads:bob"), "test-example first, threads refresh");
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, ["2026-11-20　再次過卡", "2026-11-20　更換：@alice 改成 @bob", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["2026-11-20　用自然人憑證再次確認，帳號沒有改", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     notOnPage(page, "a-b");
   });
 });
@@ -459,7 +504,7 @@ describe("every page", () => {
       assert.ok(!page.includes("noindex") && !page.includes("上次清空"), path);
     }
     const card = (await getPage(worker, `/p/${CARD_A}`, { test: false })).page;
-    wantLines(card, copyLines(block("proof-page.md", "1. "), ...ordinal(1)));
+    wantLines(card, copyLines(cardBlock(), ...ordinal(1)));
     // The production site's domain, as proof-page.md writes it, in both places that write the page's address.
     assert.ok(card.includes('<p class="backlink">iamreal.tw/p/7K2Q9FM4XD</p>') && !card.includes("test.iamreal.tw"));
     const missing = (await getPage(worker, "/p/7K2Q9FM4XE", { test: false })).page;
