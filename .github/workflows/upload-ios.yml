@@ -2,12 +2,23 @@
 # and uploads it to App Store Connect, from where TestFlight hands it to
 # testers (ADR-0036, issue #176); upload-ios-test.yml uploads the test
 # app. Only by hand: the maintainer, or the coding agent on the maintainer's
-# computer, starts it on main with
-# `gh workflow run upload-ios.yml --ref main`. ios/README.md has the
-# details; worker/test/workflows.ts holds this file's two jobs, exactly,
-# and worker/test/workflows.test.ts checks this file against them.
+# computer, starts it on main with the commit to build,
+# `gh workflow run upload-ios.yml --ref main -f commit=<SHA>`. The commit
+# must be one of main that upload-ios-test.yml uploaded the test app from
+# (#641, ADR-0040), so that the production app is the code tested with the
+# test app; the rest of the run (this file) is main's, where the run was
+# started. ios/README.md has the details; worker/test/workflows.ts holds
+# this file's three jobs, exactly, and worker/test/workflows.test.ts checks
+# this file against them.
 #
-# "build" has no key. It runs the repository's code: ios/build-core.sh
+# "tested" has no secret; its token may read the code and the runs. It
+# stops when the run is not on main, then, in a checkout of main with its
+# whole history, tested-commit.sh stops unless the commit is in main's
+# history and a run of upload-ios-test.yml on main succeeded on it, each
+# with its own message, and hands the commit's whole SHA on.
+#
+# "build" has no key. It checks out the commit "tested" handed on and runs
+# the repository's code: ios/build-core.sh
 # (device-core/ for an iPhone, Barretenberg's library and the CRS checked
 # against their SHA-256), then ios/archive.sh, which archives the Release
 # configuration unsigned, with the date in Taiwan as the version and this
@@ -39,6 +50,11 @@ name: upload-ios
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of main to build, one that upload-ios-test.yml uploaded the test app from
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -57,13 +73,37 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  tested:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.tested.outputs.commit }}
+    steps:
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The commit is in main's history, and upload-ios-test.yml uploaded the test app from it
+        id: tested
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/tested-commit.sh upload-ios-test.yml "$COMMIT"
+
   build:
+    needs: tested
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.tested.outputs.commit }}
       - name: Install the Rust of rust-toolchain.toml, with the iPhone's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios

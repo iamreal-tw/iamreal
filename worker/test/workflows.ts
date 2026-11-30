@@ -16,9 +16,10 @@
 // request's checks can only read. It is a whitelist: the files are read by
 // a reader of a small part of YAML (below) and anything outside that part
 // is a problem, and the deploy workflow's two jobs, the device-core and
-// android jobs of checks.yml, the jobs of cache.yml, the two jobs of
-// upload-android.yml and of upload-android-test.yml, the two jobs of
-// upload-ios.yml and of upload-ios-test.yml (only the upload job in the
+// android jobs of checks.yml, the jobs of cache.yml, the jobs of
+// upload-android.yml and of upload-android-test.yml, the jobs of
+// upload-ios.yml and of upload-ios-test.yml (the production app's with a
+// first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, and the one job each of
 // checks-ios.yml and checks-circuits.yml, must be exactly the ones written
@@ -34,6 +35,9 @@
 // - what the scripts the two Android uploads run do (android-version.sh,
 //   android-sign.sh, play-upload.sh): test/upload-android.test.ts runs them,
 //   with curl replaced, and Google Play's own answers are seen only on GitHub;
+// - what tested-commit.sh, the first job of the production apps' uploads,
+//   does: test/tested-commit.test.ts runs it in a repository it makes, with
+//   curl replaced, and GitHub's own answers are seen only on GitHub;
 // - what gradle-retry.sh, which every job that runs Gradle runs it through,
 //   does: test/gradle-retry.test.ts runs it, with Gradle replaced;
 // - what reverify.yml runs: the repository's Go (the build of
@@ -712,24 +716,79 @@ export const DEPLOY_JOBS: YamlMap = {
 };
 
 /**
+ * The commit a production app's upload builds (#641; ADR-0040, on who uploads):
+ * one the test app of the same store was uploaded from, so that what the
+ * production app's testers get is what was tested on the test site, not
+ * what main has become since. upload-android.yml and upload-ios.yml are
+ * started by hand with one input, the commit, which they may not be started
+ * without (`required`); the test apps' uploads take no input and build main
+ * as it is. The production app's upload has a first job, "tested", before
+ * the build: it stops unless the commit is in main's history and the test
+ * app's upload succeeded on it (TESTED_COMMIT_SCRIPT), and hands the
+ * commit's whole SHA on; the build job needs it and checks out that commit,
+ * so the scripts the build runs (ios/archive.sh, android-version.sh,
+ * gradle-retry.sh, ...) are that commit's. The workflow itself, its steps,
+ * and the Android upload job's checkout with its two scripts are main's,
+ * where the run was started.
+ *
+ * "tested" holds no secret. Its token may read the code and, to list the
+ * test app's runs, the runs (`actions: read`); a job's permissions replace
+ * the workflow's, so both are named. It checks out main with its whole
+ * history, for git to tell whether the commit is in it. The input reaches
+ * the script through env, not through the text of a command: "an attacker
+ * could inject their own malicious commands" through an expression in a
+ * run (GitHub's "Script injections",
+ * https://docs.github.com/en/actions/concepts/security/script-injections).
+ */
+export const TESTED_COMMIT_SCRIPT = "tested-commit.sh";
+const TESTED_JOB = "tested";
+const productionUploadOn = (testWorkflow: string): Yaml => ({
+  workflow_dispatch: { inputs: { commit: { description: `The commit of main to build, one that ${testWorkflow} uploaded the test app from`, required: "true", type: "string" } } },
+});
+const testedJob = (testWorkflow: string): YamlMap => ({
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": "5",
+  permissions: { actions: "read", contents: "read" },
+  outputs: { commit: "${{ steps.tested.outputs.commit }}" },
+  steps: [
+    { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' },
+    { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0" } },
+    {
+      name: `The commit is in main's history, and ${testWorkflow} uploaded the test app from it`,
+      id: "tested",
+      env: { COMMIT: "${{ inputs.commit }}", GH_TOKEN: "${{ github.token }}" },
+      run: `bash .github/workflows/${TESTED_COMMIT_SCRIPT} ${testWorkflow} "$COMMIT"`,
+    },
+  ],
+});
+/** The build job's checkout, in a production app's upload: the commit "tested" handed on. */
+const TESTED_CHECKOUT: YamlMap = { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: `\${{ needs.${TESTED_JOB}.outputs.commit }}` } };
+/** The first job and the build job's start, for an upload that builds a tested commit (`tested`: the test app's upload workflow), or none. */
+const testedParts = (tested: string | undefined): { first: YamlMap; needs: YamlMap; checkout: YamlMap } =>
+  tested === undefined ? { first: {}, needs: {}, checkout: step("actions/checkout") } : { first: { [TESTED_JOB]: testedJob(tested) }, needs: { needs: TESTED_JOB }, checkout: TESTED_CHECKOUT };
+
+/**
  * The two workflows that upload the iPhone app to App Store Connect (#176,
  * #484, ADR-0036, ADR-0040): the production app's and the test app's, each
  * its own so that their run numbers, which their build numbers come from,
- * are counted apart. Each is started by hand only, one run at a time, none
- * cancelled; the group's name is no other workflow's. Their environment is
+ * are counted apart. Each is started by hand only (the production app's
+ * with the commit to build, above), one run at a time, none cancelled; the
+ * group's name is no other workflow's. Their environment is
  * the one Xcode of checks-ios.yml.
  */
 export const IOS_UPLOAD_WORKFLOW = "upload-ios.yml";
 export const IOS_TEST_UPLOAD_WORKFLOW = "upload-ios-test.yml";
-export const IOS_UPLOAD_ON: Yaml = { workflow_dispatch: null };
+export const IOS_TEST_UPLOAD_ON: Yaml = { workflow_dispatch: null };
+export const IOS_UPLOAD_ON: Yaml = productionUploadOn(IOS_TEST_UPLOAD_WORKFLOW);
 export const IOS_UPLOAD_GROUP = "upload-ios";
 export const IOS_TEST_UPLOAD_GROUP = "upload-ios-test";
 /** The GitHub environment whose keys (App Store Connect's, #161; the Android upload key and Google Play's, #162) only main's runs get (ADR-0037), the same for the two apps of each store (ADR-0040). */
 export const APP_ENVIRONMENT = "app-test";
 /**
- * The two jobs of each, exactly, the same but for the step that archives and
- * the app the signing is for. "build" has no key and runs the repository's
- * code: the core for an iPhone (ios/build-core.sh, which checks
+ * The jobs of each, exactly, the same but for the step that archives, the
+ * app the signing is for, and the production app's first job, "tested"
+ * (above). "build" has no key and runs the repository's code, of the commit
+ * "tested" handed on in the production app's: the core for an iPhone (ios/build-core.sh, which checks
  * Barretenberg's library and the CRS against their SHA-256), then
  * ios/archive.sh, which archives the app unsigned and checks it
  * (ios/check-archive.sh): the production app with the run number as its
@@ -775,111 +834,117 @@ const IOS_ENTITLEMENTS = '"$RUNNER_TEMP/entitlements.plist"';
 const IOS_ARCHIVE = '-archivePath "$RUNNER_TEMP/IamrealApp.xcarchive"';
 /** The app domain both apps declare until launch (ADR-0040, #532): the test site's. */
 const IOS_APP_DOMAIN = "test-app.iamreal.tw";
-const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string }): YamlMap => ({
-  build: {
-    "runs-on": IOS_RUNNER,
-    "timeout-minutes": "30",
-    steps: [
-      step("actions/checkout"),
-      { name: "Install the Rust of rust-toolchain.toml, with the iPhone's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios" },
-      { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
-      { name: app.archive.name, "working-directory": "ios", run: app.archive.run },
-      {
-        name: "Sign the app ad hoc with its entitlements, for the export to read",
-        run: [
-          'codesign --force --sign - --timestamp=none --entitlements ios/Config/IamrealApp.entitlements "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
-          'codesign --verify "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
-        ].join(" && "),
-      },
-      {
-        name: "Pack the archive, keeping its files' modes, with the export options",
-        run: 'mkdir "$RUNNER_TEMP/ios-upload" && tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/ios-upload/IamrealApp.xcarchive.tar" IamrealApp.xcarchive && cp ios/ExportOptions.plist "$RUNNER_TEMP/ios-upload/"',
-      },
-      { uses: uses("actions/upload-artifact"), with: { ...IOS_UPLOAD_ARTIFACT, "if-no-files-found": "error" } },
-    ],
-  },
-  upload: {
-    needs: "build",
-    "runs-on": IOS_RUNNER,
-    "timeout-minutes": "30",
-    environment: APP_ENVIRONMENT,
-    steps: [
-      { uses: uses("actions/download-artifact"), with: IOS_UPLOAD_ARTIFACT },
-      { name: "Unpack the archive", run: 'tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/ios-upload/IamrealApp.xcarchive.tar"' },
-      {
-        name: "Name the team in the export options",
-        env: { APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
-        run: 'test -n "$APPLE_TEAM_ID" && plutil -replace teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ios-upload/ExportOptions.plist"',
-      },
-      {
-        name: "Put the distribution certificate in a keychain of this job's own",
-        env: { IOS_DIST_P12_BASE64: "${{ secrets.IOS_DIST_P12_BASE64 }}", IOS_DIST_P12_PASSWORD: "${{ secrets.IOS_DIST_P12_PASSWORD }}" },
-        run: [
-          "umask 077",
-          `printf '%s' "$IOS_DIST_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"`,
-          'password="$(openssl rand -hex 24)"',
-          `security create-keychain -p "$password" ${IOS_KEYCHAIN}`,
-          `security set-keychain-settings -lut 21600 ${IOS_KEYCHAIN}`,
-          `security unlock-keychain -p "$password" ${IOS_KEYCHAIN}`,
-          `security import "$RUNNER_TEMP/dist.p12" -k ${IOS_KEYCHAIN} -f pkcs12 -P "$IOS_DIST_P12_PASSWORD" -T /usr/bin/codesign`,
-          'rm "$RUNNER_TEMP/dist.p12"',
-          `security set-key-partition-list -S 'apple-tool:,apple:' -s -k "$password" ${IOS_KEYCHAIN} > /dev/null`,
-          `security list-keychains -d user -s ${IOS_KEYCHAIN}`,
-          `security find-identity -v -p codesigning ${IOS_KEYCHAIN} | grep -q 'Apple Distribution'`,
-        ].join(" && "),
-      },
-      {
-        name: `Install the App Store profile of ${app.identifier} and name it in the export options`,
-        env: { [app.profileSecret]: `\${{ secrets.${app.profileSecret} }}`, APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
-        run: [
-          `printf '%s' "$${app.profileSecret}" | base64 --decode > ${IOS_MOBILEPROVISION}`,
-          `security cms -D -i ${IOS_MOBILEPROVISION} -o ${IOS_PROFILE}`,
-          `test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' ${IOS_PROFILE})" = "$APPLE_TEAM_ID.${app.identifier}"`,
-          `/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.nfc.readersession.formats' ${IOS_PROFILE} | grep -qw TAG`,
-          `/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' ${IOS_PROFILE} > /dev/null`,
-          `uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' ${IOS_PROFILE})"`,
-          'mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"',
-          `cp ${IOS_MOBILEPROVISION} "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"`,
-          `cp ${IOS_MOBILEPROVISION} "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"`,
-          `/usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' -c "Add :provisioningProfiles:${app.identifier} string $uuid" "$RUNNER_TEMP/ios-upload/ExportOptions.plist"`,
-        ].join(" && "),
-      },
-      {
-        name: "Sign without uploading, and check that the app has its entitlements",
-        env: { APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
-        run: [
-          'cp "$RUNNER_TEMP/ios-upload/ExportOptions.plist" "$RUNNER_TEMP/check.plist"',
-          'plutil -replace destination -string export "$RUNNER_TEMP/check.plist"',
-          `xcodebuild -exportArchive ${IOS_ARCHIVE} -exportOptionsPlist "$RUNNER_TEMP/check.plist" -exportPath "$RUNNER_TEMP/check"`,
-          'unzip -q "$RUNNER_TEMP"/check/*.ipa -d "$RUNNER_TEMP/ipa"',
-          `codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/IamrealApp.app" > ${IOS_ENTITLEMENTS}`,
-          `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:0' ${IOS_ENTITLEMENTS})" = TAG`,
-          `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
-          `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' ${IOS_ENTITLEMENTS})" = applinks:${IOS_APP_DOMAIN}`,
-          `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
-          `test "$(/usr/libexec/PlistBuddy -c 'Print :application-identifier' ${IOS_ENTITLEMENTS})" = "$APPLE_TEAM_ID.${app.identifier}"`,
-        ].join(" && "),
-      },
-      {
-        name: "Sign and upload to App Store Connect",
-        env: {
-          APP_STORE_CONNECT_API_KEY_P8: "${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}",
-          APP_STORE_CONNECT_API_KEY_ID: "${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}",
-          APP_STORE_CONNECT_API_ISSUER_ID: "${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}",
+const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string; tested?: string }): YamlMap => {
+  const tested = testedParts(app.tested);
+  return {
+    ...tested.first,
+    build: {
+      ...tested.needs,
+      "runs-on": IOS_RUNNER,
+      "timeout-minutes": "30",
+      steps: [
+        tested.checkout,
+        { name: "Install the Rust of rust-toolchain.toml, with the iPhone's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios" },
+        { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+        { name: app.archive.name, "working-directory": "ios", run: app.archive.run },
+        {
+          name: "Sign the app ad hoc with its entitlements, for the export to read",
+          run: [
+            'codesign --force --sign - --timestamp=none --entitlements ios/Config/IamrealApp.entitlements "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
+            'codesign --verify "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
+          ].join(" && "),
         },
-        run: [
-          "umask 077",
-          `printf '%s\\n' "$APP_STORE_CONNECT_API_KEY_P8" > "$RUNNER_TEMP/key.p8"`,
-          `xcodebuild -exportArchive ${IOS_ARCHIVE} -exportOptionsPlist "$RUNNER_TEMP/ios-upload/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_API_ISSUER_ID"`,
-        ].join(" && "),
-      },
-    ],
-  },
-});
+        {
+          name: "Pack the archive, keeping its files' modes, with the export options",
+          run: 'mkdir "$RUNNER_TEMP/ios-upload" && tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/ios-upload/IamrealApp.xcarchive.tar" IamrealApp.xcarchive && cp ios/ExportOptions.plist "$RUNNER_TEMP/ios-upload/"',
+        },
+        { uses: uses("actions/upload-artifact"), with: { ...IOS_UPLOAD_ARTIFACT, "if-no-files-found": "error" } },
+      ],
+    },
+    upload: {
+      needs: "build",
+      "runs-on": IOS_RUNNER,
+      "timeout-minutes": "30",
+      environment: APP_ENVIRONMENT,
+      steps: [
+        { uses: uses("actions/download-artifact"), with: IOS_UPLOAD_ARTIFACT },
+        { name: "Unpack the archive", run: 'tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/ios-upload/IamrealApp.xcarchive.tar"' },
+        {
+          name: "Name the team in the export options",
+          env: { APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
+          run: 'test -n "$APPLE_TEAM_ID" && plutil -replace teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ios-upload/ExportOptions.plist"',
+        },
+        {
+          name: "Put the distribution certificate in a keychain of this job's own",
+          env: { IOS_DIST_P12_BASE64: "${{ secrets.IOS_DIST_P12_BASE64 }}", IOS_DIST_P12_PASSWORD: "${{ secrets.IOS_DIST_P12_PASSWORD }}" },
+          run: [
+            "umask 077",
+            `printf '%s' "$IOS_DIST_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"`,
+            'password="$(openssl rand -hex 24)"',
+            `security create-keychain -p "$password" ${IOS_KEYCHAIN}`,
+            `security set-keychain-settings -lut 21600 ${IOS_KEYCHAIN}`,
+            `security unlock-keychain -p "$password" ${IOS_KEYCHAIN}`,
+            `security import "$RUNNER_TEMP/dist.p12" -k ${IOS_KEYCHAIN} -f pkcs12 -P "$IOS_DIST_P12_PASSWORD" -T /usr/bin/codesign`,
+            'rm "$RUNNER_TEMP/dist.p12"',
+            `security set-key-partition-list -S 'apple-tool:,apple:' -s -k "$password" ${IOS_KEYCHAIN} > /dev/null`,
+            `security list-keychains -d user -s ${IOS_KEYCHAIN}`,
+            `security find-identity -v -p codesigning ${IOS_KEYCHAIN} | grep -q 'Apple Distribution'`,
+          ].join(" && "),
+        },
+        {
+          name: `Install the App Store profile of ${app.identifier} and name it in the export options`,
+          env: { [app.profileSecret]: `\${{ secrets.${app.profileSecret} }}`, APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
+          run: [
+            `printf '%s' "$${app.profileSecret}" | base64 --decode > ${IOS_MOBILEPROVISION}`,
+            `security cms -D -i ${IOS_MOBILEPROVISION} -o ${IOS_PROFILE}`,
+            `test "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' ${IOS_PROFILE})" = "$APPLE_TEAM_ID.${app.identifier}"`,
+            `/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.nfc.readersession.formats' ${IOS_PROFILE} | grep -qw TAG`,
+            `/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' ${IOS_PROFILE} > /dev/null`,
+            `uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' ${IOS_PROFILE})"`,
+            'mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"',
+            `cp ${IOS_MOBILEPROVISION} "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"`,
+            `cp ${IOS_MOBILEPROVISION} "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"`,
+            `/usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' -c "Add :provisioningProfiles:${app.identifier} string $uuid" "$RUNNER_TEMP/ios-upload/ExportOptions.plist"`,
+          ].join(" && "),
+        },
+        {
+          name: "Sign without uploading, and check that the app has its entitlements",
+          env: { APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID }}" },
+          run: [
+            'cp "$RUNNER_TEMP/ios-upload/ExportOptions.plist" "$RUNNER_TEMP/check.plist"',
+            'plutil -replace destination -string export "$RUNNER_TEMP/check.plist"',
+            `xcodebuild -exportArchive ${IOS_ARCHIVE} -exportOptionsPlist "$RUNNER_TEMP/check.plist" -exportPath "$RUNNER_TEMP/check"`,
+            'unzip -q "$RUNNER_TEMP"/check/*.ipa -d "$RUNNER_TEMP/ipa"',
+            `codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/IamrealApp.app" > ${IOS_ENTITLEMENTS}`,
+            `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:0' ${IOS_ENTITLEMENTS})" = TAG`,
+            `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
+            `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' ${IOS_ENTITLEMENTS})" = applinks:${IOS_APP_DOMAIN}`,
+            `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
+            `test "$(/usr/libexec/PlistBuddy -c 'Print :application-identifier' ${IOS_ENTITLEMENTS})" = "$APPLE_TEAM_ID.${app.identifier}"`,
+          ].join(" && "),
+        },
+        {
+          name: "Sign and upload to App Store Connect",
+          env: {
+            APP_STORE_CONNECT_API_KEY_P8: "${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}",
+            APP_STORE_CONNECT_API_KEY_ID: "${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}",
+            APP_STORE_CONNECT_API_ISSUER_ID: "${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}",
+          },
+          run: [
+            "umask 077",
+            `printf '%s\\n' "$APP_STORE_CONNECT_API_KEY_P8" > "$RUNNER_TEMP/key.p8"`,
+            `xcodebuild -exportArchive ${IOS_ARCHIVE} -exportOptionsPlist "$RUNNER_TEMP/ios-upload/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_API_ISSUER_ID"`,
+          ].join(" && "),
+        },
+      ],
+    },
+  };
+};
 export const IOS_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the production app and check it", run: './archive.sh "$RUNNER_TEMP/IamrealApp.xcarchive" "$GITHUB_RUN_NUMBER"' },
   identifier: "tw.iamreal.app",
   profileSecret: "IOS_APPSTORE_PROFILE_BASE64",
+  tested: IOS_TEST_UPLOAD_WORKFLOW,
 });
 export const IOS_TEST_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the test app and check it", run: './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"' },
@@ -983,10 +1048,13 @@ export const CACHE_JOBS: YamlMap = {
  * the test app (tw.iamreal.app.test), and put it on its internal testing
  * track of Google Play, when the maintainer starts it by hand
  * (workflow_dispatch) on main. A file for each app, so that their runs are
- * counted apart (the build number, ADR-0040). The two jobs of each, exactly,
- * the same but for the app (androidUploadJobs):
+ * counted apart (the build number, ADR-0040). The jobs of each, exactly,
+ * the same but for the app (androidUploadJobs), and the production app's
+ * first job, "tested" (above), which the build job needs:
  *
- * - build: no secret. It stops first when the run is not on main. Then
+ * - build: no secret. It stops first when the run is not on main, and
+ *   checks out main, or in the production app's the commit "tested" handed
+ *   on. Then
  *   the version (.github/workflows/android-version.sh: the date in Taiwan
  *   and the run's number, plus the app's number), the steps of the android
  *   check up to Gradle, and the app's bundle task with that version, which
@@ -1006,7 +1074,8 @@ export const CACHE_JOBS: YamlMap = {
  */
 export const UPLOAD_ANDROID_WORKFLOW = "upload-android.yml";
 export const UPLOAD_ANDROID_TEST_WORKFLOW = "upload-android-test.yml";
-export const UPLOAD_ANDROID_ON: Yaml = { workflow_dispatch: null };
+export const UPLOAD_ANDROID_TEST_ON: Yaml = { workflow_dispatch: null };
+export const UPLOAD_ANDROID_ON: Yaml = productionUploadOn(UPLOAD_ANDROID_TEST_WORKFLOW);
 export const UPLOAD_ANDROID_GROUP = "upload-android";
 export const UPLOAD_ANDROID_TEST_GROUP = "upload-android-test";
 /** The scripts of .github/workflows/ that the two upload workflows run. */
@@ -1026,6 +1095,8 @@ interface AndroidApp {
   /** The step's name for the upload, and the package on Google Play. */
   uploadStep: string;
   packageName: string;
+  /** For the production app: the test app's upload workflow, which must have succeeded on the commit built. */
+  tested?: string;
 }
 
 /** The two jobs of an app's upload workflow. */
@@ -1035,13 +1106,16 @@ function androidUploadJobs(app: AndroidApp): YamlMap {
   // Where the build job leaves the bundle (AGP's place for it), and where the upload job puts the signed one.
   const unsigned: YamlMap = { name: app.artifact, path: `android/app/build/outputs/bundle/${app.buildType}/${file}` };
   const signed = `signed/${file}`;
+  const tested = testedParts(app.tested);
   return {
+    ...tested.first,
     build: {
+      ...tested.needs,
       "runs-on": "ubuntu-24.04",
       "timeout-minutes": "30",
       steps: [
         { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' },
-        step("actions/checkout"),
+        tested.checkout,
         {
           name: app.versionStep,
           id: "version",
@@ -1089,6 +1163,7 @@ export const UPLOAD_ANDROID_JOBS: YamlMap = androidUploadJobs({
   artifact: "android-bundle",
   uploadStep: "Upload to Google Play's internal testing",
   packageName: "tw.iamreal.app",
+  tested: UPLOAD_ANDROID_TEST_WORKFLOW,
 });
 export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
   buildType: "trial",
@@ -1634,7 +1709,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === UPLOAD_ANDROID_WORKFLOW || f === UPLOAD_ANDROID_TEST_WORKFLOW) {
       const [group, jobs] = f === UPLOAD_ANDROID_WORKFLOW ? [UPLOAD_ANDROID_GROUP, UPLOAD_ANDROID_JOBS] : [UPLOAD_ANDROID_TEST_GROUP, UPLOAD_ANDROID_TEST_JOBS];
       // By hand only: no push, pull request or other workflow starts an upload.
-      if (!same(doc.on, UPLOAD_ANDROID_ON)) p(`not triggered by hand (workflow_dispatch) only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.on, f === UPLOAD_ANDROID_WORKFLOW ? UPLOAD_ANDROID_ON : UPLOAD_ANDROID_TEST_ON)) p(`not triggered by hand (workflow_dispatch) only, with the inputs written in test/workflows.ts: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group, "cancel-in-progress": "false" })) p(`concurrency is not group ${group}, one run at a time and none cancelled`);
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, jobs)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
@@ -1643,7 +1718,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === IOS_UPLOAD_WORKFLOW || f === IOS_TEST_UPLOAD_WORKFLOW) {
       const [group, jobs] = f === IOS_UPLOAD_WORKFLOW ? [IOS_UPLOAD_GROUP, IOS_UPLOAD_JOBS] : [IOS_TEST_UPLOAD_GROUP, IOS_TEST_UPLOAD_JOBS];
       // Started by hand only: not on a push, a pull request or any event a change can bring about.
-      if (!same(doc.on, IOS_UPLOAD_ON)) p(`not triggered by hand only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.on, f === IOS_UPLOAD_WORKFLOW ? IOS_UPLOAD_ON : IOS_TEST_UPLOAD_ON)) p(`not triggered by hand only, with the inputs written in test/workflows.ts: ${JSON.stringify(doc.on)}`);
       if (!same(doc.env, { DEVELOPER_DIR: IOS_DEVELOPER_DIR })) p("the env at the top is not the one in test/workflows.ts");
       if (!same(doc.concurrency, { group, "cancel-in-progress": "false" })) p(`concurrency is not group ${group}, one run at a time and none cancelled`);
       if (!same(doc.jobs, jobs)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);

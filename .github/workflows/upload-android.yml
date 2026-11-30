@@ -1,16 +1,28 @@
 # Builds the production app of Android (tw.iamreal.app) and puts it on
 # Google Play's internal testing track (ADR-0036, ADR-0040), when the
-# maintainer starts it by hand on main: Actions, upload-android, "Run
-# workflow"; or `gh workflow run upload-android.yml --ref main`. A push or a
-# merge uploads nothing. Until launch the build talks to the test site and
+# maintainer starts it by hand on main, with the commit to build: Actions,
+# upload-android, "Run workflow"; or
+# `gh workflow run upload-android.yml --ref main -f commit=<SHA>`. A push or
+# a merge uploads nothing. The commit must be one of main that
+# upload-android-test.yml uploaded the test app from (#641, ADR-0040), so
+# that the production app is the code tested with the test app; the rest
+# of the run (this file, the scripts of the upload job) is main's, where the
+# run was started. Until launch the build talks to the test site and
 # signs for the test log (android/README.md, the section on the three apps);
 # the checks of the bundle in android/app/build.gradle.kts stop it
 # otherwise. The test app has a workflow of its own,
 # upload-android-test.yml. .github/README.md has the details;
-# worker/test/workflows.ts holds this file's two jobs, exactly, and
+# worker/test/workflows.ts holds this file's three jobs, exactly, and
 # worker/test/workflows.test.ts checks this file against them.
 #
-# "build" has no secret. It stops first when the run is not on main. It
+# "tested" has no secret; its token may read the code and the runs. It stops
+# when the run is not on main, then, in a checkout of main with its whole
+# history, tested-commit.sh stops unless the commit is in main's history and
+# a run of upload-android-test.yml on main succeeded on it, each with its own
+# message, and hands the commit's whole SHA on.
+#
+# "build" has no secret. It stops first when the run is not on main, and
+# checks out the commit "tested" handed on. It
 # gives the build its version: the date in Taiwan, 2026.11.21, the same for
 # every run of a day, and the run's number as the build number
 # (android-version.sh), below 1,000,000 (the test app's start there). It
@@ -35,6 +47,11 @@ name: upload-android
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -50,7 +67,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tested:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.tested.outputs.commit }}
+    steps:
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The commit is in main's history, and upload-android-test.yml uploaded the test app from it
+        id: tested
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/tested-commit.sh upload-android-test.yml "$COMMIT"
+
   build:
+    needs: tested
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -59,6 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.tested.outputs.commit }}
       - name: The version, the date in Taiwan, and the run's number
         id: version
         run: bash .github/workflows/android-version.sh "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 0 >> "$GITHUB_OUTPUT"

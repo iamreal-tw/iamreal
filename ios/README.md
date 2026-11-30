@@ -369,13 +369,17 @@ agent 不碰卡片；這一節由維護者用自己的卡片和 iPhone 照著做
 正式 app（Release，`tw.iamreal.app`）和測試 app（TestApp，`tw.iamreal.app.test`）只從 GitHub Actions 上傳（ADR-0036、ADR-0040），各一個工作流程：`.github/workflows/upload-ios.yml` 和 `upload-ios-test.yml`。兩個一樣只能手動觸發，維護者或維護者電腦上的 coding agent 在 `main` 上觸發：
 
 ```
-gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main        # 正式 app
-gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main   # 測試 app
+gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main -f commit=<提交>   # 正式 app
+gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main                # 測試 app
 ```
 
-合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼），用同一個 environment `app-test`、同一把金鑰。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
+測試 app 建最新的 `main`；正式 app 建給的提交，那個提交要先上傳過測試 app，否則第一個工作 `tested` 在建置之前就停（「發正式版」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）。
 
-### 兩個工作
+合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程用同一個 environment `app-test`、同一把金鑰。`build` 除了取出的提交（正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`），只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼）；`upload` 只差在描述檔和核對的識別碼；正式 app 在它們前面多一個 `tested`（下面「發正式版」）。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
+
+### 工作
+
+正式 app 的 `upload-ios.yml` 在這兩個工作前面多一個 `tested`，在 Ubuntu 的 runner 上確認給的提交上傳過測試 app（[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）；測試 app 沒有。
 
 | | `build` | `upload` |
 |---|---|---|
@@ -430,6 +434,33 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main   # 測
 
 - **出口管制的加密問題：已經寫在 `Config/Info.plist`，不用每個 build 回答。** App Store Connect 問「App 會使用哪種加密演算法？」，維護者 2026-11-27 對 build 3 選「未使用上方提及的任一種演算法」：app 拿來保密的加密只有連伺服器的 HTTPS（`URLSession`）和卡片安全通道的 AES-128、AES-CMAC（`App/CardChannel.swift` 經由系統的 CommonCrypto），都是系統的加密；`device-core/` 執行的只有雜湊、驗簽章和零知識證明。連結進來的零知識證明程式庫裡有 AES 的實作（Noir 的求解器依賴的 `aes`、`cbc` 套件，Barretenberg 的 `AES128Constraint`），但我們的電路沒有用 AES，這段程式不會執行，也不拿來保護任何資料；維護者知道這一點，仍然選上面那個答案（2026-11-28）。所以 `ITSAppUsesNonExemptEncryption` 是 `NO`：Apple 寫 `NO` 表示 app「including any third-party libraries you link against—either uses no encryption, or only uses encryption that’s exempt from export compliance requirements」（[ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)）。app 改用別的加密、或電路用到 AES 時，回頭重看這一項。
 - **對外測試的群組**：第一個 build 上傳之後才能建，關掉截圖回饋（#161）。
+
+## 發正式版
+
+正式 app 上傳的 build，一定是從上傳過測試 app 的那一個提交建置的（ADR-0040「誰上傳、誰發布」）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在給測試者的 TestFlight）也一樣，先用同一個提交上傳一次測試 app。
+
+1. 要發的改動合併到 `main`
+2. 上傳測試 app（`gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main`），從 TestFlight 裝，在測試網站上測
+3. 用同一個提交上傳正式 app，到 TestFlight。測試 app 那次上傳的提交，在那次執行的頁面上看得到，也可以這樣列出來：
+
+   ```
+   gh run list --repo iamreal-tw/iamreal --workflow upload-ios-test.yml --branch main --status success --limit 5 --json headSha,createdAt,url
+   gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main -f commit=<提交>
+   ```
+
+   給的提交不在 `main` 的歷史裡，或 `upload-ios-test.yml` 沒有在它上面成功跑過，第一個工作 `tested` 就停下來，訊息寫出停下的原因
+4. 從 TestFlight 裝那一個 build，在正式網站上照下面的清單試
+5. 在 App Store Connect 用那一個 build 送 App Store 審查
+6. 在那個提交推標籤 `ios/v…`（ADR-0036「版本號和標籤」）
+
+清單（從商店裝的那一個 build，維護者用自己的手機和卡片）：
+
+1. 打開 app，看版本：「設定」的「版本」是「日期（build 號碼）」（`design/copy/app.md`「設定」）。日期是正式 app 上傳那天的台灣日期，build 號碼是 `upload-ios.yml` 那次執行的編號；再到 TestFlight 裡核對同一個 build 號碼
+2. 讀卡（app 的第 2 步）
+3. 查卡片現況（app 的第 4 步「你的帳號」）
+4. 用維護者自己的卡片再次過卡，走到最後。這會寫進一筆真的紀錄，只更新上次過卡日，不用掉更換的次數。卡片在那一份證明紀錄上還沒有宣告時（例如正式網站第一次發版），這一步是新宣告
+
+上線前正式 app 還連測試網站，清單第 4 項寫進的是測試的證明紀錄；清單照樣走一次。
 
 ## 工具和版本
 
