@@ -187,6 +187,10 @@ describe("the page of a card", () => {
     }
     // Asked again, it is the same: kept by this data centre's cache or drawn again.
     assert.equal((await worker.fetch(path)).status, 200);
+    // Withdrawn from every account: the same address is the 404 page, though a cache holds the image.
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", c, "threads:alice"), r("2026-11-10", c)]);
+    assert.equal((await worker.fetch(path)).status, 404, "withdrawn: no image of the card, cached or not");
   });
 
   test("the image's address changes with what is drawn on it: an old version or none is redirected (302) to the one now", async () => {
@@ -202,7 +206,8 @@ describe("the page of a card", () => {
     const after = cardVersion("bob", "2026-11-10", 1);
     assert.notEqual(after, before);
     assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${after}"`));
-    for (const old of [`?v=${"0".repeat(12)}`, "", "?v="]) {
+    // The version before the change too: an address that was the card's once, which a cache may hold.
+    for (const old of [`?v=${before}`, `?v=${"0".repeat(12)}`, "", "?v="]) {
       const res = await worker.fetch(`/p/${CARD_A}/card.png${old}`, { redirect: "manual" });
       assert.equal(res.status, 302, `card.png${old}`);
       assert.equal(res.headers.get("location"), `/p/${CARD_A}/card.png?v=${after}`);

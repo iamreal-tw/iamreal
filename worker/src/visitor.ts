@@ -45,7 +45,7 @@
 // the back end itself fails, one line says which kind of page and where,
 // never the short ID, the account or anything else of the address.
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
+import { CARD_IMAGE_CACHE, EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
@@ -195,52 +195,41 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
 }
 
 /**
- * How long the image of a card at the address with its version may be kept:
- * as long as a cache will, as the version changes with everything drawn on
- * it (pages/card-image.ts, `cardImageVersion`).
- */
-export const CARD_IMAGE_CACHE = "public, max-age=31536000, immutable";
-
-/**
  * `GET /p/<short ID>/card.png?v=<version>`: the link preview's image of the
  * card of a short ID that has one (pages/proof.ts, `cardImageOf`), a PNG
  * drawn when it is asked for (#694). The short ID must be in its one
- * spelling. With the card's version now, the image, kept by any cache for
- * a year; and by this data centre's cache (the Cache API), so that the
- * image of a version is drawn once there and the proof log is not asked
- * again. With another version or none, a redirect (302) to the address
- * with the version now: a platform that kept an old address gets the card
- * as it is now, which says its own date. A short ID that does not read or
- * resolves to no such card is the 404 page; only a short ID that reads is
- * asked of the proof log.
+ * spelling. The proof log is asked every time, as for the page: a short ID
+ * that does not read, or that resolves to no such card now (withdrawn from
+ * every account, two cards, none), is the 404 page, whatever any cache
+ * holds. With another version than the card's now, or none, a redirect
+ * (302) to the address with the version now: a platform that kept an old
+ * address gets the card as it is now, which says its own date. With the
+ * version now, the image, kept by any cache for a year; this data centre's
+ * cache (the Cache API) keeps it too, so that the image of a version is
+ * drawn once there.
  */
 async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
-  const { pathname } = url;
-  const version = url.searchParams.get("v");
-  const typed = typedAfter(pathname, "/p/").replace(/\/card\.png$/, "");
+  const typed = typedAfter(url.pathname, "/p/").slice(0, -"/card.png".length);
   const short = readShortIdInUrl(typed);
   if (short === null || short !== typed) return page(site, 404, notFoundPage());
-  // Kept by the address with the version only: another query is the same image.
-  const kept = version === null ? null : new Request(`${url.origin}${cardImagePath(short, version)}`);
-  const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
-  if (kept !== null && cache !== null) {
-    const hit = await cache.match(kept);
-    if (hit !== undefined) return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE }, body: new Uint8Array(await hit.arrayBuffer()) };
-  }
   const found = await ask(() => parts.pageData.cards(short));
-  let png: Uint8Array;
+  const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
   try {
     const image = cardImageOf(found);
     if (image === null) return page(site, 404, notFoundPage());
     const now = await cardImageVersion(image);
-    if (version !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
-    png = await cardImagePng(image);
+    if (url.searchParams.get("v") !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
+    // Kept by the address with the version only: another query is the same image.
+    const kept = new Request(`${url.origin}${cardImagePath(short, now)}`);
+    const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
+    const hit = cache === null ? undefined : await cache.match(kept);
+    if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
+    const png = await cardImagePng(image);
+    if (cache !== null) await cache.put(kept, new Response(png, { headers }));
+    return { status: 200, headers, body: png };
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
-  const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
-  if (kept !== null && cache !== null) await cache.put(kept, new Response(png, { headers }));
-  return { status: 200, headers, body: png };
 }
 
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */

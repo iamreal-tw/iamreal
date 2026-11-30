@@ -500,7 +500,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 |---|---|---|
 | `/` | 首頁（`design/copy/home.md`） | Worker 產生，兩個數字問證明紀錄 |
 | `/p/<短編號>` | 島民證明（`design/copy/proof-page.md`） | Worker 產生，問證明紀錄 |
-| `/p/<短編號>/card.png?v=<版本號>` | 這張島民證明的連結預覽圖（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)），PNG | Worker 畫，問證明紀錄；這個資料中心的快取有就不問 |
+| `/p/<短編號>/card.png?v=<版本號>` | 這張島民證明的連結預覽圖（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)），PNG | Worker 畫，問證明紀錄；這個資料中心的快取有就不重畫 |
 | `/threads/@<名稱>` | 查詢頁（`design/copy/account-page.md`） | Worker 產生，名稱合 Threads 的格式才問證明紀錄 |
 | `/proof-log` | 證明紀錄頁（`design/copy/proof-log-page.md`）：`?q=` 是查詢框，`?after=` 是「更多」 | Worker 產生，兩個數字和清單一次問證明紀錄；查詢框轉到查詢頁時不問 |
 | `/faq` | 常見問題（`design/copy/faq.md`） | Worker 產生，不問證明紀錄 |
@@ -567,10 +567,11 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 
 **送圖。** `GET`、`HEAD` `/p/<短編號>/card.png`：
 
-- 短編號要是標準寫法；讀不成、不是標準寫法、對不到這樣的卡，回「找不到這一頁」（`404`）。只有讀得成的才問證明紀錄
-- `v` 和現在的版本號相同：回 PNG（`image/png`），`Cache-Control: public, max-age=31536000, immutable`，帶訪客頁面的標頭。同一個版本號的圖永遠相同，所以可以放一年
-- `v` 是別的或沒有：轉（`302`）到現在的版本號，快取 60 秒。平台留著舊的網址時，拿到的是現在的卡，卡上寫著它自己的日期
-- 有版本號的請求先查這個資料中心的快取（Cache API，`caches.default`，鍵是帶版本號的網址），有就直接送，不問證明紀錄、不重畫；沒有才畫，畫完放進去。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。快取的請求一樣算在照 IP 的「頁面」那一類
+- 短編號要是標準寫法；讀不成、不是標準寫法的，不問證明紀錄，回「找不到這一頁」（`404`）
+- 讀得成的，每一次都問證明紀錄，和島民證明頁一樣。現在對不到這樣的卡（全部收回、對到兩張以上、找不到），回 `404`，不管哪裡的快取存著舊的圖
+- `v` 和現在的版本號相同：回 PNG（`image/png`），`Cache-Control: public, max-age=31536000, immutable`（`src/headers.ts` 的 `CARD_IMAGE_CACHE`），帶訪客頁面的標頭。同一個版本號的圖永遠相同，所以可以放一年
+- `v` 是別的（包括以前對過的版本號）或沒有：轉（`302`）到現在的版本號，快取 60 秒。平台留著舊的網址時，拿到的是現在的卡，卡上寫著它自己的日期
+- 版本號對了，才查這個資料中心的快取（Cache API，`caches.default`，鍵是帶版本號的網址）：有就直接送，不重畫；沒有才畫，畫完放進去。快取省的是畫圖，不省問證明紀錄。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。圖的請求一樣算在照 IP 的「頁面」那一類
 - 後端出錯的那一行，`page` 是 `card_image`
 
 **怎麼畫。** 收到請求時在 Worker 裡畫，沒有引用別人的程式：
@@ -587,7 +588,7 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 | Node 25，畫一張（`drawCardImage`） | 12 ms |
 | Node 25，寫成 PNG（`png`，約 100 KB） | 19 ms |
 | 本機的 workerd，第一次要一張圖（問證明紀錄、畫、寫 PNG、放進快取），從測試的程序經 HTTP 量 | 55 ms（12 張：32 到 186 ms） |
-| 本機的 workerd，再要同一張（快取有） | 7 ms |
+| 本機的 workerd，再要同一張（快取有；這是改成每次都問證明紀錄之前量的） | 7 ms |
 | 本機的 workerd，島民證明頁（多算一次版本號） | 8 ms |
 
 本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心只畫一次；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。

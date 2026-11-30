@@ -78,6 +78,9 @@ function titleOf(cards: readonly PageCard[]): string {
   return account === null ? "這張島民證明現在沒有任何帳號" : claimSentence(account);
 }
 
+/** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
+const overThreeMonths = (card: PageCard, today: number): boolean => today - card.lastCardProof > RECENT_DAYS;
+
 /**
  * The line right under the card when the last card proof is more than
  * RECENT_DAYS before today, by Taiwan's date: the days the home page's count
@@ -85,7 +88,7 @@ function titleOf(cards: readonly PageCard[]): string {
  */
 function staleLine(card: PageCard, today: number): Html {
   const days = today - card.lastCardProof;
-  return days > RECENT_DAYS ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
+  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
 /**
@@ -163,7 +166,7 @@ export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null 
   const card = cards[0]!;
   const account = currentOf(card);
   if (account === null) return null;
-  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: today - card.lastCardProof > RECENT_DAYS ? "three-months" : "none" };
+  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
 }
 
 /**

@@ -19,7 +19,7 @@
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
 import { CARD_CHECKS, CARD_NAME, CARD_SAY, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, TICK_DRAWING, accountSize, claimSentence, islandDots, ordinalWords } from "./proof-card.ts";
-import { Canvas, type Colour, type Outline, circle, colour, outward, pathOutlines, png, reversed, roundLine, roundedRect } from "../raster.ts";
+import { Canvas, type Colour, type Outline, circle, colour, pathOutlines, png, roundLine, roundedRect, roundedRectBorder } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
 export const IMAGE_WIDTH = 1200;
@@ -190,7 +190,7 @@ export function drawCardImage({ words, face, over }: CardImage): Canvas {
   canvas.fill(islandDots().map((d) => circle(x0 + d.x * unit, y0 + d.y * unit, 6 * unit)), c("--proof"));
   // The frame, inside the card's edge (border-box).
   const border = 1.5 * k;
-  canvas.fill([outward(roundedRect(x0, y0, W, H, radius)), reversed(roundedRect(x0 + border, y0 + border, W - 2 * border, H - 2 * border, radius - border))], ink);
+  canvas.fill(roundedRectBorder(x0, y0, W, H, radius, border), ink);
 
   // The words, in the content box, in its hundredths (cqw).
   const s = (W - 2 * border) / 100;
@@ -228,12 +228,9 @@ export function drawCardImage({ words, face, over }: CardImage): Canvas {
     const { x, y: by, size, radius: r } = TICK_DRAWING.box;
     const stroke = TICK_DRAWING.stroke * u;
     const half = stroke / 2;
+    // The box's stroke is centred on its edge (SVG): a border just inside the box made larger by half the stroke.
     canvas.fill(
-      [
-        outward(roundedRect(left + x * u - half, tickTop + by * u - half, size * u + stroke, size * u + stroke, r * u + half)),
-        reversed(roundedRect(left + x * u + half, tickTop + by * u + half, size * u - stroke, size * u - stroke, r * u - half)),
-        ...roundLine(TICK_DRAWING.tick.map(at), stroke),
-      ],
+      [...roundedRectBorder(left + x * u - half, tickTop + by * u - half, size * u + stroke, size * u + stroke, r * u + half, stroke), ...roundLine(TICK_DRAWING.tick.map(at), stroke)],
       ink,
     );
     const text = `${day}　${check}`;

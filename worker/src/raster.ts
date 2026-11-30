@@ -78,10 +78,9 @@ export function roundedRect(x: number, y: number, w: number, h: number, r: numbe
   return out;
 }
 
-/** The line of an outline `width` wide, centred on it: the outer edge and, going the other way, the inner (two outlines of one shape). For a rounded rectangle. */
-export function roundedRectLine(x: number, y: number, w: number, h: number, r: number, width: number): Outline[] {
-  const half = width / 2;
-  return [outward(roundedRect(x - half, y - half, w + width, h + width, r + half)), reversed(roundedRect(x + half, y + half, w - width, h - width, Math.max(0, r - half)))];
+/** A border `width` wide just inside a rectangle with corners of radius `r`: its outer edge clockwise and its inner edge the other way (two outlines of one shape). */
+export function roundedRectBorder(x: number, y: number, w: number, h: number, r: number, width: number): Outline[] {
+  return [outward(roundedRect(x, y, w, h, r)), reversed(roundedRect(x + width, y + width, w - 2 * width, h - 2 * width, Math.max(0, r - width)))];
 }
 
 /** A line through `points`, `width` wide, with round ends and joins: a piece for each segment and a circle at each point, all clockwise. */
