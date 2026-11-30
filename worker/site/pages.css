@@ -3382,7 +3382,7 @@ body.check .pair .side .account {
   font-weight: 800;
   line-height: 1.1;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 body.check .pair.differ .side .account {
@@ -4039,6 +4039,11 @@ body.account-not-a-name .title {
 
   body.check .point h3 {
     font-size: var(--size-h3-phone);
+  }
+
+  /* An account is never broken, @alice_ never leaves its _ on a line of its own: on a narrow phone it is smaller. */
+  body.check .pair .side .account {
+    font-size: min(30px, 7.7vw);
   }
 
   body.check .sketch,
