@@ -2005,9 +2005,9 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 ### 要測「今天已經過卡」停下之後的畫面
 
 1. Cloudflare 的儀表板：Workers & Pages → `iamreal-test` → Settings → Variables and Secrets，把 `TEST_DAILY_LIMIT` 改成 `1`（純文字），按 Deploy
-2. 確認改了：`curl -s https://test.iamreal.tw/faq | grep -o '一張卡片一天最多過卡 [0-9]* 次。'` 印出「一張卡片一天最多過卡 1 次。」
+2. 確認改了：`curl -s https://test.iamreal.tw/faq | grep -o '同一張自然人憑證，一天最多只能取得或更新島民證明 [0-9]* 次。'` 印出「同一張自然人憑證，一天最多只能取得或更新島民證明 1 次。」
 3. 用真卡片在手機上過卡一次，同一天再過卡一次：第二次到第 4 步就停在「今天已經過卡」那一頁（`design/copy/card-proof.md`），走過它的「重新掛上連結」和「回到開頭」。畫面上的次數在 [#603](https://github.com/iamreal-tw/iamreal/issues/603) 改好之前照舊寫「3 次」
-4. 測完同一個地方改回 `20`，按 Deploy，再跑一次第 2 步的指令，印出「一張卡片一天最多過卡 20 次。」
+4. 測完同一個地方改回 `20`，按 Deploy，再跑一次第 2 步的指令，印出「同一張自然人憑證，一天最多只能取得或更新島民證明 20 次。」
 
 改成 `1` 的這段時間，其他測試的人也是過卡一次就停。
 
