@@ -18,7 +18,7 @@ final class FeedbackTests: XCTestCase {
 
     private var copy: Copy!
     private var appCopy: Copy!
-    private let device = FeedbackDevice(appVersion: "2026.11.21", osVersion: "18.1", model: "iPhone15,2")
+    private let device = FeedbackDevice(appVersion: "2026.11.21", appBuild: "1000042", osVersion: "18.1", model: "iPhone15,2")
 
     override func setUpWithError() throws {
         copy = Copy(json: try Repository.data("design/copy/card-proof.json"))
@@ -172,7 +172,7 @@ final class FeedbackTests: XCTestCase {
             "送出",
         ])
         // What is sent of the device is not listed on the form: the privacy page says it (#634).
-        XCTAssertFalse(form.texts.contains { $0.contains("iPhone15,2") || $0.contains("2026.11.21") })
+        XCTAssertFalse(form.texts.contains { $0.contains("iPhone15,2") || $0.contains("2026.11.21") || $0.contains("1000042") })
         XCTAssertEqual(form.privacyLine.before + "{privacy}" + form.privacyLine.after, appCopy("feedback.privacy_line"))
         // What a screen reader reads of the thumbnail and of its 移除 (feedback.md, "選好的截圖"): not on the screen.
         XCTAssertEqual(form.names(of: 0), FeedbackForm.Names(thumbnail: "截圖 1", remove: "移除截圖 1"))
@@ -188,9 +188,19 @@ final class FeedbackTests: XCTestCase {
 
     func testTheDeviceLeavesOutWhatIsNotSent() {
         // By the core's rule (idc_feedback_device), the counts' own.
-        let none = FeedbackDevice(appVersion: "dev", osVersion: "18.1 beta", model: "Alice's iPhone")
+        let none = FeedbackDevice(appVersion: "dev", appBuild: "1.0", osVersion: "18.1 beta", model: "Alice's iPhone")
         XCTAssertEqual(none.fields, ["client": "ios"])
-        XCTAssertEqual(device.fields, ["client": "ios", "app_version": "2026.11.21", "os_version": "18.1", "model": "iPhone15,2"])
+        XCTAssertEqual(device.fields, ["client": "ios", "app_version": "2026.11.21", "app_build": "1000042", "os_version": "18.1", "model": "iPhone15,2"])
+        for wrong in ["12345678", "1.0.1", "-1", ""] {
+            XCTAssertNil(FeedbackDevice(appVersion: "", appBuild: wrong, osVersion: "", model: "").appBuild, wrong)
+        }
+    }
+
+    /// The settings write the date and the build number (app.md, "設定");
+    /// the development build `dev` alone.
+    func testTheSettingsWriteTheVersionWithItsBuildNumber() {
+        XCTAssertEqual(SettingsScreen.version(appCopy: appCopy, version: "2026.11.30", build: "1000042", development: false), "2026.11.30（1000042）")
+        XCTAssertEqual(SettingsScreen.version(appCopy: appCopy, version: "2026.11.20", build: "2000000", development: true), "dev")
     }
 
     // The keyboard -----------------------------------------------------------------------
@@ -452,7 +462,7 @@ final class FeedbackTests: XCTestCase {
         let (json, type) = Feedback.body(message: "第 3 步一直轉圈。", email: "alice@example.com", device: device, screenshots: [])
         XCTAssertEqual(type, "application/json")
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: json) as? [String: String])
-        XCTAssertEqual(object, ["message": "第 3 步一直轉圈。", "email": "alice@example.com", "client": "ios", "app_version": "2026.11.21", "os_version": "18.1", "model": "iPhone15,2"])
+        XCTAssertEqual(object, ["message": "第 3 步一直轉圈。", "email": "alice@example.com", "client": "ios", "app_version": "2026.11.21", "app_build": "1000042", "os_version": "18.1", "model": "iPhone15,2"])
         let shot = try XCTUnwrap(Screenshot.makeAnew(Self.picture(width: 300, height: 200)))
         let (form, formType) = Feedback.body(message: "x", email: nil, device: device, screenshots: [shot], boundary: "b0undary")
         XCTAssertEqual(formType, "multipart/form-data; boundary=b0undary")
@@ -493,6 +503,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(feedback["device"] as? [String: String], phone.fields)
         XCTAssertEqual(phone.fields["client"], "ios")
         XCTAssertNotNil(phone.fields["os_version"])
+        XCTAssertEqual(phone.fields["app_build"], "2000000", "the development build's build number (the project file's Debug)")
         XCTAssertNotNil(phone.fields["model"], "the simulator's model")
         let raw = String(decoding: try JSONSerialization.data(withJSONObject: feedback), as: UTF8.self)
         XCTAssertNil(raw.range(of: #"[0-9a-f]{32}"#, options: .regularExpression), "no ID of any kind")

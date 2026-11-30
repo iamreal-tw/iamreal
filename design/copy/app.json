@@ -71,6 +71,7 @@
     "next_none": "下次過卡完成後排",
     "about": "關於",
     "version": "版本",
+    "version_value": "{app_version}（{app_build}）",
     "feedback": "提供回饋",
     "faq": "常見問題",
     "privacy": "隱私權說明"

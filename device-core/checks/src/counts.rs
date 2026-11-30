@@ -446,12 +446,13 @@ pub fn read_count<'a>(count: &[(&'a str, &'a str)]) -> Option<Vec<(&'static str,
 /// The device's fields of a feedback an app sends (docs/api/feedback.md):
 /// its client (`android` or `ios`), and the system's version, the app's
 /// version and the phone's model, the same as its counts send them
-/// ([`to_send`]): one not in its format is left out, not shortened or
-/// rewritten. In the order of spec/counts.md's table. `None` for a client
-/// that is not an app's, no client, or a member that is none of these:
-/// a fault of the app's program.
+/// ([`to_send`]); and the app's build number, which its counts do not
+/// carry ([`is_build`]). One not in its format is left out, not shortened
+/// or rewritten. In the order of spec/counts.md's table, the build number
+/// after the app's version. `None` for a client that is not an app's, no
+/// client, or a member that is none of these: a fault of the app's program.
 pub fn feedback_device<'a>(fields: &[(&'a str, &'a str)]) -> Option<Vec<(&'static str, &'a str)>> {
-    const ORDER: [&str; 4] = ["client", "os_version", "app_version", "model"];
+    const ORDER: [&str; 5] = ["client", "os_version", "app_version", "app_build", "model"];
     if fields.iter().any(|(name, _)| !ORDER.contains(name)) {
         return None;
     }
@@ -460,15 +461,23 @@ pub fn feedback_device<'a>(fields: &[(&'a str, &'a str)]) -> Option<Vec<(&'stati
     let mut kept = vec![("client", client)];
     for name in &ORDER[1..] {
         let Some(v) = value(name) else { continue };
-        if if *name == "model" {
-            is_model(v)
-        } else {
-            is_version(v)
-        } {
+        let in_format = match *name {
+            "model" => is_model(v),
+            "app_build" => is_build(v),
+            _ => is_version(v),
+        };
+        if in_format {
             kept.push((name, v));
         }
     }
     Some(kept)
+}
+
+/// An app's build number (docs/api/feedback.md, "A build number"): 1 to 7
+/// decimal digits, Android's `versionCode`, iOS's `CFBundleVersion`. Only a
+/// feedback carries it, not a count.
+pub fn is_build(v: &str) -> bool {
+    (1..=7).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The count a client sends, from what it has: a value of the phone's or

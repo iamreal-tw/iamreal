@@ -431,6 +431,15 @@ describe("a feedback is shown as text", () => {
     }
   });
 
+  test("an app's build number is written with its version, as the settings write it", async () => {
+    const day = time.toISOString().slice(0, 10);
+    const name = `${day}T01:02:04Z-0123456789abcdee`;
+    await worker.putInConnectionLogBucket(`feedback/${day}/${name}.json`, `${JSON.stringify({ received: `${day}T01:02:04Z`, message: "提醒沒有響", email: null, device: { client: "ios", os_version: "18.1", app_version: "2026.11.30", app_build: "1000042", model: "iPhone15,2" } })}\n`);
+    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    assert.ok(visible(body).includes("app 版本 2026.11.30（1000042） 手機型號 iPhone15,2"), visible(body));
+    assert.ok(!visible(body).includes("build"), visible(body));
+  });
+
   test("the pages have no script, no inline style and nothing of another site but links to issues", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
