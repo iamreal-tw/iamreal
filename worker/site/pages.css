@@ -781,8 +781,9 @@ body.home main ol {
   list-style: none;
 }
 
-/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof, what each picture shows. */
+/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows. */
 body.home .sr,
+body.check .sr,
 body.hang .sr {
   position: absolute;
   width: 1px;
@@ -3348,13 +3349,113 @@ body.check .point p {
   margin: 0;
 }
 
+body.check .point .sketch {
+  margin-top: 20px;
+}
+
+/* The picture of point 2 (check.md, 示意圖): two rows of the two accounts side by side with ＝ or ≠ between them, a thin
+   line between the rows, the second row's accounts in the secondary colour. Nothing marks an account. */
+body.check .pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+body.check .pair + .pair {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+body.check .pair .side .label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--mute);
+}
+
+body.check .pair .side .account {
+  display: block;
+  font-size: 30px;
+  font-weight: var(--weight-account);
+  line-height: 1.1;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+body.check .pair.differ .side .account {
+  color: var(--mute);
+}
+
+body.check .pair .relation {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: 28px;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+/* The picture of point 3: each domain a row, its mark in an ink ring on the left (the body's typeface: the headings'
+   has no ✕); the right one in a thick ink frame and bold, the wrong ones in a thin frame in the secondary colour. */
+body.check .domain-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+body.check .sketch .domain-row + .domain-row,
+body.check .sketch .domain-note + .domain-row {
+  margin-top: 12px;
+}
+
+body.check .domain-row .mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--bg);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+
+body.check .domain-row .domain {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--bg);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+
+body.check .domain-row.right .domain {
+  border: 2px solid var(--ink);
+  color: var(--ink);
+}
+
+body.check .sketch .domain-note {
+  margin-top: 4px;
+  padding-left: 46px;
+}
+
 body.check .verify-line {
   margin: 40px 0 0;
 }
 
-/* The pictures of hanging a proof ------------------------------------------- */
+/* The pictures of hanging a proof and of how to check a proof ----------------- */
 
-/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and raspberry where to press (below). */
+/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below). */
+body.check .sketch,
 body.hang .sketch {
   margin: 0;
   padding: 24px;
@@ -3362,6 +3463,7 @@ body.hang .sketch {
   border-radius: var(--radius-panel);
 }
 
+body.check .sketch figcaption,
 body.hang .sketch figcaption {
   margin: 0 0 16px;
   font-size: var(--size-small);
@@ -3369,10 +3471,12 @@ body.hang .sketch figcaption {
   color: var(--mute);
 }
 
+body.check .sketch p,
 body.hang .sketch p {
   margin: 0;
 }
 
+body.check .sketch .sketch-note,
 body.hang .sketch .sketch-note {
   margin-top: 16px;
   font-size: 16px;
@@ -3937,6 +4041,12 @@ body.account-not-a-name .title {
     font-size: var(--size-h3-phone);
   }
 
+  /* An account is never broken, @alice_ never leaves its _ on a line of its own: on a narrow phone it is smaller. */
+  body.check .pair .side .account {
+    font-size: min(30px, 7.7vw);
+  }
+
+  body.check .sketch,
   body.hang .sketch {
     padding: 20px 16px;
   }
