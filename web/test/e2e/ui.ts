@@ -359,10 +359,28 @@ const step = (name: string) => `document.querySelector('[data-step="${name}"]')`
  */
 const withoutReport = (text: string): string => (text.endsWith(`\n${C.stops.report}`) ? text.slice(0, -(C.stops.report.length + 1)) : text);
 const messageText = async () => withoutReport(await page.text("[data-message]"));
-const waitStep = (name: string, what: string, ms = 30_000) => page.waitFor(step(name), what, ms);
+/**
+ * The screens whose header is one link to the home page, as on the visitor pages: the choice of a way, step 1 and the
+ * last step, where leaving loses nothing. On steps 2 to 6 the header is not a link (card-proof.md, on every step).
+ */
+const HOME_IN_HEADER = new Set(["choose", "before", "done"]);
+async function checkHeader(name: string, what: string, p: Page = page): Promise<void> {
+  const links = await p.eval<{ href: string | null; target: string; mark: boolean; name: string; site: string }[]>(`[...document.querySelectorAll("header a")].map((a) => ({
+    href: a.getAttribute("href"), target: a.target, mark: !!a.querySelector("svg"),
+    name: a.querySelector("b")?.textContent ?? "", site: a.querySelector("[data-site]")?.textContent ?? "",
+  }))`);
+  const home = [{ href: "/", target: "", mark: true, name: C.common.service_name, site: C.common.site_name }];
+  if (HOME_IN_HEADER.has(name)) check(JSON.stringify(links) === JSON.stringify(home), `${what}: the mark, "${C.common.service_name}" and the site are one link to the home page, in this tab ${JSON.stringify(links)}`);
+  else check(links.length === 0, `${what}: the header links nowhere (steps 2 to 6) ${JSON.stringify(links)}`);
+}
+/** Waits for a step's screen, then checks its header (checkHeader). */
+async function waitStep(name: string, what: string, ms = 30_000): Promise<void> {
+  await page.waitFor(step(name), what, ms);
+  await checkHeader(name, what);
+}
 const whereText = () => page.text("[data-where]");
-/** The href of each link on the screen. */
-const linksOnScreen = () => page.eval<string[]>(`[...document.querySelectorAll('#app a')].map((a) => a.getAttribute("href"))`);
+/** The href of each link on the screen, under the header (checkHeader). */
+const linksOnScreen = () => page.eval<string[]>(`[...document.querySelectorAll('#app .col a')].map((a) => a.getAttribute("href"))`);
 /** Steps 1 to 5 link to no other page (docs/design/principles.md, principle 1). */
 async function noLinkOut(label: string): Promise<void> {
   const links = await linksOnScreen();
@@ -376,7 +394,7 @@ const STEP1_LINKS = [
   [C.before.how_to_get_moica, "https://moica.nat.gov.tw/rac.html"],
 ];
 async function step1Links(label: string, p: Page = page): Promise<void> {
-  const links = await p.eval<[string, string, string][]>(`[...document.querySelectorAll('#app a')].map((a) => [a.textContent, a.getAttribute("href"), a.target + " " + a.rel + " " + !!a.closest('.asks details')])`);
+  const links = await p.eval<[string, string, string][]>(`[...document.querySelectorAll('#app .col a')].map((a) => [a.textContent, a.getAttribute("href"), a.target + " " + a.rel + " " + !!a.closest('.asks details')])`);
   const want = STEP1_LINKS.map(([text, href]) => [text, href, "_blank noopener noreferrer true"]);
   check(JSON.stringify(links) === JSON.stringify(want), `${label}: the two links of how to get a card, in its question, in new tabs ${JSON.stringify(links)}`);
 }
@@ -739,7 +757,6 @@ async function toRead(o: { screenshots?: string } = {}): Promise<void> {
   check(!(await page.eval<boolean>(`!!document.querySelector('[data-step="before"] details [data-listed-together]')`)), "step 1: that the accounts are listed together is not in a question to open");
   check((await whereText()).includes(stepLine(1)), `step 1: "${await whereText()}"`);
   check((await page.text("header b")) === C.common.service_name && (await page.text("header [data-site]")) === C.common.site_name, `the header: the mark, "${C.common.service_name}" and the site, as the visitor pages write them`);
-  check((await page.eval<number>(`document.querySelectorAll("header a").length`)) === 0, "the header links nowhere: the card proof's screens send no one elsewhere");
   check(!s1.includes(C.choose.title) && !s1.includes(C.choose.use_reader), "step 1: no choice of a way on a site with no app domain");
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.common.next]), `step 1: no 上一步 (the first screen on a site with no app domain), only 下一步 ${JSON.stringify(await buttonTexts())}`);
   check(!(await page.eval<boolean>(`!!document.querySelector('#pin') || !!document.querySelector('[data-account-field]')`)), "step 1: no PIN field, no account field");
@@ -1329,8 +1346,9 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   const clip = await page.eval<string>(`navigator.clipboard.readText()`).catch((e) => `(${e.message})`);
   check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製證明連結 copied ${clip}`);
   check((await buttons()).some((b) => b.text === C.done.copied), "the button says 已複製");
-  // Every link of both screens opens a new tab: leaving the page would end it.
-  const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main a')].map((a) => a.target + " " + a.rel)`);
+  // Every link of both screens under the header opens a new tab: leaving the page would end it. The last step's header
+  // is the link home, in this tab (checkHeader).
+  const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main .col a')].map((a) => a.target + " " + a.rel)`);
   const hrefs6 = await newTabs();
   check(hrefs6.length >= 2 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
   // The QR code is drawn on the page from what it holds, and nothing is asked of another origin for it.
@@ -3066,19 +3084,20 @@ const qrPath = (text: string): string =>
 
 /**
  * The choice of a way before step 1 (card-proof.md), on the test site's build: on a computer, the phone's way with the
- * QR code of the app domain's link, "or", the reader's way; not numbered. On a phone's width, the app's button alone.
+ * QR code of the app domain's link and the two lines under it centred, "or", the reader's way; not numbered; the header
+ * links to the home page. On a phone's width, the app's button alone.
  */
 async function checkWays(tab: Page): Promise<void> {
   const ch = C.choose;
   check(!(await tab.eval<boolean>(`!!document.querySelector("[data-where]")`)), "the choice of a way is not numbered");
   check((await tab.eval<string>("document.title")) === ch.title, `the choice of a way: its title "${await tab.eval<string>("document.title")}"`);
+  await checkHeader("choose", "the choice of a way", tab);
   const wide = await tab.text();
-  const intro = fill(ch.intro_single, { platform: "Threads" });
-  const onComputer = [ch.title, intro + ch.same_proof, ch.by_phone, ch.by_phone_what, ch.scan, ch.opens_app, ch.rest_on_phone, ch.or, ch.by_reader, ch.by_reader_what, ch.use_reader];
+  const onComputer = [ch.title, ch.by_phone, ch.by_phone_what, ch.scan, ch.after_scan, ch.or, ch.by_reader, ch.by_reader_what, ch.use_reader];
   for (const t of onComputer) check(wide.includes(t), `the choice of a way, on a computer, says "${t}"`);
   const order = onComputer.map((t) => wide.indexOf(t));
   check(order.every((at, i) => i === 0 || at > order[i - 1]!), `the choice of a way, on a computer: the phone's way first, then the reader's ${JSON.stringify(order)}`);
-  for (const t of [ch.use_app, ch.opens_app_short, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })]) check(!wide.includes(t), `the choice of a way, on a computer, does not say "${t}"`);
+  for (const t of [ch.use_app, ch.no_app, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })]) check(!wide.includes(t), `the choice of a way, on a computer, does not say "${t}"`);
   check(!wide.includes(fill(C.common.step, { step: 1, steps: 7 })), "the choice of a way: no 第 1 步");
   const code = await tab.eval<{ link: string; d: string; shown: boolean }>(`(() => {
     const q = document.querySelector("[data-way='phone'] [data-qr]");
@@ -3086,17 +3105,29 @@ async function checkWays(tab: Page): Promise<void> {
   })()`);
   check(code.shown && code.link === TEST_APP_LINK, `the QR code is on the screen, of the app domain's link: ${JSON.stringify(code.link)}`);
   check(code.d === qrPath(TEST_APP_LINK), "the QR code drawn is the code of https://test-app.iamreal.tw/, module for module");
+  // The QR code and its two lines centred on the phone's way, as one picture and its caption; the rest of the page from the left.
+  const layout = await tab.eval<{ way: number[]; code: number[]; caption: number[]; captionAlign: string; whatAlign: string }>(`(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; };
+    const way = document.querySelector("[data-way='phone']");
+    const caption = way.querySelector("[data-qr] + p");
+    return { way: box(way), code: box(way.querySelector("[data-qr] svg")), caption: box(caption), captionAlign: getComputedStyle(caption).textAlign, whatAlign: getComputedStyle(way.querySelector("h2 + p")).textAlign };
+  })()`);
+  const middle = ([l, r]: number[]) => (l! + r!) / 2;
+  check(Math.abs(middle(layout.code) - middle(layout.way)) < 1 && layout.captionAlign === "center" && Math.abs(middle(layout.caption) - middle(layout.way)) < 1, `the QR code and its two lines centred on the phone's way ${JSON.stringify(layout)}`);
+  check(layout.whatAlign !== "center", `the rest of the phone's way from the left ${JSON.stringify(layout)}`);
   await screenshot("testsite-0-ways", tab);
   // A phone's width: the same page, the app's way alone.
   await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
   try {
     const narrow = await tab.text();
-    const onPhone = [ch.title, intro, ch.use_app, ch.opens_app_short, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })];
+    const onPhone = [ch.title, ch.use_app, ch.no_app, fill(ch.reader_on_computer, { domain: "test.iamreal.tw" })];
     for (const t of onPhone) check(narrow.includes(t), `the choice of a way, on a phone, says "${t}"`);
-    for (const t of [ch.same_proof, ch.by_phone, ch.scan, ch.or, ch.by_reader, ch.use_reader]) check(!narrow.includes(t), `the choice of a way, on a phone, does not say "${t}"`);
+    const order = onPhone.map((t) => narrow.indexOf(t));
+    check(order.every((at, i) => i === 0 || at > order[i - 1]!), `the choice of a way, on a phone: in the order of card-proof.md ${JSON.stringify(order)}`);
+    for (const t of [ch.by_phone, ch.scan, ch.after_scan, ch.or, ch.by_reader, ch.use_reader]) check(!narrow.includes(t), `the choice of a way, on a phone, does not say "${t}"`);
     check(!(await tab.eval<boolean>(`(() => { const q = document.querySelector("[data-qr]"); return !!q && q.getBoundingClientRect().width > 0; })()`)), "the choice of a way, on a phone: no QR code");
-    const button = await tab.eval<{ href: string; target: string; shown: boolean; text: string }[]>(`[...document.querySelectorAll("#app a")].filter((a) => a.getBoundingClientRect().width > 0).map((a) => ({ href: a.getAttribute("href"), target: a.target, shown: true, text: a.textContent }))`);
-    check(JSON.stringify(button) === JSON.stringify([{ href: TEST_APP_LINK, target: "", shown: true, text: ch.use_app }]), `the choice of a way, on a phone: one link, the app's button, to the app domain in this tab ${JSON.stringify(button)}`);
+    const button = await tab.eval<{ href: string; target: string; shown: boolean; text: string }[]>(`[...document.querySelectorAll("#app .col a")].filter((a) => a.getBoundingClientRect().width > 0).map((a) => ({ href: a.getAttribute("href"), target: a.target, shown: true, text: a.textContent }))`);
+    check(JSON.stringify(button) === JSON.stringify([{ href: TEST_APP_LINK, target: "", shown: true, text: ch.use_app }]), `the choice of a way, on a phone: one link under the header, the app's button, to the app domain in this tab ${JSON.stringify(button)}`);
     check((await tab.eval<number>(`[...document.querySelectorAll("#app button")].filter((b) => b.getBoundingClientRect().width > 0).length`)) === 0, "the choice of a way, on a phone: no button of the reader's way");
     await screenshot("testsite-0-ways-phone", tab);
   } finally {
