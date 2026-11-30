@@ -132,8 +132,8 @@ const SCREENSHOT_LONG_SIDE = 2000;
 //
 // Each is shown as it was made, as a thumbnail in a row of them
 // (feedback.md, 選好的截圖): the picture that is sent, read back from what was
-// made and drawn on a canvas of its own, its middle square, so that what is
-// seen is what goes. A canvas, not an image: the page loads images of this
+// made and drawn whole in a square canvas of its own, so that what is seen is
+// what goes, every part of it. A canvas, not an image: the page loads images of this
 // site only (its Content-Security-Policy, src/headers.ts), and nothing more
 // is sent for a thumbnail. A cell says 處理中 until its picture is made.
 //
@@ -315,16 +315,19 @@ if (form !== null) {
   };
 
   /**
-   * The thumbnail of what was made: its middle square, drawn on a canvas
-   * THUMBNAIL_SIDE pixels a side, which the page shows at the cell's size.
+   * The thumbnail of what was made: the whole of it, its long side the
+   * side of a canvas THUMBNAIL_SIDE pixels a side, which the page shows at
+   * the cell's size. Nothing is drawn on the two other sides: the cell's
+   * background shows there.
    */
   const thumbnailOf = async (made) => {
     const picture = await createImageBitmap(made);
-    const side = Math.min(picture.width, picture.height);
+    const scale = THUMBNAIL_SIDE / Math.max(picture.width, picture.height);
+    const [width, height] = [picture.width * scale, picture.height * scale];
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = THUMBNAIL_SIDE;
     canvas.setAttribute("role", "img");
-    canvas.getContext("2d").drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE);
+    canvas.getContext("2d").drawImage(picture, (THUMBNAIL_SIDE - width) / 2, (THUMBNAIL_SIDE - height) / 2, width, height);
     picture.close();
     return canvas;
   };

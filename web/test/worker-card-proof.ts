@@ -749,22 +749,35 @@ try {
     check(!jpegMarkers(keptPhoto.bytes).includes(0xe1) && !holds(keptPhoto.bytes, "Exif") && !holds(keptPhoto.bytes, EXIF_CAMERA), `the photo kept has no EXIF, neither the place nor the camera (its segments: ${jpegMarkers(keptPhoto.bytes).map((m) => m.toString(16)).join(" ")})`);
     check(photoSize.width === 1333 && photoSize.height === 2000 && keptPhoto.bytes.length <= 1_048_576, `the photo kept is turned as its EXIF says, 2,000 pixels on its long side, and 1 MiB at most: ${photoSize.width}×${photoSize.height}, ${keptPhoto.bytes.length} bytes`);
   }
-  // Each thumbnail, pixel for pixel, is the middle square of the picture kept (選好的截圖), not of the file chosen: the photo's, turned as it is sent.
+  // Each thumbnail, pixel for pixel, is the whole of the picture kept (選好的截圖), not of the file chosen: the photo's,
+  // turned as it is sent, fitted in its square, its long side the square's; on the two other sides is the cell's own
+  // background, nothing drawn.
   const sent = shotsKept.map((o) => ({ type: o.contentType, base64: Buffer.from(o.bytes).toString("base64") }));
-  const sameAsSent = await form.eval<boolean[]>(`(async () => {
+  const asSent = await form.eval<{ same: boolean; wide: boolean; ends: number[]; middle: number }[]>(`(async () => {
     const shown = [...document.querySelectorAll("[data-screenshots] li canvas")];
     return Promise.all(${JSON.stringify(sent)}.map(async ({ type, base64 }, i) => {
       const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type }));
-      const side = Math.min(picture.width, picture.height);
       const c = document.createElement("canvas");
-      c.width = c.height = shown[i].width;
-      c.getContext("2d").drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, c.width, c.height);
-      const want = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
-      const got = shown[i].getContext("2d").getImageData(0, 0, c.width, c.height).data;
-      return shown.length === ${sent.length} && want.length === got.length && want.every((v, j) => v === got[j]);
+      const side = (c.width = c.height = shown[i].width);
+      const scale = side / Math.max(picture.width, picture.height);
+      const [w, h] = [picture.width * scale, picture.height * scale];
+      c.getContext("2d").drawImage(picture, (side - w) / 2, (side - h) / 2, w, h);
+      const want = c.getContext("2d").getImageData(0, 0, side, side).data;
+      const got = shown[i].getContext("2d").getImageData(0, 0, side, side).data;
+      const alpha = (x, y) => got[(y * side + x) * 4 + 3];
+      const wide = picture.width > picture.height;
+      const half = Math.floor(side / 2);
+      return {
+        same: shown.length === ${sent.length} && want.length === got.length && want.every((v, j) => v === got[j]),
+        wide,
+        ends: wide ? [alpha(half, 0), alpha(half, side - 1)] : [alpha(0, half), alpha(side - 1, half)],
+        middle: alpha(half, half),
+      };
     }));
   })()`);
-  check(sameAsSent.length === 2 && sameAsSent.every(Boolean), `each thumbnail is the picture sent, in its order: ${JSON.stringify(sameAsSent)}`);
+  check(asSent.length === 2 && asSent.every((t) => t.same), `each thumbnail is the picture sent, in its order: ${JSON.stringify(asSent.map((t) => t.same))}`);
+  const photoShown = asSent.find((t) => !t.wide);
+  check(photoShown !== undefined && photoShown.ends.every((a) => a === 0) && photoShown.middle === 255, `the photo, taller than wide, is shown whole: nothing drawn left and right of it, the cell's background there: ${JSON.stringify(photoShown)}`);
   const keptScreen = shotsKept.find((o) => o.contentType === "image/png");
   if (keptScreen !== undefined) {
     const screenSize = pngSize(keptScreen.bytes);
