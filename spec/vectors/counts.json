@@ -435,10 +435,14 @@
         "ios"
       ],
       "done_copy_link": [
-        "web"
+        "web",
+        "android",
+        "ios"
       ],
       "done_share_threads": [
-        "web"
+        "web",
+        "android",
+        "ios"
       ]
     },
     "visitor_actions": {
@@ -730,6 +734,56 @@
         "action": "done_share_threads",
         "browser_version": "131",
         "reader": "Generic Smart Card Reader 0"
+      },
+      "taken": true
+    },
+    {
+      "name": "android, after the card proof was done: the proof page's link copied",
+      "count": {
+        "client": "android",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_copy_link",
+        "os_version": "14",
+        "app_version": "2026.11.5",
+        "model": "SM-S918B"
+      },
+      "taken": true
+    },
+    {
+      "name": "android, after the card proof was done: share to Threads pressed",
+      "count": {
+        "client": "android",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_share_threads"
+      },
+      "taken": true
+    },
+    {
+      "name": "ios, after the card proof was done: the proof page's link copied",
+      "count": {
+        "client": "ios",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_copy_link"
+      },
+      "taken": true
+    },
+    {
+      "name": "ios, after the card proof was done: share to Threads pressed",
+      "count": {
+        "client": "ios",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_share_threads",
+        "os_version": "18.1",
+        "app_version": "2026.11.5",
+        "model": "iPhone15,2"
       },
       "taken": true
     },
@@ -1301,13 +1355,26 @@
       "taken": false
     },
     {
-      "name": "the web page's action after done from an app",
+      "name": "an app's action after done with which tap",
       "count": {
         "client": "android",
         "device_id": "0123456789abcdef0123456789abcdef",
         "attempt_id": "fedcba9876543210fedcba9876543210",
         "event": "action",
-        "action": "done_share_threads"
+        "action": "done_share_threads",
+        "tap": "1"
+      },
+      "taken": false
+    },
+    {
+      "name": "an app's action after done with a browser",
+      "count": {
+        "client": "ios",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_copy_link",
+        "browser": "safari"
       },
       "taken": false
     },

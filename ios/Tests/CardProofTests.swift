@@ -69,7 +69,8 @@ final class CardProofTests: XCTestCase {
     /// What the counts of the four card proofs say (#434; spec/counts.md): every count is the iOS app's, with the members
     /// of the table only and nothing of the card or the accounts; each card proof that was done sent every step once and
     /// the three durations, and did not stop; the card proofs stopped sent server_paused, another card at a tap other_card;
-    /// every record sent carried the card proof device ID the counts carry.
+    /// the two buttons pressed after the first card proof was done one count each; every record sent carried the card
+    /// proof device ID the counts carry.
     private func countsChecked() {
         let members: Set<String> = ["client", "event", "step", "reason", "action", "tap", "took", "device_id", "attempt_id", "os_version", "app_version", "model"]
         XCTAssertFalse(countsSent.isEmpty)
@@ -112,6 +113,14 @@ final class CardProofTests: XCTestCase {
             XCTAssertTrue(said.contains(expected), "\(expected) not in \(said)")
         }
         XCTAssertTrue(countsSent.contains { $0["event"] == "action" && $0["action"] == "resubmit" })
+        // After the first card proof was done, 複製證明連結 on step 6 and 分享到 Threads on step 8: one each, under its attempt
+        // ID, after its step done. The share sheet beside 分享到 Threads, none (spec/counts.md, "Actions of a card proof").
+        let after = countsSent.filter { $0["event"] == "action" && $0["action"]?.hasPrefix("done_") == true }
+        XCTAssertEqual(after.map { $0["action"] }, ["done_copy_link", "done_share_threads"])
+        let first = done.first { $0.contains { $0["attempt_id"] == after.first?["attempt_id"] } } ?? []
+        let doneAt = first.firstIndex { $0["event"] == "step" && $0["step"] == "done" }
+        XCTAssertNotNil(doneAt)
+        for count in after { XCTAssertGreaterThan(first.firstIndex(of: count) ?? -1, doneAt ?? Int.max, "\(count)") }
         let ids = Set(countsSent.compactMap { $0["device_id"] })
         XCTAssertEqual(ids.count, 1)
         let records = submitted + (asked?.submitted ?? [])
@@ -744,8 +753,11 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.screen.inSteps)
         XCTAssertEqual(model.screen.texts.first, "把證明掛上你的 Threads 個人檔案")
         XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("已寫入證明紀錄。") })
+        let counted = countsSent.count
         try await press("複製證明連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
+        // This card proof was not done: no count of the press (spec/counts.md, `done_copy_link`).
+        XCTAssertFalse(countsSent.dropFirst(counted).contains { $0["action"] == "done_copy_link" })
         XCTAssertTrue(model.screen.texts.contains("已複製"))
         try await press("打開 Threads", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://www.threads.com/@alice")

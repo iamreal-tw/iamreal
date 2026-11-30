@@ -84,7 +84,9 @@
 //    a scoped ID; each card proof that was done sent every step of the
 //    table once, and how long the CRL, the tree and the proof took; the
 //    interruptions above were sent as their reasons, and a card that left
-//    as an action with its tap; every submission carried the card proof
+//    as an action with its tap; 複製證明連結 and 分享到 Threads after the
+//    first card proof was done one count each, under its attempt ID, and
+//    the share symbol none; every submission carried the card proof
 //    device ID the counts carry.
 //
 // With IAMREAL_STORE_SCREENS set to a directory, the first declaration also
@@ -1912,6 +1914,16 @@ function countsChecked(shortId: string): void {
     check(JSON.stringify(timed) === JSON.stringify(["crl", "proved", "tree"]), `and how long the CRL, the tree and the proof took: ${timed.join(",")}`);
     check(!cs.some((c) => c.event === "stop"), "and no stop");
   }
+  // After the first card proof was done: 複製證明連結 on step 6 and 分享到 Threads on step 8, one each, under its attempt ID, after
+  // its step done; the share symbol beside 分享到 Threads, none (spec/counts.md, "Actions of a card proof").
+  const after = countsSent.filter((c) => c.event === "action" && typeof c.action === "string" && c.action.startsWith("done_"));
+  const first = done.find((cs) => cs.includes(after[0]!));
+  check(
+    JSON.stringify(after.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+      first !== undefined &&
+      after.every((c) => first.indexOf(c) > first.findIndex((d) => d.event === "step" && d.step === "done")),
+    `after the first card proof was done, 複製證明連結 and 分享到 Threads sent one count each, under its attempt ID: ${after.map(text).join(" ")}`,
+  );
   // The interruptions of 6. and the stops of 7., by their codes; a card that left as an action, with its tap.
   const said = new Set(countsSent.map((c) => (c.event === "action" ? `action:${c.action}:${c.tap}` : c.event === "stop" || c.event === "retry" ? `${c.event}:${c.reason}` : "")));
   for (const expected of ["retry:other_card", "retry:pin_incorrect", "retry:channel", "stop:channel", "stop:idle", "stop:app_too_old", "stop:no_nfc", "stop:server_paused", "action:tap_dropped:1", "action:tap_dropped:2", "action:tap_dropped:3"]) {

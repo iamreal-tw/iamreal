@@ -144,6 +144,16 @@ final class Counts {
             _ = counts.send(["event": "action", "action": "resubmit"], attempt: id)
         }
 
+        /// The cardholder pressed `action` on a step after the card proof
+        /// was done: `done_copy_link` or `done_share_threads`
+        /// (spec/counts.md, "Actions of a card proof"), under this card
+        /// proof's attempt ID. Nothing before `done`, after a stop, or for
+        /// any other action. Each press is one.
+        func afterDone(_ action: String) {
+            guard !stopped, reached.contains("done"), Counts.actionsAfterDone.contains(action) else { return }
+            _ = counts.send(["event": "action", "action": action], attempt: id)
+        }
+
         /// The timed step `step` (`crl`, `tree`, `proved`) took `seconds`.
         func took(_ step: String, seconds: TimeInterval) {
             // A time below 0 (the clock went back) is no duration (spec/counts.md, "Durations").
@@ -158,6 +168,10 @@ final class Counts {
             }
         }
     }
+
+    /// The actions pressed after a card proof was done, the only counts
+    /// after `done` (spec/counts.md, "Actions of a card proof").
+    nonisolated static let actionsAfterDone: Set<String> = ["done_copy_link", "done_share_threads"]
 
     /// The reason code of `stop` (spec/counts.md, "Reasons"), chosen by its
     /// own codes and by nothing else it holds: not its dates, days, request

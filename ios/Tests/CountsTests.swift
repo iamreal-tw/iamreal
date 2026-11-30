@@ -118,6 +118,51 @@ final class CountsTests: XCTestCase {
         XCTAssertEqual(said, ["step:read", "retry:no_tap", "action:tap_dropped:2", "duration:tree:10s_30s", "action:resubmit", "retry:server_other", "stop:server_other"])
     }
 
+    /// The two actions after done: only once the card proof is done, under its attempt ID, one for each press.
+    func testTheTwoActionsAfterDoneOnlyOnceTheCardProofIsDone() {
+        let attempt = counts().attempt()
+        attempt.step("read")
+        // Before done there is no proof page: nothing.
+        attempt.afterDone("done_copy_link")
+        attempt.step("done")
+        attempt.afterDone("done_copy_link")
+        attempt.afterDone("done_share_threads")
+        attempt.afterDone("done_share_threads")
+        // Not an action after done: not sent by this.
+        attempt.afterDone("resubmit")
+        XCTAssertEqual(sent.map { $0["action"] ?? $0["step"]! }, ["read", "done", "done_copy_link", "done_share_threads", "done_share_threads"])
+        XCTAssertEqual(Set(sent.map { $0["attempt_id"]! }).count, 1)
+        // A card proof that stopped is over, and was never done.
+        sent = []
+        let stopped = counts().attempt()
+        stopped.step("read")
+        stopped.stop("no_tap")
+        stopped.afterDone("done_copy_link")
+        XCTAssertEqual(sent.map { $0["event"]! }, ["step", "stop"])
+    }
+
+    /// spec/vectors/counts.json, `cases`: the actions after done are sent as the iOS app's counts there.
+    func testTheActionsAfterDoneAreSentAsTheVectorsCounts() throws {
+        let vectors = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data("spec/vectors/counts.json")) as? [String: Any])
+        let cases = try XCTUnwrap(vectors["cases"] as? [[String: Any]])
+        let ours = cases.filter { c in
+            guard c["taken"] as? Bool == true, let count = c["count"] as? [String: Any] else { return false }
+            return count["client"] as? String == "ios" && (count["action"] as? String)?.hasPrefix("done_") == true
+        }
+        XCTAssertEqual(Set(ours.compactMap { ($0["count"] as? [String: Any])?["action"] as? String }), ["done_copy_link", "done_share_threads"])
+        for c in ours {
+            let name = try XCTUnwrap(c["name"] as? String)
+            let want = try XCTUnwrap(c["count"] as? [String: String])
+            // The versions and the model as the case has them, or none in their format when it has none.
+            let attempt = counts(osVersion: want["os_version"] ?? "18.1 beta", appVersion: want["app_version"] ?? "dev", model: want["model"] ?? "Alice’s iPhone").attempt()
+            attempt.step("done")
+            attempt.afterDone(try XCTUnwrap(want["action"]))
+            let got = try XCTUnwrap(sent.last)
+            XCTAssertEqual(Set(got.keys), Set(want.keys), name)
+            for (member, value) in want where member != "device_id" && member != "attempt_id" { XCTAssertEqual(got[member], value, "\(name): \(member)") }
+        }
+    }
+
     /// Every stop the flow makes has a reason the server takes from the iOS app, or none.
     func testEveryStopHasAReasonOfTheTable() throws {
         let failures: [CardFailure] = [.noTap, .cancelled, .pinIncorrect, .locked, .channel, .firstGeneration, .otherCard, .dropped(.notSent), .dropped(.sent), .dropped(.accepted), .failed(code: "x")]
