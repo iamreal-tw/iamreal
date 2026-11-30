@@ -27,6 +27,7 @@
       "check",
       "prepare",
       "privacy",
+      "developers",
       "hang"
     ],
     "steps": {

@@ -13,7 +13,7 @@ import { after, before, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
 import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r } from "./pages.ts";
+import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
 
 const REPO_DIR = join(WORKER_DIR, "..");
@@ -654,17 +654,81 @@ describe("how to check a proof", () => {
   });
 });
 
+describe("for developers", () => {
+  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its two links, to how to verify and to the developer document; the preview; counted", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    const res = await worker.fetch("/developers");
+    const page = await res.text();
+    assert.equal(res.status, 200);
+    checkVisitorHeaders("/developers", res, { cache: "public, max-age=60", script: true });
+    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((heading) => copyLines(block("developers.md", heading)));
+    const foot = copyLines(block("home.md", "頁尾"));
+    wantLines(page, [...want, ...foot]);
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
+    // Each item of section 2 is three lines: its name, its address, what it is. The address is written as code, not a link.
+    const items = block("developers.md", "2. ").slice(2).join("\n").split("\n\n").filter((item) => item.split("\n").length === 3);
+    assert.equal(items.length, 5, "developers.md section 2 has five items of three lines");
+    for (const item of items) {
+      const [name, address] = item.split("\n");
+      assert.ok(page.includes(`<dt>${name}</dt>`), `the name ${name}`);
+      assert.ok(page.includes(`<code>${address}</code>`), `the address ${address} in code`);
+    }
+    // The page's two links, where developers.md says they go; and nothing else in <main> is a link.
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    const linked: [string, string, string][] = [
+      ["3. ", "如何驗證證明紀錄", "/verify"],
+      ["4. ", "docs/developers.md", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md"],
+    ];
+    for (const [heading, words, href] of linked) {
+      assert.ok(copySection("developers.md", heading).includes(`「${words}」是連結，連到 \`${href}\``), `developers.md ${heading} says where ${words} goes`);
+    }
+    assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), linked.map(([, words, href]) => `<a href="${href}">${words}</a>`));
+    assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
+    const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
+    wantPreview(page, title, site);
+    assert.equal(summary, "");
+    assert.doesNotMatch(page, OG_DESCRIPTION);
+    assert.ok(page.includes(countScript("/developers")), "the page is counted as developers");
+  });
+
+  test("/llms.txt: developers.md's text exactly, as plain text in UTF-8; the same on a test log's site and on the production log's; HEAD has no body; any other method 405", async () => {
+    // The first code block after the heading: the text has a "## " heading of its own, so it is not read by sections.
+    const copy = readCopy("developers.md");
+    const at = copy.indexOf("\n## llms.txt\n");
+    assert.ok(at >= 0, "developers.md has a section llms.txt");
+    const want = codeBlocks(copy.slice(at))[0]!.join("\n") + "\n";
+    for (const kind of ["test", "production"] as const) {
+      await pagesWorld(worker, "2026-11-18", [], { kind });
+      const res = await worker.fetch("/llms.txt");
+      assert.equal(res.status, 200, kind);
+      assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8", kind);
+      checkVisitorHeaders(`/llms.txt on the ${kind} log's site`, res, { cache: "public, max-age=60", noindex: kind === "test" });
+      assert.equal(await res.text(), want, kind);
+    }
+    await pagesWorld(worker, "2026-11-18", []);
+    const head = await worker.fetch("/llms.txt", { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), "");
+    const post = await worker.fetch("/llms.txt", { method: "POST" });
+    assert.equal(post.status, 405);
+    // Its three links: the page of this site, and the two raw Markdown files, which are in this repository.
+    const links = [...want.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
+    assert.deepEqual(links, ["https://iamreal.tw/developers", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md"]);
+    for (const path of ["docs/developers.md", "spec/README.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
+  });
+});
+
 describe("the links", () => {
   test("every link to this site on the home page, the page of a card, the navigation bar, the foot and the pages of this file and of test/lookup-pages.test.ts is 200, with no redirect", async () => {
     const recs = Array.from({ length: 51 }, (_, i) => r("2026-11-01", newCard(), `threads:a${String(i).padStart(2, "0")}`));
     await pagesWorld(worker, "2026-11-18", [...recs, r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
-    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/hang", `/hang/${CARD_A}`, "/nothing"];
+    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/hang", `/hang/${CARD_A}`, "/nothing"];
     const links = new Set<string>();
     for (const path of pages) {
       const { page } = await getPage(worker, path);
       for (const m of page.matchAll(/\s(?:href|src|action)="(\/(?!\/)[^"]*)"/g)) links.add(unescapeHtml(m[1]!).replace(/#.*/, ""));
     }
-    for (const want of ["/", "/proof", "/prepare", "/privacy", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
+    for (const want of ["/", "/proof", "/prepare", "/privacy", "/developers", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
     assert.ok([...links].some((l) => l.startsWith("/proof-log?after=")), "更多 is among them");
     const failing: string[] = [];
     for (const link of links) {

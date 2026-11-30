@@ -3087,6 +3087,7 @@ body.prepare main,
 body.verify main,
 body.check main,
 body.privacy main,
+body.developers main,
 body.feedback main,
 body.proof main,
 body.account main,
@@ -3099,6 +3100,7 @@ body.account-not-a-name main {
 body.prepare .title,
 body.verify .title,
 body.check .title,
+body.developers .title,
 body.feedback .title {
   font-size: var(--size-h2);
   line-height: 1.3;
@@ -3108,6 +3110,7 @@ body.feedback .title {
 body.prepare .intro p,
 body.verify .intro p,
 body.check .intro p,
+body.developers .intro p,
 body.feedback .intro p {
   max-width: var(--measure);
 }
@@ -3191,6 +3194,115 @@ body.prepare .situation h3 {
 
 body.prepare .situation p {
   margin: 0;
+}
+
+/* For developers (/developers) ---------------------------------------------- */
+
+/* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): what is public as rows under a line
+   of ink, each its name, its address in the monospace of an address on the soft grey of an address, and what it
+   is; the one sentence of what the data do not say in the size of a lead, the sentence to read before building
+   on it (developers.md, section 2); what can be made of it in three columns; the developer document under a
+   thin line. */
+body.developers .published,
+body.developers .uses {
+  margin-top: 72px;
+}
+
+body.developers .published h2,
+body.developers .uses h2 {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+  margin: 0 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ink);
+}
+
+body.developers .published dl {
+  margin: 0 0 28px;
+}
+
+body.developers .published dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 6fr);
+  gap: var(--column-gap);
+  align-items: baseline;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+body.developers .published dt {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.developers .published dd {
+  margin: 0;
+}
+
+body.developers code {
+  padding: 1px 5px;
+  border-radius: var(--radius);
+  background: var(--soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+body.developers .published p {
+  max-width: var(--measure);
+}
+
+body.developers .published .limit {
+  margin-top: 28px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+}
+
+body.developers .uses {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--column-gap);
+}
+
+body.developers .uses h2 {
+  grid-column: 1 / -1;
+}
+
+body.developers .use h3 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: 1.5;
+  margin: 12px 0;
+}
+
+body.developers .use p {
+  margin: 0;
+}
+
+body.developers .document {
+  max-width: var(--measure);
+  margin-top: 88px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+body.developers .document h2 {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+  margin: 0 0 14px;
+}
+
+body.developers .document p {
+  margin: 0;
+}
+
+body.developers .document a {
+  font-family: var(--font-mono);
 }
 
 /* The privacy statement (/privacy) ------------------------------------------- */
@@ -3926,6 +4038,7 @@ body.account-not-a-name .title {
   body.verify main,
   body.check main,
   body.privacy main,
+  body.developers main,
   body.feedback main,
   body.proof main,
   body.account main,
@@ -3975,6 +4088,7 @@ body.account-not-a-name .title {
   body.prepare .title,
   body.verify .title,
   body.check .title,
+  body.developers .title,
   body.feedback .title {
     font-size: var(--size-h2-phone);
     margin-top: 28px;
@@ -3992,6 +4106,40 @@ body.account-not-a-name .title {
 
   body.prepare .situation h3 {
     font-size: 19px;
+  }
+
+  /* For developers: each item of what is public its three lines one under another; the three uses too. */
+  body.developers .published,
+  body.developers .uses {
+    margin-top: 48px;
+  }
+
+  body.developers .published h2,
+  body.developers .uses h2,
+  body.developers .document h2 {
+    font-size: var(--size-h3-phone);
+  }
+
+  body.developers .published dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  body.developers .published .limit {
+    font-size: var(--size-lead-phone);
+  }
+
+  body.developers .uses {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.developers .use h3 {
+    font-size: var(--size-lead-phone);
+    margin-top: 20px;
+  }
+
+  body.developers .document {
+    margin-top: 56px;
   }
 
   /* How to check a proof: sections 1 and 2 of check.md on the first screen of a phone. */

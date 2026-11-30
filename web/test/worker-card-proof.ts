@@ -581,6 +581,7 @@ try {
     ["/check", "check"],
     ["/prepare", "prepare"],
     ["/privacy", "privacy"],
+    ["/developers", "developers"],
     ["/hang", "hang"],
   ];
   for (const [path] of kinds) {
