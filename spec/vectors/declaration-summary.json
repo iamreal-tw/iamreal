@@ -1,0 +1,743 @@
+{
+  "spec": "declaration-summary",
+  "status": "draft",
+  "rules_version": 3,
+  "note": "For spec/declaration-summary.md. Written by protocol/test/generate/declaration-summary.ts. `rules_version` is the version number of the record rules the results of record-rules.json were computed by. Each of `summaries` is the declaration summary of the first `count` events of the case of record-rules.json named by `record_rules_case`, with that case's results: only the valid ones are read, each with its kinds, and the entry of its list for a platform is the `username` a span opens with. `proof_log` is the case's. `content` is the whole file as text; the file is its UTF-8 encoding, all ASCII. `cards` is its rows as JSON, in the order of the file: `scoped_id`, `first`, `last_card_proof`, and `accounts`, the spans of each platform with a span, in the order they opened, `to` null while a span is open.",
+  "summaries": [
+    {
+      "name": "the empty proof log: the empty file",
+      "record_rules_case": "first declaration, refresh, withdraw by the empty list",
+      "proof_log": "production",
+      "count": 0,
+      "cards": [],
+      "content": ""
+    },
+    {
+      "name": "a first declaration: one open span",
+      "record_rules_case": "first declaration, refresh, withdraw by the empty list",
+      "proof_log": "production",
+      "count": 1,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "the same account again: no new span, a later last card proof",
+      "record_rules_case": "first declaration, refresh, withdraw by the empty list",
+      "proof_log": "production",
+      "count": 2,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-03-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-03-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "the empty list withdraws everything: the span closes, the card keeps its row",
+      "record_rules_case": "first declaration, refresh, withdraw by the empty list",
+      "proof_log": "production",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-04-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-04-01"
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-04-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-04-01\"}]}}\n"
+    },
+    {
+      "name": "each switch closes a span and opens one; going back is a span of its own",
+      "record_rules_case": "A to B to A on three dates is two switches; a third on a fourth date is a switch too",
+      "proof_log": "production",
+      "count": 4,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-04-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-02-01"
+              },
+              {
+                "username": "bob",
+                "from": "2026-02-01",
+                "to": "2026-03-01"
+              },
+              {
+                "username": "alice",
+                "from": "2026-03-01",
+                "to": "2026-04-01"
+              },
+              {
+                "username": "carol",
+                "from": "2026-04-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-04-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-02-01\"},{\"username\":\"bob\",\"from\":\"2026-02-01\",\"to\":\"2026-03-01\"},{\"username\":\"alice\",\"from\":\"2026-03-01\",\"to\":\"2026-04-01\"},{\"username\":\"carol\",\"from\":\"2026-04-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "a switch after a withdrawal opens a span after a day without one",
+      "record_rules_case": "withdraw then declare another account counts as a switch",
+      "proof_log": "production",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-03",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "bob",
+                "from": "2026-01-03",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-03\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"bob\",\"from\":\"2026-01-03\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "the same account declared again after a withdrawal is a second span",
+      "record_rules_case": "withdraw then declare the same account is a refresh",
+      "proof_log": "production",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-03",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "alice",
+                "from": "2026-01-03",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-03\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"alice\",\"from\":\"2026-01-03\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "two platforms: one withdrawn, the other kept",
+      "record_rules_case": "a withdrawal by leaving an account out, with the other account kept",
+      "proof_log": "test",
+      "count": 2,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-02",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "a-b",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              }
+            ],
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-02\",\"accounts\":{\"test-example\":[{\"username\":\"a-b\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"}],\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "two platforms: everything withdrawn, then one account declared again and another switched to",
+      "record_rules_case": "the empty list withdraws everything; then the same account is a refresh and another a switch",
+      "proof_log": "test",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-03",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "a-b",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "a-b",
+                "from": "2026-01-03",
+                "to": null
+              }
+            ],
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "bob",
+                "from": "2026-01-03",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-03\",\"accounts\":{\"test-example\":[{\"username\":\"a-b\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"a-b\",\"from\":\"2026-01-03\",\"to\":null}],\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"bob\",\"from\":\"2026-01-03\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "two platforms: a first on one and a switch on the other in one record",
+      "record_rules_case": "one record with a first on one platform and a switch on the other",
+      "proof_log": "test",
+      "count": 2,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-02",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "a-b",
+                "from": "2026-01-02",
+                "to": null
+              }
+            ],
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "bob",
+                "from": "2026-01-02",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-02\",\"accounts\":{\"test-example\":[{\"username\":\"a-b\",\"from\":\"2026-01-02\",\"to\":null}],\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"bob\",\"from\":\"2026-01-02\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "an invalid record changes no span and not the last card proof",
+      "record_rules_case": "an invalid record does not change the state or the last card proof date",
+      "proof_log": "production",
+      "count": 7,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-06",
+          "accounts": {
+            "threads": [
+              {
+                "username": "a",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "b",
+                "from": "2026-01-02",
+                "to": "2026-01-03"
+              },
+              {
+                "username": "c",
+                "from": "2026-01-03",
+                "to": "2026-01-04"
+              },
+              {
+                "username": "d",
+                "from": "2026-01-04",
+                "to": "2026-01-05"
+              },
+              {
+                "username": "e",
+                "from": "2026-01-05",
+                "to": "2026-01-06"
+              },
+              {
+                "username": "f",
+                "from": "2026-01-06",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-06\",\"accounts\":{\"threads\":[{\"username\":\"a\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"b\",\"from\":\"2026-01-02\",\"to\":\"2026-01-03\"},{\"username\":\"c\",\"from\":\"2026-01-03\",\"to\":\"2026-01-04\"},{\"username\":\"d\",\"from\":\"2026-01-04\",\"to\":\"2026-01-05\"},{\"username\":\"e\",\"from\":\"2026-01-05\",\"to\":\"2026-01-06\"},{\"username\":\"f\",\"from\":\"2026-01-06\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "an invalid record of each code, and a card whose only record is invalid: no row for it",
+      "record_rules_case": "an invalid record of each code changes no slot and no last_card_proof; the change after them is a switch",
+      "proof_log": "test",
+      "count": 13,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-07",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "a-b",
+                "from": "2026-01-07",
+                "to": null
+              }
+            ],
+            "threads": [
+              {
+                "username": "a",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "b",
+                "from": "2026-01-02",
+                "to": "2026-01-03"
+              },
+              {
+                "username": "c",
+                "from": "2026-01-03",
+                "to": "2026-01-04"
+              },
+              {
+                "username": "d",
+                "from": "2026-01-04",
+                "to": "2026-01-05"
+              },
+              {
+                "username": "e",
+                "from": "2026-01-05",
+                "to": "2026-01-06"
+              },
+              {
+                "username": "f",
+                "from": "2026-01-06",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-07\",\"accounts\":{\"test-example\":[{\"username\":\"a-b\",\"from\":\"2026-01-07\",\"to\":null}],\"threads\":[{\"username\":\"a\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"b\",\"from\":\"2026-01-02\",\"to\":\"2026-01-03\"},{\"username\":\"c\",\"from\":\"2026-01-03\",\"to\":\"2026-01-04\"},{\"username\":\"d\",\"from\":\"2026-01-04\",\"to\":\"2026-01-05\"},{\"username\":\"e\",\"from\":\"2026-01-05\",\"to\":\"2026-01-06\"},{\"username\":\"f\",\"from\":\"2026-01-06\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "a card whose first valid record comes after another card's later records is after it",
+      "record_rules_case": "an invalid record of each code changes no slot and no last_card_proof; the change after them is a switch",
+      "proof_log": "test",
+      "count": 18,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-07",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "a-b",
+                "from": "2026-01-07",
+                "to": "2026-01-07"
+              },
+              {
+                "username": "c-d",
+                "from": "2026-01-07",
+                "to": null
+              }
+            ],
+            "threads": [
+              {
+                "username": "a",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "b",
+                "from": "2026-01-02",
+                "to": "2026-01-03"
+              },
+              {
+                "username": "c",
+                "from": "2026-01-03",
+                "to": "2026-01-04"
+              },
+              {
+                "username": "d",
+                "from": "2026-01-04",
+                "to": "2026-01-05"
+              },
+              {
+                "username": "e",
+                "from": "2026-01-05",
+                "to": "2026-01-06"
+              },
+              {
+                "username": "f",
+                "from": "2026-01-06",
+                "to": null
+              }
+            ]
+          }
+        },
+        {
+          "scoped_id": "040000000000000000000000000000000000000000000000000G",
+          "first": "2026-01-07",
+          "last_card_proof": "2026-01-07",
+          "accounts": {
+            "threads": [
+              {
+                "username": "x",
+                "from": "2026-01-07",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-07\",\"accounts\":{\"test-example\":[{\"username\":\"a-b\",\"from\":\"2026-01-07\",\"to\":\"2026-01-07\"},{\"username\":\"c-d\",\"from\":\"2026-01-07\",\"to\":null}],\"threads\":[{\"username\":\"a\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"b\",\"from\":\"2026-01-02\",\"to\":\"2026-01-03\"},{\"username\":\"c\",\"from\":\"2026-01-03\",\"to\":\"2026-01-04\"},{\"username\":\"d\",\"from\":\"2026-01-04\",\"to\":\"2026-01-05\"},{\"username\":\"e\",\"from\":\"2026-01-05\",\"to\":\"2026-01-06\"},{\"username\":\"f\",\"from\":\"2026-01-06\",\"to\":null}]}}\n{\"scoped_id\":\"040000000000000000000000000000000000000000000000000G\",\"first\":\"2026-01-07\",\"last_card_proof\":\"2026-01-07\",\"accounts\":{\"threads\":[{\"username\":\"x\",\"from\":\"2026-01-07\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "a card whose first record is invalid has no row until it has a valid one",
+      "record_rules_case": "ordinal: each card by its first valid record, in seq order; invalid records are not counted; later records, a switch and withdrawing everything change nothing",
+      "proof_log": "production",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-02-01",
+          "last_card_proof": "2026-02-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-02-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-02-01\",\"last_card_proof\":\"2026-02-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-02-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "cards in the order of their first valid record",
+      "record_rules_case": "ordinal: each card by its first valid record, in seq order; invalid records are not counted; later records, a switch and withdrawing everything change nothing",
+      "proof_log": "production",
+      "count": 8,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-02-01",
+          "last_card_proof": "2026-02-04",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-02-01",
+                "to": "2026-02-04"
+              },
+              {
+                "username": "dave",
+                "from": "2026-02-04",
+                "to": null
+              }
+            ]
+          }
+        },
+        {
+          "scoped_id": "0400000000000000000000000000000000000000000000000000",
+          "first": "2026-02-02",
+          "last_card_proof": "2026-02-02",
+          "accounts": {
+            "threads": [
+              {
+                "username": "bob",
+                "from": "2026-02-02",
+                "to": null
+              }
+            ]
+          }
+        },
+        {
+          "scoped_id": "040000000000000000000000000000000000000000000000000G",
+          "first": "2026-02-03",
+          "last_card_proof": "2026-02-05",
+          "accounts": {
+            "threads": [
+              {
+                "username": "carol.tw",
+                "from": "2026-02-03",
+                "to": "2026-02-05"
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-02-01\",\"last_card_proof\":\"2026-02-04\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-02-01\",\"to\":\"2026-02-04\"},{\"username\":\"dave\",\"from\":\"2026-02-04\",\"to\":null}]}}\n{\"scoped_id\":\"0400000000000000000000000000000000000000000000000000\",\"first\":\"2026-02-02\",\"last_card_proof\":\"2026-02-02\",\"accounts\":{\"threads\":[{\"username\":\"bob\",\"from\":\"2026-02-02\",\"to\":null}]}}\n{\"scoped_id\":\"040000000000000000000000000000000000000000000000000G\",\"first\":\"2026-02-03\",\"last_card_proof\":\"2026-02-05\",\"accounts\":{\"threads\":[{\"username\":\"carol.tw\",\"from\":\"2026-02-03\",\"to\":\"2026-02-05\"}]}}\n"
+    },
+    {
+      "name": "two cards on one account: by their first valid record, not by scoped_id",
+      "record_rules_case": "two cards on one account are listed by scoped_id, not by seq",
+      "proof_log": "production",
+      "count": 2,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ]
+          }
+        },
+        {
+          "scoped_id": "0400000000000000000000000000000000000000000000000000",
+          "first": "2026-01-02",
+          "last_card_proof": "2026-01-02",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-02",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}]}}\n{\"scoped_id\":\"0400000000000000000000000000000000000000000000000000\",\"first\":\"2026-01-02\",\"last_card_proof\":\"2026-01-02\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-02\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "spans that open and close on one date",
+      "record_rules_case": "declare a mistyped account, replace it and withdraw on one date: the replacement is a switch; a fourth record that date is valid",
+      "proof_log": "production",
+      "count": 4,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-05-10",
+          "last_card_proof": "2026-05-10",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alcie",
+                "from": "2026-05-10",
+                "to": "2026-05-10"
+              },
+              {
+                "username": "alice",
+                "from": "2026-05-10",
+                "to": "2026-05-10"
+              },
+              {
+                "username": "alice",
+                "from": "2026-05-10",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-05-10\",\"last_card_proof\":\"2026-05-10\",\"accounts\":{\"threads\":[{\"username\":\"alcie\",\"from\":\"2026-05-10\",\"to\":\"2026-05-10\"},{\"username\":\"alice\",\"from\":\"2026-05-10\",\"to\":\"2026-05-10\"},{\"username\":\"alice\",\"from\":\"2026-05-10\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "withdrawn, declared again and switched on one date",
+      "record_rules_case": "a withdraw and a refresh on one date: another account that date is a switch",
+      "proof_log": "production",
+      "count": 4,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-02",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "alice",
+                "from": "2026-01-02",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "bob",
+                "from": "2026-01-02",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-02\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"alice\",\"from\":\"2026-01-02\",\"to\":\"2026-01-02\"},{\"username\":\"bob\",\"from\":\"2026-01-02\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "a proof log whose only record is invalid: the empty file",
+      "record_rules_case": "the empty list as a card's first record is empty",
+      "proof_log": "production",
+      "count": 1,
+      "cards": [],
+      "content": ""
+    },
+    {
+      "name": "the same username on two platforms is a span on each",
+      "record_rules_case": "the same username on two platforms is two accounts",
+      "proof_log": "test",
+      "count": 3,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-02",
+          "accounts": {
+            "test-example": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ],
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              }
+            ]
+          }
+        },
+        {
+          "scoped_id": "0400000000000000000000000000000000000000000000000000",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-01",
+          "accounts": {
+            "threads": [
+              {
+                "username": "alice",
+                "from": "2026-01-01",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-02\",\"accounts\":{\"test-example\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}],\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"}]}}\n{\"scoped_id\":\"0400000000000000000000000000000000000000000000000000\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-01\",\"accounts\":{\"threads\":[{\"username\":\"alice\",\"from\":\"2026-01-01\",\"to\":null}]}}\n"
+    },
+    {
+      "name": "a blocked switch changes no span; the account kept is still one span",
+      "record_rules_case": "a blocked switch leaves last_declared; declaring the old account again is a refresh",
+      "proof_log": "production",
+      "count": 8,
+      "cards": [
+        {
+          "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+          "first": "2026-01-01",
+          "last_card_proof": "2026-01-08",
+          "accounts": {
+            "threads": [
+              {
+                "username": "a",
+                "from": "2026-01-01",
+                "to": "2026-01-02"
+              },
+              {
+                "username": "b",
+                "from": "2026-01-02",
+                "to": "2026-01-03"
+              },
+              {
+                "username": "c",
+                "from": "2026-01-03",
+                "to": "2026-01-04"
+              },
+              {
+                "username": "d",
+                "from": "2026-01-04",
+                "to": "2026-01-05"
+              },
+              {
+                "username": "e",
+                "from": "2026-01-05",
+                "to": "2026-01-06"
+              },
+              {
+                "username": "f",
+                "from": "2026-01-06",
+                "to": null
+              }
+            ]
+          }
+        }
+      ],
+      "content": "{\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"first\":\"2026-01-01\",\"last_card_proof\":\"2026-01-08\",\"accounts\":{\"threads\":[{\"username\":\"a\",\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},{\"username\":\"b\",\"from\":\"2026-01-02\",\"to\":\"2026-01-03\"},{\"username\":\"c\",\"from\":\"2026-01-03\",\"to\":\"2026-01-04\"},{\"username\":\"d\",\"from\":\"2026-01-04\",\"to\":\"2026-01-05\"},{\"username\":\"e\",\"from\":\"2026-01-05\",\"to\":\"2026-01-06\"},{\"username\":\"f\",\"from\":\"2026-01-06\",\"to\":null}]}}\n"
+    }
+  ]
+}

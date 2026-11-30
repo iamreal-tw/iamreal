@@ -17,6 +17,8 @@
 //   published    the lines of the fingerprint file: the days the proof log was
 //                published on
 //   first_day    one row: the date the proof log is published after
+//   summary_written  one row: the date of the newest line whose
+//                declaration summary was written
 //   view_*       the views: what the visitors' pages read (views.ts)
 //
 // The views are derived from the records: they are written with each record,
@@ -33,6 +35,7 @@ import { now } from "#target";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
+import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declaration-summary.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
@@ -41,10 +44,27 @@ import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnD
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
-import { CACHE_DAILY, CACHE_FULL_FILE, FINGERPRINT_FILE, type FileBucket, type FileHeaders, PROOF_LOG_DIRECTORY, TYPE_JSON_LINES, TYPE_TEXT, cardStateFileKey, lengthAndSha256, readFullFile, writeAndReadBack, writeStreamAndReadBack } from "./proof-log-files.ts";
+import {
+  CACHE_DAILY,
+  CACHE_FULL_FILE,
+  FINGERPRINT_FILE,
+  type FileBucket,
+  type FileHeaders,
+  PROOF_LOG_DIRECTORY,
+  SUMMARY_LATEST,
+  TYPE_JSON_LINES,
+  TYPE_TEXT,
+  cardStateFileKey,
+  deleteOldSummaries,
+  lengthAndSha256,
+  readFullFile,
+  summaryKey,
+  writeAndReadBack,
+  writeStreamAndReadBack,
+} from "./proof-log-files.ts";
 import { PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
-import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
+import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
 
 /**
  * A challenge can be used for less than this long after it is issued
@@ -135,9 +155,16 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * start. The proof log is first published when the date after it begins, not
  * on the day the object, or the build, is new. SCHEMA_VERSION is unchanged.
  *
+ * summary_written: at most one row (`id` 1): `date` is the date of the
+ * newest line of `published` whose declaration summary was written
+ * (`#dailySummary`), `YYYY-MM-DD`. No row: none was. The table came after
+ * the others, with SCHEMA_VERSION unchanged: an object made without it
+ * gets it, empty, when it next starts, and writes the summary of its
+ * newest line then.
+ *
  * retries: one row per piece of timed work whose last try failed
  * (`Retries`): `work` names the piece (`views`, `full_files`,
- * `publication`), `failures` is how many tries in a row failed, `again_ms`
+ * `publication`, `summary`), `failures` is how many tries in a row failed, `again_ms`
  * when it is tried again, in milliseconds since the epoch on the object's
  * clock. The row is deleted when the work is done. It is kept here and not
  * in memory because an object that has nothing to do for some seconds
@@ -213,6 +240,10 @@ const TABLES: readonly string[] = [
      in_bucket   INTEGER NOT NULL
    ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS first_day (
+     id   INTEGER PRIMARY KEY CHECK (id = 1),
+     date TEXT    NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS summary_written (
      id   INTEGER PRIMARY KEY CHECK (id = 1),
      date TEXT    NOT NULL
    )`,
@@ -326,6 +357,27 @@ const MIN_ALARM_WAIT_MS = 1000;
  * kilobytes, however many cards there are.
  */
 const CARD_STATE_BATCH = 1000;
+
+/**
+ * How many cards of the declaration summary are read and written at a
+ * time: a row is some 150 bytes with one account, so a batch is a few
+ * hundred kilobytes, however many cards there are.
+ */
+const SUMMARY_BATCH = 1000;
+
+/** The headers of what the daily publication writes as lines of JSON: the card state file, the declaration summary. */
+const DAILY_JSON_LINES: FileHeaders = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
+
+/** A stream of what `chunks` gives, each chunk read when the stream is pulled for it. */
+function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await chunks.next();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+  });
+}
 
 /**
  * The wait after a first failure: a minute. Long enough that a try that
@@ -527,7 +579,7 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#tablesAreThisVersion) {
       // A paused proof log neither fills its views nor is published: failures of those from before it was paused are
       // not counted on once it no longer is.
-      if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication')");
+      if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary')");
       // The proof log is published from the date after this one on (`#dailyPublication`); on an object that has the row this changes nothing.
       sql.exec("INSERT OR IGNORE INTO first_day (id, date) VALUES (1, ?)", formatDay(taiwanDay(now().getTime())));
       // The CRLs it holds count as first told now, on an object made before `crl_arrivals`: a card proof under way
@@ -1216,6 +1268,8 @@ export class ProofLog extends DurableObject<Env> {
         this.#publishing = this.#publish();
         await this.#publishing;
         this.#publishRetries.succeeded();
+        // The newest line is in the bucket now: its declaration summary has not failed yet (`#dailySummary`).
+        this.#summaryRetries.succeeded();
       } catch (e) {
         this.#publishRetries.failedAt(time);
         logFailure(e instanceof FingerprintFileDiffers ? "fingerprint_file_differs" : "proof_log_not_published", e);
@@ -1236,14 +1290,18 @@ export class ProofLog extends DurableObject<Env> {
    *   3. the line of the date: the row of `published`, then the
    *      fingerprint file with it.
    *
+   * The declaration summary of the date is not part of it: it is written
+   * afterwards from the line, and failing does not hold the line up
+   * (`#dailySummary`).
+   *
    * - **One moment.** The count and the proof log fingerprint are read, and
    *   the card state table copied, without waiting for anything in
    *   between (`#publicationMoment`). Everything is written from that
    *   moment: the last file from the records up to the count, which never
-   *   change, and the card state file from the copy, so that it is the
+   *   change, the card state file from the copy, so that it is the
    *   states after exactly the line's `count` records (spec/record-rules.md,
-   *   "The card state file"). Records written while the bucket is written
-   *   wait for the next date. The copy is dropped when the publication
+   *   "The card state file"). Records written while the bucket is
+   *   written wait for the next date. The copy is dropped when the publication
    *   ends, whether the row was written or it broke off.
    * - **The line comes last**, and not at all if anything before it
    *   failed: every record a line covers can be downloaded when the line
@@ -1333,16 +1391,130 @@ export class ProofLog extends DurableObject<Env> {
    * reading, before anything of the file is written.
    */
   async #writeCardStateFile(date: Day): Promise<void> {
-    const { length, sha256 } = await lengthAndSha256(this.#cardStateChunks());
-    const chunks = this.#cardStateChunks();
-    const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const next = await chunks.next();
-        if (next.done) controller.close();
-        else controller.enqueue(next.value);
-      },
-    });
-    await writeStreamAndReadBack(this.bucket(), cardStateFileKey(date), { stream, length, sha256 }, { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES });
+    await this.#writeStreamed(cardStateFileKey(date), () => this.#cardStateChunks());
+  }
+
+  /**
+   * Writes the object `key` of what `chunks()` gives, holding no more than a
+   * chunk of it: `chunks()` is read twice, once for the length and the
+   * SHA-256, which are given to the bucket with it, then as the stream that
+   * is written (`writeStreamAndReadBack`). Returns the length and the SHA-256.
+   */
+  async #writeStreamed(key: string, chunks: () => AsyncGenerator<Uint8Array>): Promise<{ length: number; sha256: string }> {
+    const { length, sha256 } = await lengthAndSha256(chunks());
+    await writeStreamAndReadBack(this.bucket(), key, { stream: streamOf(chunks()), length, sha256 }, DAILY_JSON_LINES);
+    return { length, sha256 };
+  }
+
+  /** The declaration summary being written, if it is: a rebuild from the proof log does not begin inside it. */
+  #summarizing: Promise<void> | null = null;
+
+  /** The failures in a row of writing the declaration summary, and when it is tried again. */
+  readonly #summaryRetries = new Retries(this.ctx.storage.sql, "summary", LONGEST_RETRY_MS);
+
+  /**
+   * Writing the declaration summary of the newest line of the fingerprint
+   * file (spec/declaration-summary.md), once for each line: due as soon as
+   * the line is in the bucket's fingerprint file, which the publication
+   * that wrote it runs just before this in the same alarm; after a
+   * failure, not before the wait of the failures in a row so far is over
+   * (`Retries`). It is apart from the publication, so that a summary that
+   * cannot be written never holds a line up (the maintainer's decision on
+   * #665): the line, the last log file and the card state file are
+   * published all the same, and the summary is tried again until a newer
+   * line is written. The date of that line is then skipped: it has no
+   * summary, `summary/latest.jsonl` stays the one before, and the next
+   * line's summary is written as any other.
+   *
+   * The summary has the count of its line, not the count when it is
+   * written: it is read from the views' rows of the line's records alone,
+   * so it needs the views at least at that count; it waits for them to be
+   * at the last record (`#viewsAtLastRecord`).
+   *
+   * Not while the proof log is paused or a rebuild from it runs, as the
+   * publication.
+   */
+  #dailySummary: TimedWork = {
+    due: () => {
+      if (this.#paused || this.#rebuilding()) return null;
+      const line = this.#lineToSummarize();
+      return line === null ? null : (this.#summaryRetries.againAt() ?? 0);
+    },
+    run: async (time) => {
+      try {
+        this.#summarizing = this.#summarizeNewestLine();
+        await this.#summarizing;
+        this.#summaryRetries.succeeded();
+      } catch (e) {
+        this.#summaryRetries.failedAt(time);
+        logFailure("summary_not_written", e);
+      } finally {
+        this.#summarizing = null;
+      }
+    },
+  };
+
+  /** The newest line of `published`, if it is in the bucket and its declaration summary is not written yet; otherwise null. */
+  #lineToSummarize(): { date: Day; count: number } | null {
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ date: string; count: number; in_bucket: number }>("SELECT date, count, in_bucket FROM published ORDER BY date DESC LIMIT 1").toArray()[0];
+    if (row === undefined || row.in_bucket !== 1) return null;
+    const written = sql.exec<{ date: string }>("SELECT date FROM summary_written WHERE id = 1").toArray()[0]?.date;
+    if (written !== undefined && written >= row.date) return null;
+    const date = parseDay(row.date);
+    if (date === null) throw new Error("published: a date is not a date");
+    return { date, count: row.count };
+  }
+
+  /** Writes the declaration summary of the newest line (`#lineToSummarize`), then notes it written. */
+  async #summarizeNewestLine(): Promise<void> {
+    const line = this.#lineToSummarize();
+    if (line === null) return;
+    if (!this.#viewsAtLastRecord) throw new Error(VIEWS_BEHIND);
+    await this.#writeSummary(line.date, line.count);
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO summary_written (id, date) VALUES (1, ?)", formatDay(line.date));
+  }
+
+  /**
+   * Writes the declaration summary of `date`, the history of every card
+   * after the first `count` records (spec/declaration-summary.md), from
+   * the views' rows of those records, one batch of cards at a time, as
+   * the card state file is written: read twice, once for the length and
+   * the SHA-256, then as the stream that is written. Then the same bytes
+   * under the name of the newest (`SUMMARY_LATEST`), read from the file
+   * just written, and the summaries of the dates before the last 7 are
+   * deleted. A card whose history cannot be written as a row stops it
+   * before anything of the summary is written.
+   */
+  async #writeSummary(date: Day, count: number): Promise<void> {
+    const bucket = this.bucket();
+    const { length, sha256 } = await this.#writeStreamed(summaryKey(date), () => this.#summaryChunks(count));
+    const dated = await bucket.get(summaryKey(date));
+    if (dated === null) throw new Error(`${summaryKey(date)} is not in the bucket after it was written`);
+    await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, DAILY_JSON_LINES);
+    await deleteOldSummaries(bucket, date);
+  }
+
+  /**
+   * The declaration summary of the first `count` records, as one chunk of
+   * bytes for each batch of `SUMMARY_BATCH` cards, in the order of their
+   * ordinals (views.ts, `summaryRecords`). Like `#cardStateChunks`, each
+   * batch is read after a timer has run out, so the object takes the
+   * requests that came meanwhile.
+   */
+  async *#summaryChunks(count: number): AsyncGenerator<Uint8Array> {
+    const sql = this.ctx.storage.sql;
+    const write = declarationSummaryWriter(this.settings.kind);
+    const encoder = new TextEncoder();
+    for (let after = 0; ; ) {
+      const batch = summaryRecords(sql, scopeOf(this.settings.kind), after, SUMMARY_BATCH, count);
+      if (batch === null) return;
+      let text = "";
+      for (const card of summaryCards(batch.records)) text += write(card);
+      yield encoder.encode(text);
+      after = batch.last;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   /**
@@ -1435,11 +1607,12 @@ export class ProofLog extends DurableObject<Env> {
   protected async beginRebuild(token: string): Promise<boolean> {
     this.#checkTables();
     if (rebuildProgress(this.ctx.storage.sql)?.token === token) return false;
-    // Not while the views are being filled, a full file moved or the proof log published: they read and write what a
-    // rebuild reads and replaces. (A publication that fails is its own piece's to say.)
+    // Not while the views are being filled, a full file moved, the proof log published or its summary written: they
+    // read and write what a rebuild reads and replaces. (A publication or a summary that fails is its own piece's to say.)
     await this.viewsFilling;
     await this.#moving;
     await this.#publishing?.catch(() => undefined);
+    await this.#summarizing?.catch(() => undefined);
     await beginRebuild(this.ctx.storage, this.bucket(), token, now().getTime());
     this.#rebuildRetries.succeeded();
     console.log(JSON.stringify({ event: "rebuild_begun", token }));
@@ -1524,7 +1697,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication];
+    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
   }
 
   /**
