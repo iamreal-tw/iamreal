@@ -14,8 +14,9 @@
 // Each of the four steps has its picture under its words, and the page of a
 // card has one more under the two lines of part 3: what the profile looks
 // like with the link on it (hang.md, 示意圖). They are drawn with
-// ./sketch.ts, with what to press framed in raspberry. They write the card's account and its address, or hang.md's
-// fixed examples on the page without a proof, in the site's own domain.
+// ./sketch.ts, with what to press framed in raspberry. They write the
+// card's account and its address, or hang.md's fixed examples on the page
+// without a proof, in the site's own domain.
 //
 // Both pages have the demonstration (hang.md, 示範): the five
 // screens of design/motion/hang.json in a row, hidden as the page is sent, and

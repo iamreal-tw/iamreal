@@ -582,7 +582,8 @@ describe("how to check a proof", () => {
     const items = [...list[1]!.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => squash(visibleText(m[1]!)));
     assert.deepEqual(items, listed.map((l) => squash(l.replace("iamreal.tw", host))), "its three items, in order");
     // Item 2 in two halves that each keep to one line, so that it breaks after its comma (check.md, section 1).
-    assert.match(list[1]!, /<span class="phrase">島民證明上的帳號，<\/span><span class="phrase">和 Threads 帳號一字不差<\/span>/);
+    const [before, after] = listed[1]!.slice(2).split("，");
+    assert.ok(list[1]!.includes(`<span class="phrase">${before}，</span><span class="phrase">${after}</span>`), "item 2 in its two halves");
 
     // Nothing folded and no picture: no 惡意手法 to open, no illustration (the navigation bar's menu is outside <main>).
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));

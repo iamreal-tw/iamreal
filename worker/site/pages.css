@@ -1,12 +1,12 @@
 /*
  * The pages visitors read: the home page, the FAQ, how to verify, what a
  * card proof needs, hanging a proof on a profile, the page of a card, the
- * page of an account, the proof log page and how to check an account's
- * proof (src/pages/). The navigation
+ * page of an account, the proof log page and how to check a proof
+ * (src/pages/). The navigation
  * bar and the foot are as wide as the site (--max-width); the content of
  * each page is still one column, at most 560 wide, until that page is laid
  * out after design/DESIGN.md (so far: the home page, what a card proof
- * needs, the FAQ, how to verify, how to check an account's proof, hanging
+ * needs, the FAQ, how to verify, how to check a proof, hanging
  * a proof, the page of a card and the page of an account).
  *
  * The values of :root are design/tokens.json's, each the one of the same
@@ -3304,7 +3304,7 @@ body.check .limits {
 }
 
 body.check .limits h2 {
-  font-size: 22px;
+  font-size: var(--size-lead);
   line-height: 1.5;
   margin: 0 0 8px;
 }
@@ -3401,14 +3401,6 @@ body.hang .profile .handle {
   display: block;
   font-size: 15px;
   color: var(--text);
-}
-
-body.hang .profile .handle.same {
-  font-weight: 700;
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
 }
 
 body.hang .profile .avatar {
@@ -3921,7 +3913,7 @@ body.account-not-a-name .title {
   }
 
   body.check .limits h2 {
-    font-size: 19px;
+    font-size: var(--size-lead-phone);
     margin-bottom: 6px;
   }
 

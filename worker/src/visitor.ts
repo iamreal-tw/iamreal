@@ -7,7 +7,7 @@
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
 //   /verify           how to verify the proof log (design/copy/verify.md)
-//   /check            how to check an account's proof (design/copy/check.md)
+//   /check            how to check a proof (design/copy/check.md)
 //   /prepare          what a card proof needs (design/copy/prepare.md)
 //   /privacy          the privacy statement (design/copy/privacy.md)
 //   /feedback         the feedback page (design/copy/feedback.md), which
