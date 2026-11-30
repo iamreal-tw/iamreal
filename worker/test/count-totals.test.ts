@@ -194,7 +194,7 @@ describe("a day's totals", () => {
     await putMinute(`${D}T10:00Z`, counts);
     await runAt(AFTER_D);
     const { sources } = await dayFile();
-    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "hang"]);
+    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "hang"]);
     const kept = new Set(Object.values(sources).flatMap((s: any) => Object.keys(s.domains)));
     assert.deepEqual([...kept].sort(), Array.from({ length: 100 }, (_, i) => `d${i}.example`).sort());
     assert.deepEqual([sources.home.domains["d0.example"], sources.card.domains["d0.example"]], [51, 50]);

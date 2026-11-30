@@ -1,0 +1,65 @@
+// For developers: design/copy/developers.md. What is public, each item its
+// name, its address in the monospace of an address (not a link: two are
+// examples, three are directories) and what it is; what can be made of it,
+// three side by side on a wide screen; and where the commitments are: the
+// developer document on GitHub, which this page links to and does not
+// repeat (#663).
+//
+// The text of /llms.txt is in the same copy file and here too (`LLMS_TXT`):
+// the same on every site, the production site's addresses in it.
+import { html } from "./html.ts";
+import type { Document } from "./layout.ts";
+
+/** Where the developer document is: the one place the commitments to developers are written (docs/developers.md). */
+export const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
+
+export function developersPage(): Document {
+  const content = html`<section class="intro">
+<h1 class="title">給開發者</h1>
+<p>證明紀錄和它的相關檔案都是公開的。任何人都可以利用這些資料製作瀏覽器外掛、統計頁，或自己驗證證明紀錄，不需要申請或登入。</p>
+</section>
+<section class="published">
+<h2>公開了什麼</h2>
+<dl>
+<div><dt>島民證明</dt><dd><code>iamreal.tw/p/7K2Q9FM4XD</code></dd><dd>一張卡片現在宣告的帳號和上次過卡日。</dd></div>
+<div><dt>查詢頁</dt><dd><code>iamreal.tw/threads/@alice</code></dd><dd>現在宣告了這個 Threads 帳號的卡片。</dd></div>
+<div><dt>證明紀錄</dt><dd><code>data.iamreal.tw/proof-log/</code></dd><dd>每一次過卡寫入的紀錄和它的零知識證明，以及用來檢查紀錄有沒有被改過的雜湊清單和指紋檔。</dd></div>
+<div><dt>廢止清冊的存檔</dt><dd><code>data.iamreal.tw/crl/</code></dd><dd>從內政部下載的每一份廢止清冊的原始檔。</dd></div>
+<div><dt>宣告總覽</dt><dd><code>data.iamreal.tw/summary/</code></dd><dd>從證明紀錄算出，每天一份：每張卡片宣告過的帳號和起訖日期、上次過卡日。</dd></div>
+</dl>
+<p>資料網域 <code>data.iamreal.tw</code> 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。</p>
+<p class="limit">這些資料記錄的是哪一張卡片在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
+</section>
+<section class="uses">
+<h2>可以做什麼</h2>
+<div class="use">
+<h3>瀏覽器外掛</h3>
+<p>最簡單的做法是在 Threads 的帳號旁邊放一個連結，連到查詢頁，不必下載任何資料。要直接顯示上次過卡日，可以每天下載一次宣告總覽，在自己的程式裡查；伺服器不會知道你查的是哪一個帳號。</p>
+</div>
+<div class="use">
+<h3>統計頁</h3>
+<p>在自己網站的頁面裡直接讀取宣告總覽和證明紀錄，不需要架設伺服器。</p>
+</div>
+<div class="use">
+<h3>獨立驗證</h3>
+<p>不想相信本網站算出的結果時，可以從證明紀錄自己重算。步驟在「<a href="/verify">如何驗證證明紀錄</a>」。</p>
+</div>
+</section>
+<section class="document">
+<h2>開發者文件</h2>
+<p>對開發者的承諾、改動怎麼事先公布、怎麼下載比較好、呈現時的建議，以及這些資料說明不了的事，都寫在 GitHub 上的開發者文件：<a href="${DEVELOPER_DOCUMENT}">docs/developers.md</a></p>
+</section>`;
+  return { title: "給開發者", kind: "developers", content };
+}
+
+/** /llms.txt (design/copy/developers.md, llms.txt; https://llmstxt.org/): where an AI assistant finds the developer document and the specification. */
+export const LLMS_TXT = `# 島民證明 iamreal.tw
+
+> 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載並重算。
+
+## 給開發者
+
+- [給開發者](https://iamreal.tw/developers)：網站上的介紹，公開了什麼、可以做什麼
+- [開發者文件](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md)：公開的網址和檔案、對開發者的承諾、怎麼下載、呈現時的建議、這些資料說明不了的事（繁體中文，Markdown）
+- [規格](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md)：紀錄的格式、紀錄規則、宣告總覽的唯一寫法（英文，Markdown）
+`;

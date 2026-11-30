@@ -157,6 +157,7 @@ card proof, sent with the card proof's own IDs.
 | `check` | `/check` |
 | `prepare` | `/prepare` |
 | `privacy` | `/privacy` |
+| `developers` | `/developers` |
 | `hang` | `/hang` and everything under it |
 
 ### Steps

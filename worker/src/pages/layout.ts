@@ -143,6 +143,7 @@ const FOOT = html`<footer class="foot">
 <a href="/prepare">過卡需要什麼</a>
 <a href="/privacy">隱私權說明</a>
 <a href="/feedback">意見回饋</a>
+<a href="/developers">開發者</a>
 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>
 </div>
 </footer>`;
