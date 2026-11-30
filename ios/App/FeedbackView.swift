@@ -95,7 +95,6 @@ struct FeedbackView: View {
             .disabled(!form.canPick)
             .opacity(form.canPick ? 1 : 0.4)
         small(appCopy("feedback.screenshots_note"))
-        small(appCopy("feedback.screenshots_made"))
         ForEach(Array(form.shots.enumerated()), id: \.element.id) { index, shot in
             HStack(spacing: 12) {
                 Text(form.label(of: index)).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
@@ -105,11 +104,9 @@ struct FeedbackView: View {
             .padding(.top, 4)
         }
 
-        paragraph(form.deviceLine).padding(.top, 28)
-        VStack(alignment: .leading, spacing: 0) {
-            small(appCopy("feedback.who"))
-            Parts.link(appCopy("feedback.privacy")) { form.openPrivacy() }
-        }
+        // On its own line above 送出.
+        Parts.linkedSentence(form.privacyLine.before, appCopy("feedback.privacy"), form.privacyLine.after, small: true) { form.openPrivacy() }
+            .padding(.top, 28)
 
         if let sentence = form.sentence {
             Text(sentence).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)

@@ -32,7 +32,6 @@ struct IamrealApp: App {
             feedback: { requestID in
                 FeedbackForm(FeedbackForm.Dependencies(
                     appCopy: appCopy,
-                    copy: copy,
                     device: .ofThisPhone(),
                     backend: feedbackBackend,
                     openPrivacy: { UIApplication.shared.open(AppEnvironment.privacyOnFeedback) }), requestID: requestID)

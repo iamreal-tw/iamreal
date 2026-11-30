@@ -20,8 +20,6 @@ import UniformTypeIdentifiers
 final class FeedbackForm: ObservableObject {
     struct Dependencies {
         var appCopy: Copy
-        /// The card proof's copy, for the joiner of the device's line (confirm.platform_separator).
-        var copy: Copy
         var device: FeedbackDevice
         var backend: FeedbackBackend
         /// A picture made anew (Screenshot.makeAnew), off the main thread.
@@ -101,10 +99,10 @@ final class FeedbackForm: ObservableObject {
         return problem.map(sentence(of:))
     }
 
-    /// The device's line: what is sent of the device, as the screen writes it.
-    var deviceLine: String {
-        appCopy("feedback.device", ["device": deps.device.written(appCopy: deps.appCopy, joiner: deps.copy("confirm.platform_separator"))])
-    }
+    /// The line above 送出, around its link 隱私權說明 (app.md, "意見回饋"):
+    /// what is sent of the device is not listed on the form; the privacy
+    /// page says it.
+    var privacyLine: (before: String, after: String) { Copy.around(appCopy("feedback.privacy_line"), "privacy") }
 
     /// The label of the screenshot at `index`: its place in the list, from 1.
     func label(of index: Int) -> String {
@@ -117,9 +115,9 @@ final class FeedbackForm: ObservableObject {
         if received { return texts + [appCopy("feedback.received")] }
         texts += [appCopy("feedback.intro"), appCopy("feedback.message"), appCopy("feedback.count", ["count": String(count)]), appCopy("feedback.message_note")]
         if fromRequestID { texts.append(appCopy("feedback.request_note")) }
-        texts += [appCopy("feedback.email"), appCopy("feedback.email_note"), appCopy("feedback.screenshots"), appCopy("feedback.pick"), appCopy("feedback.screenshots_note"), appCopy("feedback.screenshots_made")]
+        texts += [appCopy("feedback.email"), appCopy("feedback.email_note"), appCopy("feedback.screenshots"), appCopy("feedback.pick"), appCopy("feedback.screenshots_note")]
         for index in shots.indices { texts += [label(of: index), appCopy("feedback.remove")] }
-        texts += [deviceLine, appCopy("feedback.who"), appCopy("feedback.privacy")]
+        texts.append(privacyLine.before + appCopy("feedback.privacy") + privacyLine.after)
         if let sentence { texts.append(sentence) }
         texts.append(sending ? appCopy("feedback.sending") : appCopy("feedback.send"))
         return texts
@@ -249,18 +247,6 @@ struct FeedbackDevice: Equatable {
         fields["os_version"] = osVersion
         fields["model"] = model
         return fields
-    }
-
-    /// As the screen writes it (app.md, "意見回饋"): the client, the app's
-    /// version, the system with its version, the model; one left out when
-    /// it is not sent.
-    func written(appCopy: Copy, joiner: String) -> String {
-        var parts = [appCopy("feedback.client_ios")]
-        if let appVersion { parts.append(appCopy("feedback.app_version", ["app_version": appVersion])) }
-        // The system's name as feedback.md's table writes the code `ios`, with the version that is sent.
-        if let osVersion { parts.append(appCopy("feedback.os", ["os": "iOS \(osVersion)"])) }
-        if let model { parts.append(appCopy("feedback.model", ["model": model])) }
-        return parts.joined(separator: joiner)
     }
 }
 

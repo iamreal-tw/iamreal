@@ -33,4 +33,11 @@ struct Copy {
         }
         return sentence
     }
+
+    /// A sentence of the copy split where its placeholder `{name}` is: the
+    /// words before it and after it, for a sentence with a link there.
+    static func around(_ sentence: String, _ name: String) -> (before: String, after: String) {
+        let parts = sentence.components(separatedBy: "{\(name)}")
+        return (parts.first ?? "", parts.dropFirst().first ?? "")
+    }
 }
