@@ -563,7 +563,7 @@ ordinal <第幾張，十進位>
 over <none 或 three-months：上次用自然人憑證確認超過 90 天（台灣日期）是 three-months>
 ```
 
-圖上畫的每一樣東西都在這六行裡，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變（`test/pages.test.ts` 檢查換了帳號和日期的網址不同、隔一天沒變的相同）。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著兩張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。持卡人完成時分享的連結帶同一個版本號：`POST /api/v1/records` 的 `201` 回 `card_image_version`，是同一份 `cardImageOf`、`cardImageVersion` 從這筆紀錄寫完之後的檢視表算的（`src/api.ts`），裝置把它接在島民證明的網址後面（`?v=`，`spec/records-response.md`）；島民證明頁收到帶 `?v=` 的網址照常顯示同一頁。之後有了蜘蛛網和別的卡面，`over` 的值和 `face` 跟著加。
+圖上畫的每一樣東西都在這六行裡，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變（`test/pages.test.ts` 檢查換了帳號和日期的網址不同、隔一天沒變的相同）。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著兩張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。持卡人在完成的畫面分享的連結帶同一個版本號：`POST /api/v1/records` 的 `201` 回 `card_image_version`，是用和島民證明頁同一份的 `cardImageOf`、`cardImageVersion`，從寫入這筆紀錄之後的檢視表算的（`src/api.ts`），裝置把它接在島民證明的網址後面（`?v=`，`spec/records-response.md`）；島民證明頁收到帶 `?v=` 的網址照常顯示同一頁。之後有了蜘蛛網和別的卡面，`over` 的值和 `face` 跟著加。
 
 **送圖。** `GET`、`HEAD` `/p/<短編號>/card.png`：
 
