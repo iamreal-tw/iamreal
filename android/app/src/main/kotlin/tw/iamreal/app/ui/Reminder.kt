@@ -473,6 +473,14 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
     }
 }
 
+/**
+ * The version the settings write (design/copy/app.md, "設定"): the date of the upload and the build number
+ * (`versionCode`), `2026.11.30（1000042）`, alike for the production app and the test app; `dev` for a build that was
+ * given no date (app/build.gradle.kts, versionName), the development build, without its build number.
+ */
+internal fun versionWritten(app: Copy, versionName: String, build: Int): String =
+    if (versionName == "dev") versionName else app.say("settings.version_value", "app_version" to versionName, "app_build" to build)
+
 /** The settings (design/copy/app.md, "設定"; design/screens/app-settings-phone.png). The links open the site in the browser. */
 @Composable
 internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String) {

@@ -49,6 +49,7 @@ import tw.iamreal.app.ui.ScheduleScreen
 import tw.iamreal.app.ui.SettingsScreen
 import tw.iamreal.app.ui.Splash
 import tw.iamreal.app.ui.Step
+import tw.iamreal.app.ui.versionWritten
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
                 // Nothing on the phone to choose pictures with: the form goes on without them.
             }
         }
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+        val version = versionWritten(reminder.app, packageManager.getPackageInfo(packageName, 0).versionName ?: "", appBuildOf(this))
         // Not when the system makes the activity again (its process was ended in the background): the intent is the one it was first opened with.
         if (savedInstanceState == null) handle(intent)
         val outside = Outside(
@@ -294,7 +295,13 @@ class MainActivity : ComponentActivity() {
          */
         private fun feedback(context: Context): FeedbackModel = feedback ?: FeedbackModel(
             Phone.words(context),
-            Device("android", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Build.VERSION.RELEASE ?: "", Build.MODEL ?: ""),
+            Device(
+                "android",
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
+                appBuildOf(context).toString(),
+                Build.VERSION.RELEASE ?: "",
+                Build.MODEL ?: "",
+            ),
             send = Backend(wiring(context).site, wiring(context).data)::feedback,
             make = { uri -> Screenshots.make(context.contentResolver, uri) },
             // As many pixels as a third of the screen's width, at least as many as a cell has: drawn for the screen's density.

@@ -105,6 +105,8 @@ const android = join(here, "..");
 const repo = join(android, "..");
 const out = join(android, "test-output");
 const APP = "tw.iamreal.app.dev.fake";
+/** The build number of the development build and of the fake build (app/build.gradle.kts, buildNumbers). */
+const DEV_BUILD = "2000000";
 /** The port of the emulator the fake build asks (src/fake/…/Target.kt). */
 const DEVICE_PORT = 18169;
 const SITE = `127.0.0.1:${DEVICE_PORT}`;
@@ -1639,7 +1641,7 @@ async function lastKept(before: Set<string>, where: string, message: string, ema
   check(JSON.stringify(Object.keys(f).sort()) === JSON.stringify(["device", "email", "message", "received"]), `${where}: what was kept is the time, the text, the email and the device: ${JSON.stringify(Object.keys(f))}`);
   check(f.message === message && f.email === email, `${where}: the text and the email as written: ${JSON.stringify([f.message, f.email])}`);
   const sorted = (o: unknown): string => JSON.stringify(Object.entries(o as Record<string, string>).sort());
-  check(sorted(f.device) === sorted(device), `${where}: the device's fields are the counts' (no app version for \`dev\`): ${JSON.stringify(f.device)}`);
+  check(sorted(f.device) === sorted(device), `${where}: the device's fields are the counts' (no app version for \`dev\`, its build number): ${JSON.stringify(f.device)}`);
   // No card proof device ID, attempt ID or other ID of 32 hexadecimal digits (ADR-0041, "不和過卡連起來").
   check(!/[0-9a-f]{32}/.test(JSON.stringify(f)), `${where}: no ID of 32 hexadecimal digits in what was kept`);
   return k;
@@ -1657,7 +1659,8 @@ async function feedbackForms(): Promise<void> {
   const keptBefore = await keys();
   const release = emulator.shell("getprop ro.build.version.release").trim();
   const model = emulator.shell("getprop ro.product.model").trim();
-  const device = { client: "android", os_version: release, model };
+  // The fake build's version, `dev`, is no version and is left out; its build number, the development build's, is sent (docs/api/feedback.md, "A build number").
+  const device = { client: "android", os_version: release, app_build: DEV_BUILD, model };
   const big = photo(4000, 3000, 25.0478, 121.5319);
   check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
   mkdirSync(out, { recursive: true });
