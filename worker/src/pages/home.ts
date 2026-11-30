@@ -2,6 +2,10 @@
 // bar and the foot are the layout's), laid out after design/DESIGN.md and
 // design/screens/home-desktop.png, home-phone.png.
 //
+// 為什麼 is section 1 of /why too (why.ts, design/copy/why.md), the same
+// words and markup but for its headings, until the home page drops it
+// (#693): a change to it is made in both.
+//
 // 常見問題 shows eight questions of design/copy/faq.md, each with the answer
 // faq.md has for it, from faq.ts, where the FAQ page reads them too.
 //

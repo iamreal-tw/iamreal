@@ -806,6 +806,14 @@ body.home .kicker {
   color: var(--mute);
 }
 
+/* /why (why.md): its name, and its second section's, are headings in the look of a kicker. */
+body.why-page h1.kicker,
+body.why-page h2.kicker {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: var(--weight-body);
+}
+
 /* The kicker above the headline says what 島民證明 is, read before the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
 body.home .kicker.what {
   font-family: var(--font-display);
@@ -1658,6 +1666,11 @@ body.home .stack {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px 32px;
   margin-top: 80px;
+}
+
+/* /why: the three layers right under their kicker, with no figure between (why.md, 2). */
+body.why-page .kicker + .stack {
+  margin-top: 32px;
 }
 
 body.home .layer {

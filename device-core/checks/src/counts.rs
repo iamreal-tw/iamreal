@@ -36,6 +36,7 @@ pub const PAGES: &[&str] = &[
     "prepare",
     "privacy",
     "developers",
+    "why",
     "hang",
 ];
 
