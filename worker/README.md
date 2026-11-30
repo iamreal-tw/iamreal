@@ -13,7 +13,7 @@
 | 限流（[限流](#限流)）：照 IP 的上限，題目、卡片現況、送出、公開的讀取、使用統計、回饋、頁面七類分開算，IPv4 照單一位址、IPv6 照 /64，超過回 `429` 和 `Retry-After`，訪客頁面回一頁說明；全站的總量上限，只數開始過卡的那一次 `config?start`；Durable Object 撐不住時介面回 `503` `busy`、頁面回人太多的那一頁。第二層的 WAF 限流規則（整個 zone，照 IP 每 10 秒 100 次）開著，緊急時的挑戰頁做好、關著，2026-11-27 在測試網站設好、實際打過一次（[維護者的說明](#維護者的說明)，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 正式上線時挑戰頁的規則要加 `iamreal.tw`；資料網域多一個目錄時，WAF 的規則要加進排除；兩層的上限照量測再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)） |
 | 收使用統計（[使用統計](#使用統計)，ADR-0032、ADR-0039）：`POST /api/v1/counts` 照 `spec/counts.md` 的表收，不合的整筆丟掉；收下的交給專門收使用統計的 Durable Object，每分鐘寫成不公開的儲存桶裡 `count-events/` 底下的一個檔，裡面沒有 IP，留 31 天；每分鐘的明細有上限；每小時公布最舊一檔的日期。送使用統計的客戶端有網頁版的過卡和訪客頁面（[頁面和檔案](#頁面和檔案)「訪客頁面送使用統計」）。加總（[使用統計的加總](#使用統計的加總)）：每天的、每月的、每張島民證明每月一筆、每月送出好幾張卡片的裝置，永久存在 `count-totals/`，裡面沒有 IP 和編號；每小時公布最早一天的加總的日期，外部檢查每小時讀它（[#435](https://github.com/iamreal-tw/iamreal/issues/435)，2026-11-27 打開）。維護者在自己的電腦上產生看數字的那一頁（[維護者看數字的那一頁](#維護者看數字的那一頁)） | 兩個 app 送使用統計（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；島民證明的「下載 app」和商店的來源參數（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；這個物件一秒收得了多少還沒量；手機型號的加總（表上還沒有這個欄位） |
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文），留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
-| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)） | 兩個 app 的表單、通知信（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
+| 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。有新的回饋時，每小時最多寄一封通知信給維護者，信裡只有哪個網站、幾份和管理後台的連結（[回饋](#回饋)「通知信」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)） | 兩個 app 的表單（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；寄件子網域和收件信箱由維護者在儀表板設（[回饋](#回饋)「通知信」）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
 | API 的八個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges` 和 `records` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
@@ -999,6 +999,8 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.PROOF_LOG_KIND` | `test` | 這個環境用哪一份證明紀錄，`test` 或 `production`。它決定接受哪個場合字串、平台表是哪一張（ADR-0028）；兩者的內容寫在 `protocol/`，不在設定裡。不是這兩個值、或和 `PROOF_LOG_OBJECT_NAME` 對不上時，五個介面和 Worker 產生的每個頁面都回 `500`（Static Assets 的檔案不跑 Worker，照常送） |
 | `vars.TEST_PROOF_LOG_CLEARED_ON` | `2026-11-27` | 測試的證明紀錄上次清空的日期，每一頁的標示旁寫它（[測試的證明紀錄的標示](#測試的證明紀錄的標示)）。第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](#清空測試的證明紀錄)） |
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
+| `send_email` | `FEEDBACK_MAIL` → 收件 `th33ts@gmail.com`，寄件 `feedback@notify.iamreal.tw` | 新回饋的通知信（[回饋](#回饋)「通知信」）。綁定只寄到這一個收件地址、只用這一個寄件地址 |
+| `vars.FEEDBACK_NOTICE` | `from`、`to`，和上一列的兩個地址相同 | 通知信的寄件人和收件人，給程式用。格式不對時不寄，即時的輸出寫一行 `feedback_notice_not_sent`，`error` 是 `settings`；部署前的檢查擋下和綁定不同、寄件地址不在 `iamreal.tw` 的子網域上 |
 | `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](#停止和恢復收過卡)）。管理後台壞掉時、要從證明紀錄重建時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
 | `vars.ADMIN` | `test-admin.iamreal.tw`、團隊網域、AUD | 管理後台的網域，和 Worker 驗 Access 的 JWT 用的團隊網域和 AUD（[管理後台](#管理後台)）。格式不對時管理後台回 `500`，網站照常 |
@@ -1015,7 +1017,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 
 ## 排程做什麼
 
-每小時一次。先公布連線紀錄最舊一筆的日期（[連線紀錄](#連線紀錄)）、使用統計明細最舊一檔的日期（[使用統計](#使用統計)）和最早一天的加總的日期（[使用統計的加總](#使用統計的加總)），三件各做各的，和下面的鏡像也互不影響；再做一輪清冊鏡像。鏡像之後算使用統計的加總：鏡像失敗也照算，算完才把鏡像的錯誤丟出來，這一次執行照樣算失敗；加總自己出錯只寫一行 `{"event":"count_totals_not_made","error":"Error"}`，下一個小時再算。鏡像在前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
+每小時一次。先公布連線紀錄最舊一筆的日期（[連線紀錄](#連線紀錄)）、使用統計明細最舊一檔的日期（[使用統計](#使用統計)）和最早一天的加總的日期（[使用統計的加總](#使用統計的加總)），三件各做各的，和下面的鏡像也互不影響；接著公布最舊一份回饋的日期，有新的回饋時寄通知信（[回饋](#回饋)），也各做各的；再做一輪清冊鏡像。鏡像之後算使用統計的加總：鏡像失敗也照算，算完才把鏡像的錯誤丟出來，這一次執行照樣算失敗；加總自己出錯只寫一行 `{"event":"count_totals_not_made","error":"Error"}`，下一個小時再算。鏡像在前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
 
 清冊鏡像的程式在 [`src/mirror.ts`](src/mirror.ts)，照 [`spec/revocation-tree.md`](../spec/revocation-tree.md)。鏡像四步：
 
@@ -1923,6 +1925,24 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 一份一行 JSON（鍵和物件的內容），舊的在前；`--from`、`--to` 是 UTC 的日期，最長 33 天。**交給 AI 工具時一次只給一份**（ADR-0041「交給 AI、回信、開票」）：用 `--key <鍵>` 只印那一份，不要把整段日期的輸出交給它。印出來的是別人寫的字和 email：和連線紀錄一樣，不要留著輸出的檔、不要貼到公開的地方。
 
+**通知信**（ADR-0041「有新的回饋時」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)）：排程每小時看一次，上一封通知之後有新的回饋，就寄一封信給維護者。程式在 [`src/feedback-notice.ts`](src/feedback-notice.ts)。
+
+- 信裡只有哪個網站（測試網站或正式網站）、幾份新的回饋和管理後台清單的網址（`https://test-admin.iamreal.tw/admin/`）。不放回饋的內文、email、裝置欄位、鍵：信一進 Gmail 就不受 90 天的限制。標題是「測試網站有 2 份新的回饋」這種樣子，內文是純文字
+- **每小時最多一封**：同一個小時（UTC）裡已經寄過，就不寄；排程多跑一次也一樣。沒有新的回饋不寄
+- 上一封說到哪裡，記在同一個不公開的儲存桶的 `notices/feedback.json`：寄出的時間和那一封算到的最新一份回饋的鍵，不含回饋的內容。它不在 `feedback/` 底下，所以 90 天的規則不刪它，讀回饋的程式也不會把它當成回饋。這個檔不在時（第一封之前），儲存桶裡的每一份回饋都算新的
+- **寄不出去時**，即時的輸出寫一行 `{"event":"feedback_notice_not_sent","error":"E_…"}`（`error` 是 Email Service 的錯誤代碼，沒有代碼時是錯誤的名稱；不寫信箱），這一次不重試，也不改 `notices/feedback.json`：下一個小時的那一封把這些一起算進去。排程的其他工作照常。寄出去了、`notices/feedback.json` 卻寫不進去時寫一行 `feedback_notice_not_recorded`，下一個小時會再算一次同樣的幾份
+- 同一秒收到兩份、其中一份在排程列出之後才寫進去，而且它的鍵排在另一份前面時，那一份不會算進任何一封。後台照樣列得出來
+- 寄信用 Worker 的 `send_email` 綁定 `FEEDBACK_MAIL`（[Email Service](https://developers.cloudflare.com/email-service/)，2026-12-01 讀的）。綁定自己就寫死了收件人（`destination_address`）和寄件人（`allowed_sender_addresses`），Worker 的程式要它寄到別的地方或用別的寄件人，它都不寄；綁定沒有 API 權杖。設定 `FEEDBACK_NOTICE` 寫同樣的兩個地址給程式用（[設定檔](#設定檔)），部署前的檢查核對兩邊相同、寄件地址在 `iamreal.tw` 的子網域上、只有這一個 `send_email` 綁定（`scripts/deploy-build-checks.ts` 的 `checkFeedbackNotices`）。收件人是隱私權說明裡公開的那個信箱
+- 測試：`test/feedback-notice.test.ts` 在本機的 Worker 上，用測試建置裡代替綁定的假物件（`PUT /__test/feedback-mail`）核對上面每一項。本機的 workerd 自己模擬的綁定不寄信，只把信寫成檔，測試沒有用它
+
+**部署前要維護者在儀表板做的**（ADR-0029；通知信的綁定第一次部署之前，也就是 #616 合併之前）：
+
+1. **登記寄件的子網域** `notify.iamreal.tw`：Compute → Email Service → Email Sending → Onboard domain。加的 DNS 紀錄只在 `cf-bounce.notify.iamreal.tw` 和 `_dmarc.notify.iamreal.tw`（MX、SPF、DKIM、DMARC）。`iamreal.tw` 本身的 null MX、DMARC `p=reject`、SPF 都不動；儀表板要加或改 `iamreal.tw` 本身的紀錄時停下來，不要按
+2. **驗證收件信箱**：Email Service → Email Routing → Destination Addresses 加維護者的 Gmail，到 Gmail 點驗證信裡的「Verify email address」。Workers Free 方案只寄得到驗證過的信箱；收件地址是整個帳號共用的（[Destination addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)，2026-12-01 讀的）。文件沒寫加收件地址要不要先在 zone 打開 Email Routing：**儀表板要在 `iamreal.tw` 打開 Email Routing（它會把 `iamreal.tw` 的 MX 換成 Cloudflare 的）時停下來**，不要按
+3. 做完之後 `dig +short MX iamreal.tw`、`dig +short TXT _dmarc.iamreal.tw`、`dig +short TXT iamreal.tw` 和做之前相同，記進[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)
+
+部署之後：從表單送一份，一個小時內 Gmail 收到通知信。
+
 **部署後要維護者做的**：
 
 1. 在 `iamreal-test-logs` 加生命週期規則 `feedback-90-days`（前綴 `feedback/`，物件建立 90 天後刪除），記進[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)。
@@ -2503,6 +2523,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
+| Email Service | 寄件的子網域 `notify.iamreal.tw`、驗證過的收件信箱（維護者的 Gmail）：**#616 合併前由維護者設**（[回饋](#回饋)「部署前要維護者在儀表板做的」）。`iamreal.tw` 本身的 MX、DMARC、SPF 不動 | 通知信的綁定 `FEEDBACK_MAIL` 只寄得到驗證過的信箱，寄件地址要在登記過的網域上（ADR-0041） |
 | Zero Trust（Access） | 方案 Zero Trust Free；應用程式 `iamreal-test-admin`、service token `iamreal-test-admin-ai`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。設定、到期日和更換的做法見[管理後台](#管理後台) | 管理後台的登入（ADR-0041）；Worker 照設定 `ADMIN` 的團隊網域和 AUD 再驗一次 JWT（[網域和登入](#網域和登入)） |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |

@@ -91,6 +91,16 @@
         { "binding": "DATA", "bucket_name": "iamreal-test-data" },
         { "binding": "CONNECTION_LOG", "bucket_name": "iamreal-test-logs" }
       ],
+      // FEEDBACK_MAIL: the mail that tells the maintainers there is new feedback (ADR-0041; src/feedback-notice.ts;
+      // README.md, "回饋"). The binding itself holds the one address it sends to and the one it sends from: whatever
+      // the Worker's code asks of it, it sends nothing else. The address it sends to is one the maintainer verified in
+      // the dashboard (Email Service sends only to those on the Workers Free plan), the one the privacy page gives; the
+      // one it sends from is on a subdomain the maintainer onboarded for sending, never iamreal.tw itself, whose null MX
+      // and DMARC stay as they are. Both are FEEDBACK_NOTICE below too; the check of a deploy build holds the two to
+      // each other (scripts/deploy-build-checks.ts, `checkFeedbackNotices`).
+      "send_email": [
+        { "name": "FEEDBACK_MAIL", "destination_address": "th33ts@gmail.com", "allowed_sender_addresses": ["feedback@notify.iamreal.tw"] }
+      ],
       // The per-IP limits (ADR-0026; src/rate-limit.ts): one binding to a class of request, each
       // counted by itself, IPv4 by address and IPv6 by /64. On Cloudflare a binding keeps its count on
       // each machine: these stop a network that sends many requests over one connection, not one that
@@ -149,6 +159,9 @@
         // plain digits, 0 to 10000. Over it, `POST /api/v1/feedback` answers 503 full_today. A starting value for the
         // maintainer to set (README.md, "回饋").
         "FEEDBACK_PER_DAY": "200",
+        // The mail of new feedback (ADR-0041; src/feedback-notice.ts): the address it is sent from and the one it is
+        // sent to, as the binding FEEDBACK_MAIL above holds them. At most one an hour, when feedback came since the last.
+        "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
         // The app domain (ADR-0040; README.md, "app 網域"): a second custom domain of this Worker, set in the
         // dashboard, whose every address opens the apps named here. On it the Worker answers the two files a
         // phone's system reads, made from this setting, and the page for a phone without the app; nothing else

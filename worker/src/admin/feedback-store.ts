@@ -103,6 +103,25 @@ export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
 }
 
 /** A screenshot of a feedback: its number, and the type it was taken as. */
+/**
+ * The names of the feedback received after the one named `after` (every one
+ * with null), oldest first: the listings of the prefix start after its key,
+ * so a feedback older than it is never read again. What the mail of new
+ * feedback counts (feedback-notice.ts).
+ */
+export async function namesAfter(bucket: R2Bucket, after: string | null): Promise<string[]> {
+  const names: string[] = [];
+  for (let cursor: string | undefined; ; ) {
+    const page = await bucket.list({ prefix: FEEDBACK_PREFIX, ...(cursor !== undefined ? { cursor } : after !== null && { startAfter: feedbackKeyOf(after) }) });
+    for (const o of page.objects) {
+      const k = parseKey(o.key);
+      if (k !== null && k.own === null && (after === null || k.name > after)) names.push(k.name);
+    }
+    if (!page.truncated) return names.sort();
+    cursor = page.cursor;
+  }
+}
+
 export interface ScreenshotOf {
   readonly n: number;
   readonly type: ScreenshotType;

@@ -14,7 +14,8 @@
 // site has a date to say it was last cleared on (`checkClearedOn`), and the
 // test site's app domain opens the apps that connect to it and no other
 // (`checkAppDomains`), and the admin's domain is the one site/_headers names
-// (`checkAdmins`).
+// (`checkAdmins`), and the mail of new feedback goes to the one address its
+// setting names, from a subdomain (`checkFeedbackNotices`).
 //
 // And the card proof page among those files is the test site's build of
 // web/, with that date (`checkProofPages`; the checks themselves are in
@@ -42,6 +43,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
+import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
 import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
@@ -167,6 +169,8 @@ export function engineFiles(): Record<string, string> {
  *     document on GitHub; and in /llms.txt, the same on every site, the
  *     production site's page for developers and the raw Markdown of the
  *     developer document and of spec/README.md. Links only.
+ *   - The mail of new feedback (src/feedback-notice.ts): the admin's list,
+ *     in the admin's own domain. A link only.
  *
  * The data domain, which the card proof page's policy lets it fetch from,
  * is not among them: that policy is sent by Static Assets (site/_headers),
@@ -191,6 +195,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://policies.google.com/privacy",
   GOOGLE_PLAY_TEST,
   "https://${site.host}/",
+  // The admin's list of feedback, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
+  "https://${noticeAdminHost}/admin/",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.ts).
@@ -258,8 +264,9 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
  * the per-IP limits and the object that keeps the site-wide limit with its
- * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), and the admin's
- * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"): so the issuer keys, MOICA's addresses and the clock cannot be
+ * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), the admin's
+ * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"), and the mail of
+ * new feedback, its binding and its two addresses (README.md, "回饋"; `checkFeedbackNotices`): so the issuer keys, MOICA's addresses and the clock cannot be
  * read from a setting, and the Worker has no binding to read the files of
  * Static Assets by (`checkSiteFiles`). (A secret set on the Worker with
  * `wrangler secret` is not in the configuration and is not seen here.)
@@ -267,7 +274,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }
@@ -438,6 +445,55 @@ export function checkAdmins(configured: Readonly<Record<string, { readonly kind:
     if (admin === undefined && kind === "production") continue;
     assert.equal(adminSettingProblem(admin), null, `ADMIN of the ${env} environment has the form src/admin/setting.ts reads`);
     assert.equal((admin as AdminSetting).host, ADMIN_HOSTS[kind], `the admin's domain of the ${env} environment is ${ADMIN_HOSTS[kind]}, the one site/_headers names`);
+  }
+}
+
+/** `PROOF_LOG_KIND`, `ADMIN`, `FEEDBACK_NOTICE` and the `send_email` bindings of every environment of wrangler.jsonc, each read the way wrangler reads it for `--env <name>`. */
+export function configuredFeedbackNotices(): Record<string, ConfiguredFeedbackNotice> {
+  const { rawConfig } = experimental_readRawConfig({ config: WRANGLER_CONFIG });
+  const out: Record<string, ConfiguredFeedbackNotice> = {};
+  for (const env of Object.keys(rawConfig.env ?? {})) {
+    const config = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
+    out[env] = { kind: config.vars.PROOF_LOG_KIND, admin: config.vars.ADMIN, notice: config.vars.FEEDBACK_NOTICE, sendEmail: config.send_email };
+  }
+  return out;
+}
+
+/** How one environment of wrangler.jsonc sends the mail of new feedback. */
+export interface ConfiguredFeedbackNotice {
+  readonly kind: unknown;
+  readonly admin: unknown;
+  /** The setting `FEEDBACK_NOTICE`. */
+  readonly notice: unknown;
+  /** Its `send_email` bindings, as wrangler reads them. */
+  readonly sendEmail: unknown;
+}
+
+/** The address the mail of new feedback is sent from: on a subdomain of iamreal.tw, never iamreal.tw itself, whose null MX and DMARC stay as they are (ADR-0041). */
+const NOTICE_SENDER = /^[a-z0-9._+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+iamreal\.tw$/;
+
+/**
+ * The mail of new feedback of every environment (README.md, "回饋"): a test
+ * log's environment has it; the production log's may not have it yet, and
+ * then has neither the setting nor the binding. Where it is, the setting is
+ * in the form src/feedback-notice.ts reads, the environment has an admin
+ * for the mail to link to, and its one `send_email` binding, FEEDBACK_MAIL,
+ * holds the setting's two addresses and nothing more: it sends to `to`
+ * alone and from `from` alone, whatever the Worker asks of it. `from` is on
+ * a subdomain of iamreal.tw.
+ */
+export function checkFeedbackNotices(configured: Readonly<Record<string, ConfiguredFeedbackNotice>>): void {
+  assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
+  for (const [env, { kind, admin, notice, sendEmail }] of Object.entries(configured)) {
+    assert.ok(kind === "test" || kind === "production", `PROOF_LOG_KIND of the ${env} environment is test or production`);
+    const bindings = sendEmail === undefined ? [] : sendEmail;
+    assert.ok(Array.isArray(bindings), `send_email of the ${env} environment is a list`);
+    if (notice === undefined && bindings.length === 0 && kind === "production") continue;
+    assert.equal(feedbackNoticeProblem(notice), null, `FEEDBACK_NOTICE of the ${env} environment has the form src/feedback-notice.ts reads`);
+    const { from, to } = notice as FeedbackNotice;
+    assert.match(from, NOTICE_SENDER, `the mail of new feedback of the ${env} environment is sent from a subdomain of iamreal.tw`);
+    assert.equal(adminSettingProblem(admin), null, `the ${env} environment, which sends the mail of new feedback, has the admin it links to`);
+    assert.deepEqual(bindings, [{ name: "FEEDBACK_MAIL", destination_address: to, allowed_sender_addresses: [from] }], `the ${env} environment's one send_email binding is FEEDBACK_MAIL, to ${to} alone, from ${from} alone`);
   }
 }
 
@@ -678,4 +734,5 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkClearedOn(configuredClearedOn());
   checkAppDomains(configuredAppDomains());
   checkAdmins(configuredAdmins());
+  checkFeedbackNotices(configuredFeedbackNotices());
 }
