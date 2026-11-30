@@ -807,8 +807,8 @@ body.home .kicker {
 }
 
 /* /why (why.md): its name, and its second section's, are headings in the look of a kicker. */
-body.home h1.kicker,
-body.home h2.kicker {
+body.why-page h1.kicker,
+body.why-page h2.kicker {
   margin: 0;
   font-family: var(--font-body);
   font-weight: var(--weight-body);
@@ -1669,7 +1669,7 @@ body.home .stack {
 }
 
 /* /why: the three layers right under their kicker, with no figure between (why.md, 2). */
-body.home .kicker + .stack {
+body.why-page .kicker + .stack {
   margin-top: 32px;
 }
 
