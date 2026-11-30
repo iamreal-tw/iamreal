@@ -23,7 +23,10 @@ it too is only a part of `message`.
 
 An app sends the device's fields its counts send (spec/counts.md):
 `client` (`android` or `ios`), `app_version`, `os_version`, `model`; no
-`os`, `browser` or `browser_version`.
+`os`, `browser` or `browser_version`. It sends one more, which its counts
+do not: `app_build`, its build number. The version is the date of the
+upload, the same for two uploads of one day; the build tells them apart
+(ADR-0036, ADR-0040). The web page does not send one.
 
 ## `POST /api/v1/feedback`
 
@@ -37,9 +40,19 @@ An app sends the device's fields its counts send (spec/counts.md):
   | `client` | A code of "Clients" (spec/counts.md) | May be left out |
   | `browser`, `os` | A code of "Browsers", "Operating systems" | May be left out |
   | `browser_version`, `os_version`, `app_version` | A version number (spec/counts.md, "A version number") | May be left out |
+  | `app_build` | A build number (below) | May be left out |
   | `model` | A phone's model (spec/counts.md, "A phone's model") | May be left out |
 
   `{"message":"第 3 步一直轉圈。","email":"alice@example.com","client":"web","browser":"chrome","os":"windows","browser_version":"131","os_version":"10.0"}`
+
+  **A build number** is 1 to 7 decimal digits: the app's build as the
+  system has it, Android's `versionCode`, iOS's `CFBundleVersion`
+  (`1000042`). The test app's are 7 digits (from 1,000,000; the
+  development build's is 2,000,000), more than a part of a version number
+  holds, so it is a member of its own and not a part of `app_version`. An
+  app leaves out a build that is anything else; it does not shorten or
+  rewrite it. The counts do not carry it: they count how card proofs go,
+  not which build each was.
 
 - With screenshots: `Content-Type: multipart/form-data` (RFC 7578), at
   most 3,194,880 bytes (32 KiB, three screenshots of 1 MiB, and 16 KiB for
@@ -100,7 +113,7 @@ sent as read above, and the time it was received, to the second (UTC):
 `{"received":"2026-11-29T03:04:05Z","message":"第 3 步一直轉圈。","email":"alice@example.com","device":{"client":"web","browser":"chrome","os":"windows","browser_version":"131","os_version":"10.0"}}`
 
 - `email` is `null` when none was given; `device` holds the fields that
-  were kept, in spec/counts.md's order.
+  were kept, in spec/counts.md's order, `app_build` after `app_version`.
 - Each screenshot is one object of its own beside it, the bytes as they
   were sent, with the type they were checked as: the first sent is the
   first, and so on. Deleted 90 days after it was received, as the feedback,

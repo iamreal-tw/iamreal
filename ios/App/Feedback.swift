@@ -215,27 +215,32 @@ protocol FeedbackBackend {
 /// (spec/counts.md; Counts.ofThisDevice), each left out when it is not in
 /// its form, by the core's rule (`idc_feedback_device`, the one the counts
 /// are sent by). No `os`: an app's counts have none (spec/counts.md); its
-/// system is its client's.
+/// system is its client's. One more than the counts: the build number
+/// (`CFBundleVersion`), which tells apart two uploads of one day
+/// (docs/api/feedback.md, "A build number").
 struct FeedbackDevice: Equatable {
     static let client = "ios"
     let appVersion: String?
+    let appBuild: String?
     let osVersion: String?
     let model: String?
 
-    init(appVersion: String, osVersion: String, model: String) {
-        let given = ["client": Self.client, "app_version": appVersion, "os_version": osVersion, "model": model]
+    init(appVersion: String, appBuild: String, osVersion: String, model: String) {
+        let given = ["client": Self.client, "app_version": appVersion, "app_build": appBuild, "os_version": osVersion, "model": model]
         let kept = (try? JSONSerialization.data(withJSONObject: given))
             .flatMap { try? DeviceCore.feedbackDevice($0) }
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
         self.appVersion = kept["app_version"]
+        self.appBuild = kept["app_build"]
         self.osVersion = kept["os_version"]
         self.model = kept["model"]
     }
 
-    /// This phone's, as its counts have them.
+    /// This phone's, as its counts have them, and the build number.
     static func ofThisPhone() -> FeedbackDevice {
         FeedbackDevice(
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            appBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
             osVersion: UIDevice.current.systemVersion,
             model: Counts.machine())
     }
@@ -244,6 +249,7 @@ struct FeedbackDevice: Equatable {
     var fields: [String: String] {
         var fields = ["client": Self.client]
         fields["app_version"] = appVersion
+        fields["app_build"] = appBuild
         fields["os_version"] = osVersion
         fields["model"] = model
         return fields

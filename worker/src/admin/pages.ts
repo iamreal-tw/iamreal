@@ -37,7 +37,7 @@ export const FILTERS: readonly { readonly show: string; readonly name: string; r
 /** The filter of the list with no `?show=`: 新的和待處理 (ADR-0041). */
 export const DEFAULT_FILTER = FILTERS[0]!;
 
-/** What the device's fields are called, in spec/counts.md's order. */
+/** What the device's fields are called, in spec/counts.md's order (feedback.ts, DEVICE_FIELDS); an app's build number is written with its version (deviceValue). */
 const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
   ["client", "客戶端"],
   ["browser", "瀏覽器"],
@@ -47,6 +47,12 @@ const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
   ["app_version", "app 版本"],
   ["model", "手機型號"],
 ];
+
+/** A device field's value as the admin shows it: an app's version followed by its build number, `2026.11.30（1000042）`, as the app's settings write it (design/copy/app.json, settings.version_value). */
+function deviceValue(device: Stored["device"], field: string): string | undefined {
+  if (field !== "app_version" || device.app_build === undefined) return device[field];
+  return `${device.app_version ?? ""}（${device.app_build}）`;
+}
 
 /** `2026-11-29T03:04:05Z` as `2026-11-29 03:04 UTC`. */
 const shortTime = (received: string): string => `${received.slice(0, 10)} ${received.slice(11, 16)} UTC`;
@@ -121,7 +127,10 @@ ${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : ht
 /** One feedback (`GET /admin/feedback/<name>`): what it holds, the form of its marks, and the button that deletes it early. */
 export function feedbackPage(host: string, name: string, f: Stored, now: Date): string {
   const d = deletion(f.received, now);
-  const device = DEVICE_FIELD_NAMES.filter(([field]) => f.device[field] !== undefined).map(([field, label]) => html`<tr><th>${label}</th><td>${f.device[field]!}</td></tr>`);
+  const device = DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
+    const value = deviceValue(f.device, field);
+    return value === undefined ? [] : [html`<tr><th>${label}</th><td>${value}</td></tr>`];
+  });
   const screenshots = f.screenshots.map(({ n }) => {
     const src = `/admin/feedback/${name}/screenshots/${n}`;
     return html`<a href="${src}"><img src="${src}" alt="截圖 ${n}"></a>`;

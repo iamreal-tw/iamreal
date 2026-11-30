@@ -47,7 +47,7 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | 11 | 回饋：選填的 email。和那一份回饋存在一起，90 天；維護者回信時，往來的信留在維護者的信箱，不受 90 天的限制 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | Android 有（[#618](https://github.com/iamreal-tw/iamreal/issues/618)）；iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) | Contact Info › Email Address | App Functionality | 是 | Personal info › Email address | App functionality | 可選 |
 | 12 | 回饋：使用者寫的內文（從過卡出錯的畫面打開時，第一行先填好請求編號，使用者可以刪掉）。90 天 | ADR-0041「回饋收什麼」「不和過卡連起來」；隱私權說明第 12 段 | 同第 11 列 | User Content › Customer Support | App Functionality；Analytics | 是 | App activity › Other user-generated content | App functionality；Analytics | 可選 |
 | 13 | 回饋：最多三張截圖，在手機上重新編碼、移除 EXIF 之後送出。90 天 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | 同第 11 列 | User Content › Photos or Videos | App Functionality；Analytics | 是 | Photos and videos › Photos | App functionality；Analytics | 可選 |
-| 14 | 回饋：送出時自動帶上的手機型號、系統版本、app 版本，和使用統計同樣的值。90 天 | ADR-0041「回饋收什麼」；`spec/counts.md`；隱私權說明第 12 段 | 同第 11 列 | Diagnostics › Other Diagnostic Data（同第 9 列，多一個用途） | App Functionality | 是 | App info and performance › Diagnostics（同第 9 列，多一個用途） | App functionality | 可選 |
+| 14 | 回饋：送出時自動帶上的手機型號、系統版本、app 版本，和使用統計同樣的值；加上 app 的 build 號碼（使用統計不帶，#637）。90 天 | ADR-0041「回饋收什麼」；`spec/counts.md`；隱私權說明第 12 段 | 同第 11 列 | Diagnostics › Other Diagnostic Data（同第 9 列，多一個用途） | App Functionality | 是 | App info and performance › Diagnostics（同第 9 列，多一個用途） | App functionality | 可選 |
 
 各列的類別為什麼這樣選：
 

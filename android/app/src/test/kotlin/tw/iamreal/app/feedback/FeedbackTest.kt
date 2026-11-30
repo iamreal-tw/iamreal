@@ -13,19 +13,20 @@ import org.junit.Test
  * would refuse it by, and how a screenshot is made anew.
  */
 class FeedbackTest {
-    private val device = Device("android", "2026.11.21", "14", "SM-S918B")
+    private val device = Device("android", "2026.11.21", "1000042", "14", "SM-S918B")
 
     @Test
     fun `without screenshots the request is the feedback's JSON, the device's fields and nothing else`() {
         val r = Feedback.request("第 3 步一直轉圈。", "alice@example.com", device, emptyList(), "b")
         assertEquals("application/json", r.contentType)
         val sent = JSONObject(String(r.body, Charsets.UTF_8))
-        assertEquals(setOf("message", "email", "client", "os_version", "app_version", "model"), sent.keys().asSequence().toSet())
+        assertEquals(setOf("message", "email", "client", "os_version", "app_version", "app_build", "model"), sent.keys().asSequence().toSet())
         assertEquals("第 3 步一直轉圈。", sent.getString("message"))
         assertEquals("alice@example.com", sent.getString("email"))
         assertEquals("android", sent.getString("client"))
         assertEquals("14", sent.getString("os_version"))
         assertEquals("2026.11.21", sent.getString("app_version"))
+        assertEquals("1000042", sent.getString("app_build"))
         assertEquals("SM-S918B", sent.getString("model"))
     }
 
@@ -38,7 +39,7 @@ class FeedbackTest {
     @Test
     fun `with screenshots it is a form of the feedback's JSON and each screenshot, in the order chosen`() {
         val shots = listOf(Feedback.Shot(byteArrayOf(1, 2), "image/png"), Feedback.Shot(byteArrayOf(3), "image/jpeg"))
-        val r = Feedback.request("hi", "", Device("android", "dev", "10", "sdk_gphone64_arm64"), shots, "XyZ")
+        val r = Feedback.request("hi", "", Device("android", "dev", "2000000", "10", "sdk_gphone64_arm64"), shots, "XyZ")
         assertEquals("multipart/form-data; boundary=XyZ", r.contentType)
         val head = "--XyZ\r\nContent-Disposition: form-data; name=\"feedback\"\r\n\r\n"
         val tail = "\r\n" +
@@ -55,15 +56,25 @@ class FeedbackTest {
         assertTrue(body, body.startsWith(head) && body.endsWith(tail))
         // The JSON part: its members (the order of a JSONObject on this computer's JVM is not the phone's).
         val json = JSONObject(String(r.body.copyOfRange(head.length, r.body.size - tail.length), Charsets.UTF_8))
-        assertEquals(mapOf("message" to "hi", "client" to "android", "os_version" to "10", "model" to "sdk_gphone64_arm64"), json.keys().asSequence().associateWith { json.getString(it) })
+        assertEquals(mapOf("message" to "hi", "client" to "android", "os_version" to "10", "app_build" to "2000000", "model" to "sdk_gphone64_arm64"), json.keys().asSequence().associateWith { json.getString(it) })
     }
 
     @Test
     fun `a version or a model not in the counts' form is left out, not rewritten`() {
-        assertEquals(listOf("client" to "android"), Device("android", "dev", "14 QPR1", "Alice's phone").fields)
-        assertEquals(listOf("client" to "android", "os_version" to "10", "model" to "moto g(60)"), Device("android", "", "10", "moto g(60)").fields)
-        assertNull(Device("android", "1.2.3.4.5", "", "").appVersion)
-        assertNull(Device("android", "", "", "x".repeat(33)).model)
+        assertEquals(listOf("client" to "android"), Device("android", "dev", "", "14 QPR1", "Alice's phone").fields)
+        assertEquals(listOf("client" to "android", "os_version" to "10", "model" to "moto g(60)"), Device("android", "", "", "10", "moto g(60)").fields)
+        assertNull(Device("android", "1.2.3.4.5", "", "", "").appVersion)
+        assertNull(Device("android", "", "", "", "x".repeat(33)).model)
+    }
+
+    @Test
+    fun `the build number is sent after the version, 1 to 7 digits, else left out`() {
+        assertEquals(
+            listOf("client" to "android", "os_version" to "14", "app_version" to "2026.11.30", "app_build" to "1000042", "model" to "SM-S918B"),
+            Device("android", "2026.11.30", "1000042", "14", "SM-S918B").fields,
+        )
+        assertEquals("2000000", Device("android", "dev", "2000000", "", "").appBuild)
+        for (wrong in listOf("12345678", "1.0", "-1", "")) assertNull(wrong, Device("android", "", wrong, "", "").appBuild)
     }
 
     @Test
