@@ -110,13 +110,15 @@ func TestDataURL(t *testing.T) {
 		t.Errorf("the URL and the file give different output")
 	}
 	// No listing: the fingerprint file says which files there are, and the
-	// date of its last line which card state file (not there: a 404).
+	// date of its last line which card state file and which declaration
+	// summary (not there: a 404 each).
 	want := []string{
 		"GET crl/index.jsonl",
 		"GET proof-log/0000000000000000.jsonl", "GET proof-log/0000000000001000.jsonl", "GET proof-log/0000000000002000.jsonl",
 		"GET proof-log/card-state/2026-11-20.jsonl",
 		"GET proof-log/fingerprints.jsonl",
 		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000001000.txt", "GET proof-log/hashes/0000000000002000.txt",
+		"GET summary/2026-11-20.jsonl",
 	}
 	if got := srv.paths(); !slices.Equal(got, want) {
 		t.Errorf("asked for\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

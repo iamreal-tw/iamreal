@@ -15,7 +15,8 @@
 # (its spelling, its proof, the record rules) with the fingerprints and hash
 # lists published; every CRL of the archive against its index; every log
 # file downloaded again, which is the hash of the old ones; the card state
-# file against the state it computes. Its lines on standard error, which
+# file against the state it computes. Besides those four, it compares the
+# declaration summary with the one it writes. Its lines on standard error, which
 # name each problem, go to the run's log as they come. Its standard output
 # lists every record and every card: it is kept in a file, and printed here
 # are its first lines (valid or broken at which line, how many records, the
