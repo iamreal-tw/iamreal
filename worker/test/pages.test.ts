@@ -68,16 +68,14 @@ function recordRow(kind: string, date: string, ...accounts: string[]): string {
 
 /** proof-page.md section 1: the card (block 0), the heading a screen reader reads (block 1), the line under a card not confirmed for more than 90 days (block 2). */
 const cardBlock = (): string[] => block("proof-page.md", "1. ", 0);
-const headingLine = (): string => {
-  const b = block("proof-page.md", "1. ", 1);
-  assert.equal(b.length, 1);
+/** Code block `n` of proof-page.md section 1, which is one line. */
+function sectionOneLine(n: number): string {
+  const b = block("proof-page.md", "1. ", n);
+  assert.equal(b.length, 1, `proof-page.md section 1's code block ${n} is one line`);
   return b[0]!;
-};
-const staleLine = (): string => {
-  const b = block("proof-page.md", "1. ", 2);
-  assert.equal(b.length, 1);
-  return b[0]!;
-};
+}
+const headingLine = (): string => sectionOneLine(1);
+const amberLine = (): string => sectionOneLine(2);
 
 /** The island proof card of a page: from its opening tag to the line under it, or the end of the claim. */
 function cardOf(page: string, from = 0): string {
@@ -112,7 +110,8 @@ describe("the page of a card", () => {
     const card = cardOf(page);
     // The card's words (DESIGN.md, 島民證明卡): the sentence whole in one element, the account alone in its own with nothing
     // after it, the check marks on lines of their own, the ordinal last; 是台灣人 only in that sentence.
-    assert.match(card, /<p class="card-say" aria-hidden="true">有人用一張自然人憑證，<br>表示這個 Threads 帳號是台灣人<\/p>/);
+    const [beforeComma, afterComma] = cardBlock()[1]!.split("，");
+    assert.ok(card.includes(`<p class="card-say" aria-hidden="true">${beforeComma}，<br>${afterComma}</p>`), "the sentence in one element, broken after its comma");
     assert.match(card, /<p class="card-account[^"]*" aria-hidden="true">@alice<\/p>/);
     assert.equal(card.replace(/<h1 class="sr">[^<]*<\/h1>/, "").split("是台灣人").length - 1, 1, "是台灣人 once on what the card shows, in the sentence");
     const checks = card.slice(card.indexOf('<ul class="card-checks">'));
@@ -149,9 +148,9 @@ describe("the page of a card", () => {
     notOnPage(page, "超過建議的三個月");
     await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), staleLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
+    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
     // Right under the card, in the claim, not in the record.
-    assert.ok(page.includes(`</div>\n<p class="stale">${staleLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
+    assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
   });
 
   test("the card writes an account smaller the longer it is; the page of an account one size smaller when longer than 12 characters", async () => {

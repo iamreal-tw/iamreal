@@ -12,8 +12,10 @@
  * The values of :root are design/tokens.json's, each the one of the same
  * name (test/style-sheet.test.ts): what each colour means, and where it is
  * not to be used, is design/DESIGN.md's. Nothing here means a conclusion
- * (docs/design/principles.md, principle 4): no green, no check mark, no
- * lock or shield, nothing that looks like a platform's verified badge. The
+ * (docs/design/principles.md, principle 4): no green, no lock or shield,
+ * nothing that looks like a platform's verified badge; the one check mark
+ * is the island proof card's, on the facts checked, each with its day
+ * (design/DESIGN.md, 記號), never beside an account. The
  * raspberry red is for links, buttons and "you".
  *
  * Headings are in GenRyuMin2 TW, the subset of design/fonts/, which the
@@ -786,7 +788,8 @@ body.home main ol {
   list-style: none;
 }
 
-/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows. */
+/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows;
+   the island proof card's whole sentence (src/pages/proof-card.ts). */
 body.home .sr,
 body.check .sr,
 body.hang .sr,
@@ -3927,12 +3930,17 @@ body.proof .stale {
    no white field. Every length inside is in units of the card's own width (cqw), so that it is the same card at any
    size: the words in the left two thirds, the face's subject in the right third, the ordinal in the bottom right
    corner. The words, the check marks and the frame are in the face's colour of words (ink-dark or ink-light). */
+/* The words are a column from the top, the checked facts pushed to the bottom. The card keeps its proportions; only an
+   account too long for them on a small card makes it taller rather than run into the checked facts (overflow: clip,
+   unlike hidden, lets the proportions give way to the content). */
 .proof-card {
   position: relative;
   container-type: inline-size;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   aspect-ratio: var(--card-ratio);
-  overflow: hidden;
+  overflow: clip;
   border: 1.5px solid var(--ink);
   border-radius: var(--radius-card);
   color: var(--ink);
@@ -3971,7 +3979,8 @@ body.proof .stale {
   line-height: 1.5;
 }
 
-/* The account: the card's largest words, smaller the longer it is (proof-card.ts, accountSize); nothing beside it. */
+/* The account: the card's largest words, smaller the longer it is (proof-card.ts, accountSize); nothing beside it.
+   Never under 22px, so that on a phone it stays the largest words of the page, above the last card proof's 21. */
 .proof-card .card-account {
   margin: 1.6cqw 0 0 5.6cqw;
   font-family: var(--font-body);
@@ -3989,29 +3998,29 @@ body.proof .stale {
 }
 
 .proof-card .card-account.size-3 {
-  font-size: 6.6cqw;
+  font-size: max(22px, 6.6cqw);
 }
 
 .proof-card .card-account.size-4 {
-  font-size: 5cqw;
+  font-size: max(22px, 5cqw);
 }
 
-/* The two checked facts at the bottom of the words, each with its day. They may run a little past the two thirds, where
-   the island is narrow; a line too long for a small card wraps under its words, not under the mark. */
+/* The two checked facts at the bottom of the words, each with its day. They may reach 70% of the card's width
+   (design/DESIGN.md, 島民證明卡, 卡面的規格), so that each is one line on a phone; a line too long for a smaller card
+   wraps under its words, not under the mark. */
 .proof-card .card-checks {
-  position: absolute;
-  left: 5.6cqw;
-  bottom: 4.6cqw;
-  max-width: 70cqw;
-  padding: 0;
+  margin: auto 0 4.6cqw 5.6cqw;
+  padding: 2cqw 0 0;
+  max-width: 64.4cqw;
   list-style: none;
-  font-size: max(11px, 2.5cqw);
+  font-size: max(10.5px, 2.5cqw);
   line-height: 1.6;
 }
 
 .proof-card .card-checks li {
   padding-left: 1.5em;
   text-indent: -1.5em;
+  text-wrap: pretty;
 }
 
 .proof-card .card-checks time {

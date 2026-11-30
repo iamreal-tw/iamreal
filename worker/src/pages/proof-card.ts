@@ -27,7 +27,12 @@ export interface CardFace {
   readonly name: string;
   /** The colour of every word, check mark and cobweb on it: ink on a light face, white on a dark one. */
   readonly ink: "dark" | "light";
-  /** What covers the card, drawn in CARD_VIEW: SVG elements, written in the code, never from a value. */
+  /**
+   * What covers the card, drawn in CARD_VIEW: SVG elements, made with `html`
+   * (html.ts), never from a visitor's or the proof log's value. A card made
+   * taller than its proportions by a long account (pages.css) is covered by
+   * the art scaled up, its right edge kept, so the subject stays in view.
+   */
   readonly art: Html;
 }
 
@@ -59,6 +64,7 @@ export function islandDots(): { x: number; y: number }[] {
   const height = Math.max(...outline.map((p) => p.y));
   const scale = (CARD_VIEW.height * 0.8) / height;
   const left = CARD_VIEW.width - 56 - width * scale;
+  // From 32 units down, so that the island's tail ends at 464, above the ordinal's line (its top at about 470).
   const top = 32;
   const { pitch } = CARD_VIEW;
   const dots: { x: number; y: number }[] = [];
@@ -74,9 +80,7 @@ export function islandDots(): { x: number; y: number }[] {
 export const ISLAND_FACE: CardFace = {
   name: "island",
   ink: "dark",
-  art: new Html(
-    [`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>`, ...islandDots().map((d) => `<circle class="dot" cx="${d.x}" cy="${d.y}" r="6"></circle>`)].join(""),
-  ),
+  art: html`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>${islandDots().map((d) => html`<circle class="dot" cx="${d.x}" cy="${d.y}" r="6"></circle>`)}`,
 };
 
 /**
@@ -126,7 +130,7 @@ export function proofCard(words: CardWords, { face = ISLAND_FACE, heading }: { f
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
   const day = formatDay(checkedOn);
   return html`<div class="proof-card face-${face.name} ink-${face.ink}">
-<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${face.art}</svg>
+<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">${face.art}</svg>
 ${title}<p class="card-name">島民證明</p>
 <p class="card-say"${hidden}>有人用一張自然人憑證，<br>表示這個 Threads 帳號是台灣人</p>
 <p class="card-account ${accountSize(account)}"${hidden}>@${account}</p>

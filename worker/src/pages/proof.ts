@@ -16,21 +16,6 @@ import { ON_A_CARD, recordWords } from "./record-words.ts";
 export const PLATFORM = "threads";
 
 /**
- * The longest account, in characters, written at the full size on the first
- * screen of the page of an account (design/DESIGN.md, 字: 76 and 48 pixels,
- * about as many characters as fill the column on a desktop and the width of
- * a phone); a longer one is written one size smaller, so that it stays on
- * one line where it can. The page of a card writes its account on the card,
- * in the card's own sizes (proof-card.ts).
- */
-const LONG_ACCOUNT = 12;
-
-/** The account as the first screen of the page of an account writes it: the largest words, one size smaller when it is long. */
-export function accountName(account: string): Html {
-  return html`<span class="${account.length > LONG_ACCOUNT ? "account long" : "account"}">@${account}</span>`;
-}
-
-/**
  * Whether `username` is a Threads username in its one spelling, by the
  * platform table (spec/scope.md), which has the same row for Threads in
  * both proof logs. The page links to and embeds an account by its name, so a

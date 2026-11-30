@@ -7,14 +7,15 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { Html } from "../src/pages/html.ts";
+import { html } from "../src/pages/html.ts";
 import { CARD_VIEW, type CardFace, ISLAND_FACE, islandDots, proofCard } from "../src/pages/proof-card.ts";
+import { block, squash } from "./copy.ts";
 
 const checkedOn = parseDay("2026-11-06")!;
 const words = { account: "alice", checkedOn, ordinal: 128 };
 
 /** A face for the tests only: plain white words on a flat dark field. */
-const TEST_FACE: CardFace = { name: "test-night", ink: "light", art: new Html(`<rect class="test-night" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>`) };
+const TEST_FACE: CardFace = { name: "test-night", ink: "light", art: html`<rect class="test-night" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>` };
 
 /** The words of a card, tags removed, in order. */
 const textOf = (card: string): string =>
@@ -27,10 +28,8 @@ const textOf = (card: string): string =>
 describe("the island proof card", () => {
   test("its five words, in their order: 島民證明, the sentence, the account, the two checked facts with the day, the ordinal", () => {
     const card = proofCard(words).text;
-    assert.equal(
-      textOf(card),
-      "島民證明 有人用一張自然人憑證， 表示這個 Threads 帳號是台灣人 @alice 2026-11-06 本國國民的自然人憑證，有效 2026-11-06 在 Threads 只對應這個帳號 第 128 張",
-    );
+    // proof-page.md section 1's card, its example values the ones given here.
+    assert.equal(squash(textOf(card)), squash(block("proof-page.md", "1. ", 0).join("")));
     assert.ok(card.startsWith('<div class="proof-card face-island ink-dark">'), "the default face, dark words");
   });
 
@@ -48,7 +47,7 @@ describe("the island proof card", () => {
 
   test("with a heading, the whole sentence is the heading a screen reader reads, and the card's split sentence and account are not read again", () => {
     const card = proofCard(words, { heading: "h1" }).text;
-    assert.ok(card.includes('<h1 class="sr">有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人</h1>'));
+    assert.ok(card.includes(`<h1 class="sr">${block("proof-page.md", "1. ", 1)[0]}</h1>`), "proof-page.md section 1's heading");
     assert.ok(card.includes('<p class="card-say" aria-hidden="true">') && card.includes('<p class="card-account size-1" aria-hidden="true">@alice</p>'));
     assert.ok(proofCard(words, { heading: "h2" }).text.includes('<h2 class="sr">'));
     assert.ok(!proofCard(words).text.includes('class="sr"'), "no heading unless asked");
