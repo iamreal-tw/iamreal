@@ -6,6 +6,8 @@
 
 過卡的提醒和設定頁（[#297](https://github.com/iamreal-tw/iamreal/issues/297)，「過卡提醒」）：第 7 步問要不要提醒，手機自己排本機通知；第 1 步和第 8 步的頁首有「設定」。字來自 `design/copy/app.json` 和 `card-proof.json`。
 
+除了啟動畫面，每個畫面最上面都有「測試網站」的標示（`design/copy/app.md`「測試網站的標示」，[#638](https://github.com/iamreal-tw/iamreal/issues/638)），樣式和 iOS app 的標示相同。
+
 過卡被打斷時（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），句子都在 `design/copy/card-proof.md` 各步的「app」，哪一個原因說哪一句在 `ui/Messages.kt`：
 
 - **卡片離開、NFC 被關掉、換了卡**：只重做那一次感應（「再感應一次」）。第 3 步這時 PIN 欄位不能改，用的是記憶體裡的 PIN
@@ -138,7 +140,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」，規格 [#527](https://github.com/iamr
 - **從連結打開和從主畫面打開相同**：app 不讀網址裡的任何東西（`MainActivity.kt` 的 `handle`）。畫面只有一份：`MainActivity` 是 `singleTask`，不管是瀏覽器、相機、還是在自己的畫面上直接開它的 app（例如內建的瀏覽器）打開，都是把 app 原本的那一個叫到前面；過卡做到一半時，回到原本的畫面，不重設、不疊出第二份。代價是 app 再被打開時，會關掉它自己開在同一個 task 裡、疊在上面的畫面：系統的設定頁（NFC 的設定）和通知權限的詢問（當作沒有允許）。分享面板因此開在自己的 task，分享到的 app 裡寫到一半的貼文不會被關掉。過卡的狀態本來就只在行程的記憶體裡，app 被系統收掉之後從連結打開，和從主畫面打開一樣從第 1 步開始。
 - **同一支手機上兩個都裝時**：系統交給最後安裝的那一個（[Add Android App Links](https://developer.android.com/training/app-links/add-applinks)「Check for multiple apps associated with the same domain」）。
 - **測試 app 還驗證不過**：它還沒建在 Play Console（[#479](https://github.com/iamreal-tw/iamreal/issues/479)），沒有 Google 產生的簽章金鑰，`assetlinks.json` 還沒列它。在那之前系統不把連結交給測試 app：Android 12 起，沒驗證過的網域在瀏覽器裡打開（[Verify Android App Links](https://developer.android.com/training/app-links/verify-android-applinks)）。
-- **上線那天**：正式 app 改認 `app.iamreal.tw`，和改連正式網站同一個 PR（「三種 app」）：`appDomains` 的 `release` 換掉。測試 app 的不動。
+- **上線那天**：正式 app 改認 `app.iamreal.tw`，和改連正式網站同一個 PR（「三種 app」）：`appDomains` 的 `release` 換掉。測試 app 的不動。同一個 PR 讓正式 app 不畫畫面最上面「測試網站」的標示（`ui/Widgets.kt` 的 `TestSiteMark` 現在一律畫，`design/copy/app.md`「測試網站的標示」）。
 
 在手機上確認（裝好從 Google Play 下載的 build 之後；Android 14 以下只在安裝或更新時驗證）：
 

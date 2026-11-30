@@ -215,7 +215,7 @@ private val fieldStyle = TextStyle(color = Colours.ink, fontSize = Type.sizeBody
 @Composable
 internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, pick: (most: Int) -> Unit, privacy: () -> Unit) {
     val a = f.app
-    Page("feedback", { BackBar(back, onBack) }) {
+    Page("feedback", { BackBar(a.say("test_site.mark"), back, onBack) }) {
         Title(a.say("feedback.title"))
         if (f.received) {
             Body(a.say("feedback.received"), Modifier.testTag("feedback-received"))

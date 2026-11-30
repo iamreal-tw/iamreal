@@ -63,7 +63,7 @@ Android 和 iOS 各有兩個商店的 app：測試 app `tw.iamreal.app.test` 和
 ## Consequences
 
 - **多一個永久佔著的識別碼、多一份商店的資料**：商店頁、資料安全性、內容分級、App 隱私標示，測試 app 要開封閉測試或 TestFlight 對外測試時各填一份。
-- **上線當天要改正式 app 連的網站**和它認的 app 網域，調高測試網站的最低版本，並從 `test-app.iamreal.tw` 宣告的 app 裡拿掉正式 app。已經裝著上線前 build 的手機，系統下次驗證網域之後（Android 14 以下要等更新 app）掃測試的 QR code 落在沒裝 app 時的那一頁；在那之前打開舊 build，也會被最低版本擋在要 PIN 之前。
+- **上線當天要改正式 app 連的網站**和它認的 app 網域，調高測試網站的最低版本，並從 `test-app.iamreal.tw` 宣告的 app 裡拿掉正式 app。同一個 PR 讓正式 app 不再畫畫面最上面「測試網站」的標示（`design/copy/app.md`「測試網站的標示」）。已經裝著上線前 build 的手機，系統下次驗證網域之後（Android 14 以下要等更新 app）掃測試的 QR code 落在沒裝 app 時的那一頁；在那之前打開舊 build，也會被最低版本擋在要 PIN 之前。
 - **Google Play 下架這個 app 時，已經裝的人收不到更新。** 簽章金鑰在 Google 手上，我們簽不出手機會接受的更新。新 app 的預設就是 Google 產生，第一個版本發到開放測試或正式版之後就換不了（[Use Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)：「can change this default before a release is rolled out in the open testing or production track」）。
 - **上線後，商店的測試軌道上，正式 app 是下一版正式版，連正式網站**；在測試網站上測用測試 app。
 - **`android/`、`ios/`、上傳的工作流程現在只有正式 app 和開發用 build**，要加測試 app。

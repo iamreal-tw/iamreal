@@ -215,7 +215,7 @@ export function startApp(o: AppOptions): void {
   /** A FlowStop that leaves the step to be tried again (the flow did not end). */
   const retryable = (f: CardProofFlow, e: unknown): e is FlowStop => e instanceof FlowStop && f.stop === null;
 
-  /** Puts a step's screen up: where in the seven steps, then the screen (putUp). */
+  /** Puts a step's screen up: where in the seven steps, then the screen (putUp); the header links home on step 1 and the last. */
   function show(step: number, screen: HTMLElement): void {
     const where = el(
       "div",
@@ -223,12 +223,16 @@ export function startApp(o: AppOptions): void {
       el("p", { class: "count" }, fill(COPY.common.step, { step, steps: STEPS })),
       el("span", { class: "bar", attrs: { "aria-hidden": "true" } }, ...Array.from({ length: STEPS }, (_, i) => el("i", { class: i < step ? "on" : "" }))),
     );
-    putUp(where, screen);
+    putUp(step === 1 || step === STEPS, where, screen);
   }
 
-  /** Puts a screen up under the header (the mark, the service's name and the site's); the title of the tab is its h1. */
-  function putUp(...children: HTMLElement[]): void {
-    frame(root, ...children);
+  /**
+   * Puts a screen up under the header (the mark, the service's name and the
+   * site's), a link to the home page when `home` (frame); the title of the
+   * tab is its h1.
+   */
+  function putUp(home: boolean, ...children: HTMLElement[]): void {
+    frame(root, home, ...children);
     document.title = children.at(-1)!.querySelector("h1")?.textContent ?? "";
     window.scrollTo(0, 0);
   }
@@ -256,11 +260,12 @@ export function startApp(o: AppOptions): void {
    * The choice of a way (card-proof.md, the choice of a way), on a site with
    * an app domain: not numbered. On a computer, the phone's way first, with
    * the QR code on the screen, then the reader's, whose button goes to step
-   * 1. On a phone (narrower than the breakpoint, style.css), the app's button
-   * alone. The QR code and the button hold the app domain's fixed link and
-   * nothing of a card proof; the code is made on this device, no request.
-   * After it, the screen stays as it is: nothing pairs the computer with the
-   * phone.
+   * 1; the QR code and the two lines under it centred, as one picture and
+   * its caption. On a phone (narrower than the breakpoint, style.css), the
+   * app's button alone. The QR code and the button hold the app domain's
+   * fixed link and nothing of a card proof; the code is made on this device,
+   * no request. After it, the screen stays as it is: nothing pairs the
+   * computer with the phone.
    */
   function chooseWay(link: string): void {
     drop();
@@ -270,11 +275,11 @@ export function startApp(o: AppOptions): void {
     // The sentences beside it say what to do with it; the code itself is not read out.
     qr.setAttribute("aria-hidden", "true");
     putUp(
+      true,
       el(
         "section",
         { class: "step", attrs: { "data-step": "choose" } },
         el("h1", {}, c.title),
-        el("p", { class: "lead" }, say(view.intro), el("span", { class: "on-computer" }, c.same_proof)),
         el(
           "div",
           { class: "ways on-computer" },
@@ -283,9 +288,7 @@ export function startApp(o: AppOptions): void {
             { class: "way", attrs: { "data-way": "phone" } },
             el("h2", {}, c.by_phone),
             el("p", {}, c.by_phone_what),
-            el("div", { class: "qr", attrs: { "data-qr": link } }, qr),
-            el("p", { class: "small" }, c.scan, el("br"), c.opens_app),
-            el("p", { class: "small" }, c.rest_on_phone),
+            el("div", { class: "scan" }, el("div", { class: "qr", attrs: { "data-qr": link } }, qr), el("p", { class: "small" }, c.scan, el("br"), c.after_scan)),
           ),
           el("p", { class: "or" }, el("span", {}, c.or)),
           el(
@@ -300,7 +303,7 @@ export function startApp(o: AppOptions): void {
           "div",
           { class: "on-phone", attrs: { "data-way": "app" } },
           el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
-          el("p", { class: "small" }, c.opens_app_short),
+          el("p", { class: "small" }, c.no_app),
           el("p", { class: "small" }, say(view.readerOnComputer)),
         ),
       ),
