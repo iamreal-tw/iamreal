@@ -4,26 +4,31 @@
 // route cannot be added without the test listing it. This file holds no code
 // of the routes, so that the test reads it without the Worker's runtime.
 
+/** Who may ask a route: a maintainer, or the AI by the admin's service token (access.ts, `Identity`). */
+export type Who = "maintainer" | "ai";
+
 /** One route. */
 export interface AdminRoute {
   readonly method: "GET" | "POST";
   /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST). */
   readonly path: string;
-  /** Whether it changes something: only the admin's own page may ask (index.ts, `fromThisSite`). */
+  /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
+  /** Who may ask it: the AI may not delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
+  readonly who: readonly Who[];
   /** What it answers, in a few words. */
   readonly what: string;
 }
 
 /** Every route of the admin. */
 export const ADMIN_ROUTES = [
-  { method: "GET", path: "/", changes: false, what: "to the list (303)" },
-  { method: "GET", path: "/admin/", changes: false, what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after" },
-  { method: "GET", path: "/admin/admin.css", changes: false, what: "the admin's style sheet" },
-  { method: "GET", path: "/admin/feedback/{name}", changes: false, what: "one feedback: its text, email, device, screenshots and marks, the form of its marks and the button that deletes it" },
-  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as" },
-  { method: "POST", path: "/admin/feedback/{name}/state", changes: true, what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page" },
-  { method: "POST", path: "/admin/feedback/{name}/delete", changes: true, what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list" },
+  { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the list (303)" },
+  { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
+  { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: "the admin's style sheet" },
+  { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks and the button that deletes it; to the AI, as JSON, its screenshots by their paths" },
+  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer", "ai"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as" },
+  { method: "POST", path: "/admin/feedback/{name}/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page, to the AI 200 and its marks as JSON" },
+  { method: "POST", path: "/admin/feedback/{name}/delete", changes: true, who: ["maintainer"], what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */
