@@ -379,6 +379,22 @@ final class FeedbackTests: XCTestCase {
         XCTAssertTrue(form.canSend)
     }
 
+    /// A sentence said of what was chosen after stays while what was chosen before is still being made.
+    func testAChoiceMadeWhileAnotherIsBeingMadeKeepsItsSentence() async {
+        let gate = Gate()
+        let form = FeedbackForm(FeedbackForm.Dependencies(
+            appCopy: appCopy, device: device, backend: NoFeedbackBackend(),
+            makeAnew: { data in await gate.wait(); return Screenshot.makeAnew(data) }))
+        let taking = Task { await form.take([Self.picture(width: 300, height: 200)]) }
+        while form.shots.isEmpty { await Task.yield() }
+        await form.take([nil])
+        XCTAssertEqual(form.sentence, "只能附 PNG 或 JPEG 的圖片。")
+        await gate.open()
+        await taking.value
+        XCTAssertEqual(form.shots.map(\.isMade), [true])
+        XCTAssertEqual(form.sentence, "只能附 PNG 或 JPEG 的圖片。")
+    }
+
     /// One that cannot be made takes its cell away, and those after it are numbered again.
     func testOneThatCannotBeMadeTakesItsCellAway() async {
         let form = form()
@@ -408,7 +424,7 @@ final class FeedbackTests: XCTestCase {
     func testTheThumbnailsSideIsTheCellsInsideAtTheScreensDensity() {
         // A phone 390 pt wide, at 3 pixels a point: (390 − 2 × 20 − 2 × 12) / 3 − 2 = 106.67 pt.
         XCTAssertEqual(FeedbackView.cellSide(width: 390 - 2 * 20), (390 - 40 - 24) / 3)
-        XCTAssertEqual(FeedbackForm.thumbnailPixels(screenWidth: 390, scale: 3), 320)
+        XCTAssertEqual(FeedbackView.thumbnailPixels(screenWidth: 390, scale: 3), 320)
     }
 
     func testAPhotoIsMadeAnewWithoutItsEXIFAndNoLargerThanTheLimits() throws {

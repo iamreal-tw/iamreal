@@ -37,16 +37,23 @@ final class FeedbackForm: ObservableObject {
     }
 
     /// One screenshot chosen, a cell of the row in the order chosen
-    /// (feedback.md, "選好的截圖"): being made anew (處理中) until `made`
-    /// is; then its thumbnail too. `id` keeps the cells apart, so that one
-    /// made or taken away leaves the others as they are.
+    /// (feedback.md, "選好的截圖"): being made anew (處理中) until it is,
+    /// then what is sent and its thumbnail. `id` keeps the cells apart, so
+    /// that one made or taken away leaves the others as they are.
     struct Shot: Identifiable {
         let id: Int
-        var made: Screenshot.Made?
-        /// The picture made anew, the one sent, whole, its long side the thumbnail's.
-        var thumbnail: CGImage?
+        private(set) var made: Screenshot.Made?
+        /// What the cell shows of `made`: all of it, its long side the cell's inside, in the screen's pixels.
+        private(set) var thumbnail: CGImage?
+
+        init(id: Int) { self.id = id }
 
         var isMade: Bool { made != nil }
+
+        mutating func fill(_ made: Screenshot.Made, _ thumbnail: CGImage) {
+            self.made = made
+            self.thumbnail = thumbnail
+        }
     }
 
     /// What a screen reader reads of a cell's thumbnail and of its 移除.
@@ -78,7 +85,7 @@ final class FeedbackForm: ObservableObject {
     /// 0–9, a–f; feedback.md, "從過卡出錯的畫面打開時"); otherwise as if none.
     init(_ deps: Dependencies, requestID: String? = nil) {
         self.deps = deps
-        thumbnailPixels = deps.thumbnailPixels ?? Self.thumbnailPixels(screenWidth: UIScreen.main.bounds.width, scale: UIScreen.main.scale)
+        thumbnailPixels = deps.thumbnailPixels ?? FeedbackView.thumbnailPixels(screenWidth: UIScreen.main.bounds.width, scale: UIScreen.main.scale)
         if let requestID, Self.isRequestID(requestID) {
             text = deps.appCopy("feedback.request_line", ["request_id": requestID]) + "\n\n"
             fromRequestID = true
@@ -127,11 +134,6 @@ final class FeedbackForm: ObservableObject {
     func names(of index: Int) -> Names {
         let number = ["number": String(index + 1)]
         return Names(thumbnail: appCopy("feedback.screenshot", number), remove: appCopy("feedback.remove_screenshot", number))
-    }
-
-    /// The long side of a thumbnail in pixels, on a screen `screenWidth` points wide of `scale` pixels a point.
-    static func thumbnailPixels(screenWidth: CGFloat, scale: CGFloat) -> Int {
-        Int((FeedbackView.thumbnailSide(width: screenWidth - 2 * Theme.gutter.value) * scale).rounded(.up))
     }
 
     /// Every sentence the screen shows now, in its order: for tests.
@@ -195,15 +197,16 @@ final class FeedbackForm: ObservableObject {
             }
             // A cell being made has no 移除; still, one no longer there has nothing to put back.
             guard let index = shots.firstIndex(where: { $0.id == id }) else { continue }
-            if let made {
-                shots[index].made = made
-                shots[index].thumbnail = thumbnail
+            if let made, let thumbnail {
+                shots[index].fill(made, thumbnail)
             } else {
+                // One made that could not be read back for its thumbnail: as if it could not be made, as on the web page.
                 shots.remove(at: index)
                 first = first ?? (isPicture ? .screenshotTooLarge : .screenshotType)
             }
         }
-        problem = first
+        // Another choice made meanwhile may have said its own: only a reason of these takes its place.
+        if let first { problem = first }
     }
 
     func remove(_ shot: Shot) {

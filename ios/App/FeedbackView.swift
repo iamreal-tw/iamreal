@@ -126,7 +126,7 @@ struct FeedbackView: View {
     // The screenshots chosen (feedback.md, "選好的截圖") ---------------------------------------------
 
     static let gap: CGFloat = 12
-    /// 移除's size: feedback.md's 15 pt.
+    /// 移除's size: feedback.md's 15 pt, not a value of design/tokens.json.
     private static let removeSize = Length("remove-screenshot", 15)
 
     /// A cell's side, of a form `width` wide: three cells and their two gaps fill it.
@@ -134,6 +134,11 @@ struct FeedbackView: View {
 
     /// A thumbnail's long side: the inside of a cell's frame of one line.
     static func thumbnailSide(width: CGFloat) -> CGFloat { cellSide(width: width) - 2 }
+
+    /// A thumbnail's long side in pixels, on a screen `screenWidth` points wide of `scale` pixels a point: the form is the screen less its gutters.
+    static func thumbnailPixels(screenWidth: CGFloat, scale: CGFloat) -> Int {
+        Int((thumbnailSide(width: screenWidth - 2 * Theme.gutter.value) * scale).rounded(.up))
+    }
 
     /// A row of three cells of one size, left to right in the order chosen; the places not taken left empty.
     private var shots: some View {
@@ -157,15 +162,15 @@ struct FeedbackView: View {
                 .overlay(Group {
                     if let thumbnail = shot.thumbnail {
                         Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().padding(1)
-                    } else if !shot.isMade {
+                    } else {
                         Text(appCopy("feedback.making")).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                     }
                 })
                 .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.line.color, lineWidth: 1))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(shot.isMade ? names.thumbnail : appCopy("feedback.making"))
-            .accessibilityAddTraits(shot.isMade ? .isImage : [])
+                .overlay(shape.strokeBorder(Theme.line.color, lineWidth: 1))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(shot.isMade ? names.thumbnail : appCopy("feedback.making"))
+                .accessibilityAddTraits(shot.isMade ? .isImage : [])
             if shot.isMade {
                 SwiftUI.Button {
                     form.remove(shot)
@@ -174,6 +179,8 @@ struct FeedbackView: View {
                     Text(appCopy("feedback.remove"))
                         .font(Theme.body(Self.removeSize, Theme.weightHeading)).underline().foregroundColor(Theme.you.color)
                         .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value)
+                        // As wide as the cell to tap, not only its word.
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(names.remove)
             }
