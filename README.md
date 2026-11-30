@@ -23,8 +23,9 @@
 
 Apache License 2.0，見 `LICENSE`。
 
-`design/fonts/` 裡的字型不在這個授權裡，照它自己的授權（見下面的致謝）。
+`design/fonts/` 裡的字型，和 `worker/src/pages/card-glyphs.ts` 裡從字型讀出來的字的外框，不在這個授權裡，照它們自己的授權（見下面的致謝）。
 
 ## 致謝
 
 - 標題用的字型是[源流明體 TW](https://github.com/ButTaiwan/genryu-font)（GenRyuMin2 TW），柯志杰（ButTaiwan）製作，以 SIL Open Font License 1.1 授權。這裡用的是粗（B）一個字重的子集，授權和來源寫在 `design/fonts/`。
+- 島民證明的連結預覽圖由後端畫，黑體的字用的是 [Noto Sans TC](https://github.com/google/fonts/tree/main/ofl/notosanstc)，Adobe 和 Google 製作，以 SIL Open Font License 1.1 授權。用到的字的外框在 `worker/src/pages/card-glyphs.ts`，授權和來源寫在 `worker/README.md`「每一張島民證明的預覽圖」。

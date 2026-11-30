@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { ASCII } from "../scripts/card-glyphs.ts";
+import { CARD_IMAGE_SCREENS, screenPath } from "../scripts/card-image-screens.ts";
 import { GLYPHS } from "../src/pages/card-glyphs.ts";
 import { type CardImage, DRAWING, GLYPH_TEXT, IMAGE_HEIGHT, IMAGE_WIDTH, TOKENS, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion, overLine } from "../src/pages/card-image.ts";
 import { ISLAND_FACE } from "../src/pages/proof-card.ts";
@@ -95,4 +96,11 @@ test("every character the image can draw has its outline: the card's words, the 
 test("the colours are design/tokens.json's", () => {
   const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
   for (const [name, value] of Object.entries(TOKENS)) assert.equal(value.toUpperCase(), tokens[name]?.toUpperCase(), name);
+});
+
+test("the two examples in design/screens/ are the drawing's: run scripts/card-image-screens.ts after it changes", async () => {
+  for (const [file, image] of Object.entries(CARD_IMAGE_SCREENS)) {
+    const kept = readPng(new Uint8Array(readFileSync(screenPath(file))));
+    assert.ok(kept.rgb.equals(readPng(await cardImagePng(image)).rgb), `design/screens/${file}`);
+  }
 });
