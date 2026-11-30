@@ -65,27 +65,27 @@ data.iamreal.tw/
 
 ## 留多久
 
-紀錄目錄、雜湊清單、指紋檔、清冊存檔永久保留。`connection-log/oldest.json`、`count-events/oldest.json`、`count-totals/oldest.json` 各只有一個檔，每小時整個換掉，不留舊的。卡片狀態檔只留 7 天（ADR-0025），由 R2 的生命週期規則照 `proof-log/card-state/` 刪（[object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)），不靠後端的程式。有日期的宣告總覽留 7 個日期，由後端的程式刪，`summary/latest.jsonl` 一直在（下面「對外的承諾和宣告總覽」）。
+紀錄目錄、雜湊清單、指紋檔、清冊存檔永久保留。`connection-log/oldest.json`、`count-events/oldest.json`、`count-totals/oldest.json` 各只有一個檔，每小時整個換掉，不留舊的。卡片狀態檔只留 7 天（ADR-0025），由 R2 的生命週期規則照 `proof-log/card-state/` 刪（[object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)），不靠後端的程式。有日期的宣告總覽留最新一份往前 7 天內的日期，由後端的程式刪，`summary/latest.jsonl` 一直在（下面「對外的承諾和宣告總覽」）。
 
 規則只需要有紀錄用到的清冊（`spec/revocation-tree.md`），但沒用到的也保留。
 
 ## 對外的承諾和宣告總覽
 
-給開發者的承諾寫在 `docs/developers.md`，只寫在那一份。正式網站上線那天起生效，上線前那一份標「草稿，上線時定案」。
+給開發者的承諾寫在 `docs/developers.md`，只寫在那一份。正式網站上線那天起生效，上線前那一份標「草稿，上線時定案」。下面的表記的是分級和理由，每一項怎麼寫以那一份為準；改分級時兩邊在同一個 PR 改。
 
 | 級 | 項目 |
 |---|---|
 | 不會變 | `iamreal.tw/p/<短編號>`（ADR-0020） |
 | 不會變 | 紀錄的格式和唯一的寫法、紀錄的雜湊和指紋的算法（`-v1`）；場合字串、匿名編號的算法、短編號、平台代號 |
-| 不會變 | 證明紀錄、雜湊清單、指紋檔、清冊存檔的內容永久保留，寫滿的檔不再變（上面「留多久」） |
-| 改了會轉址或並存至少 6 個月 | `iamreal.tw/threads/@<帳號名稱>`（後端轉址）；資料網域的路徑 `proof-log/`、`crl/`、`summary/`（新舊兩邊都放至少 6 個月，或用 Cloudflare 的轉址規則） |
-| 只增加 | 平台表；紀錄規則（有生效日，已寫入的紀錄結果不變，ADR-0031）；宣告總覽的欄位 |
+| 不會變 | 證明紀錄、雜湊清單、指紋檔、清冊存檔的內容永久保留；寫滿的紀錄檔和它的雜湊清單、每一份清冊不再變（上面「留多久」） |
+| 改了會轉址或並存至少 6 個月 | `iamreal.tw/threads/@<帳號名稱>`（後端轉址）；資料網域的路徑 `proof-log/`、`crl/`、`summary/`（新舊兩邊都放至少 6 個月，或用 Cloudflare 的轉址規則，[Single Redirects](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/)） |
+| 只增加 | 平台表；紀錄規則（已寫入的紀錄結果不變；結果會不同的新規則從生效日起適用，ADR-0031）；宣告總覽的欄位 |
 | 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`；卡片狀態檔；`connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔和 `card-proof-pauses.jsonl`；測試網站和測試的證明紀錄 |
 
 - **上線後真的要改「不會變」以外承諾的項目**：照分級轉址，或新的放新的路徑、帶新的標記，舊的照常產生至少 6 個月；改動先貼在一則固定的 GitHub issue，再寫進 `docs/developers.md` 最下面的改動紀錄。證明紀錄、雜湊清單、指紋檔、清冊存檔永遠照常公布。
 - **增加不另外通知**：宣告總覽多一個欄位（它的唯一寫法跟著多一個欄位，不算不相容）、平台表多一個平台、資料網域多一個檔。新的紀錄規則也不在 issue 另外通知，生效日照 ADR-0031 在網站上公告。文件請開發者略過不認得的欄位和平台代號，照欄位名稱讀。
 - **證明本身不再可信時是例外**（ADR-0031）：整批作廢或換場合字串重來時，「不會變」的項目也跟著變，文件照實寫。
-- **宣告總覽**（`summary/`）：後端每天從證明紀錄算出一份，一張卡片一列，帶每個帳號的起訖日期（`spec/declaration-summary.md`）。寫成 `summary/<日期>.jsonl` 和位元組相同的 `summary/latest.jsonl`，快取和指紋檔一樣是 60 秒。它在指紋檔那一行寫好之後另外寫，寫不成不擋那一行；到下一行寫好還沒寫成，那一天就沒有（[#665](https://github.com/iamreal-tw/iamreal/issues/665)）。有日期的留 7 個日期，由後端的程式刪，不用生命週期規則：生命週期規則照物件建立的時間刪，公布停了 7 天以上時會連 `latest.jsonl` 一起刪掉。
+- **宣告總覽**（`summary/`）：後端每天從證明紀錄算出一份，一張卡片一列，帶每個帳號的起訖日期（`spec/declaration-summary.md`）。寫成 `summary/<日期>.jsonl` 和位元組相同的 `summary/latest.jsonl`，快取和指紋檔一樣是 60 秒。它在指紋檔那一行寫好之後另外寫，寫不成不擋那一行；到下一行寫好還沒寫成，那一天就沒有（[#665](https://github.com/iamreal-tw/iamreal/issues/665)）。有日期的留最新一份往前 7 天內的日期（跳過的日子沒有檔），由後端的程式刪，不用生命週期規則：生命週期規則照物件建立的時間刪，公布停了 7 天以上時會連 `latest.jsonl` 一起刪掉。
 
 為什麼這樣分：
 
