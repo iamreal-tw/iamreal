@@ -4427,7 +4427,7 @@ body.feedback .screenshots:empty {
   display: none;
 }
 
-/* The thumbnail (its picture's middle square, drawn by the script); 處理中 in the middle of the square until it is made. */
+/* The thumbnail (its picture whole, fitted in the square by the script, the background showing on two sides); 處理中 in the middle of the square until it is made. */
 body.feedback .screenshots canvas,
 body.feedback .screenshots .making {
   display: block;
