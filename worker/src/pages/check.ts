@@ -26,9 +26,9 @@ function accountRow(seen: string, same: boolean): Html {
 /** One row of the picture of the domains: its mark, the domain, and under a wrong one what is wrong with it. */
 function domainRow(domain: string, why?: string): Html {
   return why === undefined
-    ? html`<p class="dom right"><span class="mark">○</span><span class="domain"><b>${domain}</b></span></p>`
-    : html`<p class="dom wrong"><span class="mark">✕</span><span class="domain">${domain}</span></p>
-<p class="dom-note">${why}</p>`;
+    ? html`<p class="domain-row right"><span class="mark">○</span><span class="domain"><b>${domain}</b></span></p>`
+    : html`<p class="domain-row wrong"><span class="mark">✕</span><span class="domain">${domain}</span></p>
+<p class="domain-note">${why}</p>`;
 }
 
 export function checkPage(site: Site): Document {

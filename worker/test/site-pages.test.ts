@@ -562,15 +562,18 @@ describe("what a card proof needs", () => {
   });
 });
 
-/** check.md's two pictures (section 3, 示意圖), under points 2 and 3: each its words (its title first) and what a screen reader is told. */
-function checkPictures(): { point: number; picture: string[]; told: string[] }[] {
+/**
+ * check.md's two pictures (section 3, 示意圖), under points 2 and 3: each its words (its title first), what a screen
+ * reader is told, and whether its last line is the sentence under the picture (最後一句在圖的下面).
+ */
+function checkPictures(): { point: number; picture: string[]; told: string[]; note: boolean }[] {
   const section = copySection("check.md", "3. ");
   const pictures = section.slice(section.indexOf("\n### 示意圖\n")).split("\n#### ").slice(1);
   assert.deepEqual(pictures.map((p) => p.slice(0, p.indexOf("\n"))), ["第 2 點", "第 3 點"], "check.md has a picture under point 2 and one under point 3");
   return pictures.map((p, i) => {
     const blocks = codeBlocks(p);
     assert.equal(blocks.length, 2, `check.md, picture ${i + 2}: two code blocks`);
-    return { point: i + 2, picture: blocks[0]!, told: blocks[1]! };
+    return { point: i + 2, picture: blocks[0]!, told: blocks[1]!, note: p.includes("最後一句在圖的下面") };
   });
 }
 
@@ -582,7 +585,7 @@ describe("how to check a proof", () => {
     // The test site writes its own domain in item 3 of the list and in the picture of point 3, and the rest as it is (check.md, 測試網站).
     const host = "test.iamreal.tw";
     const onTestSite = ["iamreal.tw", host];
-    const pictures = checkPictures().map((p) => ({ point: p.point, picture: copyLines(p.picture, ...onTestSite), told: copyLines(p.told, ...onTestSite).join("") }));
+    const pictures = checkPictures().map((p) => ({ point: p.point, picture: copyLines(p.picture, ...onTestSite), told: copyLines(p.told, ...onTestSite).join(""), note: p.note }));
     // Each picture after the words of its point: its title, what a screen reader is told, its pieces and the sentence under it.
     const points = copyLines(block("check.md", "3. "));
     const why: string[] = [];
@@ -624,12 +627,13 @@ describe("how to check a proof", () => {
     for (const [i, p] of pictures.entries()) {
       const m = /^\s*<figcaption>([^<]*)<\/figcaption>\s*<p class="sr">([^<]*)<\/p>\s*<div class="sketch-body" aria-hidden="true">([\s\S]*?)<\/div>\s*(?:<p class="sketch-note">([^<]*)<\/p>\s*)?$/.exec(figures[i]!.inside);
       assert.ok(m !== null, `picture ${p.point}: its title, what a screen reader is told, its hidden pieces and the sentence under it:\n${figures[i]!.inside}`);
-      const note = p.point === 2 ? p.picture[p.picture.length - 1]! : undefined;
+      const note = p.note ? p.picture[p.picture.length - 1]! : undefined;
       const pieces = note === undefined ? p.picture.slice(1) : p.picture.slice(1, -1);
       assert.deepEqual([unescapeHtml(m[1]!), unescapeHtml(m[2]!), squash(visibleText(m[3]!)), m[4] === undefined ? undefined : unescapeHtml(m[4])], [p.picture[0], p.told, squash(pieces.join("")), note], `picture ${p.point}: its words`);
       assert.match(p.picture[0]!, /（示意）$/, `picture ${p.point}: its title says it is an illustration`);
     }
     // ○ and ✕ mark only the domains, in pairs: none by an account, none in the picture of the accounts (principles.md, 原則 4).
+    assert.deepEqual(pictures.map((p) => p.note), [true, false], "a sentence under the picture of the accounts, none under the domains'");
     const [accounts, domains] = figures.map((f) => f.inside);
     assert.doesNotMatch(accounts!, /[○✕✓✔]/, "no mark in the picture of the accounts");
     assert.match(accounts!, /＝[\s\S]*≠/, "the accounts compared with ＝ and ≠");

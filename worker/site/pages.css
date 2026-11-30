@@ -3379,7 +3379,7 @@ body.check .pair .side .label {
 body.check .pair .side .account {
   display: block;
   font-size: 30px;
-  font-weight: 800;
+  font-weight: var(--weight-account);
   line-height: 1.1;
   color: var(--ink);
   white-space: nowrap;
@@ -3399,18 +3399,18 @@ body.check .pair .relation {
 
 /* The picture of point 3: each domain a row, its mark in an ink ring on the left (the body's typeface: the headings'
    has no ✕); the right one in a thick ink frame and bold, the wrong ones in a thin frame in the secondary colour. */
-body.check .dom {
+body.check .domain-row {
   display: flex;
   gap: 10px;
   align-items: center;
 }
 
-body.check .sketch .dom + .dom,
-body.check .sketch .dom-note + .dom {
+body.check .sketch .domain-row + .domain-row,
+body.check .sketch .domain-note + .domain-row {
   margin-top: 12px;
 }
 
-body.check .dom .mark {
+body.check .domain-row .mark {
   flex: none;
   display: grid;
   place-items: center;
@@ -3425,7 +3425,7 @@ body.check .dom .mark {
   color: var(--ink);
 }
 
-body.check .dom .domain {
+body.check .domain-row .domain {
   flex: 1;
   min-width: 0;
   padding: 7px 14px;
@@ -3438,12 +3438,12 @@ body.check .dom .domain {
   overflow-wrap: anywhere;
 }
 
-body.check .dom.right .domain {
+body.check .domain-row.right .domain {
   border: 2px solid var(--ink);
   color: var(--ink);
 }
 
-body.check .sketch .dom-note {
+body.check .sketch .domain-note {
   margin-top: 4px;
   padding-left: 46px;
 }
