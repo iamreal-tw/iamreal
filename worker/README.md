@@ -2250,7 +2250,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 [`src/admin/routes.ts`](src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條標了誰可以用（`who`），回答在 [`src/admin/index.ts`](src/admin/index.ts) 的 `ANSWERS`，一條一個。測試照這張表逐條檢查：沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕，AI 不能用的路徑由 AI 送出時也被拒絕。表上多一條、測試沒有跟著列，測試就失敗。
 
-下表的「回什麼」是給維護者的頁面；AI 收到的 JSON 見[AI 用 service token 進來](#ai-用-service-token-進來)。
+下表的「回什麼」是給維護者的回答；AI 收到的回答見[AI 用 service token 進來](#ai-用-service-token-進來)。
 
 | 方法和路徑 | 誰可以 | 回什麼 |
 |---|---|---|
@@ -2301,7 +2301,7 @@ service token 的有效期限是一年，2027-11-29 之前要續期；到期或�
 | `GET /admin/` | `200`，`{"show":"open","count":2,"feedback":[…],"next":null}`。`feedback` 的每一份是 `name`、`received`（收到的時間）、`state`、`issues`、`replied`、`deleted_on`（哪一天刪除，UTC 的日期）、`days_left`（還有幾天刪除）；`count` 是這個篩選底下的份數，`next` 是下一頁的路徑，沒有下一頁時是 `null`。`?show=`、`?after=` 和維護者的清單相同。清單裡沒有內文：AI 一次只讀一份回饋（ADR-0041），讀清單時不會讀進每一份的內容 |
 | `GET /admin/feedback/<名稱>` | `200`，一份回饋：`name`、`received`、`message`（內文）、`email`（沒有填時是 `null`）、`device`（裝置欄位）、`state`、`issues`、`replied`、`deleted_on`、`days_left`，和 `screenshots`：每張截圖的 `type`（`image/png` 或 `image/jpeg`）和 `path`。截圖本身用 `path` 另外讀 |
 | `GET /admin/feedback/<名稱>/screenshots/<n>` | 和維護者收到的相同：截圖收到時的位元組 |
-| `POST /admin/feedback/<名稱>/state` | 欄位和維護者的表單相同，以 `application/x-www-form-urlencoded` 送出（例如 `curl --data-urlencode state=pending --data-urlencode issues=12`）。存下之後回 `200`，`{"name":…,"state":"pending","issues":[12],"replied":false}`；格式不對時回 `400`，`{"error":"form"}`（不是表單）、`"state"`、`"issues"` 或 `"replied"`（哪一個欄位不對），什麼都不寫 |
+| `POST /admin/feedback/<名稱>/state` | 欄位和維護者的表單相同，以 `application/x-www-form-urlencoded` 送出（例如 `curl --data-urlencode state=pending --data-urlencode issues=12`）。存下之後回 `200`，`{"name":…,"state":"pending","issues":[12],"replied":false}`；格式不對時回 `400`，`{"error":"form"}`（不是表單，或超過 4,096 位元組）、`"state"`、`"issues"` 或 `"replied"`（哪一個欄位不對），什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | `403` |
 
 `GET /` 和 `GET /admin/admin.css` 的回答和維護者收到的相同。JWT 驗不過、AI 不能用的路徑回 `403`，不在表上的路徑、已經不在的回饋回 `404`，回應都和給維護者的一樣，是一行文字。Worker 不設 cookie；`CF_Authorization` 是 Access 設的。
@@ -2310,9 +2310,9 @@ service token 的有效期限是一年，2027-11-29 之前要續期；到期或�
 
 Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個請求怎麼檢查](#每個請求怎麼檢查)第 5 點），擋的是別的網站借維護者瀏覽器裡的登入替他按按鈕：維護者登入之後，瀏覽器保存 Access 設的 `CF_Authorization` cookie；別的網站讓這個瀏覽器送出表單時，瀏覽器帶不帶這個 cookie，要看 Access 給它設的 `SameSite` 屬性，[Cloudflare 上設了什麼](#cloudflare-上設了什麼)沒有記錄。Worker 的這道檢查不靠這個屬性，當作瀏覽器會帶上、Access 照它放行。命令列送出的請求不帶 `Sec-Fetch-Site`、`Origin`，照維護者的檢查會回 `403`，所以 AI 的請求兩個都沒帶時，Worker 接受。這樣放寬，別的網站仍然借不到維護者的登入：
 
-- **AI 的用法是每個請求自己帶 service token 的兩個標頭，不保存 cookie。** 這是用法，不是 Worker 擋下的：Worker 只看 Access 傳來的 JWT，不看 JWT 是用這兩個標頭還是用 cookie 換來的（cookie 的情形見下一點）。別的網站沒有 service token 的 Secret，做不出這兩個標頭。瀏覽器要跨站送出帶自訂標頭的請求時，會先送出 CORS 的預檢請求；Worker 不回答預檢（`src/admin/` 不送任何 `Access-Control-*` 標頭，`OPTIONS` 不在[路徑](#路徑)的表上），Access 應用程式的 CORS 設定則沒有記錄在[Cloudflare 上設了什麼](#cloudflare-上設了什麼)。就算預檢過了，別的網站還是沒有 Secret。
+- **AI 的用法是每個請求自己帶 service token 的兩個標頭，不保存 cookie。** 這是用法，不是 Worker 擋下的：Worker 只看 Access 傳來的 JWT，不看 JWT 是用這兩個標頭還是用 cookie 換來的（cookie 的情形見下一點）。別的網站沒有 service token 的 Secret，做不出這兩個標頭。瀏覽器要跨站送出帶自訂標頭的請求時，會先送出 CORS 的預檢請求；預檢到得了 Worker 時，Worker 回 `403` 或 `404`（`OPTIONS` 不在[路徑](#路徑)的表上），不帶任何 `Access-Control-*` 標頭，預檢通不過，Access 應用程式的 CORS 設定則沒有記錄在[Cloudflare 上設了什麼](#cloudflare-上設了什麼)。就算預檢過了，別的網站還是沒有 Secret。
 - **Access 驗過 service token 之後也會設 `CF_Authorization` cookie**（[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)），裡面是 AI 的 JWT。只要這個 cookie 不在任何瀏覽器裡，就沒有可以借用的登入：AI 從命令列送出請求，不保存 cookie（上面的用法）。萬一這個 cookie 進了瀏覽器（例如有人用瀏覽器的擴充功能帶 service token 的標頭），別的網站讓瀏覽器送出的表單照樣會帶上 `Sec-Fetch-Site: cross-site` 或別的網站的 `Origin`，Worker 一樣回 `403`。只有 `Sec-Fetch-Site` 和 `Origin` 都不送出的瀏覽器，Worker 擋不住；而那時借得到的也只有 AI 能做的事。
-- **維護者的請求照舊要帶 `Sec-Fetch-Site` 或 `Origin`，而且值要表示請求來自管理後台自己。** Worker 照 JWT 分辨身分，不看請求帶了哪些標頭：別的網站讓維護者的瀏覽器送出的請求，帶的是維護者的 cookie，Access 傳給 Worker 的是維護者的 JWT，照維護者的檢查回 `403`。
+- **維護者的請求照舊要帶 `Sec-Fetch-Site` 或 `Origin`，而且值要表示請求來自管理後台自己。** Worker 照 Access 傳來的 JWT 分辨身分，不看請求帶不帶 `Sec-Fetch-Site`、`Origin` 或 service token 的標頭：別的網站讓維護者的瀏覽器送出的請求，帶的是維護者的 cookie，Access 傳給 Worker 的是維護者的 JWT，照維護者的檢查回 `403`。
 
 `test/admin.test.ts` 涵蓋下面三種情形：AI 的請求兩個標頭都沒帶時接受，帶了指向別的網站的標頭時拒絕；維護者的請求兩個標頭都沒帶時拒絕。
 

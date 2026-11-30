@@ -198,9 +198,9 @@ function routeOf(method: string, pathname: string): { route: AdminRoute; name: s
  * as a request of a command line does not (README.md, "AI 用 service token
  * 進來"): it is by the two headers of the service token, which the AI puts
  * in each request itself and which no other site can make a browser send
- * without the token's secret. Access sets a cookie for the AI's JWT too; it
- * is in no browser, and if it were, the browser would say where a form came
- * from, as above.
+ * without the token's secret. Access sets a cookie for the AI's JWT too; used
+ * as the README says, it is in no browser, and if it were, the browser would
+ * say where a form came from, as above.
  */
 function fromThisSite(request: Request, who: Identity): boolean {
   const site = request.headers.get("Sec-Fetch-Site");
