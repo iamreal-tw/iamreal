@@ -88,7 +88,7 @@ Threads 上看到的
 ```
 
 ```
-兩列對照。上一列，Threads 上看到的 @alice 和島民證明上的帳號 @alice 相同；下一列，Threads 上看到的 @alice_ 和島民證明上的帳號 @alice 不同。
+兩列對照。上一列，Threads 上看到的帳號 @alice 和島民證明上的帳號 @alice 相同；下一列，Threads 上看到的帳號 @alice_（結尾多了一個底線）和島民證明上的帳號 @alice 不同。
 ```
 
 - 上下兩列，中間一條細線。每一列左邊是 Threads 上看到的帳號，右邊是島民證明上的帳號，中間一個明體的「＝」或「≠」；帳號是大字粗體，上面一行次要色的小字寫是哪一邊的
@@ -108,7 +108,7 @@ rn 看起來像 m
 ```
 
 ```
-三個網域。iamreal.tw 是島民證明的網站；iamreal.tw.○○○.com 在 iamreal.tw 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個都不是。
+三個網域。iamreal.tw 是島民證明的網站。iamreal.tw.○○○.com 在 iamreal.tw 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。
 ```
 
 - 每個網域一列：左邊是記號，墨色的圓框；右邊是一條圓角的網域列

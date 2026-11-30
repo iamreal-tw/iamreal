@@ -58,7 +58,7 @@ export function checkPage(site: Site): Document {
 ${sketch(
   "accounts",
   "兩邊對照（示意）",
-  "兩列對照。上一列，Threads 上看到的 @alice 和島民證明上的帳號 @alice 相同；下一列，Threads 上看到的 @alice_ 和島民證明上的帳號 @alice 不同。",
+  "兩列對照。上一列，Threads 上看到的帳號 @alice 和島民證明上的帳號 @alice 相同；下一列，Threads 上看到的帳號 @alice_（結尾多了一個底線）和島民證明上的帳號 @alice 不同。",
   html`${accountRow("@alice", true)}
 ${accountRow("@alice_", false)}`,
   "多了一個底線，是另一個帳號",
@@ -68,7 +68,7 @@ ${accountRow("@alice_", false)}`,
 ${sketch(
   "domains",
   "畫面最上方的網域（示意）",
-  `三個網域。${site.host} 是島民證明的網站；${site.host}.○○○.com 在 ${site.host} 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個都不是。`,
+  `三個網域。${site.host} 是島民證明的網站。${site.host}.○○○.com 在 ${site.host} 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。`,
   html`${domainRow(site.host)}
 ${domainRow(`${site.host}.○○○.com`, "後面多了字")}
 ${domainRow("iarnreal.tw", "rn 看起來像 m")}`,
