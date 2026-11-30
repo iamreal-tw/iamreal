@@ -182,7 +182,7 @@ adb shell pm verify-app-links --re-verify tw.iamreal.app   # 改了 assetlinks.j
 
 清單（從商店裝的那一個 build，維護者用自己的手機和卡片）：
 
-1. 打開 app，看版本：「設定」的「版本」是正式 app 上傳那天的台灣日期。build 號碼是 `upload-android.yml` 那次執行的編號；app 裡看不到，在 Play Console 的內部測試版本裡核對
+1. 打開 app，看版本：「設定」的「版本」是「日期（build 號碼）」（`design/copy/app.md`「設定」）。日期是正式 app 上傳那天的台灣日期，build 號碼是 `upload-android.yml` 那次執行的編號；再到 Play Console 的內部測試版本裡核對同一個 build 號碼
 2. 讀卡（app 的第 2 步）
 3. 查卡片現況（app 的第 4 步「你的帳號」）
 4. 用維護者自己的卡片再次過卡，走到最後。這會寫進一筆真的紀錄，只更新上次過卡日，不用掉更換的次數。卡片在那一份證明紀錄上還沒有宣告時（例如正式網站第一次發版），這一步是新宣告

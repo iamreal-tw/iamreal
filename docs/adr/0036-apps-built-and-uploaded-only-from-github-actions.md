@@ -4,7 +4,7 @@ status: accepted（部分由 ADR-0040 取代）
 
 # app 只從 GitHub Actions 建置和上傳；Android 的簽章金鑰自己產生，不放在 GitHub
 
-> app 有正式 app `tw.iamreal.app`、測試 app `tw.iamreal.app.test`，加上不上傳商店的開發用 build `tw.iamreal.app.dev`（ADR-0040）。這一份的「兩個 app」「誰建置、誰上傳」「例外：Google Play 的封閉測試」三段，開頭一段的「正式 app 要維護者推標籤、核准才上傳」，標題和金鑰分層裡的「Android 的簽章金鑰自己產生」（改由 Google 產生），金鑰表上 Android 簽章金鑰那一列和 Google Play 的 API 金鑰「只給一個 app」，金鑰分層裡「測試 app 和正式 app 各一個 environment」那一條，理由裡「Android 的簽章金鑰是唯一丟了補不回來的」和「正式 app 的標籤要先有測試 app 的 build」兩條，和 Consequences 裡「每次發正式 app 之前要先觸發一次測試 app 的上傳」，由 ADR-0040 取代（先前由 ADR-0037 取代）。其餘有效。
+> app 有正式 app `tw.iamreal.app`、測試 app `tw.iamreal.app.test`，加上不上傳商店的開發用 build `tw.iamreal.app.dev`（ADR-0040）。這一份的「兩個 app」「誰建置、誰上傳」「例外：Google Play 的封閉測試」三段，開頭一段的「正式 app 要維護者推標籤、核准才上傳」，標題和金鑰分層裡的「Android 的簽章金鑰自己產生」（改由 Google 產生），金鑰表上 Android 簽章金鑰那一列和 Google Play 的 API 金鑰「只給一個 app」，金鑰分層裡「測試 app 和正式 app 各一個 environment」那一條，理由裡「Android 的簽章金鑰是唯一丟了補不回來的」和「正式 app 的標籤要先有測試 app 的 build」兩條，由 ADR-0040 取代（先前由 ADR-0037 取代）。其餘有效。
 
 手機 app（Android、iOS）傳到商店的每一個 build 都由 GitHub Actions 建置和上傳。正式 app 要維護者推標籤、核准才上傳，送審和對一般人發布由維護者在商店的後台手動做。這一份把 ADR-0029 對網站的做法接到 app 上，另外定：兩個 app 識別碼、金鑰分層、版本號、可重現的建置在兩個平台各做到哪裡。
 
@@ -69,6 +69,7 @@ status: accepted（部分由 ADR-0040 取代）
 
 - **Android 只能逐檔比，不能整個檔比。** Google Play 把上傳的檔拆成幾個安裝檔、重新簽章，並在 manifest 加欄位（[Use Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)：「it uses apksigner to add two stamps to your app's manifest」）。做法照 Signal 公開的流程：用 `bundletool` 照同一支手機拆開自己建置的檔，再逐檔比（[Signal-Android 的 reproducible-builds](https://github.com/signalapp/Signal-Android/blob/main/reproducible-builds/README.md)）。
 - **iOS 比不了的原因**：App Store 會對執行檔加 DRM（[Reducing your app's size](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)：「adding DRM to prevent app piracy」）。Telegram 的說明寫要越獄的手機才拿得到執行檔，而且仍有檔案比不了（[Reproducible Builds for iOS and Android](https://core.telegram.org/reproducible-builds)）。
+- **Google Play 的自動防護關掉。** 它會在上傳的程式碼裡加上安裝來源的檢查，裝到手機上的那一份就和自己建置的比對不起來。正式 app 和測試 app 都關；2026-11-30 關掉之前上傳的 build 已經被改過。
 - **`device-core/` 和內建的電路檔**（ADR-0034、ADR-0035）在 Android 上比得到。iOS 用的是同一份原始碼，但裝到手機上的那一份沒有人能比對。
 - **建置從第一版就釘死工具鏈的版本和路徑。**
 
