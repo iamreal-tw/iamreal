@@ -20,6 +20,7 @@
 | `challenge.ts` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（`checkChallenge`） |
 | `record.ts` | `spec/record.md` | 紀錄：每個欄位的格式（`fieldsProblem`、`accountsProblem`、`decodeProof`）、照樣板寫出紀錄檔的那一行（`recordLine`）、紀錄雜湊（`recordHash`）、指紋的下一步（`nextFingerprint`）、讀一行（`readRecordLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；紀錄目錄的切法（`LINES_PER_FILE`）、紀錄檔和雜湊清單的檔名（`proofLogFileName`、`hashListName`）、雜湊清單的寫法（`hashList`）；指紋檔的檔名和一行的寫法（`FINGERPRINT_FILE_NAME`、`fingerprintLine`）。後端寫入一筆、把寫滿的紀錄檔搬到 R2、每天公布時用它 |
 | `card-state-file.ts` | `spec/record-rules.md`「The card state file」 | 卡片狀態檔：`cardStateFile` 收每張有過有效紀錄的卡片（狀態和它最後一筆有效紀錄的序號），照樣板寫出整個檔，卡片自己排序、初始狀態的名額不列；`readCardStateFile` 讀一個檔的位元組（`Uint8Array`，下載到什麼就給什麼，不先解碼：解碼會把位元組順序記號吃掉、把不是 UTF-8 的位元組換掉），每一列解析、檢查每個值、照樣板重寫一次比對，再檢查列的順序，回每一列，或第一個不對的行號和代碼（`line`、`order`）。`cardStateFile` 回的是字串，每個字都是 ASCII，檔案的位元組就是它的 UTF-8。只檢查每個值各自的格式，不判斷這一列是不是規則留得下來的狀態：這個檔是拿來讓人比出存錯的狀態的。`cardStateFileWriter` 是一次寫一列的寫法：卡片要照檔的順序給，每一列寫的時候檢查格式、而且卡片比上一列大，接起來和 `cardStateFile` 寫出的位元組相同。後端每天寫這個檔時用它，一邊讀卡片狀態表的複本一邊寫（`worker/README.md`「每天換日公布證明紀錄」）；`cardStateFile` 留著當逐位元組的對照 |
+| `declaration-summary.ts` | `spec/declaration-summary.md` | 宣告總覽：`summaryCards` 收有效紀錄（照序號，每一筆帶紀錄規則給的每個平台的種類和清單上那個平台的帳號），攤成每張卡片的歷史：第一筆有效紀錄的日期、上次過卡日、每個平台宣告過的帳號和起訖日期；卡片照第一筆有效紀錄的順序。它不重做規則的判斷，只照種類開、關每一段；規則給不出的組合（`first` 之前已經有帳號、沒有宣告著的帳號卻 `withdraw`、`refresh` 的帳號和宣告著的不同）丟錯。`declarationSummaryWriter` 一次寫一列，每一列寫的時候檢查每個值的格式（不判斷是不是規則留得下來的歷史），沒有段的平台不寫、平台照代號排；`declarationSummary` 一次寫整個檔。後端每天寫這個檔時用它，從衍生表讀（`worker/README.md`「每天換日公布證明紀錄」） |
 | `min-app.ts` | `spec/min-app.md` | 最低版本：app 怎麼讀 `config` 的 `min_app`，這一版照常過卡、先提醒從哪天起不能過卡、還是停下來。網頁版不讀它；後端（`worker/`）的測試拿它讀自己送出的值 |
 | `counts.ts` | `spec/counts.md` | 使用統計的表（頁面、步驟、停下來的原因、動作、花了多久的分級、瀏覽器和作業系統的大類，各適用哪些客戶端）、毫秒數換成分級的 `tookOf`，和唯一的讀法 `readCount`：一筆使用統計收下（照表重新組出來的那一筆）或整筆丟掉。後端拿它讀收到的，過卡的頁面的測試拿它讀自己送出的 |
 | `families.ts` | `spec/counts.md`「Browsers」「Operating systems」 | 從 `User-Agent` 認出瀏覽器和作業系統的大類（`familiesOf`）和瀏覽器的主要版本（`browserOf`）。過卡的頁面和訪客頁面的使用統計、回饋的表單頁都用它；它也是 `worker/site/count.js`、`worker/site/feedback.js` 的一部分，所以只引用型別 |
@@ -76,5 +77,10 @@ pnpm test
 - 寫不出來的：沒有有效紀錄的卡片、同一張卡片兩次、不是這份證明紀錄的場合字串或平台、不合格式的帳號、序號和次數不是整數、日期不在寫得出來的年份
 
 另外測台灣的日期（`test/spec.test.ts`）和規則產生不出來的狀態（`test/record-rules.test.ts`）。
+
+`test/declaration-summary.test.ts`：
+
+- `declaration-summary.json`：每一份宣告總覽，拿它指的 `record-rules.json` 那個案例的前 `count` 筆事件和標準答案裡的結果（只取有效的，不重算規則），寫出來的位元組和標準答案相同，一次寫一列也一樣；`cards` 就是檔的每一列；`rules_version` 等於 `record-rules.json` 的和 `RULES_VERSION`；標準答案涵蓋兩份證明紀錄、空的證明紀錄、四種種類和無效的紀錄。標準答案由 `test/generate/declaration-summary.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/declaration-summary.ts`）：每一份手寫在裡面，寫檔前用 `src/declaration-summary.ts` 從案例算一次，有一份不同就不寫
+- 寫不出來的：不是唯一寫法的匿名編號、不在寫得出來的年份的日期、不是這份證明紀錄的平台、不合格式的帳號；規則給不出的種類組合丟錯
 
 `test/generate/card-channel.ts` 寫出 `spec/vectors/card-channel.json`（`spec/card-channel.md`，在 `protocol/` 跑 `node --experimental-strip-types test/generate/card-channel.ts`）。讀它的是 `android/`、`ios/` 的測試，`src/` 裡沒有對應的程式。
