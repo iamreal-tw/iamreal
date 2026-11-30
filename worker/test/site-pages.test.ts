@@ -638,7 +638,7 @@ describe("how to check a proof", () => {
     assert.doesNotMatch(accounts!, /[○✕✓✔]/, "no mark in the picture of the accounts");
     assert.match(accounts!, /＝[\s\S]*≠/, "the accounts compared with ＝ and ≠");
     const marks = [...domains!.matchAll(/<span class="mark">([^<]*)<\/span>\s*<span class="domain">((?:[^<]|<\/?b>)*)<\/span>/g)].map((m) => [m[1], unescapeHtml(m[2]!.replace(/<\/?b>/g, ""))]);
-    assert.deepEqual(marks, [["○", host], ["✕", `${host}.○○○.com`], ["✕", "iarnreal.tw"]], "each domain with its mark, the right one the site's own");
+    assert.deepEqual(marks, [["○", host], ["✕", `${host}.abc.com`], ["✕", "iarnreal.tw"]], "each domain with its mark, the right one the site's own");
     assert.ok(domains!.includes(`<span class="domain"><b>${host}</b></span>`), "the right domain in bold");
     // Nothing highlighted: no character of a picture set apart from the rest of its account or domain.
     assert.doesNotMatch(accounts! + domains!, /<mark|class="extra"/);

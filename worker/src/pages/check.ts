@@ -17,7 +17,7 @@ import { sketch } from "./sketch.ts";
 /** One row of the picture of the accounts: what is seen on Threads, ＝ or ≠, the account on the proof. */
 function accountRow(seen: string, same: boolean): Html {
   return html`<div class="pair${same ? "" : " differ"}">
-<p class="side"><span class="label">Threads 上看到的</span><span class="account">${seen}</span></p>
+<p class="side"><span class="label">Threads 上看到的帳號</span><span class="account">${seen}</span></p>
 <span class="relation">${same ? "＝" : "≠"}</span>
 <p class="side"><span class="label">島民證明上的帳號</span><span class="account">@alice</span></p>
 </div>`;
@@ -42,7 +42,7 @@ export function checkPage(site: Site): Document {
 <li><span class="n">2</span><p><span class="phrase">島民證明上的帳號，</span><span class="phrase">和 Threads 帳號一字不差</span></p></li>
 <li><span class="n">3</span><p>畫面最上方的網域是 ${site.host}</p></li>
 </ol>
-<p class="last-proof">另外看「上次過卡」是幾天前：之後卡片可能已經掛失或過期，要等下次過卡才知道。我們建議每三個月過卡一次。</p>
+<p class="last-proof">另外看「上次過卡」是幾天前：上次過卡之後，卡片可能已經被廢止或過期，要等下次過卡才知道。我們建議持卡人每三個月過卡一次。</p>
 </section>
 <section class="limits">
 <h2>島民證明無法確定的</h2>
@@ -68,9 +68,9 @@ ${accountRow("@alice_", false)}`,
 ${sketch(
   "domains",
   "畫面最上方的網域（示意）",
-  `三個網域。${site.host} 是島民證明的網站。${site.host}.○○○.com 在 ${site.host} 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。`,
+  `三個網域。${site.host} 是島民證明的網站。${site.host}.abc.com 在 ${site.host} 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。`,
   html`${domainRow(site.host)}
-${domainRow(`${site.host}.○○○.com`, "後面多了字")}
+${domainRow(`${site.host}.abc.com`, "後面多了字")}
 ${domainRow("iarnreal.tw", "rn 看起來像 m")}`,
 )}</section>
 </section>

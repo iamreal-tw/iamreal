@@ -19,7 +19,7 @@
 2 島民證明上的帳號，和 Threads 帳號一字不差
 3 畫面最上方的網域是 iamreal.tw
 
-另外看「上次過卡」是幾天前：之後卡片可能已經掛失或過期，要等下次過卡才知道。我們建議每三個月過卡一次。
+另外看「上次過卡」是幾天前：上次過卡之後，卡片可能已經被廢止或過期，要等下次過卡才知道。我們建議持卡人每三個月過卡一次。
 ```
 
 第一行是頁面的標題。
@@ -74,12 +74,12 @@
 
 ```
 兩邊對照（示意）
-Threads 上看到的
+Threads 上看到的帳號
 @alice
 ＝
 島民證明上的帳號
 @alice
-Threads 上看到的
+Threads 上看到的帳號
 @alice_
 ≠
 島民證明上的帳號
@@ -101,14 +101,14 @@ Threads 上看到的
 ```
 畫面最上方的網域（示意）
 ○ iamreal.tw
-✕ iamreal.tw.○○○.com
+✕ iamreal.tw.abc.com
 後面多了字
 ✕ iarnreal.tw
 rn 看起來像 m
 ```
 
 ```
-三個網域。iamreal.tw 是島民證明的網站。iamreal.tw.○○○.com 在 iamreal.tw 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。
+三個網域。iamreal.tw 是島民證明的網站。iamreal.tw.abc.com 在 iamreal.tw 後面多了字，iarnreal.tw 的 rn 看起來像 m，這兩個網域都不是島民證明的網站。
 ```
 
 - 每個網域一列：左邊是記號，墨色的圓框；右邊是一條圓角的網域列
