@@ -198,6 +198,12 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(await turn("pause", " \u3000 "), 400);
     assert.equal(await turn("pause", "字".repeat(201)), 400);
     assert.equal(await turn("resume", "沒有停過。"), 409);
+    const again = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/resume`, {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": await jwtOf("maintainer"), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
+      body: "reason=x",
+    });
+    assert.match(await again.text(), /管理後台的開關已經是照常收過卡。/);
     await worker.failCardProofsSwitchWrites("before");
     assert.equal(await turn("pause", "寫不進去。"), 503);
     await worker.failCardProofsSwitchWrites(false);
@@ -248,6 +254,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     };
     let page = await read();
     assert.match(page, /現在照常收過卡/);
+    assert.match(page, /管理後台的開關<\/th><td><span class="state">照常<\/span>/);
     assert.match(page, /action="\/admin\/card-proofs\/pause"/);
     assert.match(page, /資料網域的 <code>card-proof-pauses\.jsonl<\/code>/);
     // A value of the setting that is neither: the API answers 500, and the page does not say card proofs are taken.

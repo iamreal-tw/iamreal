@@ -99,7 +99,7 @@ async function turnSwitch({ request, env, setting }: Asked, turn: Turn): Promise
   if (!isReason(reason)) return page(400, problemPage(setting.host, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back));
   const turned = await cardProofsSwitchOf(env).turn(turn, reason);
   if (turned === "not_written") return page(503, problemPage(setting.host, "公開檔寫不進去，開關沒有改。請再試一次。", back));
-  if (turned === "unchanged") return page(409, problemPage(setting.host, turn === "pause" ? "管理後台的開關已經是停止。" : "管理後台的開關已經是收。", back));
+  if (turned === "unchanged") return page(409, problemPage(setting.host, turn === "pause" ? "管理後台的開關已經是停止。" : "管理後台的開關已經是照常收過卡。", back));
   return seeOther(back);
 }
 

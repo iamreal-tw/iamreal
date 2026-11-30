@@ -197,8 +197,8 @@ export interface Switches {
   readonly setting: string | undefined;
 }
 
-/** Whether a switch stops: 停止, or 收. */
-const stateOf = (paused: boolean): Html => (paused ? html`<span class="state state-new">停止</span>` : html`<span class="state">收</span>`);
+/** Whether a switch stops: 停止, or 照常. */
+const stateOf = (paused: boolean): Html => (paused ? html`<span class="state state-new">停止</span>` : html`<span class="state">照常</span>`);
 
 /**
  * The switch (`GET /admin/card-proofs`, ADR-0041, "停止和恢復收過卡"): the
