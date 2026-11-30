@@ -7,6 +7,10 @@
 // refuses (403), and this test fails. worker/test/admin.test.ts sends the
 // headers it writes itself, and cannot see that.
 //
+// Then the page of the switch that stops taking card proofs (#615): a
+// reason typed and 停止收過卡 pressed, then 恢復收過卡, at a phone's width;
+// the API says it stopped, and the public file has the two lines.
+//
 // Before that, the list and the feedback's page at a desktop's width and at
 // a phone's (#645): neither scrolls sideways, and each is saved as a
 // screenshot (test-output/worker-admin/screens/). What they show is made up
@@ -204,6 +208,27 @@ try {
   check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
   const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
   check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
+
+  // The switch that stops taking card proofs: at both widths, then 停止收過卡 and 恢復收過卡 at a phone's.
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await page.goto(`${ORIGIN}/admin/card-proofs`);
+    must((await page.text("h1")) === "現在照常收過卡", `${which}: the page of the switch opens`, await page.text("body"));
+    check((await sideways()) === 0, `${which}: the page of the switch does not scroll sideways`, String(await sideways()));
+    await shot(`card-proofs-${which}.png`);
+  }
+  const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
+  for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
+    await page.type('input[name="reason"]', reason);
+    await loads(page, () => page.clickButton(button));
+    const at = await page.eval<string>("location.href");
+    must(at === `${ORIGIN}/admin/card-proofs` && (await page.text("h1")) === after, `after ${button} the page of the switch says ${after}`, `${at}: ${await page.text("body")}`);
+    if (button === "停止收過卡") await shot("card-proofs-paused-phone.png");
+    check((await paused()) === (button === "停止收過卡"), `after ${button} config says paused is ${button === "停止收過卡"}`);
+  }
+  const file = (await worker.files()).find((f) => f.key === "card-proof-pauses.jsonl");
+  const lines = file === undefined ? [] : new TextDecoder().decode(file.bytes).trim().split("\n").map((l) => (JSON.parse(l) as { action: string; reason: string }));
+  check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
 } finally {
   await browser?.close();
   await worker.close();

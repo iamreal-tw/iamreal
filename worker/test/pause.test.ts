@@ -1,10 +1,14 @@
-// Stopping and resuming taking card proofs (ADR-0033, #105): the maintainer
-// sets CARD_PROOFS_PAUSED, and the Worker refuses challenges and records with
-// `paused` before it asks the proof log's object. Everything else goes on.
+// Stopping and resuming taking card proofs (ADR-0033, #105; ADR-0041, #615):
+// the maintainer sets CARD_PROOFS_PAUSED, or turns the admin's switch
+// (src/card-proofs-switch.ts), and the Worker refuses challenges and records
+// with `paused` before it asks the proof log's object while either says so.
+// Everything else goes on. Every turn of the admin's switch adds a line to
+// the public file (docs/api/card-proof.md, "Public files").
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { cardState, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit } from "./records.ts";
+import { START, cardState, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit } from "./records.ts";
 
 let worker: TestWorker;
 let name = "";
@@ -88,5 +92,181 @@ describe("CARD_PROOFS_PAUSED", () => {
     await pause("yes");
     for (const [method, path] of [["POST", "/api/v1/challenges"], ["GET", "/api/v1/config"], ["POST", "/api/v1/records"]] as const) assert.equal((await worker.fetch(path, { method })).status, 500, path);
     await pause("false");
+  });
+});
+
+describe("the admin's switch (ADR-0041, #615)", () => {
+  const ADMIN_ORIGIN = `https://${ADMIN.host}`;
+  const FILE = "card-proof-pauses.jsonl";
+  let key: SigningKey;
+
+  before(async () => {
+    key = await signingKey("pause-test-key");
+    await worker.setAccessCerts(certsOf(key));
+  });
+
+  /** A JWT of a maintainer, or of the AI's service token, made at START: valid for a month, while the tests' clock is in it. */
+  const jwtOf = (who: "maintainer" | "ai"): Promise<string> => accessJwt(key, who === "maintainer" ? maintainerClaims(START) : serviceTokenClaims(START));
+
+  /** Turns the admin's switch as its page's form does, by `who`; returns the answer's status. */
+  async function turn(action: "pause" | "resume", reason: string, who: "maintainer" | "ai" = "maintainer"): Promise<number> {
+    const res = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/${action}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Cf-Access-Jwt-Assertion": await jwtOf(who), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
+      body: new URLSearchParams({ reason }).toString(),
+    });
+    await res.arrayBuffer();
+    return res.status;
+  }
+
+  /** The public file's lines, each parsed; none if there is no file. */
+  async function lines(): Promise<Record<string, unknown>[]> {
+    const file = (await worker.files()).find((f) => f.key === FILE);
+    if (file === undefined) return [];
+    const text = new TextDecoder().decode(file.bytes);
+    assert.ok(text.endsWith("\n"), "every line ends with a newline");
+    return text.slice(0, -1).split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+  }
+
+  test("stopped from the admin: config says so; challenges and records answer 503 paused; the proof log takes nothing; resumed, it takes them; each turn is a line", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    const root = await publishG3(worker);
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
+    const waiting = await sub(worker, newCard(), root, "threads:bob");
+    assert.equal(await turn("pause", "獨立驗證沒有通過，先停下來查。"), 303);
+    assert.equal((await config()).paused, true);
+    assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    for (let i = 0; i < 6; i++) assert.deepEqual(await submit(worker, waiting), { status: 503, body: { error: "paused" } }, `submission ${i + 1}`);
+    assert.equal(await count(), 1, "the proof log took no record");
+    for (const path of ["/", "/proof-log", "/threads/@alice"]) assert.equal((await worker.fetch(path)).status, 200, path);
+    assert.deepEqual(await lines(), [{ time: "2026-11-20T04:00:00Z", action: "pause", reason: "獨立驗證沒有通過，先停下來查。" }]);
+    const file = (await worker.files()).find((f) => f.key === FILE)!;
+    assert.deepEqual([file.contentType, file.cacheControl], ["application/x-ndjson", "public, max-age=60"]);
+
+    // Five minutes on: the challenge's ten have not run out.
+    await worker.setClock(new Date(START.getTime() + 5 * 60_000));
+    assert.equal(await turn("resume", "查完了，是設定寫錯。"), 303);
+    assert.equal((await config()).paused, false);
+    // The same challenge, submitted six times while stopped, was not counted.
+    await mustSubmit(worker, waiting, "threads first");
+    assert.equal(await count(), 2);
+    assert.deepEqual((await lines()).map((l) => [l.time, l.action]), [["2026-11-20T04:00:00Z", "pause"], ["2026-11-20T04:05:00Z", "resume"]]);
+  });
+
+  test("either switch stops: the setting stopped and the admin's resumed, or the admin's stopped and the setting false", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    await pause("true");
+    assert.equal(await turn("pause", "兩個都停。"), 303);
+    assert.equal(await turn("resume", "後台恢復，設定值還是停止。"), 303);
+    assert.equal((await config()).paused, true);
+    assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    await pause("false");
+    assert.equal(await turn("pause", "只有後台停。"), 303);
+    assert.equal((await config()).paused, true);
+    assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    assert.equal(await turn("resume", "恢復。"), 303);
+    assert.equal((await config()).paused, false);
+    assert.equal((await challenge()).status, 200);
+    assert.deepEqual((await lines()).map((l) => l.action), ["pause", "resume", "pause", "resume"], "the setting writes no line");
+  });
+
+  test("the reason is written as it is, as a JSON string: quotes, a backslash, markup, a line break, an emoji", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    const reason = '「引號」"quoted" \\ <script>alert(1)</script>\n第二行 🙂';
+    assert.equal(await turn("pause", reason), 303);
+    const text = new TextDecoder().decode((await worker.files()).find((f) => f.key === FILE)!.bytes);
+    assert.equal(text, `${JSON.stringify({ time: "2026-11-20T04:00:00Z", action: "pause", reason })}\n`);
+    assert.equal(await turn("resume", "x".repeat(200)), 303, "200 characters are taken");
+  });
+
+  test("what is not turned writes no line: no reason, a reason of white space or over 200 characters, the switch that way already, the line not written", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal(await turn("pause", ""), 400);
+    assert.equal(await turn("pause", " \u3000 "), 400);
+    assert.equal(await turn("pause", "字".repeat(201)), 400);
+    assert.equal(await turn("resume", "沒有停過。"), 409);
+    await worker.failCardProofsSwitchWrites(true);
+    assert.equal(await turn("pause", "寫不進去。"), 503);
+    await worker.failCardProofsSwitchWrites(false);
+    assert.equal((await config()).paused, false, "the switch did not change without its line");
+    assert.deepEqual(await lines(), []);
+    assert.equal(await turn("pause", "停。"), 303);
+    assert.equal(await turn("pause", "再停一次。"), 409);
+    assert.deepEqual((await lines()).map((l) => l.reason), ["停。"]);
+    assert.equal(await turn("resume", "恢復。"), 303);
+  });
+
+  test("the AI's service token cannot turn the switch, nor see its page", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal(await turn("pause", "AI 想停。", "ai"), 403);
+    assert.equal((await config()).paused, false);
+    const page = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs`, { headers: { "Cf-Access-Jwt-Assertion": await jwtOf("ai") } });
+    assert.equal(page.status, 403);
+    assert.equal(await turn("pause", "維護者停。"), 303);
+    assert.equal(await turn("resume", "AI 想恢復。", "ai"), 403);
+    assert.equal((await config()).paused, true);
+    assert.equal(await turn("resume", "維護者恢復。"), 303);
+    assert.deepEqual((await lines()).map((l) => l.reason), ["維護者停。", "維護者恢復。"]);
+  });
+
+  test("the page says what each switch is and offers the turn the admin's can make", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    const read = async (): Promise<string> => {
+      const res = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs`, { headers: { "Cf-Access-Jwt-Assertion": await jwtOf("maintainer") } });
+      assert.equal(res.status, 200);
+      return res.text();
+    };
+    let page = await read();
+    assert.match(page, /現在照常收過卡/);
+    assert.match(page, /action="\/admin\/card-proofs\/pause"/);
+    assert.match(page, /https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl/);
+    assert.equal(await turn("pause", "停。"), 303);
+    page = await read();
+    assert.match(page, /現在停止收過卡/);
+    assert.match(page, /action="\/admin\/card-proofs\/resume"/);
+    await pause("true");
+    assert.match(await read(), /設定值也是停止/);
+    await pause("false");
+    assert.equal(await turn("resume", "恢復。"), 303);
+  });
+
+  test("a deploy does not resume what the admin stopped", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal(await turn("pause", "部署前停。"), 303);
+    // A new version: the Worker and its objects start again, with what they stored.
+    await worker.restart();
+    await worker.setClock(START);
+    await pause("false");
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal((await config()).paused, true);
+    assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    assert.equal(await turn("resume", "部署後恢復。"), 303);
+    assert.equal((await config()).paused, false);
+  });
+
+  test("the switch's object overloaded: the API answers 503 busy, unless the setting stops card proofs, when it is not asked", async () => {
+    name = await freshProofLog(worker);
+    await worker.overloadCardProofsSwitch(true);
+    try {
+      for (const [method, path] of [["GET", "/api/v1/config"], ["POST", "/api/v1/challenges"]] as const) {
+        const res = await worker.fetch(path, { method });
+        assert.deepEqual([res.status, await res.json()], [503, { error: "busy" }], path);
+      }
+      assert.ok(worker.logLines().some((l) => l.includes('"event":"card_proofs_switch_overloaded"')));
+      await pause("true");
+      assert.equal((await config()).paused, true);
+      assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    } finally {
+      await worker.overloadCardProofsSwitch(false);
+      await pause("false");
+    }
   });
 });

@@ -21,11 +21,12 @@
 // here writes the connection log or counts anything, and no per-IP limit is
 // counted: Access is in front, and the requests are the maintainers'.
 import { now } from "#target";
+import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
+import { DATA_ORIGINS, EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot } from "./feedback-store.ts";
-import { DEFAULT_FILTER, FILTERS, feedbackPage, listPage, problemPage } from "./pages.ts";
+import { DEFAULT_FILTER, FILTERS, cardProofsPage, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -86,6 +87,22 @@ function readIssues(typed: string): number[] | null {
   return [...new Set(parts.map(Number))].sort((a, b) => a - b);
 }
 
+/**
+ * Turns the admin's switch that stops taking card proofs (card-proofs-switch.ts),
+ * with the reason the form sent, which goes in the public file as it is.
+ */
+async function turnSwitch({ request, env, setting }: Asked, turn: Turn): Promise<Response> {
+  const back = "/admin/card-proofs";
+  const form = await formOf(request);
+  if (form === null) return text(400, "bad request\n");
+  const reason = form.get("reason") ?? "";
+  if (!isReason(reason)) return page(400, problemPage(setting.host, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back));
+  const turned = await cardProofsSwitchOf(env).turn(turn, reason);
+  if (turned === "not_written") return page(503, problemPage(setting.host, "公開檔寫不進去，開關沒有改。請再試一次。", back));
+  if (turned === "unchanged") return page(409, problemPage(setting.host, turn === "pause" ? "後台的開關已經是停止。" : "後台的開關已經是收。", back));
+  return seeOther(back);
+}
+
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
@@ -136,6 +153,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return text(404, "not found\n");
     return seeOther("/admin/");
   },
+  "GET /admin/card-proofs": async ({ env, setting }) => {
+    // The settings as they are, not checked: the page says what the API does with a value it does not take.
+    const { PROOF_LOG_KIND: kind, CARD_PROOFS_PAUSED: paused } = env as { PROOF_LOG_KIND?: unknown; CARD_PROOFS_PAUSED?: unknown };
+    const adminPaused = await cardProofsSwitchOf(env).paused();
+    return page(200, cardProofsPage(setting.host, { adminPaused, setting: paused === undefined ? undefined : String(paused), dataOrigin: kind === "test" || kind === "production" ? DATA_ORIGINS[kind] : null }));
+  },
+  "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
+  "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
 };
 
 /** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number. */

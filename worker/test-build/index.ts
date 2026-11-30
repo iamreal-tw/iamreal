@@ -47,6 +47,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
 import { type ApiParts, api, isApiPath } from "../src/api.ts";
+import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
@@ -112,6 +113,7 @@ const testEnv = (env: Env): Env => ({
   ...(testSettings as Partial<Env>),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
+  ...(cardProofsSwitchOverloaded && { CARD_PROOFS_SWITCH: overloadedNamespace(env.CARD_PROOFS_SWITCH) as Env["CARD_PROOFS_SWITCH"] }),
 });
 
 /**
@@ -157,6 +159,26 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 
 /** The site-wide limit's object: the deployed one, as it is. */
 export { Starts } from "../src/starts.ts";
+
+/**
+ * The object of the admin's switch that stops taking card proofs: the
+ * deployed one, whose writes to the data bucket a test can make fail
+ * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
+ */
+export class CardProofsSwitch extends DeployedCardProofsSwitch {
+  #failWrites = false;
+
+  protected override get bucket(): R2Bucket {
+    return this.#failWrites ? failingBucket(super.bucket) : super.bucket;
+  }
+
+  testFailWrites(fails: boolean): void {
+    this.#failWrites = fails;
+  }
+}
+
+/** Whether every call to the admin switch's object is turned away as overloaded, as the test chose (`PUT /__test/card-proofs-switch-overloaded`). */
+let cardProofsSwitchOverloaded = false;
 
 /**
  * The counts' object of the test build: the deployed one, whose alarm a
@@ -667,6 +689,11 @@ export default {
    * - `PUT /__test/connection-log-fault` with `true`, `images` or `false`:
    *   from now on every write to the connection log's bucket fails, every
    *   write of a screenshot (a type of `image/`) does, or none does.
+   * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
+   *   from now on every call to the admin switch's object is turned away as
+   *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
+   *   with `true` or `false`: from now on its writes to the data bucket
+   *   fail, or none does.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -712,6 +739,14 @@ export default {
     }
     if (route === "PUT /__test/proof-log-overloaded") {
       proofLogOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "PUT /__test/card-proofs-switch-overloaded") {
+      cardProofsSwitchOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "PUT /__test/card-proofs-switch/fail-writes") {
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites((await request.text()) === "true");
       return done();
     }
     const env = testEnv(deployedEnv);
