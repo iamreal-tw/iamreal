@@ -2,6 +2,7 @@ package tw.iamreal.app.feedback
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
@@ -58,6 +59,34 @@ object Screenshots {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /**
+     * The thumbnail of [shot] (design/copy/feedback.md, "選好的截圖"): decoded from what is sent, not from the file chosen,
+     * so that it is turned as that is; its long side [side] pixels at most. Null if it cannot be decoded. Off the main thread.
+     */
+    fun thumbnail(shot: Feedback.Shot, side: Int): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(shot.bytes, 0, shot.bytes.size, bounds)
+        val long = maxOf(bounds.outWidth, bounds.outHeight)
+        if (long <= 0 || side <= 0) {
+            null
+        } else {
+            // Halved while it stays at [side] or above, then drawn down to it.
+            var sample = 1
+            while (long / (sample * 2) >= side) sample *= 2
+            BitmapFactory.decodeByteArray(shot.bytes, 0, shot.bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.let { decoded ->
+                val scale = side.toFloat() / maxOf(decoded.width, decoded.height)
+                if (scale >= 1f) {
+                    decoded
+                } else {
+                    Bitmap.createScaledBitmap(decoded, maxOf(1, Math.round(decoded.width * scale)), maxOf(1, Math.round(decoded.height * scale)), true)
+                        .also { if (it !== decoded) decoded.recycle() }
+                }
+            }
+        }
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     /** The first 16 bytes, or fewer if there are not as many. */

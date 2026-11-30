@@ -1,10 +1,13 @@
 // A photo for the feedback form's test (card-proof.ts, "the feedback
 // form"): a large JPEG with a place and a camera in its EXIF, which the
 // app is to make anew without them (ADR-0041, "回饋收什麼"), and what a JPEG
-// says of itself. Made by hand, byte by byte, from the formats themselves:
-// a baseline JPEG (ITU T.81, B.1.1, F.1.2), EXIF 2.3 (CIPA DC-008, 4.6: a
-// TIFF in an APP1 segment). The web's test has its own (web/test/fixtures/
+// says of itself; and a PNG of noise, which takes the app a while to make
+// anew. Made by hand, byte by byte, from the formats themselves: a baseline
+// JPEG (ITU T.81, B.1.1, F.1.2), EXIF 2.3 (CIPA DC-008, 4.6: a TIFF in an
+// APP1 segment), PNG (ISO/IEC 15948). The web's test has its own (web/test/fixtures/
 // exif.ts): the apps' tests do not import web/.
+
+import { crc32, deflateSync } from "node:zlib";
 
 /** The camera the EXIF names, so that the test can look for it in what was kept. */
 export const PHOTO_CAMERA = "iamreal-test-camera";
@@ -103,3 +106,33 @@ export function jpegSize(jpeg: Uint8Array): { width: number; height: number } {
 
 /** Whether `bytes` hold `text`, as ASCII, anywhere. */
 export const holds = (bytes: Uint8Array, text: string): boolean => Buffer.from(bytes).includes(Buffer.from(text, "latin1"));
+
+/**
+ * A PNG of `width` × `height` of noise (PNG, ISO/IEC 15948: RGB, 8 bits a sample, each row unfiltered), the same each time:
+ * so large made anew that it is not a PNG of 1 MiB, nor a JPEG of it until it is smaller, which takes the app a while.
+ */
+export function noisePng(width: number, height: number): Uint8Array {
+  const rows = Buffer.alloc(height * (1 + width * 3));
+  let x = 0x2545f491;
+  for (let at = 0; at < rows.length; at++) {
+    if (at % (1 + width * 3) === 0) continue;
+    // xorshift32
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    rows[at] = x & 0xff;
+  }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
+}

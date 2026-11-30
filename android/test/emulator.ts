@@ -12,11 +12,22 @@ export interface Node {
   description: string;
   clickable: boolean;
   enabled: boolean;
+  /** Whether it has the input focus. */
+  focused: boolean;
   /** The middle of the node on the screen, in pixels. */
   x: number;
   y: number;
   top: number;
   bottom: number;
+  left: number;
+  right: number;
+}
+
+/** The screen's pixels: each one's red, green and blue. */
+export interface Pixels {
+  width: number;
+  height: number;
+  at(x: number, y: number): [number, number, number];
 }
 
 const unescape = (s: string): string => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
@@ -83,7 +94,7 @@ export class Emulator {
       const id = attr("resource-id");
       const description = attr("content-desc");
       if (text === "" && id === "" && description === "") continue;
-      nodes.push({ text, id, description, clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom });
+      nodes.push({ text, id, description, clickable: attr("clickable") === "true", enabled: attr("enabled") === "true", focused: attr("focused") === "true", x: (left + right) >> 1, y: (top + bottom) >> 1, top, bottom, left, right });
     }
     return nodes;
   }
@@ -99,12 +110,7 @@ export class Emulator {
    * and the pixels, four bytes each, of which the fourth is dropped. Each row is written unfiltered.
    */
   screenshotRgb(): Buffer {
-    const raw = execFileSync(this.#adb, ["-s", this.serial, "exec-out", "screencap"], { maxBuffer: 64 << 20 });
-    const [width, height, format] = [raw.readUInt32LE(0), raw.readUInt32LE(4), raw.readUInt32LE(8)];
-    // RGBA_8888 or RGBX_8888, Android's PixelFormat 1 and 2.
-    if (format !== 1 && format !== 2) throw new Error(`screencap's pixels are of format ${format}, not RGBA_8888 or RGBX_8888`);
-    const header = raw.length - width * height * 4;
-    if (header !== 12 && header !== 16) throw new Error(`screencap gave ${raw.length} bytes for ${width}x${height}`);
+    const { raw, width, height, header } = this.#screencap();
     const rows = Buffer.alloc(height * (1 + width * 3));
     for (let y = 0; y < height; y++) {
       let to = y * (1 + width * 3) + 1;
@@ -128,6 +134,35 @@ export class Emulator {
     ihdr.writeUInt32BE(height, 4);
     ihdr.set([8, 2, 0, 0, 0], 8);
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  }
+
+  /** The screen's pixels, as they are now. */
+  pixels(): Pixels {
+    const { raw, width, height, header } = this.#screencap();
+    return {
+      width,
+      height,
+      at(x: number, y: number): [number, number, number] {
+        const from = header + (y * width + x) * 4;
+        return [raw[from]!, raw[from + 1]!, raw[from + 2]!];
+      },
+    };
+  }
+
+  /** screencap's raw pixels: its header (width, height and pixel format, then on Android 11 and later the colour space), then four bytes a pixel. */
+  #screencap(): { raw: Buffer; width: number; height: number; header: number } {
+    const raw = execFileSync(this.#adb, ["-s", this.serial, "exec-out", "screencap"], { maxBuffer: 64 << 20 });
+    const [width, height, format] = [raw.readUInt32LE(0), raw.readUInt32LE(4), raw.readUInt32LE(8)];
+    // RGBA_8888 or RGBX_8888, Android's PixelFormat 1 and 2.
+    if (format !== 1 && format !== 2) throw new Error(`screencap's pixels are of format ${format}, not RGBA_8888 or RGBX_8888`);
+    const header = raw.length - width * height * 4;
+    if (header !== 12 && header !== 16) throw new Error(`screencap gave ${raw.length} bytes for ${width}x${height}`);
+    return { raw, width, height, header };
+  }
+
+  /** A long press: held for most of a second. */
+  longPress(node: { x: number; y: number }): void {
+    this.shell(`input swipe ${node.x} ${node.y} ${node.x} ${node.y} 800`);
   }
 
   tap(node: { x: number; y: number }): void {
