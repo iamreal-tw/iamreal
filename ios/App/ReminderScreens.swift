@@ -66,7 +66,6 @@ struct ScheduleScreen: Equatable {
     }
 
     var title: String
-    var lead: String
     var howOften: String
     var options: [Option]
     /// The days the picker offers, when a day is to be picked.
@@ -83,7 +82,7 @@ struct ScheduleScreen: Equatable {
     var cancel: String
 
     var texts: [String] {
-        var texts = [title, lead, howOften]
+        var texts = [title, howOften]
         for option in options {
             texts.append(option.label)
             if let note = option.note { texts.append(note) }
@@ -113,12 +112,11 @@ struct SettingsScreen: Equatable {
     var about: String
     var version: Row
     /// The rows under the version, each with what it opens: the feedback,
-    /// and the pages the browser opens (the questions, the privacy notice,
-    /// the source).
+    /// and the pages the browser opens (the questions, the privacy notice).
     var links: [Link]
 
     struct Link: Equatable {
-        enum Opens: Equatable { case feedback, faq, privacy, source }
+        enum Opens: Equatable { case feedback, faq, privacy }
         var label: String
         var opens: Opens
     }
@@ -156,7 +154,6 @@ struct ReminderScreens {
         options.append(ScheduleScreen.Option(label: appCopy("reminder.pick_date"), note: nil, choice: .pick, selected: choice == .pick))
         return ScheduleScreen(
             title: appCopy("reminder.title"),
-            lead: appCopy("reminder.from_today"),
             howOften: appCopy("reminder.how_often"),
             options: options,
             pickable: choice == .pick ? pickable : nil,
@@ -194,7 +191,6 @@ struct ReminderScreens {
                 .init(label: appCopy("settings.feedback"), opens: .feedback),
                 .init(label: appCopy("settings.faq"), opens: .faq),
                 .init(label: appCopy("settings.privacy"), opens: .privacy),
-                .init(label: appCopy("settings.source"), opens: .source),
             ])
     }
 
