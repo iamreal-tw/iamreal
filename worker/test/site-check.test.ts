@@ -176,7 +176,7 @@ test("the data domain's CORS: not allowing the site fails, and so does allowing 
     return headers;
   };
   await failsOnly({ data: dataWith("/crl/index.jsonl", (res) => new Response(res.body, { headers: stripped(res) })) }, line, new RegExp(`for ${SITE_ORIGIN}`));
-  // The rule before ADR-0027 opened the data domain to every site: the site's origin only.
+  // The rule before 2026-11-30 (#664): the site's origin only.
   const siteOnly = dataWith("/crl/index.jsonl", (res, headers) => {
     const out = stripped(res);
     if (headers?.Origin === SITE_ORIGIN) out.set("Access-Control-Allow-Origin", SITE_ORIGIN);
