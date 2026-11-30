@@ -3275,7 +3275,7 @@ body.developers .uses h2 {
 body.developers .use h3 {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: 22px;
+  font-size: var(--size-lead);
   line-height: 1.5;
   margin: 12px 0;
 }
@@ -4134,7 +4134,7 @@ body.account-not-a-name .title {
   }
 
   body.developers .use h3 {
-    font-size: 19px;
+    font-size: var(--size-lead-phone);
     margin-top: 20px;
   }
 

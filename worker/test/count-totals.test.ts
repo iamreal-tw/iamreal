@@ -107,7 +107,7 @@ describe("a day's totals", () => {
     await runAt(AFTER_D);
     const day = await dayFile();
     assert.equal(day.date, D);
-    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, hang: 0 });
+    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, developers: 0, hang: 0 });
     assert.deepEqual(day.browsers, { chrome: 3, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
     assert.deepEqual(day.oses, { windows: 3, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
     assert.deepEqual(day.clients, { web: 3, android: 0, ios: 0 });

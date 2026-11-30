@@ -163,6 +163,10 @@ export function engineFiles(): Record<string, string> {
  *   - The page of the app domain for a phone without the app
  *     (design/copy/app-domain.md): the store's test (src/pages/no-app.ts)
  *     and the site's home page, in the site's own domain. Links only.
+ *   - /developers and /llms.txt (design/copy/developers.md): the developer
+ *     document on GitHub; and in /llms.txt, the same on every site, the
+ *     production site's page for developers and the raw Markdown of the
+ *     developer document and of spec/README.md. Links only.
  *
  * The data domain, which the card proof page's policy lets it fetch from,
  * is not among them: that policy is sent by Static Assets (site/_headers),
@@ -189,6 +193,11 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
+  // For developers (src/pages/developers.ts).
+  "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
+  "https://iamreal.tw/developers",
+  "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md",
+  "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md",
 ];
 
 export function checkAddresses(b: BuildContents): void {

@@ -90,7 +90,11 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Which kind of page a path is, for the log and the counts (spec/counts.md, "Pages"): never the short ID or the account in it. */
+/**
+ * Which kind of page a path is, for the log and the counts (spec/counts.md,
+ * "Pages"): never the short ID or the account in it. `feedback` and
+ * `llms_txt` (not a page) are for the log only: neither is counted.
+ */
 type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {

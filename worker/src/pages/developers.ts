@@ -11,7 +11,7 @@ import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
 
 /** Where the developer document is: the one place the commitments to developers are written (docs/developers.md). */
-export const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
+const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
 
 export function developersPage(): Document {
   const content = html`<section class="intro">
