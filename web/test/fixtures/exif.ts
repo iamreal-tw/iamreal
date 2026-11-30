@@ -26,20 +26,23 @@ const dms = (degrees: number): number[] => {
 /**
  * The JPEG with an APP1 segment of EXIF right after its start: the camera's
  * make (EXIF_CAMERA) and where it was taken, north `latitude` and east
- * `longitude`, in a GPS IFD.
+ * `longitude`, in a GPS IFD; and, if given, its orientation (EXIF 2.3,
+ * 4.6.4 A, Orientation: 6 is to be turned a quarter clockwise to be seen).
  */
-export function withExifPlace(jpeg: Uint8Array, latitude: number, longitude: number): Uint8Array {
+export function withExifPlace(jpeg: Uint8Array, latitude: number, longitude: number, orientation?: number): Uint8Array {
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error("not a JPEG");
   const make = [...ascii(EXIF_CAMERA), 0];
-  // Big-endian TIFF: the header (8), IFD0 of two entries (30), the make, the GPS IFD of four (54), then the two places' RATIONALs.
+  // Big-endian TIFF: the header (8), IFD0 of two or three entries, the make, the GPS IFD of four (54), then the two places' RATIONALs.
   const ifd0At = 8;
-  const makeAt = ifd0At + 2 + 2 * 12 + 4;
+  const ifd0Entries = orientation === undefined ? 2 : 3;
+  const makeAt = ifd0At + 2 + ifd0Entries * 12 + 4;
   const gpsAt = makeAt + make.length;
   const latitudeAt = gpsAt + 2 + 4 * 12 + 4;
   const longitudeAt = latitudeAt + 24;
   const tiff = [
     ...ascii("MM"), ...u16(42), ...u32(ifd0At),
-    ...u16(2), ...entry(0x010f, 2, make.length, u32(makeAt)), ...entry(0x8825, 4, 1, u32(gpsAt)), ...u32(0),
+    // The entries in the order of their tags, as an IFD has them.
+    ...u16(ifd0Entries), ...entry(0x010f, 2, make.length, u32(makeAt)), ...(orientation === undefined ? [] : entry(0x0112, 3, 1, u16(orientation))), ...entry(0x8825, 4, 1, u32(gpsAt)), ...u32(0),
     ...make,
     ...u16(4),
     ...entry(0x0001, 2, 2, ascii("N\0")),

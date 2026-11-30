@@ -4412,8 +4412,12 @@ body.feedback .pick:disabled {
   cursor: default;
 }
 
-/* The screenshots chosen: one line each, its file's name and 移除 at the end; nothing while there is none. */
+/* The screenshots chosen (選好的截圖): a row of three cells of one size, each a square, its 移除 under it; nothing while there is none. */
 body.feedback .screenshots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
   list-style: none;
   margin: 12px 0 0;
   padding: 0;
@@ -4423,21 +4427,29 @@ body.feedback .screenshots:empty {
   display: none;
 }
 
-body.feedback .screenshots li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-top: 1px solid var(--dot);
-  overflow-wrap: anywhere;
+/* The thumbnail (its picture whole, fitted in the square by the script, the background showing on two sides); 處理中 in the middle of the square until it is made. */
+body.feedback .screenshots canvas,
+body.feedback .screenshots .making {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
 }
 
-body.feedback .screenshots li:last-child {
-  border-bottom: 1px solid var(--dot);
+body.feedback .screenshots .making {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mute);
+  font-size: var(--size-small);
 }
 
 body.feedback .screenshots .remove {
-  flex: none;
-  margin-left: auto;
+  display: block;
+  width: 100%;
   min-height: var(--min-target);
   padding: 0 4px;
   border: 0;
