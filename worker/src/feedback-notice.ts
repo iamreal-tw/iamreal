@@ -10,30 +10,31 @@
 // goes into Gmail is kept there, past the 90 days of the bucket (ADR-0041).
 //
 // What the last mail told of is one small object of the bucket that is not
-// public, `NOTICE_KEY`: when it was sent, and the name of the newest feedback
-// it counted. Outside `feedback/`, so the lifecycle rule of feedback leaves
-// it and the listings of feedback never see it; it holds nothing a feedback
-// holds. A mail that is not sent leaves it as it was: the next hour's mail
-// counts those too. A mail is not tried again in the same hour.
+// public, `NOTICE_KEY`: when a mail was last tried, and the name of the newest
+// feedback a mail that went counted. Outside `feedback/`, so the lifecycle
+// rule of feedback leaves it and the listings of feedback never see it; it
+// holds nothing a feedback holds. A mail that is not sent is tried no more in
+// that hour: the time is written, the name is not, and the next hour's mail
+// counts those too.
 import { NAME, namesAfter } from "./admin/feedback-store.ts";
 import { type AdminSetting, isAdminSetting } from "./admin/setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "./feedback-notice-setting.ts";
 
 /** Where what the last mail told of is kept, in the bucket that is not public: under no prefix of the bucket's lifecycle rules. */
-export const NOTICE_KEY = "notices/feedback.json";
+const NOTICE_KEY = "notices/feedback.json";
 
 /** What the last mail told of, as `NOTICE_KEY` holds it. */
 interface LastNotice {
-  /** When it was sent, an ISO time. */
-  readonly sent: string;
-  /** The name of the newest feedback it counted. */
-  readonly through: string;
+  /** When a mail was last tried, sent or not, an ISO time. */
+  readonly tried: string;
+  /** The name of the newest feedback a mail that went counted; null before the first. */
+  readonly through: string | null;
 }
 
 const lastNoticeOf = (text: string): LastNotice | null => {
   try {
     const v = JSON.parse(text) as Record<string, unknown>;
-    if (typeof v.sent === "string" && !Number.isNaN(Date.parse(v.sent)) && typeof v.through === "string" && NAME.test(v.through)) return { sent: v.sent, through: v.through };
+    if (typeof v.tried === "string" && !Number.isNaN(Date.parse(v.tried)) && (v.through === null || (typeof v.through === "string" && NAME.test(v.through)))) return { tried: v.tried, through: v.through };
   } catch {
     // Not JSON: as if there were none.
   }
@@ -44,7 +45,7 @@ const lastNoticeOf = (text: string): LastNotice | null => {
 const SITE_NAMES = { test: "測試網站", production: "正式網站" } as const;
 
 /** The mail of `count` new feedback. */
-export function noticeMail(kind: keyof typeof SITE_NAMES, admin: AdminSetting, notice: FeedbackNotice, count: number): { to: string; from: string; subject: string; text: string } {
+function noticeMail(kind: keyof typeof SITE_NAMES, admin: AdminSetting, notice: FeedbackNotice, count: number): { to: string; from: string; subject: string; text: string } {
   const site = SITE_NAMES[kind];
   // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
   const noticeAdminHost = admin.host;
@@ -82,20 +83,21 @@ export async function noticeNewFeedback(env: Env, time: Date): Promise<void> {
   }
   const stored = await env.CONNECTION_LOG.get(NOTICE_KEY);
   const last = stored === null ? null : lastNoticeOf(await stored.text());
-  if (last !== null && last.sent.slice(0, 13) === time.toISOString().slice(0, 13)) return;
+  if (last !== null && last.tried.slice(0, 13) === time.toISOString().slice(0, 13)) return;
   const names = await namesAfter(env.CONNECTION_LOG, last?.through ?? null);
   if (names.length === 0) return;
+  let through = last?.through ?? null;
   try {
     await mail.send(noticeMail(kind, admin, notice as FeedbackNotice, names.length));
+    through = names[names.length - 1]!;
   } catch (e) {
     console.error(JSON.stringify({ event: "feedback_notice_not_sent", error: whyNot(e) }));
-    return;
   }
   try {
-    const next: LastNotice = { sent: time.toISOString(), through: names[names.length - 1]! };
+    const next: LastNotice = { tried: time.toISOString(), through };
     await env.CONNECTION_LOG.put(NOTICE_KEY, `${JSON.stringify(next)}\n`, { httpMetadata: { contentType: "application/json" } });
   } catch (e) {
-    // The mail went; the next hour's counts these again.
+    // The next hour's mail counts from where the last one that went did.
     console.error(JSON.stringify({ event: "feedback_notice_not_recorded", error: e instanceof Error ? e.name : "unknown" }));
   }
 }

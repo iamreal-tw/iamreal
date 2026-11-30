@@ -102,7 +102,7 @@ describe("the mail of new feedback", () => {
     assert.equal(mails[0]!.subject, "測試網站有 2 份新的回饋");
   });
 
-  test("a binding that throws: one line in the live log, the schedule's other work done, and the next hour's mail tells of it", async () => {
+  test("a binding that throws: one line in the live log, the schedule's other work done, no second try in that hour, and the next hour's mail tells of it", async () => {
     await sendFeedback();
     await worker.failFeedbackMail(true);
     const logged = worker.logLines().length;
@@ -115,7 +115,10 @@ describe("the mail of new feedback", () => {
     assert.equal(oldest.checked, time.toISOString(), "the date of the oldest feedback is published all the same");
     assert.deepEqual(await worker.feedbackMails(), [], "no second try");
     await worker.failFeedbackMail(false);
-    await later(60);
+    await later(30);
+    await worker.runSchedule();
+    assert.deepEqual(await worker.feedbackMails(), [], "nor in a second schedule of the same hour");
+    await later(30);
     await worker.runSchedule();
     const mails = await worker.feedbackMails();
     assert.equal(mails.length, 1);

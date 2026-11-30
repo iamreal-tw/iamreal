@@ -1929,16 +1929,16 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 - 信裡只寫是哪個網站（測試網站或正式網站）、有幾份新的回饋，以及管理後台清單的網址（`https://test-admin.iamreal.tw/admin/`）。信裡不包含回饋的內文、email、裝置欄位和鍵：信件一進 Gmail，就不受儲存桶 90 天刪除規則的限制。標題的格式如「測試網站有 2 份新的回饋」，內文是純文字
 - **每小時最多一封**：同一個小時（UTC）裡已經寄出通知信時，就不再寄；排程在同一個小時裡多執行一次也一樣。沒有新的回饋時不寄
-- 上一封通知信算到哪一份回饋，記錄在同一個不公開的儲存桶的 `notices/feedback.json`：內容是寄出的時間和那一封算到的最新一份回饋的鍵，不含回饋的內容。它不在 `feedback/` 底下，所以 90 天的規則不刪它，讀回饋的程式也不會把它當成回饋。這個檔不存在時（第一封通知信寄出之前），儲存桶裡的每一份回饋都算新的
-- **寄不出去時**，即時的輸出寫一行 `{"event":"feedback_notice_not_sent","error":"E_…"}`（`error` 是 Email Service 的錯誤代碼，沒有代碼時是錯誤的名稱；不寫信箱），這一次不重試，也不改 `notices/feedback.json`：下一個小時的通知信會把這次沒有通知到的回饋一起算進去。排程的其他工作照常。通知信寄出了、`notices/feedback.json` 卻寫不進去時，即時的輸出寫一行 `feedback_notice_not_recorded`；下一個小時的通知信會把同樣的這幾份回饋再算一次
+- 上一封通知信算到哪一份回饋，記錄在同一個不公開的儲存桶的 `notices/feedback.json`：內容是最後一次嘗試寄信的時間（寄出或寄不出去都算），和最後一封寄出的通知信算到的最新一份回饋的鍵，不含回饋的內容。它不在 `feedback/` 底下，所以 90 天的規則不刪它，讀回饋的程式也不會把它當成回饋。這個檔不存在時（第一封通知信寄出之前），儲存桶裡的每一份回饋都算新的
+- **寄不出去時**，即時的輸出寫一行 `{"event":"feedback_notice_not_sent","error":"E_…"}`（`error` 是 Email Service 的錯誤代碼，沒有代碼時是錯誤的名稱；不寫信箱）。`notices/feedback.json` 只記下這一次嘗試的時間，所以這個小時裡不再重試；下一個小時的通知信會把這次沒有通知到的回饋一起算進去。讀不到儲存桶、或 30 秒內沒做完時，也寫同一個事件，`error` 是錯誤的名稱（例如 `Error`）。排程的其他工作照常。`notices/feedback.json` 寫不進去時，即時的輸出寫一行 `feedback_notice_not_recorded`；通知信已經寄出的話，下一個小時的通知信會把同樣的這幾份回饋再算一次
 - 同一秒收到兩份回饋，其中一份在排程列出回饋之後才寫入，而且它的鍵排在另一份前面時，這一份回饋不會算進任何一封通知信。管理後台照樣列得出這一份回饋
 - 寄信用 Worker 的 `send_email` 綁定 `FEEDBACK_MAIL`（[Email Service](https://developers.cloudflare.com/email-service/)，2026-12-01 讀的）。綁定本身就固定了收件人（`destination_address`）和寄件人（`allowed_sender_addresses`）；Worker 的程式要求寄到別的地址或改用別的寄件人時，綁定都不會寄出。綁定沒有 API 權杖。這個帳號是 Workers 的付費方案，Email Service 不限定只寄給驗證過的信箱（那是免費方案的限制，[Pricing](https://developers.cloudflare.com/email-service/platform/pricing/)，2026-12-01 讀的），所以收件人只靠綁定的 `destination_address` 限定。設定 `FEEDBACK_NOTICE` 寫同樣的兩個地址給程式用（[設定檔](#設定檔)）；部署前的檢查核對兩邊相同、寄件地址在 `iamreal.tw` 的子網域上，而且只有這一個 `send_email` 綁定（`scripts/deploy-build-checks.ts` 的 `checkFeedbackNotices`）。收件人是隱私權說明裡公開的那個信箱
 - 測試：`test/feedback-notice.test.ts` 在本機的 Worker 上，用測試建置裡代替綁定的假物件（`PUT /__test/feedback-mail`）核對上面每一項。本機的 workerd 自己模擬的綁定不寄信，只把信寫成檔，測試沒有用它
 
-**部署前維護者要在儀表板做的設定**（ADR-0029；在通知信的綁定第一次部署之前，也就是 #616 合併之前）：
+**部署前維護者要在儀表板做的設定**（ADR-0029；在通知信的綁定第一次部署之前，也就是 #616 合併之前）。Cloudflare 的文件沒有寫明寄件網域還沒登記時，帶著這個綁定的部署會不會被拒；部署得上去的話，每次寄信都會失敗，即時的輸出每小時寫一行 `feedback_notice_not_sent`，排程的其他工作照常：
 
 1. **登記寄件的子網域** `notify.iamreal.tw`：Compute → Email Service → Email Sending → Onboard domain，選 zone `iamreal.tw`，Subdomain 填 `notify`。加的 DNS 紀錄只在 `cf-bounce.notify.iamreal.tw`、`cf-bounce._domainkey.notify.iamreal.tw` 和 `_dmarc.notify.iamreal.tw`（[寄件的子網域](#寄件的子網域)的表）。`iamreal.tw` 本身的 null MX、DMARC `p=reject`、SPF 都不動；儀表板要新增或修改 `iamreal.tw` 本身的紀錄時停下來，不要繼續
-2. **驗證收件信箱**：Email Service → Email Routing → Destination Addresses 新增維護者的 Gmail，到 Gmail 點驗證信裡的「Verify email address」。收件地址是整個帳號共用的（[Destination addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)，2026-12-01 讀的）。付費方案不驗證也寄得出去；驗證過的信箱不算進每天的寄件額度。Cloudflare 的文件沒有寫明新增收件地址之前，是否要先在 zone 打開 Email Routing：**儀表板要在 `iamreal.tw` 打開 Email Routing（它會把 `iamreal.tw` 的 MX 換成 Cloudflare 的）時停下來，不要繼續**，這一步先不做
+2. **驗證收件信箱**（票上寫的是寄到驗證過的信箱；付費方案下這一步不影響寄不寄得出去，見下文）：Email Service → Email Routing → Destination Addresses 新增維護者的 Gmail，到 Gmail 點驗證信裡的「Verify email address」。收件地址是整個帳號共用的（[Destination addresses](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)，2026-12-01 讀的）。付費方案不驗證也寄得出去；驗證過的信箱不算進每天的寄件額度。Cloudflare 的文件沒有寫明新增收件地址之前，是否要先在 zone 打開 Email Routing：**儀表板要在 `iamreal.tw` 打開 Email Routing（它會把 `iamreal.tw` 的 MX 換成 Cloudflare 的）時停下來，不要繼續**，這一步先不做
 3. 做完之後，確認 `dig +short MX iamreal.tw`、`dig +short TXT _dmarc.iamreal.tw`、`dig +short TXT iamreal.tw` 的結果和做之前相同，並記錄在[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)
 
 部署之後，從表單送出一份回饋，確認 Gmail 在一個小時內收到通知信。
@@ -2493,7 +2493,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 - **MX 不衝突**：寄件的 MX 在 `cf-bounce.notify.iamreal.tw`，`iamreal.tw` 的 null MX 不動。`iamreal.tw` 本身照舊不收信。
 - **DMARC 不衝突**：新的一筆在 `_dmarc.notify.iamreal.tw`，`_dmarc.iamreal.tw` 不動。就算沒有 `_dmarc.notify.iamreal.tw` 那一筆，`iamreal.tw` 的 `p=reject` 也適用於子網域；從 `notify.iamreal.tw` 寄的信，DKIM 簽在 `notify.iamreal.tw`、退信地址在 `cf-bounce.notify.iamreal.tw`，兩個都和寄件人的網域同屬 `iamreal.tw`，照 DMARC 預設的 relaxed 對齊過得了。
 - **SPF 不衝突**：`iamreal.tw` 的 `-all` 只適用於退信地址是 `iamreal.tw` 的信。
-- **還沒確定、通知信那張票要先看的事**：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，`iamreal.tw` 就不再是 null MX（同一頁 [Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/) 寫 Email Routing 的紀錄加在「your root domain」，2026-11-29 讀的）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。另外，ADR-0041 引的「只寄給驗證過的收件地址」是 Workers 免費方案的限制，這個帳號是付費方案（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)）。#616 用綁定的 `destination_address` 限定收件人（[回饋](#回饋)「通知信」），付費方案不驗證收件信箱也寄得出去，所以打不打開 Email Routing 不影響通知信。
+- **Email Routing 和驗證過的收件地址**（2026-11-29 留下的問題，#616 的結論在這一條最後）：只寄給驗證過的收件地址（ADR-0041）時，那個地址在儀表板哪裡驗證；如果要在這個 zone 打開 Email Routing，它會在 `iamreal.tw` 加 MX，`iamreal.tw` 就不再是 null MX（同一頁 [Domain configuration](https://developers.cloudflare.com/email-service/configuration/domains/) 寫 Email Routing 的紀錄加在「your root domain」，2026-11-29 讀的）。文件沒寫寄給驗證過的地址要不要先開 Email Routing。另外，ADR-0041 引的「只寄給驗證過的收件地址」是 Workers 免費方案的限制，這個帳號是付費方案（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)）。#616 用綁定的 `destination_address` 限定收件人（[回饋](#回饋)「通知信」），付費方案不驗證收件信箱也寄得出去，所以打不打開 Email Routing 不影響通知信。
 
 ### 上線那天
 
@@ -2504,6 +2504,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 3. 維護者自己建 service token `iamreal-admin-ai`，值寫進 `.env.local` 的 `ADMIN_ACCESS_CLIENT_ID`、`ADMIN_ACCESS_CLIENT_SECRET`
 4. 正式環境的設定寫正式應用程式的 AUD
 5. 測試的應用程式和 service token 留著：測試網站的管理後台照舊用
+6. 新回饋的通知信（[回饋](#回饋)「通知信」）：正式環境加同樣的 `send_email` 綁定 `FEEDBACK_MAIL` 和設定 `FEEDBACK_NOTICE`，寄件地址用同一個子網域 `notify.iamreal.tw`（已經登記過，不用再登記）。信裡寫「正式網站」，連到 `admin.iamreal.tw`。正式環境沒有這兩項時，部署前的檢查讓它過，但正式網站不寄通知信
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
@@ -2523,7 +2524,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 | WAF 的限流規則 | `Per IP: Worker paths (API and pages)`，開著：整個 zone 會跑到 Worker 的路徑，照 IP 每 10 秒 100 次，Block 10 秒（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 每次開新連線的洪水只有它擋得住；什麼時候要改排除，見[維護者的說明](#維護者的說明)「一」 |
 | WAF 的自訂規則 | `Emergency: challenge visitor pages (keep off)`，Managed Challenge，關著：只套 `test.iamreal.tw` 的訪客頁面（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 緊急時才打開；正式上線時要改的，見[維護者的說明](#維護者的說明)「二」 |
 | `iamreal.tw` 這個 zone | 新增網域時關掉「Bot Preference Sync」：它會在網站的 `robots.txt` 前面插入 Cloudflare 的設定；AI 爬蟲的政策留預設 | `robots.txt` 由程式決定 |
-| Email Service | 寄件的子網域 `notify.iamreal.tw`、驗證過的收件信箱（維護者的 Gmail）：**#616 合併前由維護者設**（[回饋](#回饋)「部署前維護者要在儀表板做的設定」）。`iamreal.tw` 本身的 MX、DMARC、SPF 不動 | 通知信的綁定 `FEEDBACK_MAIL` 只寄得到驗證過的信箱，寄件地址要在登記過的網域上（ADR-0041） |
+| Email Service | 寄件的子網域 `notify.iamreal.tw`、驗證過的收件信箱（維護者的 Gmail）：**#616 合併前由維護者設**（[回饋](#回饋)「部署前維護者要在儀表板做的設定」）。`iamreal.tw` 本身的 MX、DMARC、SPF 不動 | 通知信的綁定 `FEEDBACK_MAIL` 的寄件地址要在登記過的網域上；收件人由綁定的 `destination_address` 限定（ADR-0041，[回饋](#回饋)「通知信」） |
 | Zero Trust（Access） | 方案 Zero Trust Free；應用程式 `iamreal-test-admin`、service token `iamreal-test-admin-ai`（2026-11-29，[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。設定、到期日和更換的做法見[管理後台](#管理後台) | 管理後台的登入（ADR-0041）；Worker 照設定 `ADMIN` 的團隊網域和 AUD 再驗一次 JWT（[網域和登入](#網域和登入)） |
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |

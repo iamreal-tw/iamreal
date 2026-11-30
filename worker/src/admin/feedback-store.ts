@@ -102,7 +102,6 @@ export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
   return [...names].sort().map((name) => ({ name, marks: marks.get(name) ?? UNMARKED }));
 }
 
-/** A screenshot of a feedback: its number, and the type it was taken as. */
 /**
  * The names of the feedback received after the one named `after` (every one
  * with null), oldest first: the listings of the prefix start after its key,
@@ -122,6 +121,7 @@ export async function namesAfter(bucket: R2Bucket, after: string | null): Promis
   }
 }
 
+/** A screenshot of a feedback: its number, and the type it was taken as. */
 export interface ScreenshotOf {
   readonly n: number;
   readonly type: ScreenshotType;
