@@ -500,8 +500,9 @@ internal class Messages(private val c: Copy) {
     ) {
         /**
          * What sharing posts, to the platform's composer and to the share sheet alike: [shareText], and on the line
-         * under it the card's page [url] with the version of its link preview (`?v=`), an address the platform has
-         * not seen, so that the preview it shows is the card as it is now; [url] alone when the answer had no
+         * under it the card's page [url] with the version of its link preview (`?v=`): an address that changes
+         * whenever anything drawn on the card does, so that a platform which keeps previews by address shows the
+         * card as it is now; [url] alone when the answer had no
          * version (spec/records-response.md). Only this link carries it: the one for the profiles is [url].
          */
         fun shared(url: String): String = "$shareText\n" + if (shareVersion == null) url else "$url?v=$shareVersion"

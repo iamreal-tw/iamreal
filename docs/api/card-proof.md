@@ -323,8 +323,10 @@ Submits one card proof: the card's whole list of accounts.
   recorded, `account_cards` only to say whether other cards declare the
   same account, `ordinal` only in the text it suggests for sharing the
   link, and `card_image_version` only in the link it suggests for sharing,
-  as `?v=` after the card's page: an address the platform has not seen, so
-  that the preview it shows is the card as it is now. A wrong number or
+  as `?v=` after the card's page: the address changes whenever anything
+  drawn on the card does, so a platform that keeps previews by address
+  fetches the preview again then; when nothing drawn changed, the address
+  is the one shared before, and the preview it kept draws the same card. A wrong number or
   version cannot identify the cardholder. A device
   that cannot read `kinds` or `account_cards`, or gets a `kind` it does not
   know, treats them as unknown and says only that the list was recorded:

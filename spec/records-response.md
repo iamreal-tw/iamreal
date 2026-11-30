@@ -91,8 +91,11 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    once the record is applied; the server sends null when that page has
    no image of its own (every account withdrawn, or the short ID resolves
    to more than one card). The device puts it in the link it suggests for
-   sharing, as `?v=` after the card's page: an address the platform has
-   not seen, so the platform fetches the preview again. Without it the
+   sharing, as `?v=` after the card's page: the address changes whenever
+   anything drawn on the card does, so a platform that keeps previews by
+   address fetches the preview again then; when nothing drawn changed, the
+   address is the one shared before, and the preview it kept draws the
+   same card. Without it the
    link has no `?v=`. Nowhere else does the device write it: the link it
    asks the cardholder to put on a profile is the card's page alone.
 
