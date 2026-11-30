@@ -42,6 +42,9 @@
   --proof-track: #D3E4E7;
   --you: #BF2150;
   --you-hover: #A51A44;
+  --stale: #8A4B00;
+  --stale-soft: #FFF1D6;
+  --stale-line: #E0A93B;
   --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -82,6 +85,8 @@
   --button-height: 56px;
   --radius: 4px;
   --radius-panel: 12px;
+  --radius-card: 14px;
+  --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
   --dot-pitch: 18px;
@@ -784,7 +789,8 @@ body.home main ol {
 /* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows. */
 body.home .sr,
 body.check .sr,
-body.hang .sr {
+body.hang .sr,
+.proof-card .sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -3733,8 +3739,7 @@ body.account .title {
   margin: 0;
 }
 
-/* The account: the largest words of the first screen (design/DESIGN.md, 字), on both pages. */
-body.proof .title .account,
+/* The account: the largest words of the first screen (design/DESIGN.md, 字). The page of a card has it on the card. */
 body.account .title .account {
   display: block;
   margin-top: 20px;
@@ -3746,12 +3751,11 @@ body.account .title .account {
 }
 
 /* An account longer than 12 characters (src/pages/proof.ts, LONG_ACCOUNT): one size smaller, and broken anywhere only when even that does not fit. */
-body.proof .title .account.long,
 body.account .title .account.long {
   font-size: var(--size-h2);
 }
 
-/* The ordinal (proof-page.md, section 1): a small line in the secondary colour right above the title, never beside the account. */
+/* The ordinal of a withdrawn card (proof-page.md, section 5): a small line in the secondary colour right above the title. */
 body.proof .ordinal {
   margin: 0 0 12px;
   font-size: var(--size-kicker);
@@ -3770,6 +3774,7 @@ body.proof .last .when {
 
 body.proof .last .when .date {
   margin-left: 8px;
+  white-space: nowrap;
   font-family: var(--font-body);
   font-weight: var(--weight-body);
   font-size: var(--size-body);
@@ -3872,7 +3877,8 @@ body.proof .one-of-many .first {
   margin-top: 24px;
 }
 
-/* Getting one's own (proof-page.md, section 4): under a line across the page, no box; no single character left on the last line. */
+/* What this is, and getting one's own (proof-page.md, section 4): under a line across the page, no box; no single
+   character left on the last line. 這是什麼？ in bold, as the start of the sentence. */
 body.proof .mine {
   margin-top: 64px;
   padding-top: 64px;
@@ -3882,6 +3888,162 @@ body.proof .mine {
 body.proof .mine p:first-child {
   max-width: var(--measure);
   text-wrap: pretty;
+}
+
+body.proof .mine p:first-child b {
+  color: var(--ink);
+}
+
+body.proof .mine p:first-child a {
+  white-space: nowrap;
+}
+
+/* The island proof card on the page: as wide as the left column, at most 600 (proof-page.md, section 1). */
+body.proof .claim .proof-card {
+  max-width: 600px;
+}
+
+/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 記號): right under
+   the card, amber words on a light amber field with a thick amber line at the left, as wide as the card. */
+body.proof .stale {
+  max-width: 600px;
+  margin: 16px 0 0;
+  padding: 10px 16px;
+  border-left: 4px solid var(--stale-line);
+  background: var(--stale-soft);
+  color: var(--stale);
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  text-wrap: pretty;
+}
+
+/* The island proof card (design/DESIGN.md, 島民證明卡 and 記號; src/pages/proof-card.ts) ---------------------------
+
+   The proportions of a citizen digital certificate, a thin ink frame, the face under the words, which lie on it with
+   no white field. Every length inside is in units of the card's own width (cqw), so that it is the same card at any
+   size: the words in the left two thirds, the face's subject in the right third, the ordinal in the bottom right
+   corner. The words, the check marks and the frame are in the face's colour of words (ink-dark or ink-light). */
+.proof-card {
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  overflow: hidden;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+}
+
+.proof-card.ink-light {
+  color: var(--bg);
+}
+
+.proof-card .face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.proof-card p,
+.proof-card ul {
+  position: relative;
+  margin: 0;
+  max-width: 62cqw;
+}
+
+.proof-card .card-name {
+  margin: 5.6cqw 0 0 5.6cqw;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: 4.8cqw;
+  line-height: 1.2;
+}
+
+/* The sentence: two lines, broken after the comma, never so small it cannot be read. */
+.proof-card .card-say {
+  margin: 3cqw 0 0 5.6cqw;
+  font-size: max(12px, 3.2cqw);
+  line-height: 1.5;
+}
+
+/* The account: the card's largest words, smaller the longer it is (proof-card.ts, accountSize); nothing beside it. */
+.proof-card .card-account {
+  margin: 1.6cqw 0 0 5.6cqw;
+  font-family: var(--font-body);
+  font-weight: var(--weight-account);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.proof-card .card-account.size-1 {
+  font-size: 12cqw;
+}
+
+.proof-card .card-account.size-2 {
+  font-size: 9cqw;
+}
+
+.proof-card .card-account.size-3 {
+  font-size: 6.6cqw;
+}
+
+.proof-card .card-account.size-4 {
+  font-size: 5cqw;
+}
+
+/* The two checked facts at the bottom of the words, each with its day. They may run a little past the two thirds, where
+   the island is narrow; a line too long for a small card wraps under its words, not under the mark. */
+.proof-card .card-checks {
+  position: absolute;
+  left: 5.6cqw;
+  bottom: 4.6cqw;
+  max-width: 70cqw;
+  padding: 0;
+  list-style: none;
+  font-size: max(11px, 2.5cqw);
+  line-height: 1.6;
+}
+
+.proof-card .card-checks li {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+}
+
+.proof-card .card-checks time {
+  font-variant-numeric: tabular-nums;
+}
+
+.proof-card .tick {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.4em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.proof-card .card-ordinal {
+  position: absolute;
+  right: 5cqw;
+  bottom: 4.6cqw;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: 3.6cqw;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */
+.proof-card.face-island .face-field {
+  fill: var(--proof-soft);
+}
+
+.proof-card.face-island .dot {
+  fill: var(--proof);
 }
 
 /* The page of an account: the count not enlarged; each card a row, the link right after its beginning of the scoped ID. */
@@ -4339,13 +4501,11 @@ body.account-not-a-name .title {
     font-size: var(--size-h3-phone);
   }
 
-  body.proof .title .account,
   body.account .title .account {
     margin-top: 12px;
     font-size: var(--size-account-phone);
   }
 
-  body.proof .title .account.long,
   body.account .title .account.long {
     font-size: var(--size-h2-phone);
   }

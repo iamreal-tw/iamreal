@@ -2,7 +2,7 @@
 
 兩個商店的商店頁上的文字，和給審查人員的說明。維護者在 Play Console 的商店資訊和「應用程式存取權」（App access）、App Store Connect 的 App 資訊和審查備註，逐字從這裡貼。名稱、截圖、圖示、上架的地區在「[app 的名稱、商店頁和上架的地區](https://github.com/iamreal-tw/iamreal/issues/154)」定。原則在 `docs/design/principles.md`。
 
-- 商店頁不在原則「首頁和事實頁」列的說明和號召的那幾處裡，照事實頁寫：看的人在這裡決定要不要裝一個會要 PIN 的 app。所以帳號照「有一張台灣國民的自然人憑證替這個帳號背書」寫，不寫「台灣人持有」「真人」。全篇寫「背書」，不寫「宣告」「名額」：看的人還沒進 app，不知道這兩個詞在這裡是什麼意思。島民證明頁的連結預覽也寫「背書」，事實頁可以這樣寫的理由見 `proof-page.md` 第 7 段
+- 商店頁不在原則「首頁和事實頁」列的說明和號召的那幾處裡，照事實頁寫：看的人在這裡決定要不要裝一個會要 PIN 的 app。所以帳號照「有一張台灣國民的自然人憑證替這個帳號背書」寫，不寫「台灣人持有」「真人」。全篇寫「背書」，不寫「宣告」「名額」：看的人還沒進 app，不知道這兩個詞在這裡是什麼意思
 - 只寫繁體中文。給審查人員的說明寫英文：Google 要登入的資料和說明是英文（[Requirements for providing sign in details for review](https://support.google.com/googleplay/android-developer/answer/15748846)）
 - 名稱和完整說明兩個商店共用。兩個 app 寫法不同的地方，這裡寫「手機」，不寫 Android、iPhone
 - 字數照 Google 的上限：簡短說明 80 字、完整說明 4,000 字，全形和半形一樣算一個字（[Add preview assets](https://support.google.com/googleplay/android-developer/answer/9859152)：「Character limits apply to both full-width and half-width characters.」）。程式碼區塊裡的字就是要貼的字，空一行是分段
