@@ -247,8 +247,10 @@ Email（選填）
 截圖（選填）
 選擇截圖
 最多三張，PNG 或 JPEG。我們處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。
+處理中
 截圖 {number}
 移除
+移除截圖 {number}
 
 回饋怎麼保存、誰看得到，見{privacy}。
 隱私權說明
@@ -259,7 +261,7 @@ Email（選填）
 和網頁不同的：
 
 - 「選擇截圖」打開系統的照片選擇器，可以一次選好幾張，最多選到滿三張；不是 PNG 或 JPEG 的照片（例如 HEIC）附不上，和網頁同一句
-- 選好的截圖：兩個 app 還是每一張列一行「截圖 {number}」，後面是「移除」。做縮圖時（Android #635、iOS #636）改照 `feedback.md`「選好的截圖」，和網頁相同：「截圖 {number}」改當縮圖給螢幕閱讀器的名稱，那一節的「處理中」「移除截圖 {number}」加進上面的區塊和 `app.json`
+- 選好的截圖照 `feedback.md`「選好的截圖」，和網頁相同（Android #635、iOS #636）：「截圖 {number}」「移除截圖 {number}」是螢幕閱讀器唸的名稱，不顯示在畫面上
 - 送出時一起帶上裝置的欄位 `client`（`ios`、`android`）、`app_version`、`app_build`、`os_version`、`model`。除了 `app_build`，值和使用統計送的相同（`spec/counts.md`「A version number」「A phone's model」；使用統計不帶 build 號碼，#637；app 的計數沒有 `os`，回饋也不送）；build 號碼是 1 到 7 位數字，正式 app 和測試 app 的就是設定頁括號裡的那個（`docs/api/feedback.md`「A build number」）。沒有值、或值不合格式的那一欄不送（例如 Android 開發用 build 的版本 `dev` 不合版本號的格式）；開發用 build 的 build 號碼（2,000,000）照樣送，維護者看得出回饋來自開發用 build。和網頁一樣，表單上不列出來
 - `{privacy}` 是「隱私權說明」，是連結，用瀏覽器打開這個 build 連的網站的 `/privacy#feedback`。整句單獨一行，在「送出」上方
 - 截圖、字數、送出時按不下去的條件，和重新畫截圖的做法照 `feedback.md`「頁面」

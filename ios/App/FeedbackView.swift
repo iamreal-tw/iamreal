@@ -9,6 +9,8 @@ struct FeedbackView: View {
     @ObservedObject var pages: ReminderPages
     @ObservedObject var form: FeedbackForm
     @State private var picking = false
+    /// On 選擇截圖 once a 移除 has taken its cell away (feedback.md, "選好的截圖").
+    @AccessibilityFocusState private var onPick: Bool
     /// The whole screen, not scrolled: for pictures of it.
     var unscrolled = false
 
@@ -94,15 +96,9 @@ struct FeedbackView: View {
         Parts.button(appCopy("feedback.pick"), main: false) { picking = true }
             .disabled(!form.canPick)
             .opacity(form.canPick ? 1 : 0.4)
+            .accessibilityFocused($onPick)
         small(appCopy("feedback.screenshots_note"))
-        ForEach(Array(form.shots.enumerated()), id: \.element.id) { index, shot in
-            HStack(spacing: 12) {
-                Text(form.label(of: index)).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                Parts.link(appCopy("feedback.remove")) { form.remove(shot) }
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 4)
-        }
+        if !form.shots.isEmpty { shots.padding(.top, 12) }
 
         // On its own line above 送出.
         Parts.linkedSentence(form.privacyLine.before, appCopy("feedback.privacy"), form.privacyLine.after, small: true) { form.openPrivacy() }
@@ -125,6 +121,71 @@ struct FeedbackView: View {
         .disabled(!form.canSend)
         .opacity(form.canSend || form.sending ? 1 : 0.4)
         .padding(.top, form.sentence == nil ? 28 : 12)
+    }
+
+    // The screenshots chosen (feedback.md, "選好的截圖") ---------------------------------------------
+
+    static let gap: CGFloat = 12
+    /// 移除's size: feedback.md's 15 pt, not a value of design/tokens.json.
+    private static let removeSize = Length("remove-screenshot", 15)
+
+    /// A cell's side, of a form `width` wide: three cells and their two gaps fill it.
+    static func cellSide(width: CGFloat) -> CGFloat { (width - 2 * gap) / 3 }
+
+    /// A thumbnail's long side: the inside of a cell's frame of one line.
+    static func thumbnailSide(width: CGFloat) -> CGFloat { cellSide(width: width) - 2 }
+
+    /// A thumbnail's long side in pixels, on a screen `screenWidth` points wide of `scale` pixels a point: the form is the screen less its gutters.
+    static func thumbnailPixels(screenWidth: CGFloat, scale: CGFloat) -> Int {
+        Int((thumbnailSide(width: screenWidth - 2 * Theme.gutter.value) * scale).rounded(.up))
+    }
+
+    /// A row of three cells of one size, left to right in the order chosen; the places not taken left empty.
+    private var shots: some View {
+        // Three columns of one width: the cells are as wide whatever is in them.
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap, alignment: .top), count: Feedback.screenshotsMost), alignment: .leading, spacing: 0) {
+            ForEach(Array(form.shots.enumerated()), id: \.element.id) { index, shot in
+                cell(shot, names: form.names(of: index))
+            }
+        }
+    }
+
+    /// A square on `--soft` in a frame of `--line`: 處理中 in its middle until the picture is made, then the
+    /// picture whole, fitted in it, the background showing on two sides; 移除 under it. Tapping the picture does nothing.
+    private func cell(_ shot: FeedbackForm.Shot, names: FeedbackForm.Names) -> some View {
+        let appCopy = form.appCopy
+        let shape = RoundedRectangle(cornerRadius: Theme.radius.value)
+        return VStack(spacing: 0) {
+            // The square is its background's, so that what is in it does not change its size.
+            Theme.soft.color
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(Group {
+                    if let thumbnail = shot.thumbnail {
+                        Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().padding(1)
+                    } else {
+                        Text(appCopy("feedback.making")).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                    }
+                })
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Theme.line.color, lineWidth: 1))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(shot.isMade ? names.thumbnail : appCopy("feedback.making"))
+                .accessibilityAddTraits(shot.isMade ? .isImage : [])
+            if shot.isMade {
+                SwiftUI.Button {
+                    form.remove(shot)
+                    onPick = true
+                } label: {
+                    Text(appCopy("feedback.remove"))
+                        .font(Theme.body(Self.removeSize, Theme.weightHeading)).underline().foregroundColor(Theme.you.color)
+                        .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value)
+                        // As wide as the cell to tap, not only its word.
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(names.remove)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func paragraph(_ text: String) -> some View {
