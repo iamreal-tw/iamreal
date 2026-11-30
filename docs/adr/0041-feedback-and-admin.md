@@ -76,7 +76,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 回饋的每一個欄位都是陌生人送來的。
 
 - 內文、裝置的欄位一律當文字顯示，不解讀 HTML 或 Markdown；`Content-Security-Policy` 和訪客的頁面一樣嚴，沒有行內的程式，不載入外部的資源。
-- 會改東西的動作（改狀態、刪除、停止和恢復收過卡）只接受同一個網站送來的請求，檢查 `Origin` 或 `Sec-Fetch-Site`：別的網站不能借維護者的登入替他按。
+- 會改東西的動作（改狀態、刪除、停止和恢復收過卡）不接受別的網站送來的請求，檢查 `Origin` 或 `Sec-Fetch-Site`：別的網站不能借維護者的登入替他按。維護者的請求兩個都沒帶也拒絕；AI 的請求兩個都沒帶時接受。身分由 Worker 照 JWT 分，不看請求帶了哪些標頭；AI 的用法是每個請求從命令列帶 service token 的兩個標頭、不保存 cookie，沒有一個瀏覽器握著 AI 的登入讓別的網站借（`worker/README.md`「為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin」）。
 - 截圖送給後台時帶 `X-Content-Type-Options: nosniff`，型別只會是收的時候檢查過的那兩種。
 - 後台的程式放在自己的目錄。測試列出後台的每一條路徑，逐一確認：沒有有效的 JWT、從別的網站送來、出現在其他網域，都被拒絕；service token 做不到上表沒有勾的事。新增一條路徑沒列進測試，測試就失敗。
 - 程式放在公開庫，和其餘的後端一起。擋人的是 Access 和 Worker 的檢查，不是看不到程式；「90 天刪除」「IP 不存」「回饋不帶過卡裝置編號」要靠公開的程式才查得到。保密的是 Access 的名單（在 Cloudflare 的儀表板）、service token、回饋本身和給 agent 的規則。

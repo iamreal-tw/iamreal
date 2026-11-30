@@ -2221,12 +2221,12 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ## 管理後台
 
-管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。功能現在只有回饋；停止和恢復收過卡是 #608 的另一張子票。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
+管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。功能現在只有回饋；停止和恢復收過卡是 [#615](https://github.com/iamreal-tw/iamreal/issues/615)。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
 ### 網域和登入
 
 - **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](#部署後的確認)）。部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAdmins`）核對 `vars.ADMIN.host` 是 `src/headers.ts` 的 `ADMIN_HOSTS`，也就是這條規則寫的網域。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
-- **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入，AI 帶上 service token 的兩個標頭通過驗證（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過之後，以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker。
+- **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入，AI 帶上 service token 的兩個標頭通過驗證（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過之後，以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker；AI 的請求是不是也這樣，要部署 #614 之後才看得到（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）。
 - **Worker 自己再驗一次 JWT**（[`src/admin/access.ts`](src/admin/access.ts)，照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
   - 標頭的 `alg` 是 `RS256`，有 `kid`；簽章用團隊網域公布的、和 `kid` 對應的金鑰驗證得過
   - `iss` 是團隊網域，`aud` 含應用程式的 AUD，`exp` 在現在之後；有 `nbf` 的話，`nbf` 不在現在之後
@@ -2242,7 +2242,7 @@ Worker 收到的每個請求，不論路徑是什麼，都照這個順序檢查�
 2. JWT 驗證得過，是維護者或 AI 的，否則回 `403`
 3. 方法和路徑在下面的表上，否則回 `404`
 4. 請求的身分列在表上這一條的「誰可以」裡，否則回 `403`
-5. 會改動資料的動作（表上的 `POST`），Worker 不接受別的網站送來的請求，回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），帶 `Origin: null` 的請求也不接受。維護者的請求兩個標頭都沒帶時，Worker 也不接受，所以維護者的 `POST` 只有從管理後台自己的頁面才送得出來：別的網站不能借維護者的登入替他按按鈕。AI 的請求兩個標頭都沒帶時，Worker 接受，理由見[為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin](#為什麼-ai-的請求可以不帶-sec-fetch-site-和-origin)。`test/admin.test.ts` 自己填這兩個標頭送出請求；瀏覽器自己填這兩個標頭時 Worker 是否接受，由 `web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「存下」和「刪除」檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
+5. 會改動資料的動作（表上的 `POST`），Worker 不接受別的網站送來的請求，回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），帶 `Origin: null` 的請求也不接受。維護者的請求兩個標頭都沒帶時，Worker 也不接受：別的網站不能借維護者瀏覽器裡的登入替他按按鈕。這兩個標頭由送出請求的一方填寫，這道檢查擋的是別的網站讓瀏覽器送出的請求；手上有維護者 `CF_Authorization` cookie 的命令列程式自己填上管理後台的 `Origin`，Worker 一樣接受。AI 的請求兩個標頭都沒帶時，Worker 接受，理由見[為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin](#為什麼-ai-的請求可以不帶-sec-fetch-site-和-origin)。`test/admin.test.ts` 自己填這兩個標頭送出請求；瀏覽器自己填這兩個標頭時 Worker 是否接受，由 `web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「存下」和「刪除」檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者和 AI。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。
 
@@ -2255,7 +2255,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | 方法和路徑 | 誰可以 | 回什麼 |
 |---|---|---|
 | `GET /` | 維護者、AI | `303`，轉到 `/admin/` |
-| `GET /admin/` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」，`?show=` 換篩選：`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
+| `GET /admin/` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/admin.css` | 維護者、AI | 管理後台的樣式表 |
 | `GET /admin/feedback/<名稱>` | 維護者、AI | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
 | `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者、AI | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404` |
@@ -2280,9 +2280,9 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 ### AI 用 service token 進來
 
-維護者電腦上的 AI（ADR-0041「交給 AI、回信、開票」）用 Access 的 service token `iamreal-test-admin-ai` 進入管理後台（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）。AI 用的路徑和維護者的相同，Worker 回給 AI 的是 JSON。AI 能做的事比維護者少：讀回饋的清單、讀一份回饋和它的截圖、改處理狀態，不能提早刪除回饋（ADR-0041 的權限表；每一條路徑誰可以用，見[路徑](#路徑)的表）。
+維護者電腦上的 AI（ADR-0041「交給 AI、回信、開票」）用 Access 的 service token `iamreal-test-admin-ai` 進入管理後台（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）。AI 用的路徑和維護者的相同；清單、一份回饋和改處理狀態的回答，Worker 給 AI 的是 JSON（下面的表）。AI 能做的事比維護者少：讀回饋的清單、讀一份回饋和它的截圖、改處理狀態，不能提早刪除回饋（ADR-0041 的權限表；每一條路徑誰可以用，見[路徑](#路徑)的表）。
 
-**每個請求帶 service token 的兩個標頭**：`CF-Access-Client-Id` 和 `CF-Access-Client-Secret`，值保存在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`（[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過這兩個標頭之後，以 `Cf-Access-Jwt-Assertion` 把 service token 的 JWT 傳給 Worker。兩個值不寫在命令列上（同一台電腦的 `ps` 看得到），也不用 cookie 檔保存回應裡的 `CF_Authorization` cookie（例如 `curl` 的 `-c`、`-b`）：每個請求都帶這兩個標頭就夠了。用 `curl` 時從標準輸入傳入標頭：
+**每個請求帶 service token 的兩個標頭**：`CF-Access-Client-Id` 和 `CF-Access-Client-Secret`，值保存在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`（[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過這兩個標頭之後，應該也以 `Cf-Access-Jwt-Assertion` 把 service token 的 JWT 傳給 Worker；這要部署之後才看得到（下面的「部署後的確認」）。兩個值不寫在命令列上（同一台電腦的 `ps` 看得到），也不用 cookie 檔保存回應裡的 `CF_Authorization` cookie（例如 `curl` 的 `-c`、`-b`）：每個請求都帶這兩個標頭就夠了。用 `curl` 時從標準輸入傳入標頭：
 
 ```sh
 set -a; . ./.env.local; set +a
@@ -2306,9 +2306,9 @@ service token 的有效期限是一年，2027-11-29 之前要續期；到期或�
 
 #### 為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin
 
-Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個請求怎麼檢查](#每個請求怎麼檢查)第 5 點），擋的是別的網站借維護者瀏覽器裡的登入替他按按鈕：維護者登入之後，瀏覽器保存 Access 設的 `CF_Authorization` cookie；別的網站讓這個瀏覽器送出表單時，瀏覽器也會帶上這個 cookie，Access 就照它放行。命令列送出的請求不帶 `Sec-Fetch-Site`、`Origin`，照維護者的檢查會回 `403`，所以 AI 的請求兩個都沒帶時，Worker 接受。這樣放寬，別的網站仍然借不到維護者的登入：
+Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個請求怎麼檢查](#每個請求怎麼檢查)第 5 點），擋的是別的網站借維護者瀏覽器裡的登入替他按按鈕：維護者登入之後，瀏覽器保存 Access 設的 `CF_Authorization` cookie；別的網站讓這個瀏覽器送出表單時，瀏覽器帶不帶這個 cookie，要看 Access 給它設的 `SameSite` 屬性，[Cloudflare 上設了什麼](#cloudflare-上設了什麼)沒有記錄。Worker 的這道檢查不靠這個屬性，當作瀏覽器會帶上、Access 照它放行。命令列送出的請求不帶 `Sec-Fetch-Site`、`Origin`，照維護者的檢查會回 `403`，所以 AI 的請求兩個都沒帶時，Worker 接受。這樣放寬，別的網站仍然借不到維護者的登入：
 
-- **AI 的身分來自每個請求自己帶的兩個標頭，不來自瀏覽器自動帶上的 cookie。** 別的網站沒有 service token 的 Secret，做不出這兩個標頭；而且瀏覽器要跨站送出帶自訂標頭的請求時，會先送出 CORS 的預檢請求，管理後台不允許，瀏覽器就不送出。
+- **AI 的用法是每個請求自己帶 service token 的兩個標頭，不保存 cookie。** 這是用法，不是 Worker 擋下的：Worker 只看 Access 傳來的 JWT，不看 JWT 是用這兩個標頭還是用 cookie 換來的（cookie 的情形見下一點）。別的網站沒有 service token 的 Secret，做不出這兩個標頭。瀏覽器要跨站送出帶自訂標頭的請求時，會先送出 CORS 的預檢請求；Worker 不回答預檢（`src/admin/` 不送任何 `Access-Control-*` 標頭，`OPTIONS` 不在[路徑](#路徑)的表上），Access 應用程式的 CORS 設定則沒有記錄在[Cloudflare 上設了什麼](#cloudflare-上設了什麼)。就算預檢過了，別的網站還是沒有 Secret。
 - **Access 驗過 service token 之後也會設 `CF_Authorization` cookie**（[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)），裡面是 AI 的 JWT。只要這個 cookie 不在任何瀏覽器裡，就沒有可以借用的登入：AI 從命令列送出請求，不保存 cookie（上面的用法）。萬一這個 cookie 進了瀏覽器（例如有人用瀏覽器的擴充功能帶 service token 的標頭），別的網站讓瀏覽器送出的表單照樣會帶上 `Sec-Fetch-Site: cross-site` 或別的網站的 `Origin`，Worker 一樣回 `403`。只有 `Sec-Fetch-Site` 和 `Origin` 都不送出的瀏覽器，Worker 擋不住；而那時借得到的也只有 AI 能做的事。
 - **維護者的請求照舊要帶 `Sec-Fetch-Site` 或 `Origin`，而且值要表示請求來自管理後台自己。** Worker 照 JWT 分辨身分，不看請求帶了哪些標頭：別的網站讓維護者的瀏覽器送出的請求，帶的是維護者的 cookie，Access 傳給 Worker 的是維護者的 JWT，照維護者的檢查回 `403`。
 
@@ -2366,7 +2366,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 ### service token 和一般登入在 JWT 裡怎麼分
 
-2026-11-29 帶著 `iamreal-test-admin-ai` 對 `https://test-admin.iamreal.tw/` 送出一次請求：Access 放行（`200`，沒帶的是 `302`），看的是回應的 `CF_Authorization` cookie 裡的 JWT；Access 傳給 Worker 的 `Cf-Access-Jwt-Assertion` 應該是同一份。兩者是不是同一份，部署 #614 之後由維護者帶 service token 讀清單來核對：Worker 回 `200` 和 JSON 時，就表示 Worker 收到的 JWT 也照下面的分法認得出是 AI（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）。這次請求由維護者在自己的終端機執行，只印出欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。這份 JWT 的欄位：
+2026-11-29 帶著 `iamreal-test-admin-ai` 對 `https://test-admin.iamreal.tw/` 送出一次請求：Access 放行（`200`，沒帶的是 `302`），看的是回應的 `CF_Authorization` cookie 裡的 JWT；Access 傳給 Worker 的 `Cf-Access-Jwt-Assertion` 應該是同一份。兩者是不是同一份不另外核對，要緊的是分法：部署 #614 之後，維護者帶 service token 讀清單，Worker 回 `200` 和 JSON 時，就表示 Worker 收到的 JWT 照下面的分法認得出是 AI（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）；其他欄位一樣不一樣，這一步看不出來。這次請求由維護者在自己的終端機執行，只印出欄位名稱和值的樣子，Client ID、Secret 和 JWT 本身都沒有印出來。這份 JWT 的欄位：
 
 | 欄位 | service token 的值 |
 |---|---|
