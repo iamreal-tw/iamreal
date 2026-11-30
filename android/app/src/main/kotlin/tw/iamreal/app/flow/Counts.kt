@@ -97,6 +97,10 @@ class Counts(private val deps: Deps) {
         val begun: Boolean
             @Synchronized get() = stopped || "read" in reached
 
+        /** The card proof reached `done`: the server took the record. */
+        val done: Boolean
+            @Synchronized get() = "done" in reached
+
         /** The card proof reached [step]. */
         @Synchronized
         fun step(step: String) {

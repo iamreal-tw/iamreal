@@ -1015,6 +1015,15 @@ internal class Model(
 
     // Leaving ----------------------------------------------------------------------------
 
+    /**
+     * The app was left (its activity finished) while this process goes on: the attempt of a card proof that was done is
+     * dropped, so the two actions after done are not counted when the app is opened again (spec/counts.md, "Actions of a card
+     * proof"). The screen stays; the next card proof begins a new attempt at step 1, as it would.
+     */
+    fun leftApp() {
+        if (attempt?.done == true) attempt = null
+    }
+
     /** "取消" on the panel of a tap. */
     fun cancelTap() {
         flow?.cancelTap()

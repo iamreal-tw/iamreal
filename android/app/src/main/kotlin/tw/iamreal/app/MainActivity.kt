@@ -231,6 +231,13 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        // Left (the system's back on the first or the last screen), not turned: the model outlives the activity in this
+        // process, but the attempt ID of a card proof that was done goes with the app (spec/counts.md, ADR-0039).
+        if (isFinishing) model(applicationContext).leftApp()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
