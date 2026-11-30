@@ -138,9 +138,22 @@ code,
   margin: 10px 0 0;
 }
 
-/* The mark at the top: the mark, the service's name and the site's, set off by a rule (design/DESIGN.md, the components). Not a link. */
+/*
+ * The mark at the top: the mark, the service's name and the site's, set off by a rule (design/DESIGN.md, the components).
+ * On the choice of a way, step 1 and the last step, one link to the home page, laid out as the visitor pages' (worker/site/pages.css).
+ */
 .top {
   padding: 0 var(--gutter);
+}
+
+.top .home {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 4px 10px;
+  color: var(--ink);
+  text-decoration: none;
 }
 
 .top .bar {
@@ -1149,8 +1162,14 @@ time {
   margin: 0;
 }
 
-.way .qr {
+/* The QR code and the two lines under it, centred: one picture and its caption. The rest of the way from the left. */
+.way .scan {
   margin-top: 20px;
+  text-align: center;
+}
+
+.way .scan svg {
+  margin: 0 auto;
 }
 
 .way .actions {
