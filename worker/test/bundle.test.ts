@@ -59,9 +59,9 @@ test("the only addresses in the deploy build are MOICA's two, the ones crl/READM
   // (the two links of /prepare), the maintainer's blog (the FAQ's 誰在做島民證明？) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), the production app's closed test on Google Play, which the app domain's page links to, and what /llms.txt
   // lists: the production site's /developers and the repository's raw Markdown, each over HTTPS. (The data
-  // domain is in the card proof page's policy, which is in site/_headers and no longer in the Worker.) The link preview's image is in the site's own domain, at the path
-  // src/pages/og-image-path.ts holds, which the next test checks.
-  for (const address of PAGE_ADDRESSES) assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{OG_IMAGE_PATH\}$|opasschang\.com$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/apps\/testing\/tw\.iamreal\.app$|iamreal\.tw\/developers$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
+  // domain is in the card proof page's policy, which is in site/_headers and no longer in the Worker.) The link preview's image is in the site's own domain: the image of every page at the path
+  // src/pages/og-image-path.ts holds, which the next test checks, or the image of a card at its path.
+  for (const address of PAGE_ADDRESSES) assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|opasschang\.com$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/apps\/testing\/tw\.iamreal\.app$|iamreal\.tw\/developers$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
   // The data domains as origins, the way the card proof page's policy writes them: the privacy statement names them as words
   // (privacy.md, sections 1 and 5). A policy that wrote one without its scheme would no longer be caught here.
   assert.ok(!deploy.code.includes("https://data.iamreal.tw") && !deploy.code.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");

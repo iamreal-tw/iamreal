@@ -150,3 +150,11 @@ export const VISITOR_FILE_CACHE = "no-cache";
  * cache in front of the Worker would keep a `404` for longer than that.
  */
 export const PROOF_LOG_PAGE_CACHE = "public, max-age=60";
+
+/**
+ * How long the link preview's image of a card, at the address with its
+ * version, may be kept by a cache: as long as a cache will, as the version
+ * changes with everything drawn on it (src/pages/card-image.ts,
+ * `cardImageVersion`; README.md, "每一張島民證明的預覽圖").
+ */
+export const CARD_IMAGE_CACHE = "public, max-age=31536000, immutable";

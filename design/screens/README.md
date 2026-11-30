@@ -14,7 +14,7 @@
 
 - 網頁的過卡流程只有桌機：手機瀏覽器只給 app（#135）
 - app 只有手機
-- 連結預覽圖只有一張，1200×630
+- 連結預覽圖 1200×630：全站的一張，和每一張島民證明自己的預覽圖的兩個例子
 
 ## 定稿版和實作版
 
@@ -48,7 +48,8 @@
 | `prepare-desktop.png`、`prepare-phone.png` | `/prepare`（過卡需要什麼） | 實作版 |
 | `developers-desktop.png`、`developers-phone.png` | `/developers`（給開發者） | 實作版 |
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
-| `og-image.png` | 每一頁的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
+| `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
+| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證確認超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同 | 實作版 |
 
 ### 網頁的過卡流程（`/proof/`）
 

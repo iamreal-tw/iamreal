@@ -47,7 +47,7 @@ describe("the FAQ", () => {
     const categories = faqCategories();
     assert.deepEqual(categories.map((c) => c.name), ["關於隱私", "它能證明什麼", "怎麼用", "誰在做"], "faq.md's four categories, in order");
     const questions = faqQuestions();
-    assert.equal(questions.length, 23, "faq.md has the 23 questions the page writes");
+    assert.equal(questions.length, 24, "faq.md has the 24 questions the page writes");
     // The title, the categories' names (the list of them), then each category: its name, its questions and their answers.
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
     // A test log's site: the limit of a day is wrangler.jsonc's, 20 (test-site.md).
@@ -118,20 +118,20 @@ describe("the FAQ", () => {
   });
 
   test("the sentence of the limit of a day: the test site's says its setting, 20 or the 1 the maintainer sets; the production site's is faq.md's own, 3", async () => {
-    const answer = faqByQuestion("換錯帳號、想改、想拿掉怎麼辦？").answer;
-    const production = "一張卡片一天最多過卡 3 次。";
+    const answer = faqByQuestion("帳號填錯、想改、想拿掉怎麼辦？").answer;
+    const production = "同一張自然人憑證，一天最多只能取得或更新島民證明 3 次。";
     assert.equal(answer.filter((l) => l === production).length, 1, "faq.md writes the production site's sentence once");
     const sentence = async (): Promise<string[]> => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/faq");
       assert.equal(res.status, 200);
       const shown = /<details class="question" id="change-or-remove"><summary>[^<]*<\/summary>\n(.*?)<\/details>/s.exec(await res.text());
-      return [...shown![1]!.matchAll(/<p>(一張卡片一天[^<]*)<\/p>/g)].map((m) => m[1]!);
+      return [...shown![1]!.matchAll(/<p>(同一張自然人憑證，一天[^<]*)<\/p>/g)].map((m) => m[1]!);
     };
     await pagesWorld(worker, "2026-11-18", []);
-    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 20 次。"]);
+    assert.deepEqual(await sentence(), ["同一張自然人憑證，一天最多只能取得或更新島民證明 20 次。"]);
     await pagesWorld(worker, "2026-11-18", [], { dailyLimit: "1" });
-    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 1 次。"]);
+    assert.deepEqual(await sentence(), ["同一張自然人憑證，一天最多只能取得或更新島民證明 1 次。"]);
     for (const set of ["20", "1"]) {
       await pagesWorld(worker, "2026-11-18", [], { kind: "production", dailyLimit: set });
       assert.deepEqual(await sentence(), [production], set);

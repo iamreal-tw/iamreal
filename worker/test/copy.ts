@@ -148,12 +148,24 @@ export function wantPreview(page: string, title: string, site: string | null): v
   assert.equal(firstMatch(OG_SITE, page), site, "og:site_name");
 }
 
-/** The alt text of the image of every page's link preview (proof-page.md, section 7, 預覽圖; its code block 1 is the words on the image). */
-export function previewImageAlt(): string {
+/** Code block `n` of proof-page.md section 7, which is one line. */
+function previewLine(n: number, what: string): string {
   assert.ok(copySection("proof-page.md", "7. ").includes("\n### 預覽圖\n"), "proof-page.md section 7 has 預覽圖");
-  const alt = block("proof-page.md", "7. ", 2);
-  assert.equal(alt.length, 1, "the alt text is one line");
-  return alt[0]!;
+  const b = block("proof-page.md", "7. ", n);
+  assert.equal(b.length, 1, `${what} is one line`);
+  return b[0]!;
+}
+
+/**
+ * proof-page.md section 7, 預覽圖: the amber line under the card on the
+ * image of a card (code block 1), the alt text of that image (code block
+ * 2), and the alt text of the image of every other page (code block 4;
+ * block 3 is the words on that image).
+ */
+export const cardImageOverLine = (): string => previewLine(1, "the amber line of the image of a card");
+export const cardImageAltCopy = (): string => previewLine(2, "the alt text of the image of a card");
+export function previewImageAlt(): string {
+  return previewLine(4, "the alt text of the image of every page");
 }
 
 /** The 標題, 網站 and, if there is one, 摘要 lines of a copy file's preview block. */

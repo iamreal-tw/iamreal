@@ -37,10 +37,10 @@ export const DEMO_JS_PATH = "/demo.js";
 export const FEEDBACK_JS_PATH = "/feedback.js";
 
 /**
- * The alt text of the image of every page's link preview
- * (design/copy/proof-page.md, section 7, 預覽圖). The image is
- * site/og-image.png, sent by Static Assets at /og-image.png, the same on
- * every page, with nothing of the page on it.
+ * The alt text of the image of every page's link preview but the page of a
+ * card that has its own (design/copy/proof-page.md, section 7, 預覽圖). The
+ * image is site/og-image.png, sent by Static Assets at /og-image.png, the
+ * same on every page, with nothing of the page on it.
  */
 export const OG_IMAGE_ALT = "島民證明：在 Threads 上證明你是台灣人。iamreal.tw";
 
@@ -74,6 +74,12 @@ export interface Document {
   readonly demo?: boolean;
   /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
   readonly feedback?: boolean;
+  /**
+   * The link preview's image, for the page of a card that has its own
+   * (card-image.ts): its path and alt text. Without it, the image of every
+   * page (`OG_IMAGE_PATH`, `OG_IMAGE_ALT`).
+   */
+  readonly image?: { readonly path: string; readonly alt: string };
   /** og:description, for the one page that has one. */
   readonly description?: string;
   /**
@@ -165,6 +171,7 @@ export function testProofLogMark(clearedOn: string): Html {
 /** The whole document of a page. */
 export function layout(site: Site, d: Document): string {
   const test = site.testProofLogClearedOn;
+  const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -173,11 +180,11 @@ export function layout(site: Site, d: Document): string {
 ${test === null ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
 ${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
 <meta property="og:site_name" content="島民證明 iamreal.tw">
-<meta property="og:image" content="https://${site.host}${OG_IMAGE_PATH}">
+<meta property="og:image" content="https://${site.host}${image.path}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${OG_IMAGE_ALT}">
+<meta property="og:image:alt" content="${image.alt}">
 `}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
 `}<link rel="stylesheet" href="${CSS_PATH}">
 <link rel="icon" href="${FAVICON_PATH}">

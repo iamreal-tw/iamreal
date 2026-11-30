@@ -9,7 +9,8 @@ import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { type Document, type Site } from "./layout.ts";
-import { claimSentence, proofCard } from "./proof-card.ts";
+import { type CardImage } from "./card-image.ts";
+import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
@@ -77,6 +78,9 @@ function titleOf(cards: readonly PageCard[]): string {
   return account === null ? "這張島民證明現在沒有任何帳號" : claimSentence(account);
 }
 
+/** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
+const overThreeMonths = (card: PageCard, today: number): boolean => today - card.lastCardProof > RECENT_DAYS;
+
 /**
  * The line right under the card when the last card proof is more than
  * RECENT_DAYS before today, by Taiwan's date: the days the home page's count
@@ -84,7 +88,7 @@ function titleOf(cards: readonly PageCard[]): string {
  */
 function staleLine(card: PageCard, today: number): Html {
   const days = today - card.lastCardProof;
-  return days > RECENT_DAYS ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
+  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
 /**
@@ -151,12 +155,29 @@ const MINE = html`<section class="mine">
 </section>`;
 
 /**
+ * What the link preview's image of the page of a short ID draws
+ * (proof-page.md, section 7, 預覽圖): the card at the top of the page, for a
+ * short ID that resolves to one card that gives its place on Threads to an
+ * account now, with the amber line when the page has it under the card.
+ * None for the others, whose page has the image of every page.
+ */
+export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null {
+  if (cards.length !== 1) return null;
+  const card = cards[0]!;
+  const account = currentOf(card);
+  if (account === null) return null;
+  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
+}
+
+/**
  * The page of the short ID `shortId` (in its one spelling) for the cards it
  * resolves to: one or more, in ascending order of scoped ID. A short ID
  * that resolves to no card has the page of `proofMissing`. The page's own
- * address is written with the site's domain (`site.host`).
+ * address is written with the site's domain (`site.host`). `image` is the
+ * link preview's image of the card when it has one (`cardImageOf`): its
+ * path with its version, and its alt text.
  */
-export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId): Document {
+export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"]): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   let content: Html;
   if (cards.length === 1) {
@@ -174,7 +195,7 @@ ${cardSections(site, card, shortId, today, true)}
 </article>`,
 )}`;
   }
-  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}` };
+  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}`, ...(image === undefined ? {} : { image }) };
 }
 
 /**
