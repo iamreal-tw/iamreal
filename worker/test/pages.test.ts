@@ -467,7 +467,8 @@ describe("every page", () => {
     const hang = (await getPage(worker, `/hang/${CARD_A}`, { test: false })).page;
     assert.ok(hang.includes('<p class="backlink">iamreal.tw/p/7K2Q9FM4XD</p>') && hang.includes('data-copy-text="https://iamreal.tw/p/7K2Q9FM4XD"') && !hang.includes("test.iamreal.tw"));
     const check = (await getPage(worker, "/check", { test: false })).page;
-    assert.ok(check.includes("網域要一字不差是 iamreal.tw。") && check.includes("iamreal.tw/p/7K2Q9FM4XD") && !check.includes("test.iamreal.tw"), "/check writes the production site's domain");
+    const domainItem = block("check.md", "1. ").find((l) => l.startsWith("3 "))!.slice(2);
+    assert.ok(domainItem.endsWith(" iamreal.tw") && check.includes(`${domainItem}</p>`) && !check.includes("test.iamreal.tw"), "/check writes the production site's domain");
     const none = await getPage(worker, "/nothing", { test: false });
     assert.equal(none.status, 404);
     wantLines(none.page, copyLines(block("not-found.md", "頁面")));

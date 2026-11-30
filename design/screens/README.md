@@ -39,7 +39,7 @@
 | `hang-still-desktop.png`、`hang-still-phone.png` | 同一頁，示範的播放程式沒有載入時：四步各一張示意圖 | 實作版 |
 | `proof-log-desktop.png`、`proof-log-phone.png` | `/proof-log` | 實作版 |
 | `verify-desktop.png`、`verify-phone.png` | `/verify` | 實作版 |
-| `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明；「惡意手法」都折著） | 實作版 |
+| `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明） | 實作版 |
 | `faq-desktop.png`、`faq-phone.png` | `/faq`（每一題都收著） | 實作版 |
 | `faq-question-desktop.png`、`faq-question-phone.png` | `/faq#threads-knows`（連到某一題：那一題展開） | 實作版 |
 | `maintainer-page-desktop.png` | 維護者在自己電腦上看數字的那一頁（`worker/scripts/maintainer-page.ts`），用固定的假資料（`worker/test/maintainer-page-browser.ts` 產生）；只有維護者看，不是網站的頁面 | 實作版 |

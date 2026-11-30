@@ -20,7 +20,10 @@
 //    cdp.ts), declaring @alice on Threads.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
-//    Takes screenshots of both at a desktop's and a phone's width.
+//    Takes screenshots of both at a desktop's and a phone's width. Opens
+//    how to check a proof (/check, design/copy/check.md): on a phone's
+//    390×700, sections 1 and 2 are on the first screen, and item 2 of the
+//    list breaks after its comma. Screenshots of it too.
 // 7. Opens the FAQ (/faq, design/copy/faq.md): every question folded; a
 //    click, or Enter, opens one and closes it again; a link to a category
 //    opens none; a link to a question, on the page or from another, opens
@@ -286,6 +289,19 @@ try {
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
+
+  // How to check a proof (design/copy/check.md, section 1): on a phone's 390×700 the first screen holds sections 1 and 2,
+  // the production site's way, without the test log's mark above the navigation bar; item 2 breaks after its comma.
+  await visitor.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
+  await visitor.goto(`${ORIGIN}/check`);
+  const fold = await visitor.eval<{ bottom: number; halves: number[] }>(`document.fonts.ready.then(() => ({
+    bottom: document.querySelector(".limits").getBoundingClientRect().bottom - document.querySelector("header.top").getBoundingClientRect().top,
+    halves: [...document.querySelectorAll(".checklist .phrase")].map((e) => e.getClientRects().length),
+  }))`);
+  check(fold.bottom <= 700, `/check: the first screen of a phone holds the list and what a proof cannot tell (their bottom at ${Math.round(fold.bottom)} of 700)`);
+  check(fold.halves.join() === "1,1", `/check: item 2 of the list breaks after its comma, each half one line (${fold.halves.join()})`);
+  await shot(visitor, "check-phone.png", 390);
+  await shot(visitor, "check-desktop.png", 1100);
 
   // 7. The FAQ: every question folded; a link to one opens it (design/copy/faq.md, at the top) --------------
   /** The ids of the questions that are open. */

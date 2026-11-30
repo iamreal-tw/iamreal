@@ -1,4 +1,4 @@
-// The FAQ (/faq), how to verify the proof log (/verify), how to check an account's proof
+// The FAQ (/faq), how to verify the proof log (/verify), how to check a proof
 // (/check), what a card proof needs (/prepare), hanging a proof on a profile
 // (/hang, /hang/<short ID>) and the copy buttons' script (/copy.js), through
 // the Worker's HTTP (test/harness.ts), against the words of design/copy/
@@ -562,68 +562,37 @@ describe("what a card proof needs", () => {
   });
 });
 
-/**
- * check.md's four steps (its "### 第 n 步"), each its three code blocks: the words on the left, the words of the picture (its
- * title first), and what a screen reader is told of the picture; and whether the picture's last line is the sentence under it
- * rather than a piece of it (check.md says 最後一句在圖的下面).
- */
-function checkSteps(): { text: string[]; picture: string[]; told: string[]; note: boolean }[] {
-  const steps = copySection("check.md", "2. ").split("\n### 第 ").slice(1);
-  assert.equal(steps.length, 4, "check.md section 2 has four steps");
-  return steps.map((step, i) => {
-    assert.ok(step.startsWith(`${i + 1} 步\n`), `check.md step ${i + 1}`);
-    const blocks = codeBlocks(step);
-    assert.equal(blocks.length, 3, `check.md step ${i + 1}: three code blocks`);
-    return { text: blocks[0]!, picture: blocks[1]!, told: blocks[2]!, note: step.includes("最後一句在圖的下面") };
-  });
-}
-
-/** The lines of check.md's pictures and steps 1 and 2, as a site with this domain writes them (check.md, 測試網站). */
-const onSite = (lines: readonly string[], host: string): string[] => copyLines(lines, "iamreal.tw", host);
-
-describe("how to check an account's proof", () => {
-  test("every sentence of check.md, in order, then the foot; each step's picture after its words, the picture's pieces hidden from a screen reader, which is told it in words; the preview", async () => {
+describe("how to check a proof", () => {
+  test("every sentence of check.md, in order, then the foot; the list of three, its item 3 the site's domain; no <details>, no picture; the one link, to how to verify; the preview", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/check");
     assert.equal(status, 200);
+    // The test site writes its own domain in item 3 of the list, and the rest as it is (check.md, 測試網站).
     const host = "test.iamreal.tw";
-    const steps = checkSteps();
-    const want = [
-      ...copyLines(block("check.md", "1. ")),
-      ...copyLines(block("check.md", "2. ", 0)),
-      ...steps.flatMap((s, i) => [...(i < 2 ? onSite(s.text, host) : copyLines(s.text)), ...onSite(s.picture.slice(0, 1), host), ...onSite(s.told, host), ...onSite(s.picture.slice(1), host)]),
-      ...copyLines(block("check.md", "3. ")),
-      ...copyLines(block("check.md", "4. ")),
-    ];
+    const want = ["1. ", "2. ", "3. ", "4. "].flatMap((s) => copyLines(block("check.md", s), "iamreal.tw", host));
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
-    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last situation and the foot");
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last line and the foot");
 
-    // Each step's 惡意手法: a <details> closed until it is opened, its <summary> the word.
-    const tricks = [...page.matchAll(/<details class="trick">\s*<summary>([^<]*)<\/summary>/g)].map((m) => m[1]);
-    assert.deepEqual(tricks, ["惡意手法", "惡意手法", "惡意手法", "惡意手法"], "four 惡意手法, each a <details> with its <summary>");
-    assert.doesNotMatch(page, /<details[^>]*\sopen/, "every 惡意手法 is closed");
+    // The list of three: an ordered list, one item to each numbered line of section 1, the domain the site's own.
+    const listed = block("check.md", "1. ").filter((l) => /^\d /.test(l));
+    assert.equal(listed.length, 3, "check.md section 1 has three numbered lines");
+    const list = /<ol class="checklist">([\s\S]*?)<\/ol>/.exec(page);
+    assert.ok(list !== null, "the list is an <ol>");
+    const items = [...list[1]!.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => squash(visibleText(m[1]!)));
+    assert.deepEqual(items, listed.map((l) => squash(l.replace("iamreal.tw", host))), "its three items, in order");
+    // Item 2 in two halves that each keep to one line, so that it breaks after its comma (check.md, section 1).
+    const [before, after] = listed[1]!.slice(2).split("，");
+    assert.ok(list[1]!.includes(`<span class="phrase">${before}，</span><span class="phrase">${after}</span>`), "item 2 in its two halves");
 
-    // Each picture: its title, what a screen reader is told, its pieces hidden from it, and (steps 3 and 4) the sentence under it.
-    const figures = [...page.matchAll(/<figure class="sketch[^"]*">([\s\S]*?)<\/figure>/g)].map((m) => m[1]!);
-    assert.equal(figures.length, 4, "a picture for each step");
-    for (const [i, s] of steps.entries()) {
-      const figure = figures[i]!;
-      const picture = onSite(s.picture, host);
-      const note = s.note ? picture[picture.length - 1]! : null;
-      const pieces = picture.slice(1, note === null ? undefined : -1);
-      const m = /^\s*<figcaption>([^<]*)<\/figcaption>\s*<p class="sr">([^<]*)<\/p>\s*<div class="sketch-body" aria-hidden="true">([\s\S]*)<\/div>\s*(?:<p class="sketch-note">([^<]*)<\/p>\s*)?$/.exec(figure);
-      assert.ok(m !== null, `step ${i + 1}: the picture is its title, what a screen reader is told, its hidden pieces and its sentence:\n${figure}`);
-      assert.deepEqual([unescapeHtml(m[1]!), unescapeHtml(m[2]!), squash(visibleText(m[3]!)), m[4] === undefined ? null : unescapeHtml(m[4])], [picture[0], onSite(s.told, host).join(""), squash(pieces.join("")), note], `step ${i + 1}: the words of the picture`);
-      assert.match(picture[0]!, /（示意）$/, `step ${i + 1}: its title says it is an illustration`);
-    }
+    // Nothing folded and no picture: no 惡意手法 to open, no illustration (the navigation bar's menu is outside <main>).
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    assert.doesNotMatch(main, /<details|<figure|<img|<svg|class="sketch/);
 
-    // Its two links: the proof log, at its lookup box, and how to verify the proof log.
-    const situations = page.slice(page.indexOf('<section class="situations">'));
-    for (const [href, words] of [["/proof-log#q", "證明紀錄"], ["/verify", "如何驗證證明紀錄"]] as const) {
-      assert.ok(copySection("check.md", "4. ").includes(`「${words}」是連結，連到`) && copySection("check.md", "4. ").includes(`\`${href}\``), `check.md says where ${words} goes`);
-      assert.ok(situations.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
-    }
+    // Its one link: how to verify the proof log.
+    assert.ok(copySection("check.md", "4. ").includes("「如何驗證證明紀錄」是連結，連到 `/verify`"), "check.md says where 如何驗證證明紀錄 goes");
+    assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), ['<a href="/verify">如何驗證證明紀錄</a>']);
+
     const { title, site, summary } = previewOf("check.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.equal(summary, "");
