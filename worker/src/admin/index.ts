@@ -29,9 +29,10 @@ import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot, receivedOf } from "./feedback-store.ts";
-import { ADMIN_CSS, DEFAULT_FILTER, FILTERS, deletion, feedbackPage, listPage, problemPage } from "./pages.ts";
+import { DEFAULT_FILTER, FILTERS, deletion, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
+import { ADMIN_CSS } from "./style.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
