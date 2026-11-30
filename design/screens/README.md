@@ -47,6 +47,7 @@
 | `privacy-desktop.png`、`privacy-phone.png` | `/privacy`（隱私權說明） | 實作版 |
 | `prepare-desktop.png`、`prepare-phone.png` | `/prepare`（過卡需要什麼） | 實作版 |
 | `developers-desktop.png`、`developers-phone.png` | `/developers`（給開發者） | 實作版 |
+| `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `og-image.png` | 每一頁的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
 
 ### 網頁的過卡流程（`/proof/`）

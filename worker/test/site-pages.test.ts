@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, firstMatch, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
@@ -718,17 +718,50 @@ describe("for developers", () => {
   });
 });
 
+describe("why a proof", () => {
+  test("every sentence of why.md, in order, then the foot; the two posts and the three layers in their order, the dots of a post hidden from a screen reader; no link in it; the preview; counted", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    const res = await worker.fetch("/why");
+    const page = await res.text();
+    assert.equal(res.status, 200);
+    checkVisitorHeaders("/why", res, { cache: "public, max-age=60", script: true });
+    const want = ["1. ", "2. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
+    const foot = copyLines(block("home.md", "頁尾"));
+    wantLines(page, [...want, ...foot]);
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    // The page's name is its <h1>, the first line of section 1; the second section's is an <h2>.
+    assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("why.md", "1. ")[0]);
+    assert.equal(firstMatch(/<h2[^>]*>([^<]*)<\/h2>/, main), block("why.md", "2. ")[0]);
+    // Two posts, each its rows of dots hidden; three layers, the first the ground, the other two dashed (still to come).
+    assert.equal(main.split('<li class="case">').length - 1, 2);
+    assert.equal(main.split('<span class="strip rings').length - 1, 2);
+    for (const strip of main.match(/<span class="strip[^>]*>/g)!) assert.match(strip, /aria-hidden="true"/);
+    const layers = [...main.matchAll(/<div class="layer (ground|up)"><p class="when">(?:<i><\/i>)?([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(layers, [["ground", "現在"], ["up", "之後"], ["up", "願景"]]);
+    assert.doesNotMatch(main, /<a\s/, "nothing in the page is a link");
+    // No word the outward words leave out (GLOSSARY.md, 對外).
+    notOnPage(main, "過卡", "證明紀錄", "宣告");
+    const { title, site, summary } = previewOf("why.md", "連結被貼出去時的預覽");
+    wantPreview(page, title, site);
+    assert.ok(copySection("why.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "why.md gives the <title>");
+    assert.equal(summary, "");
+    assert.doesNotMatch(page, OG_DESCRIPTION);
+    assert.ok(page.includes(countScript("/why")), "the page is counted as why");
+  });
+});
+
 describe("the links", () => {
   test("every link to this site on the home page, the page of a card, the navigation bar, the foot and the pages of this file and of test/lookup-pages.test.ts is 200, with no redirect", async () => {
     const recs = Array.from({ length: 51 }, (_, i) => r("2026-11-01", newCard(), `threads:a${String(i).padStart(2, "0")}`));
     await pagesWorld(worker, "2026-11-18", [...recs, r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
-    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/hang", `/hang/${CARD_A}`, "/nothing"];
+    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/hang", `/hang/${CARD_A}`, "/nothing"];
     const links = new Set<string>();
     for (const path of pages) {
       const { page } = await getPage(worker, path);
       for (const m of page.matchAll(/\s(?:href|src|action)="(\/(?!\/)[^"]*)"/g)) links.add(unescapeHtml(m[1]!).replace(/#.*/, ""));
     }
-    for (const want of ["/", "/proof", "/prepare", "/privacy", "/developers", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
+    for (const want of ["/", "/proof", "/prepare", "/privacy", "/developers", "/why", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
     assert.ok([...links].some((l) => l.startsWith("/proof-log?after=")), "更多 is among them");
     const failing: string[] = [];
     for (const link of links) {

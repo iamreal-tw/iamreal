@@ -11,6 +11,7 @@
 //   /prepare          what a card proof needs (design/copy/prepare.md)
 //   /privacy          the privacy statement (design/copy/privacy.md)
 //   /developers       for developers (design/copy/developers.md)
+//   /why              why a proof (design/copy/why.md)
 //   /llms.txt         for AI assistants, plain text, not a page and not
 //                     counted (design/copy/developers.md, llms.txt)
 //   /feedback         the feedback page (design/copy/feedback.md), which
@@ -59,6 +60,7 @@ import { privacyPage } from "./pages/privacy.ts";
 import { PLATFORM, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
 import { verifyPage } from "./pages/verify.ts";
+import { whyPage } from "./pages/why.ts";
 import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.ts";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
@@ -95,7 +97,7 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -109,6 +111,7 @@ function kindOf(pathname: string): Kind {
   if (pathname === "/privacy") return "privacy";
   if (pathname === "/feedback") return "feedback";
   if (pathname === "/developers") return "developers";
+  if (pathname === "/why") return "why";
   if (pathname === "/llms.txt") return "llms_txt";
   if (pathname === "/hang" || pathname.startsWith("/hang/")) return "hang";
   return "none";
@@ -293,6 +296,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (kind === "prepare") answer = page(site, 200, preparePage(), { page: kind });
     else if (kind === "privacy") answer = page(site, 200, privacyPage(), { page: kind });
     else if (kind === "developers") answer = page(site, 200, developersPage(), { page: kind });
+    else if (kind === "why") answer = page(site, 200, whyPage(), { page: kind });
     // Plain text, the same on every site; kept by a cache as long as a page.
     else if (kind === "llms_txt") answer = { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
     // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").

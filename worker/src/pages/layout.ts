@@ -144,6 +144,7 @@ ${NAV_BUTTON}
 const FOOT = html`<footer class="foot">
 <div class="bar">
 <span class="site"><b>島民證明</b><span>iamreal.tw</span></span>
+<a href="/why">為什麼需要島民證明</a>
 <a href="/check">如何檢查島民證明</a>
 <a href="/proof-log">所有島民證明</a>
 <a href="/verify">如何驗證證明紀錄</a>

@@ -91,7 +91,7 @@ export function withScript(path: string): boolean {
  */
 export function countScript(path: string): string {
   const p = path.split("?")[0]!;
-  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/hang": "hang" };
+  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/hang": "hang" };
   const kind = page[p] ?? (p.startsWith("/p/") ? "card" : p.startsWith("/threads/") ? "account" : p.startsWith("/hang/") ? "hang" : null);
   assert.ok(kind !== null, `${path} is a page the table has`);
   return `<script src="/count.js" defer data-page="${kind}"${kind === "card" ? ` data-short-id="${p.slice("/p/".length)}"` : ""}></script>`;
@@ -140,6 +140,7 @@ const LINK_HREFS: Readonly<Record<string, string>> = {
   隱私權說明: "/privacy",
   意見回饋: "/feedback",
   開發者: "/developers",
+  為什麼需要島民證明: "/why",
 };
 
 /** The items of a one-line code block of home.md, apart where two or more ideographic spaces are; a button's [ ] taken off. */
