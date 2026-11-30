@@ -128,6 +128,7 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
     ["/check", 200, true],
     ["/prepare", 200, true],
     ["/privacy", 200, true],
+    ["/developers", 200, true],
     ["/hang", 200, true],
     ["/no-such-page", 404],
   ];
