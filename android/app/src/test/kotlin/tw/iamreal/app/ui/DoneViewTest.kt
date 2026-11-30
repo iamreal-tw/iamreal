@@ -64,7 +64,7 @@ class DoneViewTest {
         assertEquals("這是第 128 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。", view.invite)
         assertEquals(listOf("分享到 Threads"), view.shares.map { it.label })
         assertEquals(listOf("threads"), view.shares.map { it.platform.platform })
-        assertEquals("我剛剛換了第 128 張島民證明，宣告本帳號背後是一名台灣人。", view.shareText)
+        assertEquals("我換到了第 128 張島民證明，宣告本帳號背後是一名台灣人。", view.shareText)
         assertEquals(listOf(false, false), listOf(view.withdrawAll, view.showRecord))
     }
 
@@ -110,13 +110,13 @@ class DoneViewTest {
     fun `the text suggested for sharing, the card's ordinal with a comma every three digits, or the sentence without a number`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
         val text = { ordinal: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = ordinal), "Threads").shareText }
-        assertEquals("我剛剛換了第 1 張島民證明，宣告本帳號背後是一名台灣人。", text(1))
-        assertEquals("我剛剛換了第 999 張島民證明，宣告本帳號背後是一名台灣人。", text(999))
-        assertEquals("我剛剛換了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。", text(1284))
-        assertEquals("我剛剛換了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。", text(1234567))
-        assertEquals("我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。", text(null))
+        assertEquals("我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。", text(1))
+        assertEquals("我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。", text(999))
+        assertEquals("我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。", text(1284))
+        assertEquals("我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。", text(1234567))
+        assertEquals("我換到了一張島民證明，宣告本帳號背後是一名台灣人。", text(null))
         // Nothing of the answer told: no ordinal either.
-        assertEquals("我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。", messages.done(done(expected, null, seq = null), "Threads").shareText)
+        assertEquals("我換到了一張島民證明，宣告本帳號背後是一名台灣人。", messages.done(done(expected, null, seq = null), "Threads").shareText)
     }
 
     @Test

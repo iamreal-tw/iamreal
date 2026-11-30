@@ -63,8 +63,12 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
  *     style sheet and images of this origin only, nothing of another site;
  *     forms sent to this origin only; the page cannot be framed.
  *   - Cache-Control: no cache keeps anything of it.
- *   - Referrer-Policy: a link on a page (an issue on GitHub) tells the site it
- *     leads to nothing of the page's address.
+ *   - Referrer-Policy: same-origin. A link on a page (an issue on GitHub)
+ *     tells the site it leads to nothing of the page's address; the admin's
+ *     own forms carry its real `Origin`. With `no-referrer` a browser sends
+ *     `Origin: null` with a form's POST even to this origin (the Fetch
+ *     standard, "append a request `Origin` header"), and the admin refuses it
+ *     (src/admin/index.ts, `fromThisSite`; #644).
  *   - Cross-Origin-Opener-Policy: a page that opened this one, or that this
  *     one opens, has no hold on it.
  *   - X-Robots-Tag: not to be listed, on either site.
@@ -72,7 +76,7 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "Cache-Control": "no-store",
-  "Referrer-Policy": "no-referrer",
+  "Referrer-Policy": "same-origin",
   "Cross-Origin-Opener-Policy": "same-origin",
   "X-Robots-Tag": "noindex",
 };

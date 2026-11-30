@@ -776,7 +776,7 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 |---|---|
 | `pnpm test:e2e` | 引擎：三種設定各過卡兩次，Worker 驗證、寫入，再用原生的 `bb` 驗一次 |
 | `pnpm test:ui` | 畫面：`design/copy/card-proof.md` 的每一步、每一種停止原因、跨午夜、同一天第 4 筆、更換的上限、Worker 重啟；最後 Worker 公布證明紀錄，Go 的 `iamreal-verify` 照預設的讀法獨立驗證寫出來的每個檔（證明是真的） |
-| `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`） |
+| `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`）。接著 [`web/test/worker-admin.ts`](../web/test/worker-admin.ts)：管理後台的清單和一份回饋的頁面各拍桌機和手機寬度的截圖（`web/test-output/worker-admin/screens/`），確認沒有左右捲動；在手機寬度改處理狀態後按「存下」，再按「刪除」，兩個按鈕都在手機寬度按（[管理後台](#每個請求怎麼檢查)） |
 
 - 清冊由 Worker 的排程從假的內政部鏡像進 R2 的模擬。測試的建置從自己的網域拿清冊，而 Worker 沒有把清冊送給人的路由，所以測試在 Worker 前面起一個小的服務扮演資料網域（[`web/test/e2e/worker-site.ts`](../web/test/e2e/worker-site.ts)）：`/crl/…`、`/proof-log/…` 從 R2 的模擬讀（只讀），其他請求原樣交給 Worker。
 - Worker 測試專用建置的時鐘設了就不走。要讓後端的時鐘和頁面的一起走時，那個小服務在每個交給 Worker 的請求之前把它設成這台電腦的時間加上一段固定的時間（`setClockAhead`）。
@@ -2241,7 +2241,7 @@ Worker 收到的每個請求，不論路徑是什麼，都照這個順序檢查�
 1. 設定 `ADMIN` 的格式對，否則回 `500`
 2. JWT 是維護者的、驗證得過，否則回 `403`
 3. 方法和路徑在下面的表上，否則回 `404`
-4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），兩個都沒送也不接受。別的網站不能借維護者的登入替他按按鈕。
+4. 會改動資料的動作（表上的 `POST`），Worker 只接受管理後台自己的頁面送來的請求，其他請求回 `403`：瀏覽器送了 `Sec-Fetch-Site` 的話要是 `same-origin`，送了 `Origin` 的話要是請求自己的來源（主機就是管理後台的網域），帶 `Origin: null` 的請求，和兩個標頭都沒送的請求，也不接受。別的網站不能借維護者的登入替他按按鈕。`test/admin.test.ts` 自己填這兩個標頭送出請求；瀏覽器自己填這兩個標頭時 Worker 是否接受，由 `web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「存下」和「刪除」檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。
 
@@ -2269,11 +2269,13 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 |---|---|---|
 | `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 頁面上沒有任何程式，行內的也沒有；只載入自己網域的樣式表和圖片，不載入別的網站的資源；表單只能送回自己的網域；頁面不能被嵌進框裡 |
 | `Cache-Control` | `no-store` | 任何快取都不留 |
-| `Referrer-Policy` | `no-referrer` | 從頁面點出去的連結（GitHub 上的 issue）無法取得這一頁的網址 |
+| `Referrer-Policy` | `same-origin` | 從頁面點出去的連結（GitHub 上的 issue）無法取得這一頁的網址；管理後台自己的表單送出時，瀏覽器在 `Origin` 標頭填入管理後台的來源。設為 `no-referrer` 時，瀏覽器送出表單的 `POST` 會把 `Origin` 填成 `null`，送回同一個來源也一樣（Fetch 規格的 [append a request `Origin` header](https://fetch.spec.whatwg.org/#append-a-request-origin-header)），Worker 因此回 `403`（[#644](https://github.com/iamreal-tw/iamreal/issues/644)） |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
 **回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑，和 issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`。頁面上的字寫在 [`src/admin/pages.ts`](src/admin/pages.ts)，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+
+**樣式沿用網站的數值，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：`:root` 的每一個值和 `design/tokens.json` 同名的值相同，顏色只從那裡來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。清單的每一列有處理狀態的標籤、收到的時間、還有幾天刪除和內文的開頭；「新的」和「待處理」的標籤用覆盆子紅，表示還要處理；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。清單和一份回饋的頁面在手機寬度不會左右捲動，表單的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 ### 處理狀態存在哪裡
 

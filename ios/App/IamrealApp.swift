@@ -136,9 +136,12 @@ extension CardProofModel {
     }
 }
 
-/// The words on every screen that are not the card proof's: each as
-/// design/copy/ writes it (Tests/BuildTests.swift reads them there).
+/// The words on every screen that are not the card proof's, read once from
+/// design/copy/app.json.
 enum ScreenCopy {
-    /// design/copy/test-site.md: the mark of the test log.
-    static let testProofLog = "測試的證明紀錄"
+    /// design/copy/app.md, "測試網站的標示": the mark of the test site.
+    static let testSite: String = {
+        let appCopy = Copy.bundled("app")
+        return appCopy("test_site.mark")
+    }()
 }
