@@ -25,7 +25,7 @@ import (
 // Exit codes.
 const (
 	exitAllValid = 0 // the file is valid and every record is valid
-	exitInvalid  = 1 // the file is broken, a record is invalid, the CRL archive's index differs from its files, a record hash list or the fingerprint file has a problem, or the card state file is broken or has a card that differs
+	exitInvalid  = 1 // the file is broken, a record is invalid, the CRL archive's index differs from its files, a record hash list or the fingerprint file has a problem, the card state file is broken or has a card that differs, or the declaration summary differs
 	exitError    = 2 // the check could not be made
 )
 
@@ -124,6 +124,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
+	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
 		fs.PrintDefaults()
@@ -160,8 +161,9 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	// What to read: a log file or directory with -crl-archive, or else
 	// the published files at -data.
 	var input string
-	var dirSrc source // the log directory, if the proof log is one
-	var crlSrc source // the CRL archive at -data, if read from there
+	var dirSrc source  // the log directory, if the proof log is one
+	var crlSrc source  // the CRL archive at -data, if read from there
+	var dataSrc source // the top of the published files at -data, where the declaration summaries are
 	without := everyFileWithoutCount
 	if fs.NArg() == 1 {
 		if given["data"] {
@@ -184,7 +186,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 			fmt.Fprintf(stderr, "iamreal-verify: -data: %v\n", err)
 			return exitError
 		}
-		dirSrc, crlSrc, without = src.sub("proof-log"), src.sub("crl"), noneWithoutCount
+		dirSrc, crlSrc, dataSrc, without = src.sub("proof-log"), src.sub("crl"), src, noneWithoutCount
 		fmt.Fprintf(stderr, "iamreal-verify: reading the published files at %s\n", src)
 	}
 	var cardStateDate *verifier.Date // the date asked for by -card-state
@@ -199,6 +201,19 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 			return exitError
 		}
 		cardStateDate = &date
+	}
+	var summaryAsked *verifier.Date // the date asked for by -summary
+	if *summaryDate != "" {
+		if dataSrc == nil {
+			fmt.Fprintln(stderr, "iamreal-verify: -summary goes with -data: the declaration summaries are beside the log directory, under "+summaryDir+"/")
+			return exitError
+		}
+		date, err := verifier.ParseDate(*summaryDate)
+		if err != nil {
+			fmt.Fprintf(stderr, "iamreal-verify: -summary %q: %v\n", *summaryDate, err)
+			return exitError
+		}
+		summaryAsked = &date
 	}
 	if *trustIndex && *archiveDir == "" && crlSrc == nil {
 		fmt.Fprintln(stderr, "iamreal-verify: -crl-trust-index needs -crl-archive")
@@ -310,19 +325,35 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		if len(fpProblems) == 0 {
 			fmt.Fprintf(stderr, "iamreal-verify: %s: %d line(s), every fingerprint is the proof log's\n", fingerprintsFileName, len(splitLines(pub.fingerprints.data)))
 		}
+		// A daily file of a date against the command's own computation: its
+		// problems, then the lines that say what was compared.
+		report := func(problems, notes []string) {
+			for _, line := range append(append([]string(nil), problems...), notes...) {
+				fmt.Fprintf(stderr, "iamreal-verify: %s\n", line)
+			}
+			dirProblems = append(dirProblems, problems...)
+		}
 		// The card state file of a date, against the states computed.
-		csProblems, csSummary, err := checkCardState(dirSrc, pub, r, rep, cardStateDate)
+		csProblems, csNote, err := checkCardState(dirSrc, pub, r, rep, cardStateDate)
 		if err != nil {
 			fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 			return exitError
 		}
-		for _, p := range csProblems {
-			fmt.Fprintf(stderr, "iamreal-verify: %s\n", p)
+		var csNotes []string
+		if csNote != "" {
+			csNotes = []string{csNote}
 		}
-		if csSummary != "" {
-			fmt.Fprintf(stderr, "iamreal-verify: %s\n", csSummary)
+		report(csProblems, csNotes)
+		// The declaration summary of a date, against the one written from
+		// the proof log: only the published files at -data have it.
+		if dataSrc != nil {
+			sumProblems, sumNotes, err := checkSummary(dataSrc, pub, records, rep, summaryAsked)
+			if err != nil {
+				fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
+				return exitError
+			}
+			report(sumProblems, sumNotes)
 		}
-		dirProblems = append(dirProblems, csProblems...)
 	}
 	if *asJSON {
 		err = writeJSON(stdout, rep)

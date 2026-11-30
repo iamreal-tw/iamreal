@@ -165,6 +165,44 @@ func publishedCount(fp []byte) *uint64 {
 	return count
 }
 
+// lineOfDate gives the line of the fingerprint file of p that a daily file
+// of a date (a card state file, a declaration summary) is compared at: the
+// date asked, or else that of the last line, and the count of the one line
+// of that date. When there is nothing to compare it gives instead a note
+// saying why: the fingerprint file has no line (the note ends with
+// nothing), or it has not exactly one line of the date (the note names the
+// file with name). Two lines of
+// a date make the fingerprint file broken, which its own check reports: no
+// one count says which records the file covers.
+func lineOfDate(p *publishedProofLog, asked *verifier.Date, name func(verifier.Date) string, nothing string) (date verifier.Date, count uint64, note string) {
+	var lines []fingerprintLine
+	if p.fingerprints != nil {
+		lines = readableFingerprintLines(p.fingerprints.data)
+	}
+	switch {
+	case asked != nil:
+		date = *asked
+	case len(lines) == 0:
+		return date, 0, fingerprintsFileName + " has no line: " + nothing
+	default:
+		date = lines[len(lines)-1].Date
+	}
+	var dated []fingerprintLine
+	for _, fl := range lines {
+		if fl.Date == date {
+			dated = append(dated, fl)
+		}
+	}
+	switch len(dated) {
+	case 0:
+		return date, 0, fmt.Sprintf("%s has no line dated %s: %s is not compared", fingerprintsFileName, date, name(date))
+	case 1:
+		return date, dated[0].Count, ""
+	default:
+		return date, 0, fmt.Sprintf("%s has %d lines dated %s: %s is not compared", fingerprintsFileName, len(dated), date, name(date))
+	}
+}
+
 // readableFingerprintLines returns the lines of a fingerprint file that are
 // as the spec writes them, in order; the others are left out.
 func readableFingerprintLines(fp []byte) []fingerprintLine {

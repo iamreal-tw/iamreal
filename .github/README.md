@@ -282,7 +282,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/
 ```
 
-**它做什麼。** `iamreal-verify` 預設的讀法一次做完 ADR-0025 的四件事：
+**它做什麼。** `iamreal-verify` 預設的讀法一次做完 ADR-0025 的四件事，再比一份宣告總覽：
 
 | ADR-0025 的 | 這一次跑做的 |
 |---|---|
@@ -290,9 +290,10 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 | 新增的清冊 | 清冊存檔的每一份清冊重新驗章、建樹，重建索引，和 `crl/index.jsonl` 逐行比 |
 | 舊的紀錄檔 | 每一檔每次都重新下載、重算，和公布的雜湊清單、指紋檔核對。沒有進度檔，所以比的不是「自己記著的那一檔結尾的指紋」：紀錄檔、雜湊清單、指紋檔三樣一起被改成彼此一致的另一份，這裡看不出來，要靠另一個地方抄的指紋檔（ADR-0027，[#35](https://github.com/iamreal-tw/iamreal/issues/35)） |
 | 卡片狀態檔 | 指紋檔最後一行那天的 `card-state/<日期>.jsonl`，和從證明紀錄算出來的逐張比 |
+| （ADR-0025 沒有這一項）宣告總覽 | 指紋檔最後一行那天的 `summary/<日期>.jsonl` 和 `summary/latest.jsonl`，各自和從證明紀錄寫出的宣告總覽逐行比（[#666](https://github.com/iamreal-tw/iamreal/issues/666)）。那一天沒有宣告總覽時不比，不算沒有通過：後端寫不成宣告總覽時，照樣公布指紋檔當天的那一行（`spec/declaration-summary.md`） |
 
 - **每次從第 1 筆整份獨立驗證，沒有進度檔，也不碰快取**（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），十萬筆約 20 分鐘。
-- **執行紀錄裡看得到的**：`iamreal-verify` 在標準錯誤印的每一行（讀哪個網址、公布了幾筆、每一份清冊、雜湊清單、指紋檔、卡片狀態檔的結果，和每一個問題）；標準輸出的前三行（證明紀錄成立時是成立、筆數、指紋；不成立時只有一行，寫壞在第幾行、哪一個代碼）和每一筆無效的紀錄（第幾筆、哪一個代碼）。每一筆有效的紀錄和每張卡片的現況不印：它們在公開的證明紀錄裡，印出來只會讓執行紀錄跟著筆數變長。最後一行是結果和這一次跑了幾秒：
+- **執行紀錄裡看得到的**：`iamreal-verify` 在標準錯誤印的每一行（讀哪個網址、公布了幾筆、每一份清冊、雜湊清單、指紋檔、卡片狀態檔、宣告總覽的結果，和每一個問題）；標準輸出的前三行（證明紀錄成立時是成立、筆數、指紋；不成立時只有一行，寫壞在第幾行、哪一個代碼）和每一筆無效的紀錄（第幾筆、哪一個代碼）。每一筆有效的紀錄和每張卡片的現況不印：它們在公開的證明紀錄裡，印出來只會讓執行紀錄跟著筆數變長。最後一行是結果和這一次跑了幾秒：
 
   ```
   reverify: the test proof log at https://test-data.iamreal.tw/ passed: exit code 0, 75 seconds
@@ -318,6 +319,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 |---|---|---|
 | `<第幾筆> invalid <代碼>` | 新增的紀錄裡有一筆無效 | 停止收過卡，查原因 |
 | `card-state/<日期>.jsonl: card … is different`、`… is missing`、卡片狀態檔壞掉（`line`、`order`） | 卡片狀態檔和重算的不同 | 停止收過卡，查原因 |
+| `summary/<日期>.jsonl: line … differs from the summary of the proof log`、`summary/latest.jsonl: line … differs …` | ADR-0025 的表沒有這一種 | 不停止收過卡：紀錄規則不讀宣告總覽，證明紀錄和每張卡片的狀態也不受它影響。但後端是從頁面用的衍生表寫出宣告總覽的（`worker/README.md`），所以先拿那張卡片的島民證明頁和證明紀錄比，看頁面上的宣告是不是也錯了；再照印出的行號和兩邊的那一行查後端寫宣告總覽的程式，修好之後開公開的 issue |
 | `fingerprints.jsonl` 或 `hashes/` 的某一行、某一份和重算的不同 | 公布的指紋或雜湊清單和重算的不同 | 停止收過卡，查原因 |
 | `log file: broken at line …`（紀錄檔少了、切法不對、某一行壞掉） | 紀錄檔本身變了 | 先停止收過卡。沒有進度檔，這一次跑分不出是舊的紀錄檔被動過（ADR-0025：不停止收過卡，從備份換回那一檔）還是後端寫出了壞的紀錄；拿備份或另一份抄本（ADR-0033）比過、確定只是舊檔被動過，才照那一列處理 |
 | `CRL archive: …`（索引和清冊檔不同） | ADR-0025 的表沒有這一種 | 查清冊鏡像；結果照重建的索引算，所以紀錄有沒有因此無效，看上面幾列 |
