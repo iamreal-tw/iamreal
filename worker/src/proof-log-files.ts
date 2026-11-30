@@ -8,7 +8,7 @@
 // anywhere in the Worker sends one of these files to anybody: they are
 // downloaded from the data domain, which does not run the Worker.
 import { hexOf, sha256Hex } from "iamreal-protocol/bytes.ts";
-import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { FINGERPRINT_FILE_NAME, LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 
 /** The log directory's place in the data bucket (ADR-0027). */
@@ -39,6 +39,45 @@ export function cardStateFileKey(date: Day): string {
 }
 
 /**
+ * The declaration summary's place in the data bucket
+ * (spec/declaration-summary.md): beside the log directory, not in it. The
+ * summary is computed from the proof log, and is not part of it.
+ */
+export const SUMMARY_DIRECTORY = "summary/";
+
+/** The place in the data bucket of the declaration summary of a date in Taiwan. */
+export function summaryKey(date: Day): string {
+  return `${SUMMARY_DIRECTORY}${formatDay(date)}.jsonl`;
+}
+
+/** The place of the newest declaration summary: the one of the last date published, under a name that does not change. */
+export const SUMMARY_LATEST = `${SUMMARY_DIRECTORY}latest.jsonl`;
+
+/** How many dates the declaration summaries of a date are kept: the date published and the 6 before it. */
+export const SUMMARY_DAYS_KEPT = 7;
+
+/**
+ * Deletes the declaration summaries of the dates before the last
+ * `SUMMARY_DAYS_KEPT` up to `date`, and nothing else: only the objects
+ * under `SUMMARY_DIRECTORY` named for a date, so the newest
+ * (`SUMMARY_LATEST`) and whatever else is there stay. Deleting what is
+ * no longer there is not a failure.
+ */
+export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise<void> {
+  const earliestKept = date - (SUMMARY_DAYS_KEPT - 1);
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ prefix: SUMMARY_DIRECTORY, ...(cursor !== undefined && { cursor }) });
+    for (const { key } of listed.objects) {
+      const named = /^summary\/(.+)\.jsonl$/.exec(key);
+      const of = named === null ? null : parseDay(named[1]!);
+      if (of !== null && key === summaryKey(of) && of < earliestKept) await bucket.delete(key);
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor !== undefined);
+}
+
+/**
  * The `Content-Type` of the log directory's files of lines of JSON
  * (`.jsonl`): the log files, and whatever else of the directory is
  * written in that form. It is not a type registered with IANA, only the
@@ -58,8 +97,8 @@ export interface FileHeaders {
   readonly contentType: string;
 }
 
-/** What the proof log's object uses of the data bucket. */
-export type FileBucket = Pick<R2Bucket, "put" | "get">;
+/** What the proof log's object uses of the data bucket: listing and deleting only for the declaration summaries it no longer keeps (`deleteOldSummaries`). */
+export type FileBucket = Pick<R2Bucket, "put" | "get" | "list" | "delete">;
 
 /**
  * Writes an object and reads it back: it returns, with the SHA-256 of the

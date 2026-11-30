@@ -38,6 +38,7 @@
 // cannot be thrown away, and a page never reads it.
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import type { Day } from "iamreal-protocol/date.ts";
+import type { SummaryChange, SummaryRecord } from "iamreal-protocol/declaration-summary.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { type ProofLogRecord, readRecordLine } from "iamreal-protocol/record.ts";
 import { type CardState, EMPTY_SLOT, type Kind, type PlatformKind, applyList, newCard } from "iamreal-protocol/record-rules.ts";
@@ -420,4 +421,48 @@ export function cardsOfShortId(sql: SqlStorage, scopeString: string, short: stri
       history: history.map(historyRowOf),
     };
   });
+}
+
+/**
+ * The valid records among the first `count` of the cards whose ordinals
+ * come after `after`, at most `n` cards, as the declaration summary reads
+ * them (spec/declaration-summary.md, "Input"): in the order of the cards'
+ * ordinals, which is the order of their first valid records, and each
+ * card's in `seq` order, each with the kinds the rules gave it and the
+ * account it named on each platform (`after_username`, null for a
+ * withdrawal). With the ordinal of the last card looked at, or null when
+ * none of those cards has a valid record among the first `count`: a card
+ * whose first valid record is after `count` has a later ordinal than every
+ * card before it, so none after it has one either.
+ *
+ * It reads the primary key of `view_ordinals` and, for each card, the
+ * index `view_history_card`. Records written after `count` are in the views
+ * and left out, so the answer does not change while more are written.
+ */
+export function summaryRecords(sql: SqlStorage, after: number, n: number, count: number): { last: number; records: SummaryRecord[] } | null {
+  type Row = { ordinal: number; scoped_id: string; seq: number; platform: string; date: number; kind: string; after_username: string | null };
+  const rows = sql
+    .exec<Row>(
+      `SELECT o.ordinal, h.scoped_id, h.seq, h.platform, h.date, h.kind, h.after_username
+       FROM (SELECT ordinal, scope_string, scoped_id FROM view_ordinals WHERE ordinal > ? ORDER BY ordinal LIMIT ?) AS o
+       JOIN view_history AS h INDEXED BY view_history_card ON h.scope_string = o.scope_string AND h.scoped_id = o.scoped_id
+       WHERE h.seq <= ?
+       ORDER BY o.ordinal, h.seq, h.platform`,
+      after,
+      n,
+      count,
+    )
+    .toArray();
+  if (rows.length === 0) return null;
+  const records: SummaryRecord[] = [];
+  let changes: SummaryChange[] = [];
+  rows.forEach((row, i) => {
+    // The rows of one record are one after the other: one for each platform on which it has a kind.
+    if (i === 0 || row.seq !== rows[i - 1]!.seq) {
+      changes = [];
+      records.push({ scopedId: row.scoped_id, date: row.date, changes });
+    }
+    changes.push({ platform: row.platform, kind: row.kind as Kind, username: row.after_username });
+  });
+  return { last: rows.at(-1)!.ordinal, records };
 }

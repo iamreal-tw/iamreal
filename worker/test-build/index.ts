@@ -295,6 +295,8 @@ export class ProofLog extends DeployedProofLog {
         if (key === fault.key && fault.how === "get fails") throw new Error("the test makes this read fail");
         return real.get(key);
       },
+      list: (options?: R2ListOptions) => real.list(options),
+      delete: (keys: string | string[]) => real.delete(keys),
     };
     return faulty as unknown as FileBucket;
   }

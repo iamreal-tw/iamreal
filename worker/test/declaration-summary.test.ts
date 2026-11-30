@@ -1,0 +1,185 @@
+// The declaration summary (spec/declaration-summary.md) the daily publication
+// writes beside the log directory, seen through the files of the simulated R2
+// bucket (test/harness.ts): `summary/<date>.jsonl` and `summary/latest.jsonl`,
+// written after the card state file and before the line of the date, of the
+// same moment; the summaries of dates before the last 7 are deleted.
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { parseDay } from "iamreal-protocol/date.ts";
+import { type SummaryCard, declarationSummaryWriter } from "iamreal-protocol/declaration-summary.ts";
+import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
+import { PROOF_LOG_FILE_TYPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
+
+let worker: TestWorker;
+before(async () => {
+  worker = await startWorker();
+  await worker.setVerifier("stand-in");
+});
+after(() => worker.close());
+
+/** The `Cache-Control` of everything the daily publication writes (ADR-0027). */
+const MINUTE = "public, max-age=60";
+const LATEST = "latest.jsonl";
+const FINGERPRINTS = "proof-log/fingerprints.jsonl";
+const text = (file: StoredFile | undefined): string => new TextDecoder().decode(file!.bytes);
+
+/** The files under `summary/`, by their name there. */
+async function summaries(): Promise<Map<string, StoredFile>> {
+  return new Map((await worker.files("summary/")).map((f) => [f.key.slice("summary/".length), f]));
+}
+
+/** The clock shows `time` of `date` in Taiwan, and the object's alarm rings. */
+async function alarmAt(date: string, time: string): Promise<void> {
+  await worker.setClock(tw(date, time));
+  await worker.proofLog.runAlarm();
+}
+
+/** The lines of a file. */
+const linesOf = (file: StoredFile | undefined): string[] => text(file).split("\n").slice(0, -1);
+
+/** The number of cards the card state file of a date has: the cards with a valid record among the line's records. */
+async function cardsOfDate(date: string): Promise<number> {
+  return linesOf((await worker.files("proof-log/card-state/")).find((f) => f.key === `proof-log/card-state/${date}.jsonl`)).length;
+}
+
+const d = (s: string): number => parseDay(s)!;
+/** A row of the test log's summary, by hand: spans are [username, from, to]. */
+function row(scopedId: string, first: string, last: string, accounts: Record<string, [string, string, string | null][]>): string {
+  const card: SummaryCard = {
+    scopedId,
+    first: d(first),
+    lastCardProof: d(last),
+    accounts: new Map(Object.entries(accounts).map(([p, spans]) => [p, spans.map(([username, from, to]) => ({ username, from: d(from), to: to === null ? null : d(to) }))])),
+  };
+  return declarationSummaryWriter("test")(card);
+}
+
+/** Starts the proof log's object on START's date: nothing is published on the date an object first runs. */
+async function wake(): Promise<void> {
+  assert.equal((await worker.fetch("/api/v1/fingerprint")).status, 200);
+}
+
+const notPublished = (): number => worker.logLines().filter((l) => l.includes('"proof_log_not_published"')).length;
+
+describe("the declaration summary of each date", () => {
+  test("every card with a valid record, in the order of its first one; the newest under its own name; as many rows as the card state file", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const [a, b, c] = [newCard(), newCard(), newCard()];
+    await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+    await mustSubmit(worker, await sub(worker, b, root, "test-example:bob-example", "threads:bob"), "test-example first, threads first");
+    await mustSubmit(worker, await sub(worker, a, root, "threads:carol"), "threads switch");
+    assert.deepEqual([...(await summaries()).keys()], [], "nothing is published before the date changes");
+
+    await alarmAt("2026-11-21", "00:00:00");
+    let files = await summaries();
+    assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
+    assert.equal(
+      text(files.get("2026-11-21.jsonl")),
+      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", null]] }) +
+        row(b, "2026-11-20", "2026-11-20", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", null]] }),
+    );
+    assert.equal(text(files.get(LATEST)), text(files.get("2026-11-21.jsonl")));
+    assert.equal(linesOf(files.get(LATEST)).length, await cardsOfDate("2026-11-21"));
+    for (const file of files.values()) assert.deepEqual([file.cacheControl, file.contentType], [MINUTE, PROOF_LOG_FILE_TYPE], file.key);
+
+    // Records of the next date: a switch back, a new card, and a withdrawal by leaving an account out.
+    await day(worker, 1);
+    await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads switch");
+    await mustSubmit(worker, await sub(worker, c, root, "threads:alice"), "threads first");
+    await mustSubmit(worker, await sub(worker, b, root, "test-example:bob-example"), "test-example refresh, threads withdraw");
+    const first = files;
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await summaries(), first, "nothing is published again on the same date");
+
+    await alarmAt("2026-11-22", "00:00:05");
+    files = await summaries();
+    assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", "2026-11-22.jsonl", LATEST]);
+    assert.equal(
+      text(files.get("2026-11-22.jsonl")),
+      row(a, "2026-11-20", "2026-11-21", { threads: [["alice", "2026-11-20", "2026-11-20"], ["carol", "2026-11-20", "2026-11-21"], ["alice", "2026-11-21", null]] }) +
+        row(b, "2026-11-20", "2026-11-21", { "test-example": [["bob-example", "2026-11-20", null]], threads: [["bob", "2026-11-20", "2026-11-21"]] }) +
+        row(c, "2026-11-21", "2026-11-21", { threads: [["alice", "2026-11-21", null]] }),
+    );
+    assert.equal(text(files.get(LATEST)), text(files.get("2026-11-22.jsonl")));
+    assert.deepEqual(files.get("2026-11-21.jsonl"), first.get("2026-11-21.jsonl"), "the summary of the day before stays");
+    assert.equal(linesOf(files.get(LATEST)).length, await cardsOfDate("2026-11-22"));
+    assert.equal(notPublished(), 0);
+  });
+
+  test("a proof log without a record: the empty file, under both names", async () => {
+    await freshProofLog(worker);
+    await wake();
+    await alarmAt("2026-11-21", "00:00:00");
+    const files = await summaries();
+    assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
+    for (const file of files.values()) assert.equal(file.bytes.length, 0, file.key);
+  });
+
+  test("of one moment: a record written while the summary is being written is not in it", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const [a, late] = [newCard(), newCard()];
+    await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+    await worker.setClock(tw("2026-11-20", "23:59:00"));
+    const lateRecord = await sub(worker, late, root, "threads:alice");
+    const switched = await sub(worker, a, root, "threads:bob");
+
+    await worker.proofLog.setBucketFault({ key: "summary/2026-11-21.jsonl", how: "put takes a while" });
+    await worker.setClock(tw("2026-11-21", "00:00:00"));
+    const publishing = worker.proofLog.runAlarm();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual([...(await summaries()).keys()], [], "the publication is still writing the summary");
+    // A record of a card in the summary, and one of a new card.
+    await mustSubmit(worker, switched, "threads switch");
+    await mustSubmit(worker, lateRecord, "threads first");
+    await publishing;
+    await worker.proofLog.setBucketFault(null);
+
+    const files = await summaries();
+    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] });
+    assert.equal(text(files.get("2026-11-21.jsonl")), expected);
+    assert.equal(text(files.get(LATEST)), expected);
+    assert.match(text((await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS)), /^\{"date":"2026-11-21","count":1,/);
+  });
+
+  test("no line without the summary: a summary that cannot be written stops the publication, which is made again later", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const a = newCard();
+    await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+    const before = notPublished();
+
+    await worker.proofLog.setBucketFault({ key: "summary/latest.jsonl", how: "put fails" });
+    await alarmAt("2026-11-21", "00:00:00");
+    assert.equal(notPublished(), before + 1);
+    assert.equal((await worker.files("proof-log/")).some((f) => f.key === FINGERPRINTS), false, "no line");
+    assert.deepEqual([...(await summaries()).keys()], ["2026-11-21.jsonl"], "the dated one was written, the newest not");
+
+    await worker.proofLog.setBucketFault(null);
+    await alarmAt("2026-11-21", "00:01:00");
+    const files = await summaries();
+    assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
+    assert.equal(text(files.get(LATEST)), row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }));
+    assert.equal(linesOf((await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS)).length, 1);
+  });
+
+  test("the summaries of 7 dates are kept: the date published and the 6 before; the newest and other files stay", async () => {
+    await freshProofLog(worker);
+    await wake();
+    await worker.putFile("summary/README.txt", "not a summary", MINUTE, "text/plain");
+    // A summary of a date long before, left by a publication of another time: deleted as well.
+    await worker.putFile("summary/2026-01-01.jsonl", "", MINUTE, PROOF_LOG_FILE_TYPE);
+    const dates = ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"];
+    for (const date of dates.slice(0, 7)) await alarmAt(date, "00:00:00");
+    assert.deepEqual([...(await summaries()).keys()], [...dates.slice(0, 7).map((x) => `${x}.jsonl`), "README.txt", LATEST]);
+
+    await alarmAt("2026-11-28", "00:00:00");
+    await alarmAt("2026-11-29", "00:00:00");
+    assert.deepEqual([...(await summaries()).keys()], [...dates.slice(2).map((x) => `${x}.jsonl`), "README.txt", LATEST]);
+
+    // A date on which the alarm did not ring: the 7 dates are counted back from the one published.
+    await alarmAt("2026-12-02", "00:00:00");
+    assert.deepEqual([...(await summaries()).keys()], ["2026-11-26.jsonl", "2026-11-27.jsonl", "2026-11-28.jsonl", "2026-11-29.jsonl", "2026-12-02.jsonl", "README.txt", LATEST]);
+  });
+});

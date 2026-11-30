@@ -33,6 +33,7 @@ import { now } from "#target";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
+import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declaration-summary.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
@@ -41,10 +42,27 @@ import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnD
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
-import { CACHE_DAILY, CACHE_FULL_FILE, FINGERPRINT_FILE, type FileBucket, type FileHeaders, PROOF_LOG_DIRECTORY, TYPE_JSON_LINES, TYPE_TEXT, cardStateFileKey, lengthAndSha256, readFullFile, writeAndReadBack, writeStreamAndReadBack } from "./proof-log-files.ts";
+import {
+  CACHE_DAILY,
+  CACHE_FULL_FILE,
+  FINGERPRINT_FILE,
+  type FileBucket,
+  type FileHeaders,
+  PROOF_LOG_DIRECTORY,
+  SUMMARY_LATEST,
+  TYPE_JSON_LINES,
+  TYPE_TEXT,
+  cardStateFileKey,
+  deleteOldSummaries,
+  lengthAndSha256,
+  readFullFile,
+  summaryKey,
+  writeAndReadBack,
+  writeStreamAndReadBack,
+} from "./proof-log-files.ts";
 import { PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
-import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
+import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
 
 /**
  * A challenge can be used for less than this long after it is issued
@@ -326,6 +344,24 @@ const MIN_ALARM_WAIT_MS = 1000;
  * kilobytes, however many cards there are.
  */
 const CARD_STATE_BATCH = 1000;
+
+/**
+ * How many cards of the declaration summary are read and written at a
+ * time: a row is some 150 bytes with one account, so a batch is a few
+ * hundred kilobytes, however many cards there are.
+ */
+const SUMMARY_BATCH = 1000;
+
+/** A stream of what `chunks` gives, each chunk read when the stream is pulled for it. */
+function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await chunks.next();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+  });
+}
 
 /**
  * The wait after a first failure: a minute. Long enough that a try that
@@ -1233,17 +1269,20 @@ export class ProofLog extends DurableObject<Env> {
    *   1. the last log file, which is not full, and its record hash
    *      list, over those of the day before;
    *   2. the card state file of the date;
-   *   3. the line of the date: the row of `published`, then the
+   *   3. the declaration summary of the date, the newest one, and the
+   *      summaries of earlier dates than the last 7 deleted;
+   *   4. the line of the date: the row of `published`, then the
    *      fingerprint file with it.
    *
    * - **One moment.** The count and the proof log fingerprint are read, and
    *   the card state table copied, without waiting for anything in
    *   between (`#publicationMoment`). Everything is written from that
    *   moment: the last file from the records up to the count, which never
-   *   change, and the card state file from the copy, so that it is the
+   *   change, the card state file from the copy, so that it is the
    *   states after exactly the line's `count` records (spec/record-rules.md,
-   *   "The card state file"). Records written while the bucket is written
-   *   wait for the next date. The copy is dropped when the publication
+   *   "The card state file"), and the declaration summary from the views'
+   *   rows of those records alone (spec/declaration-summary.md). Records
+   *   written while the bucket is written wait for the next date. The copy is dropped when the publication
    *   ends, whether the row was written or it broke off.
    * - **The line comes last**, and not at all if anything before it
    *   failed: every record a line covers can be downloaded when the line
@@ -1273,6 +1312,7 @@ export class ProofLog extends DurableObject<Env> {
       if (moment !== null) {
         await this.#writeLastFile(moment.count);
         await this.#writeCardStateFile(moment.date);
+        await this.#writeSummary(moment.date, moment.count);
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
         sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
@@ -1290,7 +1330,10 @@ export class ProofLog extends DurableObject<Env> {
    * fingerprint, and a copy of the card state table (`copyCards`),
    * all without waiting for anything in between. What the publication
    * writes afterwards is read from these alone: the records up to the
-   * count, which never change, and the copy.
+   * count, which never change, the copy, and the rows of the views of
+   * the records up to the count, which do not change either. Throws if
+   * the views are not at the last record: the declaration summary would be
+   * of fewer records than the line.
    */
   #publicationMoment(): { date: Day; count: number; fingerprint: string } | null {
     const sql = this.ctx.storage.sql;
@@ -1301,6 +1344,7 @@ export class ProofLog extends DurableObject<Env> {
       throw new Error("the proof log is already published for a later date than today");
     }
     const { count, fingerprint } = this.#proofLogRow();
+    if (!this.#viewsAtLastRecord || viewSeq(sql) !== count) throw new Error("the views are not at the last record: the declaration summary cannot be written");
     copyCards(sql);
     return { date, count, fingerprint };
   }
@@ -1334,15 +1378,52 @@ export class ProofLog extends DurableObject<Env> {
    */
   async #writeCardStateFile(date: Day): Promise<void> {
     const { length, sha256 } = await lengthAndSha256(this.#cardStateChunks());
-    const chunks = this.#cardStateChunks();
-    const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const next = await chunks.next();
-        if (next.done) controller.close();
-        else controller.enqueue(next.value);
-      },
-    });
+    const stream = streamOf(this.#cardStateChunks());
     await writeStreamAndReadBack(this.bucket(), cardStateFileKey(date), { stream, length, sha256 }, { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES });
+  }
+
+  /**
+   * Writes the declaration summary of `date`, the history of every card
+   * after the first `count` records (spec/declaration-summary.md), from
+   * the views, one batch of cards at a time, as the card state file is
+   * written: read twice, once for the length and the SHA-256, then as the
+   * stream that is written. Then the same bytes under the name of the
+   * newest (`SUMMARY_LATEST`), read from the file just written, and the
+   * summaries of the dates before the last 7 are deleted. A card whose
+   * history cannot be written as a row stops the publication before
+   * anything of the summary is written.
+   */
+  async #writeSummary(date: Day, count: number): Promise<void> {
+    const bucket = this.bucket();
+    const headers = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
+    const { length, sha256 } = await lengthAndSha256(this.#summaryChunks(count));
+    await writeStreamAndReadBack(bucket, summaryKey(date), { stream: streamOf(this.#summaryChunks(count)), length, sha256 }, headers);
+    const dated = await bucket.get(summaryKey(date));
+    if (dated === null) throw new Error(`${summaryKey(date)} is not in the bucket after it was written`);
+    await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, headers);
+    await deleteOldSummaries(bucket, date);
+  }
+
+  /**
+   * The declaration summary of the first `count` records, as one chunk of
+   * bytes for each batch of `SUMMARY_BATCH` cards, in the order of their
+   * ordinals (views.ts, `summaryRecords`). Like `#cardStateChunks`, each
+   * batch is read after a timer has run out, so the object takes the
+   * requests that came meanwhile.
+   */
+  async *#summaryChunks(count: number): AsyncGenerator<Uint8Array> {
+    const sql = this.ctx.storage.sql;
+    const write = declarationSummaryWriter(this.settings.kind);
+    const encoder = new TextEncoder();
+    for (let after = 0; ; ) {
+      const batch = summaryRecords(sql, after, SUMMARY_BATCH, count);
+      if (batch === null) return;
+      let text = "";
+      for (const card of summaryCards(batch.records)) text += write(card);
+      yield encoder.encode(text);
+      after = batch.last;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   /**
