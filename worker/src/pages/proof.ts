@@ -9,7 +9,8 @@ import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { type Document, type Site } from "./layout.ts";
-import { claimSentence, proofCard } from "./proof-card.ts";
+import { type CardImage } from "./card-image.ts";
+import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { ON_A_CARD, recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
@@ -151,12 +152,29 @@ const MINE = html`<section class="mine">
 </section>`;
 
 /**
+ * What the link preview's image of the page of a short ID draws
+ * (proof-page.md, section 7, 預覽圖): the card at the top of the page, for a
+ * short ID that resolves to one card that gives its place on Threads to an
+ * account now, with the amber line when the page has it under the card.
+ * None for the others, whose page has the image of every page.
+ */
+export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null {
+  if (cards.length !== 1) return null;
+  const card = cards[0]!;
+  const account = currentOf(card);
+  if (account === null) return null;
+  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: today - card.lastCardProof > RECENT_DAYS ? "three-months" : "none" };
+}
+
+/**
  * The page of the short ID `shortId` (in its one spelling) for the cards it
  * resolves to: one or more, in ascending order of scoped ID. A short ID
  * that resolves to no card has the page of `proofMissing`. The page's own
- * address is written with the site's domain (`site.host`).
+ * address is written with the site's domain (`site.host`). `image` is the
+ * link preview's image of the card when it has one (`cardImageOf`): its
+ * path with its version, and its alt text.
  */
-export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId): Document {
+export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"]): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   let content: Html;
   if (cards.length === 1) {
@@ -174,7 +192,7 @@ ${cardSections(site, card, shortId, today, true)}
 </article>`,
 )}`;
   }
-  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}` };
+  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}`, ...(image === undefined ? {} : { image }) };
 }
 
 /**

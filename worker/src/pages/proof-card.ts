@@ -83,6 +83,9 @@ export const ISLAND_FACE: CardFace = {
   art: html`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>${islandDots().map((d) => html`<circle class="dot" cx="${d.x}" cy="${d.y}" r="6"></circle>`)}`,
 };
 
+/** The check mark's drawing, in a 16 by 16 box with the stroke of the style sheet (pages.css, .proof-card .tick): TICK, and the link preview of a card (card-image.ts). */
+export const TICK_DRAWING = { box: { x: 1, y: 3.5, size: 11.5, radius: 2.5 }, tick: [{ x: 4, y: 9.2 }, { x: 7.1, y: 12.2 }, { x: 14.8, y: 1.6 }], view: 16, stroke: 1.6 } as const;
+
 /**
  * The check mark (design/DESIGN.md, 記號): a line drawing of a box with
  * rounded corners and a tick whose upper end leaves the box; in the colour of
@@ -98,10 +101,22 @@ const TICK = new Html(
  * 13 characters after the @ (size-1 to size-3); a longer one is written in
  * size-4, on up to two lines.
  */
-function accountSize(account: string): string {
+export function accountSize(account: string): "size-1" | "size-2" | "size-3" | "size-4" {
   const n = [...account].length;
   return n <= 6 ? "size-1" : n <= 9 ? "size-2" : n <= 13 ? "size-3" : "size-4";
 }
+
+/** The card's name, at its top (proof-page.md, section 1). */
+export const CARD_NAME = "島民證明";
+
+/** The card's sentence, in its two lines: broken after the comma (docs/design/principles.md, principle 4). */
+export const CARD_SAY = ["有人用一張自然人憑證，", "表示這個 Threads 帳號是台灣人"] as const;
+
+/** The two checked facts, each after its day (design/DESIGN.md, 記號). */
+export const CARD_CHECKS = ["本國國民的自然人憑證，有效", "在 Threads 只對應這個帳號"] as const;
+
+/** The card's ordinal as it writes it, in its bottom right corner. */
+export const ordinalWords = (ordinal: number): string => `第 ${thousands(ordinal)} 張`;
 
 /** What a card says: the account its holder gave the place on Threads to, the day it was last checked, its ordinal. */
 export interface CardWords {
@@ -131,13 +146,12 @@ export function proofCard(words: CardWords, { face = ISLAND_FACE, heading }: { f
   const day = formatDay(checkedOn);
   return html`<div class="proof-card face-${face.name} ink-${face.ink}">
 <svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">${face.art}</svg>
-${title}<p class="card-name">島民證明</p>
-<p class="card-say"${hidden}>有人用一張自然人憑證，<br>表示這個 Threads 帳號是台灣人</p>
+${title}<p class="card-name">${CARD_NAME}</p>
+<p class="card-say"${hidden}>${CARD_SAY[0]}<br>${CARD_SAY[1]}</p>
 <p class="card-account ${accountSize(account)}"${hidden}>@${account}</p>
 <ul class="card-checks">
-<li>${TICK}<time>${day}</time>　本國國民的自然人憑證，有效</li>
-<li>${TICK}<time>${day}</time>　在 Threads 只對應這個帳號</li>
+${CARD_CHECKS.map((check) => html`<li>${TICK}<time>${day}</time>　${check}</li>`)}
 </ul>
-<p class="card-ordinal">第 ${thousands(ordinal)} 張</p>
+<p class="card-ordinal">${ordinalWords(ordinal)}</p>
 </div>`;
 }

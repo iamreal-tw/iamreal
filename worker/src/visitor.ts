@@ -3,6 +3,8 @@
 //
 //   /                 the home page (design/copy/home.md)
 //   /p/…              the page of a card (design/copy/proof-page.md)
+//   /p/…/card.png     the link preview's image of a card, a PNG
+//                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
@@ -56,7 +58,8 @@ import { type Document, type Site, layout } from "./pages/layout.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
-import { PLATFORM, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
+import { cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
 import { verifyPage } from "./pages/verify.ts";
 import { OTHER_SCHEMA } from "./proof-log.ts";
@@ -95,10 +98,11 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
+  if (CARD_IMAGE.test(pathname)) return "card_image";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -114,11 +118,14 @@ function kindOf(pathname: string): Kind {
   return "none";
 }
 
+/** The path of a card's link preview image: /p/<short ID>/card.png. */
+const CARD_IMAGE = /^\/p\/([^/]+)\/card\.png$/;
+
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
   readonly status: number;
   readonly headers: Record<string, string>;
-  readonly body: string | null;
+  readonly body: string | Uint8Array | null;
   /** A page that loads a script of this site (the copy buttons', the demonstration's player): its policy lets scripts of this origin run. */
   readonly script?: boolean;
 }
@@ -179,10 +186,61 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   const found = await ask(() => parts.pageData.cards(short));
   if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
   try {
-    return page(site, 200, proofPage(site, short, found), { page: "card", shortId: short });
+    const image = cardImageOf(found);
+    const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
+    return page(site, 200, proofPage(site, short, found, preview), { page: "card", shortId: short });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
+}
+
+/**
+ * How long the image of a card at the address with its version may be kept:
+ * as long as a cache will, as the version changes with everything drawn on
+ * it (pages/card-image.ts, `cardImageVersion`).
+ */
+export const CARD_IMAGE_CACHE = "public, max-age=31536000, immutable";
+
+/**
+ * `GET /p/<short ID>/card.png?v=<version>`: the link preview's image of the
+ * card of a short ID that has one (pages/proof.ts, `cardImageOf`), a PNG
+ * drawn when it is asked for (#694). The short ID must be in its one
+ * spelling. With the card's version now, the image, kept by any cache for
+ * a year; and by this data centre's cache (the Cache API), so that the
+ * image of a version is drawn once there and the proof log is not asked
+ * again. With another version or none, a redirect (302) to the address
+ * with the version now: a platform that kept an old address gets the card
+ * as it is now, which says its own date. A short ID that does not read or
+ * resolves to no such card is the 404 page; only a short ID that reads is
+ * asked of the proof log.
+ */
+async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
+  const { pathname } = url;
+  const version = url.searchParams.get("v");
+  const typed = typedAfter(pathname, "/p/").replace(/\/card\.png$/, "");
+  const short = readShortIdInUrl(typed);
+  if (short === null || short !== typed) return page(site, 404, notFoundPage());
+  // Kept by the address with the version only: another query is the same image.
+  const kept = version === null ? null : new Request(`${url.origin}${cardImagePath(short, version)}`);
+  const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
+  if (kept !== null && cache !== null) {
+    const hit = await cache.match(kept);
+    if (hit !== undefined) return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE }, body: new Uint8Array(await hit.arrayBuffer()) };
+  }
+  const found = await ask(() => parts.pageData.cards(short));
+  let png: Uint8Array;
+  try {
+    const image = cardImageOf(found);
+    if (image === null) return page(site, 404, notFoundPage());
+    const now = await cardImageVersion(image);
+    if (version !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
+    png = await cardImagePng(image);
+  } catch (e) {
+    throw e instanceof Internal ? e : new Internal("render", e);
+  }
+  const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
+  if (kept !== null && cache !== null) await cache.put(kept, new Response(png, { headers }));
+  return { status: 200, headers, body: png };
 }
 
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */
@@ -284,6 +342,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
       answer = { ...told, headers: { ...told.headers, "Cache-Control": "no-store", "Retry-After": String(RETRY_AFTER_SECONDS) } };
     } else if (kind === "home") answer = await home(site, parts);
     else if (kind === "card") answer = await card(site, parts, pathname);
+    else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);
