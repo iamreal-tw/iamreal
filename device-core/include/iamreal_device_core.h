@@ -253,9 +253,9 @@ int32_t idc_min_app(const uint8_t *config, size_t config_len, uint32_t client, u
  * card's ordinal, for the text the app suggests for sharing, or null when
  * it is not a count of at least 1. card_image_version is the version of the
  * card page's link preview, for the link the app suggests for sharing
- * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. kinds is what the server says the record is on
- * each platform, in ascending order of platform, or null when they cannot
- * be read; account_cards is null when it is not a count. mismatches is the
+ * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. kinds is
+ * what the server says the record is on each platform, in ascending order
+ * of platform, or null when they cannot be read; account_cards is null when it is not a count. mismatches is the
  * platforms on which kinds differs from the rows (another kind, another
  * account, or only one of the two has the platform), in ascending order;
  * empty when kinds is null.

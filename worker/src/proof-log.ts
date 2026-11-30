@@ -894,7 +894,7 @@ export class ProofLog extends DurableObject<Env> {
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
         kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
         // As pageCards reads it, in the views the record leaves.
-        page: record.scopeString === scopeOf(this.settings.kind) ? { today: taiwanDay(now().getTime()), cards: cardsOfShortId(sql, record.scopeString, shortId(record.scopedId)) } : null,
+        page: record.scopeString === scopeOf(this.settings.kind) ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
       };
     });
     return { outcome: "written", record: written };
@@ -941,7 +941,12 @@ export class ProofLog extends DurableObject<Env> {
   /** The cards of a short ID in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
   pageCards(shortId: string): CardsOfShortId {
     this.#checkViews();
-    return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), shortId) };
+    return this.#cardsOfShortId(shortId);
+  }
+
+  /** What `pageCards` answers, read from the views as they are: the page of a card, and the version of its preview in a record's answer (api.ts). */
+  #cardsOfShortId(short: string): CardsOfShortId {
+    return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), short) };
   }
 
   /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */

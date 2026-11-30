@@ -263,10 +263,10 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The version in the address of the card page's link preview, as the page computes it (visitor.ts), for the link
   // the device suggests for sharing (spec/records-response.md); none when the page has no image of its own.
   const image = page === null ? null : cardImageOf(page);
-  const cardImage = image === null ? null : await cardImageVersion(image);
+  const version = image === null ? null : await cardImageVersion(image);
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: cardImage, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
   };
 }
 
