@@ -22,7 +22,7 @@ interface Section {
 /** Section 1: the title, then its paragraphs. */
 const OPENING: readonly string[] = [
   "隱私權說明",
-  "最後修改：2026-11-30",
+  "最後修改：2026-12-01",
   "本說明介紹我們透過 iamreal.tw（以下簡稱本網站）和 app 蒐集哪些資料、公開哪些資料、不蒐集哪些資料、保存多久，以及你可以行使的權利。我們蒐集這些資料，是為了維持一份任何人皆可獨立驗證的公開的證明紀錄、讓本網站正常運作、防止濫用，以及了解及回覆你送出的回饋。",
   "本說明也適用於測試網站 test.iamreal.tw 和 test-data.iamreal.tw。",
   "維護者：Opass Chang 與他所信任的維護者\n聯絡信箱：th33ts@gmail.com",
