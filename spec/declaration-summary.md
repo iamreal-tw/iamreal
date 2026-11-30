@@ -95,8 +95,13 @@ kept are not part of this specification.
 `count` records**, `count` being the one in the fingerprint file's line of
 the same date ([`record.md`](record.md), "The published proof log"). The
 count is not written in the file, and every line of the file is a card. The
-server reads the count at one moment and writes the summary and then the
-fingerprint line from it, as it does the card state file.
+server writes the summary after the line, from the line's count.
+
+**A date may have a line and no summary.** A summary the server could not
+write is not held against the line: the line is published all the same, and
+once a later line is written the summary of the earlier date is not written
+any more. A reader who wants the newest summary takes the newest one there
+is, not the one of a given date.
 
 **Which cards.** Every card that has a valid record among those records has
 one row, and no other card has one. A card that has withdrawn everything
@@ -197,6 +202,9 @@ of them has. Any difference fails the comparison.
 
 **A re-verifier that has applied the rules to fewer than `count` records**
 does not compare the summary yet. That is not a failure.
+
+**A date without a summary** has nothing to compare. That is not a failure
+either.
 
 There is no other check. The file is compared as bytes and not read first:
 another spelling, a key more, a row out of order, a card left out or a card

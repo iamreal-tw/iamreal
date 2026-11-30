@@ -1,8 +1,9 @@
 // The declaration summary (spec/declaration-summary.md) the daily publication
 // writes beside the log directory, seen through the files of the simulated R2
 // bucket (test/harness.ts): `summary/<date>.jsonl` and `summary/latest.jsonl`,
-// written after the card state file and before the line of the date, of the
-// same moment; the summaries of dates before the last 7 are deleted.
+// written after the line of the date, of the line's count; a summary that
+// cannot be written does not hold the line up; the summaries of dates before
+// the last 7 are deleted.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
@@ -60,6 +61,12 @@ async function wake(): Promise<void> {
 }
 
 const notPublished = (): number => worker.logLines().filter((l) => l.includes('"proof_log_not_published"')).length;
+const notWritten = (): number => worker.logLines().filter((l) => l.includes('"summary_not_written"')).length;
+
+/** The fingerprint file. */
+async function fingerprints(): Promise<StoredFile | undefined> {
+  return (await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS);
+}
 
 describe("the declaration summary of each date", () => {
   test("every card with a valid record, in the order of its first one; the newest under its own name; as many rows as the card state file", async () => {
@@ -143,25 +150,63 @@ describe("the declaration summary of each date", () => {
     assert.match(text((await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS)), /^\{"date":"2026-11-21","count":1,/);
   });
 
-  test("no line without the summary: a summary that cannot be written stops the publication, which is made again later", async () => {
+  test("a summary that cannot be written does not hold the line up, and is tried again of the line's count", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
     const a = newCard();
     await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
-    const before = notPublished();
+    const [published, failed] = [notPublished(), notWritten()];
 
     await worker.proofLog.setBucketFault({ key: "summary/latest.jsonl", how: "put fails" });
     await alarmAt("2026-11-21", "00:00:00");
-    assert.equal(notPublished(), before + 1);
-    assert.equal((await worker.files("proof-log/")).some((f) => f.key === FINGERPRINTS), false, "no line");
+    assert.equal(notPublished(), published);
+    assert.equal(notWritten(), failed + 1);
+    assert.equal(linesOf(await fingerprints()).length, 1, "the line is written");
+    assert.equal(await cardsOfDate("2026-11-21"), 1, "and the card state file");
     assert.deepEqual([...(await summaries()).keys()], ["2026-11-21.jsonl"], "the dated one was written, the newest not");
 
+    // Tried again a minute later, of the line's count: the record written meanwhile is not in it.
     await worker.proofLog.setBucketFault(null);
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     await alarmAt("2026-11-21", "00:01:00");
     const files = await summaries();
+    const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] });
     assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", LATEST]);
-    assert.equal(text(files.get(LATEST)), row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }));
-    assert.equal(linesOf((await worker.files("proof-log/")).find((f) => f.key === FINGERPRINTS)).length, 1);
+    assert.equal(text(files.get("2026-11-21.jsonl")), expected);
+    assert.equal(text(files.get(LATEST)), expected);
+    assert.equal(notWritten(), failed + 1);
+  });
+
+  test("a date whose summary is never written is skipped: the newest stays the one before, and the next date's is written", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const [a, b] = [newCard(), newCard()];
+    await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+    await alarmAt("2026-11-21", "00:00:00");
+    const first = (await summaries()).get(LATEST);
+    const [published, failed] = [notPublished(), notWritten()];
+
+    await day(worker, 1);
+    await mustSubmit(worker, await sub(worker, b, root, "threads:bob"), "threads first");
+    await worker.proofLog.setBucketFault({ key: "summary/2026-11-22.jsonl", how: "put fails" });
+    await alarmAt("2026-11-22", "00:00:00");
+    await alarmAt("2026-11-22", "00:01:00");
+    await alarmAt("2026-11-22", "23:59:00");
+    assert.ok(notWritten() > failed + 1, "tried again during the date");
+    assert.deepEqual([...(await summaries()).keys()], ["2026-11-21.jsonl", LATEST]);
+    assert.deepEqual((await summaries()).get(LATEST), first, "the newest stays the one before");
+    assert.equal(linesOf(await fingerprints()).length, 2, "the line of the date is written all the same");
+
+    await worker.proofLog.setBucketFault(null);
+    await alarmAt("2026-11-23", "00:00:00");
+    const files = await summaries();
+    assert.deepEqual([...files.keys()], ["2026-11-21.jsonl", "2026-11-23.jsonl", LATEST], "the date skipped has none");
+    const expected =
+      row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] }) + row(b, "2026-11-21", "2026-11-21", { threads: [["bob", "2026-11-21", null]] });
+    assert.equal(text(files.get("2026-11-23.jsonl")), expected);
+    assert.equal(text(files.get(LATEST)), expected);
+    assert.equal(linesOf(await fingerprints()).length, 3);
+    assert.equal(notPublished(), published);
   });
 
   test("the summaries of 7 dates are kept: the date published and the 6 before; the newest and other files stay", async () => {
