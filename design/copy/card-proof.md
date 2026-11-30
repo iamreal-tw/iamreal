@@ -1328,14 +1328,14 @@ iamreal.tw/p/7K2Q9FM4XD
 - 「分享到 Threads」打開 Threads 的發文畫面，預先填好下面這段文字（Threads 的 web intent，`https://www.threads.com/intent/post?text=…`，見 Meta 的 [Web intents](https://developers.facebook.com/docs/threads/threads-web-intents) 說明）：
 
   ```
-  我剛剛換了第 128 張島民證明，宣告本帳號背後是一名台灣人。
+  我換到了第 128 張島民證明，宣告本帳號背後是一名台灣人。
   iamreal.tw/p/7K2Q9FM4XD
   ```
 
   `128` 是同一個順序號碼。沒有號碼時，第一行換成：
 
   ```
-  我剛剛換了一張島民證明，宣告本帳號背後是一名台灣人。
+  我換到了一張島民證明，宣告本帳號背後是一名台灣人。
   ```
 
   第二行是這張島民證明的網址，帶 `https://`，網域是這個網站的（測試網站是 `test.iamreal.tw`）。兩行都放在 `text` 裡，不用 `url`（那是連結的附件，網址不一定出現在貼文的文字裡）
