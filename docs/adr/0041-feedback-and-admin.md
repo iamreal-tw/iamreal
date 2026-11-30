@@ -13,7 +13,7 @@ status: accepted
 - **使用者填的**：內文最多 4,000 字；選填的 email；最多三張 PNG 或 JPEG。
 - **自動帶的**：客戶端（`web`、`android`、`ios`）；app 的版本和 build 號碼，網頁版是瀏覽器和版本；作業系統和版本；手機型號。格式照使用統計的表檢查（`spec/counts.md`；build 號碼使用統計不帶，格式在 `docs/api/feedback.md`），不合的那一欄不收。
 - **截圖在裝置上重新編碼再送**：EXIF 裡的定位、拍攝的裝置跟著拿掉；長邊縮到 2,000 像素、每張 1 MB 以內。後端檢查檔頭確實是 PNG 或 JPEG，大小超過的整份不收。
-- **附圖的地方寫明**：截圖可能拍到真實姓名、PIN 的長度等個資，介意請先自行馬賽克；維護者處理時，可能把回饋的文字和截圖交給 AI 工具。不做自動偵測：OCR 會漏，而且會讓人以為有人替他擋了（`docs/design/principles.md` 原則 3）。
+- **附圖的地方寫明**：維護者處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意請先自行馬賽克。畫面上不舉個資的例子；其餘（收什麼、留多久、誰看得到）寫在隱私權說明，表單上用一行連過去。不做自動偵測：OCR 會漏，而且會讓人以為有人替他擋了（`docs/design/principles.md` 原則 3）。
 - **app 不擋截圖。** Android 的 `FLAG_SECURE` 擋得住過卡第 3 步（畫面上有姓名），iOS 擋不住；只擋一邊，提醒還是要寫，持卡人想截那一步回報問題時反而截不到。
 
 ## 不和過卡連起來
@@ -76,7 +76,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 回饋的每一個欄位都是陌生人送來的。
 
 - 內文、裝置的欄位一律當文字顯示，不解讀 HTML 或 Markdown；`Content-Security-Policy` 和訪客的頁面一樣嚴，沒有行內的程式，不載入外部的資源。
-- 會改東西的動作（改狀態、刪除、停止和恢復收過卡）只接受同一個網站送來的請求，檢查 `Origin` 或 `Sec-Fetch-Site`：別的網站不能借維護者的登入替他按。
+- 會改東西的動作（改狀態、刪除、停止和恢復收過卡）不接受別的網站送來的請求，檢查 `Origin` 或 `Sec-Fetch-Site`：別的網站不能借維護者的登入替他按。維護者的請求兩個都沒帶也拒絕；AI 的請求（AI 能做的只有改狀態）兩個都沒帶時接受。身分由 Worker 照 Access 傳來的 JWT 分，不看請求帶不帶 `Origin`、`Sec-Fetch-Site` 或 service token 的標頭；AI 的用法是每個請求從命令列帶 service token 的兩個標頭、不保存 cookie。照這個用法，AI 的登入不在任何瀏覽器裡；萬一在，瀏覽器跨站送出時帶的 `Sec-Fetch-Site` 或 `Origin` 照樣讓 Worker 拒絕（`worker/README.md`「為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin」）。
 - 截圖送給後台時帶 `X-Content-Type-Options: nosniff`，型別只會是收的時候檢查過的那兩種。
 - 後台的程式放在自己的目錄。測試列出後台的每一條路徑，逐一確認：沒有有效的 JWT、從別的網站送來、出現在其他網域，都被拒絕；service token 做不到上表沒有勾的事。新增一條路徑沒列進測試，測試就失敗。
 - 程式放在公開庫，和其餘的後端一起。擋人的是 Access 和 Worker 的檢查，不是看不到程式；「90 天刪除」「IP 不存」「回饋不帶過卡裝置編號」要靠公開的程式才查得到。保密的是 Access 的名單（在 Cloudflare 的儀表板）、service token、回饋本身和給 agent 的規則。

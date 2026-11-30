@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The top of every screen: the mark of the test log, then the mark and
+/// The top of every screen: the mark of the test site, then the mark and
 /// the service's name, or the way back; on the right, a link.
 struct AppHeader: View {
     /// The service's name, where there is no way back.
@@ -11,7 +11,7 @@ struct AppHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ScreenCopy.testProofLog)
+            Text(ScreenCopy.testSite)
                 .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
                 .foregroundColor(Theme.ink.color)
                 .padding(.horizontal, 8)
@@ -62,6 +62,23 @@ enum Parts {
         SwiftUI.Button(action: action) {
             Text(text).font(Theme.body(Theme.sizeBody)).underline().foregroundColor(Theme.you.color)
                 .frame(minHeight: Theme.minTarget.value)
+        }
+    }
+
+    /// A sentence with a link in it: only the link looks like one, as on
+    /// Android; the words around it are the text's (design/DESIGN.md, the
+    /// components: links). `small`: in small print, as a note.
+    static func linkedSentence(_ before: String, _ link: String, _ after: String, small: Bool = false, action: @escaping () -> Void) -> some View {
+        let size = small ? Theme.sizeSmall : Theme.sizeBody
+        let colour = small ? Theme.mute.color : Theme.ink.color
+        return SwiftUI.Button(action: action) {
+            (Text(before).foregroundColor(colour)
+                + Text(link).font(Theme.body(size, Theme.weightHeading)).underline().foregroundColor(Theme.you.color)
+                + Text(after).foregroundColor(colour))
+                .font(Theme.body(size))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
         }
     }
 
@@ -142,9 +159,6 @@ struct ScheduleView: View {
                 .lineSpacing(Theme.spacing(Theme.leadingTitle, Theme.sizeTitle))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 28)
-            Text(screen.lead).font(Theme.body(Theme.sizeBody))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
 
             Parts.label(screen.howOften).padding(.top, 32)
             Divider().overlay(Theme.line.color)

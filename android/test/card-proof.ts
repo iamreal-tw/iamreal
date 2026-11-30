@@ -1536,8 +1536,12 @@ async function keptFeedback(): Promise<Kept[]> {
   return (await res.json()) as Kept[];
 }
 
-/** The form's sentences, as design/copy/app.md has them, top to bottom; the count, the device's and the request ID's apart. */
-const FORM = ["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note", "screenshots_made", "who", "privacy", "send"].map((k) => app(`feedback.${k}`));
+/** The form's sentences, as design/copy/app.md has them, top to bottom; the count's and the request ID's apart. */
+const FORM = [
+  ...["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note"].map((k) => app(`feedback.${k}`)),
+  app("feedback.privacy_line", { privacy: app("feedback.privacy") }),
+  app("feedback.send"),
+];
 
 /** Waits until the screen has a node that `match`es, or stops with what it shows. */
 async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
@@ -1584,7 +1588,6 @@ async function feedbackForms(): Promise<void> {
   const model = emulator.shell("getprop ro.product.model").trim();
   // The fake build's version, `dev`, is no version and is left out; its build number, the development build's, is sent (docs/api/feedback.md, "A build number").
   const device = { client: "android", os_version: release, app_build: DEV_BUILD, model };
-  const deviceLine = app("feedback.device", { device: [app("feedback.client_android"), app("feedback.app_build", { app_build: DEV_BUILD }), app("feedback.os", { os: `Android ${release}` }), app("feedback.model", { model })].join(say("confirm.platform_separator")) });
   const big = photo(4000, 3000, 25.0478, 121.5319);
   check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
   mkdirSync(out, { recursive: true });
@@ -1601,7 +1604,9 @@ async function feedbackForms(): Promise<void> {
   shot("feedback");
   {
     const s = wholeScreen();
-    shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 }), deviceLine]);
+    shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 })]);
+    // What is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
+    check(!s.includes(model), `the feedback form: the phone's model is not shown (${model})`);
     check(!s.includes(app("feedback.request_note")), "the feedback form, from the settings: no sentence of a request ID");
     check(field("feedback-message").text === "", "the feedback form, from the settings: the box is empty");
     check(!field("feedback-send").enabled, "the feedback form: nothing written, 送出 cannot be pressed");
@@ -1629,6 +1634,8 @@ async function feedbackForms(): Promise<void> {
   const MESSAGE = "step_3_keeps_turning";
   emulator.tap(field("feedback-message"));
   emulator.type(MESSAGE);
+  // The keyboard down first: with it up, the email's field can be behind it, and a swipe to scroll lands on the keyboard.
+  hideKeyboard();
   emulator.tap(field("feedback-email"));
   emulator.type("alice");
   hideKeyboard();
@@ -1690,7 +1697,7 @@ async function feedbackForms(): Promise<void> {
   const first = `${app("feedback.request_line", { request_id: REQUEST_ID })}\n\n`;
   {
     const s = wholeScreen();
-    shows(s, "the feedback form, from 回報問題,", [app("feedback.request_note"), deviceLine]);
+    shows(s, "the feedback form, from 回報問題,", [app("feedback.request_note")]);
     check(field("feedback-message").text.startsWith(app("feedback.request_line", { request_id: REQUEST_ID })), `the text's first line is the request ID: ${JSON.stringify(field("feedback-message").text)}`);
   }
   hideKeyboard();
@@ -1790,7 +1797,7 @@ async function reminderOffered(shortId: string): Promise<void> {
   await waitText(say("app_done.reminder_set"), "step 7 again, from step 8", 10_000);
   check(textsOf(visible()).includes(step(7)), "step 8: 上一步 goes back to step 7");
   press(say("app_done.reminder_set"));
-  await waitText(app("reminder.from_today"), "the screen of the interval and the time");
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time");
   check(!/<string/.test(reminderStored()), "設定提醒 stores nothing of the reminder: the screen of the interval and the time does, on 開啟提醒");
   const next = (weeks: number): string => app("reminder.next", { day: dayText(weeksAfter(today, weeks)), time: NINE });
   {
@@ -1798,7 +1805,7 @@ async function reminderOffered(shortId: string): Promise<void> {
     await designShot("app-reminder-2-schedule-phone.png");
     const s = wholeScreen();
     shows(s, "the screen of the interval and the time", [
-      app("reminder.title"), app("reminder.from_today"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
+      app("test_site.mark"), app("reminder.title"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
       app("reminder.weeks_26"), app("reminder.pick_date"), app("reminder.when"), app("reminder.time"), NINE, app("reminder.change"), next(12),
       app("reminder.turn_on"), app("reminder.cancel"),
     ]);
@@ -1817,7 +1824,7 @@ async function reminderOffered(shortId: string): Promise<void> {
   // 設定提醒, then 開啟提醒 there as it opens: the defaults (this Android asks nothing before it lets an app notify), and back to
   // step 7, which waits for 下一步.
   press(say("app_done.reminder_set"));
-  await waitText(app("reminder.from_today"), "the screen of the interval and the time, again");
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, again");
   press(app("reminder.turn_on"));
   await remindOn("first-on", today, "card-proof-app-7-reminder-on-phone.png");
   check(storedDay() === weeksAfter(today, 12), `the phone stores the day of the next reminder: ${storedDay()}`);
@@ -1838,9 +1845,9 @@ async function settingsFromLastStep(): Promise<void> {
     await designShot("app-settings-phone.png");
     const s = wholeScreen();
     shows(s, "the settings", [
-      app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
+      app("test_site.mark"), app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
       app("settings.next"), dayText(weeksAfter(today, 12)), app("settings.about"), app("settings.version"), app("settings.faq"),
-      app("settings.privacy"), app("settings.source"),
+      app("settings.privacy"),
     ]);
     check(field("version").text === "dev", `the settings show the build's version: ${field("version").text}`);
   }

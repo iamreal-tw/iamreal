@@ -1,5 +1,6 @@
 // The admin's pages (ADR-0041, "管理後台"): the list of feedback, one
-// feedback with the form of its marks, and the admin's style sheet. They are
+// feedback with the form of its marks, the page of the switch that stops
+// taking card proofs, and the admin's style sheet. They are
 // the maintainers' pages, not the public's, so their words are written here
 // and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
@@ -12,7 +13,12 @@
 // A screenshot is an <img> of the admin's own address for it, which answers
 // it as one of the two types it was checked as when it was received, with
 // nosniff (index.ts): a file that only says it is an image is not a page.
+//
+// How they look is the style sheet's (style.ts); the markup only names the
+// parts. A row of the list is one link, so it has the feedback's issues as
+// text, not as links of their own.
 import { type Html, html } from "../pages/html.ts";
+import { PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 
@@ -60,10 +66,14 @@ export function deletion(received: string, now: Date): { day: string; daysLeft: 
 /** How long until it is deleted: 今天, or 還有 N 天. */
 const untilText = (daysLeft: number): string => (daysLeft === 0 ? "今天" : `還有 ${daysLeft} 天`);
 
-const issueLinks = (issues: readonly number[]): Html[] => issues.map((n) => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`);
+/** An issue as a link to it, on the page of one feedback. */
+const issueLink = (n: number): Html => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`;
+/** An issue as text, in a row of the list, which is a link itself. */
+const issueText = (n: number): Html => html`#${n}`;
 
-/** The marks of a feedback in one line: its state, its issues, whether it was replied to. */
-const marksLine = (m: Marks): Html => html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${issueLinks(m.issues)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
+/** The marks of a feedback in one line: its state as a label, its issues each as `issue` writes it, whether it was replied to. */
+const marksLine = (m: Marks, issue: (n: number) => Html): Html =>
+  html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${m.issues.map(issue)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
 
 function layout(title: string, host: string, body: Html): string {
   return html`<!doctype html>
@@ -76,7 +86,7 @@ function layout(title: string, host: string, body: Html): string {
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<header><a href="/admin/">管理後台</a> <span class="host">${host}</span></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/card-proofs">停止收過卡</a></div></header>
 <main>
 ${body}
 </main>
@@ -92,24 +102,25 @@ export interface ListItem extends Listed {
 
 /** The list (`GET /admin/`): the feedback of one filter, a page of them, oldest first, and the address of the next page if there is one. */
 export function listPage(host: string, filter: (typeof FILTERS)[number], total: number, items: readonly ListItem[], next: string | null, now: Date): string {
-  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong>${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
+  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
   const rows = items.map((item) => {
     const received = receivedOf(item.name);
-    return html`<li>
-<p><a href="/admin/feedback/${item.name}">${shortTime(received)}</a> · ${marksLine(item.marks)} · ${untilText(deletion(received, now).daysLeft)}刪除</p>
-<p class="opening">${item.opening ?? "（已經刪除）"}</p>
-</li>`;
+    const opening = item.opening === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${item.opening}</span>`;
+    return html`<li><a class="row" href="/admin/feedback/${item.name}">
+<span class="when">${shortTime(received)}</span><span class="sep"> · </span><span class="marks">${marksLine(item.marks, issueText)}</span><span class="sep"> · </span><span class="until">${untilText(deletion(received, now).daysLeft)}刪除</span>
+${opening}
+</a></li>`;
   });
   return layout(
     "回饋",
     host,
     html`<h1>回饋</h1>
 <nav class="filters">${filters}</nav>
-<p>${filter.name}：${total} 份，舊的在前。</p>
-${items.length > 0 ? html`<ol class="feedback">
+<p class="count">${filter.name}：${total} 份，舊的在前。</p>
+${items.length > 0 ? html`<ol class="rows">
 ${rows}
 </ol>` : html``}
-${next !== null ? html`<p><a href="${next}">下一頁</a></p>` : html``}`,
+${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : html``}`,
   );
 }
 
@@ -128,34 +139,56 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
   return layout(
     "一份回饋",
     host,
-    html`<p><a href="/admin/">回到清單</a></p>
+    html`<p><a class="back" href="/admin/">回到清單</a></p>
+<div class="head">
 <h1>${shortTime(f.received)} 收到的回饋</h1>
-<p>${marksLine(f.marks)}</p>
-<p>${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+<p class="marks">${marksLine(f.marks, issueLink)}</p>
+<p class="due">${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+</div>
+<div class="one">
+<div>
+<section class="panel">
 <h2>內文</h2>
 <pre class="message">${f.message}</pre>
+</section>
+<section class="panel">
 <h2>Email</h2>
-<p>${f.email ?? "沒有填"}</p>
+${f.email !== null ? html`<p>${f.email}</p>` : html`<p class="none">沒有填</p>`}
+</section>
+<section class="panel">
 <h2>裝置</h2>
 ${device.length > 0 ? html`<table class="device">
 ${device}
-</table>` : html`<p>沒有帶</p>`}
+</table>` : html`<p class="none">沒有帶</p>`}
+</section>
+<section class="panel">
 <h2>截圖</h2>
-${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p>沒有附</p>`}
+${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p class="none">沒有附</p>`}
+</section>
+</div>
+<aside>
+<section class="panel">
 <h2>處理狀態</h2>
 <form method="post" action="/admin/feedback/${name}/state">
 <fieldset><legend>狀態</legend>
+<div class="choices">
 ${states}
+</div>
 </fieldset>
-<p><label>issue 編號（用逗號或空白隔開，可以不只一個）<br><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label></p>
-<p><label><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label></p>
+<label class="field"><span>issue 編號（用逗號或空白隔開，可以不只一個）</span><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label>
+<label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
 <p><button type="submit">存下</button></p>
 </form>
+</section>
+<section class="panel delete">
 <h2>提早刪除</h2>
 <form method="post" action="/admin/feedback/${name}/delete">
-<p><label><input type="checkbox" name="confirm" value="yes" required> 刪除這一份回饋和它的處理狀態。刪了就救不回來。</label></p>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> 刪除這一份回饋和它的處理狀態。刪了就救不回來。</label>
 <p><button type="submit">刪除</button></p>
-</form>`,
+</form>
+</section>
+</aside>
+</div>`,
   );
 }
 
@@ -163,27 +196,62 @@ ${states}
 export function problemPage(host: string, problem: string, back: string): string {
   return layout("沒有存下", host, html`<h1>沒有存下</h1>
 <p>${problem}</p>
-<p><a href="${back}">回上一頁</a></p>`);
+<p><a class="back" href="${back}">回上一頁</a></p>`);
 }
 
-/** The admin's style sheet (`GET /admin/admin.css`). */
-export const ADMIN_CSS = `body { margin: 0 auto; max-width: 48rem; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.6; color: #1a1a1a; background: #fff; }
-header { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid #ccc; padding-bottom: .5rem; }
-header .host { color: #666; font-size: .875rem; }
-h1 { font-size: 1.5rem; }
-h2 { font-size: 1.125rem; margin-top: 2rem; }
-.filters { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-ol.feedback { padding-left: 1.5rem; }
-ol.feedback li { margin-bottom: 1rem; }
-ol.feedback p { margin: 0; }
-.opening { color: #444; overflow-wrap: anywhere; }
-.state { font-weight: 600; }
-.state-new { color: #b00020; }
-.state-pending { color: #8a5a00; }
-pre.message { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; background: #f5f5f5; padding: .75rem; border-radius: 4px; }
-.screenshots { display: flex; flex-direction: column; gap: 1rem; }
-.screenshots img { display: block; max-width: 100%; height: auto; border: 1px solid #ccc; }
-table.device th { text-align: left; padding-right: 1rem; font-weight: normal; color: #666; }
-fieldset { border: none; padding: 0; display: flex; gap: 1rem; flex-wrap: wrap; }
-input[type="text"] { width: 100%; max-width: 20rem; }
-`;
+/** What the page of the switch shows: the admin's switch, and the setting CARD_PROOFS_PAUSED as it is. */
+export interface Switches {
+  readonly adminPaused: boolean;
+  /** The setting's value: `"true"` stops, `"false"` or none does not. */
+  readonly setting: string | undefined;
+}
+
+/** Whether a switch stops: 停止, or 照常. */
+const stateOf = (paused: boolean): Html => (paused ? html`<span class="state state-new">停止</span>` : html`<span class="state">照常</span>`);
+
+/**
+ * The switch (`GET /admin/card-proofs`, ADR-0041, "停止和恢復收過卡"): the
+ * two switches and what they come to, and the form that turns the admin's,
+ * with the reason that goes in the public file.
+ */
+export function cardProofsPage(host: string, s: Switches): string {
+  const settingPaused = s.setting === "true";
+  // A value that is neither stops card proofs too: the API answers nothing but 500 (settings.ts).
+  const settingStops = s.setting !== undefined && s.setting !== "false";
+  const turn = s.adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
+  const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(settingPaused) : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
+  return layout(
+    "停止收過卡",
+    host,
+    html`<div class="head">
+<h1>${s.adminPaused || settingStops ? "現在停止收過卡" : "現在照常收過卡"}</h1>
+<p class="due">兩個開關任一個是停止就停。</p>
+</div>
+<div class="one">
+<div>
+<section class="panel">
+<h2>兩個開關</h2>
+<table class="device">
+<tr><th>管理後台的開關</th><td>${stateOf(s.adminPaused)}</td></tr>
+<tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
+</table>
+<p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
+</section>
+<section class="panel">
+<h2>公開檔</h2>
+<p>每一次從管理後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
+</section>
+</div>
+<aside>
+<section class="panel">
+<h2>${turn.name}</h2>
+<form method="post" action="/admin/card-proofs/${turn.path}">
+<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
+${s.adminPaused && settingStops ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
+<p><button type="submit">${turn.name}</button></p>
+</form>
+</section>
+</aside>
+</div>`,
+  );
+}

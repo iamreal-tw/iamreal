@@ -46,8 +46,6 @@ import java.util.concurrent.Executors
 internal class FeedbackModel(
     /** design/copy/app.json. */
     val app: Copy,
-    /** design/copy/card-proof.json: the `、` between the device's parts (confirm.platform_separator). */
-    private val card: Copy,
     private val device: Device,
     /** Sends the request, blocking: null when it was kept ([tw.iamreal.app.backend.Backend.feedback]). */
     private val send: (Feedback.Request) -> ServerException?,
@@ -183,22 +181,6 @@ internal class FeedbackModel(
             }
         }
     }
-
-    /** What is sent of the phone, as the form says it: `Android app、app 版本 2026.11.30、build 號碼 1000042、作業系統 Android 14、手機型號 SM-S918B`. */
-    val deviceLine: String
-        get() = listOfNotNull(
-            app.say("feedback.client_android"),
-            device.appVersion?.let { app.say("feedback.app_version", "app_version" to it) },
-            device.appBuild?.let { app.say("feedback.app_build", "app_build" to it) },
-            // No version, no part: as app.md has it, and as iOS writes it.
-            device.osVersion?.let { app.say("feedback.os", "os" to "$ANDROID $it") },
-            device.model?.let { app.say("feedback.model", "model" to it) },
-        ).joinToString(card.say("confirm.platform_separator"))
-
-    private companion object {
-        /** The name of the system (design/copy/feedback.md, the table of names: `android`). */
-        const val ANDROID = "Android"
-    }
 }
 
 /** A box framed in ink, as the card proof's fields are. */
@@ -216,7 +198,7 @@ private val fieldStyle = TextStyle(color = Colours.ink, fontSize = Type.sizeBody
 @Composable
 internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, pick: (most: Int) -> Unit, privacy: () -> Unit) {
     val a = f.app
-    Page("feedback", { BackBar(back, onBack) }) {
+    Page("feedback", { BackBar(a.say("test_site.mark"), back, onBack) }) {
         Title(a.say("feedback.title"))
         if (f.received) {
             Body(a.say("feedback.received"), Modifier.testTag("feedback-received"))
@@ -261,7 +243,6 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
             Subhead(a.say("feedback.screenshots"))
             Button(a.say("feedback.pick"), Modifier.fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
             Small(a.say("feedback.screenshots_note"))
-            Small(a.say("feedback.screenshots_made"))
             Column(Modifier.fillMaxWidth()) {
                 for (i in f.shots.indices) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -272,11 +253,8 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
                 }
             }
         }
-        Body(a.say("feedback.device", "device" to f.deviceLine), Modifier.padding(top = 8.dp).testTag("feedback-device"))
-        Column(Modifier.fillMaxWidth()) {
-            Small(a.say("feedback.who"))
-            Link(a.say("feedback.privacy"), Modifier.testTag("feedback-privacy"), size = Type.sizeSmall) { privacy() }
-        }
+        // On its own line above 送出; what is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
+        LinkInSentence(a.say("feedback.privacy_line", "privacy" to a.say("feedback.privacy")), a.say("feedback.privacy"), "feedback-privacy", small = true) { privacy() }
         f.problem?.let { Problem(a.say(it), Modifier.testTag("feedback-problem")) }
         Actions {
             Button(if (f.sending) a.say("feedback.sending") else a.say("feedback.send"), Modifier.fillMaxWidth().testTag("feedback-send"), primary = true, enabled = f.canSend) { f.submit() }

@@ -132,8 +132,9 @@ const SCREENSHOT_LONG_SIDE = 2000;
 //
 // One request, to `POST /api/v1/feedback` of this site, when the button is
 // pressed: the text, the email if one was written, and the device's fields
-// the page shows before it is sent, as JSON; with the screenshots made here,
-// if any, in a form of the two (docs/api/feedback.md). Nothing else: no ID of
+// (the privacy page says which; the form does not list them), as JSON; with
+// the screenshots made here, if any, in a form of the two
+// (docs/api/feedback.md). Nothing else: no ID of
 // any kind, nothing kept in the browser, nothing of the page's address. The
 // answer is read for its status and its error code only.
 //
@@ -151,20 +152,16 @@ if (form !== null) {
   const button = form.querySelector('button[type="submit"]');
   const counter = form.querySelector("[data-count]");
   const errorLine = form.querySelector("[data-error]");
-  const deviceLine = form.querySelector("[data-device]");
   const pick = form.querySelector("#feedback-pick");
   const files = form.querySelector('input[type="file"]');
   const list = form.querySelector("[data-screenshots]");
   const received = document.querySelector("[data-done]");
   /** The page's words: every sentence this script shows. */
   const sentences = form.dataset;
-  const names = JSON.parse(sentences.names);
 
   const { browser, os } = familiesOf(navigator.userAgent);
   const versions = versionsOf(navigator.userAgent);
   const fields = { client: "web", browser, os, ...versions };
-  const nameOf = (code, version) => (version === undefined ? names[code] : `${names[code]} ${version}`);
-  deviceLine.querySelector("[data-device-list]").textContent = `${sentences.client}${sentences.joiner}${sentences.browserWord} ${nameOf(browser, versions.browser_version)}${sentences.joiner}${sentences.osWord} ${nameOf(os, versions.os_version)}`;
 
   const requestId = REQUEST_ID.exec(location.hash)?.[1];
   if (requestId !== undefined && text.value === "") {
@@ -199,7 +196,7 @@ if (form !== null) {
     } else if (shownTooLong) tell(undefined);
   };
   text.addEventListener("input", update);
-  for (const shown of [button, deviceLine, counter.parentElement, pick]) shown.hidden = false;
+  for (const shown of [button, counter.parentElement, pick]) shown.hidden = false;
   update();
 
   /** The list of the screenshots: each file's name, and its button that removes it. */

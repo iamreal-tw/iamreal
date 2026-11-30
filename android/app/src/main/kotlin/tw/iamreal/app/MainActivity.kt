@@ -294,7 +294,6 @@ class MainActivity : ComponentActivity() {
          */
         private fun feedback(context: Context): FeedbackModel = feedback ?: FeedbackModel(
             Phone.words(context),
-            model(context).copy,
             Device(
                 "android",
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",

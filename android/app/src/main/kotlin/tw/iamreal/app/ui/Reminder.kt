@@ -412,9 +412,8 @@ private fun Switch(on: Boolean, tag: String, onChange: (Boolean) -> Unit) = Box(
 @Composable
 internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: String) {
     val a = r.app
-    Page("schedule", { Header(serviceName) }) {
+    Page("schedule", { Header(a.say("test_site.mark"), serviceName) }) {
         Title(a.say("reminder.title"))
-        Body(a.say("reminder.from_today"))
         Column(Modifier.fillMaxWidth()) {
             Label(a.say("reminder.how_often"), Modifier.padding(bottom = 8.dp))
             Rule()
@@ -486,7 +485,7 @@ internal fun versionWritten(app: Copy, versionName: String, build: Int): String 
 @Composable
 internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String) {
     val a = r.app
-    Page("settings", { BackBar(a.say("settings.back")) { r.closeSettings() } }) {
+    Page("settings", { BackBar(a.say("test_site.mark"), a.say("settings.back")) { r.closeSettings() } }) {
         Title(a.say("settings.title"))
         Column(Modifier.fillMaxWidth()) {
             Label(a.say("settings.reminder"), Modifier.padding(bottom = 8.dp))
@@ -512,15 +511,15 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             SettingRow(a.say("settings.feedback"), Modifier.clickable(role = Role.Button) { r.openFeedback() }.testTag("settings-feedback")) { Arrow() }
             SettingRow(a.say("settings.faq"), Modifier.clickable(role = Role.Button) { outside.open("$site/faq") }) { Arrow() }
             SettingRow(a.say("settings.privacy"), Modifier.clickable(role = Role.Button) { outside.open("$site/privacy") }) { Arrow() }
-            SettingRow(a.say("settings.source"), Modifier.clickable(role = Role.Button) { outside.open(SOURCE) }) { Arrow() }
         }
         Spacer(Modifier.height(8.dp))
     }
 }
 
-/** The bar at the top of a screen that goes back: an arrow to the left and "返回" (design/copy/app.md, "設定"). */
+/** The bar at the top of a screen that goes back: the mark of the test site, then an arrow to the left and "返回" (design/copy/app.md, "設定"). */
 @Composable
-internal fun BackBar(back: String, onBack: () -> Unit) = Column(Modifier.fillMaxWidth()) {
+internal fun BackBar(mark: String, back: String, onBack: () -> Unit) = Column(Modifier.fillMaxWidth()) {
+    TestSiteMark(mark)
     Row(
         Modifier.height(56.dp).clickable(role = Role.Button, onClick = onBack).padding(horizontal = Type.gutter).testTag("back"),
         verticalAlignment = Alignment.CenterVertically,
@@ -531,6 +530,3 @@ internal fun BackBar(back: String, onBack: () -> Unit) = Column(Modifier.fillMax
     }
     Rule()
 }
-
-/** Where the app's code is: this repository. */
-private const val SOURCE = "https://github.com/iamreal-tw/iamreal"

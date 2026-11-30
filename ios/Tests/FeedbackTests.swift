@@ -26,7 +26,7 @@ final class FeedbackTests: XCTestCase {
     }
 
     private func form(requestID: String? = nil, backend: FeedbackBackend = NoFeedbackBackend()) -> FeedbackForm {
-        FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: backend), requestID: requestID)
+        FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: backend), requestID: requestID)
     }
 
     private func pages(opened: @escaping (URL) -> Void = { _ in }) -> ReminderPages {
@@ -164,32 +164,31 @@ final class FeedbackTests: XCTestCase {
             "想告訴我們的事", "\(("請求編號：3f9c2a7e5b1d4c80\n\n第 3 步一直轉圈。" as String).unicodeScalars.count) / 4,000",
             "最多 4,000 字。請不要寫下 PIN 或身分證字號。",
             "第一行是過卡出錯時畫面上的請求編號。附上這個編號，我們可能查得到那一次過卡送出的島民編號和帳號；不想附上，送出前刪除這一行即可。",
-            "Email（選填）", "需要進一步了解時，我們會寫信給你。不填也可以送出。",
+            "Email（選填）", "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
             "截圖（選填）", "選擇截圖",
-            "最多三張，PNG 或 JPEG。截圖中可能有真實姓名、PIN 的長度等個資，介意的話，請先自行打上馬賽克。我們處理時，可能把回饋的文字和截圖交給 AI 工具。",
-            "送出前，會在你的裝置上拿掉圖片裡的拍攝地點、拍攝裝置等資料，太大的圖片會先縮小。",
+            "最多三張，PNG 或 JPEG。我們處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。",
             "截圖 1", "移除",
-            "送出時會一起帶上：iOS app、app 版本 2026.11.21、build 號碼 1000042、作業系統 iOS 18.1、手機型號 iPhone15,2",
-            "回饋不會公開，收到 90 天後自動刪除。我們處理時，可能把回饋，包括你填的 Email 和附上的截圖，交給 AI 工具（Anthropic 的 Claude）；交給 AI 工具的資料不受 90 天的限制。",
-            "隱私權說明", "送出",
+            "回饋怎麼保存、誰看得到，見隱私權說明。",
+            "送出",
         ])
+        // What is sent of the device is not listed on the form: the privacy page says it (#634).
+        XCTAssertFalse(form.texts.contains { $0.contains("iPhone15,2") || $0.contains("2026.11.21") || $0.contains("1000042") })
+        XCTAssertEqual(form.privacyLine.before + "{privacy}" + form.privacyLine.after, appCopy("feedback.privacy_line"))
         let values = Set(try Self.values(of: "design/copy/app.json"))
         for text in form.texts {
             let example = text
                 .replacingOccurrences(of: #"^\d+ / 4,000$"#, with: "{count} / 4,000", options: .regularExpression)
                 .replacingOccurrences(of: #"^截圖 \d$"#, with: "截圖 {number}", options: .regularExpression)
-                .replacingOccurrences(of: #"^送出時會一起帶上：.*$"#, with: "送出時會一起帶上：{device}", options: .regularExpression)
+                .replacingOccurrences(of: "見隱私權說明。", with: "見{privacy}。")
             XCTAssertTrue(values.contains(example), "not in design/copy/app.json: \(text)")
         }
     }
 
-    func testTheDeviceLineLeavesOutWhatIsNotSent() {
+    func testTheDeviceLeavesOutWhatIsNotSent() {
         // By the core's rule (idc_feedback_device), the counts' own.
         let none = FeedbackDevice(appVersion: "dev", appBuild: "1.0", osVersion: "18.1 beta", model: "Alice's iPhone")
         XCTAssertEqual(none.fields, ["client": "ios"])
-        XCTAssertEqual(none.written(appCopy: appCopy, joiner: "、"), "iOS app")
         XCTAssertEqual(device.fields, ["client": "ios", "app_version": "2026.11.21", "app_build": "1000042", "os_version": "18.1", "model": "iPhone15,2"])
-        XCTAssertEqual(device.written(appCopy: appCopy, joiner: "、"), "iOS app、app 版本 2026.11.21、build 號碼 1000042、作業系統 iOS 18.1、手機型號 iPhone15,2")
         for wrong in ["12345678", "1.0.1", "-1", ""] {
             XCTAssertNil(FeedbackDevice(appVersion: "", appBuild: wrong, osVersion: "", model: "").appBuild, wrong)
         }
@@ -399,7 +398,7 @@ final class FeedbackTests: XCTestCase {
     func testAFeedbackReachesTheBackEndAsShown() async throws {
         let backend = try TestBackend.load()
         let site = HTTPBackend(site: backend.origin, publicFiles: backend.origin)
-        let form = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: .ofThisPhone(), backend: site), requestID: "3f9c2a7e5b1d4c80")
+        let form = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: .ofThisPhone(), backend: site), requestID: "3f9c2a7e5b1d4c80")
         let marker = "第 3 步一直轉圈。\(UUID().uuidString)"
         form.text += marker
         form.email = "alice@example.com"

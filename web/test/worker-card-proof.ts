@@ -631,10 +631,9 @@ try {
   const userAgent = await form.eval<string>("navigator.userAgent");
   const { browser: browserCode, os } = familiesOf(userAgent);
   const versions = versionsOf(userAgent);
-  const names = JSON.parse(await form.eval<string>(`document.getElementById("feedback").dataset.names`)) as Record<string, string>;
-  const named = (code: string, version: string | undefined): string => (version === undefined ? names[code]! : `${names[code]} ${version}`);
-  const deviceLine = await form.text("[data-device]");
-  check(deviceLine === `送出時會一起帶上：網頁版、瀏覽器 ${named(browserCode, versions.browser_version)}、作業系統 ${named(os, versions.os_version)}`, `/feedback shows what it will send of the device: ${deviceLine}`);
+  // What is sent of the device is not listed on the form: the privacy page says it (#634).
+  const formText = await form.text("#feedback");
+  check(!formText.includes("送出時會一起帶上") && !formText.includes("作業系統"), `/feedback does not list what it will send of the device: ${formText}`);
   check(await form.eval<boolean>(`document.querySelector('#feedback button[type="submit"]').disabled`), "/feedback: 送出 is disabled while there is no text");
   // Over 4,000 characters: the sentence, and 送出 disabled; back within them, both gone.
   const tooLong = feedbackCopy("送出之後")[0]!;
@@ -650,7 +649,7 @@ try {
   check(received === true && (await form.text("[data-done]")) === feedbackBlock("送出之後", 1)[0], "/feedback sent: the form gives way to 收到了");
   const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
   const want = { message: "第 3 步一直轉圈。", email: "alice@example.com", device: { client: "web", browser: browserCode, os, ...versions } };
-  check(kept.length === 1 && JSON.stringify({ message: kept[0]!.entry.message, email: kept[0]!.entry.email, device: kept[0]!.entry.device }) === JSON.stringify(want), `the feedback kept is what was written and what the page showed of the device: ${JSON.stringify(kept.map((o) => o.entry))}`);
+  check(kept.length === 1 && JSON.stringify({ message: kept[0]!.entry.message, email: kept[0]!.entry.email, device: kept[0]!.entry.device }) === JSON.stringify(want), `the feedback kept is what was written and the device's fields: ${JSON.stringify(kept.map((o) => o.entry))}`);
   // With screenshots (ADR-0041, "回饋收什麼"): made anew in the browser, and kept as they were made.
   const screenshotSentences = feedbackCopy("附上截圖時");
   await form.send("DOM.enable");

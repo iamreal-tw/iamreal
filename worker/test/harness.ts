@@ -182,6 +182,10 @@ export interface TestWorker {
   failConnectionLog(fails: boolean | "images"): Promise<void>;
   /** From now on every call to the proof log's object is turned away as overloaded, or, with false, none is. */
   overloadProofLog(overloaded: boolean): Promise<void>;
+  /** From now on every call to the object of the admin's switch that stops taking card proofs is turned away as overloaded, or, with false, none is. */
+  overloadCardProofsSwitch(overloaded: boolean): Promise<void>;
+  /** From now on every write of that object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. Kept in its memory. */
+  failCardProofsSwitchWrites(fails: false | "before" | "after"): Promise<void>;
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
    * /__test/access-certs`): the keys the admin trusts (src/admin/access.ts).
@@ -709,6 +713,14 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     async overloadProofLog(overloaded) {
       const res = await server.fetch("/__test/proof-log-overloaded", { method: "PUT", body: String(overloaded) });
       if (res.status !== 204) throw new Error(`setting the proof log's overload: HTTP ${res.status}`);
+    },
+    async overloadCardProofsSwitch(overloaded) {
+      const res = await server.fetch("/__test/card-proofs-switch-overloaded", { method: "PUT", body: String(overloaded) });
+      if (res.status !== 204) throw new Error(`setting the switch's overload: HTTP ${res.status}`);
+    },
+    async failCardProofsSwitchWrites(fails) {
+      const res = await server.fetch("/__test/card-proofs-switch/fail-writes", { method: "PUT", body: String(fails) });
+      if (res.status !== 204) throw new Error(`setting the switch's failing writes: HTTP ${res.status}`);
     },
     async newestCrls() {
       const res = await server.fetch("/__test/newest-crls");

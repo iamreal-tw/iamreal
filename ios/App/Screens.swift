@@ -60,8 +60,8 @@ struct Screens {
     /// name as a link to it: the app cannot go on, so this screen links out
     /// (card-proof.md, step 1, "app").
     private var reader: Block {
-        let parts = copy("app_before.no_nfc_reader").components(separatedBy: "{domain}")
-        return .linked(parts.first ?? "", Button(label: host, action: .openSite), parts.dropFirst().first ?? "")
+        let (before, after) = Copy.around(copy("app_before.no_nfc_reader"), "domain")
+        return .linked(before, Button(label: host, action: .openSite), after)
     }
 
     /// In the place of step 1 on a phone that cannot read a card
@@ -676,8 +676,8 @@ struct Screens {
 
     /// A sentence of the copy with the link to the card's page in the place of `{open_proof}`.
     private func openingTheProof(_ key: String) -> Block {
-        let parts = copy(key).components(separatedBy: "{open_proof}")
-        return .linked(parts.first ?? "", Button(label: copy("done.open_proof"), action: .openProof), parts.dropFirst().first ?? "")
+        let (before, after) = Copy.around(copy(key), "open_proof")
+        return .linked(before, Button(label: copy("done.open_proof"), action: .openProof), after)
     }
 
     /// Step 6 asks only whether the link is still there (card-proof.md,

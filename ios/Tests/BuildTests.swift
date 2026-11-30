@@ -100,10 +100,11 @@ final class BuildTests: XCTestCase {
         }
     }
 
-    /// The mark of the test log, on every screen, is in design/copy/.
+    /// The mark of the test site, on every screen, is the one design/copy/app.json gives.
     func testTheWordsOnTheScreenAreInDesignCopy() throws {
-        let copy = try Repository.text("design/copy/test-site.md")
-        XCTAssertTrue(copy.contains("\n\(ScreenCopy.testProofLog)\u{3000}"))
+        let appCopy = Copy(json: try Repository.data("design/copy/app.json"))
+        XCTAssertEqual(ScreenCopy.testSite, appCopy("test_site.mark"))
+        XCTAssertNotEqual(ScreenCopy.testSite, "test_site.mark")
     }
 
     /// The name under the app's icon is the one design/copy/app.md gives the development build.
@@ -185,7 +186,7 @@ final class BuildTests: XCTestCase {
     /// Every sentence the sources name is in that file (`copy("…")`), or
     /// for what is not the card proof's in design/copy/app.json
     /// (`appCopy("…")`), and the sources write none of their own: no
-    /// character of Chinese outside the mark of the test log.
+    /// character of Chinese.
     func testTheSourcesTakeEverySentenceFromTheCopy() throws {
         let files = [
             "copy": ("design/copy/card-proof.json", Copy(json: try Repository.data("design/copy/card-proof.json"))),
@@ -203,18 +204,17 @@ final class BuildTests: XCTestCase {
                 keys[call, default: 0] += 1
                 if call == "appCopy" { appKeys.insert(named) }
             }
-            for line in source.split(separator: "\n") where !line.contains("static let testProofLog") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+            for line in source.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 XCTAssertNil(line.unicodeScalars.first { (0x2E80...0x9FFF).contains($0.value) || (0xFF00...0xFFEF).contains($0.value) }, "\(name): \(line)")
             }
         }
         XCTAssertGreaterThan(keys["copy", default: 0], 100)
         // Every sentence of app.json but the names under the icon, which
-        // the project file holds, Android's category of notifications and
-        // its client's name on the feedback, and the purpose of reading
-        // NFC, which Config/Info.plist holds.
+        // the project file holds, Android's category of notifications, and
+        // the purpose of reading NFC, which Config/Info.plist holds.
         let app = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data("design/copy/app.json")) as? [String: [String: String]])
         let all = Set(app.flatMap { group, entries in entries.keys.map { "\(group).\($0)" } })
-        XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "feedback.client_android", "nfc.usage"]))
+        XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "nfc.usage"]))
     }
 
     /// The PIN and a card proof under way are in memory only: the sources
