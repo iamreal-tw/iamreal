@@ -23,7 +23,7 @@
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { DATA_ORIGINS, EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
+import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot } from "./feedback-store.ts";
 import { DEFAULT_FILTER, FILTERS, cardProofsPage, feedbackPage, listPage, problemPage } from "./pages.ts";
@@ -154,10 +154,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther("/admin/");
   },
   "GET /admin/card-proofs": async ({ env, setting }) => {
-    // The settings as they are, not checked: the page says what the API does with a value it does not take.
-    const { PROOF_LOG_KIND: kind, CARD_PROOFS_PAUSED: paused } = env as { PROOF_LOG_KIND?: unknown; CARD_PROOFS_PAUSED?: unknown };
+    // The setting as it is, not checked: the page says what the API does with a value it does not take.
+    const paused = (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
     const adminPaused = await cardProofsSwitchOf(env).paused();
-    return page(200, cardProofsPage(setting.host, { adminPaused, setting: paused === undefined ? undefined : String(paused), dataOrigin: kind === "test" || kind === "production" ? DATA_ORIGINS[kind] : null }));
+    return page(200, cardProofsPage(setting.host, { adminPaused, setting: paused === undefined ? undefined : String(paused) }));
   },
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),

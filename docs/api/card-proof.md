@@ -404,10 +404,12 @@ Submits one card proof: the card's whole list of accounts.
   **`paused`**: the server accepts no card proof for now, and issues no
   challenge. Two causes:
 
-  - The maintainer stopped taking card proofs (ADR-0033; `CARD_PROOFS_PAUSED`,
-    `worker/README.md`, "停止和恢復收過卡"). `config` says so (`paused`).
-    The Worker refuses before it asks the proof log's object; the daily
-    publication goes on.
+  - The maintainer stopped taking card proofs, from the admin or by the
+    setting `CARD_PROOFS_PAUSED` (ADR-0033, ADR-0041; `worker/README.md`,
+    "停止和恢復收過卡"). `config` says so (`paused`). The Worker refuses
+    before it asks the proof log's object; the daily publication goes on.
+    Each stop and resume from the admin is a line of a public file
+    (`card-proof-pauses.jsonl`, "Public files").
   - The state of the cards the server stores was computed by another
     version of the record rules than the one it runs
     ([`spec/record-rules.md`](../../spec/record-rules.md), "The version
@@ -459,8 +461,9 @@ Submits one card proof: the card's whole list of accounts.
   {"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}],"min_app":{"android":{"build":12,"from":"2027-03-01"},"ios":{"build":9,"from":"2027-03-01"}}}
   ```
 
-  - `paused` is `true` while the maintainer has stopped taking card proofs
-    (ADR-0033; `CARD_PROOFS_PAUSED`, `worker/README.md`): `challenges` and
+  - `paused` is `true` while the maintainer has stopped taking card proofs,
+    from the admin or by the setting (ADR-0033, ADR-0041; `worker/README.md`,
+    "停止和恢復收過卡"): `challenges` and
     `records` then answer `paused`. It says nothing of the other cause of
     `paused` (the record rules' version, under `records`), which only those
     two find. A server that does not send it (the Go backend) has not
@@ -624,6 +627,7 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/connection-log/oldest.json` | `{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-10-27"}`: when the server last looked at its connection log (UTC), every hour, and the date (UTC) of the oldest entry it then held, `null` if it held none. Nothing else of the connection log is published. An `oldest` more than 33 days before today means the entries are not being deleted after the 31 days of "Rules for every endpoint" (31 days, up to a day for the deletion to happen, and the dates being UTC); a `checked` more than two hours old means the server no longer looks. No device reads this file |
 | `https://data.iamreal.tw/count-events/oldest.json` | The same of the counts the server keeps (`counts`): `{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-10-27"}`, when the server last looked (UTC), every hour, and the date (UTC) of the oldest minute of counts it then held, `null` if it held none. Nothing else of the counts is published. Read in the same way: an `oldest` more than 33 days before today means the counts are not being deleted after their 31 days. No device reads this file |
 | `https://data.iamreal.tw/feedback/oldest.json` | The same of the feedback the server keeps, which is kept 90 days: [`feedback.md`](feedback.md), "Public file" |
+| `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin (ADR-0041, "停止和恢復收過卡"), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause` or `resume`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. Lines are only added, never changed. A line is written before the switch changes, and the switch does not change when it cannot be written; two lines of the same `action` in a row mean that the earlier was written while the switch did not change, and the later is when it did. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../spec/record-rules.md), "The card state file") |
 
 Only `GET` from the card proof page's origin is allowed across origins

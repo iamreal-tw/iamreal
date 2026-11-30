@@ -190,13 +190,11 @@ export function problemPage(host: string, problem: string, back: string): string
 <p><a class="back" href="${back}">回上一頁</a></p>`);
 }
 
-/** What the page of the switch shows: the admin's switch, the setting CARD_PROOFS_PAUSED as it is, and the data domain the public file is on. */
+/** What the page of the switch shows: the admin's switch, and the setting CARD_PROOFS_PAUSED as it is. */
 export interface Switches {
   readonly adminPaused: boolean;
   /** The setting's value: `"true"` stops, `"false"` or none does not. */
   readonly setting: string | undefined;
-  /** The data domain's origin, e.g. `https://test-data.iamreal.tw`, or null when PROOF_LOG_KIND is not one. */
-  readonly dataOrigin: string | null;
 }
 
 /** Whether a switch stops: 停止, or 收. */
@@ -209,7 +207,6 @@ const stateOf = (paused: boolean): Html => (paused ? html`<span class="state sta
  */
 export function cardProofsPage(host: string, s: Switches): string {
   const settingPaused = s.setting === "true";
-  const file = s.dataOrigin === null ? html`<code>${PAUSES_KEY}</code>` : html`<a href="${s.dataOrigin}/${PAUSES_KEY}">${s.dataOrigin}/${PAUSES_KEY}</a>`;
   const turn = s.adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
   const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(settingPaused) : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
   return layout(
@@ -231,7 +228,7 @@ export function cardProofsPage(host: string, s: Switches): string {
 </section>
 <section class="panel">
 <h2>公開檔</h2>
-<p>每一次從後台停止、恢復，${file} 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
+<p>每一次從後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
 </section>
 </div>
 <aside>

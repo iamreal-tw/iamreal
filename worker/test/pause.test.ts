@@ -226,7 +226,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     let page = await read();
     assert.match(page, /現在照常收過卡/);
     assert.match(page, /action="\/admin\/card-proofs\/pause"/);
-    assert.match(page, /https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl/);
+    assert.match(page, /資料網域的 <code>card-proof-pauses\.jsonl<\/code>/);
     assert.equal(await turn("pause", "停。"), 303);
     page = await read();
     assert.match(page, /現在停止收過卡/);
