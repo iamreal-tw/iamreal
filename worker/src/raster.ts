@@ -174,7 +174,9 @@ export class Canvas {
     this.width = width;
     this.height = height;
     this.rgb = new Uint8Array(width * height * 3);
-    for (let i = 0; i < width * height; i++) this.rgb.set(background, i * 3);
+    // One pixel, then the filled part copied after itself until the whole is.
+    this.rgb.set(background, 0);
+    for (let filled = 3; filled < this.rgb.length; filled *= 2) this.rgb.copyWithin(filled, 0, Math.min(filled, this.rgb.length - filled));
   }
 
   /** Lays `colour` over every pixel by how much of it the shape's outlines cover. */
