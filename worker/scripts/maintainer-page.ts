@@ -79,6 +79,7 @@ export interface DayTotals {
   stops: Record<string, Numbers>;
   retries: Record<string, Numbers>;
   durations: Record<string, Record<string, Numbers>>;
+  actions: Record<string, Numbers>;
   attempts: Record<string, { started: number; done: number; reached: Numbers }>;
   card_pages: { cards: number; opened: Numbers };
 }
@@ -273,6 +274,14 @@ function reasons(days: readonly DayTotals[]): string {
   return `${parts.join("")}`;
 }
 
+function actions(days: readonly DayTotals[]): string {
+  const parts = clientsIn(days).map((client) => {
+    const sums = totalsOf(days, (d) => d.actions[client]);
+    return sums.length === 0 ? "" : `<h3>${escape(client)}</h3>${table(["動作", "次數"], sums.map(([a, v]) => [escape(a), num(v)]), "次數")}`;
+  });
+  return `${parts.join("")}`;
+}
+
 function durations(days: readonly DayTotals[]): string {
   const parts = clientsIn(days).map((client) => {
     const steps = Object.keys(days.at(-1)?.durations[client] ?? {});
@@ -393,6 +402,7 @@ export function pageOf(s: Snapshot): string {
     ["operations", "營運的狀況", "營運的狀況", "都來自公開的檔和公開的執行紀錄。", operations(s)],
     ["card-proofs", "過卡", "過卡", "照嘗試編號接起來之後的嘗試：算在它第一筆使用統計的那一天。", cardProofs(s.days)],
     ["reasons", "原因", "停下來和重試的原因", `這 ${days} 天加起來，次數多的在前；沒有發生的不列。`, reasons(s.days)],
+    ["actions", "動作", "動作", `這 ${days} 天加起來，次數多的在前；沒有發生的不列（spec/counts.md「Actions of a card proof」「Actions of a visitor」）。done_ 開頭的是過卡完成之後按的。`, actions(s.days)],
     ["durations", "花了多久", "花了多久", `這 ${days} 天加起來，每一級幾次（spec/counts.md「Durations」）。`, durations(s.days)],
     ["clients", "客戶端", "各客戶端的使用統計", "每天收下的使用統計筆數；「每分鐘的檔」是那一天有幾個檔，「沒留下」是超過每分鐘的上限沒有留下的筆數。", clients(s.days)],
     ["cells", "型號、版本、讀卡機", "型號、版本、讀卡機", `每月的檔；每一天每一種分法只留嘗試最多的 ${KEPT_PER_DAY} 個值，其餘的在 other。`, cells(s.months)],

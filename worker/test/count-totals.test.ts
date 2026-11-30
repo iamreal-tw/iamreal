@@ -138,6 +138,8 @@ describe("a day's totals", () => {
         app("android", a!, { event: "action", action: "tap_dropped", tap: "2" }),
         app("ios", a!, { event: "stop", reason: "nfc_off" }),
         visitor({ event: "action", action: "copy_proof_link" }),
+        web(a!, { event: "action", action: "done_copy_link" }),
+        web(a!, { event: "action", action: "done_share_threads" }),
       ],
       5,
     );
@@ -154,7 +156,9 @@ describe("a day's totals", () => {
     assert.equal(day.actions.android.tap_dropped, 1);
     assert.deepEqual(day.taps_dropped, { android: { 1: 0, 2: 1, 3: 0 }, ios: { 1: 0, 2: 0, 3: 0 } });
     assert.equal(day.actions.web.copy_proof_link, 1);
-    assert.deepEqual(day.clients, { web: 5, android: 1, ios: 1 });
+    assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [1, 1]);
+    assert.ok(!("done_copy_link" in day.actions.android), "an action the table has only for the web page");
+    assert.deepEqual(day.clients, { web: 7, android: 1, ios: 1 });
   });
 
   test("an attempt's steps are joined: tried again and then done is one attempt done; one across midnight is the day's it began on", async () => {
@@ -184,6 +188,19 @@ describe("a day's totals", () => {
     await putMinute(`${D}T11:01Z`, [web(a!, { event: "step", step: "open" })]);
     await runAt(AFTER_D);
     assert.equal((await dayFile()).attempts.web.started, 2);
+  });
+
+  test("an action pressed after done, an hour or more after the attempt's last count: counted as an action, and no attempt of its own", async () => {
+    const [a, b] = IDS.attempts;
+    await putMinute(`${D}T10:00Z`, [web(a!, { event: "step", step: "open" }), web(a!, { event: "step", step: "done" })]);
+    await putMinute(`${D}T10:30Z`, [web(a!, { event: "action", action: "done_copy_link" })]);
+    await putMinute(`${D}T11:31Z`, [web(a!, { event: "action", action: "done_share_threads" })]);
+    // Its attempt's counts all came before this day: nothing to join it to.
+    await putMinute(`${D}T12:00Z`, [web(b!, { event: "action", action: "done_copy_link" })]);
+    await runAt(AFTER_D);
+    const day = await dayFile();
+    assert.deepEqual([day.attempts.web.started, day.attempts.web.done], [1, 1]);
+    assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [2, 1]);
   });
 
   test("the domains visitors came from, by kind of page; the 100 that came most often by themselves, the rest as other", async () => {

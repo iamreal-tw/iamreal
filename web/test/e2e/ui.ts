@@ -1085,7 +1085,8 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
 async function pageOrdinal(sid: string): Promise<string> {
   if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return "";
   const html = await (await worker.fetch(`/${cardPath(sid)}`)).text();
-  return /<p class="ordinal">第 ([0-9,]+) 張島民證明<\/p>/.exec(html)?.[1] ?? "";
+  // On the card (第 N 張), or above the title of a card with no account (第 N 張島民證明): design/copy/proof-page.md sections 1 and 5.
+  return /<p class="(?:card-ordinal">第 ([0-9,]+) 張|ordinal">第 ([0-9,]+) 張島民證明)<\/p>/.exec(html)?.slice(1).find((n) => n !== undefined) ?? "";
 }
 
 interface DoneExpected {

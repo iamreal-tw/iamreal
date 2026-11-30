@@ -41,6 +41,12 @@ function day(i: number): DayTotals {
       web: Object.fromEntries(["crl", "tree", "proved"].map((s, k) => [s, Object.fromEntries(DURATIONS.map((d, j) => [d, j === k + 1 ? 15 + i : j === k + 2 ? 5 : 0]))])),
       android: Object.fromEntries(["crl", "tree", "proved"].map((s) => [s, Object.fromEntries(DURATIONS.map((d, j) => [d, j === 3 ? androidDone(i) : 0]))])),
     },
+    // Every code the table has for each client, as the Worker writes them; the visitors' actions are the web page's.
+    actions: {
+      web: { resubmit: i === 2 ? 1 : 0, done_copy_link: 9 + i, done_share_threads: 4 + 2 * i, start_card_proof: 50 + i, download_app_android: 3, download_app_ios: 5, copy_proof_link: i },
+      android: { tap_dropped: 2 * i, resubmit: 0 },
+      ios: { tap_dropped: 0, resubmit: 0 },
+    },
     attempts: { web, android, ios: { started: 0, done: 0, reached: appSteps(zeros(STEPS)) } },
     card_pages: { cards: 500 + 3 * i, opened: { "0": 380, "1_9": 100 + i, "10_99": 18, "100_or_more": 2 } },
   };

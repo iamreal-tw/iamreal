@@ -95,7 +95,7 @@ describe("the page of a card", () => {
   test("is written for a card whose account is a Threads username, with a row the page has words for", () => {
     const page = proofPage(site, SHORT, { today, cards: [cardOf("alice")] }).content.toString();
     assert.ok(page.includes('src="https://www.threads.com/@alice/embed/"'));
-    assert.ok(page.includes("新宣告：@alice"));
+    assert.ok(page.includes("表示 @alice 是台灣人"));
   });
 
   for (const name of NOT_NAMES) {
@@ -133,16 +133,15 @@ describe("the proof log page", () => {
   const first: HistoryRow = { date: today, platform: "threads", kind: "first", afterWithdrawal: false, before: null, after: "alice" };
 
   test("is written with rows the page has words for", () => {
-    assert.ok(logOf(first).content.toString().includes("新宣告：Threads 的 <b>@alice</b>"));
+    assert.ok(logOf(first).content.toString().includes("表示 Threads 的 <b>@alice</b> 是台灣人"));
   });
 
-  /** Rows the list has no words for: those of the page of a card, and a card proof again with no account, which the list names. */
+  /** Rows the list has no words for: those of the page of a card. A card proof again names no account on either page (proof-log-page.md, 清單). */
   const NO_WORDS: [string, HistoryRow][] = [
     ["a kind it does not know", { ...first, kind: "something new" }],
     ["a first declaration of no account", { ...first, after: null }],
     ["a switch from no account", { ...first, kind: "switch" }],
     ["a withdrawal of no account", { ...first, kind: "withdraw", after: null }],
-    ["a card proof again with no account", { ...first, kind: "refresh", before: "alice", after: null }],
   ];
   for (const [what, row] of NO_WORDS) {
     test(`is not written with a row that is ${what}`, () => {
