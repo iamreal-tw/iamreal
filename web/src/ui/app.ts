@@ -117,10 +117,10 @@ const FIND_OFFICE_HREF = "https://www.google.com/maps/search/?api=1&query=%E6%88
 /** before.how_to_get_moica: MOICA's page on applying (who can apply, where, what to bring: card-proof.md, step 1). */
 const MOICA_HREF = "https://moica.nat.gov.tw/rac.html";
 
-/** A link out of the page: in a new tab, as leaving this page would end the card proof. */
 /** The count of done.share pressed, for each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
 const SHARE_COUNTS: Readonly<Record<string, CardProofAction>> = { threads: "done_share_threads" };
 
+/** A link out of the page: in a new tab, as leaving this page would end the card proof. */
 function newTab(href: string, attrs: Record<string, string>, ...children: (Node | string)[]): HTMLAnchorElement {
   return el("a", { attrs: { href, target: "_blank", rel: "noopener noreferrer", ...attrs } }, ...children);
 }
@@ -1167,7 +1167,11 @@ export function startApp(o: AppOptions): void {
             const a = newTab(sh.url, { class: "btn", "data-share": "" }, say(sh.button));
             const count = SHARE_COUNTS[sh.platform];
             // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
-            if (count !== undefined) a.addEventListener("click", () => pageCounts().action(count));
+            if (count !== undefined) {
+              a.addEventListener("click", () => pageCounts().action(count));
+              // The middle button opens the link too, and is no click.
+              a.addEventListener("auxclick", (e) => e.button === 1 && pageCounts().action(count));
+            }
             return a;
           }),
         ),

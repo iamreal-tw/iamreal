@@ -144,6 +144,8 @@ export const CARD_PROOF_ACTIONS = {
   done_share_threads: WEB,
 } as const satisfies Codes;
 export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
+/** The actions of a card proof pressed after it was done: sent with its attempt ID, and the only counts after `done`. */
+export const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
 
 /** The actions of a visitor on a page. */
 export const VISITOR_ACTIONS = {

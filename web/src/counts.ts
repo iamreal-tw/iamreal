@@ -29,7 +29,7 @@
 //   and one that fails is not sent again. The request is marked to be kept
 //   alive, so that the last count of a page being left is still sent.
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
-import { COUNT_ID, type CardProofAction, READER, REASONS, type Reason, type Step, type TimedStep, VISIT_ID_KEY, tookOf } from "iamreal-protocol/counts.ts";
+import { AFTER_DONE, COUNT_ID, type CardProofAction, READER, REASONS, type Reason, type Step, type TimedStep, VISIT_ID_KEY, tookOf } from "iamreal-protocol/counts.ts";
 import { familiesOf } from "iamreal-protocol/families.ts";
 import { versionsOf } from "iamreal-protocol/versions.ts";
 import type { Fetch } from "./api.ts";
@@ -139,9 +139,6 @@ export function reasonOf(stop: Stop): Reason {
       return stop.code;
   }
 }
-
-/** The actions pressed on the steps after a card proof was done: sent with its attempt ID, and only then. */
-const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
 
 /** What the flow tells the counts (flow.ts). */
 export interface FlowCounts {

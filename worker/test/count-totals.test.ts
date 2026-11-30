@@ -190,6 +190,19 @@ describe("a day's totals", () => {
     assert.equal((await dayFile()).attempts.web.started, 2);
   });
 
+  test("an action pressed after done, an hour or more after the attempt's last count: counted as an action, and no attempt of its own", async () => {
+    const [a, b] = IDS.attempts;
+    await putMinute(`${D}T10:00Z`, [web(a!, { event: "step", step: "open" }), web(a!, { event: "step", step: "done" })]);
+    await putMinute(`${D}T10:30Z`, [web(a!, { event: "action", action: "done_copy_link" })]);
+    await putMinute(`${D}T11:31Z`, [web(a!, { event: "action", action: "done_share_threads" })]);
+    // Its attempt's counts all came before this day: nothing to join it to.
+    await putMinute(`${D}T12:00Z`, [web(b!, { event: "action", action: "done_copy_link" })]);
+    await runAt(AFTER_D);
+    const day = await dayFile();
+    assert.deepEqual([day.attempts.web.started, day.attempts.web.done], [1, 1]);
+    assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [2, 1]);
+  });
+
   test("the domains visitors came from, by kind of page; the 100 that came most often by themselves, the rest as other", async () => {
     const counts: Record<string, string>[] = [];
     // 101 domains: d0 came 101 times, d1 100 times, …, d100 once; d100 is the one left out.

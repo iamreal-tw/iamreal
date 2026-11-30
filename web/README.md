@@ -313,7 +313,7 @@ PIN 錯（元件回 `ret_code` `0x76100006`、`last_error` `0xA0`）時，畫面
 - **讀卡機名稱**（`reader`）：讀卡元件 `GetUserCert` 的回覆裡，有卡片的那一個 slot 的 `slotDescription`（`src/card/hipki.ts` 的 `readerOfReply`）；有兩張卡、沒寫、不是字串就沒有。讀到卡之後，同一次嘗試的每一筆都帶；只有英數字和空白、最多 64 個字的才送，其他的整個不送，不截短、不改寫
 - **花了多久**（`duration`）：下載清冊（`crl`）、建樹（`tree`）、算證明（`proved`）做完時各送一筆，只送 `spec/counts.md`「Durations」的分級（`tookOf`），不送毫秒數。用流程的時鐘量；沒做完的不送，過卡停下或離開之後才在背景做完的也不送（不然會算進下一次過卡）
 
-測試：`test/counts.test.ts`（每一種停止原因對到的代碼都在 `spec/vectors/counts.json` 的表裡而且是給網頁版的；原因裡的訊息、路徑不在送出的東西裡；31 天；`User-Agent` 的分類和版本；花了多久；讀卡機名稱）、`test/hipki.test.ts`（讀卡機名稱從哪個欄位來）和 `test/flow.test.ts`「the counts the page sends」（整次過卡每一步各一筆、順序、同一個嘗試編號；停下來之後換嘗試編號；送出的請求帶過卡裝置編號，其他請求不帶；用假時鐘測到每一級的花了多久，過卡停下或離開之後才做完的不送；讀卡之後的使用統計帶讀卡機名稱）、`test/counts.test.ts`「after the step done」（完成之後那兩個動作帶完成的那次的嘗試編號；離開或開始新的一次過卡之後不送）和 `test/worker-card-proof.ts`（在本機的 Worker 上走完過卡，按這兩顆，後端各收下一筆，只有過卡的使用統計的欄位）。每一個失敗的測試都檢查：送出的每一筆使用統計 `readCount` 都收，帶著原因的請求只有使用統計。
+測試：`test/counts.test.ts`（每一種停止原因對到的代碼都在 `spec/vectors/counts.json` 的表裡而且是給網頁版的；原因裡的訊息、路徑不在送出的東西裡；31 天；`User-Agent` 的分類和版本；花了多久；讀卡機名稱；完成之後那兩個動作帶完成的那次的嘗試編號，離開或開始新的一次過卡之後不送）、`test/hipki.test.ts`（讀卡機名稱從哪個欄位來）和 `test/flow.test.ts`「the counts the page sends」（整次過卡每一步各一筆、順序、同一個嘗試編號；停下來之後換嘗試編號；送出的請求帶過卡裝置編號，其他請求不帶；用假時鐘測到每一級的花了多久，過卡停下或離開之後才做完的不送；讀卡之後的使用統計帶讀卡機名稱）和 `test/worker-card-proof.ts`（在本機的 Worker 上走完過卡，按這兩顆，後端各收下一筆，只有過卡的使用統計的欄位）。每一個失敗的測試都檢查：送出的每一筆使用統計 `readCount` 都收，帶著原因的請求只有使用統計。
 
 ## 存進瀏覽器的東西
 

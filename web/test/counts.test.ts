@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { DEVICE_ID_DAYS, DEVICE_ID_KEY, cardProofCounts, deviceIdOn, endVisit, familiesOf, reasonOf, versionsOf } from "../src/counts.ts";
 import type { Stop } from "../src/flow.ts";
-import { VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
+import { AFTER_DONE, VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { withoutRandomIds } from "./random-ids.ts";
 import { vectors } from "./vectors.ts";
@@ -105,7 +105,7 @@ describe("a count as it is sent", () => {
     const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
     const p = page(userAgent);
     const forWeb = (codes: Record<string, string[]>): string[] => Object.keys(codes).filter((c) => codes[c]!.includes("web"));
-    const afterDone = (a: string): boolean => a.startsWith("done_");
+    const afterDone = (a: string): boolean => AFTER_DONE.has(a as never);
     for (const step of forWeb(TABLE.steps)) p.counts.step(step as never);
     // The actions pressed after the step done, while the card proof that was done is still the one on the screen.
     for (const action of forWeb(TABLE.card_proof_actions).filter(afterDone)) p.counts.action(action as never);
