@@ -111,7 +111,11 @@ func (h *history) apply(k PlatformKind, r *verifier.Record, d verifier.Date) err
 	case k.Kind == KindSwitch && open >= 0:
 		closes()
 		return opens()
-	case k.Kind == KindSwitch, k.Kind == KindRefresh && open < 0:
+	case (k.Kind == KindSwitch || k.Kind == KindRefresh) && open < 0:
+		// After a withdrawal: the platform has had an account.
+		if len(h.spans[k.Platform]) == 0 {
+			return fmt.Errorf("on a platform that has never had an account")
+		}
 		return opens()
 	case k.Kind == KindRefresh:
 		if !listed || h.spans[k.Platform][open].username != entry {

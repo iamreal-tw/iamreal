@@ -178,6 +178,7 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
       // The declaration summary the back end wrote of the last line, against the one Go writes from the same records
       // (spec/declaration-summary.md, "Comparing"): one line a card, with the switches, the withdrawal and the two platforms above.
       assert.ok(said.includes(`summary/2026-11-23.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
+      assert.ok(said.includes(`summary/latest.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
       assert.deepEqual(said.split("\n").filter((line) => /different|missing|broken|differs|not the/.test(line)), []);
 
       // The state Go computed of the cards that changed their lists is what the back end answers for them (those the

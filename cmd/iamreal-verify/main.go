@@ -325,34 +325,34 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		if len(fpProblems) == 0 {
 			fmt.Fprintf(stderr, "iamreal-verify: %s: %d line(s), every fingerprint is the proof log's\n", fingerprintsFileName, len(splitLines(pub.fingerprints.data)))
 		}
+		// A daily file of a date against the command's own computation: its
+		// problems, then the lines that say what was compared.
+		report := func(problems, notes []string) {
+			for _, line := range append(append([]string(nil), problems...), notes...) {
+				fmt.Fprintf(stderr, "iamreal-verify: %s\n", line)
+			}
+			dirProblems = append(dirProblems, problems...)
+		}
 		// The card state file of a date, against the states computed.
-		csProblems, csSummary, err := checkCardState(dirSrc, pub, r, rep, cardStateDate)
+		csProblems, csNote, err := checkCardState(dirSrc, pub, r, rep, cardStateDate)
 		if err != nil {
 			fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 			return exitError
 		}
-		for _, p := range csProblems {
-			fmt.Fprintf(stderr, "iamreal-verify: %s\n", p)
+		var csNotes []string
+		if csNote != "" {
+			csNotes = []string{csNote}
 		}
-		if csSummary != "" {
-			fmt.Fprintf(stderr, "iamreal-verify: %s\n", csSummary)
-		}
-		dirProblems = append(dirProblems, csProblems...)
+		report(csProblems, csNotes)
 		// The declaration summary of a date, against the one written from
 		// the proof log: only the published files at -data have it.
 		if dataSrc != nil {
-			sumProblems, sumSummary, err := checkSummary(dataSrc, pub, records, rep, summaryAsked)
+			sumProblems, sumNotes, err := checkSummary(dataSrc, pub, records, rep, summaryAsked)
 			if err != nil {
 				fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 				return exitError
 			}
-			for _, p := range sumProblems {
-				fmt.Fprintf(stderr, "iamreal-verify: %s\n", p)
-			}
-			if sumSummary != "" {
-				fmt.Fprintf(stderr, "iamreal-verify: %s\n", sumSummary)
-			}
-			dirProblems = append(dirProblems, sumProblems...)
+			report(sumProblems, sumNotes)
 		}
 	}
 	if *asJSON {

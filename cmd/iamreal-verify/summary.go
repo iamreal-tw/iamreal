@@ -5,7 +5,8 @@ package main
 // beside the log directory, as summary/<date>.jsonl, the newest also as
 // summary/latest.jsonl (worker/README.md). The command writes the summary
 // of the first count records itself and compares the file of one date with
-// it, line by line.
+// it, line by line; and summary/latest.jsonl too, when the date is the
+// newest and its summary is there.
 
 import (
 	"bytes"
@@ -20,6 +21,11 @@ import (
 // the published files (beside proof-log/ and crl/).
 const summaryDir = "summary"
 
+// summaryLatest is the newest declaration summary, under a name that does
+// not change: the bytes of summary/<date>.jsonl of the newest date that has
+// one (worker/README.md).
+const summaryLatest = summaryDir + "/latest.jsonl"
+
 // maxSummary is the largest declaration summary the command reads. A row of
 // a card with one span on Threads is at most 222 bytes (a username of 30
 // characters), and each span more adds at most 84: 4 GiB holds more than
@@ -31,113 +37,113 @@ const maxShownLine = 1000
 
 func summaryName(d verifier.Date) string { return summaryDir + "/" + d.String() + ".jsonl" }
 
+// ours names the summary the command writes, in what it prints.
+const ours = "the summary of the proof log"
+
 // checkSummary compares the declaration summary of a date, read from src
 // (the top of the published files), with the one written from records, the
 // records of a valid proof log, and rep, their re-verification. The date is
-// asked, or else that of the fingerprint file's last line, from p. It
-// returns the problems, one line each for people: the first line that
-// differs, and the two lines; and one line that says what was compared, or
-// why nothing was. Nothing to compare is not a problem: no date, not
-// exactly one line of that date, fewer records re-verified than the line's
-// count, or no summary of the date, which the back end may not have written
-// (spec/declaration-summary.md, "The summary of a date"). An error means the
-// check could not be made, including a summary of an asked date that is not
-// there, which may be a date whose summary is no longer kept.
-func checkSummary(src source, p *publishedProofLog, records []*verifier.Record, rep *prooflog.Report, asked *verifier.Date) (problems []string, summary string, err error) {
-	var lines []fingerprintLine
-	if p.fingerprints != nil {
-		lines = readableFingerprintLines(p.fingerprints.data)
-	}
-	var date verifier.Date
-	switch {
-	case asked != nil:
-		date = *asked
-	case len(lines) == 0:
-		return nil, fingerprintsFileName + " has no line: no declaration summary compared", nil
-	default:
-		date = lines[len(lines)-1].Date
+// asked, or else that of the fingerprint file's last line, from p. Without
+// a date asked, summary/latest.jsonl is compared too when the summary of
+// the date is there: the back end writes it with the same bytes, after.
+//
+// It returns the problems, one line each for people: for a file that
+// differs, the first line that does and the two lines; and the notes, one
+// line each, that say what was compared, or why nothing was. Nothing to
+// compare is not a problem: no date, not exactly one line of that date,
+// fewer records re-verified than the line's count, or no summary of the
+// date, which the back end may not have written
+// (spec/declaration-summary.md, "The summary of a date"). An error means
+// the check could not be made, including a summary of an asked date that
+// is not there, which may be a date whose summary is no longer kept.
+func checkSummary(src source, p *publishedProofLog, records []*verifier.Record, rep *prooflog.Report, asked *verifier.Date) (problems, notes []string, err error) {
+	date, count, note := lineOfDate(p, asked, summaryName, "no declaration summary compared")
+	if note != "" {
+		return nil, []string{note}, nil
 	}
 	name := summaryName(date)
-	var dated []fingerprintLine
-	for _, fl := range lines {
-		if fl.Date == date {
-			dated = append(dated, fl)
-		}
-	}
-	switch len(dated) {
-	case 0:
-		return nil, fmt.Sprintf("%s has no line dated %s: %s is not compared", fingerprintsFileName, date, name), nil
-	case 1:
-	default:
-		// The fingerprint file is broken, and its check reports it.
-		return nil, fmt.Sprintf("%s has %d lines dated %s: %s is not compared", fingerprintsFileName, len(dated), date, name), nil
-	}
-	count := dated[0].Count
 	if count > uint64(rep.Records) {
-		return nil, fmt.Sprintf("%s: count %d of %s, %d record(s) re-verified: not compared yet", name, count, fingerprintsFileName, rep.Records), nil
+		return nil, []string{fmt.Sprintf("%s: count %d of %s, %d record(s) re-verified: not compared yet", name, count, fingerprintsFileName, rep.Records)}, nil
 	}
 	data, err := src.get(name, maxSummary)
 	switch {
 	case errors.Is(err, errNotFound) && asked == nil:
-		return nil, name + " is not there: no declaration summary compared", nil
+		return nil, []string{name + " is not there: no declaration summary compared"}, nil
 	case errors.Is(err, errNotFound):
-		return nil, "", fmt.Errorf("%s is not there", name)
+		return nil, nil, fmt.Errorf("%s is not there", name)
 	case err != nil:
-		return nil, "", err
+		return nil, nil, err
 	}
 	computed, err := prooflog.DeclarationSummary(records[:count], rep.State.Records[:count])
 	if err != nil {
-		return nil, "", fmt.Errorf("the declaration summary of the proof log: %w", err)
+		return nil, nil, fmt.Errorf("the declaration summary of the proof log: %w", err)
 	}
-	const ours = "the summary of the proof log"
+	compare := func(name string, data []byte) {
+		if p := summaryDifference(name, data, computed); p != nil {
+			problems = append(problems, p...)
+		} else {
+			notes = append(notes, fmt.Sprintf("%s: count %d of %s: %d line(s), every line is %s", name, count, fingerprintsFileName, bytes.Count(computed, []byte{'\n'}), ours))
+		}
+	}
+	compare(name, data)
+	if asked != nil {
+		return problems, notes, nil
+	}
+	latest, err := src.get(summaryLatest, maxSummary)
+	switch {
+	case errors.Is(err, errNotFound):
+		problems = append(problems, fmt.Sprintf("%s is missing: %s is there", summaryLatest, name))
+	case err != nil:
+		return nil, nil, err
+	default:
+		compare(summaryLatest, latest)
+	}
+	return problems, notes, nil
+}
+
+// summaryDifference compares the published summary data, named name, with
+// computed, the command's own (prooflog.CompareSummary). It returns nil if
+// they are the same; otherwise the first line that differs, and the line of
+// each that has one.
+func summaryDifference(name string, data, computed []byte) []string {
 	n := prooflog.CompareSummary(data, computed)
 	if n == 0 {
-		return nil, fmt.Sprintf("%s: count %d of %s: %d line(s), every line is %s", name, count, fingerprintsFileName, bytes.Count(computed, []byte{'\n'}), ours), nil
+		return nil
 	}
-	fileLine, oursLine := nthLine(data, n), nthLine(computed, n)
+	theirs, mine := splitLines(data), splitLines(computed)
 	problem := fmt.Sprintf("%s: line %d differs from %s", name, n, ours)
 	switch {
-	case fileLine == nil:
+	case n > len(theirs):
 		problem += fmt.Sprintf(": the file has no line %d", n)
-	case oursLine == nil:
+	case n > len(mine):
 		problem += fmt.Sprintf(": %s has no line %d", ours, n)
 	}
-	problems = append(problems, problem)
+	out := []string{problem}
 	for _, l := range []struct {
 		whose string
-		line  []byte
-	}{{name, fileLine}, {ours, oursLine}} {
-		if l.line != nil {
-			problems = append(problems, fmt.Sprintf("%s line %d: %s", l.whose, n, shown(l.line)))
+		lines [][]byte
+	}{{name, theirs}, {ours, mine}} {
+		if n <= len(l.lines) {
+			out = append(out, fmt.Sprintf("%s line %d: %s", l.whose, n, shown(l.lines[n-1])))
 		}
 	}
-	return problems, "", nil
+	return out
 }
 
-// nthLine returns line n of b, counting from 1, without its LF, as
-// prooflog.CompareSummary counts lines; nil if b has no line n.
-func nthLine(b []byte, n int) []byte {
-	for i := 1; len(b) > 0; i++ {
-		line, rest, _ := bytes.Cut(b, []byte{'\n'})
-		if i == n {
-			return line
-		}
-		b = rest
-	}
-	return nil
-}
-
-// shown is a line as printed: quoted as Go would if it is not printable
-// ASCII, and cut after maxShownLine bytes.
+// shown is a line as printed: without its LF, or said to have none; quoted
+// as Go would if it is not printable ASCII; cut after maxShownLine bytes.
 func shown(line []byte) string {
-	cut := ""
+	end := " (no LF at its end)"
+	if body, ok := bytes.CutSuffix(line, []byte{'\n'}); ok {
+		line, end = body, ""
+	}
 	if len(line) > maxShownLine {
-		line, cut = line[:maxShownLine], " …"
+		line, end = line[:maxShownLine], " …"
 	}
 	for _, c := range line {
 		if c < 0x20 || c > 0x7e {
-			return fmt.Sprintf("%q", line) + cut
+			return fmt.Sprintf("%q", line) + end
 		}
 	}
-	return string(line) + cut
+	return string(line) + end
 }

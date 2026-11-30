@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/iamreal-tw/iamreal/prooflog"
+	"github.com/iamreal-tw/iamreal/verifier"
 )
 
 type summaryCase struct {
@@ -60,6 +61,50 @@ func TestVectorsDeclarationSummary(t *testing.T) {
 			}
 			if string(got) != s.Content {
 				t.Errorf("summary\n got %q\nwant %q", got, s.Content)
+			}
+		})
+	}
+}
+
+// A kind on a platform that the record rules never give there stops the
+// summary with an error (spec/declaration-summary.md, "A card's history"),
+// as in every other implementation. The records are those of a case of
+// record-rules.json whose first two records are of one card, each listing an
+// account on threads; the results are made up.
+func TestDeclarationSummaryRejectsWhatTheRulesNeverGive(t *testing.T) {
+	var rules struct {
+		Cases []rulesCase `json:"cases"`
+	}
+	load(t, "record-rules.json", &rules)
+	var records []*verifier.Record
+	for _, c := range rules.Cases {
+		if c.Name == "first declaration, refresh, withdraw by the empty list" {
+			records, _, _ = caseRecords(t, c)
+		}
+	}
+	if len(records) < 2 || records[0].ScopedID != records[1].ScopedID || len(records[0].Accounts) != 1 || len(records[1].Accounts) != 1 {
+		t.Fatal("the case does not begin with two records of one card, each with one account")
+	}
+	valid := func(seq uint64, kind string) prooflog.RecordResult {
+		return prooflog.RecordResult{Seq: seq, Valid: true, Kinds: []prooflog.PlatformKind{{Platform: "threads", Kind: kind}}}
+	}
+	other := *records[1]
+	other.Accounts = []verifier.Account{{Platform: "threads", Username: "not-" + records[0].Accounts[0].Username}}
+	for _, c := range []struct {
+		name    string
+		second  *verifier.Record
+		results []prooflog.RecordResult
+	}{
+		{"a switch on a platform that has never had an account", records[1], []prooflog.RecordResult{valid(1, prooflog.KindSwitch)}},
+		{"a refresh on a platform that has never had an account", records[1], []prooflog.RecordResult{valid(1, prooflog.KindRefresh)}},
+		{"a withdraw without an open span", records[1], []prooflog.RecordResult{valid(1, prooflog.KindWithdraw)}},
+		{"a first on a platform that has had an account", records[1], []prooflog.RecordResult{valid(1, prooflog.KindFirst), valid(2, prooflog.KindFirst)}},
+		{"a refresh of another account than the open span's", &other, []prooflog.RecordResult{valid(1, prooflog.KindFirst), valid(2, prooflog.KindRefresh)}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			recs := []*verifier.Record{records[0], c.second}[:len(c.results)]
+			if b, err := prooflog.DeclarationSummary(recs, c.results); err == nil {
+				t.Errorf("no error, wrote %q", b)
 			}
 		})
 	}

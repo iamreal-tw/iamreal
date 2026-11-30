@@ -33,39 +33,12 @@ const maxCardStateFile = 4 << 30
 // line is written. An error means the check could not be made, including a
 // file of an asked date that is not there, which may be a date whose file
 // is no longer kept.
-func checkCardState(src source, p *publishedProofLog, r verifier.ProofLog, rep *prooflog.Report, asked *verifier.Date) (problems []string, summary string, err error) {
-	var lines []fingerprintLine
-	if p.fingerprints != nil {
-		lines = readableFingerprintLines(p.fingerprints.data)
-	}
-	var date verifier.Date
-	switch {
-	case asked != nil:
-		date = *asked
-	case len(lines) == 0:
-		return nil, fingerprintsFileName + " has no line: no card state compared", nil
-	default:
-		date = lines[len(lines)-1].Date
+func checkCardState(src source, p *publishedProofLog, r verifier.ProofLog, rep *prooflog.Report, asked *verifier.Date) (problems []string, note string, err error) {
+	date, count, note := lineOfDate(p, asked, prooflog.CardStateName, "no card state compared")
+	if note != "" {
+		return nil, note, nil
 	}
 	name := prooflog.CardStateName(date)
-	var dated []fingerprintLine
-	for _, fl := range lines {
-		if fl.Date == date {
-			dated = append(dated, fl)
-		}
-	}
-	switch len(dated) {
-	case 0:
-		// Written before its line, or not one of the published days:
-		// nothing says which records it covers.
-		return nil, fmt.Sprintf("%s has no line dated %s: %s is not compared", fingerprintsFileName, date, name), nil
-	case 1:
-	default:
-		// The fingerprint file is broken, and its check reports it: no one
-		// count says which records the file covers.
-		return nil, fmt.Sprintf("%s has %d lines dated %s: %s is not compared", fingerprintsFileName, len(dated), date, name), nil
-	}
-	count := dated[0].Count
 	data, err := src.get(name, maxCardStateFile)
 	switch {
 	case errors.Is(err, errNotFound) && asked == nil:
@@ -89,10 +62,10 @@ func checkCardState(src source, p *publishedProofLog, r verifier.ProofLog, rep *
 			problems = append(problems, fmt.Sprintf("%s: card %s %s is different: %s", name, o.ScopeString, o.ScopedID, strings.Join(o.Differences, "; ")))
 		}
 	}
-	summary = fmt.Sprintf("%s: count %d of %s, %d record(s) re-verified: %d card(s) the same, %d skipped",
+	note = fmt.Sprintf("%s: count %d of %s, %d record(s) re-verified: %d card(s) the same, %d skipped",
 		name, count, fingerprintsFileName, rep.Records, n[prooflog.OutcomeSame], n[prooflog.OutcomeSkipped])
 	if len(problems) > 0 {
-		summary += fmt.Sprintf(", %d different", len(problems))
+		note += fmt.Sprintf(", %d different", len(problems))
 	}
-	return problems, summary, nil
+	return problems, note, nil
 }

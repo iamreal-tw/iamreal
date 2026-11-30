@@ -37,7 +37,7 @@ func summaryOf(t *testing.T, n int) []byte {
 
 // summaryData is a data domain of the first 5 records, published on
 // 2026-11-19 up to 3 and on 2026-11-20 up to 5, with the declaration
-// summaries summaries (by date).
+// summaries summaries (by date, or "latest" for summary/latest.jsonl).
 func summaryData(summaries map[string][]byte) map[string][]byte {
 	files := dataFiles(5, cardStateFingerprints)
 	for date, b := range summaries {
@@ -56,8 +56,9 @@ func lineOf(b []byte, n int) []byte {
 
 func TestSummary(t *testing.T) {
 	same := summaryOf(t, 5)
-	code, out, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same}), "-"))
-	if code != exitAllValid || !strings.Contains(errOut, "iamreal-verify: summary/2026-11-20.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is the summary of the proof log\n") {
+	code, out, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same, "latest": same}), "-"))
+	if code != exitAllValid || !strings.Contains(errOut, "iamreal-verify: summary/2026-11-20.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is the summary of the proof log\n") ||
+		!strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is the summary of the proof log\n") {
 		t.Errorf("the same: exit %d\n%s", code, errOut)
 	}
 	// The standard output is that of the proof log alone.
@@ -99,23 +100,58 @@ func TestSummary(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			code, _, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": c.file}), "-"))
-			if code != exitInvalid || !strings.Contains(errOut, c.want) || strings.Contains(errOut, "every line is") {
+			code, _, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": c.file, "latest": same}), "-"))
+			if code != exitInvalid || !strings.Contains(errOut, c.want) || strings.Contains(errOut, "summary/2026-11-20.jsonl: count") {
 				t.Errorf("exit %d\n%s", code, errOut)
 			}
 		})
 	}
 	// The line that differs is shown, both ways.
-	_, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": bytes.Replace(same, line3, lineOf(same, 4), 1)}), "-"))
+	_, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": bytes.Replace(same, line3, lineOf(same, 4), 1), "latest": same}), "-"))
 	if !strings.Contains(errOut, "summary/2026-11-20.jsonl line 3: "+strings.TrimSuffix(string(lineOf(same, 4)), "\n")+"\n") ||
 		!strings.Contains(errOut, "summary of the proof log line 3: "+strings.TrimSuffix(string(line3), "\n")+"\n") {
 		t.Errorf("the lines are not shown\n%s", errOut)
+	}
+	// A last line without its LF is told from the one with it.
+	_, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same[:len(same)-1], "latest": same}), "-"))
+	if !strings.Contains(errOut, "summary/2026-11-20.jsonl line 5: "+strings.TrimSuffix(string(lineOf(same, 5)), "\n")+" (no LF at its end)\n") {
+		t.Errorf("the LF is not told\n%s", errOut)
+	}
+}
+
+// summary/latest.jsonl, which the back end writes with the bytes of the
+// newest dated summary, is compared with the summary of the date whenever
+// that date's summary is there: it is the one developers download.
+func TestSummaryLatest(t *testing.T) {
+	same, older := summaryOf(t, 5), summaryOf(t, 3)
+	// latest.jsonl left at the summary of the day before.
+	code, _, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same, "latest": older}), "-"))
+	if code != exitInvalid || !strings.Contains(errOut, "summary/2026-11-20.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is") ||
+		!strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl: line 4 differs from the summary of the proof log: the file has no line 4\n") {
+		t.Errorf("an older latest.jsonl: exit %d\n%s", code, errOut)
+	}
+	// No latest.jsonl beside the summary of the date.
+	code, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same}), "-"))
+	if code != exitInvalid || !strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl is missing: summary/2026-11-20.jsonl is there\n") {
+		t.Errorf("no latest.jsonl: exit %d\n%s", code, errOut)
+	}
+	// No summary of the date: latest.jsonl is of an earlier date, which
+	// nothing says; it is not read.
+	files := summaryData(map[string][]byte{"latest": []byte("not read")})
+	code, _, errOut = runData(t, writeDir(t, files, "-"))
+	if code != exitAllValid || strings.Contains(errOut, "latest.jsonl") {
+		t.Errorf("no summary of the date: exit %d\n%s", code, errOut)
+	}
+	// An earlier date asked for: latest.jsonl is not its summary; not read.
+	code, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-19": older, "latest": []byte("not read")}), "-"), "-summary", "2026-11-19")
+	if code != exitAllValid || strings.Contains(errOut, "latest.jsonl") {
+		t.Errorf("an earlier date: exit %d\n%s", code, errOut)
 	}
 }
 
 // The summary of an earlier date, given by -summary: that of its count.
 func TestSummaryAsked(t *testing.T) {
-	files := summaryData(map[string][]byte{"2026-11-19": summaryOf(t, 3), "2026-11-20": summaryOf(t, 5)})
+	files := summaryData(map[string][]byte{"2026-11-19": summaryOf(t, 3), "2026-11-20": summaryOf(t, 5), "latest": summaryOf(t, 5)})
 	code, _, errOut := runData(t, writeDir(t, files, "-"), "-summary", "2026-11-19")
 	if code != exitAllValid || !strings.Contains(errOut, "summary/2026-11-19.jsonl: count 3 of fingerprints.jsonl: 3 line(s), every line is the summary of the proof log\n") ||
 		strings.Contains(errOut, "summary/2026-11-20.jsonl") {
@@ -186,12 +222,12 @@ func TestSummaryOptionErrors(t *testing.T) {
 
 // From a URL: the summary of the date is asked for by its name.
 func TestSummaryURL(t *testing.T) {
-	srv := serveData(t, summaryData(map[string][]byte{"2026-11-20": summaryOf(t, 5)}))
+	srv := serveData(t, summaryData(map[string][]byte{"2026-11-20": summaryOf(t, 5), "latest": summaryOf(t, 5)}))
 	code, _, errOut := runData(t, srv.URL)
-	if code != exitAllValid || !strings.Contains(errOut, "every line is the summary of the proof log\n") {
+	if code != exitAllValid || strings.Count(errOut, "every line is the summary of the proof log\n") != 2 {
 		t.Errorf("exit %d\n%s", code, errOut)
 	}
-	if !slices.Contains(srv.paths(), "GET summary/2026-11-20.jsonl") {
+	if paths := srv.paths(); !slices.Contains(paths, "GET summary/2026-11-20.jsonl") || !slices.Contains(paths, "GET summary/latest.jsonl") {
 		t.Errorf("asked for %q", srv.paths())
 	}
 }
