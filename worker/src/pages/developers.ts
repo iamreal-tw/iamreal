@@ -28,7 +28,7 @@ export function developersPage(): Document {
 <div><dt>宣告總覽</dt><dd><code>data.iamreal.tw/summary/</code></dd><dd>每天從證明紀錄算出一份，列出每張卡片宣告過的帳號和起訖日期，以及上次過卡日。</dd></div>
 </dl>
 <p>資料網域 <code>data.iamreal.tw</code> 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。</p>
-<p class="limit">這些資料記錄的是哪一張卡片在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
+<p class="limit">證明紀錄和宣告總覽記錄的是一張卡片（以匿名編號區分）在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
 </section>
 <section class="uses">
 <h2>可以做什麼</h2>
@@ -42,12 +42,12 @@ export function developersPage(): Document {
 </div>
 <div class="use">
 <h3>獨立驗證</h3>
-<p>不想相信本網站算出的結果時，可以從證明紀錄自己重算。步驟在「<a href="/verify">如何驗證證明紀錄</a>」。</p>
+<p>不想相信本網站算出的結果時，可以從證明紀錄自己重算。做法在「<a href="/verify">如何驗證證明紀錄</a>」。</p>
 </div>
 </section>
 <section class="document">
 <h2>開發者文件</h2>
-<p>對開發者的承諾、改動如何事先公布、下載和呈現時的建議，以及這些資料說明不了的事，都寫在 GitHub 上的開發者文件：<a href="${DEVELOPER_DOCUMENT}">docs/developers.md</a></p>
+<p>對開發者的承諾、改動怎麼公布、下載和呈現時的建議，以及這些資料說明不了的事，都寫在 GitHub 上的開發者文件：<a href="${DEVELOPER_DOCUMENT}">docs/developers.md</a></p>
 </section>`;
   return { title: "給開發者", kind: "developers", content };
 }
