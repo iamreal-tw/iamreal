@@ -69,7 +69,7 @@ describe("the mail of new feedback", () => {
     assert.equal(mail!.to, NOTICE.to);
     assert.equal(mail!.from, NOTICE.from);
     assert.equal(mail!.subject, "測試網站有 2 份新的回饋");
-    assert.equal(mail!.text, `測試網站從上一次通知以來收到 2 份新的回饋。\n\n管理後台：https://${ADMIN_HOST}/admin/\n`);
+    assert.equal(mail!.text, `測試網站有 2 份還沒通知過的回饋。\n\n管理後台：https://${ADMIN_HOST}/admin/\n`);
     assert.deepEqual(Object.keys(mail!).sort(), ["from", "subject", "text", "to"], "no HTML, no attachment, no header of its own");
   });
 

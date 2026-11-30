@@ -53,7 +53,7 @@ function noticeMail(kind: keyof typeof SITE_NAMES, admin: AdminSetting, notice: 
     to: notice.to,
     from: notice.from,
     subject: `${site}有 ${count} 份新的回饋`,
-    text: `${site}從上一次通知以來收到 ${count} 份新的回饋。\n\n管理後台：https://${noticeAdminHost}/admin/\n`,
+    text: `${site}有 ${count} 份還沒通知過的回饋。\n\n管理後台：https://${noticeAdminHost}/admin/\n`,
   };
 }
 
