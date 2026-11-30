@@ -52,9 +52,10 @@ A count is a JSON object whose values are all strings. Its members:
   written as 32 lowercase hexadecimal digits. The device makes it from its
   random source and from nothing else. When each is made and thrown away is
   in ADR-0039: a visit ID lives in one tab; a card proof device ID is
-  replaced 31 days after it was made; an attempt ID is kept in memory and
-  dropped when the card proof stops, or, when it is done, once the
-  cardholder leaves the steps that follow it (see "Actions of a card
+  replaced 31 days after it was made; an attempt ID is kept in memory, and
+  replaced when the next card proof begins or the page or the app is
+  closed; after a card proof on the web page is done, the two actions of
+  the steps that follow it still carry it (see "Actions of a card
   proof"). A card proof's count never
   carries a visit ID, and a visitor's count never a card proof device ID or
   an attempt ID.
