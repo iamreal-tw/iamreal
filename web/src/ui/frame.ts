@@ -3,7 +3,8 @@
 // page sits in. On the screens where leaving loses nothing (the choice of a
 // way, step 1, the last step) the header is one link to the home page, as on
 // the visitor pages; on steps 2 to 6 it is not a link: leaving steps 2 to 5
-// drops the certificate read and the PIN typed (card-proof.md, on every step).
+// drops the certificate read and the PIN typed, and step 6 still shows how to
+// put the proof on the profile (card-proof.md, on every step).
 import { COPY } from "./copy.ts";
 import { el, replace } from "./dom.ts";
 import { logo } from "./logo.ts";
