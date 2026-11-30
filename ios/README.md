@@ -97,7 +97,7 @@
 - 清冊的索引或檔案下載不到時，畫面一律寫「現在拿不到可用的內政部廢止清冊……（代碼 `crl_unavailable`）」，不分是連不上還是 HTTP 的錯誤：`spec/device-checks.md` 把兩種都歸在 `crl_unavailable`，網頁版也一樣
 - `design/copy/card-proof.md` 標了「app 的寫法還沒有定」的句子，先用網頁的那一句：讀卡時的其他錯誤、讀到兩張都通過檢查的憑證、檔案的內容和預期的不同、算不出證明、後端列了而 app 不認得的平台那一列、第 6 步讀不出後端回報每個帳號記成什麼時的那一句；要「再讀一次卡片」的地方，按鈕先用「再感應一次卡片」
 
-主畫面上 app 的名稱，正式 app 是「島民證明 封測」，測試 app 是「島民證明 測試」，開發用 build 是「島民證明 dev」（`design/copy/app.md`，第一版，Android 相同）；正式的名稱在商店頁的那張票定（[#154](https://github.com/iamreal-tw/iamreal/issues/154)）。每個畫面最上面有「測試的證明紀錄」的標示（`design/copy/test-site.md`）。
+主畫面上 app 的名稱，正式 app 是「島民證明 封測」，測試 app 是「島民證明 測試」，開發用 build 是「島民證明 dev」（`design/copy/app.md`，第一版，Android 相同）；正式的名稱在商店頁的那張票定（[#154](https://github.com/iamreal-tw/iamreal/issues/154)）。除了啟動畫面，每個畫面最上面都有「測試網站」的標示（`design/copy/app.md`「測試網站的標示」）。
 
 ## 環境在建置時寫死
 
@@ -151,7 +151,7 @@ iPhone 有三種 app（ADR-0040），識別碼不同，可以同時裝在一支 
 - **檢查。** `check-app.sh` 核對專案檔給每個組態的 entitlement 檔（`CODE_SIGN_ENTITLEMENTS`；Xcode 建置時交給它的也要是那一個）和檔的內容：正式 app、測試 app 是 `Config/IamrealApp.entitlements`，有 `TAG` 和 `applinks:test-app.iamreal.tw` 這兩項、沒有別的；開發用 build 是 `Config/IamrealAppDev.entitlements`，只有 `TAG`。app 帶著 entitlement 的時候（模擬器的 build 在執行檔裡、簽過章的 app 在簽章裡）也核對 app 帶的那一份。上傳的工作流程用同一個檔簽 ad hoc 的章，簽好之後再核對一次（「上傳到 TestFlight」）
 - **App ID 和描述檔。** 兩個 App ID 都開了 Associated Domains，App Store 描述檔照著重發（[#529](https://github.com/iamreal-tw/iamreal/issues/529)）。重發的兩份 App Store 描述檔，`com.apple.developer.associated-domains` 是 `*`（#529 用 `security cms -D` 看過），app 實際宣告哪個網域由 entitlement 檔決定
 - **還沒在手機上確認的**（#527 的實機驗收）：相機掃 QR code、Safari 和 Threads 內建的瀏覽器裡按按鈕會不會打開 app；過卡做到一半時被連結打開是不是停在原本那一步；正式 app 和測試 app 裝在同一支 iPhone 上時開哪一個（#527 列為要實機測的）；Apple 的 CDN 抓不抓得到檔（`https://app-site-association.cdn-apple.com/a/v1/test-app.iamreal.tw`）
-- **上線那天**（ADR-0040 Consequences）：正式 app 改用一個自己的 entitlement 檔，`applinks:app.iamreal.tw`，專案檔 Release 的 `CODE_SIGN_ENTITLEMENTS` 指向它，`upload-ios.yml` 簽 ad hoc 的章和核對的那兩步跟著改，`check-app.sh` 給 Release 新的網域和檔名；測試 app 和開發用 build 照舊。網站那一邊，`test-app.iamreal.tw` 的檔拿掉正式 app，`app.iamreal.tw` 的檔列正式 app
+- **上線那天**（ADR-0040 Consequences）：正式 app 改用一個自己的 entitlement 檔，`applinks:app.iamreal.tw`，專案檔 Release 的 `CODE_SIGN_ENTITLEMENTS` 指向它，`upload-ios.yml` 簽 ad hoc 的章和核對的那兩步跟著改，`check-app.sh` 給 Release 新的網域和檔名；正式 app 不畫畫面最上面「測試網站」的標示（`App/ReminderViews.swift` 的 `AppHeader` 現在一律畫，`design/copy/app.md`「測試網站的標示」）；測試 app 和開發用 build 照舊。網站那一邊，`test-app.iamreal.tw` 的檔拿掉正式 app，`app.iamreal.tw` 的檔列正式 app
 
 一次感應裡做的事（`App/NFCCard.swift`、`App/GpkiCard.swift`）：
 
@@ -244,7 +244,7 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 測試在模擬器裡跑，直接讀這個程式庫在 Mac 上的檔案（模擬器看得到 Mac 的磁碟），不複製。
 
 - `Tests/DeviceCoreTests.swift`：從 Swift 呼叫核心，對 `spec/vectors/scope.json`（兩份證明紀錄的場合字串）和 `spec/vectors/min-app.json` 裡 iOS 的每一案（最低版本的四種結果）；連結進來的函式庫的版本等於標頭檔的；Barretenberg 有回應
-- `Tests/BuildTests.swift`：包進去的 `hang.json`、`sense.json` 和 `design/motion/` 的逐位元組相同；這個 build 是開發用 build（識別碼、網址、場合字串；測試跑在 Debug；Release 和 TestApp 的識別碼、名稱、build 號碼、網址由 `check-app.sh` 看）、測試 app 的組態以 `Config/Test.xcconfig` 為底、編譯條件是測試的環境（所以簽的是上面那一支的場合字串，上線後也是）、App Store 的頁面是正式 app 的而且只有正式 app 會開、只給 iPhone、內建的檔案都在而且就是上表的來源、參數檔的雜湊和網頁版下載時核對的相同、「測試的證明紀錄」的標示和 app 的名稱在 `design/copy/`、包進去的 `card-proof.json`、`app.json`、字型和程式庫裡的逐位元組相同；`App/` 的原始碼用到的每一句都在 `design/copy/card-proof.json` 或 `app.json`、`app.json` 的每一句都用到了（主畫面上的名稱和 Android 的通知類別除外）、自己沒有寫任何中文的句子；`App/` 的原始碼不寫磁碟（清冊編號和提醒的四樣除外）
+- `Tests/BuildTests.swift`：包進去的 `hang.json`、`sense.json` 和 `design/motion/` 的逐位元組相同；這個 build 是開發用 build（識別碼、網址、場合字串；測試跑在 Debug；Release 和 TestApp 的識別碼、名稱、build 號碼、網址由 `check-app.sh` 看）、測試 app 的組態以 `Config/Test.xcconfig` 為底、編譯條件是測試的環境（所以簽的是上面那一支的場合字串，上線後也是）、App Store 的頁面是正式 app 的而且只有正式 app 會開、只給 iPhone、內建的檔案都在而且就是上表的來源、參數檔的雜湊和網頁版下載時核對的相同、「測試網站」的標示和 app 的名稱在 `design/copy/`、包進去的 `card-proof.json`、`app.json`、字型和程式庫裡的逐位元組相同；`App/` 的原始碼用到的每一句都在 `design/copy/card-proof.json` 或 `app.json`、`app.json` 的每一句都用到了（主畫面上的名稱和 Android 的通知類別除外）、自己沒有寫任何中文的句子；`App/` 的原始碼不寫磁碟（清冊編號和提醒的四樣除外）
 - `Tests/ReminderTests.swift`：下次提醒的日子（一個月、三個月、六個月、跨月跨年、同一個星期幾、選日期只管這一次、能選的日子、一週後再提醒、每次過卡重排）和手機上存的東西，不靠系統真的發通知（換成記下被叫做什麼的假通知）；關掉提醒後，偏好設定裡沒有留下任何一樣；系統不允許通知時什麼都不存
 - `Tests/CardProofTests.swift`：用假卡片過卡（上面那一節）；收回那一次在讀卡之後讓 `app-backend.ts` 的假內政部發一份新的 G3 清冊、鏡像交給 Worker，再把 Worker 和手機的時鐘撥過 3 分鐘：題目是讀卡時、下載清冊索引之前拿的，Worker 照樣收第二新那份的樹根（#553）；更換那一次在讀卡之後過 3 分鐘才輸入 PIN，第 5 步再拿一個題目、第 3 次感應重做時簽同一個；人太多、停止收過卡那兩段先擋下讀卡時拿的題目，第 5 步才會自己再拿一個；中斷和錯誤的每一種（上面那張表）：三次感應各自的卡片離開、沒有感應到、按了取消，送 PIN 時離開不自動重送，5 分鐘前後、過了 5 分鐘按下確認也不簽、最後一次感應之後不受影響，最低版本的四種結果、沒有 NFC
 - `Tests/CardChannelTests.swift`：安全通道對 `spec/vectors/card-channel.json` 的每一案：靜態金鑰、卡片識別碼、金鑰資訊、卡片的挑戰、安全通道的金鑰和 EXTERNAL AUTHENTICATE、一連串指令的加密、MAC 和計數器（沒有資料的指令也加一）、PIN 的區塊、要簽的區塊
