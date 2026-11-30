@@ -75,7 +75,8 @@ function noCheckSection(what: string, page: string): void {
   const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
   assert.deepEqual([...main.matchAll(/<a\s[^>]*href="\/(check|verify)[^"]*"/g)].map((m) => m[1]), [], `${what}: no link to /check or /verify in the page's content`);
   assert.ok(page.includes('href="/check"'), `${what}: /check from the navigation bar or the foot`);
-  notOnPage(page, "如何檢查 Threads 帳號的島民證明", "驗證通過");
+  notOnPage(main, "如何檢查島民證明");
+  notOnPage(page, "驗證通過");
 }
 
 describe("the page of a card", () => {

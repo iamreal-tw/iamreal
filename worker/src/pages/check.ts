@@ -49,7 +49,7 @@ function exampleProfile(host: string, step: 1 | 3): Html {
 export function checkPage(site: Site): Document {
   const host = site.host;
   const content = html`<section class="intro">
-<h1 class="title">如何檢查 Threads 帳號的島民證明</h1>
+<h1 class="title">如何檢查島民證明</h1>
 <p>在 Threads 上看到一個帳號，想知道有沒有一張台灣的自然人憑證替它背書，可以照下面四個步驟檢查。不需要安裝任何東西，也不需要登入。</p>
 </section>
 <section class="walk">
@@ -143,5 +143,5 @@ ${step(
 <section class="situation"><h3>想自己驗證每一張島民證明</h3>
 <p>每一張島民證明都附有一份零知識證明，公布在證明紀錄裡，任何人都能用公開的程式重算。做法請見「<a href="/verify">如何驗證證明紀錄</a>」。</p></section>
 </section>`;
-  return { title: "如何檢查 Threads 帳號的島民證明", kind: "check", content };
+  return { title: "如何檢查島民證明", kind: "check", content };
 }
