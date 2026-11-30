@@ -36,7 +36,7 @@ final class DoneScreenTests: XCTestCase {
             }
             let expected = Flow.Answer(
                 seq: result["seq"] as? Int, recordHash: result["record_hash"] as? String, ordinal: result["ordinal"] as? Int,
-                kinds: kinds, mismatches: try XCTUnwrap(result["mismatches"] as? [String]))
+                cardImageVersion: result["card_image_version"] as? String, kinds: kinds, mismatches: try XCTUnwrap(result["mismatches"] as? [String]))
             XCTAssertEqual(Flow.Answer.read(body, rows: rows), expected, name)
         }
     }
@@ -53,12 +53,12 @@ final class DoneScreenTests: XCTestCase {
         Flow.ConsequenceRow(platform: platform, known: known, kind: kind, username: username, current: current, previous: previous, switchesLeft: nil)
     }
 
-    private func done(_ expected: [Flow.ConsequenceRow], _ kinds: [Flow.Recorded]?, mismatches: [String] = [], firstRecord: Bool = false, seq: Int? = 138, ordinal: Int? = 128) -> Flow.Done {
+    private func done(_ expected: [Flow.ConsequenceRow], _ kinds: [Flow.Recorded]?, mismatches: [String] = [], firstRecord: Bool = false, seq: Int? = 138, ordinal: Int? = 128, version: String? = "5e3d92c8bbb9") -> Flow.Done {
         Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD",
             accounts: expected.filter { $0.kind != "withdraw" }.map { Flow.Account(platform: $0.platform, username: $0.username) },
             expected: expected,
-            answer: Flow.Answer(seq: seq, recordHash: seq == nil ? nil : String(repeating: "3f", count: 32), ordinal: seq == nil ? nil : ordinal, kinds: kinds, mismatches: mismatches),
+            answer: Flow.Answer(seq: seq, recordHash: seq == nil ? nil : String(repeating: "3f", count: 32), ordinal: seq == nil ? nil : ordinal, cardImageVersion: seq == nil ? nil : version, kinds: kinds, mismatches: mismatches),
             firstRecord: firstRecord)
     }
 
@@ -384,13 +384,26 @@ final class DoneScreenTests: XCTestCase {
     func testTheTextSuggestedForSharingTheOrdinalWithACommaEveryThreeDigitsOrTheSentenceWithoutANumber() {
         let expected = [row("threads", "refresh", "alice", current: "alice")]
         let text = { (ordinal: Int?) in self.screens.shareText(self.done(expected, [self.recorded("threads", "refresh", "alice")], ordinal: ordinal)) }
-        XCTAssertEqual(text(1), "我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(999), "我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(1284), "我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(1_234_567), "我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。")
-        XCTAssertEqual(text(nil), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(text(1), "我取得了第 1 張島民證明，表示這個帳號是台灣人。")
+        XCTAssertEqual(text(999), "我取得了第 999 張島民證明，表示這個帳號是台灣人。")
+        XCTAssertEqual(text(1284), "我取得了第 1,284 張島民證明，表示這個帳號是台灣人。")
+        XCTAssertEqual(text(1_234_567), "我取得了第 1,234,567 張島民證明，表示這個帳號是台灣人。")
+        XCTAssertEqual(text(nil), "我取得了一張島民證明，表示這個帳號是台灣人。")
         // Nothing of the answer told: no ordinal either.
-        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil)), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。")
+        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil)), "我取得了一張島民證明，表示這個帳號是台灣人。")
+    }
+
+    /// The link shared carries the version of the card page's preview; the
+    /// card's page alone when the answer had none (card-proof.md, step 8).
+    func testTheLinkSharedCarriesTheVersionOfTheCardPagesPreview() throws {
+        let expected = [row("threads", "refresh", "alice", current: "alice")]
+        let page = try XCTUnwrap(URL(string: "https://iamreal.tw/p/7K2Q9FM4XD"))
+        let shared = { (version: String?, seq: Int?) in self.screens.shared(self.done(expected, [self.recorded("threads", "refresh", "alice")], seq: seq, version: version), page: page) }
+        XCTAssertEqual(shared("0a1b2c3d4e5f", 138), "我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=0a1b2c3d4e5f")
+        // The card's page has no image of its own, or the answer had no version: the card's page alone.
+        XCTAssertEqual(shared(nil, 138), "我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
+        // Nothing of the answer told.
+        XCTAssertEqual(shared(nil, nil), "我取得了一張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
     }
 
     /// The titles of the last step, by what this card proof did (card-proof.md, step 8, the table).

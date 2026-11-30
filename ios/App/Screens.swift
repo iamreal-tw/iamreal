@@ -858,6 +858,18 @@ struct Screens {
         return copy("done.share_text", ["ordinal": Self.thousands(ordinal)])
     }
 
+    /// What sharing posts, to Threads's composer and to the share sheet
+    /// alike: the sentence, and on the line under it the card's page with
+    /// the version of its link preview (`?v=`), an address the platform has
+    /// not seen, so that the preview it shows is the card as it is now; the
+    /// card's page alone when the answer had no version
+    /// (spec/records-response.md). Only this link carries it: the one for
+    /// the profiles is the card's page.
+    func shared(_ done: Flow.Done, page: URL) -> String {
+        let link = done.answer.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString
+        return "\(shareText(done))\n\(link)"
+    }
+
     /// A whole number with a comma between groups of three digits.
     private static func thousands(_ n: Int) -> String {
         let digits = String(n)

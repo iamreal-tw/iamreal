@@ -246,12 +246,14 @@ int32_t idc_min_app(const uint8_t *config, size_t config_len, uint32_t client, u
  * platform, kind and username are read.
  *
  * *out is:
- *   {"seq":138,"record_hash":"...","ordinal":42,"kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
+ *   {"seq":138,"record_hash":"...","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
  * seq and record_hash are the record's, or both null when nothing of the
  * answer is told (the body is not an answer with the two in their form);
- * ordinal and kinds are null then too. ordinal is the card's ordinal, for
- * the text the app suggests for sharing, or null when it is not a count of
- * at least 1. kinds is what the server says the record is on
+ * ordinal, card_image_version and kinds are null then too. ordinal is the
+ * card's ordinal, for the text the app suggests for sharing, or null when
+ * it is not a count of at least 1. card_image_version is the version of the
+ * card page's link preview, for the link the app suggests for sharing
+ * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. kinds is what the server says the record is on
  * each platform, in ascending order of platform, or null when they cannot
  * be read; account_cards is null when it is not a count. mismatches is the
  * platforms on which kinds differs from the rows (another kind, another

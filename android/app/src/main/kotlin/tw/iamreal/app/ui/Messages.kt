@@ -483,6 +483,8 @@ internal class Messages(private val c: Copy) {
          * ordinal, or without a number when the answer had none.
          */
         val shareText: String,
+        /** The version of the card page's link preview, from the answer; null when it had none. */
+        val shareVersion: String?,
         /** done.mismatch, above everything: what the server recorded differs from what step 5 said. */
         val mismatch: String?,
         /** The record as the server says it recorded it: only where that differs from what step 5 said. */
@@ -495,7 +497,15 @@ internal class Messages(private val c: Copy) {
          */
         val kindsUnreadable: String?,
         val rows: List<DoneRow>,
-    )
+    ) {
+        /**
+         * What sharing posts, to the platform's composer and to the share sheet alike: [shareText], and on the line
+         * under it the card's page [url] with the version of its link preview (`?v=`), an address the platform has
+         * not seen, so that the preview it shows is the card as it is now; [url] alone when the answer had no
+         * version (spec/records-response.md). Only this link carries it: the one for the profiles is [url].
+         */
+        fun shared(url: String): String = "$shareText\n" + if (shareVersion == null) url else "$url?v=$shareVersion"
+    }
 
     fun done(d: CardProof.Done, single: String?): DoneView {
         val expected = d.expected.associateBy { it.platform }
@@ -552,6 +562,7 @@ internal class Messages(private val c: Copy) {
             // The button names the platform, as the web's, and opens its composer (card-proof.md, "8. 完成和分享", app).
             shares = Platforms.known.map { Share(c.say("done.share", "platform" to it.name), it) },
             shareText = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it)) } ?: c.say("done.share_text_unnumbered"),
+            shareVersion = d.answer.cardImageVersion,
             mismatch = if (mismatched) c.say("done.mismatch") else null,
             showRecord = mismatched,
             record = if (kinds == null) null else if (withdrawAll) c.say("done.record_withdraw_all") else if (single != null) c.say("done.record_single") else c.say("done.record_list"),

@@ -328,6 +328,10 @@ final class CardProofTests: XCTestCase {
         let ordinal = try XCTUnwrap(
             html.range(of: #"(?<=<p class="ordinal">第 )[0-9,]+(?= 張島民證明</p>)"#, options: .regularExpression).map { String(html[$0]) },
             "the card's page writes its ordinal")
+        // The version of its link preview, as its page writes it: the proof log's, which the answer gave the app.
+        let version = try XCTUnwrap(
+            html.range(of: #"(?<=/\#(shortID)/card\.png\?v=)[0-9a-f]+(?=">)"#, options: .regularExpression).map { String(html[$0]) },
+            "the card's page has an image of its own")
         try await press("打開 Threads", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://www.threads.com/@alice")
 
@@ -375,9 +379,9 @@ final class CardProofTests: XCTestCase {
             "分享到 Threads", "用其他 app 分享", "上一步", "完成",
         ])
         await Snapshot.save(model, as: "8-done")
-        // Threads's composer, then the share sheet: the sentence and the card's page.
+        // Threads's composer, then the share sheet: the sentence and the card's page with its preview's version.
         let words = Copy(json: try Repository.data("design/copy/card-proof.json"))
-        let text = "\(words("done.share_text", ["ordinal": ordinal]))\n\(address.absoluteString)"
+        let text = "\(words("done.share_text", ["ordinal": ordinal]))\n\(address.absoluteString)?v=\(version)"
         try await press("分享到 Threads", in: model)
         let intent = try XCTUnwrap(opened.last.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
         XCTAssertEqual("\(intent.scheme ?? "")://\(intent.host ?? "")\(intent.path)", "https://www.threads.com/intent/post")
