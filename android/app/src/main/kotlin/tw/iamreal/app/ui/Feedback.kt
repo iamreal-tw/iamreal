@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -305,7 +306,8 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Subhead(a.say("feedback.screenshots"))
             val pickFocus = remember { FocusRequester() }
-            Button(a.say("feedback.pick"), Modifier.focusRequester(pickFocus).fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
+            // Focusable even on a touch screen, as a button is not, so that the focus can be moved to it after 移除.
+            Button(a.say("feedback.pick"), Modifier.focusRequester(pickFocus).focusProperties { canFocus = f.room > 0 }.fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
             // After 移除, once 選擇截圖 can be pressed again.
             LaunchedEffect(f.removals) { if (f.removals > 0) pickFocus.requestFocus() }
             Small(a.say("feedback.screenshots_note"))

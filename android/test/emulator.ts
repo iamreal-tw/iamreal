@@ -160,6 +160,11 @@ export class Emulator {
     return { raw, width, height, header };
   }
 
+  /** A long press: held for most of a second. */
+  longPress(node: { x: number; y: number }): void {
+    this.shell(`input swipe ${node.x} ${node.y} ${node.x} ${node.y} 800`);
+  }
+
   tap(node: { x: number; y: number }): void {
     this.shell(`input tap ${node.x} ${node.y}`);
   }
