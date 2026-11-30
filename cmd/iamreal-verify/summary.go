@@ -27,9 +27,9 @@ const summaryDir = "summary"
 const summaryLatest = summaryDir + "/latest.jsonl"
 
 // maxSummary is the largest declaration summary the command reads. A row of
-// a card with one span on Threads is at most 222 bytes (a username of 30
-// characters), and each span more adds at most 84: 4 GiB holds more than
-// 19 million rows of one span, 6.6 million of six.
+// a card with one span on Threads is at most 230 bytes (a username of 30
+// characters, a span that has closed), and each span more adds at most 84:
+// 4 GiB holds more than 18.6 million rows of one span, 6.6 million of six.
 const maxSummary = 4 << 30
 
 // maxShownLine is how much of a line that differs is printed.
@@ -46,6 +46,8 @@ const ours = "the summary of the proof log"
 // asked, or else that of the fingerprint file's last line, from p. Without
 // a date asked, summary/latest.jsonl is compared too when the summary of
 // the date is there: the back end writes it with the same bytes, after.
+// One that is not there, or still the summary of an earlier line
+// (earlierSummary), is not written yet, and not a problem.
 //
 // It returns the problems, one line each for people: for a file that
 // differs, the first line that does and the two lines; and the notes, one
@@ -78,27 +80,75 @@ func checkSummary(src source, p *publishedProofLog, records []*verifier.Record, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("the declaration summary of the proof log: %w", err)
 	}
-	compare := func(name string, data []byte) {
-		if p := summaryDifference(name, data, computed); p != nil {
-			problems = append(problems, p...)
-		} else {
-			notes = append(notes, fmt.Sprintf("%s: count %d of %s: %d line(s), every line is %s", name, count, fingerprintsFileName, bytes.Count(computed, []byte{'\n'}), ours))
-		}
+	same := func(name string) string {
+		return fmt.Sprintf("%s: count %d of %s: %d line(s), every line is %s", name, count, fingerprintsFileName, bytes.Count(computed, []byte{'\n'}), ours)
 	}
-	compare(name, data)
+	if p := summaryDifference(name, data, computed); p != nil {
+		return p, nil, nil
+	}
+	notes = append(notes, same(name))
 	if asked != nil {
-		return problems, notes, nil
+		return nil, notes, nil
 	}
 	latest, err := src.get(summaryLatest, maxSummary)
 	switch {
 	case errors.Is(err, errNotFound):
-		problems = append(problems, fmt.Sprintf("%s is missing: %s is there", summaryLatest, name))
+		return nil, append(notes, summaryLatest+" is not there: not compared"), nil
 	case err != nil:
 		return nil, nil, err
-	default:
-		compare(summaryLatest, latest)
+	case prooflog.CompareSummary(latest, computed) == 0:
+		return nil, append(notes, same(summaryLatest)), nil
 	}
-	return problems, notes, nil
+	earlier, at, ok, err := earlierSummary(latest, p, date, records, rep)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case ok:
+		return nil, append(notes, fmt.Sprintf("%s is the summary of %s (count %d of %s), not yet of %s: not compared", summaryLatest, earlier, at, fingerprintsFileName, date)), nil
+	}
+	return summaryDifference(summaryLatest, latest, computed), notes, nil
+}
+
+// earlierSummary reports whether latest is, byte for byte, the summary of
+// the line of an earlier date than date in the fingerprint file of p: the
+// newest such line, with its date and count. The back end writes
+// summary/latest.jsonl after the summary of a date, and tries it again
+// after a failure (worker/README.md), so until then it is still the summary
+// of an earlier line, which is not a failure, as a summary not written is
+// not (spec/declaration-summary.md, "The summary of a date"). Only a line
+// that is the only one of its date and whose count the records reach is
+// tried, and only if the summary of its count has as many lines as latest:
+// one line a card with a valid record.
+func earlierSummary(latest []byte, p *publishedProofLog, date verifier.Date, records []*verifier.Record, rep *prooflog.Report) (verifier.Date, uint64, bool, error) {
+	lines := readableFingerprintLines(p.fingerprints.data)
+	ofDate := map[verifier.Date]int{}
+	for _, fl := range lines {
+		ofDate[fl.Date]++
+	}
+	// cards[c] is the number of cards with a valid record among the first c.
+	cards := make([]int, len(records)+1)
+	seen := map[string]bool{}
+	for i, res := range rep.State.Records {
+		if res.Valid && !seen[records[i].ScopedID] {
+			seen[records[i].ScopedID] = true
+		}
+		cards[i+1] = len(seen)
+	}
+	want := len(splitLines(latest))
+	for i := len(lines) - 1; i >= 0; i-- {
+		fl := lines[i]
+		if fl.Date >= date || ofDate[fl.Date] != 1 || fl.Count > uint64(len(records)) || cards[fl.Count] != want {
+			continue
+		}
+		b, err := prooflog.DeclarationSummary(records[:fl.Count], rep.State.Records[:fl.Count])
+		if err != nil {
+			return verifier.Date(0), 0, false, fmt.Errorf("the declaration summary of the proof log: %w", err)
+		}
+		if bytes.Equal(b, latest) {
+			return fl.Date, fl.Count, true, nil
+		}
+	}
+	return verifier.Date(0), 0, false, nil
 }
 
 // summaryDifference compares the published summary data, named name, with

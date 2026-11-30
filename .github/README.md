@@ -319,7 +319,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 |---|---|---|
 | `<第幾筆> invalid <代碼>` | 新增的紀錄裡有一筆無效 | 停止收過卡，查原因 |
 | `card-state/<日期>.jsonl: card … is different`、`… is missing`、卡片狀態檔壞掉（`line`、`order`） | 卡片狀態檔和重算的不同 | 停止收過卡，查原因 |
-| `summary/<日期>.jsonl: line … differs from the summary of the proof log`、`summary/latest.jsonl: …`（有一行不同、`is missing`） | ADR-0025 的表沒有這一種 | 不停止收過卡：宣告總覽是從證明紀錄算出來給開發者讀的，紀錄規則不讀它，證明紀錄和每張卡片的狀態也不受它影響。照印出的兩行查後端寫宣告總覽的程式，修好之後開公開的 issue |
+| `summary/<日期>.jsonl: line … differs from the summary of the proof log`、`summary/latest.jsonl: line … differs …` | ADR-0025 的表沒有這一種 | 不停止收過卡：紀錄規則不讀宣告總覽，證明紀錄和每張卡片的狀態也不受它影響。但後端是從頁面用的衍生表寫出宣告總覽的（`worker/README.md`），所以先拿那張卡片的島民證明頁和證明紀錄比，看頁面上的宣告是不是也錯了；再照印出的行號和兩邊的那一行查後端寫宣告總覽的程式，修好之後開公開的 issue |
 | `fingerprints.jsonl` 或 `hashes/` 的某一行、某一份和重算的不同 | 公布的指紋或雜湊清單和重算的不同 | 停止收過卡，查原因 |
 | `log file: broken at line …`（紀錄檔少了、切法不對、某一行壞掉） | 紀錄檔本身變了 | 先停止收過卡。沒有進度檔，這一次跑分不出是舊的紀錄檔被動過（ADR-0025：不停止收過卡，從備份換回那一檔）還是後端寫出了壞的紀錄；拿備份或另一份抄本（ADR-0033）比過、確定只是舊檔被動過，才照那一列處理 |
 | `CRL archive: …`（索引和清冊檔不同） | ADR-0025 的表沒有這一種 | 查清冊鏡像；結果照重建的索引算，所以紀錄有沒有因此無效，看上面幾列 |

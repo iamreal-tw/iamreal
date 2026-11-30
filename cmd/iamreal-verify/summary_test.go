@@ -121,18 +121,33 @@ func TestSummary(t *testing.T) {
 
 // summary/latest.jsonl, which the back end writes with the bytes of the
 // newest dated summary, is compared with the summary of the date whenever
-// that date's summary is there: it is the one developers download.
+// that date's summary is there: it is the one developers download. One the
+// back end has not written yet, still the summary of an earlier line, is
+// not a failure, as a summary not written is not.
 func TestSummaryLatest(t *testing.T) {
 	same, older := summaryOf(t, 5), summaryOf(t, 3)
-	// latest.jsonl left at the summary of the day before.
+	// latest.jsonl still the summary of the line before.
 	code, _, errOut := runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same, "latest": older}), "-"))
-	if code != exitInvalid || !strings.Contains(errOut, "summary/2026-11-20.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is") ||
-		!strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl: line 4 differs from the summary of the proof log: the file has no line 4\n") {
+	if code != exitAllValid || !strings.Contains(errOut, "summary/2026-11-20.jsonl: count 5 of fingerprints.jsonl: 5 line(s), every line is") ||
+		!strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl is the summary of 2026-11-19 (count 3 of fingerprints.jsonl), not yet of 2026-11-20: not compared\n") {
 		t.Errorf("an older latest.jsonl: exit %d\n%s", code, errOut)
 	}
-	// No latest.jsonl beside the summary of the date.
+	// latest.jsonl that is no line's summary: a wrong one.
+	wrong := bytes.Replace(same, []byte(`","from"`), []byte(`x","from"`), 1)
+	code, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same, "latest": wrong}), "-"))
+	if code != exitInvalid || !strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl: line 1 differs from the summary of the proof log\n") {
+		t.Errorf("a wrong latest.jsonl: exit %d\n%s", code, errOut)
+	}
+	// The first 3 lines of the summary of 5 records are those of 3 records,
+	// but the summary of 3 records with one line changed is no line's.
+	wrongOlder := bytes.Replace(older, []byte(`","from"`), []byte(`x","from"`), 1)
+	code, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same, "latest": wrongOlder}), "-"))
+	if code != exitInvalid || !strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl: line 1 differs from the summary of the proof log\n") {
+		t.Errorf("a wrong older latest.jsonl: exit %d\n%s", code, errOut)
+	}
+	// No latest.jsonl beside the summary of the date: not written yet.
 	code, _, errOut = runData(t, writeDir(t, summaryData(map[string][]byte{"2026-11-20": same}), "-"))
-	if code != exitInvalid || !strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl is missing: summary/2026-11-20.jsonl is there\n") {
+	if code != exitAllValid || !strings.Contains(errOut, "iamreal-verify: summary/latest.jsonl is not there: not compared\n") {
 		t.Errorf("no latest.jsonl: exit %d\n%s", code, errOut)
 	}
 	// No summary of the date: latest.jsonl is of an earlier date, which
