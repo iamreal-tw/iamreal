@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
+import { copySection } from "./copy.ts";
 
 // The files of the pages are loaded by a path the type check of the tests
 // does not follow: their types import src/page-data.ts, and through it the
@@ -134,7 +135,9 @@ describe("the proof log page", () => {
 
   test("is written with rows the page has words for, no account named", () => {
     const page = logOf(first).content.toString();
-    assert.ok(page.includes("取得島民證明") && !page.includes("alice"));
+    // proof-log-page.md, 清單: the row the table writes for 新宣告.
+    const words = /^\| 新宣告 \| (.*?) \|$/m.exec(copySection("proof-log-page.md", "清單"))?.[1];
+    assert.ok(words !== undefined && page.includes(words) && !page.includes("alice"));
   });
 
   // The list names no account (proof-log-page.md, 清單), so a known kind is

@@ -370,7 +370,7 @@ describe("the proof log page", () => {
     wantLines((await getPage(worker, "/proof-log")).page, ["現在有 0 張島民證明"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     wantLines((await getPage(worker, "/threads/@alice")).page, ["有 1 張自然人憑證", "島民編號 7K2Q9FM4XD 開頭 看這張島民證明 2026-11-20 起 上次過卡 今天"]);
-    wantLines((await getPage(worker, "/proof-log")).page, [wholePage("1,284", "1", "1,031", "1")[3]!, row("2026-11-20", CARD_A, "新宣告")]);
+    wantLines((await getPage(worker, "/proof-log")).page, [wholePage("1,284", "1", "1,031", "1").find((l) => l.startsWith("現在有"))!, row("2026-11-20", CARD_A, "新宣告")]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:bob"), "threads switch");
     wantLines((await getPage(worker, "/threads/@alice")).page, [noCard()]);
     wantLines((await getPage(worker, "/threads/@bob")).page, ["有 1 張自然人憑證"]);

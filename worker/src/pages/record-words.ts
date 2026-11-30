@@ -31,7 +31,7 @@ export function recordWords(row: HistoryRow): Html {
 export function listWords(row: HistoryRow): string {
   const { kind } = row;
   if (kind === "first") return "取得島民證明";
-  if (kind === "refresh") return row.afterWithdrawal ? "恢復之前拿掉的帳號" : "用自然人憑證再次確認，帳號沒有改";
+  if (kind === "refresh") return row.afterWithdrawal ? "再次表示之前拿掉的帳號是台灣人" : "用自然人憑證再次確認，帳號沒有改";
   if (kind === "switch") return "改成別的帳號";
   if (kind === "withdraw") return "拿掉帳號";
   throw new Error("pages: no words for a row of the list");
