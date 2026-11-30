@@ -17,7 +17,7 @@ struct CardProofView: View {
 }
 
 /// Draws a Screen after design/screens/card-proof-app-*: the mark of the
-/// test log, the mark and the name of the service, which step it is, the
+/// test site, the mark and the name of the service, which step it is, the
 /// blocks from top to bottom, the buttons. It has no sentence and no
 /// decision of its own; what a button does is `perform`'s.
 ///

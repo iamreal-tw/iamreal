@@ -108,15 +108,11 @@ final class ReminderPages: ObservableObject {
         case .feedback: openFeedback()
         case .faq: openFAQ()
         case .privacy: openPrivacy()
-        case .source: openSource()
         }
     }
 
     func openFAQ() { deps.open(deps.site.appendingPathComponent("faq")) }
     func openPrivacy() { deps.open(deps.site.appendingPathComponent("privacy")) }
-    func openSource() {
-        if let source = URL(string: "https://github.com/iamreal-tw/iamreal") { deps.open(source) }
-    }
 
     private func drawSettings() {
         let reminders = deps.reminders
