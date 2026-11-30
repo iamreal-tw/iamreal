@@ -207,13 +207,15 @@ const stateOf = (paused: boolean): Html => (paused ? html`<span class="state sta
  */
 export function cardProofsPage(host: string, s: Switches): string {
   const settingPaused = s.setting === "true";
+  // A value that is neither stops card proofs too: the API answers nothing but 500 (settings.ts).
+  const settingStops = s.setting !== undefined && s.setting !== "false";
   const turn = s.adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
   const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(settingPaused) : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
   return layout(
     "停止收過卡",
     host,
     html`<div class="head">
-<h1>${s.adminPaused || settingPaused ? "現在停止收過卡" : "現在照常收過卡"}</h1>
+<h1>${s.adminPaused || settingStops ? "現在停止收過卡" : "現在照常收過卡"}</h1>
 <p class="due">兩個開關任一個是停止就停。</p>
 </div>
 <div class="one">
@@ -221,22 +223,22 @@ export function cardProofsPage(host: string, s: Switches): string {
 <section class="panel">
 <h2>兩個開關</h2>
 <table class="device">
-<tr><th>後台的開關</th><td>${stateOf(s.adminPaused)}</td></tr>
+<tr><th>管理後台的開關</th><td>${stateOf(s.adminPaused)}</td></tr>
 <tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
 </table>
-<p class="due">設定值在 Cloudflare 的儀表板改，後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
+<p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
 </section>
 <section class="panel">
 <h2>公開檔</h2>
-<p>每一次從後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
+<p>每一次從管理後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
 </section>
 </div>
 <aside>
 <section class="panel">
 <h2>${turn.name}</h2>
 <form method="post" action="/admin/card-proofs/${turn.path}">
-<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
-${s.adminPaused && settingPaused ? html`<p class="due">設定值也是停止：從後台恢復之後，仍然停止，要到儀表板把設定值改回 false。</p>` : html``}
+<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
+${s.adminPaused && settingStops ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
 <p><button type="submit">${turn.name}</button></p>
 </form>
 </section>

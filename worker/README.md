@@ -973,7 +973,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `name` | `iamreal-test` | Worker 的名稱。部署的權杖只能部署這一個 |
 | `workers_dev`、`preview_urls` | `false` | 不開 `workers.dev` 的網址，只走自訂網域 `test.iamreal.tw`、app 網域 `test-app.iamreal.tw` 和管理後台的網域 `test-admin.iamreal.tw`。自訂網域在儀表板上設，不在這裡（ADR-0029） |
 | `triggers.crons` | `0 * * * *` | 每小時整點跑一次排程 |
-| `durable_objects` | `PROOF_LOG` → 類別 `ProofLog`；`COUNTS` → 類別 `Counts`；`STARTS` → 類別 `Starts`；`CARD_PROOFS_SWITCH` → 類別 `CardProofsSwitch` | 一份證明紀錄一個 Durable Object；收使用統計的是另一個（[使用統計](#使用統計)），最上層的 migration `v3` 建它的類別；數開始過卡的又是另一個（[全站的總量上限](#全站的總量上限)），migration `v4` 建它的類別；管理後台停止收過卡的開關又是另一個（[停止和恢復收過卡](#停止和恢復收過卡)），migration `v5` 建它的類別。這個開關不放在證明紀錄的物件裡：清空測試的證明紀錄會換物件的名稱，開關的狀態不能跟著不見 |
+| `durable_objects` | `PROOF_LOG` → 類別 `ProofLog`；`COUNTS` → 類別 `Counts`；`STARTS` → 類別 `Starts`；`CARD_PROOFS_SWITCH` → 類別 `CardProofsSwitch` | 一份證明紀錄一個 Durable Object；收使用統計的是另一個（[使用統計](#使用統計)），最上層的 migration `v3` 建它的類別；數開始過卡的又是另一個（[全站的總量上限](#全站的總量上限)），migration `v4` 建它的類別；管理後台停止收過卡的開關又是另一個（[停止和恢復收過卡](#停止和恢復收過卡)），migration `v5` 建它的類別。這個開關的狀態不存放在證明紀錄的物件裡：清空測試的證明紀錄會換物件的名稱，開關的狀態不能跟著消失 |
 | `ratelimits` | `RATE_CHALLENGES` 等七個 | 照 IP 的上限，一類一個（[限流](#限流)） |
 | `vars.COUNT_EVENTS_PER_MINUTE` | `600` | 一分鐘的使用統計明細最多留幾筆（[使用統計](#使用統計)）。0 到 100000 的整數；不是的話收使用統計的介面回 `500` |
 | `vars.FEEDBACK_PER_DAY` | `200` | 全站每天（UTC）最多存下幾份回饋（[回饋](#回饋)）。0 到 10000 的整數；不是的話收回饋的介面回 `500`，什麼都不存 |
@@ -983,7 +983,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.PROOF_LOG_KIND` | `test` | 這個環境用哪一份證明紀錄，`test` 或 `production`。它決定接受哪個場合字串、平台表是哪一張（ADR-0028）；兩者的內容寫在 `protocol/`，不在設定裡。不是這兩個值、或和 `PROOF_LOG_OBJECT_NAME` 對不上時，五個介面和 Worker 產生的每個頁面都回 `500`（Static Assets 的檔案不跑 Worker，照常送） |
 | `vars.TEST_PROOF_LOG_CLEARED_ON` | `2026-11-27` | 測試的證明紀錄上次清空的日期，每一頁的標示旁寫它（[測試的證明紀錄的標示](#測試的證明紀錄的標示)）。第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](#清空測試的證明紀錄)） |
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
-| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](#停止和恢復收過卡)）。管理後台壞掉時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
+| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](#停止和恢復收過卡)）。管理後台壞掉時、要從證明紀錄重建時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
 | `vars.ADMIN` | `test-admin.iamreal.tw`、團隊網域、AUD | 管理後台的網域，和 Worker 驗 Access 的 JWT 用的團隊網域和 AUD（[管理後台](#管理後台)）。格式不對時管理後台回 `500`，網站照常 |
 | `vars.APP_DOMAIN` | `test-app.iamreal.tw`、團隊代號、兩個 app | app 網域和它認的 app，兩個給系統讀的檔從它產生（[app 網域](#app-網域)）。格式不對時 app 網域回 `500`，網站照常；部署前的檢查擋下格式不對、網域不對、多一個或少一個 app |
@@ -1921,7 +1921,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 | **管理後台的開關** | [管理後台](#管理後台)的 `/admin/card-proofs`，只有維護者能改，service token 不能 | 照舊：狀態存在 Durable Object `CardProofsSwitch`（[`src/card-proofs-switch.ts`](src/card-proofs-switch.ts)），部署不會改到它 | 每改一次，資料網域的 `card-proof-pauses.jsonl` 多一行 |
 | **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 停止，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
 
-平常用管理後台的開關。設定值留著，是給管理後台壞掉時用的。
+平常用管理後台的開關。設定值留著，給管理後台壞掉時用，也給[從證明紀錄重建](#從證明紀錄重建)用：重建只認設定值。
 
 停止的時候，不論是哪一個開關停的：
 
@@ -1932,9 +1932,9 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 `config`、`challenges`、`records` 先看設定值；設定值是 `"false"` 時，再問管理後台開關的物件。這個物件只有一個，把狀態留在記憶體裡回答，不問證明紀錄的物件。它撐不住時，這三個介面回 `503` `busy`，即時的輸出寫 `{"event":"card_proofs_switch_overloaded",…}`；其他原因問不到時回 `500` `internal`，`where` 是 `card_proofs_switch`。設定值是 `"true"` 時不問它。
 
-[從證明紀錄重建](#從證明紀錄重建)只認設定值：管理後台的開關停止時，`REBUILD_PROOF_LOG` 不會開始重建。
+[從證明紀錄重建](#從證明紀錄重建)只認設定值：只有管理後台的開關停止、設定值是 `"false"` 時，`REBUILD_PROOF_LOG` 不會開始重建。
 
-`test/pause.test.ts` 在本機的 Worker 上核對上面每一項、兩個開關的每一種組合，和恢復之後照常收；`web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「停止收過卡」和「恢復收過卡」（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
+`test/pause.test.ts` 在本機的 Worker 上核對：用設定值停止時上面每一項；用管理後台停止時 `config`、題目、送出、三種訪客頁面和公開檔；兩個開關各自停止、另一個是收的時候都停止；恢復之後照常收；`web/` 的 `pnpm test:worker` 在無頭的 Chrome 裡按「停止收過卡」和「恢復收過卡」（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 ### 管理後台的開關和公開檔
 
@@ -1949,9 +1949,9 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 - `time` 是改的時間（UTC，到秒），`action` 是 `pause`（停止）或 `resume`（恢復），`reason` 是維護者寫的理由，照原樣寫成 JSON 字串
 - **先寫這一行，再改開關。** 寫不進去時，開關維持原狀，頁面寫「公開檔寫不進去，開關沒有改。請再試一次。」（`503`）。每一次改動都有它的一行
-- **只增不改。** Worker 讀出整個檔，在後面加一行，只在檔案和讀到的那一份相同時寫回去（R2 的條件式寫入）；兩次改動依序進行，不會同時寫
+- **Worker 只在後面加一行，不改舊的。** Worker 讀出整個檔，在後面加一行，只在檔案和讀到的那一份相同時寫回去（R2 的條件式寫入）；兩次改動依序進行，不會同時寫。儲存桶本身照 ADR-0029 只有 Worker 透過 binding 寫
 - 開關已經是那個狀態時（例如已經停止，又按停止），回 `409`，不寫任何一行
-- 寫入失敗或逾時，那一行仍可能已經寫進去：Worker 再讀一次檔，最後一行就是這一行時，照樣改開關。再讀的時候還沒寫進去、之後才寫進去的，檔裡會有一行開關沒有改的紀錄；維護者再按一次，檔裡就有兩行相同動作的紀錄，後面那一行才是開關改動的時間
+- 寫入失敗或逾時，那一行仍可能已經寫進去：Worker 再讀一次檔，最後一行就是剛才要寫的那一行時，照樣改開關。那一行寫進去了、Worker 卻確認不到時（再讀之後才寫進去、再讀也失敗，或寫進去之後開關存不下來），檔裡會有一行開關沒有改的紀錄；維護者再按一次，檔裡就有兩行相同動作的紀錄，後面那一行才是開關改動的時間
 - 檔案的 `Cache-Control` 是 `public, max-age=60`，`Content-Type` 是 `application/x-ndjson`
 - 從設定值停止，不寫這個檔
 
@@ -2001,9 +2001,9 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 把 Durable Object 裡所有從證明紀錄算得出來的東西重算一遍（ADR-0033「從證明紀錄重建」，[#107](https://github.com/iamreal-tw/iamreal/issues/107)）：每張卡片的狀態和最晚的有效日期、頁面的衍生表、用過的題目、筆數和指紋。卡片狀態檔和 Go 的獨立驗證比出不同、紀錄規則的版本號加了一號、物件的資料沒了，都走這一條；沒有只重建其中一樣的做法。程式在 [`src/rebuild.ts`](src/rebuild.ts)，什麼時候開始、什麼時候做下一步在 `src/proof-log.ts`。
 
-**怎麼開始。** 維護者先用設定值 `CARD_PROOFS_PAUSED` 停止收過卡（[停止和恢復收過卡](#停止和恢復收過卡)；管理後台的開關停止時，不會開始重建），再把設定值 `REBUILD_PROOF_LOG` 改成一個自己取的名稱（例如 `2026-11-27-1`），做法和改 `CARD_PROOFS_PAUSED` 相同：在儀表板改，存下去就是 Worker 的一個新版本，物件下一次啟動時帶著新的值。
+**怎麼開始。** 維護者先用設定值 `CARD_PROOFS_PAUSED` 停止收過卡（[停止和恢復收過卡](#停止和恢復收過卡)；只有管理後台的開關停止時，不會開始重建），再把設定值 `REBUILD_PROOF_LOG` 改成一個自己取的名稱（例如 `2026-11-27-1`），做法和改 `CARD_PROOFS_PAUSED` 相同：在儀表板改，存下去就是 Worker 的一個新版本，物件下一次啟動時帶著新的值。
 
-- 物件啟動時看：有名稱、正在停止收過卡、這個名稱它還沒做過，就開始。沒有停止收過卡時不開始，寫一行 `{event: "rebuild_not_begun", reason: "card proofs are not stopped"}`。
+- 物件啟動時看：有名稱、設定值 `CARD_PROOFS_PAUSED` 是 `"true"`、這個名稱它還沒做過，就開始。設定值不是 `"true"` 時不開始，寫一行 `{event: "rebuild_not_begun", reason: "card proofs are not stopped"}`。
 - **一個名稱只做一次**，不論結果是換了還是沒換；要再做一次就換一個名稱。物件沒事做幾秒就休眠、被叫醒時重新啟動，所以不能是「設定值在就做」。
 - 名稱會出現在即時輸出和 `GET /api/v1/rebuild` 的回應裡，不要拿不能公開的字當名稱。
 - 和 `CARD_PROOFS_PAUSED` 一樣，下一次部署會把設定檔裡的值（空字串）寫回去；已經做完的那一次不受影響。
@@ -2301,7 +2301,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `POST /admin/feedback/<名稱>/state` | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
 | `GET /admin/card-proofs` | 只有維護者看得到，和停止、恢復一樣（ADR-0041 的權限表）。停止收過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
-| `POST /admin/card-proofs/pause` | 停止收過卡：`reason`（1 到 200 個字元，不能只有空白）。先在公開檔加一行，再改開關，`303` 回到開關的頁面；理由不對回 `400`、已經停止回 `409`，這兩種都不寫、不改；公開檔寫不進去回 `503`，開關不改（寫入逾時的情形見[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
+| `POST /admin/card-proofs/pause` | 停止收過卡：`reason`（1 到 200 個字元，不能只有空白）。先在公開檔加一行，再改開關，`303` 回到開關的頁面；理由不對回 `400`、已經停止回 `409`，這兩種都不寫公開檔、不改開關；公開檔寫不進去回 `503`，開關不改（寫入逾時的情形見[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
 | `POST /admin/card-proofs/resume` | 恢復收過卡：和上一條相同，方向相反；已經是收的時候回 `409` |
 
 `<名稱>` 是回饋的鍵去掉 `feedback/<日期>/` 和 `.json` 的部分：收到的時間和 16 位十六進位數字，例如 `2026-11-29T03:04:05Z-0123456789abcdef`。
