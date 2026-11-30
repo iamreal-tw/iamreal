@@ -3,7 +3,14 @@ package tw.iamreal.app.ui
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +24,25 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -32,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import tw.iamreal.app.backend.ServerException
+import tw.iamreal.app.feedback.Cells
 import tw.iamreal.app.feedback.Device
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
@@ -51,6 +72,8 @@ internal class FeedbackModel(
     private val send: (Feedback.Request) -> ServerException?,
     /** Makes a screenshot anew, blocking ([Screenshots.make]). */
     private val make: (Uri) -> Screenshots.Made,
+    /** The thumbnail of a screenshot made anew, from what is sent, blocking ([Screenshots.thumbnail]); null if it cannot be drawn. */
+    private val thumbnail: (Feedback.Shot) -> ImageBitmap?,
     /** A new boundary for a form: random. */
     private val boundary: () -> String,
 ) {
@@ -65,11 +88,18 @@ internal class FeedbackModel(
     var email by mutableStateOf("")
         private set
 
-    /** The screenshots made anew, in the order chosen. */
-    val shots = mutableStateListOf<Feedback.Shot>()
+    /** A screenshot made anew, and its thumbnail. */
+    class Made(val shot: Feedback.Shot, val thumbnail: ImageBitmap)
 
-    /** How many chosen files are being made anew: until they are, the feedback is not sent. */
-    var making by mutableStateOf(0)
+    /** The row of screenshots chosen, in the order chosen: until each is made anew, the feedback is not sent. */
+    var cells by mutableStateOf(Cells<Made>())
+        private set
+
+    /** Each cell's [Cells.Cell.id]: never the same twice. */
+    private var nextCell = 0L
+
+    /** How many times 移除 was pressed: each time, the focus goes to 選擇截圖. */
+    var removals by mutableStateOf(0)
         private set
     var sending by mutableStateOf(false)
         private set
@@ -97,8 +127,7 @@ internal class FeedbackModel(
         opened++
         text = TextFieldValue(first, TextRange(first.length))
         email = ""
-        shots.clear()
-        making = 0
+        cells = Cells()
         sending = false
         problem = null
         requestNote = first.isNotEmpty()
@@ -117,44 +146,47 @@ internal class FeedbackModel(
     }
 
     /** How many more screenshots can be chosen now. */
-    val room: Int get() = if (sending) 0 else Feedback.SCREENSHOTS_MOST - shots.size - making
+    val room: Int get() = if (sending) 0 else cells.room
 
-    val canSend: Boolean get() = !sending && making == 0 && Feedback.sendable(text.text)
+    val canSend: Boolean get() = !sending && cells.ready && Feedback.sendable(text.text)
 
-    /** What the photo picker gave back: each made anew in turn and listed; the sentence of the first that is not. */
+    /**
+     * What the photo picker gave back: a cell each, 處理中, each made anew in turn and its cell then made, or taken away if
+     * it cannot be attached; the sentence of the first that is not (those over the three are after the others).
+     */
     fun picked(uris: List<Uri>) {
         if (uris.isEmpty()) return
         problem = null
         val taken = uris.take(maxOf(0, room))
-        val over = uris.size > taken.size
-        if (taken.isEmpty()) {
-            problem = "feedback.screenshots_most"
-            return
-        }
-        making += taken.size
+        if (uris.size > taken.size) problem = "feedback.screenshots_most"
+        if (taken.isEmpty()) return
+        val ids = taken.map { nextCell++ }
+        cells = cells.adding(ids)
         val at = opened
-        worker.execute {
-            val made = taken.map(make)
-            main.post {
-                if (at != opened) return@post
-                making -= taken.size
-                var first: String? = null
-                for (m in made) {
-                    when (m) {
-                        is Screenshots.Made.Shot -> shots.add(m.shot)
-                        Screenshots.Made.NotPicture -> first = first ?: "feedback.screenshot_type"
-                        Screenshots.Made.TooLarge -> first = first ?: "feedback.screenshot_too_large"
+        // Of the ones taken, one not attached already: its sentence stays, whatever comes after.
+        var failed = false
+        for ((id, uri) in ids.zip(taken)) {
+            worker.execute {
+                val m = make(uri)
+                val made = (m as? Screenshots.Made.Shot)?.let { s -> thumbnail(s.shot)?.let { Made(s.shot, it) } }
+                main.post {
+                    if (at != opened) return@post
+                    cells = cells.made(id, made)
+                    if (made == null && !failed) {
+                        failed = true
+                        problem = if (m == Screenshots.Made.NotPicture) "feedback.screenshot_type" else "feedback.screenshot_too_large"
                     }
                 }
-                problem = first ?: if (over) "feedback.screenshots_most" else problem
             }
         }
     }
 
-    fun remove(index: Int) {
-        if (sending || index !in shots.indices) return
-        shots.removeAt(index)
+    /** 移除 of the cell of [id]: it goes, and the focus goes to 選擇截圖. */
+    fun remove(id: Long) {
+        if (sending) return
+        cells = cells.without(id)
         problem = null
+        removals++
     }
 
     fun submit() {
@@ -166,7 +198,7 @@ internal class FeedbackModel(
         problem = null
         sending = true
         val message = text.text
-        val request = Feedback.request(message, email, device, shots.toList(), boundary())
+        val request = Feedback.request(message, email, device, cells.made.map { it.shot }, boundary())
         val at = opened
         worker.execute {
             val refused = send(request)
@@ -180,6 +212,37 @@ internal class FeedbackModel(
                 }
             }
         }
+    }
+}
+
+/**
+ * A cell of the row of screenshots chosen (design/copy/feedback.md, "選好的截圖"): a square on the soft grey, framed in a
+ * line; 處理中 in its middle until the screenshot is made anew, then the thumbnail of what is sent, whole, as large as fits
+ * inside the frame (the grey showing on two sides), and 移除 under it. Read as 截圖 [number] and 移除截圖 [number]; a
+ * press on the thumbnail does nothing.
+ */
+@Composable
+private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Made>, number: Int, modifier: Modifier, remove: () -> Unit) = Column(modifier) {
+    val shape = RoundedCornerShape(Type.radius)
+    val made = cell.made
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Colours.soft, shape).border(1.dp, Colours.line, shape).padding(1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (made == null) {
+            Small(a.say("feedback.making"), Modifier.testTag("feedback-making-$number"))
+        } else {
+            Image(made.thumbnail, a.say("feedback.screenshot", "number" to number), Modifier.fillMaxSize().testTag("feedback-shot-$number"), contentScale = ContentScale.Fit)
+        }
+    }
+    if (made != null) {
+        val told = a.say("feedback.remove_screenshot", "number" to number)
+        BasicText(
+            a.say("feedback.remove"),
+            Modifier.fillMaxWidth().semantics { contentDescription = told }.clickable(role = Role.Button, onClick = remove)
+                .defaultMinSize(minHeight = Type.minTarget).padding(vertical = 10.dp).testTag("feedback-remove-$number"),
+            style = TextStyle(color = Colours.you, fontSize = 15.sp, fontWeight = Type.weightHeading, textDecoration = TextDecoration.Underline, textAlign = TextAlign.Center),
+        )
     }
 }
 
@@ -241,15 +304,19 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Subhead(a.say("feedback.screenshots"))
-            Button(a.say("feedback.pick"), Modifier.fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
+            val pickFocus = remember { FocusRequester() }
+            Button(a.say("feedback.pick"), Modifier.focusRequester(pickFocus).fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
+            // After 移除, once 選擇截圖 can be pressed again.
+            LaunchedEffect(f.removals) { if (f.removals > 0) pickFocus.requestFocus() }
             Small(a.say("feedback.screenshots_note"))
-            Column(Modifier.fillMaxWidth()) {
-                for (i in f.shots.indices) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        BasicText(a.say("feedback.screenshot", "number" to i + 1), Modifier.weight(1f).testTag("feedback-shot-${i + 1}"), style = fieldStyle)
-                        TextButton(a.say("feedback.remove"), Modifier.testTag("feedback-remove-${i + 1}"), action = true) { f.remove(i) }
+            if (f.cells.cells.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    f.cells.cells.forEachIndexed { i, cell ->
+                        // Known by the cell, not its place: one made or taken away leaves the others as they are.
+                        key(cell.id) { ShotCell(a, cell, i + 1, Modifier.weight(1f)) { f.remove(cell.id) } }
                     }
-                    Rule()
+                    // Fewer than three: the cells are as large, from the left.
+                    repeat(Feedback.SCREENSHOTS_MOST - f.cells.cells.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

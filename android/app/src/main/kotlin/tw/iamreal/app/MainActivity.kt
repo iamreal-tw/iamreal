@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -296,6 +297,8 @@ class MainActivity : ComponentActivity() {
             Device("android", context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Build.VERSION.RELEASE ?: "", Build.MODEL ?: ""),
             send = Backend(wiring(context).site, wiring(context).data)::feedback,
             make = { uri -> Screenshots.make(context.contentResolver, uri) },
+            // As many pixels as a third of the screen's width, at least as many as a cell has: drawn for the screen's density.
+            thumbnail = { shot -> Screenshots.thumbnail(shot, context.resources.displayMetrics.widthPixels / Feedback.SCREENSHOTS_MOST)?.asImageBitmap() },
             boundary = {
                 val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
                 "iamreal-" + bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
