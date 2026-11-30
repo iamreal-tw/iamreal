@@ -167,18 +167,20 @@ final class FeedbackTests: XCTestCase {
             "Email（選填）", "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
             "截圖（選填）", "選擇截圖",
             "最多三張，PNG 或 JPEG。我們處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。",
-            "截圖 1", "移除",
+            "移除",
             "回饋怎麼保存、誰看得到，見隱私權說明。",
             "送出",
         ])
         // What is sent of the device is not listed on the form: the privacy page says it (#634).
         XCTAssertFalse(form.texts.contains { $0.contains("iPhone15,2") || $0.contains("2026.11.21") || $0.contains("1000042") })
         XCTAssertEqual(form.privacyLine.before + "{privacy}" + form.privacyLine.after, appCopy("feedback.privacy_line"))
+        // What a screen reader reads of the thumbnail and of its 移除 (feedback.md, "選好的截圖"): not on the screen.
+        XCTAssertEqual(form.names(of: 0), FeedbackForm.Names(thumbnail: "截圖 1", remove: "移除截圖 1"))
         let values = Set(try Self.values(of: "design/copy/app.json"))
-        for text in form.texts {
+        for text in form.texts + [form.names(of: 0).thumbnail, form.names(of: 0).remove] {
             let example = text
                 .replacingOccurrences(of: #"^\d+ / 4,000$"#, with: "{count} / 4,000", options: .regularExpression)
-                .replacingOccurrences(of: #"^截圖 \d$"#, with: "截圖 {number}", options: .regularExpression)
+                .replacingOccurrences(of: #"^(移除)?截圖 \d$"#, with: "$1截圖 {number}", options: .regularExpression)
                 .replacingOccurrences(of: "見隱私權說明。", with: "見{privacy}。")
             XCTAssertTrue(values.contains(example), "not in design/copy/app.json: \(text)")
         }
@@ -351,7 +353,88 @@ final class FeedbackTests: XCTestCase {
         form.remove(form.shots[0])
         XCTAssertNil(form.sentence)
         XCTAssertTrue(form.canPick)
-        XCTAssertEqual(form.texts.filter { $0.hasPrefix("截圖 ") }, ["截圖 1", "截圖 2"], "numbered again")
+        XCTAssertEqual(form.shots.indices.map { form.names(of: $0) }, [
+            FeedbackForm.Names(thumbnail: "截圖 1", remove: "移除截圖 1"), FeedbackForm.Names(thumbnail: "截圖 2", remove: "移除截圖 2"),
+        ], "numbered again")
+    }
+
+    /// Each one chosen takes its cell at once, in the order chosen, saying 處理中 with no 移除 until it is made
+    /// anew; then the same cell, in its place, is its thumbnail with its 移除. Until then 送出 cannot be pressed
+    /// (feedback.md, "選好的截圖").
+    func testAChosenOneSays處理中InItsCellUntilItIsMadeAndSendWaitsForIt() async throws {
+        let gate = Gate()
+        let form = FeedbackForm(FeedbackForm.Dependencies(
+            appCopy: appCopy, device: device, backend: NoFeedbackBackend(),
+            makeAnew: { data in await gate.wait(); return Screenshot.makeAnew(data) }))
+        form.text = "第 3 步一直轉圈。"
+        let taking = Task { await form.take([Self.picture(width: 300, height: 200), Self.picture(width: 200, height: 300)]) }
+        while form.shots.count < 2 { await Task.yield() }
+        XCTAssertEqual(form.shots.map(\.isMade), [false, false])
+        XCTAssertFalse(form.canSend)
+        XCTAssertEqual(Array(form.texts.drop { $0 != "選擇截圖" }.dropFirst(2).prefix(2)), ["處理中", "處理中"], "no 移除 under 處理中")
+        XCTAssertTrue(form.canPick, "a third may still be chosen")
+        XCTAssertEqual(form.pickable, 1, "a cell being made is one of the three")
+        let ids = form.shots.map(\.id)
+
+        await gate.open()
+        while form.shots.first?.isMade != true { await Task.yield() }
+        XCTAssertEqual(form.shots.map(\.isMade), [true, false], "made in the order chosen")
+        XCTAssertFalse(form.canSend)
+        XCTAssertEqual(Array(form.texts.drop { $0 != "選擇截圖" }.dropFirst(2).prefix(2)), ["移除", "處理中"])
+
+        await gate.open()
+        await taking.value
+        XCTAssertEqual(form.shots.map(\.id), ids, "each made in its own cell, the others left as they are")
+        XCTAssertEqual(form.shots.map(\.isMade), [true, true])
+        XCTAssertTrue(form.canSend)
+    }
+
+    /// A sentence said of what was chosen after stays while what was chosen before is still being made.
+    func testAChoiceMadeWhileAnotherIsBeingMadeKeepsItsSentence() async {
+        let gate = Gate()
+        let form = FeedbackForm(FeedbackForm.Dependencies(
+            appCopy: appCopy, device: device, backend: NoFeedbackBackend(),
+            makeAnew: { data in await gate.wait(); return Screenshot.makeAnew(data) }))
+        let taking = Task { await form.take([Self.picture(width: 300, height: 200)]) }
+        while form.shots.isEmpty { await Task.yield() }
+        await form.take([nil])
+        XCTAssertEqual(form.sentence, "只能附 PNG 或 JPEG 的圖片。")
+        await gate.open()
+        await taking.value
+        XCTAssertEqual(form.shots.map(\.isMade), [true])
+        XCTAssertEqual(form.sentence, "只能附 PNG 或 JPEG 的圖片。")
+    }
+
+    /// One that cannot be made takes its cell away, and those after it are numbered again.
+    func testOneThatCannotBeMadeTakesItsCellAway() async {
+        let form = form()
+        await form.take([Self.picture(width: 300, height: 200), Data([0xFF, 0xD8, 0xFF, 0xE0] + [UInt8](repeating: 0, count: 20)), Self.picture(width: 300, height: 200)])
+        XCTAssertEqual(form.shots.count, 2)
+        XCTAssertNotNil(form.sentence)
+        XCTAssertEqual(form.names(of: 1), FeedbackForm.Names(thumbnail: "截圖 2", remove: "移除截圖 2"))
+    }
+
+    /// The thumbnail is of the picture made anew, which is sent: a photo its EXIF says to turn is turned in it
+    /// as in what is sent; whole, its long side the cell's inside, in pixels of the screen (feedback.md, "選好的截圖").
+    func testTheThumbnailIsOfThePictureMadeAnewWhole() async throws {
+        let form = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend(), thumbnailPixels: 240))
+        await form.take([Self.picture(width: 300, height: 200, orientation: 6), Self.picture(width: 1170, height: 2532)])
+        let turned = try XCTUnwrap(form.shots[0].thumbnail)
+        XCTAssertEqual([turned.width, turned.height], [160, 240], "turned as what is sent, and whole")
+        let made = try XCTUnwrap(form.shots[0].made)
+        XCTAssertEqual(try XCTUnwrap(Self.size(of: made.bytes)).height, 300)
+        XCTAssertEqual(Self.pixel(of: turned, x: 80, y: 120), Self.pixel(of: try XCTUnwrap(Self.image(of: made.bytes)), x: 100, y: 150), "drawn from what is sent")
+        let tall = try XCTUnwrap(form.shots[1].thumbnail)
+        XCTAssertEqual(tall.height, 240)
+        XCTAssertEqual(Double(tall.width), 240.0 * 1170 / 2532, accuracy: 1, "whole, not cut to a square")
+    }
+
+    /// The thumbnail's side in pixels: the inside of a cell, a third of the form's width less the two gaps of
+    /// 12 pt and the two lines of its frame, at the screen's density.
+    func testTheThumbnailsSideIsTheCellsInsideAtTheScreensDensity() {
+        // A phone 390 pt wide, at 3 pixels a point: (390 − 2 × 20 − 2 × 12) / 3 − 2 = 106.67 pt.
+        XCTAssertEqual(FeedbackView.cellSide(width: 390 - 2 * 20), (390 - 40 - 24) / 3)
+        XCTAssertEqual(FeedbackView.thumbnailPixels(screenWidth: 390, scale: 3), 320)
     }
 
     func testAPhotoIsMadeAnewWithoutItsEXIFAndNoLargerThanTheLimits() throws {
@@ -429,7 +512,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(shots.count, 1)
         XCTAssertEqual(shots[0]["type"], "image/jpeg")
         let bytes = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(shots[0]["base64"])))
-        XCTAssertEqual(bytes, form.shots[0].made.bytes, "kept as sent")
+        XCTAssertEqual(bytes, form.shots[0].made?.bytes, "kept as sent")
         try Self.checkMadeAnew(bytes, type: "image/jpeg")
     }
 
@@ -500,10 +583,37 @@ final class FeedbackTests: XCTestCase {
         return (width, height)
     }
 
+    static func image(of data: Data) -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+    }
+
+    /// The colour at (`x`, `y`) from the top left, as 0–255 for red, green, blue.
+    static func pixel(of image: CGImage, x: Int, y: Int) -> [Int] {
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+        let bytes = context.data!.bindMemory(to: UInt8.self, capacity: 4)
+        return [Int(bytes[0]), Int(bytes[1]), Int(bytes[2])]
+    }
+
     /// Every string of a copy file, whatever its group.
     static func values(of path: String) throws -> [String] {
         let groups = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data(path)) as? [String: [String: String]])
         return groups.values.flatMap(\.values)
+    }
+}
+
+/// Holds what waits on it until it is opened, once for each opening.
+actor Gate {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var opened = 0
+
+    func wait() async {
+        if opened > 0 { opened -= 1; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        if waiting.isEmpty { opened += 1 } else { waiting.removeFirst().resume() }
     }
 }
 
