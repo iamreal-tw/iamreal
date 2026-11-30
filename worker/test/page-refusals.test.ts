@@ -1,7 +1,7 @@
 // What the code of the pages (src/pages/) refuses to write, called directly in
 // Node with the data a page is given: an account that is not a Threads
 // username, a row of the history the page has no words for (on the page of
-// a card, and in the proof log page's list), the page of a short ID with no
+// a card, and in the list of 所有島民證明), the page of a short ID with no
 // card. Each stops the page with an error rather than put
 // the account in a link or an embed, leave a row blank, or write a page of
 // nothing; the Worker answers 500 (README.md, 頁面和檔案). The Worker
@@ -132,20 +132,14 @@ describe("the proof log page", () => {
     proofLogPage({ counts: { declared: 1, recent: 1 }, rows: rows.map((row, i) => ({ ...row, seq: rows.length - i, scopedId: SCOPED_ID })), more: false, after: false, badQuery: null });
   const first: HistoryRow = { date: today, platform: "threads", kind: "first", afterWithdrawal: false, before: null, after: "alice" };
 
-  test("is written with rows the page has words for", () => {
-    assert.ok(logOf(first).content.toString().includes("表示 Threads 的 <b>@alice</b> 是台灣人"));
+  test("is written with rows the page has words for, no account named", () => {
+    const page = logOf(first).content.toString();
+    assert.ok(page.includes("取得島民證明") && !page.includes("alice"));
   });
 
-  /** Rows the list has no words for: those of the page of a card. A card proof again names no account on either page (proof-log-page.md, 清單). */
-  const NO_WORDS: [string, HistoryRow][] = [
-    ["a kind it does not know", { ...first, kind: "something new" }],
-    ["a first declaration of no account", { ...first, after: null }],
-    ["a switch from no account", { ...first, kind: "switch" }],
-    ["a withdrawal of no account", { ...first, kind: "withdraw", after: null }],
-  ];
-  for (const [what, row] of NO_WORDS) {
-    test(`is not written with a row that is ${what}`, () => {
-      assert.throws(() => logOf(row, first), /^Error: pages: no words for a row of the history$/);
-    });
-  }
+  // The list names no account (proof-log-page.md, 清單), so a known kind is
+  // written whatever its accounts; only a kind it does not know has no words.
+  test("is not written with a row that is a kind it does not know", () => {
+    assert.throws(() => logOf({ ...first, kind: "something new" }, first), /^Error: pages: no words for a row of the list$/);
+  });
 });

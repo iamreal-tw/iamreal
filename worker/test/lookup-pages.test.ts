@@ -170,14 +170,18 @@ describe("the proof log page", () => {
     }
     return t;
   };
-  /** One row of the list: the date, the beginning of the card's scoped ID, and what the table writes for the kind, with these accounts. */
-  const row = (date: string, short: string, kind: string, ...accounts: string[]): string => {
+  /** One row of the list: the date, the beginning of the card's scoped ID, and what the table writes for the kind, no account (proof-log-page.md, 清單). */
+  const row = (date: string, short: string, kind: string): string => {
     const words = table().get(kind);
     assert.ok(words !== undefined, `proof-log-page.md's 清單 has a row ${kind}`);
-    let i = 0;
-    const written = words.replace(/@[a-z0-9._]+/g, () => `@${accounts[i++]}`);
-    assert.equal(i, accounts.length, `${kind}: as many accounts as the table writes`);
-    return `${date} 島民編號 ${short} 開頭 ${written}`;
+    assert.ok(!words.includes("@"), `${kind}: the table writes no account`);
+    return `${date} 島民編號 ${short} 開頭 ${words}`;
+  };
+  /** The list of a page: its <ol>, which must name none of these accounts. */
+  const noAccounts = (page: string, ...accounts: string[]): void => {
+    const list = /<ol class="rows">.*?<\/ol>/s.exec(page)?.[0] ?? "";
+    assert.ok(list !== "", "the page has the list");
+    for (const name of accounts) assert.ok(!list.includes(name), `the list does not name ${name}`);
   };
   /** The third card of the copy's example. */
   const CARD_C = "9Q4C2XN7B4";
@@ -198,16 +202,17 @@ describe("the proof log page", () => {
     assert.equal(status, 200);
     wantLines(page, wholePage("1,284", "4", "1,031", "3").filter((l) => l !== "更多"));
     wantLines(page, [
-      row("2026-11-18", CARD_A, "新宣告", "alice"),
+      row("2026-11-18", CARD_A, "新宣告"),
       row("2026-11-18", CARD_B, "再次過卡"),
-      row("2026-11-17", CARD_C, "更換", "carol", "carol.tw"),
-      row("2026-11-12", "8BN3TX5RJM", "收回", "dave"),
-      row("2026-11-10", CARD_C, "新宣告", "carol"),
-      row("2026-11-10", "8BN3TX5RJM", "新宣告", "dave"),
-      row("2026-11-01", CARD_B, "新宣告", "bob"),
-      row("2026-08-01", shortId(old), "新宣告", "erin"),
+      row("2026-11-17", CARD_C, "更換"),
+      row("2026-11-12", "8BN3TX5RJM", "收回"),
+      row("2026-11-10", CARD_C, "新宣告"),
+      row("2026-11-10", "8BN3TX5RJM", "新宣告"),
+      row("2026-11-01", CARD_B, "新宣告"),
+      row("2026-08-01", shortId(old), "新宣告"),
     ]);
     assert.equal(rows(page), 8);
+    noAccounts(page, "@alice", "@bob", "@carol", "@dave", "@erin");
     notOnPage(page, "更多", empty());
     for (const want of [`<li><a href="/p/${CARD_A}"><time>2026-11-18</time>`, `<li><a href="/p/8BN3TX5RJM"><time>2026-11-12</time>`, '<form method="get" action="/proof-log">', '<input type="text" id="q" name="q" value=""', `<a href="/verify">${linkLine().verify}</a>`]) {
       assert.ok(page.includes(want), `the page has ${want}`);
@@ -242,19 +247,20 @@ describe("the proof log page", () => {
     const { page } = await getPage(worker, "/proof-log");
     const id = "E000000000";
     wantLines(page, [
-      row("2026-10-08", id, "收回之後宣告別的帳號", "erin", "frank"),
-      row("2026-10-08", id, "收回", "erin"),
-      row("2026-10-08", id, "更換", "carol.tw", "erin"),
-      row("2026-10-07", id, "收回之後宣告別的帳號", "dave", "carol.tw"),
-      row("2026-10-06", id, "收回", "dave"),
-      row("2026-10-05", id, "收回之後宣告回同一個帳號", "dave"),
-      row("2026-10-04", id, "收回", "dave"),
-      row("2026-10-03", id, "更換", "alice", "dave"),
-      row("2026-10-03", id, "更換", "bob", "alice"),
+      row("2026-10-08", id, "收回之後宣告別的帳號"),
+      row("2026-10-08", id, "收回"),
+      row("2026-10-08", id, "更換"),
+      row("2026-10-07", id, "收回之後宣告別的帳號"),
+      row("2026-10-06", id, "收回"),
+      row("2026-10-05", id, "收回之後宣告回同一個帳號"),
+      row("2026-10-04", id, "收回"),
+      row("2026-10-03", id, "更換"),
+      row("2026-10-03", id, "更換"),
       row("2026-10-02", id, "再次過卡"),
-      row("2026-10-01", id, "新宣告", "bob"),
+      row("2026-10-01", id, "新宣告"),
     ]);
     assert.equal(rows(page), 11);
+    noAccounts(page, "@alice", "@bob", "@carol", "@dave", "@erin", "@frank");
   });
 
   test("下載全部的證明紀錄 links to the part of iamreal-verify's README about downloading", async () => {
@@ -280,35 +286,40 @@ describe("the proof log page", () => {
 
   test("50 at a time; 更多 links to the records before the last one listed, by its place in the proof log: one written meanwhile neither repeats a row nor skips one; a place that does not read lists from the latest", async () => {
     const pad = (n: number): string => String(n).padStart(2, "0");
-    const recs = Array.from({ length: 52 }, (_, i) => r(`2026-10-${pad(1 + Math.floor(i / 3))}`, newCard(), `threads:a${pad(i)}`));
+    const cards = Array.from({ length: 53 }, () => newCard());
+    const recs = cards.slice(0, 52).map((card, i) => r(`2026-10-${pad(1 + Math.floor(i / 3))}`, card, `threads:a${pad(i)}`));
     await pagesWorld(worker, "2026-11-18", recs);
+    /** The page has a row of card i: the rows name no account, so a row is known by the card it links to. */
+    const has = (page: string, i: number): boolean => page.includes(`<li><a href="/p/${shortId(cards[i]!)}">`);
     const { page } = await getPage(worker, "/proof-log");
     assert.equal(rows(page), 50);
-    assert.ok(page.includes("@a51") && page.includes("@a02") && !page.includes("@a01"));
+    assert.ok(has(page, 51) && has(page, 2) && !has(page, 1));
+    noAccounts(page, "@a51", "@a02");
     const more = /<a href="(\/proof-log\?after=[^"]*)">更多<\/a>/.exec(page);
     assert.ok(more !== null, "更多");
     // The place is the last row's: the seq of a02's record.
     assert.equal(unescapeHtml(more[1]!), "/proof-log?after=3");
     // A record written after the first page was opened: the next page is still the rest of the same list.
     const root = await publishCrl(worker, { issuer: "G3", number: parseDay("2026-11-18")!, thisUpdate: tw("2026-11-18", "05:00:00"), serials: [11, 12] });
-    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:a52"), "threads first");
+    await mustSubmit(worker, await sub(worker, cards[52]!, root, "threads:a52"), "threads first");
     const next = (await getPage(worker, unescapeHtml(more[1]!))).page;
     assert.equal(rows(next), 2);
-    wantLines(next, ["表示 Threads 的 @a01 是台灣人", "表示 Threads 的 @a00 是台灣人"]);
-    notOnPage(next, "@a02", "@a52", "更多", empty());
+    wantLines(next, [row("2026-10-01", shortId(cards[1]!), "新宣告"), row("2026-10-01", shortId(cards[0]!), "新宣告")]);
+    assert.ok(!has(next, 2) && !has(next, 52));
+    notOnPage(next, "更多", empty());
     // The first page now starts with it.
     const again = (await getPage(worker, "/proof-log")).page;
     assert.equal(rows(again), 50);
-    wantLines(again, ["@a52", "@a51"]);
+    assert.ok(has(again, 52) && has(again, 51) && again.indexOf(shortId(cards[52]!)) < again.indexOf(shortId(cards[51]!)), "the new record first");
     assert.ok(again.includes('<a href="/proof-log?after=4">更多</a>'));
     // Exactly 50 after a place: all of them, and no 更多 to a page with nothing on it.
     const fifty = (await getPage(worker, "/proof-log?after=51")).page;
     assert.equal(rows(fifty), 50);
-    assert.ok(fifty.includes("@a49") && fifty.includes("@a00") && !fifty.includes("@a50"));
+    assert.ok(has(fifty, 49) && has(fifty, 0) && !has(fifty, 50));
     notOnPage(fifty, "更多");
     for (const after of ["nothing", "0", "03", "+3", "-3", "3.0", "%203", "2026-10-01.3", "9007199254740992"]) {
       const bad = (await getPage(worker, `/proof-log?after=${after}`)).page;
-      assert.ok(rows(bad) === 50 && bad.includes("@a52"), `after=${after}: from the latest`);
+      assert.ok(rows(bad) === 50 && has(bad, 52), `after=${after}: from the latest`);
     }
     // After the first record: no row, and not the sentence of an empty proof log.
     const end = (await getPage(worker, "/proof-log?after=1")).page;
@@ -347,7 +358,7 @@ describe("the proof log page", () => {
       assert.ok(page.includes(`name="q" value="${kept}"`), `q=${q}: the box keeps ${kept}`);
       assert.ok(!page.includes("<b>x"), `q=${q}: escaped`);
       // ?after= is not read with a lookup that is not a name: the list is from the start.
-      assert.ok(page.includes("@alice"), `q=${q}: the list from the start`);
+      assert.ok(rows(page) > 0, `q=${q}: the list from the start`);
     }
   });
 
@@ -359,12 +370,12 @@ describe("the proof log page", () => {
     wantLines((await getPage(worker, "/proof-log")).page, ["現在有 0 張島民證明"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     wantLines((await getPage(worker, "/threads/@alice")).page, ["有 1 張自然人憑證", "島民編號 7K2Q9FM4XD 開頭 看這張島民證明 2026-11-20 起 上次過卡 今天"]);
-    wantLines((await getPage(worker, "/proof-log")).page, ["現在有 1 張島民證明，其中 1 張在過去三個月內過卡。", row("2026-11-20", CARD_A, "新宣告", "alice")]);
+    wantLines((await getPage(worker, "/proof-log")).page, [wholePage("1,284", "1", "1,031", "1")[3]!, row("2026-11-20", CARD_A, "新宣告")]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:bob"), "threads switch");
     wantLines((await getPage(worker, "/threads/@alice")).page, [noCard()]);
     wantLines((await getPage(worker, "/threads/@bob")).page, ["有 1 張自然人憑證"]);
     const proofLog = (await getPage(worker, "/proof-log")).page;
-    wantLines(proofLog, ["現在有 1 張島民證明", row("2026-11-20", CARD_A, "更換", "alice", "bob"), row("2026-11-20", CARD_A, "新宣告", "alice")]);
+    wantLines(proofLog, ["現在有 1 張島民證明", row("2026-11-20", CARD_A, "更換"), row("2026-11-20", CARD_A, "新宣告")]);
   });
 
   test("with an object that answers nothing, the page is 500, and a lookup that goes to a page of an account is answered without it", async () => {
