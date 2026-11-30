@@ -243,7 +243,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * cleared on, the most records of one card it writes with one date
  * (`TEST_DAILY_LIMIT`, which the maintainer changes on the dashboard: README.md,
  * "一天的上限"), whether card proofs are taken (`CARD_PROOFS_PAUSED`, which
- * the maintainer changes on the dashboard: README.md, "停止和恢復收過卡") and the
+ * the maintainer changes on the dashboard, and the object of the admin's
+ * switch: README.md, "停止和恢復收過卡") and the
  * name of a rebuild from the proof log the maintainer asks for
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
@@ -257,7 +258,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }

@@ -23,6 +23,7 @@ import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
+import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
@@ -106,9 +107,11 @@ const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_
  *   feedback   the bucket that is not public could not be listed or
  *              written for a feedback (feedback.ts), or its setting is not
  *              a number
+ *   card_proofs_switch  the object of the admin's switch that stops taking
+ *              card proofs could not be asked (card-proofs-switch.ts)
  *   handler    anywhere else
  */
-type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "handler";
+type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "handler";
 
 /** A failure of the back end itself. */
 class Internal extends Error {
@@ -125,6 +128,21 @@ function settings(env: Env): ReturnType<typeof proofLogSettingsOf> {
     return proofLogSettingsOf(env);
   } catch (e) {
     throw new Internal("settings", e);
+  }
+}
+
+/**
+ * Whether taking card proofs is stopped: by the setting CARD_PROOFS_PAUSED,
+ * or by the admin's switch (card-proofs-switch.ts), which is not asked when
+ * the setting says so. A failure to ask it is `card_proofs_switch`, or, when
+ * the object is overloaded, `busy`, as the proof log's is.
+ */
+async function cardProofsPaused(env: Env): Promise<boolean> {
+  if (settings(env).cardProofsPaused) return true;
+  try {
+    return await cardProofsSwitchOf(env).paused();
+  } catch (e) {
+    throw new Internal("card_proofs_switch", e);
   }
 }
 
@@ -184,7 +202,7 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
 async function postChallenge(_request: Request, env: Env): Promise<Reply> {
   // The maintainer stopped taking card proofs: no challenge, and the object is not asked.
-  if (settings(env).cardProofsPaused) return refuse("paused");
+  if (await cardProofsPaused(env)) return refuse("paused");
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
   return issued.challenge === null ? refuse("paused") : ok({ challenge: issued.challenge });
 }
@@ -213,7 +231,7 @@ async function postChallenge(_request: Request, env: Env): Promise<Reply> {
  * so how many entries there are is not up to whoever sends requests.
  */
 async function postRecord(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
-  const { kind, cardProofsPaused } = settings(env);
+  const { kind } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
   const submission = readSubmission(kind, text);
@@ -221,7 +239,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The device ID stays here: what goes on to the object and into the record is `fields` alone.
   const { fields, deviceId } = submission;
   // The maintainer stopped taking card proofs: before the object, as its own `paused` is, so the submission does not count.
-  if (cardProofsPaused) return refuse("paused");
+  if (await cardProofsPaused(env)) return refuse("paused");
 
   const proofLog = proofLogOf(env);
   const begun = await askProofLog(() => proofLog.beginSubmission(fields.challenge));
@@ -276,15 +294,16 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
- * `GET /api/v1/config`: whether the maintainer stopped taking card proofs,
+ * `GET /api/v1/config`: whether the maintainer stopped taking card proofs
+ * (`cardProofsPaused`),
  * the CRL age bound, the platform table of this proof log, in ascending
- * order of platform ID, and the minimum app version (src/min-app.ts). The Worker answers by itself, without asking the
+ * order of platform ID, and the minimum app version (src/min-app.ts). The Worker answers without asking the
  * proof log's object.
  */
 async function getConfig(_request: Request, env: Env): Promise<Reply> {
-  const { platforms, minApp, cardProofsPaused } = settings(env);
+  const { platforms, minApp } = settings(env);
   return ok({
-    paused: cardProofsPaused,
+    paused: await cardProofsPaused(env),
     crl_max_age_days: CRL_MAX_AGE_DAYS,
     platforms: platforms.map((p) => ({ platform: p.platform, display_name: p.displayName, username_format: p.format.text })),
     min_app: { android: { build: minApp.android.build, from: minApp.android.from }, ios: { build: minApp.ios.build, from: minApp.ios.from } },
@@ -484,8 +503,9 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       // error is named by its class and the step, never by its message.
       const cause = e instanceof Internal ? e.cause : e;
       if (isOverloaded(cause)) {
-        // The proof log's object is overloaded: not to be asked again at once (ADR-0026).
-        console.error(JSON.stringify({ event: "proof_log_overloaded", id, endpoint: pathname }));
+        // The proof log's object, or the admin's switch's, is overloaded: not to be asked again at once (ADR-0026).
+        const object = e instanceof Internal && e.where === "card_proofs_switch" ? "card_proofs_switch" : "proof_log";
+        console.error(JSON.stringify({ event: `${object}_overloaded`, id, endpoint: pathname }));
         reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
       } else {
         console.error(JSON.stringify({ event: "internal_error", id, endpoint: pathname, where: e instanceof Internal ? e.where : "handler", error: cause instanceof Error ? cause.name : "unknown" }));

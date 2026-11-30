@@ -116,15 +116,18 @@ object Feedback {
 /**
  * The device's fields of a feedback: the same values as the counts' (spec/counts.md; flow/Counts.kt), checked by the core
  * as it checks them for a count ([DeviceCore.feedbackDevice], `idc_feedback_device`): a version or a model not in its
- * format is left out; nothing is shortened or rewritten. No `os`: an app's counts have none, the client says it.
+ * format is left out; nothing is shortened or rewritten. No `os`: an app's counts have none, the client says it. One more
+ * than the counts: [appBuild], the build number (`versionCode`), which tells apart two uploads of one day
+ * (docs/api/feedback.md, "A build number").
  */
-class Device(val client: String, appVersion: String, osVersion: String, model: String) {
-    /** The members sent, in spec/counts.md's order. */
+class Device(val client: String, appVersion: String, appBuild: String, osVersion: String, model: String) {
+    /** The members sent, in spec/counts.md's order, the build number after the app's version. */
     val fields: List<Pair<String, String>> = run {
         val given = JSONObject()
         given.put("client", client)
         given.put("os_version", osVersion)
         given.put("app_version", appVersion)
+        given.put("app_build", appBuild)
         given.put("model", model)
         val kept = JSONObject(String(DeviceCore.feedbackDevice(given.toString().toByteArray(Charsets.UTF_8)), Charsets.UTF_8))
         ORDER.filter { kept.has(it) }.map { it to kept.getString(it) }
@@ -132,12 +135,13 @@ class Device(val client: String, appVersion: String, osVersion: String, model: S
 
     private val kept = fields.toMap()
     val appVersion: String? = kept["app_version"]
+    val appBuild: String? = kept["app_build"]
     val osVersion: String? = kept["os_version"]
     val model: String? = kept["model"]
 
     private companion object {
-        /** spec/counts.md's order of these members, which the core writes them in. */
-        val ORDER = listOf("client", "os_version", "app_version", "model")
+        /** spec/counts.md's order of these members, the build number after the app's version, as the core writes them. */
+        val ORDER = listOf("client", "os_version", "app_version", "app_build", "model")
     }
 }
 

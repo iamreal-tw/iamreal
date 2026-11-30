@@ -93,11 +93,11 @@ describe("feedback that is taken", () => {
   });
 
   test("the device's fields in spec/counts.md's order, whatever order they came in; the ones not given are not there", async () => {
-    await send({ os_version: "18.1", model: "iPhone15,2", app_version: "1.0.3", client: "ios", message: "提醒沒有響" });
+    await send({ os_version: "18.1", model: "iPhone15,2", app_build: "1000042", app_version: "1.0.3", client: "ios", message: "提醒沒有響" });
     await send({ message: "沒有裝置的欄位" });
     const [a, b] = (await bucket()).feedback.sort((x, y) => String(x.entry.message).localeCompare(String(y.entry.message)));
     const byMessage = new Map([a, b].map((o) => [o!.entry.message, o!.entry.device]));
-    assert.deepEqual(JSON.stringify(byMessage.get("提醒沒有響")), JSON.stringify({ client: "ios", os_version: "18.1", app_version: "1.0.3", model: "iPhone15,2" }));
+    assert.deepEqual(JSON.stringify(byMessage.get("提醒沒有響")), JSON.stringify({ client: "ios", os_version: "18.1", app_version: "1.0.3", app_build: "1000042", model: "iPhone15,2" }));
     assert.deepEqual(byMessage.get("沒有裝置的欄位"), {});
   });
 
@@ -109,6 +109,15 @@ describe("feedback that is taken", () => {
       ["os", "beos"],
       ["os_version", "15.1 beta"],
       ["app_version", "1.0-rc1"],
+      // The same as device-core's (prover/tests/c_count.rs): the format is docs/api/feedback.md's, "A build number".
+      ["app_build", "12345678"],
+      ["app_build", "1.0"],
+      ["app_build", ""],
+      ["app_build", "-1"],
+      ["app_build", "1e6"],
+      ["app_build", " 1"],
+      ["app_build", "１２"],
+      ["app_build", 1000042],
       ["model", "我的手機"],
       ["model", "x".repeat(33)],
       ["browser", 131],

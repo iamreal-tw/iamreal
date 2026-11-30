@@ -585,10 +585,11 @@ private fun SmallCard(c: Copy, accounts: List<Pair<String?, String>>, shortId: S
 
 /**
  * A sentence of the body with `link` in it as a link, in red and underlined; the rest is the text's (design/DESIGN.md, links):
- * "打開你的島民證明看看。", the site's name on a phone without NFC.
+ * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the feedback form's line of the
+ * privacy page.
  */
 @Composable
-private fun LinkInSentence(sentence: String, link: String, tag: String, onOpen: () -> Unit) {
+internal fun LinkInSentence(sentence: String, link: String, tag: String, small: Boolean = false, onOpen: () -> Unit) {
     val at = sentence.indexOf(link)
     val words = buildAnnotatedString {
         if (at < 0) {
@@ -602,7 +603,7 @@ private fun LinkInSentence(sentence: String, link: String, tag: String, onOpen: 
     BasicText(
         words,
         Modifier.clickable(role = Role.Button, onClick = onOpen).defaultMinSize(minHeight = Type.minTarget).padding(vertical = 8.dp).testTag(tag),
-        style = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = Type.leadingSmall),
+        style = TextStyle(color = if (small) Colours.mute else Colours.ink, fontSize = if (small) Type.sizeSmall else Type.sizeBody, lineHeight = Type.leadingSmall),
     )
 }
 

@@ -47,8 +47,10 @@ export interface ProofLogSettings {
    */
   readonly dailyLimit: number;
   /**
-   * The maintainer stopped taking card proofs (`CARD_PROOFS_PAUSED`, ADR-0033;
-   * README.md, "停止和恢復收過卡"): `challenges` and `records` answer
+   * The maintainer stopped taking card proofs by the setting
+   * (`CARD_PROOFS_PAUSED`, ADR-0033; README.md, "停止和恢復收過卡"), which
+   * stops them as the admin's switch does (api.ts, `cardProofsPaused`;
+   * card-proofs-switch.ts): `challenges` and `records` answer
    * `paused` and the proof log takes no record; `config` says so, so that a
    * device says it before it reads a card. Everything else goes on: the
    * visitors' pages, `card-state`, the files, the daily publication. The

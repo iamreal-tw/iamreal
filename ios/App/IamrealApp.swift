@@ -27,12 +27,15 @@ struct IamrealApp: App {
             appCopy: appCopy,
             serviceName: copy("common.service_name"),
             site: AppEnvironment.site,
-            version: Self.version,
+            version: SettingsScreen.version(
+                appCopy: appCopy,
+                version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+                development: AppEnvironment.app == .development),
             open: { UIApplication.shared.open($0) },
             feedback: { requestID in
                 FeedbackForm(FeedbackForm.Dependencies(
                     appCopy: appCopy,
-                    copy: copy,
                     device: .ofThisPhone(),
                     backend: feedbackBackend,
                     openPrivacy: { UIApplication.shared.open(AppEnvironment.privacyOnFeedback) }), requestID: requestID)
@@ -46,13 +49,6 @@ struct IamrealApp: App {
         self.notifier = notifier
         _model = StateObject(wrappedValue: model)
         _pages = StateObject(wrappedValue: pages)
-    }
-
-    /// The version the settings write: the date archive.sh gave the
-    /// production app or the test app; `dev` for the development build
-    /// (design/copy/app.md, the settings).
-    private static var version: String {
-        AppEnvironment.app != .development ? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" : "dev"
     }
 
     var body: some Scene {

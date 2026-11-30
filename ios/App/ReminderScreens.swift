@@ -121,6 +121,14 @@ struct SettingsScreen: Equatable {
         var opens: Opens
     }
 
+    /// The version the settings write (app.md, "設定"): the date archive.sh
+    /// gave the production app or the test app and the build number in
+    /// brackets, `2026.11.30（1000042）`; `dev` for the development build,
+    /// without its build number.
+    static func version(appCopy: Copy, version: String, build: String, development: Bool) -> String {
+        development ? "dev" : appCopy("settings.version_value", ["app_version": version, "app_build": build])
+    }
+
     var texts: [String] {
         var texts = [back, title, reminder, toggle]
         for row in rows {

@@ -29,6 +29,9 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer", "ai"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as" },
   { method: "POST", path: "/admin/feedback/{name}/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page, to the AI 200 and its marks as JSON" },
   { method: "POST", path: "/admin/feedback/{name}/delete", changes: true, who: ["maintainer"], what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list" },
+  { method: "GET", path: "/admin/card-proofs", changes: false, who: ["maintainer"], what: "the switch that stops taking card proofs: the admin's and the setting CARD_PROOFS_PAUSED, and the form that turns the admin's; the maintainer's only, as turning it is (ADR-0041)" },
+  { method: "POST", path: "/admin/card-proofs/pause", changes: true, who: ["maintainer"], what: "stops taking card proofs, with `reason`, a line of the public file first (src/card-proofs-switch.ts); 303 to the switch's page" },
+  { method: "POST", path: "/admin/card-proofs/resume", changes: true, who: ["maintainer"], what: "takes card proofs again, with `reason`, a line of the public file first; 303 to the switch's page" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

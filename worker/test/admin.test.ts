@@ -24,7 +24,7 @@ const APP = "https://test-app.iamreal.tw";
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state"];
@@ -105,10 +105,28 @@ const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/feedback/{name}/state": "state=pending&issues=12&replied=yes",
   "POST /admin/feedback/{name}/delete": "confirm=yes",
+  // Stops, then takes card proofs again: ROUTES has them in this order, and each test leaves the switch as it was.
+  "POST /admin/card-proofs/pause": "reason=test",
+  "POST /admin/card-proofs/resume": "reason=test",
 };
 
+/**
+ * Makes the admin's switch that stops taking card proofs one that `route`
+ * turns, if it is one of the two that turn it: a route that turns it the
+ * way it is already answers 409.
+ */
+async function readyFor(route: string): Promise<void> {
+  const from = route === "POST /admin/card-proofs/pause" ? "resume" : route === "POST /admin/card-proofs/resume" ? "pause" : null;
+  if (from === null) return;
+  const res = await ask(`/admin/card-proofs/${from}`, { method: "POST", body: "reason=test" });
+  assert.ok(res.status === 303 || res.status === 409, `${res.status}`);
+}
+
+/** What the data bucket holds, as each file's key and bytes: what a turn of the switch adds a line to. */
+const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
+
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -128,6 +146,7 @@ describe("every route answers a maintainer", () => {
   for (const route of ROUTES) {
     test(`${route}: ${ANSWERED[route]}, with the admin's headers`, async () => {
       const name = await sendFeedback("hello", {}, [png]);
+      await readyFor(route);
       const res = await ask(pathOf(route, name), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
@@ -208,7 +227,9 @@ describe("a route that changes something takes only what the admin's own page se
     for (const [what, headers] of FROM_ELSEWHERE) {
       test(`${route}, ${what}: 403, and nothing changes`, async () => {
         const name = await sendFeedback("hello");
+        await readyFor(route);
         const before = await worker.connectionLog();
+        const data = await dataFiles();
         // The header not named is left out, as a browser of another site may.
         const sent = { "Sec-Fetch-Site": "", Origin: "", ...headers };
         const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, {
@@ -219,6 +240,7 @@ describe("a route that changes something takes only what the admin's own page se
         });
         assert.equal(res.status, 403);
         assert.deepEqual(await worker.connectionLog(), before);
+        assert.deepEqual(await dataFiles(), data, "no line of the public file");
       });
     }
     test(`${route}, neither Sec-Fetch-Site nor Origin: 403`, async () => {
@@ -229,6 +251,7 @@ describe("a route that changes something takes only what the admin's own page se
     test(`${route}, only one of the two, and it is this site's: taken`, async () => {
       for (const headers of [{ "Sec-Fetch-Site": "same-origin" }, { Origin: ADMIN_ORIGIN }] as Record<string, string>[]) {
         const name = await sendFeedback("hello");
+        await readyFor(route);
         const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: BODIES[route]!, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": "application/x-www-form-urlencoded", ...headers } });
         assert.equal(res.status, 303);
       }
@@ -406,6 +429,15 @@ describe("a feedback is shown as text", () => {
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
       assert.ok(!res.headers.get("content-security-policy")!.includes("unsafe-inline"));
     }
+  });
+
+  test("an app's build number is written with its version, as the settings write it", async () => {
+    const day = time.toISOString().slice(0, 10);
+    const name = `${day}T01:02:04Z-0123456789abcdee`;
+    await worker.putInConnectionLogBucket(`feedback/${day}/${name}.json`, `${JSON.stringify({ received: `${day}T01:02:04Z`, message: "提醒沒有響", email: null, device: { client: "ios", os_version: "18.1", app_version: "2026.11.30", app_build: "1000042", model: "iPhone15,2" } })}\n`);
+    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    assert.ok(visible(body).includes("app 版本 2026.11.30（1000042） 手機型號 iPhone15,2"), visible(body));
+    assert.ok(!visible(body).includes("build"), visible(body));
   });
 
   test("the pages have no script, no inline style and nothing of another site but links to issues", async () => {
@@ -704,7 +736,9 @@ describe("the AI, with a service token's JWT", () => {
   for (const route of ROUTES.filter((r) => !AI_ROUTES.includes(r))) {
     test(`${route}: 403, as the maintainers' only, and nothing changes`, async () => {
       const name = await sendFeedback("delete everything", {}, [png]);
+      await readyFor(route);
       const before = await worker.connectionLog();
+      const data = await dataFiles();
       // As the admin's own page would send it, too: the AI may not, from wherever it is sent.
       for (const headers of [{}, { "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN }] as Record<string, string>[]) {
         const res = await askAsAi(pathOf(route, name), { method: methodOf(route), headers, ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
@@ -712,6 +746,7 @@ describe("the AI, with a service token's JWT", () => {
         assert.equal(await res.text(), "forbidden\n");
       }
       assert.deepEqual(await worker.connectionLog(), before);
+      assert.deepEqual(await dataFiles(), data, "no line of the public file");
     });
   }
 

@@ -768,14 +768,28 @@ final class ScreensTests: XCTestCase {
         try Self.save(try XCTUnwrap(settings), as: "app-settings-phone")
         // The feedback (app.md, "意見回饋"): from the settings, and from a card proof that stopped with a request ID,
         // with a screenshot chosen.
-        let device = FeedbackDevice(appVersion: "2026.11.21", osVersion: "18.1", model: "iPhone15,2")
-        let blank = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()))
+        let device = FeedbackDevice(appVersion: "2026.11.21", appBuild: "1000042", osVersion: "18.1", model: "iPhone15,2")
+        let blank = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend()))
         let drawnBlank = await Self.draw(FeedbackView(pages: pages, form: blank, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(drawnBlank), as: "app-feedback-phone")
-        let reported = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, copy: copy, device: device, backend: NoFeedbackBackend()), requestID: "3f9c2a7e5b1d4c80")
+        let reported = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend()), requestID: "3f9c2a7e5b1d4c80")
         await reported.take([FeedbackTests.picture(width: 1170, height: 2532)])
         let drawnReported = await Self.draw(FeedbackView(pages: pages, form: reported, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(drawnReported), as: "app-feedback-from-error-phone")
+        // Three chosen (feedback.md, "選好的截圖"): a wide one and a tall one whole in their squares, and one still
+        // being made, saying 處理中. Only in the output: design/screens/ has no picture of it.
+        let gate = Gate()
+        let three = FeedbackForm(FeedbackForm.Dependencies(appCopy: appCopy, device: device, backend: NoFeedbackBackend(), makeAnew: { data in
+            if FeedbackTests.size(of: data)?.width == 999 { await gate.wait() }
+            return Screenshot.makeAnew(data)
+        }))
+        three.text = "第 3 步一直轉圈。"
+        let taking = Task { await three.take([FeedbackTests.picture(width: 2532, height: 1170), FeedbackTests.picture(width: 1170, height: 2532), FeedbackTests.picture(width: 999, height: 999)]) }
+        while three.shots.map(\.isMade) != [true, true, false] { await Task.yield() }
+        let drawnThree = await Self.draw(FeedbackView(pages: pages, form: three, unscrolled: true), height: nil)
+        try Self.save(try XCTUnwrap(drawnThree), as: "app-feedback-screenshots-phone")
+        await gate.open()
+        await taking.value
 
         let splashView = SplashView(appCopy: Copy(json: try Repository.data("design/copy/app.json")))
         let drawnSplash = await Self.draw(splashView, height: 844)

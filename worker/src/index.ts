@@ -20,6 +20,7 @@ import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
+export { CardProofsSwitch } from "./card-proofs-switch.ts";
 export { Counts } from "./counts.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";

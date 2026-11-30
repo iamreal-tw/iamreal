@@ -7,7 +7,7 @@
 // test/feedback-script.test.ts's.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { block, copySection, copyLines, unescapeHtml, wantLines } from "./copy.ts";
+import { block, copySection, copyLines, notOnPage, unescapeHtml, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { checkNavAndFoot, checkVisitorHeaders, getPage, pagesWorld } from "./pages.ts";
 
@@ -40,17 +40,17 @@ describe("the feedback page", () => {
     const { status, page, res } = await getPage(worker, "/feedback");
     assert.equal(status, 200);
     checkVisitorHeaders("/feedback", res, { cache: "public, max-age=60", script: true });
-    // The screenshots chosen, each with its 移除, are listed by the script; the page has an empty list.
-    wantLines(page, copyLines(block("feedback.md", "頁面"), "{device}", "", "{file}", "", "移除", ""));
+    // The screenshots chosen, each with its 移除, are shown by the script (選好的截圖); the page has an empty list.
+    wantLines(page, copyLines(block("feedback.md", "頁面")));
     assert.ok(page.includes("<title>意見回饋｜島民證明</title>"));
     assert.ok(!page.includes('property="og:title"'), "no link preview");
     checkNavAndFoot("/feedback", page);
-    // The line of the device is written by the script; the page has its start, and an empty place for the rest.
-    assert.ok(page.includes('<p class="device" data-device hidden>送出時會一起帶上：<span data-device-list></span></p>'));
+    // What is sent of the device is not listed, nor how long feedback is kept: the privacy page says it (#634).
+    notOnPage(page, "送出時會一起帶上", "拍攝地點", "90 天");
     assert.ok(page.includes("<noscript><p class=\"error\">" + block("feedback.md", "沒有 JavaScript 時")[0] + "</p></noscript>"));
     assert.ok(page.includes(`<p class="done" data-done role="status" hidden>${block("feedback.md", "送出之後", 1)[0]}</p>`), "收到了 is on the page, hidden until the script shows it");
     assert.match(copySection("feedback.md", "頁面"), /「隱私權說明」是連結，連到 `\/privacy#feedback`/);
-    assert.ok(page.includes('<a href="/privacy#feedback">隱私權說明</a>'));
+    assert.ok(page.includes('<p class="small privacy">回饋怎麼保存、誰看得到，見<a href="/privacy#feedback">隱私權說明</a>。</p>'), "the line of the privacy page, on its own, with 隱私權說明 its link");
   });
 
   test("loads its form's script and no other: not the counts' (it is not counted), not the copy buttons'", async () => {
@@ -92,25 +92,24 @@ describe("the feedback page", () => {
       assert.equal(data(page, `message-${name}`), sentence, `${reason}: data-message-${name}`);
     }
     assert.equal(data(page, "remove"), "移除");
-    assert.match(block("feedback.md", "頁面").join("\n"), /\{file\}　\[ 移除 \]/);
+    assert.match(copySection("feedback.md", "選好的截圖"), /下面是「移除」/);
+  });
+
+  test("the words of the screenshots chosen (選好的截圖) are feedback.md's, on the form: 處理中 in a cell being made, and the names a screen reader reads of a thumbnail and of its 移除", async () => {
+    const { page } = await getPage(worker, "/feedback");
+    assert.deepEqual(block("feedback.md", "選好的截圖", 0), ["處理中"]);
+    assert.equal(data(page, "making"), "處理中");
+    const [thumbnail, remove] = block("feedback.md", "選好的截圖", 1);
+    assert.equal(data(page, "screenshot"), thumbnail);
+    assert.equal(data(page, "remove-screenshot"), remove);
+    assert.deepEqual([thumbnail, remove], ["截圖 {number}", "移除截圖 {number}"], "the names #643 gives them");
   });
 
   test("its screenshots: PNG and JPEG are what can be chosen, several at a time; the button to choose them and their list, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
     assert.ok(page.includes('<input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden>'), "the box the button opens");
-    assert.match(page, /<label for="feedback-pick">截圖（選填）<\/label>\n<button type="button" id="feedback-pick" class="pick" aria-describedby="feedback-screenshots-note feedback-screenshots-made" hidden>選擇截圖<\/button>/);
+    assert.match(page, /<label for="feedback-pick">截圖（選填）<\/label>\n<button type="button" id="feedback-pick" class="pick" aria-describedby="feedback-screenshots-note" hidden>選擇截圖<\/button>/);
     assert.ok(page.includes('<ul class="screenshots" data-screenshots></ul>'));
-  });
-
-  test("the names it writes for the browser and the operating system are feedback.md's table, every code of spec/counts.md's", async () => {
-    const { page } = await getPage(worker, "/feedback");
-    const names = JSON.parse(data(page, "names")!) as Record<string, string>;
-    assert.deepEqual(names, Object.fromEntries(rows("頁面").map(([code, name]) => [code, name])));
-    const { BROWSERS, OSES } = await import("iamreal-protocol/counts.ts");
-    assert.deepEqual(Object.keys(names).sort(), [...new Set<string>([...BROWSERS, ...OSES])].sort());
-    // `{device}` as feedback.md's example writes it: 網頁版、瀏覽器 Chrome 131、作業系統 Windows 10.0.
-    const example = /`(網頁版、[^`]*)`/.exec(copySection("feedback.md", "頁面"))?.[1];
-    assert.equal(example, `${data(page, "client")}${data(page, "joiner")}${data(page, "browser-word")} ${names.chrome} 131${data(page, "joiner")}${data(page, "os-word")} ${names.windows} 10.0`);
   });
 
   test("from a card proof that stopped (從過卡出錯的畫面打開時): the line of the request ID and the sentence under the box are feedback.md's, on the page for the script to show; the ID itself is not, as it is in the address's # only", async () => {

@@ -84,6 +84,7 @@ p { margin: 0 0 8px; }
 .bar-in > a { color: var(--ink); font-weight: var(--weight-heading); text-decoration: none; }
 .bar-in > a:hover { color: var(--ink); text-decoration: underline; }
 .host { color: var(--mute); font-family: var(--font-mono); font-size: var(--size-small); }
+.bar-in > a.side { margin-left: auto; color: var(--text); font-weight: normal; }
 main { padding-top: 32px; padding-bottom: 64px; }
 
 /* A state, as a label: red for what is to be handled, grey for what is not. */

@@ -105,6 +105,8 @@ const android = join(here, "..");
 const repo = join(android, "..");
 const out = join(android, "test-output");
 const APP = "tw.iamreal.app.dev.fake";
+/** The build number of the development build and of the fake build (app/build.gradle.kts, buildNumbers). */
+const DEV_BUILD = "2000000";
 /** The port of the emulator the fake build asks (src/fake/…/Target.kt). */
 const DEVICE_PORT = 18169;
 const SITE = `127.0.0.1:${DEVICE_PORT}`;
@@ -1534,8 +1536,12 @@ async function keptFeedback(): Promise<Kept[]> {
   return (await res.json()) as Kept[];
 }
 
-/** The form's sentences, as design/copy/app.md has them, top to bottom; the count, the device's and the request ID's apart. */
-const FORM = ["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note", "screenshots_made", "who", "privacy", "send"].map((k) => app(`feedback.${k}`));
+/** The form's sentences, as design/copy/app.md has them, top to bottom; the count's and the request ID's apart. */
+const FORM = [
+  ...["title", "intro", "message", "message_note", "email", "email_note", "screenshots", "pick", "screenshots_note"].map((k) => app(`feedback.${k}`)),
+  app("feedback.privacy_line", { privacy: app("feedback.privacy") }),
+  app("feedback.send"),
+];
 
 /** Waits until the screen has a node that `match`es, or stops with what it shows. */
 async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
@@ -1562,7 +1568,7 @@ async function lastKept(before: Set<string>, where: string, message: string, ema
   check(JSON.stringify(Object.keys(f).sort()) === JSON.stringify(["device", "email", "message", "received"]), `${where}: what was kept is the time, the text, the email and the device: ${JSON.stringify(Object.keys(f))}`);
   check(f.message === message && f.email === email, `${where}: the text and the email as written: ${JSON.stringify([f.message, f.email])}`);
   const sorted = (o: unknown): string => JSON.stringify(Object.entries(o as Record<string, string>).sort());
-  check(sorted(f.device) === sorted(device), `${where}: the device's fields are the counts' (no app version for \`dev\`): ${JSON.stringify(f.device)}`);
+  check(sorted(f.device) === sorted(device), `${where}: the device's fields are the counts' (no app version for \`dev\`, its build number): ${JSON.stringify(f.device)}`);
   // No card proof device ID, attempt ID or other ID of 32 hexadecimal digits (ADR-0041, "不和過卡連起來").
   check(!/[0-9a-f]{32}/.test(JSON.stringify(f)), `${where}: no ID of 32 hexadecimal digits in what was kept`);
   return k;
@@ -1580,8 +1586,8 @@ async function feedbackForms(): Promise<void> {
   const keptBefore = await keys();
   const release = emulator.shell("getprop ro.build.version.release").trim();
   const model = emulator.shell("getprop ro.product.model").trim();
-  const device = { client: "android", os_version: release, model };
-  const deviceLine = app("feedback.device", { device: [app("feedback.client_android"), app("feedback.os", { os: `Android ${release}` }), app("feedback.model", { model })].join(say("confirm.platform_separator")) });
+  // The fake build's version, `dev`, is no version and is left out; its build number, the development build's, is sent (docs/api/feedback.md, "A build number").
+  const device = { client: "android", os_version: release, app_build: DEV_BUILD, model };
   const big = photo(4000, 3000, 25.0478, 121.5319);
   check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
   mkdirSync(out, { recursive: true });
@@ -1598,7 +1604,9 @@ async function feedbackForms(): Promise<void> {
   shot("feedback");
   {
     const s = wholeScreen();
-    shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 }), deviceLine]);
+    shows(s, "the feedback form", [...FORM, app("feedback.count", { count: 0 })]);
+    // What is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
+    check(!s.includes(model), `the feedback form: the phone's model is not shown (${model})`);
     check(!s.includes(app("feedback.request_note")), "the feedback form, from the settings: no sentence of a request ID");
     check(field("feedback-message").text === "", "the feedback form, from the settings: the box is empty");
     check(!field("feedback-send").enabled, "the feedback form: nothing written, 送出 cannot be pressed");
@@ -1689,7 +1697,7 @@ async function feedbackForms(): Promise<void> {
   const first = `${app("feedback.request_line", { request_id: REQUEST_ID })}\n\n`;
   {
     const s = wholeScreen();
-    shows(s, "the feedback form, from 回報問題,", [app("feedback.request_note"), deviceLine]);
+    shows(s, "the feedback form, from 回報問題,", [app("feedback.request_note")]);
     check(field("feedback-message").text.startsWith(app("feedback.request_line", { request_id: REQUEST_ID })), `the text's first line is the request ID: ${JSON.stringify(field("feedback-message").text)}`);
   }
   hideKeyboard();
