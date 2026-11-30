@@ -1,7 +1,7 @@
 // The check of a deployed site that needs no card (test/site-check.ts), run
 // on the local Worker: it passes on a Worker as it is deployed, and each
 // thing it is for makes it fail. The data domain is the simulated R2 bucket,
-// with the CORS rule the maintainer set on the real one.
+// with the CORS rule the maintainer set on the real one: GET from every origin.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,11 +38,11 @@ after(async () => {
 });
 
 const site: Reader = (path, headers) => worker.fetch(path, { redirect: "manual", headers: { ...headers } });
-/** The data domain: the files of the bucket, with the headers they were stored with, readable from the site's pages only. */
+/** The data domain: the files of the bucket, with the headers they were stored with, readable from the pages of every site. */
 const data: Reader = async (path, headers) => {
   const file = (await worker.files(path.slice(1))).find((f) => `/${f.key}` === path);
   if (file === undefined) return new Response(null, { status: 404 });
-  return new Response(new Blob([new Uint8Array(file.bytes)]), { headers: { "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin === SITE_ORIGIN && { "Access-Control-Allow-Origin": SITE_ORIGIN }) } });
+  return new Response(new Blob([new Uint8Array(file.bytes)]), { headers: { "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin !== undefined && { "Access-Control-Allow-Origin": "*" }) } });
 };
 
 type Parts = Parameters<typeof checkSite>[0];
@@ -168,20 +168,21 @@ test("a proof log whose daily publication stopped fails: the last line is older 
   await failsOnly({ today: "2026-11-23" }, "GET /api/v1/fingerprint: the proof log was published today or yesterday, or was cleared at most 2 days ago and not published yet", /"2026-11-21"; today is 2026-11-23/);
 });
 
-test("the data domain's CORS: not allowing the site fails, and so does allowing another site", async () => {
-  const line = `the data domain: CORS allows ${SITE_ORIGIN} and no other origin`;
+test("the data domain's CORS: not allowing the site fails, and so does allowing the site only", async () => {
+  const line = "the data domain: CORS allows every origin (Access-Control-Allow-Origin: *)";
   const stripped = (res: Response): Headers => {
     const headers = new Headers(res.headers);
     headers.delete("Access-Control-Allow-Origin");
     return headers;
   };
   await failsOnly({ data: dataWith("/crl/index.jsonl", (res) => new Response(res.body, { headers: stripped(res) })) }, line, new RegExp(`for ${SITE_ORIGIN}`));
-  const anyone = dataWith("/crl/index.jsonl", (res, headers) => {
+  // The rule before ADR-0027 opened the data domain to every site: the site's origin only.
+  const siteOnly = dataWith("/crl/index.jsonl", (res, headers) => {
     const out = stripped(res);
-    if (headers?.Origin !== undefined) out.set("Access-Control-Allow-Origin", headers.Origin);
+    if (headers?.Origin === SITE_ORIGIN) out.set("Access-Control-Allow-Origin", SITE_ORIGIN);
     return new Response(res.body, { headers: out });
   });
-  await failsOnly({ data: anyone }, line, /for https:\/\/example\.com/);
+  await failsOnly({ data: siteOnly }, line, new RegExp(`for ${SITE_ORIGIN}, Access-Control-Allow-Origin is "${SITE_ORIGIN}"`));
 });
 
 test("on the local Worker of `pnpm local` (local: true), the data is the site's own origin: no CORS is asked, and a proof log that was never published passes whenever it was cleared", async () => {

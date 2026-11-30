@@ -25,8 +25,8 @@
 //   publication stopped fails here. One that was not published yet has no
 //   file and no date, and passes up to two days after the date it was
 //   cleared on;
-// - the data domain lets the site's pages read it from a browser, and no
-//   other site's (CORS).
+// - the data domain lets the pages of every site, the site's own among them,
+//   read it from a browser (CORS).
 //
 // On the local Worker of `pnpm local` (scripts/local.ts) the data domain is
 // the site's own origin, and the same command checks it:
@@ -229,16 +229,15 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
     return day !== null && (day === today || day === today - 1) ? null : `the last line published is dated ${JSON.stringify(date)}; today is ${parts.today}`;
   });
 
-  // The data domain: a page of the site may read it from a browser, a page of another site may not (ADR-0027).
-  if (parts.local !== true) await check(`the data domain: CORS allows ${siteOrigin} and no other origin`, async () => {
-    const allowed = async (origin: string): Promise<string | null> => {
+  // The data domain: a page of any site may read it from a browser, the card proof page among them (ADR-0027).
+  if (parts.local !== true) await check("the data domain: CORS allows every origin (Access-Control-Allow-Origin: *)", async () => {
+    for (const origin of [siteOrigin, "https://example.com"]) {
       const res = await parts.data("/crl/index.jsonl", { Origin: origin });
       await res.arrayBuffer();
-      return res.headers.get("access-control-allow-origin");
-    };
-    const [own, other] = [await allowed(siteOrigin), await allowed("https://example.com")];
-    if (own !== siteOrigin) return `for ${siteOrigin}, Access-Control-Allow-Origin is ${JSON.stringify(own)}`;
-    return other === null ? null : `for https://example.com, Access-Control-Allow-Origin is ${JSON.stringify(other)}`;
+      const allowed = res.headers.get("access-control-allow-origin");
+      if (allowed !== "*") return `for ${origin}, Access-Control-Allow-Origin is ${JSON.stringify(allowed)}`;
+    }
+    return null;
   });
 
   // The data domain: the last line of the fingerprint file is what the API answers. A proof log that was

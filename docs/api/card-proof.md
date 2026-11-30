@@ -630,9 +630,10 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin (ADR-0041, "停止和恢復收過卡"), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause` or `resume`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change: two lines of the same `action` in a row mean that the earlier is such a line, and the later is when the switch changed. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../spec/record-rules.md), "The card state file") |
 
-Only `GET` from the card proof page's origin is allowed across origins
-(CORS), and the page's `Content-Security-Policy` lets it connect to this
-one domain besides its own (`web/README.md`).
+A page of any origin may `GET` these files (CORS,
+`Access-Control-Allow-Origin: *`), and the card proof page's
+`Content-Security-Policy` lets it connect to this one domain besides its
+own (`web/README.md`).
 
 What the device does with the CRL: takes from the index the usable line of
 its issuer with the highest `crl_number`, downloads that file, and checks

@@ -77,6 +77,7 @@ data.iamreal.tw/
 
 - **`iamreal.tw/proof-log/`、`iamreal.tw/crl/`，由 Worker 讀 R2 再送**：只有一個網域，但每次下載都經過 Worker，和頁面共用限流。
 - **R2 給的 `r2.dev` 網址**：Cloudflare 寫明它給開發用、有限流，不適合正式的流量（[public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)）。
+- **CORS 只允許 `https://iamreal.tw`**：原本的做法，只為了讓過卡的頁面讀得到清冊，不是安全考量。別的網站的頁面（外掛、統計頁）在瀏覽器裡就讀不到公開的檔，得自己架後端轉送。2026-11-30 改成任何來源都可以讀。
 - **序號從 0 開始，讓檔名是整數**：筆數和最後一筆的序號會差一，規則、ADR、介面文字裡的「第 1 筆」都要改。
 - **指紋只在一檔寫滿時公布**：量少的時候，可能幾週才公布一次。
 - **最後一檔由 Worker 從 Durable Object 讀出來給人下載**：違反「下載不經過後端的程式」，讀取會和寫入擠在同一個 Durable Object。
@@ -90,7 +91,7 @@ data.iamreal.tw/
 
 ## Consequences
 
-- **過卡的頁面跟 `data.iamreal.tw/crl/` 下載清冊。** R2 的儲存桶設 CORS，只允許 `https://iamreal.tw` 用 `GET` 讀（[CORS](https://developers.cloudflare.com/r2/buckets/cors/)）；過卡頁面的 CSP `connect-src` 加上 `https://data.iamreal.tw`；`docs/api/card-proof.md` 的清冊網址跟著改。裝置本來就用內建的發證金鑰驗每一份清冊的簽章，索引被改最多讓人過不了卡。
+- **任何網站的頁面都可以在瀏覽器裡讀這些檔，過卡的頁面跟 `data.iamreal.tw/crl/` 下載清冊。** R2 的儲存桶設 CORS，任何來源都可以用 `GET` 讀，回應帶 `Access-Control-Allow-Origin: *`（[CORS](https://developers.cloudflare.com/r2/buckets/cors/)）。檔案本來就公開，限制來源擋不住任何人用別的方式下載；代價是別的網站的訪客可能直接來抓，R2 只收讀取次數的費用、不收流出的流量（[R2 pricing](https://developers.cloudflare.com/r2/pricing/)）。過卡頁面的 CSP `connect-src` 加上 `https://data.iamreal.tw`；`docs/api/card-proof.md` 的清冊網址跟著改。裝置本來就用內建的發證金鑰驗每一份清冊的簽章，索引被改最多讓人過不了卡。
 - **下載清冊和證明紀錄的請求不經過 Worker，不在連線紀錄裡**（ADR-0022）。隱私權說明照實寫。
 - **快取分兩種**：寫滿的紀錄檔和雜湊清單、清冊檔永遠不變，快取很久；最後一檔、指紋檔、索引、卡片狀態檔每天會變，快取要短。
 - **`iamreal-verify` 內建預設網址 `https://data.iamreal.tw/`**，有選項可以換成別的網址（測試的證明紀錄、別人架的鏡像）。下載的網址寫在 `cmd/iamreal-verify/README.md`；「怎麼驗證島民證明」的提示詞不改，它只指到那份說明。證明紀錄頁的「下載整份證明紀錄」連到那份說明講下載的一段。
