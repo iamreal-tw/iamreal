@@ -84,7 +84,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
         Column(Modifier.fillMaxSize()) {
             // The settings from the first and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
             val settings = m.step == Step.BEFORE || m.step == Step.DONE
-            Header(m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
+            Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
             // Each step starts at its top, and so does the whole step 6 shown from step 4.
             key(m.step, m.hangFromLimit) {
                 Column(

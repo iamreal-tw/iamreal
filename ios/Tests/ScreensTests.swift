@@ -468,7 +468,7 @@ final class ScreensTests: XCTestCase {
         let (reminders, pages) = reminderPages()
         pages.openSchedule()
         XCTAssertEqual(pages.schedule.texts, [
-            "提醒我回來過卡", "從今天起算，落在同一個星期幾。",
+            "提醒我回來過卡",
             "多久提醒一次", "一個月（4 週）", "三個月（12 週）", "建議", "六個月（26 週）", "選日期",
             "什麼時候提醒，卡片比較容易在手邊", "時刻", "晚上 9:00", "更改",
             "下次提醒：2027-02-08（星期一）晚上 9:00",
@@ -507,7 +507,7 @@ final class ScreensTests: XCTestCase {
         let (reminders, pages) = reminderPages()
         XCTAssertEqual(pages.settings.texts, [
             "返回", "設定", "過卡提醒", "提醒我回來過卡",
-            "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明", "原始碼（GitHub）",
+            "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
         ])
         await reminders.turnOn(interval: .weeks12, time: .evening)
         XCTAssertEqual(pages.settings.rows, [
@@ -526,15 +526,15 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(pages.pages.last, .schedule)
     }
 
-    func testTheSettingsOpenTheSitesPagesAndTheSource() {
+    func testTheSettingsOpenTheSitesPages() {
         var opened: [String] = []
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: "",
             site: URL(string: "https://test.iamreal.tw")!, version: "dev", open: { opened.append($0.absoluteString) }))
         // Each row as the settings list it: the feedback is the app's own (FeedbackTests), the rest the browser's.
-        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .privacy, .source])
+        XCTAssertEqual(pages.settings.links.map(\.opens), [.feedback, .faq, .privacy])
         for link in pages.settings.links.dropFirst() { pages.open(link.opens) }
-        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy", "https://github.com/iamreal-tw/iamreal"])
+        XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy"])
     }
 
     /// A build that has its page in the store.

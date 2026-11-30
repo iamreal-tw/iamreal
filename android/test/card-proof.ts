@@ -1631,6 +1631,8 @@ async function feedbackForms(): Promise<void> {
   const MESSAGE = "step_3_keeps_turning";
   emulator.tap(field("feedback-message"));
   emulator.type(MESSAGE);
+  // The keyboard down first: with it up, the email's field can be behind it, and a swipe to scroll lands on the keyboard.
+  hideKeyboard();
   emulator.tap(field("feedback-email"));
   emulator.type("alice");
   hideKeyboard();
@@ -1792,7 +1794,7 @@ async function reminderOffered(shortId: string): Promise<void> {
   await waitText(say("app_done.reminder_set"), "step 7 again, from step 8", 10_000);
   check(textsOf(visible()).includes(step(7)), "step 8: 上一步 goes back to step 7");
   press(say("app_done.reminder_set"));
-  await waitText(app("reminder.from_today"), "the screen of the interval and the time");
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time");
   check(!/<string/.test(reminderStored()), "設定提醒 stores nothing of the reminder: the screen of the interval and the time does, on 開啟提醒");
   const next = (weeks: number): string => app("reminder.next", { day: dayText(weeksAfter(today, weeks)), time: NINE });
   {
@@ -1800,7 +1802,7 @@ async function reminderOffered(shortId: string): Promise<void> {
     await designShot("app-reminder-2-schedule-phone.png");
     const s = wholeScreen();
     shows(s, "the screen of the interval and the time", [
-      app("reminder.title"), app("reminder.from_today"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
+      app("test_site.mark"), app("reminder.title"), app("reminder.how_often"), app("reminder.weeks_4"), app("reminder.weeks_12"), app("reminder.suggested"),
       app("reminder.weeks_26"), app("reminder.pick_date"), app("reminder.when"), app("reminder.time"), NINE, app("reminder.change"), next(12),
       app("reminder.turn_on"), app("reminder.cancel"),
     ]);
@@ -1819,7 +1821,7 @@ async function reminderOffered(shortId: string): Promise<void> {
   // 設定提醒, then 開啟提醒 there as it opens: the defaults (this Android asks nothing before it lets an app notify), and back to
   // step 7, which waits for 下一步.
   press(say("app_done.reminder_set"));
-  await waitText(app("reminder.from_today"), "the screen of the interval and the time, again");
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, again");
   press(app("reminder.turn_on"));
   await remindOn("first-on", today, "card-proof-app-7-reminder-on-phone.png");
   check(storedDay() === weeksAfter(today, 12), `the phone stores the day of the next reminder: ${storedDay()}`);
@@ -1840,9 +1842,9 @@ async function settingsFromLastStep(): Promise<void> {
     await designShot("app-settings-phone.png");
     const s = wholeScreen();
     shows(s, "the settings", [
-      app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
+      app("test_site.mark"), app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
       app("settings.next"), dayText(weeksAfter(today, 12)), app("settings.about"), app("settings.version"), app("settings.faq"),
-      app("settings.privacy"), app("settings.source"),
+      app("settings.privacy"),
     ]);
     check(field("version").text === "dev", `the settings show the build's version: ${field("version").text}`);
   }

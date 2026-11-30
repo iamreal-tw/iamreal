@@ -100,10 +100,11 @@ final class BuildTests: XCTestCase {
         }
     }
 
-    /// The mark of the test log, on every screen, is in design/copy/.
+    /// The mark of the test site, on every screen, is the one design/copy/app.json gives.
     func testTheWordsOnTheScreenAreInDesignCopy() throws {
-        let copy = try Repository.text("design/copy/test-site.md")
-        XCTAssertTrue(copy.contains("\n\(ScreenCopy.testProofLog)\u{3000}"))
+        let appCopy = Copy(json: try Repository.data("design/copy/app.json"))
+        XCTAssertEqual(ScreenCopy.testSite, appCopy("test_site.mark"))
+        XCTAssertNotEqual(ScreenCopy.testSite, "test_site.mark")
     }
 
     /// The name under the app's icon is the one design/copy/app.md gives the development build.
@@ -185,7 +186,7 @@ final class BuildTests: XCTestCase {
     /// Every sentence the sources name is in that file (`copy("…")`), or
     /// for what is not the card proof's in design/copy/app.json
     /// (`appCopy("…")`), and the sources write none of their own: no
-    /// character of Chinese outside the mark of the test log.
+    /// character of Chinese.
     func testTheSourcesTakeEverySentenceFromTheCopy() throws {
         let files = [
             "copy": ("design/copy/card-proof.json", Copy(json: try Repository.data("design/copy/card-proof.json"))),
@@ -203,7 +204,7 @@ final class BuildTests: XCTestCase {
                 keys[call, default: 0] += 1
                 if call == "appCopy" { appKeys.insert(named) }
             }
-            for line in source.split(separator: "\n") where !line.contains("static let testProofLog") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+            for line in source.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 XCTAssertNil(line.unicodeScalars.first { (0x2E80...0x9FFF).contains($0.value) || (0xFF00...0xFFEF).contains($0.value) }, "\(name): \(line)")
             }
         }

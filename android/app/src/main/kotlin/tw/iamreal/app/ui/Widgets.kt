@@ -464,9 +464,24 @@ internal fun StepBar(copy: Copy, step: Int) = Column(Modifier.fillMaxWidth(), ve
     }
 }
 
-/** The app's header: the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
+/**
+ * The mark of the test site, framed, above the header of every screen but the splash (design/copy/app.md,
+ * "測試網站的標示"); the iPhone's is drawn the same way (ios/App/ReminderViews.swift, AppHeader).
+ */
 @Composable
-internal fun Header(name: String, action: String? = null, onAction: () -> Unit = {}) = Column(Modifier.fillMaxWidth()) {
+internal fun TestSiteMark(mark: String) = BasicText(
+    mark,
+    Modifier.padding(start = Type.gutter, top = 12.dp)
+        .border(1.dp, Colours.ink, RoundedCornerShape(Type.radius))
+        .padding(horizontal = 8.dp, vertical = 2.dp)
+        .testTag("test-site-mark"),
+    style = TextStyle(color = Colours.ink, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading),
+)
+
+/** The app's header: the mark of the test site, then the mark and the service's name (design/copy/card-proof.md, "每一步都有的"). */
+@Composable
+internal fun Header(mark: String, name: String, action: String? = null, onAction: () -> Unit = {}) = Column(Modifier.fillMaxWidth()) {
+    TestSiteMark(mark)
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Type.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Logo(Modifier.size(24.dp))
         BasicText(name, Modifier.weight(1f), style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.em, fontWeight = Type.weightHeading, fontFamily = Type.display))

@@ -67,13 +67,13 @@ IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site
 
 `card-proof.json` 的 `choose` 那一組是第 1 步之前的分路頁（`card-proof.md`「分路頁」），只有 target 有 app 網域的連結（`APP_LINK`）的建置顯示：現在是測試網站的。`app_` 開頭的那幾組是 Android、iOS 的 app 自己的句子（`card-proof.md` 標「app」的段落），網頁不顯示；文字測試照樣兩個方向比對，並檢查它們沒有「這台裝置」「這台電腦」。
 
-第 1 到 5 步不連到別的頁面（`docs/design/principles.md` 原則 1：點出去會打斷過卡），也沒有「了解更多」。例外是第 2 步停在「連不上內政部的元件」時那一句後面的「過卡需要什麼」：在這一頁排除不了。它連到網站的「過卡需要什麼」`/prepare`（後端產生的頁面，`design/copy/prepare.md`）。送出之後（第 6、7 步，過卡已經結束）的連結：帳號的個人檔案、「打開你的島民證明」（這個網站的 `/p/<島民編號>`）、第 7 步的「分享到 Threads」（Threads 的發文畫面，帶入一句話和這張島民證明的網址）。全部在新分頁開：離開這一頁，過卡就中斷了。
+第 1 到 5 步的頁首以下不連到別的頁面（`docs/design/principles.md` 原則 1：點出去會打斷過卡），也沒有「了解更多」。例外是第 2 步停在「連不上內政部的元件」時那一句後面的「過卡需要什麼」：在這一頁排除不了。它連到網站的「過卡需要什麼」`/prepare`（後端產生的頁面，`design/copy/prepare.md`）。送出之後（第 6、7 步，過卡已經結束）的連結：帳號的個人檔案、「打開你的島民證明」（這個網站的 `/p/<島民編號>`）、第 7 步的「分享到 Threads」（Threads 的發文畫面，帶入一句話和這張島民證明的網址）。頁首以外的連結全部在新分頁開：離開這一頁，過卡就中斷了。
 
 過卡的說明頁 `/proof/help.html` 拿掉了（#292）：建置裡沒有它，舊網址轉（`301`）到 `/prepare`（`worker/site/_redirects`）。Android、iOS 的 app 改版之前還連到那個網址。
 
 **第 6 步和分路頁的 QR code**（`src/ui/qr.ts`）：第 6 步的內容是這張島民證明掛上去的那一頁 `https://<SITE_DOMAIN>/hang/<島民編號>`（`design/copy/hang.md` 第 2 部分），分路頁的是 app 網域的固定連結 `APP_LINK`，不帶路徑、不帶過卡的資料；都在頁面上用 DOM 畫成 SVG，不向任何地方發請求。編碼器不是套件：照 Project Nayuki 的 QR Code generator library（MIT 授權，`NOTICE`）的做法，只留這一頁要的（位元組模式、錯誤更正等級 M、版本 1 到 10）。`test/qr.test.ts` 逐格比對那個函式庫（Python 版 qrcodegen 1.8.0）產生的標準答案 `test/fixtures/qr-vectors.json`，產生的指令寫在 `test/generate/qr-vectors.py`；寫的時候另外用讀碼程式（zbarimg）讀過頁面截圖上的 QR code。
 
-每個畫面的頁首是記號、服務的名稱「島民證明」和網站的名字 `iamreal.tw`（`card-proof.json` 的 `common.service_name`、`common.site_name`），不是連結。網站的名字在測試網站的建置裡也是 `iamreal.tw`（`design/copy/test-site.md`），`test/build.test.ts` 只容許它用正式網站的網域。
+每個畫面的頁首是記號、服務的名稱「島民證明」和網站的名字 `iamreal.tw`（`card-proof.json` 的 `common.service_name`、`common.site_name`）。分路頁、第 1 步、第 7 步的頁首是一個連到首頁 `/` 的連結，和訪客的頁面相同：前兩頁還沒讀卡，最後一頁已經記進證明紀錄；第 2 到 6 步的頁首不是連結（`card-proof.md`「每一步都有的」，`src/ui/frame.ts`）。網站的名字在測試網站的建置裡也是 `iamreal.tw`（`design/copy/test-site.md`），`test/build.test.ts` 只容許它用正式網站的網域。
 
 **版面和字體**：第 1 到 5 步照 `design/screens/card-proof-web-*` 和 `design/DESIGN.md`；寫在 `:root` 的變數，數值照 `design/tokens.json`（`test/style.test.ts`）；畫布上的間距、小字級（13、15、16px）照截圖寫在各條規則裡。標題用 `design/fonts/` 的源流明體 TW 子集，建置時打包進頁面自己的檔案（後端送的 CSP 有 `font-src 'self'`）；內文和等寬字用系統的字體。
 
@@ -469,7 +469,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 `test/worker-card-proof.ts`：同樣的 Worker 和小服務，從畫面走完七步宣告 `@alice`，然後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子和測試的證明紀錄的標示，各拍桌機和手機寬度的截圖（`test-output/worker/screens/`）。
 
-`test/worker-admin.ts`：接著另外啟動一個 Worker，在管理後台的網域（`worker/wrangler.jsonc` 的 `env.test.vars.ADMIN.host`）打開一份回饋，改處理狀態、填 issue 編號、勾選「已回覆」之後按「存下」。瀏覽器回到這份回饋的頁面，測試從頁面讀回的處理狀態，和儲存桶裡存下的處理狀態相同。接著勾選刪除的確認、按「刪除」，頁面回到清單，清單上已經沒有這份回饋，儲存桶裡也沒有。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填寫；管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，瀏覽器把 `Origin` 填成 `null`，Worker 回 `403`，這個測試就會失敗（`worker/README.md`「管理後台」）。瀏覽器把管理後台的網域解析到 127.0.0.1，其他網域除了 localhost 都解析不到。這個測試不經過 Cloudflare Access：分頁送出的每個請求都帶一個 JWT，由測試自己的金鑰簽署。
+`test/worker-admin.ts`：接著另外啟動一個 Worker，透過回饋的 API 送進幾份測試用的回饋，再用管理後台設好處理狀態（四種處理狀態都有），在管理後台的網域（`worker/wrangler.jsonc` 的 `env.test.vars.ADMIN.host`）用桌機（1280 像素）和手機（375 像素）的寬度打開清單和一份回饋的頁面，確認頁面不會左右捲動，各拍一張截圖（`test-output/worker-admin/screens/`）。接著同樣在手機的寬度改這份回饋的處理狀態、填 issue 編號、勾選「已回覆」之後按「存下」。瀏覽器回到這份回饋的頁面，測試從頁面讀回的處理狀態，和儲存桶裡存下的處理狀態相同。接著勾選刪除的確認、按「刪除」，也在手機的寬度，頁面回到清單，清單上已經沒有這份回饋，儲存桶裡也沒有。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填寫；管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，瀏覽器把 `Origin` 填成 `null`，Worker 回 `403`，這個測試就會失敗（`worker/README.md`「管理後台」）。瀏覽器把管理後台的網域解析到 127.0.0.1，其他網域除了 localhost 都解析不到。這個測試不經過 Cloudflare Access：分頁送出的每個請求都帶一個 JWT，由測試自己的金鑰簽署。
 
 ### 其他的小程式（不在測試裡）
 
@@ -507,7 +507,7 @@ M1 Max（10 核）、Chrome 157 無頭模式，`pnpm test:e2e` 量的（2026-11-
 | 檔案 | 內容 |
 |---|---|
 | `index.html` | 過卡的頁面 |
-| `src/ui/` | 畫面：`main.ts`（進頁面就啟動引擎）、`app.ts`（`card-proof.md` 的七步）、`messages.ts`（停止原因、清單每一項的狀態、第 4 步的清單和每一列的那一行、第 5 步要簽的清單、送出之後的兩步對到哪一句）、`copy.ts`（讀 `design/copy/card-proof.json`）、`dom.ts`、`frame.ts`（七步共用的頁首和欄）、`qr.ts`（第 6 步的 QR code）、`test-proof-log.ts` 和 `test-proof-log.css`（測試的證明紀錄的標示，只有測試網站的建置有）、`logo.ts`（記號，用 DOM 畫的 SVG；台灣的輪廓取自 Natural Earth 的公有領域地圖資料）、`style.css`（顏色、版面、清單的勾和轉圈、完成的動畫；不載入字體檔） |
+| `src/ui/` | 畫面：`main.ts`（進頁面就啟動引擎）、`app.ts`（`card-proof.md` 的七步）、`messages.ts`（停止原因、清單每一項的狀態、第 4 步的清單和每一列的那一行、第 5 步要簽的清單、送出之後的兩步對到哪一句）、`copy.ts`（讀 `design/copy/card-proof.json`）、`dom.ts`、`frame.ts`（分路頁和七步共用的頁首和欄；分路頁、第 1 步、第 7 步的頁首連到首頁）、`qr.ts`（第 6 步的 QR code）、`test-proof-log.ts` 和 `test-proof-log.css`（測試的證明紀錄的標示，只有測試網站的建置有）、`logo.ts`（記號，用 DOM 畫的 SVG；台灣的輪廓取自 Natural Earth 的公有領域地圖資料）、`style.css`（顏色、版面、清單的勾和轉圈、完成的動畫；不載入字體檔） |
 | `src/platforms.ts`、`src/presentations/` | 寫死在裝置上的每個平台的名稱和寫法（每個平台一份）、卡片頁的路徑（網域在 target）（見「每個平台不同的東西」） |
 | `src/index.ts` | 引擎的入口：`startEngine()`（進頁面呼叫一次）、`createCardProof()`（每次過卡，用同一個引擎）。證明紀錄（`src/target.ts`）、同網域的 fetch、資料網域的 fetch、時鐘、儲存 |
 | `src/base.ts` | 頁面和它的檔案放在哪個路徑底下（建置的 `base`，見「網址」） |

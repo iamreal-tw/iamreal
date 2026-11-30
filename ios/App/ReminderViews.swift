@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The top of every screen: the mark of the test log, then the mark and
+/// The top of every screen: the mark of the test site, then the mark and
 /// the service's name, or the way back; on the right, a link.
 struct AppHeader: View {
     /// The service's name, where there is no way back.
@@ -11,7 +11,7 @@ struct AppHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ScreenCopy.testProofLog)
+            Text(ScreenCopy.testSite)
                 .font(Theme.body(Theme.sizeSmall, Theme.weightHeading))
                 .foregroundColor(Theme.ink.color)
                 .padding(.horizontal, 8)
@@ -159,9 +159,6 @@ struct ScheduleView: View {
                 .lineSpacing(Theme.spacing(Theme.leadingTitle, Theme.sizeTitle))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 28)
-            Text(screen.lead).font(Theme.body(Theme.sizeBody))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
 
             Parts.label(screen.howOften).padding(.top, 32)
             Divider().overlay(Theme.line.color)
