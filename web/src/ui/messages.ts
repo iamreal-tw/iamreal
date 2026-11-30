@@ -758,7 +758,7 @@ export interface DoneView {
   /** done.open_profile and the profile it opens, for each account of the card whose platform has a public page. */
   profiles: { text: Sentence; url: string }[];
   /** done.share and the page it opens, with the text suggested (`shareText`) and the card's link, for each platform of the build with a page to share from. */
-  shares: { button: Sentence; url: string }[];
+  shares: { platform: string; button: Sentence; url: string }[];
   /** The card's first record: the sentence about a new card. */
   newCard: boolean;
   /** An account was withdrawn and the list is not empty: its link can be taken down (step 6). */
@@ -863,7 +863,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   const text = `${shareText(d.ordinal)}\nhttps://${link}`;
   const shares = [...KNOWN_PLATFORMS].flatMap((id) => {
     const p = presentationOf(id)!;
-    return p.shareUrl ? [{ button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }] : [];
+    return p.shareUrl ? [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }] : [];
   });
   const h = COPY.hang;
   const short = single !== null && !withdrawAll && !d.firstRecord && d.mismatches.length === 0 && recordedUnchanged(d);

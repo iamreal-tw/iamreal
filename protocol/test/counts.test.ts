@@ -3,7 +3,7 @@
 // of the vectors is taken or dropped as the vectors say.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, readCountText, tookOf } from "../src/counts.ts";
+import { AFTER_DONE, BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, readCountText, tookOf } from "../src/counts.ts";
 import { taiwanDayOfSeconds } from "../src/date.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
@@ -77,6 +77,9 @@ describe("spec/counts.md lists the same table", () => {
       assert.deepEqual([...rowsUnder(heading)], Object.entries(codes).map(([code, clients]) => [code, [...clients]]));
     });
   }
+  test("the actions after done are the `done_` codes of Actions of a card proof", () => {
+    assert.deepEqual([...AFTER_DONE], [...rowsUnder("Actions of a card proof")].map(([code]) => code).filter((c) => c.startsWith("done_")));
+  });
   const plain: [string, readonly string[]][] = [
     ["Clients", CLIENTS],
     ["Events", EVENTS],

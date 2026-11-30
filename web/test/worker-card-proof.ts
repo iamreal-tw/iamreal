@@ -17,7 +17,8 @@
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
 // 5. Clicks through the seven steps like a cardholder (real mouse events,
-//    cdp.ts), declaring @alice on Threads.
+//    cdp.ts), declaring @alice on Threads; presses 複製證明連結 on step 6 and
+//    分享到 Threads on step 7 (its new tab not opened).
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
 //    Takes screenshots of both at a desktop's and a phone's width. Opens
@@ -48,7 +49,8 @@
 //    the card proof page takes the visit ID away, so the page after it has a
 //    new one; the visitors' counts carry no card proof device ID, and the
 //    card proof's no visit ID; without the script (/count.js, blocked) the
-//    page is the same.
+//    page is the same. The two buttons pressed after the card proof was done
+//    are a count each, with its attempt ID.
 // 10. Opens the feedback page (/feedback, design/copy/feedback.md): it shows
 //    what it will send of the device, as the card proof page's counts read
 //    it; over 4,000 characters it says so and 送出 is disabled; a feedback
@@ -232,9 +234,14 @@ try {
   const hang = await page.text();
   const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
   check(short !== "", `step 6 gives the card's link: iamreal.tw/p/${short}`);
+  // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
+  await page.clickButton(C.hang.copy);
   await page.clickButton(C.common.next);
   await waitStep("done", "step 7");
   check((await where()).includes(stepLine(7)) && (await page.text()).includes(C.finish.first), "step 7 (完成和分享): 恭喜你完成島民證明");
+  // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
+  await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
+  await page.click("main a[data-share]");
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
   check(records === 2, `the card signed twice (${records})`);
 
@@ -616,6 +623,15 @@ try {
   );
   check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.event === "step" && c.device_id !== undefined) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID, and the card proof's no visit ID");
   check(!JSON.stringify(all).includes("secret"), "nothing of an address's query or of the Referer's path is in a count");
+  // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
+  const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
+  const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
+  const members = ["client", "event", "action", "device_id", "attempt_id", "browser", "os", "browser_version", "os_version", "reader"];
+  check(
+    JSON.stringify(afterDone.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+      afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
+    `複製證明連結 on step 6 and 分享到 Threads on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+  );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);
   check(
