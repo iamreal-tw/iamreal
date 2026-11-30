@@ -5,9 +5,10 @@ Status: **Draft**.
 When the server accepts a card proof it answers `POST /api/v1/records` with
 status `201` ([`docs/api/card-proof.md`](../docs/api/card-proof.md),
 `records`): the record's `seq` and hash, and what the record is on every
-platform, and the card's ordinal. The device uses it to tell the cardholder
-that the proof log has the record, puts the ordinal in the text it suggests
-for sharing, and compares the rest with what its own screen said before the
+platform, the card's ordinal, and the version of its page's link preview.
+The device uses it to tell the cardholder that the proof log has the
+record, puts the ordinal in the text it suggests for sharing and the
+version in the link under it, and compares the rest with what its own screen said before the
 card signed ([`list-consequence.md`](list-consequence.md)). This document
 defines how the device reads that answer and what it compares, so that
 every client (the web page, the Android and iOS apps) tells the same for
@@ -58,7 +59,8 @@ in [`list-consequence.md`](list-consequence.md), "Input".
 1. **`seq` and `record_hash`.** The body must be a JSON object whose `seq`
    is a count of at least 1 and whose `record_hash` is a string of exactly
    64 characters of `0-9a-f`. Otherwise **nothing of the answer is told**:
-   `seq`, `record_hash`, `ordinal` and `kinds` are all unknown, whatever
+   `seq`, `record_hash`, `ordinal`, `kinds` and `card_image_version` are
+   all unknown, whatever
    else the body has. The device says only that the record was made.
 2. **`kinds`.** It is read if it is an array of at least one element, every
    element is an object with
@@ -71,8 +73,8 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    and the platforms are in strictly ascending order (by byte value; a
    platform twice is not). Otherwise **the kinds are unknown**, all of
    them: an element the device cannot read is not passed over, because a
-   list without it would say something else. `seq`, `record_hash` and
-   `ordinal` are still told.
+   list without it would say something else. `seq`, `record_hash`,
+   `ordinal` and `card_image_version` are still told.
 3. **`account_cards`**, of each element of `kinds` that was read: a count,
    or else unknown for that element alone. The other elements and the rest
    of the answer are not affected: the number only says whether other cards
@@ -82,6 +84,17 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    ([`record-rules.md`](record-rules.md), "The ordinal"), which only goes
    into the text the device suggests for sharing; without it the text has
    no number.
+5. **`card_image_version`**: a string of 1 to 64 characters of `0-9a-f`,
+   or else unknown. The rest of the answer is not affected. It is the
+   version in the address of the image the card's page has as its link
+   preview (`worker/README.md`, "每一張島民證明的預覽圖"), as the page is
+   once the record is applied; the server sends null when that page has
+   no image of its own (every account withdrawn, or the short ID resolves
+   to more than one card). The device puts it in the link it suggests for
+   sharing, as `?v=` after the card's page: an address the platform has
+   not seen, so the platform fetches the preview again. Without it the
+   link has no `?v=`. Nowhere else does the device write it: the link it
+   asks the cardholder to put on a profile is the card's page alone.
 
 Fields the device does not know are ignored, in the answer and in an
 element of `kinds`. The `username` is not checked against the platform's
@@ -111,17 +124,18 @@ platform for which one of these holds:
 | `seq` | The answer's `seq`, or null when nothing of the answer is told |
 | `record_hash` | The answer's `record_hash`, or null likewise |
 | `ordinal` | The answer's `ordinal`, or null when it is not a count of at least 1, or when nothing of the answer is told |
+| `card_image_version` | The answer's `card_image_version`, or null when it is not such a string, or when nothing of the answer is told |
 | `kinds` | The elements read, in the answer's order, each with `platform`, `kind`, `username` and `account_cards` (a count or null); null when the kinds are unknown |
 | `mismatches` | The platforms that differ; empty when the kinds are unknown |
 
 `seq` and `record_hash` are both null or both not. When they are null,
-`ordinal` and `kinds` are null too.
+`ordinal`, `card_image_version` and `kinds` are null too.
 
 ## Test vectors
 
 [`vectors/records-response.json`](vectors/records-response.json): each case
 has the body's text as the server sent it (`body`, a string), the rows the
-confirmation screen showed (`rows`) and the `result`, with the five fields
+confirmation screen showed (`rows`) and the `result`, with the six fields
 above.
 
 The cases are made by `web/test/generate/records-response.ts`, whose

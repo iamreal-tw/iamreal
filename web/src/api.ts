@@ -355,7 +355,7 @@ export interface AcceptedKind {
 /**
  * The answer to a submission with status 201: the record is in the proof log.
  * An answer whose body the device cannot read (no `seq` or `record_hash` in
- * their form) is still a 201: `seq`, `recordHash`, `ordinal` and `kinds` are then null,
+ * their form) is still a 201: `seq`, `recordHash`, `ordinal`, `cardImageVersion` and `kinds` are then null,
  * and the screen says only that the record was made
  * (docs/api/card-proof.md: "says only that the list was recorded").
  */
@@ -369,6 +369,13 @@ export interface Accepted {
    */
   ordinal: number | null;
   /**
+   * `card_image_version`: the version of the card page's link preview, only
+   * for the link suggested for sharing (`?v=`). null if it is not 1 to 64
+   * characters of 0-9a-f: that link then has no version
+   * (spec/records-response.md).
+   */
+  cardImageVersion: string | null;
+  /**
    * `kinds`, in ascending order of platform; null if the device cannot read
    * it (not a non-empty list of readable elements in that order, or a kind it
    * does not know). The record is in the proof log by then: the device then says
@@ -378,7 +385,7 @@ export interface Accepted {
 }
 
 /** An answer of which nothing is told: a 201 all the same (Accepted). */
-export const NOTHING_TOLD: Readonly<Accepted> = Object.freeze({ seq: null, recordHash: null, ordinal: null, kinds: null });
+export const NOTHING_TOLD: Readonly<Accepted> = Object.freeze({ seq: null, recordHash: null, ordinal: null, cardImageVersion: null, kinds: null });
 
 const KINDS: readonly string[] = ["first", "refresh", "switch", "withdraw"];
 
@@ -425,8 +432,9 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   // An answer of which seq or record_hash cannot be read is one the device cannot read: nothing of it is told.
   if (seq === null || recordHash === null) return { ...NOTHING_TOLD };
   const ordinal = Number.isSafeInteger(b.ordinal) && (b.ordinal as number) >= 1 ? (b.ordinal as number) : null;
+  const cardImageVersion = typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
   // kinds and account_cards are only told to the cardholder (Accepted.kinds).
-  return { seq, recordHash, ordinal, kinds: readKinds(b.kinds) };
+  return { seq, recordHash, ordinal, cardImageVersion, kinds: readKinds(b.kinds) };
 }
 
 /** A static file of the mirror, as bytes. */
