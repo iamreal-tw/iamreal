@@ -7,14 +7,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -23,11 +23,11 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,26 +38,26 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.concurrent.Executors
 import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.feedback.Cells
 import tw.iamreal.app.feedback.Device
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
-import java.util.concurrent.Executors
 
 /**
  * The feedback form (design/copy/app.md, "意見回饋"; ADR-0041): the same form as the site's page, sent to the same
@@ -89,11 +89,11 @@ internal class FeedbackModel(
     var email by mutableStateOf("")
         private set
 
-    /** A screenshot made anew, and its thumbnail. */
-    class Made(val shot: Feedback.Shot, val thumbnail: ImageBitmap)
+    /** A screenshot made anew, to be attached, and its thumbnail. */
+    class Attached(val shot: Feedback.Shot, val thumbnail: ImageBitmap)
 
     /** The row of screenshots chosen, in the order chosen: until each is made anew, the feedback is not sent. */
-    var cells by mutableStateOf(Cells<Made>())
+    var cells by mutableStateOf(Cells<Attached>())
         private set
 
     /** Each cell's [Cells.Cell.id]: never the same twice. */
@@ -169,7 +169,7 @@ internal class FeedbackModel(
         for ((id, uri) in ids.zip(taken)) {
             worker.execute {
                 val m = make(uri)
-                val made = (m as? Screenshots.Made.Shot)?.let { s -> thumbnail(s.shot)?.let { Made(s.shot, it) } }
+                val made = (m as? Screenshots.Made.Shot)?.let { s -> thumbnail(s.shot)?.let { Attached(s.shot, it) } }
                 main.post {
                     if (at != opened) return@post
                     cells = cells.made(id, made)
@@ -223,7 +223,7 @@ internal class FeedbackModel(
  * press on the thumbnail does nothing.
  */
 @Composable
-private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Made>, number: Int, modifier: Modifier, remove: () -> Unit) = Column(modifier) {
+private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Attached>, number: Int, modifier: Modifier, remove: () -> Unit) = Column(modifier) {
     val shape = RoundedCornerShape(Type.radius)
     val made = cell.made
     Box(
@@ -308,8 +308,14 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
             val pickFocus = remember { FocusRequester() }
             // Focusable even on a touch screen, as a button is not, so that the focus can be moved to it after 移除.
             Button(a.say("feedback.pick"), Modifier.focusRequester(pickFocus).focusProperties { canFocus = f.room > 0 }.fillMaxWidth().testTag("feedback-pick"), enabled = f.room > 0) { pick(f.room) }
-            // After 移除, once 選擇截圖 can be pressed again.
-            LaunchedEffect(f.removals) { if (f.removals > 0) pickFocus.requestFocus() }
+            // After 移除, once 選擇截圖 can be pressed again; not when the form is drawn anew (opened again, turned).
+            var handled by remember { mutableStateOf(f.removals) }
+            LaunchedEffect(f.removals) {
+                if (f.removals != handled) {
+                    handled = f.removals
+                    pickFocus.requestFocus()
+                }
+            }
             Small(a.say("feedback.screenshots_note"))
             if (f.cells.cells.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

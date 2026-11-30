@@ -1527,6 +1527,8 @@ async function oldVersionAndNoNfc(): Promise<void> {
 const PHOTO_FILE = "iamreal-photo.jpg";
 const TALL_FILE = "iamreal-tall.jpg";
 const NOISE_FILES = ["iamreal-noise-1.png", "iamreal-noise-2.png"];
+/** Named a PNG, which it is not: it cannot be attached. */
+const NOT_PICTURE_FILE = "iamreal-not-a-picture.png";
 
 /**
  * Chooses `files` in the system's choice of files (Android 10 has no photo picker), from 選擇截圖: one with a tap; several
@@ -1616,6 +1618,12 @@ const FORM = [
   app("feedback.send"),
 ];
 
+/** Waits until `done`, at most `ms`: whether it came. */
+async function waitUntil(done: () => boolean, ms = 10_000): Promise<boolean> {
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) if (done()) return true;
+  return done();
+}
+
 /** Waits until the screen has a node that `match`es, or stops with what it shows. */
 async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
   const until = Date.now() + ms;
@@ -1665,7 +1673,7 @@ async function feedbackForms(): Promise<void> {
   check(holds(big, "Exif") && holds(big, PHOTO_CAMERA) && jpegMarkers(big).includes(0xe1) && jpegSize(big).width === 4000, "the photo chosen has a place and a camera in its EXIF, and is 4,000 pixels wide");
   mkdirSync(out, { recursive: true });
   const noise = noisePng(6000, 6000);
-  for (const [file, bytes] of [[PHOTO_FILE, big], [TALL_FILE, photo(1200, 2000, 25.0478, 121.5319)], ...NOISE_FILES.map((f) => [f, noise] as const)] as const) {
+  for (const [file, bytes] of [[PHOTO_FILE, big], [TALL_FILE, photo(1200, 2000, 25.0478, 121.5319)], ...NOISE_FILES.map((f) => [f, noise] as const), [NOT_PICTURE_FILE, new TextEncoder().encode("not a picture")] as const] as const) {
     writeFileSync(join(out, file), bytes);
     emulator.adb("push", join(out, file), `/sdcard/Download/${file}`);
     emulator.shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/${file}`);
@@ -1694,6 +1702,10 @@ async function feedbackForms(): Promise<void> {
   // The keyboard down first: with it up, the email's field can be behind it, and a swipe to scroll lands on the keyboard.
   hideKeyboard();
   check(field("feedback-send").enabled, "written: 送出 can be pressed");
+  // One that cannot be attached: its cell goes, and the sentence of why is above 送出 (design/copy/feedback.md, "附上截圖時").
+  await choose([NOT_PICTURE_FILE]);
+  await waitText(app("feedback.screenshot_type"), "the sentence of a file that is not a picture", 20_000);
+  check(cellNames().length === 0, `a file that is not a picture: no cell (${JSON.stringify(cellNames())})`);
   // The screenshots chosen (design/copy/feedback.md, "選好的截圖"): first three at once, the two noises and the tall photo.
   // A cell each, in the order chosen, 處理中 until it is made anew, each in turn. A noise takes the app a while, and the
   // third cell waits for both: 處理中, no 移除, one of the three (選擇截圖 cannot be pressed), and 送出 cannot be pressed.
@@ -1702,6 +1714,7 @@ async function feedbackForms(): Promise<void> {
   wholeScreen();
   await choose([...NOISE_FILES, TALL_FILE]);
   const chosen = Date.now();
+  check(!textsOf(visible()).includes(app("feedback.screenshot_type")), "chosen again: the sentence goes");
   {
     let v: Node[] = [];
     for (const until = Date.now() + 10_000; !v.some((n) => n.id === "feedback-making-3") && Date.now() < until; ) v = visible();
@@ -1723,8 +1736,8 @@ async function feedbackForms(): Promise<void> {
     check(JSON.stringify(cellNames()) === JSON.stringify([1, 2, 3].flatMap(named)), `three cells, read as 截圖 1 to 3 and 移除截圖 1 to 3 (${JSON.stringify(cellNames())})`);
     check(field("feedback-remove-1").text === app("feedback.remove"), "移除 says 移除");
     const cells = [1, 2, 3].map((n) => field(`feedback-shot-${n}`));
-    const near2 = (a: number, b: number): boolean => Math.abs(a - b) <= 2;
-    check(cells.every((c) => near2(c.top, cells[0]!.top) && near2(c.right - c.left, cells[0]!.right - cells[0]!.left)), `the three cells are in one row, of one size (${JSON.stringify(cells.map((c) => [c.left, c.top, c.right, c.bottom]))})`);
+    const within2px = (a: number, b: number): boolean => Math.abs(a - b) <= 2;
+    check(cells.every((c) => within2px(c.top, cells[0]!.top) && within2px(c.right - c.left, cells[0]!.right - cells[0]!.left)), `the three cells are in one row, of one size (${JSON.stringify(cells.map((c) => [c.left, c.top, c.right, c.bottom]))})`);
     check(!field("feedback-pick").enabled, "three screenshots: 選擇截圖 cannot be pressed");
     const order = shapes(3);
     check(JSON.stringify(order) === JSON.stringify(["other", "other", "tall"]), `in the order chosen: the two noises, then the tall photo (${JSON.stringify(order)})`);
@@ -1749,10 +1762,10 @@ async function feedbackForms(): Promise<void> {
   }
   // 移除 the one in the middle, then the first: the photo that is sent is the one left, 截圖 1.
   emulator.tap(field("feedback-remove-2"));
-  for (const until = Date.now() + 10_000; cellNames().length !== 4 && Date.now() < until; ) await sleep(300);
+  await waitUntil(() => cellNames().length === 4);
   check(JSON.stringify(cellNames()) === JSON.stringify([1, 2].flatMap(named)) && JSON.stringify(shapes(2)) === JSON.stringify(["other", "wide"]), `移除 the middle one: the noise and the photo, numbered again (${JSON.stringify(cellNames())})`);
   emulator.tap(field("feedback-remove-1"));
-  for (const until = Date.now() + 10_000; cellNames().length !== 2 && Date.now() < until; ) await sleep(300);
+  await waitUntil(() => cellNames().length === 2);
   check(JSON.stringify(cellNames()) === JSON.stringify(named(1)), `移除 the first: one cell, 截圖 1 (${JSON.stringify(cellNames())})`);
   allFitted(shapes(1), "the one left");
   check(JSON.stringify(shapes(1)) === JSON.stringify(["wide"]), "the one left is the photo that is sent");
