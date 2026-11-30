@@ -18,7 +18,10 @@
     { "tag": "v3", "new_sqlite_classes": ["Counts"] },
     // v4 makes the class of the object that keeps the site-wide limit (src/starts.ts). It keeps its count
     // in memory and stores nothing.
-    { "tag": "v4", "new_sqlite_classes": ["Starts"] }
+    { "tag": "v4", "new_sqlite_classes": ["Starts"] },
+    // v5 makes the class of the object that keeps the admin's switch that stops taking card proofs
+    // (src/card-proofs-switch.ts): whether it is stopped, which a deploy does not change.
+    { "tag": "v5", "new_sqlite_classes": ["CardProofsSwitch"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -65,12 +68,15 @@
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
       // is another one, so that counts never wait on the proof log or it on them. STARTS: the object that
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
-      // being overloaded stops card proofs from starting through it.
+      // being overloaded stops card proofs from starting through it. CARD_PROOFS_SWITCH: the object that keeps
+      // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
+      // does not change, as it does CARD_PROOFS_PAUSED below.
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "COUNTS", "class_name": "Counts" },
-          { "name": "STARTS", "class_name": "Starts" }
+          { "name": "STARTS", "class_name": "Starts" },
+          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" }
         ]
       },
       // The public files, downloaded from test-data.iamreal.tw (ADR-0027).
@@ -113,9 +119,10 @@
         // with one that does not. Otherwise the API answers nothing but 500 (src/settings.ts),
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
-        // "true" stops taking card proofs; "false" takes them (ADR-0033; README.md, "停止和恢復收過卡").
-        // The maintainer changes it on Cloudflare's dashboard. The next deploy writes this file's value
-        // over the dashboard's: to deploy while it is stopped, write "true" here and deploy that.
+        // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
+        // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for
+        // when the admin is down, changed on Cloudflare's dashboard. The next deploy writes this file's value
+        // over the dashboard's: to deploy while it is stopped this way, write "true" here and deploy that.
         "CARD_PROOFS_PAUSED": "false",
         // The name of a rebuild from the proof log the maintainer asks for, or "" for none (ADR-0033;
         // README.md, "從證明紀錄重建"). A name of the maintainer's own (1 to 40 of A-Za-z0-9._-); the proof

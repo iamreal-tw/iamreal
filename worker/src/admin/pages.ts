@@ -1,5 +1,6 @@
 // The admin's pages (ADR-0041, "管理後台"): the list of feedback, one
-// feedback with the form of its marks, and the admin's style sheet. They are
+// feedback with the form of its marks, the page of the switch that stops
+// taking card proofs, and the admin's style sheet. They are
 // the maintainers' pages, not the public's, so their words are written here
 // and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
@@ -17,6 +18,7 @@
 // parts. A row of the list is one link, so it has the feedback's issues as
 // text, not as links of their own.
 import { type Html, html } from "../pages/html.ts";
+import { PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 
@@ -78,7 +80,7 @@ function layout(title: string, host: string, body: Html): string {
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span></div></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/card-proofs">停止收過卡</a></div></header>
 <main>
 ${body}
 </main>
@@ -186,4 +188,61 @@ export function problemPage(host: string, problem: string, back: string): string
   return layout("沒有存下", host, html`<h1>沒有存下</h1>
 <p>${problem}</p>
 <p><a class="back" href="${back}">回上一頁</a></p>`);
+}
+
+/** What the page of the switch shows: the admin's switch, and the setting CARD_PROOFS_PAUSED as it is. */
+export interface Switches {
+  readonly adminPaused: boolean;
+  /** The setting's value: `"true"` stops, `"false"` or none does not. */
+  readonly setting: string | undefined;
+}
+
+/** Whether a switch stops: 停止, or 照常. */
+const stateOf = (paused: boolean): Html => (paused ? html`<span class="state state-new">停止</span>` : html`<span class="state">照常</span>`);
+
+/**
+ * The switch (`GET /admin/card-proofs`, ADR-0041, "停止和恢復收過卡"): the
+ * two switches and what they come to, and the form that turns the admin's,
+ * with the reason that goes in the public file.
+ */
+export function cardProofsPage(host: string, s: Switches): string {
+  const settingPaused = s.setting === "true";
+  // A value that is neither stops card proofs too: the API answers nothing but 500 (settings.ts).
+  const settingStops = s.setting !== undefined && s.setting !== "false";
+  const turn = s.adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
+  const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(settingPaused) : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
+  return layout(
+    "停止收過卡",
+    host,
+    html`<div class="head">
+<h1>${s.adminPaused || settingStops ? "現在停止收過卡" : "現在照常收過卡"}</h1>
+<p class="due">兩個開關任一個是停止就停。</p>
+</div>
+<div class="one">
+<div>
+<section class="panel">
+<h2>兩個開關</h2>
+<table class="device">
+<tr><th>管理後台的開關</th><td>${stateOf(s.adminPaused)}</td></tr>
+<tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
+</table>
+<p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
+</section>
+<section class="panel">
+<h2>公開檔</h2>
+<p>每一次從管理後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
+</section>
+</div>
+<aside>
+<section class="panel">
+<h2>${turn.name}</h2>
+<form method="post" action="/admin/card-proofs/${turn.path}">
+<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
+${s.adminPaused && settingStops ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
+<p><button type="submit">${turn.name}</button></p>
+</form>
+</section>
+</aside>
+</div>`,
+  );
 }
