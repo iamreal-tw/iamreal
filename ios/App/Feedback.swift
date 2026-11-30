@@ -24,6 +24,8 @@ final class FeedbackForm: ObservableObject {
         var backend: FeedbackBackend
         /// A picture made anew (Screenshot.makeAnew), off the main thread.
         var makeAnew: (Data) async -> Screenshot.Made? = { data in await Task.detached { Screenshot.makeAnew(data) }.value }
+        /// The long side, in pixels, of a thumbnail; nil for the inside of a cell at this screen's density.
+        var thumbnailPixels: Int?
         /// The privacy notice's part on feedback, in the browser.
         var openPrivacy: () -> Void = {}
     }
@@ -34,10 +36,23 @@ final class FeedbackForm: ObservableObject {
         case tooLong, email, network, rateLimited, fullToday, other
     }
 
-    /// One screenshot made anew; `id` keeps the list's rows apart.
-    struct Shot: Equatable, Identifiable {
+    /// One screenshot chosen, a cell of the row in the order chosen
+    /// (feedback.md, "選好的截圖"): being made anew (處理中) until `made`
+    /// is; then its thumbnail too. `id` keeps the cells apart, so that one
+    /// made or taken away leaves the others as they are.
+    struct Shot: Identifiable {
         let id: Int
-        let made: Screenshot.Made
+        var made: Screenshot.Made?
+        /// The picture made anew, the one sent, whole, its long side the thumbnail's.
+        var thumbnail: CGImage?
+
+        var isMade: Bool { made != nil }
+    }
+
+    /// What a screen reader reads of a cell's thumbnail and of its 移除.
+    struct Names: Equatable {
+        let thumbnail: String
+        let remove: String
     }
 
     @Published var text: String {
@@ -47,8 +62,6 @@ final class FeedbackForm: ObservableObject {
     }
     @Published var email = ""
     @Published private(set) var shots: [Shot] = []
-    /// How many chosen pictures are being made anew: until they are, the feedback is not sent.
-    @Published private(set) var making = 0
     @Published private(set) var sending = false
     @Published private(set) var received = false
     /// The sentence above the button, or none.
@@ -57,6 +70,7 @@ final class FeedbackForm: ObservableObject {
     let fromRequestID: Bool
 
     private let deps: Dependencies
+    private let thumbnailPixels: Int
     private var nextID = 0
 
     /// `requestID`: the one a card proof that stopped showed, put as the
@@ -64,6 +78,7 @@ final class FeedbackForm: ObservableObject {
     /// 0–9, a–f; feedback.md, "從過卡出錯的畫面打開時"); otherwise as if none.
     init(_ deps: Dependencies, requestID: String? = nil) {
         self.deps = deps
+        thumbnailPixels = deps.thumbnailPixels ?? Self.thumbnailPixels(screenWidth: UIScreen.main.bounds.width, scale: UIScreen.main.scale)
         if let requestID, Self.isRequestID(requestID) {
             text = deps.appCopy("feedback.request_line", ["request_id": requestID]) + "\n\n"
             fromRequestID = true
@@ -84,14 +99,18 @@ final class FeedbackForm: ObservableObject {
 
     var tooLong: Bool { count > Feedback.messageMost }
 
+    /// How many chosen pictures are being made anew: until they are, the feedback is not sent.
+    var making: Int { shots.filter { !$0.isMade }.count }
+
     var canSend: Bool {
         !sending && making == 0 && !tooLong && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var canPick: Bool { !sending && shots.count + making < Feedback.screenshotsMost }
+    /// A cell being made is one of the three.
+    var canPick: Bool { !sending && shots.count < Feedback.screenshotsMost }
 
     /// How many more may be chosen.
-    var pickable: Int { max(0, Feedback.screenshotsMost - shots.count - making) }
+    var pickable: Int { max(0, Feedback.screenshotsMost - shots.count) }
 
     /// The sentence above the button: the text over its limit as soon as it is, else what went wrong last.
     var sentence: String? {
@@ -104,9 +123,15 @@ final class FeedbackForm: ObservableObject {
     /// page says it.
     var privacyLine: (before: String, after: String) { Copy.around(appCopy("feedback.privacy_line"), "privacy") }
 
-    /// The label of the screenshot at `index`: its place in the list, from 1.
-    func label(of index: Int) -> String {
-        appCopy("feedback.screenshot", ["number": String(index + 1)])
+    /// What a screen reader reads of the cell at `index`: its place in the row, from 1, a cell being made counted.
+    func names(of index: Int) -> Names {
+        let number = ["number": String(index + 1)]
+        return Names(thumbnail: appCopy("feedback.screenshot", number), remove: appCopy("feedback.remove_screenshot", number))
+    }
+
+    /// The long side of a thumbnail in pixels, on a screen `screenWidth` points wide of `scale` pixels a point.
+    static func thumbnailPixels(screenWidth: CGFloat, scale: CGFloat) -> Int {
+        Int((FeedbackView.thumbnailSide(width: screenWidth - 2 * Theme.gutter.value) * scale).rounded(.up))
     }
 
     /// Every sentence the screen shows now, in its order: for tests.
@@ -116,7 +141,8 @@ final class FeedbackForm: ObservableObject {
         texts += [appCopy("feedback.intro"), appCopy("feedback.message"), appCopy("feedback.count", ["count": String(count)]), appCopy("feedback.message_note")]
         if fromRequestID { texts.append(appCopy("feedback.request_note")) }
         texts += [appCopy("feedback.email"), appCopy("feedback.email_note"), appCopy("feedback.screenshots"), appCopy("feedback.pick"), appCopy("feedback.screenshots_note")]
-        for index in shots.indices { texts += [label(of: index), appCopy("feedback.remove")] }
+        // A cell says 處理中 until it is made; then it is its thumbnail, with 移除 under it.
+        for shot in shots { texts.append(shot.isMade ? appCopy("feedback.remove") : appCopy("feedback.making")) }
         texts.append(privacyLine.before + appCopy("feedback.privacy") + privacyLine.after)
         if let sentence { texts.append(sentence) }
         texts.append(sending ? appCopy("feedback.sending") : appCopy("feedback.send"))
@@ -144,26 +170,36 @@ final class FeedbackForm: ObservableObject {
 
     /// Pictures chosen, in their order: each the bytes the photo library
     /// gave, or nil for one it gave in another type than PNG or JPEG. Each
-    /// is made anew and listed; of those that are not, the first one's
-    /// reason is said (feedback.md, "附上截圖時").
+    /// takes a cell at once, saying 處理中, and is made anew in it, one
+    /// after another; one that is not made takes its cell away, and of
+    /// those, the first one's reason is said (feedback.md, "選好的截圖",
+    /// "附上截圖時").
     func take(_ chosen: [Data?]) async {
         problem = nil
         var first: Problem?
-        var pending: [Data] = []
+        var pending: [(id: Int, data: Data)] = []
         for data in chosen {
             guard let data else { first = first ?? .screenshotType; continue }
-            if shots.count + making + pending.count >= Feedback.screenshotsMost { first = first ?? .screenshotsMost; continue }
-            pending.append(data)
+            if shots.count >= Feedback.screenshotsMost { first = first ?? .screenshotsMost; continue }
+            nextID += 1
+            shots.append(Shot(id: nextID))
+            pending.append((nextID, data))
         }
-        making += pending.count
-        for data in pending {
+        for (id, data) in pending {
             let isPicture = Screenshot.typeOf(data) != nil
             let made = isPicture ? await deps.makeAnew(data) : nil
-            making -= 1
+            var thumbnail: CGImage?
+            if let bytes = made?.bytes {
+                let side = thumbnailPixels
+                thumbnail = await Task.detached { Screenshot.thumbnail(of: bytes, longSide: side) }.value
+            }
+            // A cell being made has no 移除; still, one no longer there has nothing to put back.
+            guard let index = shots.firstIndex(where: { $0.id == id }) else { continue }
             if let made {
-                nextID += 1
-                shots.append(Shot(id: nextID, made: made))
+                shots[index].made = made
+                shots[index].thumbnail = thumbnail
             } else {
+                shots.remove(at: index)
                 first = first ?? (isPicture ? .screenshotTooLarge : .screenshotType)
             }
         }
@@ -184,7 +220,7 @@ final class FeedbackForm: ObservableObject {
         problem = nil
         sending = true
         defer { sending = false }
-        let (body, type) = Feedback.body(message: text, email: email.isEmpty ? nil : email, device: deps.device, screenshots: shots.map(\.made))
+        let (body, type) = Feedback.body(message: text, email: email.isEmpty ? nil : email, device: deps.device, screenshots: shots.compactMap(\.made))
         do {
             try await deps.backend.feedback(body, contentType: type)
             received = true
@@ -327,6 +363,20 @@ enum Screenshot {
         if begins([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return .png }
         if begins([0xFF, 0xD8, 0xFF]) { return .jpeg }
         return nil
+    }
+
+    /// What a cell shows of a picture made anew (feedback.md, "選好的截圖"):
+    /// `data` drawn whole, its long side `longSide` pixels; only on the
+    /// phone, never sent.
+    static func thumbnail(of data: Data, longSide: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, longSide),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     /// `data` made anew; nil when it is not a PNG or a JPEG that can be
