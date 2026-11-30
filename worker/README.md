@@ -18,7 +18,7 @@
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
 | 驗證證明和 Poseidon2 的雜湊（[驗證證明](#驗證證明)），在本機的 workerd 裡逐案和原生的 `bb verify` 比對過；送出一筆時用它驗證 | |
-| 每一種訪客頁面：首頁 `/`、島民證明 `/p/<短編號>`、查詢頁、證明紀錄頁、常見問題、如何驗證證明紀錄、過卡需要什麼、掛上去、複製按鈕的程式、使用統計的程式，過卡的頁面 `/proof`，和頁面用的衍生表（[頁面和檔案](#頁面和檔案)） | |
+| 每一種訪客頁面：首頁 `/`、島民證明 `/p/<短編號>`、查詢頁、「所有島民證明」頁、常見問題、如何驗證證明紀錄、過卡需要什麼、掛上去、複製按鈕的程式、使用統計的程式，過卡的頁面 `/proof`，和頁面用的衍生表（[頁面和檔案](#頁面和檔案)） | |
 | app 網域 `test-app.iamreal.tw`（[app 網域](#app-網域)，ADR-0040）：照主機分流，送 `assetlinks.json`、`apple-app-site-association` 和沒裝 app 時的那一頁，兩個檔從環境設定產生；部署前的檢查核對它認的 app（[#530](https://github.com/iamreal-tw/iamreal/issues/530)） | 測試 app 的 Android 簽章金鑰（測試 app 還沒建在 Play Console，[#479](https://github.com/iamreal-tw/iamreal/issues/479)）；iPhone 的 TestFlight 連結（[#535](https://github.com/iamreal-tw/iamreal/issues/535)）；正式網站的 app 網域 `app.iamreal.tw`，上線時做 |
 | 測試專用的建置和測試的工具；本機用真卡片過卡的指令（[在本機用真卡片過卡](#在本機用真卡片過卡)） | |
 | 部署測試環境的指令。2026-11-19 用它第一次部署到 `test.iamreal.tw`（[第一次部署量到的](#第一次部署量到的)） | 推版本標籤時部署正式環境的工作流程 |
@@ -502,7 +502,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/p/<短編號>` | 島民證明（`design/copy/proof-page.md`） | Worker 產生，問證明紀錄 |
 | `/p/<短編號>/card.png?v=<版本號>` | 這張島民證明的連結預覽圖（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)），PNG | Worker 畫，問證明紀錄；這個資料中心的快取有就不重畫 |
 | `/threads/@<名稱>` | 查詢頁（`design/copy/account-page.md`） | Worker 產生，名稱合 Threads 的格式才問證明紀錄 |
-| `/proof-log` | 證明紀錄頁（`design/copy/proof-log-page.md`）：`?q=` 是查詢框，`?after=` 是「更多」 | Worker 產生，兩個數字和清單一次問證明紀錄；查詢框轉到查詢頁時不問 |
+| `/proof-log` | 「所有島民證明」頁（`design/copy/proof-log-page.md`，原本叫證明紀錄頁）：`?q=` 是查詢框，`?after=` 是「更多」 | Worker 產生，兩個數字和清單一次問證明紀錄；查詢框轉到查詢頁時不問 |
 | `/faq` | 常見問題（`design/copy/faq.md`） | Worker 產生，不問證明紀錄 |
 | `/verify` | 如何驗證證明紀錄（`design/copy/verify.md`） | Worker 產生，不問證明紀錄 |
 | `/check` | 如何檢查島民證明（`design/copy/check.md`） | Worker 產生，不問證明紀錄 |
@@ -538,7 +538,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 - **樣板和複製按鈕的程式是舊後端的，樣式表照新的設計。** `src/pages/` 的 HTML 照舊後端的樣板逐段搬過來，`site/copy.js` 是舊後端的那一支（後來多了常見問題的幾行）；舊後端刪掉之前，測試核對過 `copy.js` 和當時的 `site/pages.css` 和舊後端的逐位元組相同。之後導覽列、頁尾和整站的外觀換成 `design/DESIGN.md` 的（[#283](https://github.com/iamreal-tw/iamreal/issues/283)）：`site/pages.css` 的 `:root` 每一個值和 `design/tokens.json` 同名的相同，顏色只從那裡來，`760px` 以下換成手機的排法（`test/style-sheet.test.ts`）；各頁自己的排法等各頁的票：首頁、島民證明頁、查詢頁、過卡需要什麼（`/prepare`）、常見問題（`/faq`）、如何驗證證明紀錄（`/verify`）、如何檢查島民證明（`/check`）、掛上去（`/hang`）、給開發者（`/developers`）已經照 `design/DESIGN.md` 排，其他頁現在仍是一欄。畫面上的每一句寫在樣板裡，逐字照 `design/copy/`；測試（[`test/pages.test.ts`](test/pages.test.ts)、[`test/copy.ts`](test/copy.ts)）直接讀 `design/copy/` 的每一段，確認那一種情況的每一句都在頁面上、順序相同。
 - **放進 HTML 的值一律跳脫。** 樣板是 `src/pages/html.ts` 的 `html` 標籤：放進去的字串全部跳脫，只有這個標籤自己產生的片段不跳脫。訪客打的網址、證明紀錄裡的帳號都走這一條。
-- **頁面只有自己網域的程式**：沒有行內的程式、沒有行內樣式、沒有事件屬性，不設 cookie。回 `200` 的每一頁載入使用統計的程式 `/count.js`（下一點），意見回饋 `/feedback` 除外，它只載入表單的程式 `/feedback.js`（[回饋](#回饋)）；常見問題、如何驗證證明紀錄和帶著島民證明的掛上去另外載入 `/copy.js`（`<script src="/copy.js" defer>`），掛上去的兩頁（`/hang`、`/hang/<短編號>`）載入示範的播放程式 `/demo.js`（再下一點）。這些頁的 CSP 多 `script-src 'self'` 和 `connect-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。「找不到」的 `404`、人太多的 `429`、轉址、`405`、`500` 沒有程式。程式只讓「複製」的按鈕出現、按了複製；沒有程式時按鈕藏著，要複製的字照樣在頁面上選得起來。常見問題上，程式只做一件事：網址指到某一題（`/faq#<id>`）時，打開那一題的 `<details>`（頁面打開時，和 `#` 後面改變時）。每一題本身是 `<details>`，瀏覽器捲到它但不會打開它（瀏覽器只打開包著目標的 `<details>`）；沒有程式時題目照樣點得開，連到某一題時捲到那一題的題目，只是不自動展開。只收 `GET` 和 `HEAD`，其他方法回 `405`。產生頁面時只讀請求的方法和路徑，證明紀錄頁另外讀網址的查詢（`q`、`after`）。
+- **頁面只有自己網域的程式**：沒有行內的程式、沒有行內樣式、沒有事件屬性，不設 cookie。回 `200` 的每一頁載入使用統計的程式 `/count.js`（下一點），意見回饋 `/feedback` 除外，它只載入表單的程式 `/feedback.js`（[回饋](#回饋)）；常見問題、如何驗證證明紀錄和帶著島民證明的掛上去另外載入 `/copy.js`（`<script src="/copy.js" defer>`），掛上去的兩頁（`/hang`、`/hang/<短編號>`）載入示範的播放程式 `/demo.js`（再下一點）。這些頁的 CSP 多 `script-src 'self'` 和 `connect-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。「找不到」的 `404`、人太多的 `429`、轉址、`405`、`500` 沒有程式。程式只讓「複製」的按鈕出現、按了複製；沒有程式時按鈕藏著，要複製的字照樣在頁面上選得起來。常見問題上，程式只做一件事：網址指到某一題（`/faq#<id>`）時，打開那一題的 `<details>`（頁面打開時，和 `#` 後面改變時）。每一題本身是 `<details>`，瀏覽器捲到它但不會打開它（瀏覽器只打開包著目標的 `<details>`）；沒有程式時題目照樣點得開，連到某一題時捲到那一題的題目，只是不自動展開。只收 `GET` 和 `HEAD`，其他方法回 `405`。產生頁面時只讀請求的方法和路徑，「所有島民證明」頁另外讀網址的查詢（`q`、`after`）。
 - **訪客頁面送使用統計**（ADR-0032、ADR-0039，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：回 `200` 的每一頁在 `<head>` 載入 `<script src="/count.js" defer data-page="…">`，`data-page` 是 `spec/counts.md`「Pages」的代碼；島民證明那一頁多一個 `data-short-id`，是網址裡那張證明的短編號（標準寫法）。HTML 是頁面的種類和網址決定的，每個人看到的仍然相同，快取不受影響（ADR-0023）。程式做的事：
   - 頁面打開時送一筆 `page`：頁面的種類，島民證明的短編號，`source`。按上一頁、下一頁從瀏覽器的快取回來時不再送。`source` 是 `document.referrer` 的主機名稱，合 `spec/counts.md` 的格式才帶。完整的 `Referer`、網址的查詢和 `#` 後面都不送、不讀
   - 按了標了 `data-count` 的元素時送那個動作：每一個連到 `/proof` 的連結標 `start_card_proof`，帶著島民證明的掛上去那一頁的「複製連結」標 `copy_proof_link`（`test/pages.ts` 的 `getPage` 檢查每一頁每一個 `/proof` 的連結都有標）。在島民證明那一頁按的，使用統計也帶短編號，維護者才數得出每張證明帶來幾次開始過卡（#275 2026-11-27 的留言）。「下載 app」的連結還沒有（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；展開了哪一題常見問題不在表上，不送
@@ -595,10 +595,10 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 
 ### 讀證明紀錄經過一個介面
 
-頁面要的資料只從 [`src/page-data.ts`](src/page-data.ts) 的 `PageData` 拿（ADR-0026）：首頁的兩個數字、一個短編號對到的卡片、把名額給了一個帳號的卡片、證明紀錄頁的兩個數字和一段紀錄（同一次讀）。現在的實作 `pageDataOfProofLog` 問證明紀錄的 Durable Object；用哪一個實作只寫在 `src/index.ts` 一處。之後讀取要搬出 Durable Object（ADR-0026 的 Consequences），換的是這一塊，頁面的程式不動。
+頁面要的資料只從 [`src/page-data.ts`](src/page-data.ts) 的 `PageData` 拿（ADR-0026）：首頁的兩個數字、一個短編號對到的卡片、把名額給了一個帳號的卡片、「所有島民證明」頁的兩個數字和一段紀錄（同一次讀）。現在的實作 `pageDataOfProofLog` 問證明紀錄的 Durable Object；用哪一個實作只寫在 `src/index.ts` 一處。之後讀取要搬出 Durable Object（ADR-0026 的 Consequences），換的是這一塊，頁面的程式不動。
 
 - **格式不對的短編號不問 Durable Object**：照 `spec/scoped-id.md` 的寬鬆讀法（`protocol/` 的 `readShortIdInUrl`，讀 `spec/vectors/scoped-id.json`）讀不成 10 個字元的，直接回「找不到這張島民證明」那一頁，`404`。讀得成、但寫法不是標準的那一種（小寫、`O`、`I`、`L`），`301` 轉到標準寫法，也不問。掛上去的 `/hang/<短編號>` 讀法相同，讀不成的 `302` 到 `/hang`，也不問。
-- **格式不對的帳號不問 Durable Object**：查詢頁的名稱先把 A–Z 轉成小寫，不合平台表裡 Threads 的格式就直接回「Threads 沒有這樣的帳號名稱」那一頁，`404`；有大寫的 `301` 轉到小寫。證明紀錄頁的查詢框是 Threads 的名稱時 `303` 轉到查詢頁，也不問。測試把 Durable Object 弄成什麼都不答來確認這幾種照樣回答。
+- **格式不對的帳號不問 Durable Object**：查詢頁的名稱先把 A–Z 轉成小寫，不合平台表裡 Threads 的格式就直接回「Threads 沒有這樣的帳號名稱」那一頁，`404`；有大寫的 `301` 轉到小寫。「所有島民證明」頁的查詢框是 Threads 的名稱時 `303` 轉到查詢頁，也不問。測試把 Durable Object 弄成什麼都不答來確認這幾種照樣回答。
 - **查詢框去掉前後的空白，照舊後端的 `strings.TrimSpace`**：Go 的空白（`unicode.IsSpace`）和 JavaScript 的 `trim` 差兩個字元：U+0085 Go 算空白，U+FEFF 不算。這裡照 Go。
 - **掛上去的示範**（`/hang`、`/hang/<短編號>`，`design/copy/hang.md`「示範」，[#371](https://github.com/iamreal-tw/iamreal/issues/371)、[#372](https://github.com/iamreal-tw/iamreal/issues/372)）：頁面裡多一個送出時隱藏的區塊（五個示意畫面，寫著這張卡片的帳號和網址，`/hang` 寫固定的例子）和一個資料區塊 `<script type="application/json">`，內容是 `design/motion/hang.json`；瀏覽器不執行它。播放程式 `/demo.js` 載入後才顯示示範、隱藏四張靜態圖和結果圖；沒有載入時頁面和原本相同。`/hang/<短編號>` 原本就准本站的程式（`script-src 'self'`）；`/hang` 原本完全不准程式，為了示範改成相同（[#369](https://github.com/iamreal-tw/iamreal/issues/369)，維護者 2026-11-26 同意），它只載入 `/demo.js`，不載入 `/copy.js`（那一頁沒有複製的按鈕）。
   - **示範有兩個版本**（回到「連結」那一頁後，iPhone 按右上角的「完成」，Android 按左上角的 ✕）：頁面同時帶著兩個版本要按的那一顆，由播放程式在瀏覽器裡看 `navigator.userAgent` 選（有 `Android` 的是 Android 的版本，其餘是 iPhone 的）。後端送給每一種裝置的頁面相同，不讀 `User-Agent`，回應不帶 `Vary`，頁面的快取不受影響。規格（[#369](https://github.com/iamreal-tw/iamreal/issues/369)）原本寫伺服器選；改成瀏覽器選的理由在那張票 2026-11-26 的最後一則留言
@@ -606,7 +606,7 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
   - 播放程式不向任何地方要資料、不寫 cookie、不改網址，也不在元素上寫樣式：會動的部分是它把時間表每一秒六十個時刻的狀態交給瀏覽器的 `Element.animate`。`test/site-pages.test.ts` 檢查程式裡沒有那些字
   - 後端的程式不引用 `worker/`、`protocol/` 以外的檔，所以時間表有一份拷貝 `src/pages/hang-timeline.ts`，同一支腳本寫出，同一個測試核對
   - 在瀏覽器裡的行為（播到最後一格、停止、再看一次、標出現在的一步、沒有程式時是靜態圖）由 `web/test/worker-card-proof.ts` 檢查
-- **快取**：Worker 產生的每一頁都帶 `Cache-Control: public, max-age=60`，查不到的 `404` 和轉址（`301`、`302`、`303`）也一樣（ADR-0026：Workers 的快取打開時，沒帶的話它會把 `404` 放更久；現在沒有打開，見這一點的最後）；常見問題、如何驗證證明紀錄、`/hang` 不問證明紀錄，也用同一個值，不分兩種。所以一筆紀錄寫入後，頁面最慢 60 秒後跟上；Worker 自己不另外存一份，每個跑到 Worker 的請求都問當下的證明紀錄。**這個標頭現在只對瀏覽器和中間的代理有用：Cloudflare 上 Worker 前面沒有快取**，每一個跑到 Worker 的頁面請求都跑一次 Worker（量到的和文件：[維護者的說明](#維護者的說明)「三」第 2 題；要不要打開在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)）。舊後端把證明紀錄頁的兩個數字在記憶體裡留 60 秒、頁面帶 `no-cache`；這裡數字每次都問，快取靠回應的標頭。樣式表和 `/copy.js` 帶 `no-cache`，靠 `ETag` 重新確認（寫在 `site/_headers`）。`/api/` 的回應是 `no-store`，`405` 和 `500` 也是。
+- **快取**：Worker 產生的每一頁都帶 `Cache-Control: public, max-age=60`，查不到的 `404` 和轉址（`301`、`302`、`303`）也一樣（ADR-0026：Workers 的快取打開時，沒帶的話它會把 `404` 放更久；現在沒有打開，見這一點的最後）；常見問題、如何驗證證明紀錄、`/hang` 不問證明紀錄，也用同一個值，不分兩種。所以一筆紀錄寫入後，頁面最慢 60 秒後跟上；Worker 自己不另外存一份，每個跑到 Worker 的請求都問當下的證明紀錄。**這個標頭現在只對瀏覽器和中間的代理有用：Cloudflare 上 Worker 前面沒有快取**，每一個跑到 Worker 的頁面請求都跑一次 Worker（量到的和文件：[維護者的說明](#維護者的說明)「三」第 2 題；要不要打開在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)）。舊後端把證明紀錄頁（現在的「所有島民證明」頁）的兩個數字在記憶體裡留 60 秒、頁面帶 `no-cache`；這裡數字每次都問，快取靠回應的標頭。樣式表和 `/copy.js` 帶 `no-cache`，靠 `ETag` 重新確認（寫在 `site/_headers`）。`/api/` 的回應是 `no-store`，`405` 和 `500` 也是。
 - **首頁的兩個數字**：現在把 Threads 的名額給了某個帳號的卡片有幾張；其中上次過卡日在今天往回 90 天以內（含第 90 天）的有幾張，今天照台灣的日期。一個查詢、一個索引（`src/views.ts` 的 `counts`）。
 - **頁面只列 Threads**（`src/pages/proof.ts` 的 `PLATFORM`）：測試的證明紀錄另一個平台 `test-example` 的帳號不出現在頁面上。
 
@@ -635,8 +635,8 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
   - 重建失敗時寫一行 `{event: "views_not_filled", error}`。之後照上一條再試，物件啟動時等的時間已經到了也試；原因排除後（例如把 R2 的那一檔放回去、部署了讀得懂那一筆的程式），下一次嘗試就補上。
   - **營運上的後果**：一筆這一版程式讀不懂、或規則不接受的紀錄，或 R2 裡少了一個紀錄檔、內容和寫入時不同，會讓頁面和送出都停在 `500`，直到換上處理得了它的程式、或把那一檔放回去（ADR-0033 的副本）；衍生表本來就跟上的物件不讀 R2 的紀錄檔，不受影響；但已經過卡的人查得到現況，證明紀錄本身（紀錄、卡片狀態、指紋）沒有被動到。後端自己不會寫出這樣的列；會碰到的情況是紀錄規則改了、舊的紀錄照新規則不接受，那照 ADR-0030、ADR-0031 本來就要先處理。
 - **重建多久沒有量過。** 一檔要讀 20 MB、讀 1,000 行、套 1,000 次規則。證明紀錄長到幾十檔時，重建的那段時間頁面和送出都是 `500`。頁面的讀取之後要搬出 Durable Object（ADR-0026），到時候這個重建也要跟著重想。
-- 日期存成天數（`protocol/` 的 `Day`），頁面的每個查詢各走一個索引：島民證明 `view_cards_short_id`，每張卡片的順序號碼另一個查詢走 `view_ordinals_card`；查詢頁 `view_slots_account`（`cardsOfAccount`，照「從哪一天起」、同一天照那一筆的序號；送出一筆時數卡片也用這個索引，`accountCards`，[寫入是一個交易](#寫入是一個交易)）；證明紀錄頁的清單 `view_history_log`（`logRows`，照序號倒著讀 `view_history` 裡 Threads 的列，一筆有效的紀錄一列，再次過卡、收回都在裡面）；兩個數字 `view_slots_recency`。`test/views.test.ts` 確認每個查詢都只讀一個索引的一段、不另外排序。
-- **證明紀錄頁的「更多」是序號**：`?after=53` 列序號小於 53 的紀錄。序號是紀錄在證明紀錄裡的位置，寫入之後不變，所以上一頁打開之後才寫進來的紀錄排在最上面，不會讓下一頁重複或漏掉。寫法是不是 0、沒有正負號和開頭的 0 的十進位，最大 2⁵³ − 1；讀不成的從最新的開始列。舊的清單照「從哪一天起」排、寫成 `2026-10-01.3`（[#287](https://github.com/iamreal-tw/iamreal/issues/287) 之前），這種網址現在讀不成，從最新的開始列。
+- 日期存成天數（`protocol/` 的 `Day`），頁面的每個查詢各走一個索引：島民證明 `view_cards_short_id`，每張卡片的順序號碼另一個查詢走 `view_ordinals_card`；查詢頁 `view_slots_account`（`cardsOfAccount`，照「從哪一天起」、同一天照那一筆的序號；送出一筆時數卡片也用這個索引，`accountCards`，[寫入是一個交易](#寫入是一個交易)）；「所有島民證明」頁的清單 `view_history_log`（`logRows`，照序號倒著讀 `view_history` 裡 Threads 的列，一筆有效的紀錄一列，再次過卡、收回都在裡面）；兩個數字 `view_slots_recency`。`test/views.test.ts` 確認每個查詢都只讀一個索引的一段、不另外排序。
+- **「所有島民證明」頁的「更多」是序號**：`?after=53` 列序號小於 53 的紀錄。序號是紀錄在證明紀錄裡的位置，寫入之後不變，所以上一頁打開之後才寫進來的紀錄排在最上面，不會讓下一頁重複或漏掉。寫法是不是 0、沒有正負號和開頭的 0 的十進位，最大 2⁵³ − 1；讀不成的從最新的開始列。舊的清單照「從哪一天起」排、寫成 `2026-10-01.3`（[#287](https://github.com/iamreal-tw/iamreal/issues/287) 之前），這種網址現在讀不成，從最新的開始列。
 - 舊的清單用的索引 `view_slots_latest` 由建表的程式拿掉（`DROP INDEX IF EXISTS`），新的索引補上；表沒有改，`SCHEMA_VERSION` 不變（[兩個版本號](#兩個版本號)）。
 
 ### 測試的證明紀錄的標示
@@ -668,7 +668,7 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 
 | 標頭 | 值 | 理由 |
 |---|---|---|
-| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src https://www.threads.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 頁面上任何程式都不執行（沒有 `script-src`）；樣式表、字型和圖片只收自己網域的（字型是 `site/fonts/` 那一份，不經過第三方，`design/fonts/README.md`）；只能嵌 Threads 的框（島民證明上的個人檔案）；表單只能送回自己的網域（證明紀錄頁的查詢欄）；頁面不能被別的網站嵌進框裡 |
+| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src https://www.threads.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 頁面上任何程式都不執行（沒有 `script-src`）；樣式表、字型和圖片只收自己網域的（字型是 `site/fonts/` 那一份，不經過第三方，`design/fonts/README.md`）；只能嵌 Threads 的框（島民證明上的個人檔案）；表單只能送回自己的網域（「所有島民證明」頁的查詢欄）；頁面不能被別的網站嵌進框裡 |
 | `Referrer-Policy` | `no-referrer` | 從頁面點出去的連結、嵌進來的 Threads 個人檔案，都拿不到這一頁的網址（網址裡有短編號） |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的別的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | （沒有 `Cross-Origin-Embedder-Policy`、`Document-Isolation-Policy`） | | 送了的話 Threads 的框會被擋 |
@@ -1360,7 +1360,7 @@ Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根�
 | 讓搬紀錄檔的某一步出錯 | `worker.proofLog.setBucketFault({ key, how })`，`(null)` 恢復；`how` 是 `put fails`、`put sends other bytes`（送給儲存桶的位元組少一個，SHA-256 照原樣帶）、`put writes other bytes`（儲存桶存下的位元組少一個）、`put writes another Cache-Control`、`put writes another Content-Type`、`put loses its answer`、`put takes a while`（等 600 毫秒才寫，這段時間物件照常收別的請求）、`get fails`。記在記憶體裡，物件重啟就沒有了 |
 | 物件裡還留著幾筆紀錄、從哪一筆到哪一筆 | `worker.proofLog.kept()`。`stored()` 把每一行都傳回來，一行約 20 KB，留著約 1,600 筆以上時拿不到。Cloudflare 的文件寫呼叫物件方法的上限是「The maximum serialized RPC limit is 32 MiB.」（[Workers RPC](https://developers.cloudflare.com/workers/runtime-apis/rpc/)「Limitations」，2026-11-20 讀的），沒有寫算的是送過去的、回傳的，還是兩者；回傳的超過就回 `500` 是在本機的 workerd 上看到的（1,500 筆、30 MB 回得來，1,700 筆是 `500`），Cloudflare 上沒有確認。物件裡卡著兩檔以上時用 `kept()` |
 | 等衍生表從 R2 重建完 | `worker.proofLog.viewsFilled()` |
-| 頁面的每個讀取跑的每一句 SQL 和它的查詢計畫 | `worker.proofLog.pagePlans({ platform, short_id, username, after })`：照頁面和送出一筆那樣呼叫部署的物件的讀取（首頁的兩個數字、島民證明、查詢頁、證明紀錄頁從最新的和 `after` 之後、數一個帳號底下的卡片），每一句先問 `EXPLAIN QUERY PLAN`，回傳哪個讀取、那一句、計畫的每一行 |
+| 頁面的每個讀取跑的每一句 SQL 和它的查詢計畫 | `worker.proofLog.pagePlans({ platform, short_id, username, after })`：照頁面和送出一筆那樣呼叫部署的物件的讀取（首頁的兩個數字、島民證明、查詢頁、「所有島民證明」頁從最新的和 `after` 之後、數一個帳號底下的卡片），每一句先問 `EXPLAIN QUERY PLAN`，回傳哪個讀取、那一句、計畫的每一行 |
 | 讓同時送出的請求真的交錯 | `worker.proofLog.setHashDelay(毫秒)`：算紀錄雜湊之前先等；`worker.proofLog.hashes()` 是算過幾次 |
 | 驗證花了時間的證明 | `test/records.ts` 的 `SLOW_PROOF`（替身驗證器）：通過，但時鐘往後 1 毫秒 |
 | 把存著的表的版本改成另一個數字、改回來 | `worker.proofLog.setStoredSchemaVersion("another")`、`("the build's")`，之後 `worker.proofLog.restart()` |
@@ -1574,7 +1574,7 @@ ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始
 Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不要馬上重試，[error handling](https://developers.cloudflare.com/durable-objects/best-practices/error-handling/)）時：
 
 - **介面**回 `503`，`{"error":"busy"}`，`Retry-After: 60`，即時的輸出寫 `{"event":"proof_log_overloaded","id":…,"endpoint":…}`。客戶端的畫面和被限流時相同。已經被算了一次、之後才撐不住的那一筆送出，照連線紀錄的規則記下（`error` 是 `busy`）。
-- **頁面**（要讀它的首頁、島民證明、查詢頁、證明紀錄頁、掛上去）回 `503`，一頁「現在人太多」（[`design/copy/too-many-requests.md`](../design/copy/too-many-requests.md)「人太多的時候」），`Retry-After: 60`，`Cache-Control: no-store`。
+- **頁面**（要讀它的首頁、島民證明、查詢頁、「所有島民證明」頁、掛上去）回 `503`，一頁「現在人太多」（[`design/copy/too-many-requests.md`](../design/copy/too-many-requests.md)「人太多的時候」），`Retry-After: 60`，`Cache-Control: no-store`。
 - 不問 Durable Object 的（`config`、常見問題這類頁面）照常回答。
 - 本機測不到真的 `overloaded`：測試用的建置有一個開關（`PUT /__test/proof-log-overloaded`），打開後每一次問證明紀錄的物件都照 Cloudflare 的樣子失敗（[`test/busy.test.ts`](test/busy.test.ts)）。
 
@@ -1591,7 +1591,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
   not (http.request.uri.path in {"/copy.js" "/count.js" "/demo.js" "/favicon.ico" "/feedback.js" "/og-image.png" "/pages.css" "/proof"} or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/proof/") or starts_with(http.request.uri.path, "/proof-log/") or starts_with(http.request.uri.path, "/crl/") or starts_with(http.request.uri.path, "/connection-log/") or starts_with(http.request.uri.path, "/count-events/") or starts_with(http.request.uri.path, "/count-totals/") or starts_with(http.request.uri.path, "/feedback/") or starts_with(http.request.uri.path, "/summary/"))
   ```
 - **整個 zone 都算**：Free 方案的限流規則只能比對路徑，沒有主機名稱（[availability](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) 的表：Free 只有 Path、Verified Bot，2026-11-27 讀的）。所以這條規則套在 `test.iamreal.tw`、`test-data.iamreal.tw`，和之後的 `iamreal.tw`、`data.iamreal.tw`：正式網站接上來時自動涵蓋，不用改規則。（原本的步驟寫「主機是 `test.iamreal.tw`（正式上線後加 `iamreal.tw`）」，這個方案做不到。）
-- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`，免得獨立驗證的工具一次下載很多檔、外掛每天下載宣告總覽時被擋。網站本身沒有這些前綴的路徑（證明紀錄頁是 `/proof-log`，沒有斜線，照樣算）。**資料網域多一個目錄時，要加進這條規則的排除**
+- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`，免得獨立驗證的工具一次下載很多檔、外掛每天下載宣告總覽時被擋。網站本身沒有這些前綴的路徑（「所有島民證明」頁是 `/proof-log`，沒有斜線，照樣算）。**資料網域多一個目錄時，要加進這條規則的排除**
 - **Static Assets 的檔排除**：`/proof` 和它底下的檔、`/pages.css`、`/copy.js`、`/count.js`、`/demo.js`、`/feedback.js`、`/fonts/`、`/favicon.ico`、`/og-image.png`。`site/` 多一個不跑 Worker 的檔時（[Static Assets](#static-assets)），也加進排除，不然那個檔的請求也算進這條規則的次數
 - 照什麼算：IP，完整的位址（Free 方案只能照 IP；IPv6 的 /64 由 Worker 那一層管）
 - 上限：**每 10 秒 100 次**；動作 Block，擋 10 秒（Free 方案的選項）
@@ -1616,7 +1616,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 **二、緊急時的挑戰頁（平時關著）**
 
 - 在哪裡：Security → WAF → Custom rules（[custom rules](https://developers.cloudflare.com/waf/custom-rules/)），名稱 `Emergency: challenge visitor pages (keep off)`，動作 Managed Challenge，存成**關著**的
-- 只套在訪客的頁面：首頁 `/`、島民證明 `/p/…`、查詢頁 `/threads/…`、證明紀錄頁 `/proof-log`：
+- 只套在訪客的頁面：首頁 `/`、島民證明 `/p/…`、查詢頁 `/threads/…`、「所有島民證明」頁 `/proof-log`：
   ```
   (http.host in {"test.iamreal.tw"} and (http.request.uri.path in {"/" "/proof-log"} or starts_with(http.request.uri.path, "/p/") or starts_with(http.request.uri.path, "/threads/")))
   ```
@@ -2230,7 +2230,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 [`test/site-check.ts`](test/site-check.ts) 對部署好的測試網站和它的資料網域只送 `GET`，每檢查一樣印一行（`ok` 或 `FAIL`），有一項不過結束碼是 1。不用卡片、不開瀏覽器、不用權杖，不會對內政部的元件送任何請求，可以隨時重跑。它檢查：
 
-- Worker 產生的每一種頁面（首頁、島民證明的「找不到」、查詢頁、證明紀錄頁、常見問題、如何驗證證明紀錄、如何檢查島民證明、過卡需要什麼、隱私權說明、掛上去、「找不到這一頁」）：狀態碼、[頁面送的標頭](#頁面送的標頭)的每一項、不設 cookie、頁面上有測試的證明紀錄的標示和 `noindex`，標示旁的日期是這個 checkout 的 `wrangler.jsonc` 寫的 `TEST_PROOF_LOG_CLEARED_ON`。島民證明用範例的短編號 `7K2Q9FM4XD`，要回 `404`
+- Worker 產生的每一種頁面（首頁、島民證明的「找不到」、查詢頁、「所有島民證明」頁、常見問題、如何驗證證明紀錄、如何檢查島民證明、過卡需要什麼、隱私權說明、掛上去、「找不到這一頁」）：狀態碼、[頁面送的標頭](#頁面送的標頭)的每一項、不設 cookie、頁面上有測試的證明紀錄的標示和 `noindex`，標示旁的日期是這個 checkout 的 `wrangler.jsonc` 寫的 `TEST_PROOF_LOG_CLEARED_ON`。島民證明用範例的短編號 `7K2Q9FM4XD`，要回 `404`
 - 沒有一頁有不是自己網站的 script：Worker 產生的頁面和 `/proof` 都看。頁面裡每一個 `<script>` 都要有 `src`、而且指到自己網站的路徑；別的網域的、寫在頁面裡的都不過（這個程式庫的頁面沒有寫在頁面裡的 script）
 - 每個請求都照瀏覽器的送法：頁面帶 `Accept: text/html`，其餘帶 `Accept: */*`。Worker 和訪客之間的東西（Cloudflare 的功能）可能只在這種請求上改頁面：2026-11-21 就是這樣，不帶這個標頭的 `curl` 看不到被加進去的 script
 - 樣式表、複製按鈕的程式、圖示、字型、連結預覽圖（也用頁面上帶雜湊的網址問一次）、過卡的頁面 `/proof` 在不在，和它們帶的 `noindex`、`nosniff`；說明頁的舊網址 `/proof/help.html` 是 `301` 到 `/prepare`
@@ -2588,7 +2588,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
 | `src/page-data.ts` | 頁面讀證明紀錄的介面 `PageData`，和問 Durable Object 的那一個實作 |
 | `src/views.ts` | 頁面用的衍生表：建表、一筆紀錄寫什麼、清空和照一串紀錄重寫、頁面的查詢、數有幾張卡片宣告同一個帳號 |
-| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`account.ts`（查詢頁）、`proof-log-page.ts`（證明紀錄頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法，島民證明頁的證明紀錄和證明紀錄頁共用）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
+| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
 | `count/` | 訪客頁面的使用統計的原始檔 `visitor.js`；送出去的是 `site/count.js` |
 | `demo/` | 掛上去的示範的播放程式的原始檔 `player.js`；送出去的是 `site/demo.js` |
 | `site/` | Static Assets 的檔案，Cloudflare 直接送：`pages.css`、`copy.js`、`count.js`、`demo.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 在版控裡，`proof/` 放 `web/` 的建置 |
@@ -2639,7 +2639,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/count-script.test.ts` | 訪客頁面的使用統計：`site/count.js` 是 `scripts/site-files.ts` 寫出來的那一份；在假的頁面裡跑，送出的每一筆都是表上收的：頁面、來源只有網域、島民證明的短編號、標了 `data-count` 的動作、造訪編號被過卡的頁面刪掉後換新的 |
 | `test/teaching-animation.test.ts`、`test/demo.test.ts` | 教操作的示範：時間表自己說得通、算法對 `spec/vectors/teaching-animation.json`；`site/demo.js` 和 `src/pages/hang-timeline.ts` 是 `scripts/site-files.ts` 寫出來的那一份，`site/demo.js` 算的狀態和答案相同 |
 | `test/pages.test.ts`、`test/pages.ts`、`test/copy.ts` | 首頁和島民證明的每一種情況：`design/copy/` 的每一句和順序、標頭、轉址、`404`；每一頁共同的：跳脫、方法、正式的證明紀錄、測試的證明紀錄的標示、找不到這一頁；讀 `design/copy/` 的工具 |
-| `test/lookup-pages.test.ts` | 查詢頁和證明紀錄頁的每一種情況：`design/copy/` 的每一句和順序、轉址、`404`、查詢框的每一種輸入、證明紀錄頁一頁一頁接著拿、寫入後下一頁就跟上（Go 的舊後端的 `visitor_test.go` 的案例） |
+| `test/lookup-pages.test.ts` | 查詢頁和「所有島民證明」頁的每一種情況：`design/copy/` 的每一句和順序、轉址、`404`、查詢框的每一種輸入、「所有島民證明」頁一頁一頁接著拿、寫入後下一頁就跟上（Go 的舊後端的 `visitor_test.go` 的案例） |
 | `test/site-pages.test.ts` | 常見問題、如何驗證證明紀錄、如何檢查島民證明、過卡需要什麼、掛上去的每一種情況、`/copy.js`（Static Assets 送、不跑 Worker）（Go 的舊後端的 `site_test.go` 的案例）；每一頁上連到這個網站的連結都回 `200` |
 | `test/proof-files.test.ts` | `/proof` 和它的檔案：標頭和 `web/README.md` 引用的一字不差、`/proof/` 的轉址、沒有建置時是 `404` |
 | `test/views.test.ts` | 衍生表和紀錄同一個交易、從紀錄重建逐列相同、數卡片不受壞掉的卡片狀態影響；一筆在 `test-example` 收回、在 `threads` 更換的紀錄，四張表逐列和預期的相同；`spec/vectors/record-rules.json` 的每一案，有效的每一筆寫進衍生表的列和從紀錄規則前後的狀態算出來的相同；頁面的每個讀取跑的每一句只讀一個索引（或主鍵）的一段、不排序，用的是 `src/views.ts` 給每個讀取寫的那幾個索引（Go 的舊後端的 `sqlite_view_test.go` 的 `TestViewsTwoPlatforms`、`TestViewsMatchVectors`、`TestViewQueriesUseIndexes`） |

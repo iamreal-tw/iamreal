@@ -11,7 +11,7 @@ import { Html, html, thousands } from "./html.ts";
 import { type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
 import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
-import { ON_A_CARD, recordWords } from "./record-words.ts";
+import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
 export const PLATFORM = "threads";
@@ -108,7 +108,7 @@ function lastCardProofAndRecord(card: PageCard, shortId: string, today: number):
 <p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`}
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
-${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, ON_A_CARD)}</span></li>`)}
+${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
 <p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>
 <p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>` : new Html("")}

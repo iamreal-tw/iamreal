@@ -645,10 +645,6 @@ body.proof_log .rows .what {
   overflow-wrap: anywhere;
 }
 
-body.proof_log .rows .what b {
-  color: var(--ink);
-}
-
 body.proof_log .none {
   margin: 0;
   padding: 24px 0;

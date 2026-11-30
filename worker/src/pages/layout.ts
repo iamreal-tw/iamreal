@@ -112,10 +112,10 @@ export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；�
 
 /** The four links of the navigation bar (home.md, 導覽列), and its one button. */
 const NAV_LINKS = html`<a href="/check">如何檢查島民證明</a>
-<a href="/proof-log">證明紀錄</a>
+<a href="/proof-log">所有島民證明</a>
 <a href="/faq">常見問題</a>
 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>`;
-const NAV_BUTTON = html`<a class="button nav-button" href="/proof" data-count="start_card_proof">我要換島民證明</a>`;
+const NAV_BUTTON = html`<a class="button nav-button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 
 /**
  * The navigation bar (home.md, 導覽列; design/DESIGN.md, 元件). On a wide
@@ -151,7 +151,7 @@ const FOOT = html`<footer class="foot">
 <div class="bar">
 <span class="site"><b>島民證明</b><span>iamreal.tw</span></span>
 <a href="/check">如何檢查島民證明</a>
-<a href="/proof-log">證明紀錄</a>
+<a href="/proof-log">所有島民證明</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
 <a href="/prepare">過卡需要什麼</a>
