@@ -1,0 +1,186 @@
+# 給開發者：島民證明的公開資料
+
+> **草稿，上線時定案。** 正式網站上線之前，這份文件寫的承諾還沒有生效，內容也可能再改。上線那天定案，並在最下面的[改動紀錄](#改動紀錄)寫上日期。
+
+這份文件寫給想用島民證明的公開資料做東西的開發者，例如瀏覽器外掛、統計頁、研究，或自己獨立驗證證明紀錄。內容包括：公開了哪些網址和檔案、哪些可以放心寫進程式、怎麼抓比較好、可以做什麼、呈現時的建議，以及這些資料說明不了的事。
+
+對開發者的承諾只寫在這一份。其他文件的說法和這一份不同時，以這一份為準。
+
+格式的細節寫在 [`spec/`](../spec/README.md)（英文）。下面的欄位、路徑和英文名稱照規格原樣寫，每一項都連到規格的章節。用詞照 [`GLOSSARY.md`](../GLOSSARY.md)。
+
+## 公開了什麼
+
+### 兩種網址
+
+| 網址 | 內容 |
+|---|---|
+| `https://iamreal.tw/p/<短編號>`，例如 `https://iamreal.tw/p/7K2Q9FM4XD` | 一張卡片的島民證明：這張卡片現在宣告的帳號和上次過卡日。短編號是匿名編號（`scoped_id`）的前 10 個字元（[`spec/scoped-id.md`](../spec/scoped-id.md#short-id)「Short ID」，ADR-0020） |
+| `https://iamreal.tw/threads/@<帳號名稱>`，例如 `https://iamreal.tw/threads/@alice` | 查詢頁：現在宣告了這個 Threads 帳號的卡片，每一張連到它的島民證明 |
+
+這兩種都是給人看的頁面。承諾的是網址，不是頁面的 HTML 和文字（見[承諾](#承諾)）。
+
+### 資料網域的檔案
+
+公開的檔案放在 `https://data.iamreal.tw/`。這個網域直接由儲存桶回答，下載不經過網站的伺服器（[ADR-0027](adr/0027-public-files-on-data-subdomain.md)）。任何網站的頁面都可以在瀏覽器裡用 `GET` 讀取這些檔案，回應帶 `Access-Control-Allow-Origin: *`。
+
+| 路徑 | 內容 | 規格 |
+|---|---|---|
+| `proof-log/0000000000000000.jsonl`、`proof-log/0000000000001000.jsonl`…… | 證明紀錄的紀錄檔。一行一筆紀錄，每 1,000 筆一檔，檔名是這一檔之前的筆數，寫成 16 位數字。一筆紀錄約 20 KB，大部分是零知識證明 | [`spec/record.md`](../spec/record.md#fields)「Fields」「The published proof log」 |
+| `proof-log/hashes/<同樣的檔名>.txt` | 雜湊清單：每一個紀錄檔一份，列出每筆紀錄的雜湊 | [`spec/record.md`](../spec/record.md#the-published-proof-log)「The published proof log」 |
+| `proof-log/fingerprints.jsonl` | 指紋檔：公布證明紀錄的每一天一行，`date`、`count`（到那一刻的筆數）、`fingerprint` | 同上 |
+| `crl/index.jsonl`、`crl/<SHA-256>.crl` | 清冊存檔：內政部發布過的每一份廢止清冊的原始檔，和它們的索引 | [`spec/revocation-tree.md`](../spec/revocation-tree.md#archive-index)「Archive index」 |
+| `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
+| `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽，保存最近 7 天 | 同上 |
+
+紀錄檔、雜湊清單和指紋檔怎麼核對，寫在 [`spec/record.md`](../spec/record.md#the-published-proof-log)；拿紀錄算出每張卡片現況的規則，寫在 [`spec/record-rules.md`](../spec/record-rules.md)。
+
+### 宣告總覽
+
+宣告總覽從證明紀錄算出，每天公布一份：一張卡片一行 JSON，列出這張卡片宣告過的每個帳號和起訖日期。下載整份就能在自己的程式裡查任何一個帳號，不必下載證明紀錄本身。
+
+```
+{"scoped_id":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","first":"2026-11-02","last_card_proof":"2026-11-28","accounts":{"threads":[{"username":"alice","from":"2026-11-02","to":null}]}}
+```
+
+| 欄位 | 內容 |
+|---|---|
+| `scoped_id` | 這張卡片的匿名編號，52 個字元。前 10 個字元是短編號 |
+| `first` | 這張卡片第一筆有效紀錄的日期 |
+| `last_card_proof` | 上次過卡日：這張卡片最後一筆有效紀錄的日期 |
+| `accounts` | 每個平台一串帳號，照宣告的先後排。`username` 是帳號名稱（不含 `@`），`from` 是開始宣告的日期，`to` 是收回或更換的日期；`to` 為 `null` 表示這張卡片現在還宣告著這個帳號 |
+
+- 每一行照這張卡片第一筆有效紀錄的順序排。後來才第一次過卡的卡片加在最後面。
+- 收回了全部帳號的卡片也有一行，只是沒有 `to` 為 `null` 的帳號。
+- 一份宣告總覽是同一天指紋檔那一行的筆數為止的樣子（[`spec/declaration-summary.md`](../spec/declaration-summary.md#the-summary-of-a-date)「The summary of a date」）。
+- 偶爾會缺某一天：伺服器那一天寫不成宣告總覽時，指紋檔照樣多一行，那一天沒有 `summary/<日期>.jsonl`，`summary/latest.jsonl` 維持前一份。要最新的一份，請讀 `summary/latest.jsonl`。
+
+## 承諾
+
+下面的承諾從正式網站上線那天起生效。上線之前是草稿。
+
+| 級別 | 項目 |
+|---|---|
+| 不會變 | 島民證明的網址 `iamreal.tw/p/<短編號>`（ADR-0020） |
+| 不會變 | 紀錄的格式和唯一的寫法；紀錄的雜湊和指紋的算法（`iamreal-record-v1`、`iamreal-fingerprint-v1`）；場合字串、匿名編號的算法、短編號、平台代號 |
+| 不會變 | 證明紀錄、雜湊清單、指紋檔、清冊存檔的內容永久保存；寫滿的紀錄檔和它的雜湊清單、每一份清冊不再改變（ADR-0027） |
+| 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬時新舊兩處都放至少 6 個月，或用轉址 |
+| 只增加 | 平台表；紀錄規則（新規則有生效日，已經寫入的紀錄算出的結果不變，ADR-0031）；宣告總覽的欄位 |
+| 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔和 `card-proof-pauses.jsonl`；測試網站和測試的證明紀錄 |
+
+這份文件沒有列出的網址和檔案，都不在承諾裡。
+
+### 什麼算不相容
+
+已經承諾的東西，改了會讓照這份文件寫的程式讀錯或讀不到，就算不相容：
+
+- 拿掉一個欄位、改一個欄位的意思或寫法
+- 改紀錄或宣告總覽的唯一寫法，改雜湊或指紋的算法
+- 搬走一個網址或路徑
+- 拿掉一個平台代號
+
+「不會變」的項目不會有不相容的改動。其他承諾的項目真的要改時，新的格式放在新的路徑或帶新的版本標記（例如 `-v2`），舊的照常產生至少 6 個月。證明紀錄、雜湊清單、指紋檔和清冊存檔永遠照常公布。
+
+### 可以不通知就加的
+
+下面這些改動不另外通知，你的程式要能照常運作：
+
+- 宣告總覽多一個欄位
+- 平台表多一個平台：紀錄的帳號清單和宣告總覽的 `accounts` 會出現新的平台代號
+- 資料網域多一個檔案或目錄
+- 新的紀錄規則，從生效日起適用
+
+**請略過不認得的欄位和不認得的平台代號**，不要因為多了一個欄位就把整行當成錯誤。
+
+## 改動怎麼公布
+
+上線之後，對承諾的項目做不相容的改動時：
+
+- **新舊並存至少 6 個月。** 新的放在新的路徑或帶新的版本標記，舊的照常產生。
+- **事先在 GitHub 上預告。** 預告都貼在同一則 issue：[開發者文件的改動預告](https://github.com/iamreal-tw/iamreal/issues/674)。訂閱這則 issue，就會收到通知。
+- **寫進這份文件的改動紀錄。** 每一次改承諾，都在最下面的[改動紀錄](#改動紀錄)寫上日期和改了什麼。
+
+## 怎麼抓
+
+- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。一天抓一次就夠了，不需要一直重抓。
+- **用 ETag。** 每個檔都帶 `ETag`。再抓時帶上 `If-None-Match`，內容沒變會回 `304`，不必重新下載。用 curl 的話：
+
+  ```sh
+  curl -sS --etag-compare etag.txt --etag-save etag.txt \
+    -o latest.jsonl https://test-data.iamreal.tw/summary/latest.jsonl
+  ```
+
+  第一次下載整份；之後內容沒變時回 `304`，`latest.jsonl` 不會被改動。
+- **快取的時間。** 每天會變的檔（最後一個紀錄檔、指紋檔、宣告總覽、清冊存檔的索引）快取 60 秒；寫滿的紀錄檔和它的雜湊清單、清冊的原始檔不會再變，可以一直留著。
+- **只抓新的紀錄。** 寫滿的紀錄檔不會再變。第一次之後，只要下載還沒有的紀錄檔和最後一個紀錄檔；要下載哪幾個，從指紋檔最後一行的 `count` 算得出來（[`spec/record.md`](../spec/record.md#the-published-proof-log)「The published proof log」）。
+- **請求太多時。** 同一個 IP 送出的請求太多時，本網站會回 `429`。收到 `429` 時，請等 `Retry-After` 標頭寫的秒數再送；沒有這個標頭時，至少等 10 秒。
+- **不用留聯絡方式。** 讀這些公開的檔案不需要登入或註冊，也不要求在 `User-Agent` 寫你的聯絡方式。
+- **開發時用測試網站。** 測試網站的資料網域是 `https://test-data.iamreal.tw/`，檔案的排法相同；它的島民證明和查詢頁在 `https://test.iamreal.tw/`。測試的證明紀錄隨時可能整份清空，不要把那裡的資料當成真的。
+
+## 可以做什麼
+
+### 瀏覽器外掛
+
+最簡單的做法不必抓任何資料：在 Threads 的帳號旁邊放一個連結，連到查詢頁，例如 `https://iamreal.tw/threads/@alice`。
+
+要在帳號旁邊直接顯示上次過卡日，可以每天下載一次宣告總覽，在本機查。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面的例子找出現在宣告了 Threads 的 `@alice` 的卡片，印出短編號和上次過卡日：
+
+```js
+const response = await fetch("https://test-data.iamreal.tw/summary/latest.jsonl");
+const summary = await response.text();
+
+function cardsDeclaring(summary, platform, username) {
+  const cards = [];
+  for (const line of summary.split("\n")) {
+    if (line === "") continue;
+    const card = JSON.parse(line);
+    const spans = card.accounts[platform] ?? [];
+    if (spans.some((span) => span.username === username && span.to === null)) {
+      cards.push(card);
+    }
+  }
+  return cards;
+}
+
+for (const card of cardsDeclaring(summary, "threads", "alice")) {
+  const shortId = card.scoped_id.slice(0, 10);
+  console.log(`https://test.iamreal.tw/p/${shortId}`, card.last_card_proof);
+}
+```
+
+- 帳號名稱不含 `@`。Threads 的帳號名稱不分大小寫，宣告總覽裡一律是小寫，查之前先轉成小寫（[`spec/scope.md`](../spec/scope.md#the-username-format)「The `username` format」）。
+- 用完整的 `scoped_id` 分辨卡片。短編號可能重複，只用在網址裡：短編號對到兩張以上的卡片時，島民證明的網址會列出全部。
+- 一個帳號可能被兩張以上的卡片宣告。請照實顯示每一張，不要只挑一張。
+
+### 統計頁
+
+宣告總覽和證明紀錄可以在任何網站的頁面裡直接讀，不需要自己的伺服器。一份宣告總覽對得上同一天指紋檔那一行的筆數，統計的數字可以註明是哪一天、到第幾筆為止。
+
+### 獨立驗證
+
+不想相信伺服器算出來的結果時，可以自己從證明紀錄重算：[`cmd/iamreal-verify`](../cmd/iamreal-verify/README.md) 下載證明紀錄和清冊存檔，驗證每一筆紀錄的零知識證明，照紀錄規則算出每張卡片和每個帳號的現況。它讀的是任何人都下載得到的同一份檔案。
+
+`iamreal-verify` 比對宣告總覽的選項還在做（[#666](https://github.com/iamreal-tw/iamreal/issues/666)）。
+
+## 呈現的建議
+
+下面是建議，不是使用條款。照著做，你的程式就不會說得比證明紀錄多。
+
+- **顯示上次過卡日。** 上次過卡是 12 天前還是 400 天前，差別很大。證明紀錄只有日期，看不出那張自然人憑證現在還有沒有效。
+- **連到島民證明或查詢頁。** 讓看的人自己看事實和日期，也能檢查帳號主人的個人檔案上有沒有這張島民證明的連結。
+- **不寫「已驗證」「真人」。** 證明紀錄說的是一張台灣國民的自然人憑證宣告了這個帳號，不是這個帳號背後是真人，也不是帳號主人就是持卡人。可以照實寫，例如「有自然人憑證持卡人宣告了 Threads 的 @alice」。
+- **不只看張數下判斷。** 任何持卡人都可以宣告任何帳號，張數不代表支持或連署。
+
+理由：iamreal 的頁面給事實和日期，判斷留給看的人（[`docs/design/principles.md`](design/principles.md)「不下結論」）。一旦畫面替看的人下了結論，被收買的名額也會得到同樣的標記。
+
+## 限制
+
+- **證明紀錄只說哪一張卡片宣告了哪一個帳號、在哪一天，不說誰控制那個帳號。** 任何持卡人都可以宣告任何帳號。
+- **帳號主人承不承認，要看連回。** 宣告是持卡人單方面的。帳號主人把島民證明的連結放在自己的個人檔案上，才表示他承認這張島民證明；系統不確認這件事，請讓看的人自己檢查。
+- **一張卡片宣告的帳號，不代表屬於同一個人。** 宣告只涵蓋列出的帳號，不延伸到其他平台上同名的帳號。
+- **短編號可能重複。** 短編號只有 10 個字元，兩張卡片的短編號可能相同。分辨卡片請用完整的 `scoped_id`。
+
+## 改動紀錄
+
+| 日期 | 改了什麼 |
+|---|---|
+| 2026-11-30 | 第一版草稿 |
