@@ -1,7 +1,8 @@
-// The pictures of hanging a proof (design/copy/hang.md, 示意圖): a rounded
-// panel on the soft grey, its title a small line, its pieces drawn with the
-// style sheet's classes and hidden from a screen reader, which is told the
-// picture in words instead. No image, no inline style.
+// The pictures of the pages that teach (design/copy/hang.md, 示意圖;
+// design/copy/check.md, 示意圖): a rounded panel on the soft grey, its title
+// a small line, its pieces drawn with the style sheet's classes and hidden
+// from a screen reader, which is told the picture in words instead. No
+// image, no inline style.
 import { type Html, html } from "./html.ts";
 
 /** A picture: its title, what a screen reader is told of it, its pieces (hidden from a screen reader) and, if it has one, the sentence under it. */
