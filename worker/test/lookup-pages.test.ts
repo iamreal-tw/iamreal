@@ -58,7 +58,7 @@ describe("the page of an account", () => {
     wantLines(page, copyLines(block("account-page.md", "1. ", 0)));
     wantEmbed(page, "alice");
     assert.ok(page.includes(`<a href="/p/${CARD_A}">看這張島民證明</a>`), "the link to the card");
-    // The account at the size of the page of a card's (account-page.md): the same class, one size smaller past 12 characters.
+    // The account the largest words of the first screen (account-page.md): one size smaller past 12 characters.
     assert.ok(page.includes('<span class="account">@alice</span>'), "@alice is at the full size");
     const { title, site } = previewOf("account-page.md", "5. ");
     wantPreview(page, title, site);

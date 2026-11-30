@@ -253,7 +253,7 @@ describe("the 1,000th record fills a log file", () => {
       assert.deepEqual(verified.ordinals, views.slice(0, verified.ordinals.length));
       const ordinal = verified.ordinals.find((o) => o.scoped_id === card)!.ordinal;
       const page = await (await worker.fetch(`/p/${card.slice(0, 10)}`)).text();
-      assert.ok(page.includes(`<p class="ordinal">第 ${ordinal.toLocaleString("en-US")} 張島民證明</p>`), `the page of ${card} writes 第 ${ordinal} 張`);
+      assert.ok(page.includes(`<p class="card-ordinal">第 ${ordinal.toLocaleString("en-US")} 張</p>`), `the page of ${card} writes 第 ${ordinal} 張`);
       rmSync(out, { recursive: true, force: true });
     } catch (e) {
       throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe directory and what Go printed are kept in ${out}`, { cause: e });

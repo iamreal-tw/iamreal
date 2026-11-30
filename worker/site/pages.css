@@ -3805,6 +3805,10 @@ body.proof .last .yours {
   margin: 4px 0 0;
 }
 
+body.proof .last .yours a {
+  white-space: nowrap;
+}
+
 /* The heading above the profile, on both pages: one line when it fits; otherwise broken at its comma or a space, never
    inside a word (proof-page.md, section 2; account-page.md). */
 body.proof .ask,

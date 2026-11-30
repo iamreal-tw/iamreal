@@ -116,7 +116,7 @@ function lastCardProofAndRecord(card: PageCard, shortId: string, today: number):
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
 <p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${withdrawn === null ? new Html("") : html`
-<p class="small">那一天拿掉了 Threads 的 @${withdrawn}。</p>`}
+<p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`}
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, ON_A_CARD)}</span></li>`)}
@@ -161,7 +161,7 @@ ${lastCardProofAndRecord(card, shortId, today)}
 
 /** proof-page.md, section 4: once on the page, after the last card. 認識島民證明 goes to the home page. */
 const MINE = html`<section class="mine">
-<p><b>這是什麼？</b>有本國國民自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。　<a href="/">認識島民證明</a></p>
+<p><b>這是什麼？</b>持有本國國民的自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。　<a href="/">認識島民證明</a></p>
 <p><a class="button" href="/proof" data-count="start_card_proof">我也要一張</a></p>
 </section>`;
 
