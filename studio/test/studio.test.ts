@@ -1,0 +1,463 @@
+// The studio (issue #767): signing up and logging in, through the Worker's
+// HTTP in the local workerd (test/harness.ts), on the studio's domain. The
+// mails are read from the test build's stand-in for the mail binding.
+//
+// Every route of the studio's table (src/routes.ts, STUDIO_ROUTES) is listed
+// here, ROUTES; a route added to the table and not here fails the first
+// test.
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { STUDIO_ROUTES } from "../src/routes.ts";
+import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
+
+/** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
+const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /studio.css"];
+/** The routes that change something. */
+const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout"];
+
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const COOKIE = "__Host-studio-session";
+/** 2026-12-01 03:04:05.678 UTC. */
+const START = new Date(Date.UTC(2026, 11, 1, 3, 4, 5, 678));
+
+let studio: TestStudio;
+let tests = 0;
+let time = START;
+let IP = "203.0.113.0";
+
+before(async () => {
+  // The per-IP limits are another file's (test/limits.test.ts): here they are out of the way.
+  studio = await startStudio({ rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } });
+});
+after(() => studio.close());
+
+beforeEach(async () => {
+  tests++;
+  IP = `203.0.113.${tests}`;
+  time = new Date(START.getTime() + tests * 24 * 3_600_000);
+  await studio.setClock(time);
+  await studio.setSettings({});
+  await studio.failMail(false);
+  await studio.empty();
+  await studio.mails();
+});
+
+/** Moves the test's clock on. */
+async function later(ms: number): Promise<void> {
+  time = new Date(time.getTime() + ms);
+  await studio.setClock(time);
+}
+
+interface Init {
+  readonly cookie?: string | null;
+  readonly headers?: Record<string, string>;
+  readonly host?: string;
+}
+
+const get = (path: string, init: Init = {}): Promise<Response> =>
+  studio.fetch(`${init.host ?? ORIGIN}${path}`, { headers: { "CF-Connecting-IP": IP, ...(init.cookie != null && { Cookie: `${COOKIE}=${init.cookie}` }), ...init.headers } });
+
+/** A form sent the way the studio's own page sends one. */
+const post = (path: string, fields: Record<string, string>, init: Init = {}): Promise<Response> =>
+  studio.fetch(`${init.host ?? ORIGIN}${path}`, {
+    method: "POST",
+    headers: { "CF-Connecting-IP": IP, "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, ...(init.cookie != null && { Cookie: `${COOKIE}=${init.cookie}` }), ...init.headers },
+    body: new URLSearchParams(fields).toString(),
+  });
+
+const ALICE = { email: "alice@example.com", name: "Alice", link: "@alice" };
+
+/** The six digits of the one mail sent since the mails were last read. */
+async function mailedCode(): Promise<string> {
+  const mails = await studio.mails();
+  assert.equal(mails.length, 1, "one mail");
+  const m = /驗證碼是 ([0-9]{6})，/.exec(mails[0]!.text);
+  assert.ok(m, `the mail has a code: ${mails[0]!.text}`);
+  return m[1]!;
+}
+
+/** The session's token a response sets, after checking the cookie's attributes. */
+function tokenOf(res: Response): string {
+  const set = res.headers.get("Set-Cookie") ?? "";
+  const m = /^__Host-studio-session=([A-Za-z0-9_-]{43}); Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/.exec(set);
+  assert.ok(m, `the session's cookie: ${set}`);
+  return m[1]!;
+}
+
+/** Signs up `who` and logs in with the mailed code; the session's token. */
+async function signUp(who = ALICE): Promise<string> {
+  assert.equal((await post("/signup", who)).status, 200);
+  const res = await post("/login/code", { email: who.email, code: await mailedCode() });
+  assert.equal(res.status, 303, await res.text());
+  return tokenOf(res);
+}
+
+/** Asks for a code by the login form and returns it. */
+async function askCode(email = ALICE.email): Promise<string> {
+  assert.equal((await post("/login", { email })).status, 200);
+  return mailedCode();
+}
+
+const wrongCodeFor = (code: string): string => (code === "000000" ? "000001" : "000000");
+
+describe("the routes", () => {
+  test("are the ones listed here", () => {
+    assert.deepEqual(STUDIO_ROUTES.map((r) => `${r.method} ${r.path}`), ROUTES);
+    assert.deepEqual(STUDIO_ROUTES.filter((r) => r.changes).map((r) => `${r.method} ${r.path}`), CHANGING);
+  });
+
+  test("every answer has the studio's headers", async () => {
+    for (const res of [await get("/login"), await get("/"), await get("/nothing"), await get("/studio.css"), await post("/login", { email: "nobody" }), await get("/login", { host: "https://test.iamreal.tw" })]) {
+      assert.equal(res.headers.get("Content-Security-Policy"), CSP);
+      assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(res.headers.get("Cache-Control"), "no-store");
+      assert.equal(res.headers.get("Referrer-Policy"), "same-origin");
+      assert.equal(res.headers.get("Cross-Origin-Opener-Policy"), "same-origin");
+      assert.equal(res.headers.get("X-Robots-Tag"), "noindex");
+      await res.arrayBuffer();
+    }
+  });
+
+  test("a path that is not a route is 404, and so is a route by another method", async () => {
+    for (const path of ["/nothing", "/login/", "/login/code", "/logout", "/admin/", "/api/v1/config", "/__nothing"]) assert.equal((await get(path)).status, 404, path);
+    assert.equal((await post("/", {})).status, 404);
+    assert.equal((await post("/studio.css", {})).status, 404);
+  });
+
+  test("on any host but the studio's, every route is 404", async () => {
+    for (const host of ["https://test.iamreal.tw", "https://test-app.iamreal.tw", "https://test-admin.iamreal.tw", "https://studio.iamreal.tw", "https://iamreal-studio-test.example.workers.dev"]) {
+      for (const route of STUDIO_ROUTES) {
+        const res = route.method === "GET" ? await get(route.path, { host }) : await post(route.path, ALICE, { host, headers: { Origin: host } });
+        assert.equal(res.status, 404, `${route.method} ${route.path} on ${host}`);
+      }
+    }
+    assert.deepEqual(await studio.mails(), []);
+  });
+});
+
+describe("signing up and logging in", () => {
+  test("sign up, get the code, log in, see the account waiting, log out", async () => {
+    const form = await get("/signup");
+    assert.equal(form.status, 200);
+    assert.match(await form.text(), /<form method="post" action="\/signup">/);
+
+    const sent = await post("/signup", { email: " Alice@Example.com ", name: " Alice ", link: "@alice" });
+    assert.equal(sent.status, 200);
+    assert.match(await sent.text(), /我們寄了一封信到 alice@example\.com。/);
+    const mails = await studio.mails();
+    assert.equal(mails.length, 1);
+    const mail = mails[0] as Mail;
+    assert.equal(mail.to, "alice@example.com");
+    assert.equal(mail.from, VARS.STUDIO.mail_from);
+    assert.deepEqual(Object.keys(mail).sort(), ["from", "subject", "text", "to"], "plain text only");
+    const code = /驗證碼是 ([0-9]{6})，/.exec(mail.text)![1]!;
+    assert.ok(!mail.subject.includes(code), "the code is not in the subject");
+
+    // No account before the code is entered.
+    assert.deepEqual((await studio.stored()).accounts, []);
+
+    const login = await post("/login/code", { email: "alice@example.com", code });
+    assert.equal(login.status, 303);
+    assert.equal(login.headers.get("Location"), "/");
+    const token = tokenOf(login);
+
+    const home = await get("/", { cookie: token });
+    assert.equal(home.status, 200);
+    const page = await home.text();
+    assert.match(page, /<h1>等待核准<\/h1>/);
+    assert.match(page, /<dd>alice@example\.com<\/dd>/);
+    assert.match(page, /<dd>Alice<\/dd>/);
+    assert.match(page, /<dd>@alice<\/dd>/);
+    assert.deepEqual((await studio.stored()).accounts, [{ email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime() }]);
+
+    const out = await post("/logout", {}, { cookie: token });
+    assert.equal(out.status, 303);
+    assert.equal(out.headers.get("Location"), "/login");
+    assert.equal(out.headers.get("Set-Cookie"), "__Host-studio-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    const after = await get("/", { cookie: token });
+    assert.equal(after.status, 303, "the cookie logs in no more, though a copy of it is sent");
+    assert.equal(after.headers.get("Location"), "/login");
+  });
+
+  test("log in again with a new code; the account is as it was signed up", async () => {
+    await signUp();
+    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
+    assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
+  });
+
+  test("signing up again with a registered email changes nothing of the account, and logs in to it", async () => {
+    await signUp();
+    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await mailedCode() }));
+    const page = await (await get("/", { cookie: token })).text();
+    assert.match(page, /<dd>Alice<\/dd>/);
+    assert.ok(!page.includes("Mallory"));
+    assert.equal((await studio.stored()).accounts.length, 1);
+  });
+
+  test("what a designer typed is escaped on the pages", async () => {
+    const who = { email: "bob@example.com", name: '<b>"Bob"</b>', link: "<script>alert(1)</script>" };
+    const page = await (await get("/", { cookie: await signUp(who) })).text();
+    assert.ok(page.includes("<dd>&lt;b&gt;&#34;Bob&#34;&lt;/b&gt;</dd>"));
+    assert.ok(!page.includes("<script"));
+  });
+
+  test("a form that is not filled in right is shown again with what is wrong, and nothing is mailed", async () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ ...ALICE, email: "alice" }, "請輸入有效的 Email。"],
+      [{ ...ALICE, email: "alice@example" }, "請輸入有效的 Email。"],
+      [{ ...ALICE, email: "alice@example.com\r\nBcc: bob@example.com" }, "請輸入有效的 Email。"],
+      [{ ...ALICE, name: " " }, "請填寫署名，最多 40 個字。"],
+      [{ ...ALICE, name: "字".repeat(41) }, "請填寫署名，最多 40 個字。"],
+      [{ ...ALICE, link: "" }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
+      [{ ...ALICE, link: "x".repeat(201) }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
+      [{ ...ALICE, link: "a\nb" }, "請填寫 Threads 帳號或作品集的連結，最多 200 個字。"],
+    ];
+    for (const [fields, problem] of cases) {
+      const res = await post("/signup", fields);
+      assert.equal(res.status, 400, JSON.stringify(fields));
+      assert.ok((await res.text()).includes(`<p class="problem" role="alert">${problem}</p>`), JSON.stringify(fields));
+    }
+    const res = await post("/login", { email: "not an email" });
+    assert.equal(res.status, 400);
+    assert.ok((await res.text()).includes("請輸入有效的 Email。"));
+    assert.equal((await studio.fetch("/signup", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain" }, body: "email=alice@example.com" })).status, 400);
+    assert.equal((await post("/signup", { ...ALICE, link: "x".repeat(5000) })).status, 400, "a form too large to read");
+    assert.deepEqual(await studio.mails(), []);
+    assert.deepEqual((await studio.stored()).codes, []);
+  });
+});
+
+describe("a code", () => {
+  test("a wrong code is refused, and the right one still logs in after it", async () => {
+    await signUp();
+    const code = await askCode();
+    const wrong = await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.headers.get("Set-Cookie"), null);
+    assert.ok((await wrong.text()).includes("驗證碼不正確或已經過期，請重新寄送驗證碼。"));
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+  });
+
+  test("a code that ran out is refused: valid at 10 minutes less a millisecond, not at 10 minutes", async () => {
+    await signUp();
+    const first = await askCode();
+    await later(10 * 60_000 - 1);
+    assert.equal((await post("/login/code", { email: ALICE.email, code: first })).status, 303);
+    const second = await askCode();
+    await later(10 * 60_000);
+    assert.equal((await post("/login/code", { email: ALICE.email, code: second })).status, 400);
+  });
+
+  test("a code that was used is refused", async () => {
+    await signUp();
+    const code = await askCode();
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400);
+  });
+
+  test("five wrong tries and the code is gone: the right one is refused then", async () => {
+    await signUp();
+    const code = await askCode();
+    for (let i = 0; i < 5; i++) assert.equal((await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) })).status, 400);
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400);
+    assert.deepEqual((await studio.stored()).codes, []);
+  });
+
+  test("four wrong tries, and the right one still logs in", async () => {
+    await signUp();
+    const code = await askCode();
+    for (let i = 0; i < 4; i++) assert.equal((await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) })).status, 400);
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+  });
+
+  test("what is not six digits is refused and is no try", async () => {
+    await signUp();
+    const code = await askCode();
+    for (const typed of ["", "12345", "1234567", "abcdef", `${code}x`, `x${code}`]) assert.equal((await post("/login/code", { email: ALICE.email, code: typed })).status, 400, JSON.stringify(typed));
+    for (let i = 0; i < 6; i++) assert.equal((await post("/login/code", { email: ALICE.email, code: "12 456" })).status, 400);
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+  });
+
+  test("a new code takes the place of the one before", async () => {
+    await signUp();
+    const first = await askCode();
+    const second = await askCode();
+    if (first !== second) assert.equal((await post("/login/code", { email: ALICE.email, code: first })).status, 400);
+    assert.equal((await post("/login/code", { email: ALICE.email, code: second })).status, 303);
+  });
+
+  test("one email's code logs in no other email", async () => {
+    await signUp();
+    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    const code = await askCode(ALICE.email);
+    assert.equal((await post("/login/code", { email: "bob@example.com", code })).status, 400);
+  });
+
+  test("only hashes of the code and of the session's token are stored", async () => {
+    assert.equal((await post("/signup", ALICE)).status, 200);
+    const code = await mailedCode();
+    const withCode = JSON.stringify(await studio.stored());
+    assert.ok(!withCode.includes(code), "the code is not in what is stored");
+    assert.match(String((await studio.stored()).codes[0]!.hash), /^[0-9a-f]{64}$/);
+    const token = tokenOf(await post("/login/code", { email: ALICE.email, code }));
+    const stored = await studio.stored();
+    assert.ok(!JSON.stringify(stored).includes(token), "the token is not in what is stored");
+    assert.equal(stored.sessions.length, 1);
+    assert.match(String(stored.sessions[0]!.hash), /^[0-9a-f]{64}$/);
+    assert.equal(stored.sessions[0]!.expires, time.getTime() + 30 * 24 * 3_600_000);
+    assert.ok(!studio.logLines().some((l) => l.includes(code) || l.includes(token) || l.includes(ALICE.email)), "nothing of them in the live log");
+  });
+});
+
+describe("an email with an account and one without", () => {
+  /** Everything of a response a client can see. */
+  const seen = async (res: Response): Promise<string> => JSON.stringify([res.status, [...res.headers].sort(), await res.text()]);
+
+  test("asking for a code answers the same, byte for byte", async () => {
+    await signUp();
+    const registered = await seen(await post("/login", { email: ALICE.email }));
+    const [code] = await studio.mails();
+    await studio.empty();
+    const unregistered = await seen(await post("/login", { email: ALICE.email }));
+    const [notice] = await studio.mails();
+    assert.equal(unregistered, registered);
+    // A mail goes to both, so that the time it takes and what is shown when it cannot be sent are the same too.
+    assert.match(code!.text, /驗證碼是 [0-9]{6}，/);
+    assert.equal(notice!.to, ALICE.email);
+    assert.ok(!/[0-9]{6}/.test(notice!.text), "the mail to an email with no account has no code");
+    assert.match(notice!.text, /還沒有註冊/);
+    assert.deepEqual((await studio.stored()).codes, [], "and no code is kept for it");
+  });
+
+  test("signing up answers the same, byte for byte", async () => {
+    const fresh = await seen(await post("/signup", ALICE));
+    await post("/login/code", { email: ALICE.email, code: await mailedCode() });
+    const again = await seen(await post("/signup", ALICE));
+    assert.equal(again, fresh);
+    assert.equal((await studio.mails()).length, 1);
+  });
+
+  test("a wrong code answers the same, byte for byte, from the first try to the sixth", async () => {
+    await signUp();
+    const code = await askCode();
+    const registered: string[] = [];
+    for (let i = 0; i < 6; i++) registered.push(await seen(await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) })));
+    await studio.empty();
+    await post("/login", { email: ALICE.email });
+    const unregistered: string[] = [];
+    for (let i = 0; i < 6; i++) unregistered.push(await seen(await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) })));
+    assert.deepEqual(unregistered, registered);
+  });
+
+  test("a mail that cannot be sent answers the same, byte for byte", async () => {
+    await signUp();
+    await studio.failMail(true);
+    const registered = await post("/login", { email: ALICE.email });
+    assert.equal(registered.status, 503);
+    const a = await seen(registered);
+    assert.ok(a.includes("現在寄不出驗證碼，請稍後再試。"));
+    await studio.failMail(false);
+    await studio.empty();
+    await studio.failMail(true);
+    assert.equal(await seen(await post("/login", { email: ALICE.email })), a);
+  });
+
+  test("the code of an email with no account logs nobody in: no account is made by the login form", async () => {
+    await post("/login", { email: ALICE.email });
+    for (const code of ["000000", "123456"]) assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400);
+    assert.deepEqual((await studio.stored()).accounts, []);
+  });
+});
+
+describe("a mail that cannot be sent", () => {
+  test("the designer is told, the code is dropped, and the live log says why with no address", async () => {
+    await studio.failMail(true);
+    const res = await post("/signup", ALICE);
+    assert.equal(res.status, 503);
+    const page = await res.text();
+    assert.ok(page.includes('<p class="problem" role="alert">現在寄不出驗證碼，請稍後再試。</p>'));
+    assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
+    assert.deepEqual((await studio.stored()).codes, []);
+    const line = studio.logLines().find((l) => l.includes("mail_not_sent"));
+    assert.equal(line, JSON.stringify({ event: "mail_not_sent", mail: "code", error: "E_DELIVERY_FAILED" }));
+  });
+});
+
+describe("a session", () => {
+  test("without a cookie, with a made-up one, with one of a wrong form: to the login page", async () => {
+    await signUp();
+    for (const cookie of [null, "A".repeat(43), "x", "", `${"A".repeat(43)}; other=1`]) {
+      const res = await get("/", { cookie });
+      assert.equal(res.status, 303, String(cookie));
+      assert.equal(res.headers.get("Location"), "/login");
+    }
+  });
+
+  test("each cookie is its own account's: another's shows the other's account, and logging out ends one session only", async () => {
+    const alice = await signUp();
+    const bob = await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    assert.notEqual(alice, bob);
+    const alicePage = await (await get("/", { cookie: alice })).text();
+    assert.ok(alicePage.includes("alice@example.com") && !alicePage.includes("bob@example.com"));
+    const bobPage = await (await get("/", { cookie: bob })).text();
+    assert.ok(bobPage.includes("bob@example.com") && !bobPage.includes("alice@example.com"));
+    await post("/logout", {}, { cookie: alice });
+    assert.equal((await get("/", { cookie: alice })).status, 303);
+    assert.equal((await get("/", { cookie: bob })).status, 200);
+  });
+
+  test("lasts 30 days: there at 30 days less a millisecond, gone at 30 days", async () => {
+    const token = await signUp();
+    await later(30 * 24 * 3_600_000 - 1);
+    assert.equal((await get("/", { cookie: token })).status, 200);
+    await later(1);
+    assert.equal((await get("/", { cookie: token })).status, 303);
+  });
+
+  test("logging out without a session is no error", async () => {
+    const res = await post("/logout", {});
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("Location"), "/login");
+  });
+});
+
+describe("a request another site sent", () => {
+  const OTHER = "https://evil.example";
+  /** The ways a browser says a form is not the studio's own, and a request with neither header. */
+  const FROM_ELSEWHERE: Record<string, string | undefined>[] = [
+    { "Sec-Fetch-Site": "cross-site", Origin: OTHER },
+    { "Sec-Fetch-Site": "same-site", Origin: "https://test.iamreal.tw" },
+    { "Sec-Fetch-Site": "none", Origin: undefined },
+    { "Sec-Fetch-Site": "same-origin", Origin: OTHER },
+    { "Sec-Fetch-Site": "same-origin", Origin: "null" },
+    { "Sec-Fetch-Site": undefined, Origin: OTHER },
+    { "Sec-Fetch-Site": undefined, Origin: undefined },
+  ];
+  const send = (path: string, fields: Record<string, string>, said: Record<string, string | undefined>, cookie?: string): Promise<Response> =>
+    studio.fetch(path, {
+      method: "POST",
+      headers: { "CF-Connecting-IP": IP, "Content-Type": "application/x-www-form-urlencoded", ...(cookie !== undefined && { Cookie: `${COOKIE}=${cookie}` }), ...(Object.fromEntries(Object.entries(said).filter(([, v]) => v !== undefined)) as Record<string, string>) },
+      body: new URLSearchParams(fields).toString(),
+    });
+
+  test("is refused on every route that changes something, and changes nothing", async () => {
+    const token = await signUp();
+    const code = await askCode();
+    for (const said of FROM_ELSEWHERE) {
+      const name = JSON.stringify(said);
+      assert.equal((await send("/signup", { email: "bob@example.com", name: "Bob", link: "@bob" }, said)).status, 403, name);
+      assert.equal((await send("/login", { email: ALICE.email }, said)).status, 403, name);
+      assert.equal((await send("/login/code", { email: ALICE.email, code }, said)).status, 403, name);
+      assert.equal((await send("/logout", {}, said, token)).status, 403, name);
+    }
+    assert.deepEqual(await studio.mails(), [], "no mail was sent");
+    assert.equal((await get("/", { cookie: token })).status, 200, "the session was not ended");
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303, "the code was not tried");
+  });
+
+  test("with one of the two headers, and it the studio's own, is taken", async () => {
+    assert.equal((await send("/login", { email: ALICE.email }, { "Sec-Fetch-Site": "same-origin", Origin: undefined })).status, 200);
+    assert.equal((await send("/login", { email: ALICE.email }, { "Sec-Fetch-Site": undefined, Origin: ORIGIN })).status, 200);
+  });
+});

@@ -1,0 +1,66 @@
+// The Worker project of the designers' studio (README.md, "設定檔"): a Worker of its own, apart
+// from the back end's (worker/wrangler.jsonc). The top level is what every environment shares;
+// each environment is one block under "env". There is no "build": deploying runs no command of
+// this repository.
+//
+// What is NOT here is the point of the file: no binding to the proof log's object, to the public
+// data's bucket or to the connection log's bucket, and no service binding to the back end. The
+// studio cannot read or write anything of a card proof. test/config.test.ts lists the bindings
+// there may be, and fails for any other; the check of a deploy build does the same on what
+// wrangler printed (scripts/deploy-build-checks.ts).
+{
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-10",
+  // wrangler sends Cloudflare no usage report.
+  "send_metrics": false,
+  // The accounts' Durable Object keeps its state in SQLite (src/accounts.ts): the accounts, the
+  // codes and the sessions, as hashes, and the day's counts of codes sent.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
+  "env": {
+    // The test site's studio (ADR-0028).
+    "test": {
+      "name": "iamreal-studio-test",
+      // Only the custom domain test-studio.iamreal.tw (STUDIO below), which is set in the dashboard (ADR-0029).
+      "workers_dev": false,
+      "preview_urls": false,
+      // ACCOUNTS: the one object that keeps the accounts (src/accounts.ts). Not public: nothing
+      // reads it but this Worker.
+      "durable_objects": {
+        "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
+      },
+      // MAIL: the mail of a code (src/mail.ts), through Cloudflare's Email Service. It has no
+      // "destination_address": a code goes to whoever asked for one, so this binding can send to any
+      // address, and it is the only one in the repository that can (the back end's sends to the
+      // maintainers' one address, worker/wrangler.jsonc). It sends from one address only, on the
+      // subdomain the maintainer onboarded for sending; the same address is STUDIO.mail_from below,
+      // and the check of a deploy build holds the two to each other.
+      "send_email": [{ "name": "MAIL", "allowed_sender_addresses": ["no-reply@studio.iamreal.tw"] }],
+      // The per-IP limits (ADR-0026, the third layer; src/limits.ts): the studio's requests are
+      // classes of their own, counted apart from the back end's, IPv4 by address and IPv6 by /64.
+      // RATE_STUDIO counts every request; RATE_STUDIO_CODES the ones that ask for a code or try one.
+      // "limit" is how many requests one network may send in "period" seconds. A namespace_id is an
+      // integer of the account's own choosing, one to a counter: never the same as another binding's,
+      // the back end's included (worker/wrangler.jsonc has 1001 to 1007).
+      "ratelimits": [
+        { "name": "RATE_STUDIO", "namespace_id": "2001", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_STUDIO_CODES", "namespace_id": "2002", "simple": { "limit": 10, "period": 60 } }
+      ],
+      "vars": {
+        // The studio (src/setting.ts). None of the values is a secret.
+        // - "host": the studio's domain, a custom domain of this Worker set in the dashboard. The
+        //   Worker answers on it and on no other host.
+        // - "site": the domain of the site this studio belongs to, where its pages link to the
+        //   privacy statement. The studio asks it for nothing.
+        // - "mail_from": the address the mails are sent from, the one the binding MAIL allows.
+        "STUDIO": { "host": "test-studio.iamreal.tw", "site": "test.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
+        // How many mails of a code are sent in a day (UTC) at most (src/accounts.ts): to one email,
+        // from one network, and by the whole studio. Plain digits, 0 to 100000. Starting values for
+        // the maintainer to set (README.md, "限流"); the whole studio's is under the 3,000 mails a
+        // month the account's plan includes.
+        "CODES_PER_EMAIL_PER_DAY": "5",
+        "CODES_PER_NETWORK_PER_DAY": "20",
+        "CODES_PER_DAY": "100"
+      }
+    }
+  }
+}

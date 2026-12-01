@@ -1,0 +1,82 @@
+// The entry point of the test build (test/build.ts): the Worker of
+// src/index.ts, and in front of it the switches the tests need that the
+// deployed Worker must not have. Never in the deployed build
+// (test/bundle.test.ts).
+//
+// - `PUT /__test/clock` with milliseconds: the clock.
+// - `PUT /__test/settings` with JSON: settings laid over the environment's
+//   (the limits of codes; `STUDIO`, for a browser that asks 127.0.0.1).
+//   wrangler.jsonc is not touched.
+// - The stand-in for the `send_email` binding MAIL: it keeps every mail it
+//   is given (`GET /__test/mail` answers and forgets them) or, as the test
+//   chose (`PUT /__test/mail` with `true`), throws as Email Service does on
+//   a mail it cannot send. The binding of the local workerd is never used.
+// - Doors to the accounts' object, for what no request can do:
+//   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
+//   alarm does; `GET /__test/stored` answers every row it keeps, for the
+//   tests of what is stored; `POST /__test/empty` deletes them all.
+import worker from "../src/index.ts";
+import { Accounts as DeployedAccounts, accountsOf } from "../src/accounts.ts";
+import { now, setTestClock } from "./target.ts";
+
+let testSettings: Record<string, unknown> = {};
+let mailFails = false;
+const mailsTaken: unknown[] = [];
+
+const mail = {
+  async send(message: unknown): Promise<{ messageId: string }> {
+    if (mailFails) throw Object.assign(new Error("the test makes this mail fail"), { code: "E_DELIVERY_FAILED" });
+    mailsTaken.push(message);
+    return { messageId: `test-${mailsTaken.length}` };
+  },
+};
+
+const TABLES = ["accounts", "codes", "sessions", "sends"] as const;
+
+/** The deployed object with the tests' doors. */
+export class Accounts extends DeployedAccounts {
+  stored(): Record<string, unknown[]> {
+    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray()]));
+  }
+
+  empty(): void {
+    for (const t of TABLES) this.ctx.storage.sql.exec(`DELETE FROM ${t}`);
+  }
+}
+
+const done = (): Response => new Response(null, { status: 204 });
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    const url = new URL(request.url);
+    const route = `${request.method} ${url.pathname}`;
+    const laid = { ...env, ...testSettings, MAIL: mail } as unknown as Env;
+    if (url.pathname.startsWith("/__test/")) {
+      const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
+      if (route === "PUT /__test/clock") {
+        setTestClock(Number(await request.text()));
+        return done();
+      }
+      if (route === "PUT /__test/settings") {
+        testSettings = (await request.json()) as Record<string, unknown>;
+        return done();
+      }
+      if (route === "PUT /__test/mail") {
+        mailFails = (await request.text()) === "true";
+        return done();
+      }
+      if (route === "GET /__test/mail") return Response.json(mailsTaken.splice(0));
+      if (route === "POST /__test/sweep") {
+        await accounts.sweep(now().getTime());
+        return done();
+      }
+      if (route === "GET /__test/stored") return Response.json(await accounts.stored());
+      if (route === "POST /__test/empty") {
+        await accounts.empty();
+        return done();
+      }
+      return new Response("no such door\n", { status: 404 });
+    }
+    return worker.fetch(request as never, laid, ctx);
+  },
+} satisfies ExportedHandler<Env>;
