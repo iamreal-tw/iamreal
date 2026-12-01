@@ -405,14 +405,14 @@ func writeBallotsText(w io.Writer, rep *prooflog.BallotReport, vs verifier.VoteS
 // broken ballot log (line, code), "count" and "result_file" for a valid one,
 // and the result of each ballot by its line.
 type jsonBallotReport struct {
-	Valid       bool               `json:"valid"`
-	Line        int                `json:"line,omitempty"`
-	Code        string             `json:"code,omitempty"`
-	ScopeString string             `json:"scope_string"`
-	Results     []jsonBallotResult `json:"results,omitempty"`
-	Count       *jsonBallotCount   `json:"count,omitempty"`
-	ResultFile  string             `json:"result_file,omitempty"`
-	Compared    *jsonComparison    `json:"compared,omitempty"`
+	Valid       bool                `json:"valid"`
+	Line        int                 `json:"line,omitempty"`
+	Code        string              `json:"code,omitempty"`
+	ScopeString string              `json:"scope_string"`
+	Results     *[]jsonBallotResult `json:"results,omitempty"`
+	Count       *jsonBallotCount    `json:"count,omitempty"`
+	ResultFile  string              `json:"result_file,omitempty"`
+	Compared    *jsonComparison     `json:"compared,omitempty"`
 }
 
 type jsonBallotResult struct {
@@ -445,10 +445,11 @@ func writeBallotsJSON(w io.Writer, rep *prooflog.BallotReport, vs verifier.VoteS
 		out.Line, out.Code = rep.Broken.Line, rep.Broken.Code
 	} else {
 		out.Valid = true
-		out.Results = []jsonBallotResult{}
+		results := []jsonBallotResult{}
 		for i, b := range rep.Ballots {
-			out.Results = append(out.Results, jsonBallotResult{i + 1, b.ScopedID, b.Face, rep.Results[i].Valid, rep.Results[i].Reason})
+			results = append(results, jsonBallotResult{i + 1, b.ScopedID, b.Face, rep.Results[i].Valid, rep.Results[i].Reason})
 		}
+		out.Results = &results
 		out.Count = &jsonBallotCount{Cards: rep.Count.Cards, Faces: []jsonFaceVotes{}}
 		for _, f := range rep.Count.Faces {
 			out.Count.Faces = append(out.Count.Faces, jsonFaceVotes{f.Face, f.Votes})

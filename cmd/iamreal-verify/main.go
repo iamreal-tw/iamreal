@@ -132,7 +132,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
-	ballots := fs.String("ballots", "", "count a ballot log again instead of re-verifying a proof log: its `directory, URL or file` (- for standard input); see README.md, \"重算卡面票選\"")
+	ballots := fs.String("ballots", "", "count a ballot log again instead of re-verifying a proof log: its `directory, URL or file` (- for standard input); see README.md, \"重算卡面票選的票數\"")
 	month := fs.String("month", "", "with -ballots: the `month` (YYYY-MM) of the ballot log's vote scope (required)")
 	resultFile := fs.String("result", "", "with -ballots: the result `file` to compare with the count; for a directory or URL, by default its "+prooflog.BallotResultFileName)
 	fs.Usage = func() {

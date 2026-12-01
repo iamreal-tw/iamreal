@@ -18,7 +18,7 @@
 | `field.go` | `spec/scoped-id.md`、`spec/proof-verification.md` | 體的模數 `p`、32 位元組的公開輸入 |
 | `record.go`、`jsonobj.go` | `spec/record.md` | 一筆紀錄的欄位、一行的檢查、紀錄雜湊 |
 | `tables.go` | `spec/issuers.md`、`spec/record.md` | 發證金鑰表和接受的電路表，**編進程式** |
-| `verify.go` | `spec/record.md`、`spec/proof-verification.md`、`spec/ballot.md` | 重建公開輸入，`bb verify` 前後的檢查，用子行程呼叫 `bb`。一張票的證明（`VerifyBallot`）用同樣的電路和驗證金鑰，公開輸入和紀錄的相同，只把宣告碼換成選票碼 |
+| `verify.go` | `spec/record.md`、`spec/proof-verification.md`、`spec/ballot.md` | 重建公開輸入，`bb verify` 前後的檢查，用子行程呼叫 `bb`。一張票的證明（`VerifyBallot`）用同樣的電路和驗證金鑰，公開輸入和紀錄的相同，只把宣告碼的打包值換成選票碼的打包值 |
 | `vk/` | `spec/record.md`「Accepted circuits」 | 兩把驗證金鑰，程式啟動時檢查 SHA-256 |
 | `testdata/` | | 兩份真的證明（測試用的金鑰），見裡面的 `README.md` |
 
@@ -100,7 +100,7 @@ IAMREAL_BB=/path/to/bb IAMREAL_CRS=/path/to/crs go test ./verifier   # 用指定
 
 `internal_test.go` 另外測：平台表（代號的格式、不重複、正式的證明紀錄沒有 `test-` 開頭的、`Platforms` 照代號排序）；兩個帳號的一行，清單裡每一個位元組換成別的字元，要不是被拒絕，就是另一行照樣板寫出的紀錄。
 
-`ballot_test.go`：`spec/vectors/ballot.json` 的卡面的代號、選票碼（原文、雜湊、選票碼、打包值；同樣的場合字串和題目算出的宣告碼都和選票碼不同）、格式正確和格式錯誤的每一行；`scope.json` 的投票場合（接受的有月份和打包值，不接受的有原因；任何一份證明紀錄都不接受投票場合字串）。另外比對一張票的公開輸入：除了最後一個，都和同樣欄位的紀錄相同，最後一個是選票碼的打包值。
+`ballot_test.go` 測 `spec/vectors/ballot.json` 的卡面的代號、選票碼（原文、雜湊、選票碼、打包值；同樣的場合字串和題目算出的宣告碼都和選票碼不同）、格式正確和格式錯誤的每一行，以及 `scope.json` 的投票場合（接受的投票場合有月份和打包值，不接受的有原因；任何一份證明紀錄都不接受投票場合字串）。另外比對一張票的公開輸入：除了最後一個，都和同樣欄位的紀錄的公開輸入相同，最後一個是選票碼的打包值。
 
 `platforms_test.go`：兩份證明紀錄每個平台的格式字串，照裝置的讀法（不用正規表示式）讀出來，和檢查函式對每一個單一位元組、字母前後的每一個位元組、長度上限前後的字串答案相同。
 
@@ -121,8 +121,8 @@ IAMREAL_BB=/path/to/bb IAMREAL_CRS=/path/to/crs go test ./verifier   # 用指定
 | `Platforms`、`LookupPlatform` | 平台表（照代號排序）：代號、顯示名稱、帳號名稱格式的字串（`UsernameFormat`，和規格的表一字不差，後端的 `config` 送出它）和檢查函式（`ValidUsername`；兩者一致由 `platforms_test.go` 檢查） |
 | `DeclarationCode(scope, accounts, challenge)`、`DeclarationPreimage`、`DeclarationCodePacked` | 宣告碼 |
 | `ParseScopedID`、`ScopedIDText`、`ShortID`、`ReadShortIDInURL` | 匿名編號 |
-| `ParseVoteScope(ballotLog, s)`、`ParseVoteMonth(ballotLog, "YYYY-MM")`、`NewVoteScope`、`VoteScope` | 投票場合：每個月一個，正式的（`iamreal`）和測試的（`iamreal-test`）各一份，從 2026-12 到 2049-12；`Contains(date)` 是日期在不在那個月裡 |
+| `ParseVoteScope(ballotLog, s)`、`ParseVoteMonth(ballotLog, "YYYY-MM")`、`NewVoteScope`、`VoteScope` | 投票場合：每個月正式的（`iamreal`）和測試的（`iamreal-test`）各一個，從 2026-12 到 2049-12；`Contains(date)` 判斷日期是否在那個月裡 |
 | `ValidFace`、`BallotCode(scope, face, challenge)`、`BallotPreimage`、`BallotCodePacked` | 卡面的代號、選票碼 |
 | `ParseBallotLine(line, voteScope)`、`(*Ballot).Line()`、`Date()`、`Code()`、`CheckValues(voteScope)`、`ProofBytes()` | 一張票的一行：檢查、照樣板寫回、日期、選票碼、逐欄檢查、解出證明 |
-| `(*Verifier).VerifyBallot(b)`、`BallotPublicInputs(b)` | 驗證一張格式正確的票的證明，回傳的約定和 `VerifyRecord` 相同；公開輸入和紀錄的相同，最後一個是選票碼 |
+| `(*Verifier).VerifyBallot(b)`、`BallotPublicInputs(b)` | 驗證一張格式正確的票的證明，回傳的約定和 `VerifyRecord` 相同；公開輸入和紀錄的相同，最後一個是選票碼的打包值 |
 | `Issuers`、`AcceptedCircuits`、`LookupCircuit`、`ModulusLimbs` | 編進程式的表 |
