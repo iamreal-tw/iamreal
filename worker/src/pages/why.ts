@@ -1,7 +1,6 @@
-// Why a proof (/why): design/copy/why.md. The home page's 為什麼 and the
-// three layers of its 一起能改變什麼, on a page of their own so that the home
-// page can be shortened (#692); until it is, the home page has them too
-// (home.ts, home.md).
+// Why a proof (/why): design/copy/why.md. What were the home page's 為什麼 and
+// the three layers of its 一起能改變什麼, on a page of their own (#692); the
+// home page's 為什麼 links here (home.ts, home.md).
 //
 // The page is of the home page's layer (docs/design/principles.md, 首頁和事實頁)
 // and is laid out as the two sections are there: <body> has the home page's

@@ -5,6 +5,8 @@
 //   /p/…              the page of a card (design/copy/proof-page.md)
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
+//   /faces/….png      the picture of a card's face, as the page of a card
+//                     shows it (faces.ts; README.md, "卡面的清單")
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
@@ -60,7 +62,11 @@ import { type Document, type Site, layout } from "./pages/layout.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
-import { cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import type { CardFaces } from "./card-faces.ts";
+import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "./face-list.ts";
+import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import { type CardFace, ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
+import { readPng } from "./png-read.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
 import { verifyPage } from "./pages/verify.ts";
@@ -75,10 +81,12 @@ import { proofLogSettingsOf } from "./settings.ts";
 export interface VisitorParts {
   /** What the pages read of the proof log (page-data.ts). */
   readonly pageData: PageData;
+  /** What the pages read of the faces of cards (card-faces.ts). */
+  readonly faces: CardFaces;
 }
 
 /** Where the back end failed, as the one line about it says (`where`). */
-type Where = "settings" | "schema" | "proof_log" | "render";
+type Where = "settings" | "schema" | "proof_log" | "faces" | "render";
 
 class Internal extends Error {
   readonly where: Where;
@@ -97,16 +105,42 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The face each of `cards` is drawn with, by scoped ID: the one it chose if that is listed, or else the default (card-faces.ts). A failure is `faces`. */
+async function facesOfCards(parts: VisitorParts, cards: readonly { readonly scopedId: string }[]): Promise<Map<string, CardFace>> {
+  try {
+    const faces = new Map<string, CardFace>();
+    for (const { scopedId } of cards) faces.set(scopedId, (await parts.faces.shown(await parts.faces.chosen(scopedId))) ?? ISLAND_FACE);
+    return faces;
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+}
+
+/** `image` with its face's picture read, if the face is one (pages/card-image.ts, `CardImage`): the copy the pages show. */
+async function withPicture(parts: VisitorParts, image: CardImage): Promise<CardImage> {
+  if (!isPicture(image.face)) return image;
+  const { sha256 } = image.face;
+  let copy;
+  try {
+    copy = await parts.faces.pageCopy(sha256);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  if (copy === null) throw new Internal("faces", new Error("a listed face's picture is not in the bucket"));
+  return { ...image, picture: await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT) };
+}
+
 /**
  * Which kind of page a path is, for the log and the counts (spec/counts.md,
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face_picture" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
   if (CARD_IMAGE.test(pathname)) return "card_image";
+  if (FACE_PICTURE.test(pathname)) return "face_picture";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -126,6 +160,9 @@ function kindOf(pathname: string): Kind {
 
 /** The path of a card's link preview image: /p/<short ID>/card.png. */
 const CARD_IMAGE = /^\/p\/([^/]+)\/card\.png$/;
+
+/** The path of a face's picture as the page of a card shows it (pages/proof-card.ts, `facePicturePath`): /faces/<SHA-256>.png. */
+const FACE_PICTURE = /^\/faces\/([0-9a-f]{64})\.png$/;
 
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
@@ -191,10 +228,11 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   if (short === null) return page(site, 404, proofMissing(site, typed));
   const found = await ask(() => parts.pageData.cards(short));
   if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
+  const faces = await facesOfCards(parts, found.cards);
   try {
-    const image = cardImageOf(found);
+    const image = cardImageOf(found, faces);
     const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
-    return page(site, 200, proofPage(site, short, found, preview), { page: "card", shortId: short });
+    return page(site, 200, proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -220,8 +258,9 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
   if (short === null || short !== typed) return page(site, 404, notFoundPage());
   const found = await ask(() => parts.pageData.cards(short));
   const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
+  const faces = await facesOfCards(parts, found.cards);
   try {
-    const image = cardImageOf(found);
+    const image = cardImageOf(found, faces);
     if (image === null) return page(site, 404, notFoundPage());
     const now = await cardImageVersion(image);
     if (url.searchParams.get("v") !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
@@ -230,12 +269,32 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
     const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
     const hit = cache === null ? undefined : await cache.match(kept);
     if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
-    const png = await cardImagePng(image);
+    const png = await cardImagePng(await withPicture(parts, image));
     if (cache !== null) await cache.put(kept, new Response(png, { headers }));
     return { status: 200, headers, body: png };
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
+}
+
+/**
+ * `GET /faces/<SHA-256>.png`: the picture of a face as the page of a card
+ * shows it, from this site and not from the data domain, so that the pages'
+ * policy stays at images of this origin (headers.ts, VISITOR_HEADERS). It is
+ * the copy the Worker made when the face was listed (faces.ts,
+ * `facePageCopyKey`), named by the SHA-256 of the picture as it was
+ * uploaded: what is at an address never changes, and any cache keeps it for
+ * a year. One that is not in the bucket is the 404 page.
+ */
+async function facePicture(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
+  let copy;
+  try {
+    copy = await parts.faces.pageCopy(FACE_PICTURE.exec(pathname)![1]!);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  if (copy === null) return page(site, 404, notFoundPage());
+  return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, body: copy };
 }
 
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */
@@ -338,6 +397,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     } else if (kind === "home") answer = await home(site, parts);
     else if (kind === "card") answer = await card(site, parts, pathname);
     else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
+    else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);

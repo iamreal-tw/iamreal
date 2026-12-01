@@ -8,7 +8,8 @@
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊，和內政部一樣 |
 | `proof-log.jsonl` | 測試的證明紀錄（場合 `iamreal-test:public:0__________`） |
 | `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
-| `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式 |
+| `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式；`ballots/` 由 `generate-ballots.go` 產生，證明同樣由 `make-proofs.mjs` 產生 |
+| `ballots/` | 另一份資料：合成的一份全部選票（測試的投票場合 2026-12），四張票都帶真的證明，給 `ballots_e2e_test.go` 用；它自己的拋棄式金鑰和清冊存檔，見下面「卡面票選」 |
 | `card-proofs/` | 另一份資料：十三次過卡的請求，每一次都帶真的證明，給 `worker/` 從題目走到證明紀錄的測試（`worker/test/records-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
 
 ## 存檔
@@ -46,3 +47,40 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 提交的這一份是電路的原始碼搬進 `circuits/` 之前做的，`circuits-commit` 寫的是先前的私有程式庫的 `497b610c64a3e598ccc769f39e886d1d5ca889ed`。搬進 `circuits/` 時原始碼相同（ADR-0038），電路檔和驗證金鑰都沒變，所以沒有重新產生。
 
 每次執行的金鑰、題目和證明都不同，測試照樣通過。
+
+## 卡面票選
+
+`ballots/` 是合成的一份全部選票，投票場合是測試的 2026-12（`iamreal-test:faces-2026-12:0___`）：兩張卡片、四張票，每一張都帶真的證明，不是測試網站收到的票。發證金鑰、卡片金鑰和清冊都是當場產生的拋棄式金鑰和合成的資料，和上面的證明紀錄用的不是同一組。
+
+| 檔案 | 內容 |
+|---|---|
+| `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰，`-test-issuers ballots` 讀它們 |
+| `crl/` | 清冊存檔：兩份清冊和索引 `index.jsonl` |
+| `log/` | 全部選票的目錄：`0000000000000000.jsonl` 和 `result.json` |
+| `circuits-commit` | 產生時這個程式庫的提交 |
+
+| 清冊 | 金鑰 | 清冊日期 |
+|---|---|---|
+| A `G2-2026121005.crl` | G2 | 2026-12-10 |
+| B `G3-2026122005.crl` | G3 | 2026-12-20 |
+
+照收到的先後：
+
+| # | 卡片 | 卡面 | 日期 | 樹根 | 結果 |
+|---|---|---|---|---|---|
+| 1 | X（G2） | `blue-magpie` | 2026-12-10 | A | 有效，之後改票 |
+| 2 | Y（G3） | `leopard-cat` | 2026-12-20 | B | 有效 |
+| 3 | X | `leopard-cat` | 2026-12-12 | A | 有效，X 算這一張 |
+| 4 | Y | `blue-magpie` | 2026-12-25 | B | `root`（B 的日期加 3 天是 12-23），Y 仍然算第 2 張 |
+
+票數：`leopard-cat` 2 票；投過票的卡片有兩張。`result.json` 裡每張卡面的票數（`faces`）和卡片數（`cards`）是 `generate-ballots.go` 寫死的這兩個數字，不是指令算出來的；票的張數（`ballots`）和檔案的 SHA-256 是產生器自己算的。檔案裡的票照匿名編號排，所以行的順序和上表不同。
+
+產生的方法和上面相同，在程式庫的根目錄：
+
+```
+pnpm install
+bb=$(circuits/find-bb.sh)
+go run ./cmd/iamreal-verify/testdata/generate-ballots.go -bb "$bb" -crs <通用參數目錄>
+```
+
+`make-proofs.mjs` 收到帶 `face` 的一筆時，把它當成一張票：自己照 `spec/ballot.md` 算選票碼，讓卡片簽投票場合字串和選票碼。`generate-ballots.go` 再確認 `make-proofs.mjs` 算的選票碼和 `verifier` 算出的選票碼相同、每一行都是那個月格式正確的票，照匿名編號排序後寫出全部選票和結果檔。每次執行的金鑰、題目和證明都不同，測試照樣通過。

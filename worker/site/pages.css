@@ -88,6 +88,11 @@
   --radius-panel: 12px;
   --radius-card: 4.2% / 6.66%;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
+  --card-shade-light: radial-gradient(130% 105% at 0% 100%, rgb(12 10 28 / 0.86), rgb(12 10 28 / 0.62) 40%, rgb(12 10 28 / 0) 74%), linear-gradient(180deg, rgb(12 10 28 / 0.55), rgb(12 10 28 / 0) 30%);
+  --card-shade-dark: radial-gradient(130% 105% at 0% 100%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.66) 40%, rgb(255 255 255 / 0) 74%), linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0) 30%);
+  --mark-light-card: #D94A72;
+  --mark-light-chip: #1B1B1F;
+  --mark-light-island: #F4F1EA;
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -756,10 +761,6 @@ body.proof_log .download a + a {
   font-size: 18px;
 }
 
-.steps .small {
-  display: block;
-}
-
 /* The home page (home.md; design/DESIGN.md; design/screens/home-desktop.png, home-phone.png) ---------- */
 
 /* As wide as the site: each section runs edge to edge, its content within the navigation bar's edges (.top .bar). */
@@ -813,7 +814,7 @@ body.hang .sr,
   white-space: nowrap;
 }
 
-/* The words: a kicker above each heading, headings broken by hand after a comma (design/DESIGN.md, 字). */
+/* The words: /why's kickers; headings broken by hand after a comma (design/DESIGN.md, 字). */
 body.home .kicker {
   font-size: var(--size-kicker);
   line-height: var(--leading-kicker);
@@ -827,16 +828,6 @@ body.why-page h2.kicker {
   margin: 0;
   font-family: var(--font-body);
   font-weight: var(--weight-body);
-}
-
-/* The brand line above the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
-body.home .kicker.brand {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-  letter-spacing: 0;
-  color: var(--ink);
 }
 
 body.home .line {
@@ -890,142 +881,13 @@ body.home .split {
   align-items: start;
 }
 
-/* Dots: one an account, until the home page is laid out again (design/DESIGN.md, 插圖: no dots; #717), in ink and grey. The grey rings are a pattern on --dot-pitch; the others are SVG, on the same grid. */
+/* /why's dots, until it is laid out again (design/DESIGN.md, 插圖: no dots; #721): grey rings, a pattern on --dot-pitch. */
 body.home .rings {
   background-image: radial-gradient(circle at calc(var(--dot-pitch) / 2) calc(var(--dot-pitch) / 2), transparent 0 3.1px, var(--dot) 3.3px 4.4px, transparent 4.7px);
   background-size: var(--dot-pitch) var(--dot-pitch);
 }
 
-body.home .dot-field {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-body.home .dot-field .proof {
-  fill: var(--ink);
-}
-
-body.home .dot-field .you {
-  fill: var(--you);
-}
-
-body.home .dot-field .you-ring {
-  fill: none;
-  stroke: var(--you);
-  stroke-width: 2;
-  opacity: 0.35;
-  transform: scale(1.25);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-body.home .dot-field .you-patch {
-  fill: var(--bg);
-}
-
-body.home .dot-field .you-label {
-  fill: var(--you);
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: 16px;
-}
-
-/* 第一屏: the words on the left, the drawing on the right (home.md, 第一屏; design/DESIGN.md, 島民證明卡). */
-body.home .hero {
-  padding-top: 64px;
-  padding-bottom: 88px;
-}
-
-body.home .hero .in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--column-gap);
-  align-items: center;
-}
-
-body.home .hero .copy {
-  max-width: 600px;
-}
-
-/* The headline's longer line, seven characters, stays one line where the column is too narrow for it at the headline's size. */
-body.home .hero .headline {
-  font-size: min(var(--size-h1), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 7.3));
-}
-
-body.home .hero .lede {
-  margin-top: 30px;
-}
-
-body.home .hero .actions {
-  gap: 12px 26px;
-  margin: 34px 0 0;
-}
-
-body.home .again {
-  margin-top: 18px;
-  font-size: var(--size-kicker);
-  color: var(--mute);
-}
-
-body.home .needs {
-  margin-top: 6px;
-}
-
-/* The drawing: an example profile, the link under its bio framed in ink, a thin ink line from the link down to an
-   island proof card. Nothing of Threads' own look, nothing beside the account. */
-body.home .hero-figure .drawing {
-  max-width: 520px;
-  margin-left: auto;
-}
-
-body.home .drawing-title {
-  margin-bottom: 10px;
-  font-size: var(--size-small);
-  line-height: var(--leading-small);
-  color: var(--mute);
-}
-
-body.home .hero-figure .profile {
-  width: 70%;
-}
-
-/* From the lower edge of the link's frame, through the profile's own, to the card's upper edge. */
-body.home .hero-figure .join {
-  position: relative;
-  display: block;
-  width: 0;
-  height: 49px;
-  margin: -21px 0 0 140px;
-  border-left: 1.5px solid var(--ink);
-}
-
-body.home .hero-figure .proof-card {
-  width: 86%;
-  margin-left: 14%;
-}
-
-/* 如何取得: the four steps in a row, each under its number. */
-body.home .get .steps {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0 32px;
-  margin-top: 40px;
-}
-
-body.home .get .steps li {
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  padding: 18px 0 0;
-  border-bottom: 0;
-}
-
-body.home .get .after {
-  margin-top: 40px;
-}
-
-/* 為什麼: on the home page a heading and a paragraph; on /why the two example posts beside them. Each of the heading's
+/* /why's 為什麼: the heading and the paragraphs, the two example posts beside them. Each of the heading's
    two lines stays one line (design/DESIGN.md, 字): the left column is wide enough for twelve characters of the
    heading's size on a window as wide as the site (500 of the 1056 the two columns share), and the heading gets
    smaller where the column is narrower than that. */
@@ -1040,11 +902,6 @@ body.home .why .head .heading {
 body.why-page .why .head {
   position: sticky;
   top: 32px;
-}
-
-body.home .more-why {
-  margin-top: 20px;
-  font-size: 16px;
 }
 
 body.home .cases > li {
@@ -1130,496 +987,9 @@ body.home .conclusion {
   margin-top: 80px;
 }
 
-/* 不必公開你是誰 */
-
-/* The sentence of the mechanism: its opening bracket hangs left of the first line only. */
-body.home .claim .line + .line {
-  text-indent: 0;
-}
-
-body.home .how .split {
-  gap: 24px var(--column-gap);
-}
-
-body.home .how .split .lede + .lede {
-  margin-top: 18px;
-}
-
-body.home .claim {
-  display: block;
-  margin: 14px 0 4px;
-  text-indent: -0.5em;
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: 1.6;
-  color: var(--ink);
-}
-
-body.home .flow {
-  position: relative;
-  display: grid;
-  grid-template-columns: 380px minmax(0, 1fr) 300px;
-  align-items: start;
-  margin-top: 72px;
-}
-
-body.home .flow .caption {
-  margin-top: 18px;
-  font-size: 15px;
-  line-height: 1.7;
-}
-
-body.home .flow .caption b {
-  display: block;
-  font-size: 17px;
-  color: var(--ink);
-}
-
-body.home .laptop {
-  position: relative;
-  width: 360px;
-  padding-bottom: 96px;
-}
-
-body.home .screen {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  height: 214px;
-  padding: 16px 22px;
-  background: var(--bg);
-  border: 9px solid var(--ink);
-  border-bottom-width: 14px;
-  border-radius: 14px 14px 4px 4px;
-  color: var(--ink);
-}
-
-body.home .screen p {
-  line-height: 1.4;
-}
-
-body.home .s-brand {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: 13px;
-}
-
-body.home .s-label {
-  margin-top: 10px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-body.home .s-pin {
-  width: 150px;
-  padding: 0 10px;
-  border: 1.5px solid var(--ink);
-  border-radius: 3px;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  line-height: 34px !important;
-  letter-spacing: 0.3em;
-}
-
-body.home .s-run {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--mute);
-}
-
-body.home .s-run i {
-  width: 72px;
-  height: 4px;
-  background: var(--line);
-  box-shadow: inset 43px 0 0 var(--ink);
-}
-
-body.home .base {
-  height: 12px;
-  margin: 0 -24px;
-  background: var(--ink);
-  border-radius: 0 0 12px 12px;
-}
-
-body.home .reader {
-  position: absolute;
-  right: 10px;
-  bottom: 0;
-  width: 118px;
-  height: 30px;
-  background: var(--text);
-  border-radius: 6px;
-}
-
-body.home .reader::before {
-  content: "";
-  position: absolute;
-  left: -70px;
-  top: 14px;
-  width: 70px;
-  border-top: 2px solid var(--text);
-}
-
-body.home .id-card {
-  position: absolute;
-  left: 14px;
-  bottom: 18px;
-  width: 90px;
-  height: 58px;
-  padding: 7px 8px;
-  background: var(--you);
-  border-radius: 6px;
-}
-
-body.home .id-card .chip {
-  display: block;
-  width: 16px;
-  height: 13px;
-  background: var(--soft);
-  border-radius: 3px;
-}
-
-body.home .id-card .stripe {
-  display: block;
-  width: 54px;
-  height: 5px;
-  margin-top: 6px;
-  background: var(--ink);
-  border-radius: 1px;
-}
-
-body.home .id-card .stripe.short {
-  width: 36px;
-  margin-top: 4px;
-}
-
-/* The dashed arrow from the computer to the proof log: what is sent. */
-body.home .sent {
-  position: relative;
-  padding: 70px 20px 0 36px;
-}
-
-body.home .sent::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 14px;
-  top: 140px;
-  border-top: 2px dashed var(--ink);
-}
-
-body.home .sent::after {
-  content: "";
-  position: absolute;
-  right: 4px;
-  top: 134px;
-  border: 7px solid transparent;
-  border-left: 12px solid var(--ink);
-}
-
-body.home .sent .label {
-  position: relative;
-  margin-bottom: 10px;
-  font-weight: 700;
-  font-size: 17px;
-  color: var(--ink);
-}
-
-body.home .sent .caption {
-  position: relative;
-  max-width: 356px;
-}
-
-/* The island proof card (src/pages/proof-card.ts), over the dashed line. */
-body.home .sent-card {
-  position: relative;
-  width: min(356px, 100%);
-}
-
-body.home .log-mock {
-  padding: 14px 16px 10px;
-  background: var(--bg);
-  border: 1.5px solid var(--ink);
-  border-radius: 10px;
-}
-
-body.home .log-title {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink);
-}
-
-body.home .log-mock .row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-}
-
-body.home .log-mock .row:last-child {
-  border-bottom: 0;
-}
-
-/* The first row, as a row of 所有島民證明: the day, then the beginning of the scoped ID; no account. */
-body.home .log-mock .first {
-  gap: 0;
-  font-size: 12px;
-  white-space: nowrap;
-  color: var(--text);
-}
-
-body.home .log-mock .first time {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-body.home .log-mock .row i {
-  width: 70px;
-  height: 7px;
-  background: var(--line);
-  border-radius: 2px;
-}
-
-body.home .log-mock .row i.mid {
-  width: 54px;
-}
-
-body.home .log-mock .row i.long {
-  width: 82px;
-}
-
-body.home .log-mock .row i.end {
-  width: 96px;
-  margin-left: auto;
-}
-
-body.home .viewers {
-  display: flex;
-  justify-content: space-around;
-  align-items: end;
-  height: 46px;
-  margin-top: 30px;
-}
-
-body.home .viewers span {
-  position: relative;
-  border: 1.5px solid var(--mute);
-}
-
-body.home .viewers span::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 100%;
-  height: 26px;
-  margin-bottom: 4px;
-  border-left: 1.5px dashed var(--mute);
-}
-
-body.home .viewers .phone {
-  width: 20px;
-  height: 34px;
-  border-radius: 4px;
-}
-
-body.home .viewers .laptop-icon {
-  width: 42px;
-  height: 28px;
-  border-radius: 3px 3px 0 0;
-  box-shadow: 0 5px 0 -1px var(--mute);
-}
-
-body.home .viewers .window {
-  width: 40px;
-  height: 32px;
-  border-top-width: 6px;
-  border-radius: 3px;
-}
-
-body.home .checks {
-  display: grid;
-  gap: 2px;
-  margin: 6px 0 8px;
-}
-
-body.home .checks li {
-  padding-left: 1.4em;
-  text-indent: -1.4em;
-}
-
-body.home .see {
-  margin-top: 28px;
-  font-size: 16px;
-}
-
-body.home .tenets {
-  margin-top: 88px;
-  border-top: 1px solid var(--ink);
-}
-
-body.home .tenets > div {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 40px;
-  padding: 22px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-body.home .tenets dt {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: 1.6;
-  color: var(--ink);
-}
-
-body.home .tenets dd {
-  max-width: 34em;
-}
-
-body.home .limit {
-  display: grid;
-  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-  gap: 64px;
-  align-items: end;
-  margin-top: 72px;
-}
-
-body.home .limit p + p {
-  margin-top: 1.85em;
-}
-
-/* 一起能改變什麼: on the home page it ends with the crowd; on /why with its closing sentence, which has the room under it. */
-body.home .together {
-  padding-bottom: 56px;
-}
-
+/* /why's 一起能改變什麼 ends with its closing sentence, which has the room under it. */
 body.why-page .together {
   padding-bottom: 0;
-}
-
-body.home .together .head {
-  max-width: 760px;
-}
-
-body.home .tally {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 64px;
-  margin-top: 64px;
-}
-
-body.home .stat {
-  display: flex;
-  flex-direction: column;
-  padding-top: 20px;
-  border-top: 2px solid var(--ink);
-}
-
-body.home .stat.recent {
-  border-top-color: var(--ink);
-}
-
-body.home .stat .label {
-  font-size: var(--size-kicker);
-  line-height: var(--leading-kicker);
-  color: var(--mute);
-}
-
-/* The big numbers: room under the comma for the next line (design/DESIGN.md, 字). */
-body.home .stat .number {
-  margin-top: 6px;
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-figure);
-  line-height: var(--leading-figure);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-body.home .stat.recent .number {
-  color: var(--ink);
-}
-
-body.home .stat .unit {
-  margin-top: 24px;
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 1.5;
-  color: var(--ink);
-}
-
-body.home .ratio {
-  grid-column: 1 / -1;
-  display: block;
-  width: 100%;
-  height: 12px;
-  margin-top: 40px;
-}
-
-body.home .ratio .track {
-  fill: var(--line);
-}
-
-body.home .ratio .part {
-  fill: var(--ink);
-}
-
-body.home .ratio-key {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 24px;
-  margin-top: 10px;
-  font-size: var(--size-small);
-  color: var(--mute);
-}
-
-body.home .ratio-key i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 8px;
-  border-radius: 50%;
-}
-
-body.home .ratio-key .part {
-  background: var(--ink);
-}
-
-body.home .ratio-key .track {
-  background: var(--line);
-}
-
-body.home .tally .note {
-  grid-column: 1 / -1;
-  margin-top: 18px;
-}
-
-/* The crowd: as wide as the site, faded at the top and the bottom. */
-body.home .crowd {
-  position: relative;
-  max-width: calc(var(--max-width) + 2 * var(--gutter));
-  height: calc(17 * var(--dot-pitch));
-  margin: 40px auto 0;
-  overflow: hidden;
-  mask-image: linear-gradient(0deg, transparent, var(--ink) 22%, var(--ink) 78%, transparent);
-}
-
-body.home .crowd .rings {
-  position: absolute;
-  inset: 0;
 }
 
 /* The foundation and what is built on it, from left to right in the order they are numbered (design/DESIGN.md, 元件, 地基;
@@ -1709,9 +1079,498 @@ body.home .closing {
   color: var(--ink);
 }
 
-/* 常見問題: each question folds (design/DESIGN.md, 元件). The FAQ's questions (body.faq .question) fold the same way. */
-body.home .qa .split {
-  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+/* The home page's six sections (home.md; design/DESIGN.md; design/screens/home-desktop.png, home-phone.png). Each
+   section is laid out its own way (design/DESIGN.md, 版面); every drawing is hidden from a screen reader, which reads
+   its figure's one sentence (body.home .sr). Nothing moves. */
+
+body.home .again {
+  margin-top: 14px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+body.home .more {
+  margin-top: 22px;
+  font-size: 16px;
+}
+
+/* 第一屏: the words on the left, the drawing, the two lines and the link for a holder on the right. */
+body.home .hero {
+  padding-top: 64px;
+  padding-bottom: 72px;
+}
+
+body.home .hero .in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--column-gap);
+  align-items: center;
+}
+
+/* The headline's longer line, seven characters, stays one line where the column is too narrow for it at the headline's size. */
+body.home .hero .headline {
+  margin: 0;
+  font-size: min(var(--size-h1), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 7.3));
+}
+
+body.home .hero .lede {
+  margin-top: 28px;
+}
+
+body.home .hero .actions {
+  margin: 34px 0 0;
+}
+
+body.home .hero .side {
+  max-width: 560px;
+  margin-left: auto;
+}
+
+/* The drawing (design/DESIGN.md, 島民證明卡, 首頁第一屏的圖): the profile above, the card under it, as wide as each
+   other; two thin ink lines from the two ends of the link's frame open down to the card's upper corners, and between
+   them nothing, so the profile's frame shows. The lines are the diagonals of two boxes hung from the frame: the left
+   one as wide as the profile's border and padding (21px), the right one the rest of the drawing's width, both as high
+   as from the frame down to the card (the profile's padding and border, and the room between). */
+body.home .hero-figure .drawing {
+  container-type: inline-size;
+}
+
+body.home .drawing-title {
+  margin-bottom: 10px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+body.home .hero-figure .profile {
+  padding: 20px;
+}
+
+body.home .hero-figure .link-row.boxed {
+  position: relative;
+  width: 78cqw;
+  font-size: min(15px, 3.7cqw);
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+body.home .hero-figure .link-row.boxed::before,
+body.home .hero-figure .link-row.boxed::after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 2px);
+  height: 53px;
+}
+
+body.home .hero-figure .link-row.boxed::before {
+  right: calc(100% + 2px);
+  width: 21px;
+  background: linear-gradient(to top left, transparent calc(50% - 0.75px), var(--ink) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+
+body.home .hero-figure .link-row.boxed::after {
+  left: calc(100% + 2px);
+  width: calc(100cqw - 78cqw - 21px);
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--ink) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+
+body.home .hero-figure .proof-card {
+  margin-top: 32px;
+}
+
+body.home .hero .intro {
+  margin-top: 28px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+/* 現在有幾張: the number in a sentence on the left, three cards fanned out on the right. */
+body.home .tally .in {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--column-gap);
+  align-items: center;
+}
+
+body.home .stat {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  color: var(--ink);
+}
+
+body.home .stat .label {
+  display: block;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+
+/* The big number: room under the comma for the next line (design/DESIGN.md, 字). */
+body.home .stat .number {
+  font-size: var(--size-figure);
+  line-height: var(--leading-figure);
+  font-variant-numeric: tabular-nums;
+}
+
+body.home .stat .unit {
+  margin-left: 6px;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+
+body.home .tally .recent {
+  margin-top: 18px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+body.home .tally .note {
+  margin-top: 22px;
+  font-size: 16px;
+}
+
+body.home .fan .cards {
+  position: relative;
+  aspect-ratio: 10 / 6.4;
+}
+
+body.home .fan .cards > div {
+  position: absolute;
+  width: 62%;
+}
+
+body.home .fan .left {
+  top: 16%;
+  left: 0;
+  transform: rotate(-8deg);
+}
+
+body.home .fan .right {
+  top: 9%;
+  right: 0;
+  transform: rotate(7deg);
+}
+
+body.home .fan .front {
+  z-index: 1;
+  top: 4%;
+  left: 19%;
+  transform: rotate(-2deg);
+}
+
+body.home .fan .example {
+  margin-top: 18px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+/* 三個步驟: three in a row, each its small picture above its number and title. */
+body.home .three-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--column-gap);
+  margin-top: 40px;
+}
+
+body.home .three-steps > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 12px;
+  align-content: start;
+}
+
+body.home .get .pic {
+  grid-column: 1 / -1;
+  margin-bottom: 20px;
+}
+
+body.home .get .n {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+body.home .get h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+body.home .get h3 + * {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+body.home .get .needs li {
+  position: relative;
+  padding-left: 16px;
+}
+
+body.home .get .needs li::before {
+  content: "";
+  position: absolute;
+  top: 0.75em;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+body.home .get .needs .or {
+  display: block;
+  font-size: var(--size-small);
+  color: var(--mute);
+}
+
+/* The small pictures: a panel on the soft grey; their words no smaller than the text under them. */
+body.home .get .draw {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 110px;
+  border-radius: var(--radius-panel);
+  background: var(--soft);
+}
+
+/* 1: the red citizen digital certificate, and a phone with the arcs of the reading. */
+body.home .card-phone {
+  gap: 10px;
+}
+
+body.home .card-phone .id-card {
+  width: 62px;
+  height: 40px;
+  border-radius: 5px;
+  background: var(--you);
+  transform: rotate(-6deg);
+}
+
+body.home .card-phone .phone {
+  position: relative;
+  width: 36px;
+  height: 64px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+body.home .card-phone .phone i {
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  width: 12px;
+  height: 18px;
+  margin-top: -9px;
+  border: 2px solid var(--ink);
+  border-width: 0 2px 0 0;
+  border-radius: 0 50% 50% 0;
+}
+
+body.home .card-phone .phone i + i {
+  left: 10px;
+  width: 16px;
+  height: 28px;
+  margin-top: -14px;
+}
+
+/* 2: the box with @alice in it, and a caret that does not blink. */
+body.home .field {
+  gap: 2px;
+}
+
+body.home .field .typed {
+  padding: 8px 4px 8px 14px;
+  border: 2px solid var(--ink);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: var(--bg);
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.home .field .caret {
+  align-self: stretch;
+  width: 14px;
+  margin: 31px 0;
+  border: 2px solid var(--ink);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: linear-gradient(to right, var(--ink) 0 2px, var(--bg) 2px) no-repeat 0 50% / 100% 60%, var(--bg);
+}
+
+/* 3: an avatar, @alice, and the link framed in raspberry red. */
+body.home .get .draw.holder {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-content: center;
+  gap: 8px 8px;
+}
+
+body.home .holder .avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--line);
+  align-self: center;
+}
+
+body.home .holder b {
+  font-size: 17px;
+  color: var(--ink);
+}
+
+body.home .holder .link {
+  grid-column: 1 / -1;
+  padding: 1px 12px;
+  border: 2px solid var(--you);
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--you);
+}
+
+/* 不必公開你是誰: the heading on the left, the two lines and the link on the right; no picture. */
+body.home .unseen .in {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 24px var(--column-gap);
+  align-items: start;
+}
+
+body.home .public > div {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 0 12px;
+  padding: 6px 0;
+}
+
+body.home .public dt {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* 為什麼: the words on the left, the example thread on the right. */
+body.home .reason .in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 40px var(--column-gap);
+  align-items: start;
+}
+
+/* The brand line, fourteen characters, stays one line: smaller where the column is too narrow for it. */
+body.home .reason .heading {
+  font-size: min(var(--size-heading), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 14.3));
+}
+
+body.home .reason .heading + .lede {
+  margin-top: 24px;
+}
+
+body.home .post {
+  padding: 22px 22px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+}
+
+/* Every avatar the same plain circle (design/DESIGN.md, 插圖). */
+body.home .post .avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+body.home .op {
+  display: flex;
+  gap: 14px;
+  padding-bottom: 14px;
+}
+
+body.home .op .kind {
+  font-size: var(--size-small);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.home .op .said {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+body.home .op .count,
+body.home .post .rest {
+  margin-top: 8px;
+  font-size: var(--size-small);
+  color: var(--mute);
+}
+
+/* A comment: its avatar, a grey bar for its account, its words; beside three of them a small card with no words. The
+   others are not drawn any other way (design/DESIGN.md, 插圖). */
+body.home .replies li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+body.home .replies li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+body.home .replies .who {
+  display: block;
+  width: 48px;
+  height: 6px;
+  margin-bottom: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+body.home .replies p {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+body.home .replies .proof-card {
+  flex: none;
+  width: 60px;
+}
+
+body.home .post .rest {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+body.home .thread .caption {
+  margin-top: 14px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+/* 常見問題: each question folds (design/DESIGN.md, 元件); the FAQ's questions (body.faq .question) fold the same way. */
+body.home .qa .questions {
+  max-width: 820px;
+  margin-top: 32px;
 }
 
 body.home .questions details {
@@ -1720,6 +1579,149 @@ body.home .questions details {
 
 body.home .questions details:last-child {
   border-bottom: 1px solid var(--line);
+}
+
+body.home .questions details > p,
+body.home .questions details > ul {
+  max-width: 38em;
+  padding-bottom: 14px;
+  font-size: 16px;
+}
+
+body.home .more-qa {
+  margin-top: 20px;
+  font-size: 16px;
+}
+
+/* 結尾: the heading, the button, the link for a holder; under them a row of cards running off both sides. */
+body.home .end {
+  overflow: hidden;
+}
+
+body.home .end .ask {
+  margin-top: 32px;
+}
+
+body.home .end .row {
+  margin: 64px calc(-1 * var(--gutter)) 0;
+}
+
+body.home .end .row .cards {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  padding: 8px 0 24px;
+}
+
+body.home .end .row .proof-card {
+  flex: none;
+  width: 220px;
+}
+
+@media (width < 760px) {
+  body.home .hero {
+    padding-top: 32px;
+    padding-bottom: var(--section-phone);
+  }
+
+  body.home .hero .in,
+  body.home .tally .in,
+  body.home .unseen .in,
+  body.home .reason .in {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  body.home .hero .headline {
+    font-size: min(var(--size-h1-phone), calc((100vw - 2 * var(--gutter-phone)) / 9.3));
+  }
+
+  body.home .hero .lede {
+    margin-top: 16px;
+  }
+
+  body.home .hero .actions {
+    margin-top: 24px;
+  }
+
+  body.home .hero .side {
+    max-width: none;
+    margin: 0;
+  }
+
+  body.home .stat .number {
+    font-size: var(--size-figure-phone);
+  }
+
+  body.home .reason .heading {
+    font-size: min(var(--size-heading-phone), calc((100vw - 2 * var(--gutter-phone)) / 14.3));
+  }
+
+  /* A heading on one line on a desktop, broken after its comma on a phone (design/DESIGN.md, 字). */
+  body.home .phone-line {
+    display: block;
+  }
+
+  body.home .stat .label,
+  body.home .stat .unit {
+    font-size: var(--size-h3-phone);
+  }
+
+  body.home .three-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  body.home .three-steps > li {
+    grid-template-columns: 112px auto minmax(0, 1fr);
+  }
+
+  body.home .get .pic {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    margin: 0 8px 0 0;
+  }
+
+  body.home .get .draw {
+    width: 104px;
+    height: 84px;
+  }
+
+  body.home .card-phone .id-card {
+    width: 44px;
+    height: 28px;
+  }
+
+  body.home .card-phone .phone {
+    width: 28px;
+    height: 50px;
+  }
+
+  body.home .field .typed {
+    padding: 6px 2px 6px 8px;
+    font-size: 16px;
+  }
+
+  body.home .field .caret {
+    width: 8px;
+    margin: 22px 0;
+  }
+
+  body.home .holder .link {
+    padding: 0 8px;
+  }
+
+  body.home .end .row {
+    margin: 48px calc(-1 * var(--gutter-phone)) 0;
+  }
+
+  body.home .end .row .cards {
+    gap: 14px;
+  }
+
+  body.home .end .row .proof-card {
+    width: 140px;
+  }
 }
 
 body.home .questions summary,
@@ -1760,68 +1762,7 @@ body.faq .question[open] summary::after {
   transform: rotate(-135deg);
 }
 
-body.home .questions details > p,
-body.home .questions details > ul {
-  max-width: 38em;
-  padding-bottom: 14px;
-  font-size: 16px;
-}
-
-body.home .more-qa {
-  margin-top: 20px;
-  font-size: 16px;
-}
-
-/* 結尾 */
-body.home .end .lede {
-  margin-top: 24px;
-}
-
-body.home .ask {
-  margin-top: 32px;
-}
-
-/* The steps of 如何取得. */
-body.home .steps {
-  gap: 0;
-  border-top: 1px solid var(--ink);
-}
-
-body.home .steps li {
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 0;
-  padding: 18px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-}
-
-body.home .steps .n {
-  font-size: 22px;
-  line-height: 1.4;
-}
-
-body.home .steps b {
-  font-family: var(--font-body);
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--ink);
-}
-
-body.home .steps .small {
-  margin-top: 4px;
-  font-size: 15px;
-  line-height: 1.75;
-  color: var(--text);
-}
-
-body.home .after {
-  display: grid;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-/* The home page on a phone (design/DESIGN.md, 版面): one column; the first screen's dots under the headline. */
+/* The home page and /why on a phone (design/DESIGN.md, 版面): one column. */
 @media (width < 760px) {
   body.home .in {
     padding: 0;
@@ -1843,15 +1784,6 @@ body.home .after {
     font-size: var(--size-kicker-phone);
   }
 
-  body.home .kicker.brand {
-    font-size: var(--size-h3-phone);
-  }
-
-  body.home .claim,
-  body.home .tenets dt {
-    font-size: var(--size-lead-phone);
-  }
-
   body.home .closing {
     font-size: var(--size-h3-phone);
     margin-top: 56px;
@@ -1862,71 +1794,7 @@ body.home .after {
     width: 100%;
   }
 
-  body.home .hero {
-    padding-top: 20px;
-    padding-bottom: 48px;
-  }
-
-  body.home .hero .in {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    align-items: stretch;
-  }
-
-  body.home .hero .copy {
-    display: contents;
-  }
-
-  body.home .hero .kicker {
-    order: 1;
-  }
-
-  body.home .hero .headline {
-    order: 2;
-    font-size: min(var(--size-h1-phone), calc((100vw - 2 * var(--gutter-phone)) / 9.3));
-  }
-
-  body.home .hero-figure {
-    order: 3;
-    margin-top: 28px;
-  }
-
-  body.home .hero-figure .drawing {
-    margin-left: 0;
-  }
-
-  /* As wide as the screen: a test site's longer address stays on one line. */
-  body.home .hero-figure .profile {
-    width: 100%;
-  }
-
-  body.home .hero-figure .proof-card {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  body.home .hero .lede {
-    order: 4;
-  }
-
-  body.home .hero .actions {
-    order: 5;
-    margin-top: 28px;
-  }
-
-  body.home .hero .again {
-    order: 6;
-  }
-
-  body.home .hero .needs {
-    order: 7;
-  }
-
   body.home .split,
-  body.home .qa .split,
-  body.home .limit,
-  body.home .tally,
   body.home .stack {
     grid-template-columns: minmax(0, 1fr);
     gap: 40px;
@@ -1949,113 +1817,12 @@ body.home .after {
     font-size: min(var(--size-heading-phone), calc((100vw - 2 * var(--gutter-phone)) / 14.3));
   }
 
-  body.home .get .steps {
-    grid-template-columns: minmax(0, 1fr);
-    margin-top: 28px;
-  }
-
-  body.home .get .steps li {
-    grid-template-columns: 36px minmax(0, 1fr);
-    padding: 18px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  body.home .get .after {
-    margin-top: 18px;
-  }
-
   body.home .strip {
     max-width: 55%;
   }
 
   body.home .conclusion {
     margin-top: 48px;
-  }
-
-  body.home .flow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    margin-top: 40px;
-  }
-
-  body.home .laptop {
-    width: min(320px, 100%);
-  }
-
-  body.home .base {
-    margin: 0 -10px;
-  }
-
-  body.home .sent {
-    padding: 40px 0 56px;
-  }
-
-  body.home .sent::before {
-    left: 24px;
-    right: auto;
-    top: 0;
-    bottom: 14px;
-    border-top: 0;
-    border-left: 2px dashed var(--ink);
-  }
-
-  body.home .sent::after {
-    left: 18px;
-    right: auto;
-    top: auto;
-    bottom: 0;
-    border: 7px solid transparent;
-    border-top: 12px solid var(--ink);
-  }
-
-  body.home .sent .label,
-  body.home .sent .caption {
-    margin-left: 52px;
-  }
-
-  /* As wide as the screen, so that each checked fact is one line; the dashed line goes behind it. */
-  body.home .sent .sent-card {
-    width: 100%;
-    margin: 14px 0;
-  }
-
-  body.home .tenets {
-    margin-top: 56px;
-  }
-
-  body.home .tenets > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-
-  body.home .limit {
-    gap: 12px;
-    margin-top: 48px;
-  }
-
-  body.home .tally {
-    row-gap: 0;
-    margin-top: 40px;
-  }
-
-  body.home .stat {
-    margin-bottom: 32px;
-  }
-
-  body.home .stat .number {
-    font-size: var(--size-figure-phone);
-  }
-
-  body.home .stat .unit {
-    font-size: 17px;
-  }
-
-  body.home .ratio {
-    margin-top: 0;
-  }
-
-  body.home .crowd {
-    height: calc(11 * var(--dot-pitch));
   }
 
   body.home .stack {
@@ -4351,6 +4118,42 @@ body.proof .stale {
 
 .proof-card .card-account.size-6 {
   font-size: 2.8cqw;
+}
+
+/* A face that is a picture (src/pages/proof-card.ts, PictureFace): the picture covers the card. Over it and under the
+   words, if the face has it, the shade: two gradients of one colour, the opposite of the words' (--card-shade-light under
+   white words, --card-shade-dark under ink ones; proof-card.ts, SHADES, has the same numbers, and
+   src/pages/card-image.ts draws them on the link preview). */
+.proof-card img.face {
+  object-fit: cover;
+}
+
+.proof-card .shade {
+  position: absolute;
+  inset: 0;
+}
+
+.proof-card.ink-light .shade {
+  background: var(--card-shade-light);
+}
+
+.proof-card.ink-dark .shade {
+  background: var(--card-shade-dark);
+}
+
+/* The mark on a face of white words (src/pages/card-image.ts, REVERSED_MARK): a light island, a lighter red card, a near-black chip
+   and line around the island. */
+.proof-card.ink-light .logo-card-body {
+  fill: var(--mark-light-card);
+}
+
+.proof-card.ink-light .logo-chip {
+  fill: var(--mark-light-chip);
+}
+
+.proof-card.ink-light .logo-island-body {
+  fill: var(--mark-light-island);
+  stroke: var(--mark-light-chip);
 }
 
 /* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */

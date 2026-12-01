@@ -21,7 +21,11 @@
     { "tag": "v4", "new_sqlite_classes": ["Starts"] },
     // v5 makes the class of the object that keeps the admin's switch that stops taking card proofs
     // (src/card-proofs-switch.ts): whether it is stopped, which a deploy does not change.
-    { "tag": "v5", "new_sqlite_classes": ["CardProofsSwitch"] }
+    { "tag": "v5", "new_sqlite_classes": ["CardProofsSwitch"] },
+    // v6 makes the class of the object that keeps the list of faces (src/faces.ts): the faces a card can have,
+    // and the settings beside them. Another object than the proof log's, so that clearing the test log, which
+    // gives that one a new name, leaves the list.
+    { "tag": "v6", "new_sqlite_classes": ["Faces"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -70,13 +74,15 @@
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
       // being overloaded stops card proofs from starting through it. CARD_PROOFS_SWITCH: the object that keeps
       // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
-      // does not change, as it does CARD_PROOFS_PAUSED below.
+      // does not change, as it does CARD_PROOFS_PAUSED below. FACES: the object that keeps the list of faces
+      // (#687; src/faces.ts), which neither a rebuild from the proof log nor clearing the test log changes.
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
-          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" }
+          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
+          { "name": "FACES", "class_name": "Faces" }
         ]
       },
       // The public files, downloaded from test-data.iamreal.tw (ADR-0027).

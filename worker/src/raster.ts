@@ -32,6 +32,13 @@ export function colour(hex: string): Colour {
   return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
 }
 
+/** A picture: three bytes a pixel (sRGB), row after row from the top. */
+export interface Pixels {
+  readonly width: number;
+  readonly height: number;
+  readonly rgb: Uint8Array;
+}
+
 /** Twice the signed area of an outline: positive when it goes round clockwise on the screen (y down). */
 function area2(o: Outline): number {
   let a = 0;
@@ -266,6 +273,96 @@ export class Canvas {
     });
   }
 
+  /** Lays the pixels of `from`, a canvas of this size, over this one's by how much of each the shape's outlines cover. */
+  fillFrom(outlines: readonly Outline[], from: Canvas): void {
+    if (from.width !== this.width || from.height !== this.height) throw new Error("raster: a canvas of another size");
+    cover(outlines, this.width, this.height, (at, amount) => {
+      for (let k = 0; k < 3; k++) this.rgb[at * 3 + k] = Math.round(this.rgb[at * 3 + k]! * (1 - amount) + from.rgb[at * 3 + k]! * amount);
+    });
+  }
+
+  /** Calls `see` for every pixel the shape's outlines cover a part of, with the pixel's colour as it is and how much of it is covered. Draws nothing. */
+  under(outlines: readonly Outline[], see: (r: number, g: number, b: number, amount: number) => void): void {
+    cover(outlines, this.width, this.height, (at, amount) => see(this.rgb[at * 3]!, this.rgb[at * 3 + 1]!, this.rgb[at * 3 + 2]!, amount));
+  }
+
+  /**
+   * Draws a picture into the rectangle at (x, y), `w` by `h`, over every
+   * pixel the rectangle touches: each takes the mean of the part of the
+   * picture that falls on it (a box filter both ways), so a picture larger
+   * than the rectangle is made smaller without leaving any of its pixels
+   * out. A pixel at the rectangle's edge is drawn whole, from the picture's
+   * edge: what is drawn is cut to a shape afterwards (`fillFrom`).
+   */
+  picture(picture: Pixels, x: number, y: number, w: number, h: number): void {
+    const left = Math.max(0, Math.floor(x));
+    const right = Math.min(this.width, Math.ceil(x + w));
+    const top = Math.max(0, Math.floor(y));
+    const bottom = Math.min(this.height, Math.ceil(y + h));
+    if (right <= left || bottom <= top) return;
+    const across = spans(left, right, x, picture.width / w, picture.width);
+    const down = spans(top, bottom, y, picture.height / h, picture.height);
+    // Across first: each row of the picture that is used, at the width it is drawn.
+    const columns = right - left;
+    const rows = new Map<number, Float32Array>();
+    const rowOf = (sy: number): Float32Array => {
+      let row = rows.get(sy);
+      if (row === undefined) {
+        row = new Float32Array(columns * 3);
+        const from = sy * picture.width * 3;
+        for (let i = 0; i < columns; i++) {
+          const { first, weights } = across[i]!;
+          let [r, g, b] = [0, 0, 0];
+          for (let j = 0; j < weights.length; j++) {
+            const at = from + (first + j) * 3;
+            const wt = weights[j]!;
+            r += picture.rgb[at]! * wt;
+            g += picture.rgb[at + 1]! * wt;
+            b += picture.rgb[at + 2]! * wt;
+          }
+          row.set([r, g, b], i * 3);
+        }
+        rows.set(sy, row);
+      }
+      return row;
+    };
+    const mixed = new Float32Array(columns * 3);
+    for (let py = top; py < bottom; py++) {
+      const { first, weights } = down[py - top]!;
+      mixed.fill(0);
+      for (let j = 0; j < weights.length; j++) {
+        const row = rowOf(first + j);
+        const wt = weights[j]!;
+        for (let i = 0; i < mixed.length; i++) mixed[i] = mixed[i]! + row[i]! * wt;
+      }
+      // A row of the picture above the ones this row of pixels used is not used again.
+      for (const sy of rows.keys()) if (sy < first) rows.delete(sy);
+      const at = (py * this.width + left) * 3;
+      for (let i = 0; i < mixed.length; i++) this.rgb[at + i] = Math.round(mixed[i]!);
+    }
+  }
+
+  /**
+   * Lays `colour` over every pixel the rectangle at (x, y), `w` by `h`,
+   * touches, by `alpha` of where the pixel's middle is in the rectangle
+   * (0 to 1 across, 0 to 1 down): a CSS gradient of one colour whose stops
+   * differ in how much of it there is.
+   */
+  shade(x: number, y: number, w: number, h: number, c: Colour, alpha: (across: number, down: number) => number): void {
+    const left = Math.max(0, Math.floor(x));
+    const right = Math.min(this.width, Math.ceil(x + w));
+    const top = Math.max(0, Math.floor(y));
+    const bottom = Math.min(this.height, Math.ceil(y + h));
+    for (let py = top; py < bottom; py++) {
+      for (let px = left; px < right; px++) {
+        const a = alpha((px + 0.5 - x) / w, (py + 0.5 - y) / h);
+        if (a <= 0) continue;
+        const at = (py * this.width + px) * 3;
+        for (let k = 0; k < 3; k++) this.rgb[at + k] = Math.round(this.rgb[at + k]! * (1 - a) + c[k]! * a);
+      }
+    }
+  }
+
   /**
    * The shadow of a rectangle with corners of radius `r`, blurred: black
    * laid over every pixel by `opacity` times how far inside the blurred
@@ -300,6 +397,27 @@ export class Canvas {
       }
     }
   }
+}
+
+/**
+ * For each pixel from `from` up to `to` along one direction: which pixels of
+ * a picture fall on it, the first and how much of each, the weights adding up
+ * to 1. The picture starts at `origin` and has `scale` of its pixels to one
+ * of these; what would be before its first pixel or after its last (`size`)
+ * is that pixel.
+ */
+function spans(from: number, to: number, origin: number, scale: number, size: number): { first: number; weights: number[] }[] {
+  const out: { first: number; weights: number[] }[] = [];
+  for (let p = from; p < to; p++) {
+    const a = Math.min(size - 1e-9, Math.max(0, (p - origin) * scale));
+    const b = Math.min(size, Math.max(a + 1e-9, (p + 1 - origin) * scale));
+    const first = Math.floor(a);
+    const last = Math.min(size - 1, Math.ceil(b) - 1);
+    const weights: number[] = [];
+    for (let s = first; s <= last; s++) weights.push((Math.min(b, s + 1) - Math.max(a, s)) / (b - a));
+    out.push({ first, weights });
+  }
+  return out;
 }
 
 /** The error function, to about seven places (Abramowitz and Stegun, 7.1.26). */

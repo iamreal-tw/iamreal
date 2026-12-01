@@ -9,7 +9,10 @@
 // <work dir>/output.json (per record: the root of its tree, built here with
 // the reference tree of circuits/, the declaration code computed here from
 // the scope string, the record's accounts and its challenge, and the
-// nullifier) and <work dir>/record-<n>.proof.
+// nullifier) and <work dir>/record-<n>.proof. A record with a `face` is a
+// ballot (generate-ballots.go): its code, still under declaration_code in
+// the output, is the ballot code of the scope string, the face and the
+// challenge.
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
 // circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
@@ -56,15 +59,27 @@ const VK_SHA256 = {
 // list, and the challenge. Written here: circuits/ computes no declaration
 // code (its tests read the answers of spec/vectors/declaration-code.json).
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-function declarationCode({ scopeString, accounts, challenge }) {
-  const lines = ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge];
+// codeOf returns letter followed by the first 30 characters of the base32
+// of SHA-256 of the lines joined by LF.
+function codeOf(letter, lines) {
   const digest = createHash("sha256").update(lines.join("\n"), "utf8").digest();
   let bits = "";
   for (const b of digest) bits += b.toString(2).padStart(8, "0");
   bits = bits.padEnd(Math.ceil(bits.length / 5) * 5, "0");
   let out = "";
   for (let i = 0; i < bits.length; i += 5) out += CROCKFORD[parseInt(bits.slice(i, i + 5), 2)];
-  return Buffer.from("D" + out.slice(0, 30), "ascii");
+  return Buffer.from(letter + out.slice(0, 30), "ascii");
+}
+function declarationCode({ scopeString, accounts, challenge }) {
+  return codeOf("D", ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge]);
+}
+
+// The ballot code of spec/ballot.md: the version tag, the vote scope
+// string, the face ID and the challenge. A record of the input with a
+// `face` is a ballot: its scope is a vote scope string and the card signs
+// the ballot code in place of a declaration code.
+function ballotCode({ scopeString, face, challenge }) {
+  return codeOf("V", ["iamreal-ballot-v1", scopeString, face, challenge]);
 }
 
 // current_time: the last second of the challenge's date in Taiwan, in UTC.
@@ -98,7 +113,9 @@ for (const [i, r] of input.records.entries()) {
   for (const s of r.revoked) tree.insert(BigInt("0x" + s));
   const { key, tbs } = cards[r.issuer];
   const smt = tree.proveAbsent(serialOf(tbs));
-  const code = declarationCode({ scopeString: input.scope, accounts: r.accounts, challenge: r.challenge });
+  const code = r.face !== undefined
+    ? ballotCode({ scopeString: input.scope, face: r.face, challenge: r.challenge })
+    : declarationCode({ scopeString: input.scope, accounts: r.accounts, challenge: r.challenge });
   const inputs = noirCardProofInputs({
     chain: chainCase({ ca: issuers[r.issuer], tbs, currentTime: currentTime(r.challenge), smt }),
     key, scope: Buffer.from(input.scope, "ascii"), code,

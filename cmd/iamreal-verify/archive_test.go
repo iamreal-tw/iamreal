@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/iamreal-tw/iamreal/crl"
-	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -207,7 +206,7 @@ func copyTestArchive(t *testing.T) string {
 }
 
 // runArchiveCases runs every case with the proof verifier mk makes.
-func runArchiveCases(t *testing.T, mk func(verifier.Config) (prooflog.ProofVerifier, error), args ...string) {
+func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, error), args ...string) {
 	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +261,7 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (prooflog.ProofVerif
 }
 
 func TestArchive(t *testing.T) {
-	runArchiveCases(t, func(verifier.Config) (prooflog.ProofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
+	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
 }
 
 // The index of testdata/archive is the one its files give.

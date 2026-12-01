@@ -49,7 +49,7 @@
 //    every record valid, the kinds those the screens showed, the card's list
 //    the one step 6 showed last. Then other cards: two cards declaring the
 //    same account (還有別的卡片也宣告了), an answer whose kinds cannot be read
-//    (證明紀錄已經記下這次過卡), and an answer lost after the server appended the
+//    (這次的紀錄已經公開), and an answer lost after the server appended the
 //    record (challenge_used, then the card's state shows the list); a
 //    platform table with Threads only (steps 5 and 6 name the one platform).
 // 6. Checks the response headers, that the page is cross-origin isolated,
@@ -624,6 +624,12 @@ interface ConfirmSeen {
   /** The words in bold ink in the points. */
   heed: string[];
   withdrawStays: boolean;
+  /** One platform: the sentence printed as it is, the date and island ID under it, 帳號不變…; "" or false when not there. */
+  said: string;
+  dated: string;
+  unchanged: boolean;
+  /** A switch with one platform: what anyone can tell afterwards, and what it uses up; "" when not there. */
+  linked: string;
   links: string[];
 }
 
@@ -647,6 +653,10 @@ async function waitConfirm(): Promise<ConfirmSeen> {
     points: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] li')].map((e) => e.innerText)`),
     heed: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] strong.heed')].map((e) => e.innerText)`),
     withdrawStays: await page.eval<boolean>(`!!document.querySelector('[data-withdraw-stays]')`),
+    said: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-sentence]')?.innerText ?? ""`),
+    dated: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-dated]')?.innerText ?? ""`),
+    unchanged: await page.eval<boolean>(`!!document.querySelector('[data-step="confirm"] [data-unchanged]')`),
+    linked: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-linked]')?.innerText ?? ""`),
     links: await linksOnScreen(),
   };
 }
@@ -886,7 +896,7 @@ const lastLine = (daysAgo: number) => (daysAgo === 0 ? C.accounts.last_proof_tod
 /**
  * Step 4 with the card declaring accounts: what it declares ([name, account]; the name "" with one
  * platform), the last card proof, 更新島民證明 and the other actions: with one platform 改成別的帳號 and
- * 收回對 @… 的宣告, with more 修改帳號清單.
+ * 拿掉 @…, with more 修改帳號清單.
  */
 function checkDeclared(label: string, st: AccountsSeen, current: [string, string][], daysAgo: number): void {
   const a = C.accounts;
@@ -903,24 +913,40 @@ function checkDeclared(label: string, st: AccountsSeen, current: [string, string
 }
 
 /**
- * Step 5: the whole list to be signed, each row's platform name and ID and what happens; the points; the buttons.
- * `single`: the one platform's name, when the screens speak of one platform. `platforms`: the names the points
- * give (the one, or each the page knows of the server's table).
+ * Step 5. With one platform (`single`, its name): the sentence the card's page will show, printed as it is, the
+ * date and the island ID under it, and for a switch what anyone can tell afterwards; `want` gives the one row
+ * (its account, and what happens: step 5's kinds of a row). With more: the whole list to be signed, each row's
+ * platform name and ID and what happens. Then the three points and the buttons.
  */
-function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, name: string, account: string, kinds: string[]][], button: string, single: string | null = null, platforms: string[] = single !== null ? [single] : [EXAMPLE_NAME, THREADS_NAME]): void {
+function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, name: string, account: string, kinds: string[]][], button: string, single: string | null = null): void {
   const f = C.confirm;
   const rows = c.rows.map((r) => [r.platform, r.name, r.account, r.kinds]);
-  check(JSON.stringify(rows) === JSON.stringify(want), `${label}: step 5's list ${JSON.stringify(rows)}`);
-  check(c.rows.every((r) => r.id === r.platform), `${label}: step 5 shows each platform's ID beside its name`);
-  check(c.links.length === 0, `${label}: step 5 links to no other page ${JSON.stringify(c.links)}`);
   const empty = want.every((r) => r[3].includes(C.kinds.withdraw));
-  check(c.intro === (empty ? f.intro_withdraw_all : single !== null ? f.intro_public : f.intro), `${label}: step 5's first sentence "${c.intro}"`);
-  check(c.main.includes(today()) && c.main.includes(f.short_id_label), `${label}: step 5, the date, the short ID`);
-  const named = platforms.join(f.platform_separator);
-  const notIdentifiable = fill(f.not_identifiable, { platform: named });
-  const points = empty ? [f.history_stays, notIdentifiable, f.holder_later_withdraw] : [notIdentifiable, fill(f.holder_later, { platform: named, cannot_delete: f.cannot_delete })];
+  check(c.links.length === 0, `${label}: step 5 links to no other page ${JSON.stringify(c.links)}`);
+  if (single !== null) {
+    const [, , account, kinds] = want[0]!;
+    check(want.length === 1 && rows.length === 0, `${label}: step 5, one platform: no list of rows ${JSON.stringify(rows)}`);
+    check(c.intro === (empty ? f.intro_withdraw_all : f.intro_sentence), `${label}: step 5's first sentence "${c.intro}"`);
+    const said = fill(empty ? f.withdrawn : f.sentence, { platform: single, account });
+    check(c.said === said, `${label}: step 5 prints "${c.said}"`);
+    check(c.dated.startsWith(`${today()}・島民編號 `) && c.dated.endsWith(" 開頭"), `${label}: step 5, the date and the island ID "${c.dated}"`);
+    check(c.unchanged === (kinds[0] === C.kinds.unchanged), `${label}: step 5 ${c.unchanged ? "says" : "does not say"} ${f.unchanged}`);
+    const switchHead = C.kinds.switch.split("{previous}")[0]!;
+    const previous = kinds[0]!.startsWith(switchHead) ? kinds[0]!.slice(switchHead.length, -1) : null;
+    const linked = previous === null ? "" : `${fill(f.linked, { previous, account })}${kinds[1]}`;
+    check(c.linked === linked, `${label}: step 5, a switch: "${c.linked}"`);
+  } else {
+    check(JSON.stringify(rows) === JSON.stringify(want), `${label}: step 5's list ${JSON.stringify(rows)}`);
+    check(c.rows.every((r) => r.id === r.platform), `${label}: step 5 shows each platform's ID beside its name`);
+    check(c.intro === (empty ? f.intro_withdraw_all : f.intro), `${label}: step 5's first sentence "${c.intro}"`);
+    check(c.main.includes(today()) && c.main.includes(f.short_id_label), `${label}: step 5, the date, the short ID`);
+    check(c.said === "" && c.linked === "", `${label}: step 5, more than one platform: no sentence printed`);
+  }
+  const points = empty
+    ? [fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private, f.holder_withdraw]
+    : [fill(f.stays, { cannot_delete: f.cannot_delete }), f.private, f.holder];
   check(JSON.stringify(c.points) === JSON.stringify(points), `${label}: step 5's points ${JSON.stringify(c.points)}`);
-  check(JSON.stringify(c.heed) === JSON.stringify(empty ? [] : [f.cannot_delete]), `${label}: step 5, "${f.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
+  check(JSON.stringify(c.heed) === JSON.stringify([f.cannot_delete]), `${label}: step 5, "${f.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
   check(c.listedTogether === (!empty && single === null), `${label}: step 5 ${!empty && single === null ? "says" : "does not say"} the accounts are listed together`);
   check(c.withdrawStays === (!empty && single === null && want.some((r) => r[3].includes(C.kinds.withdraw))), `${label}: step 5, that a withdrawn account's records stay`);
   check(JSON.stringify(c.buttons) === JSON.stringify([C.common.back, button, C.common.cancel]), `${label}: step 5 buttons ${JSON.stringify(c.buttons)}`);
@@ -935,7 +961,7 @@ interface HangSeen {
   shortLook: string;
   shortWhy: string;
   shortLink: string;
-  /** The whole step 6, after 重新掛上連結 when it opened short. */
+  /** The whole step 6, after 重新放上連結 when it opened short. */
   title: string;
   link: string;
   /** What the QR code holds. */
@@ -967,7 +993,7 @@ interface FinishSeen {
   shares: [string, string][];
   /** The call to share: the card's ordinal and the invitation, then the thanks. */
   invite: string[];
-  /** 記得每三個月回來過卡一次 is there. */
+  /** 記得每三個月回來更新島民證明 is there. */
   comeBack: boolean;
   /** Everything withdrawn: that the links can come down. */
   unlink: string;
@@ -1037,7 +1063,7 @@ const finishNow = () =>
 
 /**
  * After the submission, through every screen there is: step 6 (short, then
- * the whole one after 重新掛上連結), 下一步 to the last step, 上一步
+ * the whole one after 重新放上連結), 下一步 to the last step, 上一步
  * back to step 6 as it was left. Ends on step 6, or on the last step when
  * everything was withdrawn. `shots`: the screenshots' prefix.
  */
@@ -1057,13 +1083,13 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
       })`);
       if (shots) await screenshot(`${shots}-6-hang-short`);
       await page.clickButton(C.hang.rehang);
-      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新掛上連結: the whole step 6");
+      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6");
       // 上一步 of the whole step: the short one again; then the whole one again, to go on as before.
       await page.clickButton(C.common.back);
       await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "true" || null`, "上一步: the short step 6 again");
       backToShort = true;
       await page.clickButton(C.hang.rehang);
-      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新掛上連結: the whole step 6 again");
+      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6 again");
     }
     hang = { short, ...s, ...(await hangNow()) };
     if (shots) await screenshot(`${shots}-6-hang`);
@@ -1167,7 +1193,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(h.where.includes(stepLine(6)), `${o.label}: 第 6 步，共 7 步 "${h.where}"`);
   check(h.main.includes(recorded), `${o.label}: step 6, the day it was recorded, unplug`);
   if (mismatch.length > 0) check(h.first === C.done.mismatch, `${o.label}: the difference, first of all "${h.first}"`);
-  // Short for a card proof again with one platform; 重新掛上連結 shows the whole step.
+  // Short for a card proof again with one platform; 重新放上連結 shows the whole step.
   check(h.short === !!o.short, `${o.label}: step 6 ${o.short ? "is" : "is not"} short`);
   if (o.short) {
     check(h.shortTitle === fill(C.hang.still_there_single, { platform: o.single! }), `${o.label}: the short step 6 asks "${h.shortTitle}"`);
@@ -1439,7 +1465,7 @@ await tryStep("a switch on the day of the first declaration (@alice to @alicia: 
   });
 });
 
-await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新掛上連結 and 回到開頭", async () => {
+await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
   const st = await toAccounts();
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);
@@ -1451,7 +1477,7 @@ await tryStep("3 records today: step 4 keeps the list, says so, and offers the c
     hang: document.querySelector('[data-hang-again]')?.getAttribute('href') ?? null,
     hangText: document.querySelector('[data-hang-again]')?.textContent ?? null,
   })`);
-  check(links.open !== null && /^\/p\/[0-9A-Z]{10}$/.test(links.open) && links.hang === links.open.replace("/p/", "/hang/") && links.hangText === C.hang.rehang, `step 4: 打開你的島民證明 and 重新掛上連結 go to the card's pages ${JSON.stringify(links)}`);
+  check(links.open !== null && /^\/p\/[0-9A-Z]{10}$/.test(links.open) && links.hang === links.open.replace("/p/", "/hang/") && links.hangText === C.hang.rehang, `step 4: 打開你的島民證明 and 重新放上連結 go to the card's pages ${JSON.stringify(links)}`);
   check(!(await page.eval<boolean>(`!!document.querySelector('[data-account-field]')`)), "no field to type in");
   await screenshot("daily-limit-4-accounts");
   const signs = componentCount("MakeSignature");
@@ -1765,9 +1791,6 @@ await tryStep("a platform the page does not know: the account kept in the list a
       [THREADS, THREADS_NAME, at("dave"), [K.unchanged]],
     ],
     C.confirm.button_refresh,
-    // The points name the platforms of the server's table the page knows: Threads alone now.
-    null,
-    [THREADS_NAME],
   );
   await screenshot("unknown-5-confirm");
   const submissions: Record<string, unknown>[] = [];
@@ -2060,7 +2083,7 @@ await tryStep("a card's state the page cannot read (no platforms): stopped under
   await screenshot("state-unreadable-3-pin");
 });
 
-await tryStep("a challenge dated another day: stopped under 連上島民證明的伺服器", async () => {
+await tryStep("a challenge dated another day: stopped under 連線", async () => {
   // From the reading on: the page asks for the challenge before the CRL's index (#553), and signs it at step 5.
   const undo = await intercept("*/api/v1/challenges", (p) =>
     page.send("Fetch.fulfillRequest", {
@@ -2079,7 +2102,7 @@ await tryStep("a challenge dated another day: stopped under 連上島民證明�
   await page.clickButton(C.confirm.button_declare);
   const d = await waitDoneOrMessage();
   await undo();
-  check(!d.done && d.item === "server" && d.message === C.stops.date_mismatch, `challenge of another day, under 連上島民證明的伺服器: "${d.message}" (${d.item})`);
+  check(!d.done && d.item === "server" && d.message === C.stops.date_mismatch, `challenge of another day, under 連線: "${d.message}" (${d.item})`);
   const list = await items("progress");
   check(JSON.stringify(list.map((i) => i.state)) === JSON.stringify(["halt", "", "", ""]), `in progress: 停在這裡, then nothing ${JSON.stringify(list.map((i) => i.state))}`);
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again]), "再讀一次卡片 only");
@@ -2328,7 +2351,7 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
     screenshots: "other-cards",
   });
 });
-await tryStep("the answer's kinds the page cannot read: 證明紀錄已經記下這次過卡", async () => {
+await tryStep("the answer's kinds the page cannot read: 這次的紀錄已經公開", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -2353,7 +2376,7 @@ await tryStep("the answer's kinds the page cannot read: 證明紀錄已經記下
   check(seen.length === 1 && Array.isArray(seen[0].kinds), "the server's answer had kinds; the page got a kind it does not know");
 });
 
-await tryStep("a 201 whose body the page cannot read: 證明紀錄已經記下這次過卡, not a failure", async () => {
+await tryStep("a 201 whose body the page cannot read: 這次的紀錄已經公開, not a failure", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -2421,7 +2444,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
 // speaks of more than one: it goes by the platforms the build knows, test-example and threads;
 // the production build's step 1 is checked last.) One card, from its first declaration to
 // everything withdrawn, each by the button step 4 has for it: 下一步 with the field filled,
-// 更新島民證明, 改成別的帳號, 收回對 @… 的宣告.
+// 更新島民證明, 改成別的帳號, 拿掉 @….
 const single = await makeCard({ serial: "0a90567890abcdef1234567890abcdef" });
 /** Steps 1 to 4 with the server's table cut to Threads on its way to the page. */
 async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[] } = {}): Promise<AccountsSeen> {
@@ -2442,7 +2465,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   // The field alone: no line under it, no rules of switching, nothing about who owns the account.
   checkRows("one platform", st.rows, { [THREADS]: [THREADS_NAME, "", []] });
   check(st.title === "你的 Threads 帳號" && st.title === fill(A.title_single, { platform: THREADS_NAME }), `step 4, one platform: the title "${st.title}"`);
-  check(JSON.stringify(st.lead) === JSON.stringify([A.none_yet, "填上你要宣告的 Threads 帳號。"]), `step 4, one platform: ${JSON.stringify(st.lead)}`);
+  check(JSON.stringify(st.lead) === JSON.stringify([A.none_yet, "填上你的 Threads 帳號。"]), `step 4, one platform: ${JSON.stringify(st.lead)}`);
   check(
     !st.main.includes(A.switches_limited) && !st.main.includes(A.one_per_platform) && !st.main.includes(A.fill_one),
     "step 4, one platform, a first declaration: no rules of switching, not the sentences of more than one",
@@ -2453,13 +2476,14 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   await screenshot("single-4-accounts");
   await typeRows({ [THREADS]: "yui" });
   const c = await waitConfirm();
-  checkConfirm("one platform", c, [[THREADS, THREADS_NAME, at("yui"), [K.first]]], C.confirm.button_declare_single, THREADS_NAME);
-  check(c.intro === "按下後，證明紀錄會記下新的證明並公開給所有人：", `step 5, one platform: "${c.intro}"`);
-  check(c.buttons.includes("宣告這個帳號"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
+  checkConfirm("one platform", c, [[THREADS, THREADS_NAME, at("yui"), [K.first]]], C.confirm.button_get, THREADS_NAME);
+  check(c.intro === "按下後，會公開這一句：", `step 5, one platform: "${c.intro}"`);
+  check(c.said === "有人用一張自然人憑證，表示 Threads 的 @yui 是台灣人", `step 5, one platform: "${c.said}"`);
+  check(c.buttons.includes("取得島民證明"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
   await screenshot("single-5-confirm");
   await finish({
     label: "one platform",
-    button: C.confirm.button_declare_single,
+    button: C.confirm.button_get,
     title: C.finish.first,
     card: [[THREADS_NAME, at("yui")]],
     record: [[THREADS_NAME, at("yui"), [K.first]]],
@@ -2469,16 +2493,16 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   });
   // The words of design/copy/card-proof.md, steps 6 and 7, as written there.
   const hangTitle = await page.text("[data-step=\"hang\"] h1");
-  check(hangTitle === "把證明掛上你的 Threads 個人檔案", `step 6, one platform: the heading "${hangTitle}"`);
+  check(hangTitle === "把島民證明放到你的 Threads 個人檔案上", `step 6, one platform: the heading "${hangTitle}"`);
   check((await page.text("[data-why-hang]")) === "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
   check((await page.text("[data-new-card]")) === "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。", "step 6: a new card's new link");
-  check((await page.eval<string>("document.title")) === "把證明掛上你的 Threads 個人檔案", "step 6: the page's title");
+  check((await page.eval<string>("document.title")) === "把島民證明放到你的 Threads 個人檔案上", "step 6: the page's title");
   await page.clickButton(C.common.next);
   await waitStep("done", "the last step");
   check((await page.text("[data-step=\"done\"] h1")) === "恭喜你完成島民證明", "the last step: 恭喜你完成島民證明");
   const invite = await page.text("[data-invite]");
   check(/^這是第 [1-9][0-9,]* 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。$/.test(invite), `the last step: "${invite}"`);
-  check((await page.text()).includes("越久沒過卡，說服力越低。每次過卡，島民證明上的日期就會更新成今天。"), "the last step: why come back");
+  check((await page.text()).includes("越久沒更新島民證明，說服力越低。每次更新，島民證明上的日期就會變成今天。"), "the last step: why come back");
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {
@@ -2526,16 +2550,17 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
   await waitAccounts();
   await typeRows({ [THREADS]: "yui.tw" });
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") }), fill(C.confirm.uses_switch, { switches_left: 4 })]]];
-  checkConfirm("one platform, a switch", await waitConfirm(), want, C.confirm.button_declare_single, THREADS_NAME);
+  const switchButton = fill(C.confirm.button_switch, { account: at("yui.tw") });
+  checkConfirm("one platform, a switch", await waitConfirm(), want, switchButton, THREADS_NAME);
   await screenshot("single-5-confirm-switch");
   await page.clickButton(C.common.back);
   const again = await waitAccounts();
   check(again.mode === "switch" && again.rows[0]?.value === "yui.tw", `上一步: 改成別的帳號 with what was typed (${again.mode}, ${again.rows[0]?.value})`);
   await page.clickButton(C.common.next);
-  checkConfirm("one platform, a switch again", await waitConfirm(), want, C.confirm.button_declare_single, THREADS_NAME);
+  checkConfirm("one platform, a switch again", await waitConfirm(), want, switchButton, THREADS_NAME);
   await finish({
     label: "one platform, 改成別的帳號",
-    button: C.confirm.button_declare_single,
+    button: switchButton,
     title: fill(C.finish.switched, { account: at("yui.tw") }),
     card: [[THREADS_NAME, at("yui.tw")]],
     record: [[THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") })]]],
@@ -2544,13 +2569,13 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
   });
 });
 
-await tryStep("Threads only: 收回對 @yui.tw 的宣告; the next day, the field again with what was withdrawn under it", async () => {
+await tryStep("Threads only: 拿掉 @yui.tw; the next day, the field again with what was withdrawn under it", async () => {
   const st = await toAccountsThreadsOnly();
   checkDeclared("one platform, switched today", st, [["", at("yui.tw")]], 0);
   const withdraw = fill(A.withdraw, { account: at("yui.tw") });
   await page.clickButton(withdraw);
   const button = fill(C.confirm.button_withdraw, { account: at("yui.tw") });
-  check(button === withdraw, "step 5's button is step 4's words: 收回對 @yui.tw 的宣告");
+  check(button === withdraw, "step 5's button is step 4's words: 拿掉 @yui.tw");
   checkConfirm("one platform, withdrawn", await waitConfirm(), [[THREADS, THREADS_NAME, at("yui.tw"), [K.withdraw]]], button, THREADS_NAME);
   await screenshot("single-5-confirm-withdraw");
   const submissions: Record<string, unknown>[] = [];
@@ -2560,7 +2585,7 @@ await tryStep("Threads only: 收回對 @yui.tw 的宣告; the next day, the fiel
   await setDay(day + 1);
   const none = await toAccountsThreadsOnly();
   check(none.state === "nothing" && none.mode === "fill", `everything withdrawn: ${none.state} ${none.mode}`);
-  check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你要宣告的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
+  check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
   checkRows("one platform, withdrawn", none.rows, { [THREADS]: [THREADS_NAME, "", [fill(A.row_withdrawn, { last_declared: at("yui.tw") }), count(1)]] });
   await screenshot("single-4-accounts-nothing");
   await page.clickButton(C.common.cancel);
@@ -2595,7 +2620,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says card proofs are stopped, after 下一步", 15_000);
     check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && componentCount() === reads, "下一步 pressed, stopped by then: still step 1, nothing asked of the component");
 
-    // Stopped after the start: step 2 asks config again and stops under 連上島民證明的伺服器, before the PIN.
+    // Stopped after the start: step 2 asks config again and stops under 連線, before the PIN.
     await setPaused(false);
     await open();
     await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.common.next)}) || null`, "step 1 not stopped: 下一步");
@@ -2603,13 +2628,13 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await waitStep("read", "step 2");
     await setPaused(true);
     const r = await readCard();
-    check(!r.done && r.item === "server" && r.why.startsWith(C.stops.paused), `step 2, stopped on the way: under 連上島民證明的伺服器 "${r.why}" (${r.item})`);
+    check(!r.done && r.item === "server" && r.why.startsWith(C.stops.paused), `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
     await checkNoReport("paused");
     check((await buttonTexts()).includes(C.read.read_again), `step 2, stopped: 再讀一次卡片, as every stop of step 2 ${JSON.stringify(await buttonTexts())}`);
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "step 2, stopped: no PIN field");
     await screenshot("paused-2-read");
 
-    // Stopped between step 4 and the last click: no challenge, its sentence under 連上島民證明的伺服器, 回到開頭 only. The
+    // Stopped between step 4 and the last click: no challenge, its sentence under 連線, 回到開頭 only. The
     // challenge the reading asks for (#553) is turned away, so that step 5 asks for its own.
     await setPaused(false);
     const early = await tooManyOn("*/api/v1/challenges", 503, "busy");
@@ -2626,7 +2651,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     const records = await recordCount();
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
-    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused), `step 5, stopped: under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused), `step 5, stopped: under 連線 "${d.message}" (${d.item})`);
     await checkNoReport("paused");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([A.restart]), `step 5, stopped: 回到開頭 only ${JSON.stringify(await buttonTexts())}`);
     check(refused("paused") && componentCount("MakeSignature") === signs && (await recordCount()) === records, "step 5, stopped: the server answered paused; no second signature, nothing recorded");
@@ -2756,7 +2781,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     await state.undo();
   }
 
-  // The challenge rate limited: under 連上島民證明的伺服器, 回到上一步 and 再試一次; 再試一次 asks again, the card signs, no PIN typed.
+  // The challenge rate limited: under 連線, 回到上一步 and 再試一次; 再試一次 asks again, the card signs, no PIN typed.
   await typeRows({ [THREADS]: "qin" });
   await waitConfirm();
   const challenge = await tooManyOn("*/api/v1/challenges", 429, "rate_limited");
@@ -2765,7 +2790,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     const records = await recordCount();
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
-    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many), `step 5, challenge rate limited: under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many), `step 5, challenge rate limited: under 連線 "${d.message}" (${d.item})`);
     await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.progress.back, C.progress.retry]), `step 5, challenge rate limited: 回到上一步 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
     check(componentCount("MakeSignature") === signs, "step 5, challenge rate limited: no second signature");
@@ -2821,7 +2846,7 @@ await tryStep("the proof log overloaded (the Worker's own 503 busy): the screen 
   try {
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
-    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many) && refused("busy"), `overloaded: as when rate limited, under 連上島民證明的伺服器 "${d.message}" (${d.item})`);
+    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.too_many) && refused("busy"), `overloaded: as when rate limited, under 連線 "${d.message}" (${d.item})`);
     await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.progress.back, C.progress.retry]), `overloaded: 回到上一步 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
   } finally {

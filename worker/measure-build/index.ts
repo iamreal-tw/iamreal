@@ -40,7 +40,7 @@ import { ProofLog as DeployedProofLog, proofLogOf } from "../src/proof-log.ts";
 import { fingerprintLine } from "iamreal-protocol/record.ts";
 import { MEASURE_ROOT, madeUpFields, madeUpFingerprintFile, madeUpLogFile } from "./log.ts";
 
-export { CardProofsSwitch, Counts, Starts } from "../src/index.ts";
+export { CardProofsSwitch, Counts, Faces, Starts } from "../src/index.ts";
 
 /** The deployed proof log's object, and what the measurement reads of it and does to it. */
 export class ProofLog extends DeployedProofLog {

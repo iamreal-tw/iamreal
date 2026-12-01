@@ -86,43 +86,43 @@ describe("stops", () => {
     [{ code: "card", card: "card_error", detail: "76100009" }, "讀卡時發生錯誤（代碼 76100009）。請重新插卡再試一次。", 2],
     [{ code: "card", card: "card_error" }, "讀卡時發生錯誤（代碼 card_error）。請重新插卡再試一次。", 2],
     [{ code: "certificate", problem: "no_certificate" }, COPY.stops.no_certificate, 2],
-    [{ code: "certificate", problem: "expired", notAfter: "2025-03-01" }, "這張卡片的憑證在 2025-03-01 到期，不能過卡。", 3],
-    [{ code: "certificate", problem: "not_yet_valid", notBefore: "2026-12-01" }, "這張卡片的憑證從 2026-12-01 才生效，現在不能過卡。", 3],
+    [{ code: "certificate", problem: "expired", notAfter: "2025-03-01" }, "這張卡片的憑證在 2025-03-01 到期，不能用於島民證明。", 3],
+    [{ code: "certificate", problem: "not_yet_valid", notBefore: "2026-12-01" }, "這張卡片的憑證從 2026-12-01 才生效，現在還不能用於島民證明。", 3],
     [{ code: "certificate", problem: "not_citizen_primary" }, COPY.stops.not_citizen_primary, 3],
     [{ code: "certificate", problem: "unsupported_format" }, COPY.stops.unsupported_format, 3],
-    [{ code: "certificate", problem: "ambiguous_certificate" }, "讀到兩張可以過卡的自然人憑證。請只留下要用的那一張，再讀一次。", 3],
+    [{ code: "certificate", problem: "ambiguous_certificate" }, "讀到兩張可以使用的自然人憑證。請只留下要用的那一張，再讀一次。", 3],
     [{ code: "certificate", problem: "unknown_issuer" }, COPY.stops.unknown_issuer, 3],
     [{ code: "artifact", path: "/crs/bn254_g2.dat" }, COPY.stops.artifact, 4],
     [{ code: "engine", detail: "x" }, COPY.stops.engine, 4],
-    [{ code: "server", server: "network", status: 0 }, "伺服器的回應不正確，現在不能過卡。請稍後再試。（代碼 network）", 4],
+    [{ code: "server", server: "network", status: 0 }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 network）", 4],
     // Also a platform table the device cannot read (config) and a card's state it cannot read (card-state).
-    [{ code: "server", server: "malformed_response", status: 200 }, "伺服器的回應不正確，現在不能過卡。請稍後再試。（代碼 malformed_response）", 4],
-    [{ code: "revocation", problem: { code: "crl_stale", days: 5, maxDays: 3 } }, "內政部的廢止清冊已經 5 天沒有更新，現在不能過卡。", 5],
-    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index" } }, "現在拿不到可用的內政部廢止清冊，不能過卡。請稍後再試。（代碼 crl_unavailable）", 5],
-    [{ code: "revocation", problem: { code: "crl_hash" } }, "現在拿不到可用的內政部廢止清冊，不能過卡。請稍後再試。（代碼 crl_hash）", 5],
-    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, "現在拿不到可用的內政部廢止清冊，不能過卡。請稍後再試。（代碼 crl_unusable）", 5],
+    [{ code: "server", server: "malformed_response", status: 200 }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 malformed_response）", 4],
+    [{ code: "revocation", problem: { code: "crl_stale", days: 5, maxDays: 3 } }, "拿到的內政部資料已經 5 天沒有更新，現在無法確認這張卡片有沒有被停用。", 5],
+    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_unavailable）", 5],
+    [{ code: "revocation", problem: { code: "crl_hash" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_hash）", 5],
+    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_unusable）", 5],
     [{ code: "revocation", problem: { code: "crl_rollback", crlNumber: 1n, highest: 2n } }, COPY.stops.crl_rollback, 5],
     [{ code: "revoked" }, COPY.stops.revoked, 5],
     [{ code: "card_signature" }, "讀卡時發生錯誤（代碼 card_signature）。請重新插卡再試一次。", null],
-    [{ code: "challenge_malformed" }, "伺服器的回應不正確，現在不能過卡。請稍後再試。（代碼 challenge_malformed）", null],
+    [{ code: "challenge_malformed" }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 challenge_malformed）", null],
     [{ code: "challenge_not_today", challengeDate: "2026-11-15", today: "2026-11-16" }, COPY.stops.date_mismatch, null],
     [{ code: "proof_check" }, COPY.stops.proof_check, null],
     [{ code: "server", server: "challenge_unknown", status: 400 }, COPY.stops.challenge_expired, 4],
-    [{ code: "server", server: "root", status: 400 }, "這次過卡沒有被接受（代碼 root），證明紀錄沒有變動。", 4],
-    [{ code: "server", server: "challenge_used", status: 400 }, "這次過卡沒有被接受（代碼 challenge_used），證明紀錄沒有變動。", 4],
-    [{ code: "server", server: "platform", status: 400 }, "這次過卡沒有被接受（代碼 platform），證明紀錄沒有變動。", 4],
-    [{ code: "server", server: "crl_stale", status: 503 }, "內政部的廢止清冊超過 3 天沒有更新，現在不能過卡。", 4],
+    [{ code: "server", server: "root", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 root），沒有公開任何東西。", 4],
+    [{ code: "server", server: "challenge_used", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 challenge_used），沒有公開任何東西。", 4],
+    [{ code: "server", server: "platform", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 platform），沒有公開任何東西。", 4],
+    [{ code: "server", server: "crl_stale", status: 503 }, "伺服器拿到的內政部資料超過 3 天沒有更新，現在不能繼續。", 4],
     // The maintainer stopped taking card proofs, or the server stopped by itself (docs/api/card-proof.md, paused).
     [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, 4],
     // The record rules, when the card's state changed after it was asked.
     // The server's limit of a day, from the card's state (`card-state`'s `daily_limit`): 3 on both sites now.
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再過卡。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再用自然人憑證確認。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。", 4],
     // Without the card's state there is no number to say: the code alone.
     [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
-    [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再更換，整份清單都沒有記下，證明紀錄沒有變動。請再讀一次卡片。", 4],
-    [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有宣告任何帳號，沒有可以收回的，證明紀錄沒有變動。請再讀一次卡片。", 4],
+    [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再改成別的帳號，整份清單都沒有公開。請再讀一次卡片。", 4],
+    [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有對應任何帳號，沒有可以拿掉的帳號，這次沒有公開任何東西。請再讀一次卡片。", 4],
     [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。", 2],
     [{ code: "card", card: "card_error", detail: "no_pin" }, "讀卡時發生錯誤（代碼 no_pin）。請重新插卡再試一次。", 2],
     [{ code: "username", platform: "threads" }, "帳號只能用英文小寫、數字、句點和底線，最多 30 個字。", null],
@@ -131,9 +131,9 @@ describe("stops", () => {
     [{ code: "state" }, "[state]", null],
     [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
     [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再過卡。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再用自然人憑證確認。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。", null],
     // A switch the row says cannot be made: no sentence in the copy for typing one anyway.
     [{ code: "blocked", reason: "switch_limit", platform: "threads" }, "這一列不能改成別的帳號。請填回原本的帳號，或清空。", null],
   ];
@@ -207,11 +207,11 @@ describe("the lists of steps 2 and 5", () => {
   test("the labels are the copy's, in its order", () => {
     assert.deepEqual(
       READ_ITEMS.map((i) => (COPY.read as Record<string, string>)[i.key]),
-      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片上的憑證", "檢查憑證", "連上島民證明的伺服器", "下載內政部的廢止清冊，確認憑證沒有被廢止"],
+      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "連線", "確認這張卡片沒有被停用"],
     );
     assert.deepEqual(
       PROGRESS_ITEMS.map((i) => (COPY.progress as Record<string, string>)[i.key]),
-      ["連上島民證明的伺服器", "卡片簽章", "正在這台裝置計算，產生零知識證明，大約 10 到 30 秒", "送出"],
+      ["連線", "卡片確認", "正在這台裝置上計算，大約 10 到 30 秒", "送出"],
     );
   });
 
@@ -314,14 +314,14 @@ describe("your accounts (step 4)", () => {
     const v = fillOf(accountsView(status([slot(THREADS)], { lastCardProof: null })));
     assert.equal(v.state, "never");
     assert.equal(t(v.title), "你的 Threads 帳號");
-    assert.deepEqual(leadOf(v), ["這張卡片還沒有宣告過帳號。", "填上你要宣告的 Threads 帳號。"]);
+    assert.deepEqual(leadOf(v), ["這張卡片還沒有對應過帳號。", "填上你的 Threads 帳號。"]);
     assert.deepEqual(
       v.rows.map((r) => [r.platform, r.name, r.prefix, r.current, r.editable, r.preview, r.lines.map(t)]),
       [["threads", "Threads", "@", "", true, true, []]],
     );
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
-      ["請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。"],
+      ["請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。"],
     );
     assert.equal(v.dailyLimit, null);
   });
@@ -329,8 +329,8 @@ describe("your accounts (step 4)", () => {
   test("one platform, everything withdrawn: the same screen, with what was withdrawn and the switches left under the field", () => {
     const v = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob", switchCount: 1 })])));
     assert.equal(v.state, "nothing");
-    assert.deepEqual(leadOf(v), ["這張卡片目前沒有宣告任何帳號。", "填上你要宣告的 Threads 帳號。"]);
-    assert.deepEqual(v.rows[0]!.lines.map(t), ["上一次宣告的是 @bob，已經收回。填回 @bob 不算更換。", "更換過 1 次，還可以更換 4 次。"]);
+    assert.deepEqual(leadOf(v), ["這張卡片現在沒有對應任何帳號。", "填上你的 Threads 帳號。"]);
+    assert.deepEqual(v.rows[0]!.lines.map(t), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
       ["請預覽你的 Threads 個人檔案，避免打錯帳號。"],
@@ -345,14 +345,14 @@ describe("your accounts (step 4)", () => {
       v.current.map((c) => [c.name, c.account, c.raw, c.line === null ? null : t(c.line)]),
       [[null, "@alice", false, null]],
     );
-    assert.equal(text(v.last), "上次過卡是 12 天前");
-    assert.equal(t(v.refreshNote), "宣告的帳號不變，把島民證明上的日期更新成今天。");
+    assert.equal(text(v.last), "上次用自然人憑證確認：12 天前");
+    assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的日期更新成今天。");
     assert.equal(v.switchAccount, true);
-    assert.equal(t(v.withdraw!), "收回對 @alice 的宣告");
+    assert.equal(t(v.withdraw!), "拿掉 @alice");
     assert.equal(v.editList, false);
     assert.equal(v.dailyLimit, null);
     // The last card proof today: 今天, not 0 天前.
-    assert.equal(text(declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY }))).last), "上次過卡是今天");
+    assert.equal(text(declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY }))).last), "上次用自然人憑證確認：今天");
   });
 
   test("more than one platform, declared: the accounts by platform, 修改帳號清單 in place of switching and withdrawing", () => {
@@ -372,67 +372,67 @@ describe("your accounts (step 4)", () => {
     const v = editListView(status([slot(EXAMPLE), declared("alice", { switchCount: 1 })]));
     assert.equal(v.state, "declared");
     assert.equal(t(v.title), "你的帳號");
-    assert.deepEqual(leadOf(v), ["這是這張卡片目前宣告的帳號。"]);
+    assert.deepEqual(leadOf(v), ["這是這張卡片現在對應的帳號。"]);
     assert.deepEqual(
       v.rows.map((r) => [r.current, r.lines.map(t)]),
       [
-        ["", ["還沒有宣告過。"]],
-        ["alice", ["更換過 1 次，還可以更換 4 次。"]],
+        ["", ["還沒有填過。"]],
+        ["alice", ["改過 1 次，還可以改 4 次。"]],
       ],
     );
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
-      ["填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
+      ["空白的欄位可以填上帳號，清空就是拿掉，填上別的帳號就算改一次。一張卡片在每個平台終身最多只能改 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
     );
   });
 
   test("more than one platform, never declared or everything withdrawn: the list to fill, as before", () => {
     const never = fillOf(accountsView(status([slot(EXAMPLE), slot(THREADS)], { lastCardProof: null })));
-    assert.deepEqual(leadOf(never), ["這張卡片還沒有宣告過帳號。", "填上你要宣告的帳號，至少一個。沒有要宣告的平台留空白。"]);
+    assert.deepEqual(leadOf(never), ["這張卡片還沒有對應過帳號。", "填上你的帳號，至少一個。沒有要填的平台留空白。"]);
     assert.deepEqual(
       never.rows.map((r) => [r.platform, r.name, r.prefix, r.editable, r.preview, r.lines.map(t)]),
       [
-        ["test-example", EXAMPLE_NAME, "", true, false, ["還沒有宣告過。"]],
-        ["threads", "Threads", "@", true, true, ["還沒有宣告過。"]],
+        ["test-example", EXAMPLE_NAME, "", true, false, ["還沒有填過。"]],
+        ["threads", "Threads", "@", true, true, ["還沒有填過。"]],
       ],
     );
     assert.deepEqual(
       never.notes.map((n) => n.map(t).join("")),
-      ["一張卡片在每個平台只能宣告一個帳號，之後改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
+      ["一張卡片在每個平台只能對應一個帳號，之後可以改成別的帳號。一張卡片在每個平台終身最多只能改 5 次。", "預覽會在新分頁開這個帳號的頁面，讓你小心確認沒有打錯帳號。"],
     );
     const nothing = fillOf(accountsView(status([slot(EXAMPLE), slot(THREADS, { lastDeclared: "bob" })])));
-    assert.deepEqual(leadOf(nothing), ["這張卡片目前沒有宣告任何帳號。", "填上你要宣告的帳號，至少一個。沒有要宣告的平台留空白。"]);
-    assert.deepEqual(nothing.notes[0]!.map(t).join(""), "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。");
+    assert.deepEqual(leadOf(nothing), ["這張卡片現在沒有對應任何帳號。", "填上你的帳號，至少一個。沒有要填的平台留空白。"]);
+    assert.deepEqual(nothing.notes[0]!.map(t).join(""), "空白的欄位可以填上帳號，清空就是拿掉，填上別的帳號就算改一次。一張卡片在每個平台終身最多只能改 5 次。");
   });
 
   test("改成別的帳號: the account now, an empty field, what it does and the switches left after it", () => {
     const v = switchView(status([declared("alice", { switchCount: 1 })]));
     assert.equal(t(v.title), "你的 Threads 帳號");
-    assert.equal(t(v.intro), "這張卡片目前宣告 @alice。");
+    assert.equal(t(v.intro), "這張卡片現在對應 @alice。");
     assert.deepEqual([v.row!.platform, v.row!.current, v.row!.editable, v.row!.preview, v.row!.lines], ["threads", "", true, true, []]);
-    assert.deepEqual(v.lines.map(t), ["改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。"]);
+    assert.deepEqual(v.lines.map(t), ["改了之後，@alice 不再是這張島民證明現在的帳號。", "一張卡片終身最多只能改 5 次，這次之後還可以改 3 次。"]);
     assert.equal(t(v.previewNote!), "請預覽你的 Threads 個人檔案，避免打錯帳號。");
     // The last one.
-    assert.deepEqual(switchView(status([declared("alice", { switchCount: 4 })])).lines.map(t)[1], "用掉最後一次更換。這次之後，這個平台不能再更換。");
+    assert.deepEqual(switchView(status([declared("alice", { switchCount: 4 })])).lines.map(t)[1], "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。");
     // Used up: no field, the reason only.
     const used = switchView(status([declared("alice", { switchCount: 5 })]));
     assert.equal(used.row, null);
-    assert.deepEqual(used.lines.map(t), ["已經更換 5 次，這個平台不能再更換。"]);
+    assert.deepEqual(used.lines.map(t), ["已經改過 5 次，這個平台不能再改成別的帳號。"]);
     assert.equal(used.previewNote, null);
   });
 
   test("the line under each row, by its counts", () => {
-    assert.deepEqual(lines(slot(THREADS)), ["還沒有宣告過。"]);
-    assert.deepEqual(lines(declared("alice")), ["還沒有更換過，還可以更換 5 次。"]);
-    assert.deepEqual(lines(declared("alice", { switchCount: 2 })), ["更換過 2 次，還可以更換 3 次。"]);
+    assert.deepEqual(lines(slot(THREADS)), ["還沒有填過。"]);
+    assert.deepEqual(lines(declared("alice")), ["還沒有改過，還可以改 5 次。"]);
+    assert.deepEqual(lines(declared("alice", { switchCount: 2 })), ["改過 2 次，還可以改 3 次。"]);
     // Withdrawn: the account withdrawn first, then the count.
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["上一次宣告的是 @bob，已經收回。填回 @bob 不算更換。", "更換過 1 次，還可以更換 4 次。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     // 3 or 4 switches: the rest of the 5, on the web too.
-    assert.deepEqual(lines(declared("alice", { switchCount: 3 })), ["更換過 3 次，還可以更換 2 次。"]);
-    assert.deepEqual(lines(declared("alice", { switchCount: 4 })), ["更換過 4 次，還可以更換 1 次。"]);
+    assert.deepEqual(lines(declared("alice", { switchCount: 3 })), ["改過 3 次，還可以改 2 次。"]);
+    assert.deepEqual(lines(declared("alice", { switchCount: 4 })), ["改過 4 次，還可以改 1 次。"]);
     // 5: used up; the row can be cleared.
-    assert.deepEqual(lines(declared("alice", { switchCount: 5 })), ["已經更換 5 次，這個平台不能再更換。", "這一列不能改成別的帳號，可以清空。"]);
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["上一次宣告的是 @bob，已經收回。填回 @bob 不算更換。", "已經更換 5 次，這個平台不能再更換。", "這個平台只能填回 @bob。"]);
+    assert.deepEqual(lines(declared("alice", { switchCount: 5 })), ["已經改過 5 次，這個平台不能再改成別的帳號。", "這一列不能改成別的帳號，可以清空。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "已經改過 5 次，這個平台不能再改成別的帳號。", "這個平台只能填回 @bob。"]);
   });
 
   test("a platform the device does not know: a row as the server sent it, which cannot be changed", () => {
@@ -444,22 +444,22 @@ describe("your accounts (step 4)", () => {
 
   test("3 records today: the accounts as they are, no action, the sentence in place of the buttons", () => {
     const v = declaredOf(accountsView(status([slot(EXAMPLE, { current: "a-b", lastDeclared: "a-b" }), declared("alice")], { lastCardProof: TODAY, dailyLimit: true })));
-    assert.equal(text(v.last), "上次過卡是今天");
+    assert.equal(text(v.last), "上次用自然人憑證確認：今天");
     assert.deepEqual(v.current.map((c) => [c.name, c.account]), [["test-example", "a-b"], ["Threads", "@alice"]]);
     assert.deepEqual([v.switchAccount, v.withdraw, v.editList], [false, null, false]);
-    assert.equal(t(v.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。");
+    assert.equal(t(v.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。");
     // One platform: the title names it.
     assert.equal(t(accountsView(status([declared("alice")], { lastCardProof: TODAY, dailyLimit: true })).title), "你的 Threads 帳號");
     // Everything withdrawn, 3 records today: the rows as they are, nothing to type in.
     const none = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob" })], { lastCardProof: TODAY, dailyLimit: true })));
     assert.ok(none.rows.every((r) => !r.editable && !r.preview && r.lines.length === 0));
     assert.deepEqual(none.notes, []);
-    assert.equal(t(none.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。");
+    assert.equal(t(none.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。");
   });
 
   test("the number in the sentence is the server's limit of a day, not 3", () => {
     for (const n of [1, 3, 20]) {
-      const want = `這張卡片今天已經到了一天 ${n} 次的上限，明天才能再過卡。`;
+      const want = `這張卡片今天已經到了一天 ${n} 次的上限，明天才能再用自然人憑證確認。`;
       const declaredView = declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
       assert.equal(t(declaredView.dailyLimit!), want, `declared, ${n}`);
       const fillView = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob" })], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
@@ -485,15 +485,15 @@ describe("your accounts (step 4)", () => {
     assert.deepEqual([one.oneProof, one.listedTogether], [null, false]);
     assert.deepEqual(beforeView(new Set(["threads"])), one);
     const more = beforeView(new Set(["test-example", "threads"]));
-    assert.equal(t(more.oneProof!), "一張自然人憑證換一張島民證明，上面列出這張卡片宣告的帳號，每個平台最多一個。");
+    assert.equal(t(more.oneProof!), "一張自然人憑證可以取得一張島民證明，上面列出你填的帳號，每個平台最多一個。");
     assert.equal(more.listedTogether, true);
   });
 
   test("step 3: by the platforms the device knows, as step 1; one names it in what the card's signature looks up", () => {
     const one = pinView();
-    assert.deepEqual([t(one.purpose), t(one.signing)], ["按下確認後，卡片會簽章一次，用來查詢這張卡片目前宣告的 Threads 帳號。", "卡片簽章中，接著查這張卡片目前宣告的 Threads 帳號……"]);
+    assert.deepEqual([t(one.purpose), t(one.signing)], ["這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的 Threads 帳號……"]);
     const more = pinView(new Set(["test-example", "threads"]));
-    assert.deepEqual([t(more.purpose), t(more.signing)], ["按下確認後，卡片會簽章一次，用來查詢這張卡片目前宣告的帳號。", "卡片簽章中，接著查這張卡片目前宣告的帳號……"]);
+    assert.deepEqual([t(more.purpose), t(more.signing)], ["這一步只是查這張卡片現在對應哪些帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的帳號……"]);
   });
 
   test("the choice of a way, before step 1: the site's own page for a reader", () => {
@@ -516,101 +516,131 @@ function consequence(rows: ConsequenceRow[], o: Partial<Consequence> = {}): Cons
   return { accounts: rows.filter((r) => r.kind !== "withdraw").map((r) => ({ platform: r.platform, username: r.username })), rows, firstRecord: false, today: TODAY, ...o };
 }
 
-/** Step 5's view: with one platform, its name; with more, the names of the test's table. */
-const cv = (cq: Consequence, single: string | null = null) => confirmView(cq, single, single !== null ? [single] : ["Example", "Threads"]);
+/** Step 5's view: with one platform, its name; null for more than one. The card's short ID of the examples. */
+const cv = (cq: Consequence, single: string | null = null) => confirmView(cq, single, "7K2Q9FM4XD");
 
 describe("confirm (step 5)", () => {
   const rowsOf = (cq: Consequence) => cv(cq).rows.map((r) => [r.name, r.id, r.account, r.lines.map(t)]);
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
+  const POINTS = [
+    "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+  ];
+  const POINTS_WITHDRAW = [
+    "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+  ];
 
-  test("each row: the platform's name and ID, the account, what happens", () => {
+  test("one platform, a first account: the sentence the card's page will show, as it is; the three points; 取得島民證明", () => {
+    const v = cv(consequence([crow({ kind: "first", username: "alice" })], { firstRecord: true }), "Threads");
+    assert.equal(v.intro, "按下後，會公開這一句：");
+    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
+    assert.equal(t(v.printed!.dated), `${TODAY}・島民編號 7K2Q9FM4XD 開頭`);
+    assert.equal(v.printed!.unchanged, false);
+    assert.deepEqual(v.rows, []);
+    assert.equal(v.linked, null);
+    assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
+    assert.deepEqual(pointsOf(v), POINTS);
+    assert.equal(v.button, "取得島民證明");
+    // Declared again after a withdrawal: the same.
+    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })]), "Threads").button, "取得島民證明");
+  });
+
+  test("the words that no record can be deleted are their own part of the first point (shown in bold)", () => {
+    const v = cv(consequence([crow({ kind: "first", username: "alice" })]), "Threads");
+    assert.equal(v.points[0]!.values.cannot_delete, "公開之後無法刪除");
+    const w = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
+    assert.equal(w.points[0]!.values.cannot_delete, "公開之後無法刪除");
+  });
+
+  test("one platform, the account unchanged: 帳號不變，日期更新成今天 under the sentence; 更新島民證明", () => {
+    const v = cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" })]), "Threads");
+    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
+    assert.equal(v.printed!.unchanged, true);
+    assert.deepEqual(pointsOf(v), POINTS);
+    assert.equal(v.button, "更新島民證明");
+  });
+
+  test("one platform, a switch: the new account in the sentence, that anyone can tell the two apart from one card, what it uses up; 改成 @carol.tw", () => {
+    const v = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 3 })]), "Threads");
+    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @carol.tw 是台灣人");
+    assert.deepEqual(v.linked!.map(t), ["改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。", "這次會用掉一次改帳號的機會，之後還可以改 3 次。"]);
+    assert.deepEqual(pointsOf(v), POINTS);
+    assert.equal(v.button, "改成 @carol.tw");
+    // The fifth.
+    const last = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 0 })]), "Threads");
+    assert.equal(t(last.linked![1]!), "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。");
+    // Withdrawn before, another account: a switch from the account withdrawn.
+    const after = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: null, previous: "bob", switchesLeftAfter: 4 })]), "Threads");
+    assert.equal(t(after.linked![0]!), "改了之後，任何人都看得出 @bob 和 @carol.tw 用的是同一張自然人憑證。");
+  });
+
+  test("one platform, everything withdrawn: the other first sentence, the record printed, the withdrawal's points; 拿掉 @alice", () => {
+    const v = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
+    assert.equal(v.intro, "按下後，這張島民證明不再寫著任何帳號：");
+    assert.equal(t(v.printed!.sentence), "拿掉 Threads 的 @alice");
+    assert.equal(v.printed!.unchanged, false);
+    assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
+    assert.deepEqual(pointsOf(v), POINTS_WITHDRAW);
+    assert.equal(v.button, "拿掉 @alice");
+  });
+
+  test("more than one platform: each row with the platform's name and ID, the account, what happens; the same points", () => {
     const cq = consequence([
       crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }),
       crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 1 }),
     ]);
     assert.deepEqual(rowsOf(cq), [
-      [EXAMPLE_NAME, "test-example", "a-b", ["新宣告"]],
-      ["Threads", "threads", "@carol.tw", ["更換，原本是 @alice。", "用掉一次更換，之後還可以更換 1 次。"]],
+      [EXAMPLE_NAME, "test-example", "a-b", ["第一次填上"]],
+      ["Threads", "threads", "@carol.tw", ["改成別的帳號，原本是 @alice。", "這次會用掉一次改帳號的機會，之後還可以改 1 次。"]],
     ]);
-    const v = confirmView(cq, null, ["Example", "Threads"]);
-    assert.equal(v.intro, "按下後，證明紀錄會公開記下這張卡片的帳號清單：");
+    const v = cv(cq);
+    assert.equal(v.intro, "按下後，會公開這張卡片的帳號清單：");
+    assert.equal(v.printed, null);
+    assert.equal(v.linked, null);
     assert.equal(v.listedTogether, true);
     assert.equal(v.withdrawStays, false);
-    // Each platform of the screens named, where one platform would be.
-    assert.deepEqual(pointsOf(v), [
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Example、Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Example、Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
-    ]);
-    assert.equal(v.button, "宣告這份清單");
+    assert.deepEqual(pointsOf(v), POINTS);
+    assert.equal(v.button, "送出這份帳號清單");
     assert.equal(v.date, TODAY);
-  });
-
-  test("the words that no record can be deleted are their own part of the sentence (shown in bold)", () => {
-    const v = cv(consequence([crow({ kind: "first", username: "alice" })]), "Threads");
-    const later = v.points[1]!;
-    assert.equal(later.values.cannot_delete, "所有紀錄公開後無法刪除");
   });
 
   test("the kinds of a row", () => {
     const one = (r: ConsequenceRow) => rowsOf(consequence([r]))[0]![3];
     assert.deepEqual(one(crow({ kind: "refresh", username: "alice", current: "alice" })), ["不變"]);
-    assert.deepEqual(one(crow({ kind: "refresh", username: "bob", current: null })), ["再次宣告，不算更換"]);
-    assert.deepEqual(one(crow({ kind: "withdraw", username: "alice", current: "alice" })), ["收回"]);
+    assert.deepEqual(one(crow({ kind: "refresh", username: "bob", current: null })), ["填回原本的帳號，不用掉次數"]);
+    assert.deepEqual(one(crow({ kind: "withdraw", username: "alice", current: "alice" })), ["拿掉"]);
     // Withdrawn before, another account: a switch from the account withdrawn.
-    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: null, previous: "bob", switchesLeftAfter: 4 })), ["更換，原本是 @bob。", "用掉一次更換，之後還可以更換 4 次。"]);
+    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: null, previous: "bob", switchesLeftAfter: 4 })), ["改成別的帳號，原本是 @bob。", "這次會用掉一次改帳號的機會，之後還可以改 4 次。"]);
     // The third and the fourth: the switches left of the 5.
-    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: "bob", previous: "bob", switchesLeftAfter: 2 })), ["更換，原本是 @bob。", "用掉一次更換，之後還可以更換 2 次。"]);
-    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: "bob", previous: "bob", switchesLeftAfter: 1 })), ["更換，原本是 @bob。", "用掉一次更換，之後還可以更換 1 次。"]);
+    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: "bob", previous: "bob", switchesLeftAfter: 2 })), ["改成別的帳號，原本是 @bob。", "這次會用掉一次改帳號的機會，之後還可以改 2 次。"]);
     // The fifth.
-    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: "bob", previous: "bob", switchesLeftAfter: 0 })), ["更換，原本是 @bob。", "用掉最後一次更換。這次之後，這個平台不能再更換。"]);
+    assert.deepEqual(one(crow({ kind: "switch", username: "carol", current: "bob", previous: "bob", switchesLeftAfter: 0 })), ["改成別的帳號，原本是 @bob。", "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。"]);
     // A platform the device does not know: the account as the server sent it, unchanged.
     assert.deepEqual(rowsOf(consequence([crow({ platform: "x-new", row: null, kind: "refresh", username: "alice-b", current: "alice-b" })])), [["x-new", "x-new", "alice-b", ["不變"]]]);
   });
 
-  test("the button by the whole list: 更新島民證明 when nothing changes", () => {
+  test("more than one platform, the button by the whole list: 更新島民證明 when nothing changes", () => {
     assert.equal(cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" })])).button, "更新島民證明");
-    assert.equal(cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" })]), "Threads").button, "更新島民證明");
-    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })])).button, "宣告這份清單");
-    assert.equal(cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })])).button, "宣告這份清單");
+    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })])).button, "送出這份帳號清單");
+    assert.equal(cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })])).button, "送出這份帳號清單");
   });
 
   test("more than one platform, an account withdrawn: its row, and that the record stays", () => {
     const cq = consequence([crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" }), crow({ kind: "refresh", username: "alice", current: "alice" })]);
     const v = cv(cq);
-    assert.deepEqual(rowsOf(cq)[0], [EXAMPLE_NAME, "test-example", "a-b", ["收回"]]);
+    assert.deepEqual(rowsOf(cq)[0], [EXAMPLE_NAME, "test-example", "a-b", ["拿掉"]]);
     assert.equal(v.withdrawStays, true);
     assert.equal(v.listedTogether, true);
   });
 
-  test("one platform: that it is made public is in the first sentence; the platform named in the two points", () => {
-    const one = cv(consequence([crow({ kind: "first", username: "alice" })]), "Threads");
-    assert.equal(one.listedTogether, false);
-    assert.equal(one.intro, "按下後，證明紀錄會記下新的證明並公開給所有人：");
-    assert.deepEqual(pointsOf(one), [
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
-    ]);
-    assert.equal(one.button, "宣告這個帳號");
-    // A switch or declared again: 宣告這個帳號.
-    assert.equal(cv(consequence([crow({ kind: "switch", username: "bob", current: "alice", previous: "alice", switchesLeftAfter: 4 })]), "Threads").button, "宣告這個帳號");
-    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })]), "Threads").button, "宣告這個帳號");
-  });
-
-  test("everything withdrawn: the other first sentence, the three points, the button naming the account (one platform)", () => {
-    const one = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
-    assert.equal(one.intro, "按下後，證明紀錄會公開記下這張卡片不再宣告任何帳號：");
-    assert.equal(one.listedTogether, false);
-    assert.equal(one.withdrawStays, false);
-    assert.deepEqual(pointsOf(one), [
-      "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
-      "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 碼的人，都能查詢或再宣告。",
-    ]);
-    assert.equal(one.button, "收回對 @alice 的宣告");
-    // More than one platform: the same points, 收回所有帳號.
-    const more = confirmView(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })]), null, ["Example", "Threads"]);
-    assert.deepEqual([more.listedTogether, more.withdrawStays, more.button], [false, false, "收回所有帳號"]);
-    assert.equal(more.points.length, 3);
+  test("more than one platform, everything withdrawn: the withdrawal's points, 拿掉所有帳號", () => {
+    const more = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })]));
+    assert.equal(more.intro, "按下後，這張島民證明不再寫著任何帳號：");
+    assert.deepEqual([more.listedTogether, more.withdrawStays, more.button], [false, false, "拿掉所有帳號"]);
+    assert.deepEqual(pointsOf(more), POINTS_WITHDRAW);
   });
 });
 
@@ -655,8 +685,8 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(title(sw, [k("threads", "switch", "carol.tw")], "Threads"), "島民證明換成 @carol.tw 了");
     assert.equal(title(sw, [k("threads", "switch", "carol.tw")], null), "島民證明已更新");
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
-    assert.equal(title(all, [k("threads", "withdraw", "alice", 0)], "Threads"), "已全部收回");
-    assert.equal(title(same, null, "Threads"), "證明紀錄已經記下這次過卡");
+    assert.equal(title(all, [k("threads", "withdraw", "alice", 0)], "Threads"), "已拿掉所有帳號");
+    assert.equal(title(same, null, "Threads"), "這次的紀錄已經公開");
   });
 
   test("step 6 is short for a card proof again with one platform: the question, the link, the card's page", () => {
@@ -689,11 +719,11 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       { name: EXAMPLE_NAME, account: "a-b", raw: false },
       { name: "Threads", account: "@alice", raw: false },
     ]);
-    assert.equal(t(v.record!), "有一張有效的自然人憑證宣告了這份帳號清單：");
+    assert.equal(t(v.record!), "有人用一張有效的自然人憑證，送出了這份帳號清單：");
     assert.deepEqual(
       v.rows.map((r) => [r.name, r.account, t(r.kind!), r.mismatch]),
       [
-        [EXAMPLE_NAME, "a-b", "新宣告", false],
+        [EXAMPLE_NAME, "a-b", "第一次填上", false],
         ["Threads", "@alice", "不變", false],
       ],
     );
@@ -709,9 +739,9 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual([t(several.hangTitle), t(several.why)], [COPY.hang.title, COPY.done.anyone]);
     assert.deepEqual(several.card, [{ name: "Threads", account: "@alice", raw: false }]);
     const one = doneView(done(expected, [k("threads", "first", "alice")]), "Threads");
-    assert.deepEqual([t(one.hangTitle), t(one.why)], ["把證明掛上你的 Threads 個人檔案", "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。"]);
+    assert.deepEqual([t(one.hangTitle), t(one.why)], ["把島民證明放到你的 Threads 個人檔案上", "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。"]);
     assert.deepEqual(one.card, [{ name: null, account: "@alice", raw: false }]);
-    assert.equal(t(one.recordedOn), "2026-11-16 已寫入證明紀錄。");
+    assert.equal(t(one.recordedOn), "2026-11-16 的紀錄已經公開。");
   });
 
   test("where the links go: the QR code to /hang/ on the build's site, 打開你的島民證明 to the card's page on this one, each account's profile, Threads' page to post the link from", () => {
@@ -763,11 +793,11 @@ describe("after the submission: hang it (step 6), done and share (the last step)
 
   test("the record's line: the list, or with one platform the account", () => {
     const expected = [crow({ kind: "first", username: "alice" })];
-    assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")]), null).record!), "有一張有效的自然人憑證宣告了這份帳號清單：");
-    assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")]), "Threads").record!), "有一張有效的自然人憑證宣告了這個帳號：");
+    assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")]), null).record!), "有人用一張有效的自然人憑證，送出了這份帳號清單：");
+    assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")]), "Threads").record!), "有人用一張有效的自然人憑證，填上了這個帳號：");
     // Everything withdrawn, one platform or not: the line of a withdrawal.
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
-    assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").record!), "有一張有效的自然人憑證收回了所有帳號的宣告：");
+    assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
   });
 
   test("the card's first record: the sentence about a new card", () => {
@@ -779,22 +809,22 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const v = doneView(done(expected, [k("test-example", "withdraw", "a-b", 0), k("threads", "refresh", "alice")]));
     assert.equal(v.withdrawnLink, true);
     assert.deepEqual(v.card, [{ name: "Threads", account: "@alice", raw: false }]);
-    assert.deepEqual(v.rows.map((r) => [r.account, t(r.kind!)]), [["a-b", "收回"], ["@alice", "不變"]]);
+    assert.deepEqual(v.rows.map((r) => [r.account, t(r.kind!)]), [["a-b", "拿掉"], ["@alice", "不變"]]);
   });
 
   test("everything withdrawn: no card, no link, the links can be taken down; the record line of a withdrawal", () => {
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
     const v = doneView(done(all, [k("threads", "withdraw", "alice", 0)]));
     assert.equal(v.withdrawAll, true);
-    assert.equal(t(v.unlink), "已經收回的帳號，個人檔案上的連結可以拿掉。");
-    assert.equal(t(v.record!), "有一張有效的自然人憑證收回了所有帳號的宣告：");
+    assert.equal(t(v.unlink), "已經拿掉的帳號，個人檔案上的連結也可以刪掉。");
+    assert.equal(t(v.record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
     assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").unlink), "你可以拿掉 Threads 個人檔案上的證明連結。");
   });
 
   test("other cards declare an account of the list: one sentence for each", () => {
     const expected = [crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }), crow({ kind: "first", username: "alice" })];
     const v = doneView(done(expected, [k("test-example", "first", "a-b", 1), k("threads", "first", "alice", 2)]));
-    assert.deepEqual(v.otherCards.map(t), ["還有別的卡片也宣告了 @alice。任何持卡人都可以宣告任何帳號；帳號主人承認哪一張，看個人檔案上放的是哪一張的連結。"]);
+    assert.deepEqual(v.otherCards.map(t), ["還有人用別的卡片填了 @alice。任何持卡人都可以填上任何帳號；帳號主人承認哪一張，看個人檔案上放的是哪一張的連結。"]);
     // A number the device could not read, or a withdrawal still declared by others: no sentence.
     assert.deepEqual(doneView(done(expected, [k("test-example", "first", "a-b", null), k("threads", "first", "alice", null)])).otherCards, []);
   });
@@ -813,18 +843,18 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const expected = [crow({ kind: "refresh", username: "bob", current: "bob" })];
     const v = doneView(done(expected, [k("threads", "switch", "bob")], { mismatches: ["threads"] }));
     // kinds.switch names the account the screen took for the current one.
-    assert.deepEqual(v.rows.map((r) => [r.account, t(r.kind!), r.mismatch]), [["@bob", "更換，原本是 @bob。", true]]);
+    assert.deepEqual(v.rows.map((r) => [r.account, t(r.kind!), r.mismatch]), [["@bob", "改成別的帳號，原本是 @bob。", true]]);
     // Only now is what the proof log recorded shown.
     assert.equal(v.showRecord, true);
     // On top, before the title; under the row what step 5 said, and that a switch was used.
-    assert.equal(t(v.mismatch!), "證明紀錄記下的，和你確認時畫面說的不同。請看下面標出來的地方。");
+    assert.equal(t(v.mismatch!), "公開的紀錄和你確認時畫面說的不同。請看下面標出來的地方。");
     assert.deepEqual(
       v.rows.map((r) => [t(r.expected!), r.switchUsed]),
       [["確認時畫面說的是：不變", true]],
     );
     // A platform the server reports and step 5 did not, and the other way round.
     const w = doneView(done([crow({ kind: "refresh", username: "alice", current: "alice" })], [k("test-example", "withdraw", "a-b", 0)], { mismatches: ["test-example", "threads"] }));
-    assert.deepEqual(w.rows.map((r) => [r.platform, r.kind === null ? null : t(r.kind), r.mismatch]), [["test-example", "收回", true], ["threads", null, true]]);
+    assert.deepEqual(w.rows.map((r) => [r.platform, r.kind === null ? null : t(r.kind), r.mismatch]), [["test-example", "拿掉", true], ["threads", null, true]]);
     assert.deepEqual(
       w.rows.map((r) => [t(r.expected!), r.switchUsed]),
       [
@@ -847,7 +877,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
 
   test("an answer the device could not read at all (a 201): the title of a record made, no rows", () => {
     const v = doneView(done([crow({ kind: "first", username: "alice" })], null, { seq: null, recordHash: null }));
-    assert.equal(t(v.title), "證明紀錄已經記下這次過卡");
+    assert.equal(t(v.title), "這次的紀錄已經公開");
     assert.equal(v.kindsUnreadable, true);
   });
 

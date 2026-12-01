@@ -31,13 +31,24 @@ struct CopyDocument {
             sentence.replacingOccurrences(of: #"\d{4}-\d{2}-\d{2}"#, with: "2026-11-16", options: .regularExpression),
             sentence.replacingOccurrences(of: #"\d{4}-\d{2}-\d{2}（星期.）"#, with: "2027-02-08（星期一）", options: .regularExpression),
         ]
-        // An account: as it is, or the document's example in that sentence (`@alice`, `@bob`, `@carol.tw`).
-        let candidates = dated.flatMap { sentence in
-            [sentence] + ["@alice", "@bob", "@carol.tw"].map { sentence.replacingOccurrences(of: #"@[a-z0-9._]+"#, with: $0, options: .regularExpression) }
-        }
+        // An account: as it is, or the document's example in that sentence (`@alice`, `@bob`, `@carol.tw`), each account
+        // of a sentence that names more than one (改了之後，任何人都看得出 @alice 和 @carol.tw……) by an example of its own.
+        let candidates = dated.flatMap { sentence in [sentence] + Self.examples(sentence) }
         return candidates.contains { candidate in
             let pattern = NSRegularExpression.escapedPattern(for: candidate).replacingOccurrences(of: #"\d+"#, with: #"\\d+"#, options: .regularExpression)
             return self.text.range(of: pattern, options: .regularExpression) != nil
         }
+    }
+
+    /// `sentence` with each account in it replaced by one of the document's examples, in every way.
+    private static func examples(_ sentence: String) -> [String] {
+        let handle = try! NSRegularExpression(pattern: #"@[a-z0-9._]+"#)
+        let ranges = handle.matches(in: sentence, range: NSRange(sentence.startIndex..., in: sentence)).map(\.range)
+        // From the last account back: the ranges before it stay where they were.
+        var made = [sentence]
+        for range in ranges.reversed() {
+            made = made.flatMap { partial in ["@alice", "@bob", "@carol.tw"].map { (partial as NSString).replacingCharacters(in: range, with: $0) } }
+        }
+        return ranges.isEmpty ? [] : made
     }
 }

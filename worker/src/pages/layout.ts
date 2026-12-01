@@ -136,13 +136,10 @@ export const TICK_SVG = new Html(
   '<svg class="tick" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1" y="3.5" width="11.5" height="11.5" rx="2.5"></rect><path d="M4 9.2 L7.1 12.2 L14.8 1.6"></path></svg>',
 );
 
-/** home.md's 〈需要什麼〉: the one place it is written. The home page shows it once (第一屏). */
-export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；或讀卡機和電腦。";
-
 /**
  * home.md's 〈兩行介紹〉: the one place the two lines are written, each its own
  * paragraph. The page of a card has them under 這是什麼？ (proof-page.md,
- * section 4); the home page's first screen is to have them too (#717).
+ * section 4) and the home page under its first screen's drawing (home.md, 第一屏).
  */
 export const INTRO = [
   "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人。不是 Threads 或政府發的認證。",

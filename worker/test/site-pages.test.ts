@@ -168,7 +168,7 @@ describe("the FAQ", () => {
     assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
   });
 
-  test("the home page's eight questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
+  test("the home page's six questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const home = (await getPage(worker, "/")).page;
     const faq = (await getPage(worker, "/faq")).page;
@@ -368,7 +368,7 @@ describe("hanging a proof on a profile", () => {
     assert.match(css, /body\.hang \.shot \.clip \{\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;\s*\}/);
   });
 
-  test("/hang without a proof: the page from the home page, a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
+  test("/hang without a proof: a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page: whole } = await getPage(worker, "/hang");
     assert.equal(status, 200);
@@ -869,7 +869,7 @@ describe("the links", () => {
       const { page } = await getPage(worker, path);
       for (const m of page.matchAll(/\s(?:href|src|action)="(\/(?!\/)[^"]*)"/g)) links.add(unescapeHtml(m[1]!).replace(/#.*/, ""));
     }
-    for (const want of ["/", "/proof", "/privacy", "/developers", "/why", "/how", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
+    for (const want of ["/", "/proof", "/privacy", "/developers", "/why", "/how", "/verify", "/proof-log", "/faq", `/hang/${CARD_A}`, `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
     assert.ok([...links].some((l) => l.startsWith("/proof-log?after=")), "更多 is among them");
     const failing: string[] = [];
     for (const link of links) {
