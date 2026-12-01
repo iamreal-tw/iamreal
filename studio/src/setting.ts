@@ -14,8 +14,8 @@ export interface StudioSetting {
   readonly mail_from: string;
 }
 
-/** A domain name: lowercase labels, nothing else (no port, no path). */
-const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** A host's name: lowercase labels, nothing else (no port, no path). One label is enough: the browser's test opens the test build at `localhost` (web/test/worker-studio.ts). Which domain a deployed studio is on the check of a deploy build holds (scripts/deploy-build-checks.ts, STUDIOS). */
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 /** An address as the setting writes one: lowercase, a name, an @ and a domain of two labels or more. */
 const ADDRESS = /^[a-z0-9]([a-z0-9._+-]*[a-z0-9])?@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 

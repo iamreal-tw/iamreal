@@ -238,9 +238,10 @@ export const ROOT_FILES_PATHS: readonly string[] = [".npmrc", ".pnpmfile.cjs", "
  * test/workflows.test.ts checks that every top-level directory and file the
  * browser tests use is here. spec/ is here though the check does not find
  * it used: the page's rules and their answers change together. worker/ is
- * here since the tests run against the Worker (#69). circuits/package.json is here as a package of the workspace: the job
+ * here since the tests run against the Worker (#69), and studio/ since one of them walks the designers' studio (#767).
+ * circuits/package.json is here as a package of the workspace: the job
  * runs `pnpm install --frozen-lockfile`, which compares the lockfile with
- * every package's package.json (the other three are in directories listed
+ * every package's package.json (the other four are in directories listed
  * whole). And ROOT_FILES_PATHS, as in the lists of the required checks: the
  * job installs with pnpm, builds Go and checks files out.
  */
@@ -250,6 +251,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "design/**",
   "spec/**",
   "worker/**",
+  "studio/**",
   "verifier/**",
   "prooflog/**",
   "crl/**",
@@ -259,7 +261,6 @@ export const BROWSER_PATHS: readonly string[] = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "circuits/package.json",
-  "studio/package.json",
   ...ROOT_FILES_PATHS,
   ".github/workflows/checks-browser.yml",
 ];

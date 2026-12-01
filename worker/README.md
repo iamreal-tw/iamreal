@@ -21,6 +21,7 @@
 | 每一種訪客頁面：首頁 `/`、島民證明 `/p/<短編號>`、查詢頁、「所有島民證明」頁、常見問題、如何驗證證明紀錄、用電腦和讀卡機要準備什麼、掛上去、複製按鈕的程式、使用統計的程式，過卡的頁面 `/proof`，和頁面用的衍生表（[頁面和檔案](#頁面和檔案)） | |
 | app 網域 `test-app.iamreal.tw`（[app 網域](#app-網域)，ADR-0040）：照主機分流，送 `assetlinks.json`、`apple-app-site-association` 和沒裝 app 時的那一頁，兩個檔從環境設定產生；部署前的檢查核對它認的 app（[#530](https://github.com/iamreal-tw/iamreal/issues/530)） | 測試 app 的 Android 簽章金鑰（測試 app 還沒建在 Play Console，[#479](https://github.com/iamreal-tw/iamreal/issues/479)）；iPhone 的 TestFlight 連結（[#535](https://github.com/iamreal-tw/iamreal/issues/535)）；正式網站的 app 網域 `app.iamreal.tw`，上線時做 |
 | 測試專用的建置和測試的工具；本機用真卡片過卡的指令（[在本機用真卡片過卡](#在本機用真卡片過卡)） | |
+| 設計師後台不在這裡：它是另一個 Worker（[`studio/`](../studio)，[#767](https://github.com/iamreal-tw/iamreal/issues/767)），有自己的設定檔、儲存、寄信綁定和部署。這個 Worker 的設定檔沒有它的任何綁定，它的路徑在這個 Worker 的三個網域上都不存在（`studio/test/config.test.ts`、`studio/test/apart.test.ts`） | 設計師後台問「這張卡面有哪些島民證明在用」的介面（[#772](https://github.com/iamreal-tw/iamreal/issues/772)） |
 | 部署測試環境的指令。2026-11-19 用它第一次部署到 `test.iamreal.tw`（[第一次部署量到的](#第一次部署量到的)） | 推版本標籤時部署正式環境的工作流程 |
 | 合併到 `main` 時部署測試環境的工作流程（[從 GitHub Actions 部署](#從-github-actions-部署)） | |
 | 清空測試的證明紀錄的步驟（[清空測試的證明紀錄](#清空測試的證明紀錄)），在本機照著做過；部署之後不插卡的檢查（[部署之後不插卡的檢查](#部署之後不插卡的檢查)）；維護者手動設的東西的清單（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)）。2026-11-21 在測試網站上清空過一次（[#37](https://github.com/iamreal-tw/iamreal/issues/37)） | |
@@ -1509,7 +1510,7 @@ pnpm run deploy:test
 
 ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限（[#418](https://github.com/iamreal-tw/iamreal/issues/418)）。第一層（Cloudflare 自動的防護）不用設定；第二層（WAF 的一條限流規則）和緊急時的挑戰頁由維護者在儀表板設，見下面「維護者的說明」。全站的總量上限和 Durable Object 撐不住時的 `busy` 在這一節的後面（[#32](https://github.com/iamreal-tw/iamreal/issues/32)）。
 
-程式在 [`src/rate-limit.ts`](src/rate-limit.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。
+程式在 [`src/rate-limit.ts`](src/rate-limit.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。一個位址算成哪一個網路（IPv4 照單一位址、IPv6 照 /64）在 [`src/network.ts`](src/network.ts)，單獨一個檔、不碰任何綁定：設計師後台是另一個 Worker（[`studio/`](../studio)），它的請求另算兩類，用自己的綁定和自己的計數，讀位址用的是這同一份（`studio/README.md`「限流」）。
 
 **七類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](wrangler.jsonc) 的 `ratelimits`：
 
