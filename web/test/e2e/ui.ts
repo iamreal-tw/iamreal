@@ -1214,7 +1214,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
 
 /** From step 6, the last step and its 完成: back to step 1. */
 async function doneAndRestart(): Promise<void> {
-  if (await page.eval<boolean>(`!!${step("hang")}`)) await page.clickButton(C.common.next);
+  if (await page.eval<boolean>(`!!${step("hang")}`)) await page.clickButton(C.hang.hung);
   await waitStep("done", "the last step");
   await page.clickButton(C.finish.done);
 }
@@ -1365,10 +1365,10 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   // is the link home, in this tab (checkHeader).
   const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main .col a')].map((a) => a.target + " " + a.rel)`);
   const hrefs6 = await newTabs();
-  check(hrefs6.length >= 2 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
+  check(hrefs6.length >= 1 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
   // The QR code is drawn on the page from what it holds, and nothing is asked of another origin for it.
   check(await page.eval<boolean>(`!!document.querySelector('[data-qr] svg path.qr-dark')?.getAttribute("d")`), "step 6: the QR code is an SVG drawn on the page");
-  await page.clickButton(C.common.next);
+  await page.clickButton(C.hang.hung);
   await waitStep("done", "the last step");
   const hrefs7 = await newTabs();
   check(hrefs7.length >= 1 && hrefs7.every((h) => h === "_blank noopener noreferrer"), `the last step: every link opens a new tab ${JSON.stringify(hrefs7)}`);

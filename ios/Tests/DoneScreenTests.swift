@@ -192,8 +192,10 @@ final class DoneScreenTests: XCTestCase {
 
     func testTheCopiedLinkSaysSo() {
         let screen = screens.hang(again, single: "Threads", copied: true)
-        XCTAssertTrue(screen.texts.contains("已複製"))
-        XCTAssertFalse(screen.texts.contains("複製連結"))
+        XCTAssertTrue(screen.blocks.contains(.button(Button(label: "已複製", action: .copyLink), main: false)))
+        // The first thing's heading stays 複製連結; the button is the one that changes.
+        XCTAssertFalse(screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
+        XCTAssertTrue(screen.blocks.contains(.part(1, "複製連結")))
     }
 
     func testKindsTheAppCannotReadTheWholeStepAndThatTheListWasRecorded() throws {
