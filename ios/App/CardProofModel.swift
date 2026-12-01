@@ -137,7 +137,7 @@ final class CardProofModel: ObservableObject {
         self.deps = deps
         screens = Screens(copy: deps.copy, appCopy: deps.appCopy, host: deps.site.host ?? "", storePage: deps.storePage != nil)
         screen = Screen(step: 0, blocks: [])
-        screen = deps.canReadCards() ? before() : screens.noNFC()
+        screen = home()
         deps.reminders.observe { [weak self] in self?.redraw() }
         deps.kept?.observe { [weak self] in self?.redraw() }
     }
@@ -270,8 +270,7 @@ final class CardProofModel: ObservableObject {
                 // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
                 if let action = Self.shareCounts[platform] { attempt?.afterDone(action) }
                 deps.open(address)
-            } else if finished == nil, screen.home != nil, let kept = deps.kept?.proof, kept.platform == platform,
-                      let text = screens.shared(kept, page: proofAddress(kept.shortID)), let address = Platform.of(platform)?.newPost(text) {
+            } else if let kept = homeShared, kept.platform == platform, let address = Platform.of(platform)?.newPost(kept.text) {
                 // The home screen's: not of a card proof, so not counted.
                 deps.open(address)
             }
@@ -280,8 +279,8 @@ final class CardProofModel: ObservableObject {
             // app it hands the text to.
             if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) {
                 deps.share(text)
-            } else if finished == nil, screen.home != nil, let kept = deps.kept?.proof, let text = screens.shared(kept, page: proofAddress(kept.shortID)) {
-                deps.share(text)
+            } else if let kept = homeShared {
+                deps.share(kept.text)
             }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
@@ -332,6 +331,11 @@ final class CardProofModel: ObservableObject {
 
     private func before() -> Screen {
         opened()
+        return home()
+    }
+
+    /// The home screen as things are, with nothing sent: what `before` shows, and the model's first screen.
+    private func home() -> Screen {
         // A phone that cannot read a card, a version that can no longer do a card proof: in the place of step 1.
         guard deps.canReadCards() else { return screens.noNFC() }
         if case .stop(let from) = version { return screens.tooOld(from: from) }
@@ -684,6 +688,12 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The card whose page the screen links to: the record's, or on step 4 the card's whose state was read.
+    /// What the home screen's two buttons share of the kept island proof, and its platform; none off the home screen.
+    private var homeShared: (platform: String, text: String)? {
+        guard finished == nil, screen.home != nil, let kept = deps.kept?.proof, let text = screens.shared(kept, page: proofAddress(kept.shortID)) else { return nil }
+        return (kept.platform, text)
+    }
+
     private var proofShown: String? {
         finished?.done.shortID ?? (screen.step == 4 ? status?.shortID : nil) ?? (hangingKept || screen.home != nil ? deps.kept?.proof?.shortID : nil)
     }

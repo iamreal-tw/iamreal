@@ -47,7 +47,7 @@
 		1A0000000000000000000034 /* GenRyuMin2TW-B.otf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "GenRyuMin2TW-B.otf"; path = "../design/fonts/GenRyuMin2TW-B.otf"; sourceTree = SOURCE_ROOT; };
 		1A0000000000000000000036 /* hang.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = hang.json; path = ../design/motion/hang.json; sourceTree = SOURCE_ROOT; };
 		1A0000000000000000000038 /* sense.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = sense.json; path = ../design/motion/sense.json; sourceTree = SOURCE_ROOT; };
-		1A0000000000000000000043 /* proof-og-image.png */ = {isa = PBXFileReference; lastKnownFileType = file; name = "proof-og-image.png"; path = "../design/screens/proof-og-image.png"; sourceTree = SOURCE_ROOT; };
+		1A0000000000000000000043 /* proof-og-image.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "proof-og-image.png"; path = "../design/screens/proof-og-image.png"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */

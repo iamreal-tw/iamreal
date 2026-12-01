@@ -44,6 +44,8 @@ struct ScreenView: View {
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which of step 6's written steps its demonstration is at, 1 to 4; 0 when at none.
     @State private var demoStep = 0
+    /// The introduction's words, button and notices: their height and width, which the picture takes what is left of.
+    @State private var introRest = CGSize.zero
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,10 +102,11 @@ struct ScreenView: View {
                 // The first screen, without scrolling: the picture takes what the words and the button leave, down
                 // to nothing on a small phone (#736, 定了的, 2). The questions under it are scrolled to.
                 VStack(alignment: .leading, spacing: 0) {
-                    warningsAndNotice
+                    VStack(alignment: .leading, spacing: 0) { warningsAndNotice }.background(Self.measured)
                     IntroPictureView(picture: intro.picture)
-                        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: 340)
-                        .layoutPriority(-1)
+                        .frame(height: introPictureHeight(viewport: viewport))
+                        .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 0) {
                     display(intro.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 20)
                     paragraph(intro.lead).padding(.top, 12)
                     Text(intro.needs).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
@@ -118,7 +121,10 @@ struct ScreenView: View {
                     }
                     ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
                     buttonRows
+                    }
+                    .background(Self.measured)
                 }
+                .onPreferenceChange(IntroRest.self) { introRest = $0 }
                 .frame(minHeight: max(0, viewport - Self.contentTop - 16), alignment: .top)
             } else {
                 warningsAndNotice
@@ -146,6 +152,21 @@ struct ScreenView: View {
         .padding(.top, Self.contentTop)
         .padding(.bottom, Self.contentBottom)
         .coordinateSpace(name: "content")
+        .onPreferenceChange(MainButtonFrame.self) { frame in mainButtonFrame?(frame) }
+    }
+
+    /// The picture's height: what the viewport leaves under the rest of the introduction, no more than the
+    /// picture at the content's width, nor 340 points; nothing at all on a phone too small for it.
+    private func introPictureHeight(viewport: CGFloat) -> CGFloat {
+        let left = viewport - Self.contentTop - 16 - introRest.height
+        let whole = introRest.width / IntroPictureView.aspect
+        let height = min(340, whole, left)
+        return height < 60 ? 0 : height
+    }
+
+    /// Reports a part's size to IntroRest.
+    private static var measured: some View {
+        GeometryReader { place in Color.clear.preference(key: IntroRest.self, value: place.size) }
     }
 
     @ViewBuilder
@@ -175,7 +196,7 @@ struct ScreenView: View {
                 }
                 .padding(.top, screen.top == nil ? 36 : SideBySide.spacing)
                 .background(GeometryReader { place in
-                    Color.clear.onAppear { mainButtonFrame?(place.frame(in: .named("content"))) }
+                    Color.clear.preference(key: MainButtonFrame.self, value: place.frame(in: .named("content")))
                 })
             }
         }
@@ -746,5 +767,23 @@ enum SideBySide {
     static func places(ideal: [CGFloat], width: CGFloat, firstOnRight: Bool) -> Places? {
         guard ideal.count == 2, ideal.allSatisfy({ $0 <= half(width) }) else { return nil }
         return firstOnRight ? Places(left: 1, right: 0) : Places(left: 0, right: 1)
+    }
+}
+
+/// The sizes of the introduction's parts other than its picture, summed in height (ScreenView).
+private struct IntroRest: PreferenceKey {
+    static var defaultValue: CGSize { .zero }
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        value = CGSize(width: max(value.width, next.width), height: value.height + next.height)
+    }
+}
+
+/// Where the buttons under a screen's blocks are, in its content (ScreenView.mainButtonFrame).
+private struct MainButtonFrame: PreferenceKey {
+    static var defaultValue: CGRect { .zero }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
     }
 }

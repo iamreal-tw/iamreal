@@ -29,17 +29,17 @@ final class HomeTests: XCTestCase {
         XCTAssertNil(store.load())
         store.save(Self.alice)
         XCTAssertEqual(store.load(), Self.alice)
-        let values = try store.file.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        let values = try XCTUnwrap(store.file).resourceValues(forKeys: [.isExcludedFromBackupKey])
         XCTAssertEqual(values.isExcludedFromBackup, true)
         // Saved again: a new file, marked again.
         var other = Self.alice
         other.account = "bob"
         store.save(other)
         XCTAssertEqual(store.load()?.account, "bob")
-        XCTAssertEqual(try store.file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try XCTUnwrap(store.file).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         store.forget()
         XCTAssertNil(store.load())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.file).path))
     }
 
     /// Nothing of the card: the file holds what the card's page shows anyone.

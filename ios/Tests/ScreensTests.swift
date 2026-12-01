@@ -845,6 +845,50 @@ final class ScreensTests: XCTestCase {
         }
     }
 
+    /// The home screen's button shows without scrolling, on the smallest
+    /// phone too: the picture shrinks, to nothing if it must (app.md,
+    /// 主畫面). On a larger phone the picture is there, above the button.
+    func testTheIntroductionsButtonIsOnTheFirstScreen() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        // The room under the header: an iPhone SE (1st gen.), 320 by 568, and an iPhone 17, 402 by 874, less the
+        // status bar, the header and the test site's band.
+        for (width, viewport, picture) in [(CGFloat(320), CGFloat(440), false), (402, 740, true)] {
+            var button = CGRect.zero
+            let view = ScreenView(
+                screen: screens.home(nil, Self.homeState()), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in },
+                unscrolled: true, viewport: viewport, mainButtonFrame: { button = $0 })
+            _ = await Self.draw(view, width: width, height: viewport)
+            XCTAssertGreaterThan(button.height, 0, "\(width)")
+            XCTAssertLessThanOrEqual(button.maxY, viewport, "\(width): the button below the first screen")
+            if picture { XCTAssertGreaterThan(button.minY, 500, "\(width): no picture above the words") }
+        }
+    }
+
+    /// The settings' rows of the island proof kept: shown while one is
+    /// kept; 改成別的帳號 and 拿掉 start a card proof, the settings closed;
+    /// forgetting deletes it and the rows go.
+    func testTheSettingsChangeOrForgetTheProofKept() throws {
+        let store = MemoryKeptProofStore(try Self.keptAlice())
+        let kept = KeptProofs(store: store, backend: nil)
+        let reminders = Reminders(store: MemoryReminderStore(), notifier: FakeNotifier())
+        let pages = ReminderPages(ReminderPages.Dependencies(
+            reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
+        var started = 0
+        pages.startCardProof = { started += 1 }
+        pages.openSettings()
+        XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
+        pages.changeKeptProof()
+        XCTAssertEqual(started, 1)
+        XCTAssertEqual(pages.pages, [])
+        pages.openSettings()
+        pages.forgetKeptProof()
+        XCTAssertNil(store.proof)
+        XCTAssertNil(pages.settings.proof)
+        pages.changeKeptProof()
+        XCTAssertEqual(started, 1, "nothing kept: nothing to change")
+    }
+
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         for (name, screen) in firstDeclaration() + laterCardProofs() {

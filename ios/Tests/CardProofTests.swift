@@ -432,6 +432,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(kept.cardImageOf, version)
         XCTAssertEqual(kept.cardImage?.prefix(8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         XCTAssertEqual(pagesAsked, ["card-page", "card-image"])
+        // Nothing of it goes with the counts (ADR-0016): no count carries the short ID.
+        XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.checked, "上次用自然人憑證確認：今天")
         XCTAssertEqual(model.screen.top?.label, "分享到 Threads")
@@ -1015,7 +1017,7 @@ final class CardProofTests: XCTestCase {
         minApp = .ok
         model.cameBack()
         while model.screen.step != 1 { await Task.yield() }
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"])
     }
 
     // The lowest version, a phone without NFC (ADR-0035) ---------------------------------------------
@@ -1475,17 +1477,17 @@ final class CardProofTests: XCTestCase {
         for _ in 0..<500 where asked.turnAway["config"] != [] { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(asked.turnAway["config"], [], "step 1 asked config as the app came back, and it was turned away")
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"])
         XCTAssertFalse(model.screen.texts.contains(say("before.busy")) || model.screen.texts.contains(say("before.paused")), "step 1's config turned away: step 1 as it was")
 
         // The start turned away: busy, then rate limited.
         for failure in [CountingBackend.busy, CountingBackend.rateLimited] {
             asked.turnAway["config?start"] = [failure]
             let (starts, taps) = (asked.startRequests, card.taps.count)
-            try await press("下一步", in: model)
+            try await press("取得我的島民證明", in: model)
             XCTAssertEqual(model.screen.step, 1, failure.code)
             XCTAssertEqual(model.screen.blocks.last, .message(say("before.busy")), "\(failure.code): the sentence right above 下一步")
-            XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"], failure.code)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"], failure.code)
             XCTAssertEqual(asked.startRequests, starts + 1, "\(failure.code): 下一步 asked config with the mark, once")
             XCTAssertEqual(card.taps.count, taps, "\(failure.code): no card tapped")
             if failure == CountingBackend.busy { await Snapshot.save(model, as: "1-busy") }
@@ -1586,7 +1588,7 @@ final class CardProofTests: XCTestCase {
         func stepOneStopped(_ model: CardProofModel, _ context: String) async throws {
             try await until("\(context): step 1 says card proofs are stopped") { model.screen.texts.contains(say("before.paused")) }
             XCTAssertEqual(model.screen.step, 1, context)
-            XCTAssertFalse(model.screen.buttons.map(\.label).contains("下一步"), "\(context): no 下一步")
+            XCTAssertFalse(model.screen.buttons.map(\.label).contains("取得我的島民證明"), "\(context): no 取得我的島民證明")
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         }
         /// Presses step 5's button, which stops: the request ID of this run stands where the copy has its example.
@@ -1617,7 +1619,7 @@ final class CardProofTests: XCTestCase {
         try await stepOneStopped(model, "opened while card proofs are stopped")
         try await backend.setPaused(false)
         model.cameBack()
-        try await until("card proofs taken again: 下一步") { model.screen.buttons.map(\.label) == ["下一步"] }
+        try await until("card proofs taken again: 取得我的島民證明") { model.screen.buttons.map(\.label) == ["取得我的島民證明"] }
         XCTAssertFalse(model.screen.texts.contains(say("before.paused")))
 
         // Stopped after step 1: challenges answers paused. The card signs nothing more. The challenge the reading asks for is

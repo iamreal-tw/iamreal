@@ -325,7 +325,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
 }
 
 /// The kept proof's two requests (docs/api/card-proof.md, `card-page` and
-/// `card-image`), on the card proof's session: nothing cached, nothing
+/// `card-image`), on a session like the card proof's: nothing cached, nothing
 /// stored but what KeptProofs keeps. The short ID is in the body, never in
 /// the address (ADR-0016).
 extension HTTPBackend: CardPageBackend {

@@ -22,7 +22,7 @@ struct IamrealApp: App {
         // Feedback goes to the site of this build, on a session of its own made as the card proof's is.
         let feedbackBackend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let reminders = Reminders(store: StoredReminder(), notifier: notifier)
-        // The island proof the phone keeps (ADR-0016), asked about on the card proof's session only when the cardholder pulls down or a card proof is done.
+        // The island proof the phone keeps (ADR-0016), asked about (on a session of its own, as ephemeral as the card proof's) only when the cardholder pulls down or a card proof is done.
         let kept = KeptProofs(store: FileKeptProofStore(), backend: HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles))
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders,

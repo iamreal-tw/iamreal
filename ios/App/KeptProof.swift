@@ -42,24 +42,23 @@ protocol KeptProofStore: AnyObject {
 /// Support, written whole each time and excluded from the system's backups
 /// (`isExcludedFromBackup`): not in iCloud's nor the computer's, so that a
 /// backup made before it was forgotten does not bring it back. Not in
-/// `UserDefaults`, which goes into the backups and cannot be left out of
-/// them (ADR-0016).
+/// the app's preferences (user defaults), which go into the backups and
+/// cannot be left out of them (ADR-0016). Without Application Support, nothing is kept.
 final class FileKeptProofStore: KeptProofStore {
-    let file: URL
+    let file: URL?
 
     init(directory: URL? = nil) {
         let base = directory ?? (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
-            ?? FileManager.default.temporaryDirectory
-        file = base.appendingPathComponent("kept-proof.json")
+        file = base?.appendingPathComponent("kept-proof.json")
     }
 
     func load() -> KeptProof? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(KeptProof.self, from: data)
     }
 
     func save(_ proof: KeptProof) {
-        guard let data = try? JSONEncoder().encode(proof) else { return }
+        guard let file, let data = try? JSONEncoder().encode(proof) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // A new file each time (atomically): the mark is set on it again after every write.
         guard (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
@@ -73,6 +72,7 @@ final class FileKeptProofStore: KeptProofStore {
     }
 
     func forget() {
+        guard let file else { return }
         try? FileManager.default.removeItem(at: file)
     }
 }
