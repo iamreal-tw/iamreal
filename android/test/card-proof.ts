@@ -1024,12 +1024,18 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
   check(!DEMO_LINES.some((x) => s.includes(x)), "step 6: the line under the demonstration is not read");
   {
     // 1 above 2: copying the link above the demonstration, the profile's button under it.
+    // One look at the screen from the step's top: 複製連結 and the top of the demonstration. 打開 Threads is under it.
     toTop();
-    const copy = field("hang-copy");
-    const picture = find((n) => n.id === "hang-demo", "the demonstration of step 6");
-    check(copy.bottom < picture.top, "step 6: 複製連結 is above the demonstration");
+    const now = visible();
+    const copy = now.find((n) => n.id === "hang-copy");
+    const picture = now.find((n) => n.id === "hang-demo");
+    if (check(copy !== undefined && picture !== undefined, "step 6: 複製連結 and the top of the demonstration are on the screen together")) {
+      check(copy!.bottom < picture!.top, "step 6: 複製連結 is above the demonstration");
+    }
+    // Scrolled to 打開 Threads: the demonstration, where it is still on the screen, ends above it.
     const open = find((n) => n.text === OPEN, "打開 Threads");
-    check(open.top > picture.top, "step 6: 打開 Threads is under the demonstration");
+    const demo = visible().find((n) => n.id === "hang-demo");
+    check(demo === undefined || open.top >= demo.bottom - 1, "step 6: 打開 Threads is under the demonstration");
     const told = say("done.open_profile", { account: o.account, platform: THREADS });
     check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
@@ -1973,7 +1979,7 @@ async function reminderOffered(shortId: string): Promise<void> {
   }
   // 上一步: step 6 as it was left; then on again.
   press(say("common.back"));
-  await waitText(say("hang.hung"), "step 6 again, from step 7", 10_000);
+  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 again, from step 7", 10_000);
   check(textsOf(visible()).includes(step(6)), "step 7: 上一步 goes back to step 6");
   press(say("hang.hung"));
   await waitText(step(7), "step 7 again");
