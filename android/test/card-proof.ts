@@ -2173,7 +2173,8 @@ try {
   const html = await page.text();
   check(page.status === 200 && html.includes("@alice"), `the Worker's page of the card, /p/${shortId}, lists @alice`);
   // The card's ordinal as its page writes it: the proof log's, which the answer to the submission gave the app.
-  check(/<p class="ordinal">第 ([0-9,]+) 張島民證明<\/p>/.exec(html)?.[1] === ordinal, `the card's page writes the same ordinal, 第 ${ordinal} 張`);
+  // On the card (第 N 張): design/copy/proof-page.md section 1.
+  check(/<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] === ordinal, `the card's page writes the same ordinal, 第 ${ordinal} 張`);
   // Threads's composer, the sentence and, on the line under it, the address of the card's page filled in: its web intent, opened
   // outside the app (the emulator has no Threads, so the browser).
   // The address carries the version of the card page's preview, as the answer gave it: the page's own (card-proof.md, step 8).

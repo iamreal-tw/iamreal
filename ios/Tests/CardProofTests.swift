@@ -326,7 +326,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertTrue(html.contains("@alice"), "the card's page lists the account")
         // The card's ordinal as its page writes it: the proof log's, which the answer to the submission gave the app.
         let ordinal = try XCTUnwrap(
-            html.range(of: #"(?<=<p class="ordinal">第 )[0-9,]+(?= 張島民證明</p>)"#, options: .regularExpression).map { String(html[$0]) },
+            html.range(of: #"(?<=<p class="card-ordinal">第 )[0-9,]+(?= 張</p>)"#, options: .regularExpression).map { String(html[$0]) },
             "the card's page writes its ordinal")
         // The version of its link preview, as its page writes it: the proof log's, which the answer gave the app.
         let version = try XCTUnwrap(
