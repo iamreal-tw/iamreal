@@ -248,7 +248,7 @@ describe("a connection log that cannot be written to", () => {
     const before = worker.logLines().length;
     const taken = await submit(await sub(worker, newCard(), root, "threads:alice"), { device_id: DEVICE });
     assert.equal(taken.status, 201, JSON.stringify(taken.body));
-    assert.deepEqual(Object.keys(taken.body), ["seq", "record_hash", "ordinal", "card_image_version", "kinds"]);
+    assert.deepEqual(Object.keys(taken.body), ["seq", "record_hash", "ordinal", "card_image_version", "kinds", "face_permit"]);
     const refusedSubmission = { ...(await sub(worker, newCard(), root, "threads:bob")), proof: BAD_PROOF };
     const refused = await submit(refusedSubmission, { device_id: DEVICE });
     assert.deepEqual([refused.status, refused.body], [400, { error: "proof" }]);

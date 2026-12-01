@@ -50,8 +50,14 @@ fn every_case_of_the_vectors() {
     let v = vectors("records-response.json");
     let cases = v["cases"].as_array().unwrap();
     assert!(cases.len() >= 115);
-    let (mut nothing_told, mut kinds_unknown, mut differ, mut no_ordinal, mut no_version, mut no_permit) =
-        (0, 0, 0, 0, 0, 0);
+    let (
+        mut nothing_told,
+        mut kinds_unknown,
+        mut differ,
+        mut no_ordinal,
+        mut no_version,
+        mut no_permit,
+    ) = (0, 0, 0, 0, 0, 0);
     for c in cases {
         let name = text(c, "name");
         let got = response(text(c, "body").as_bytes(), c["rows"].to_string().as_bytes());

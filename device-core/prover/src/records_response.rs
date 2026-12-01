@@ -51,7 +51,9 @@ fn is_card_image_version(s: &str) -> bool {
 }
 
 fn is_face_permit(s: &str) -> bool {
-    (1..=128).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f' | b'.'))
+    (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f' | b'.'))
 }
 
 /// A list with one entry per platform: every element has a platform ID, a
