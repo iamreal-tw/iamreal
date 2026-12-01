@@ -45,17 +45,6 @@ export const CRL_TIMEOUT_MS: number = 5 * 60 * 1000;
  */
 export { CRL_CATCH_UP_MS } from "./round-budget.ts";
 
-/**
- * The code of the face the card of a scoped ID chose (src/card-faces.ts), or
- * null for none: always none here, as there is nothing yet to choose a face
- * with (#725 adds it, with the table that keeps the choice, and this goes).
- * The test build answers what a test set, so that a card can be drawn with a
- * face of the list before that.
- */
-export function chosenFace(_scopedId: string): Promise<string | null> {
-  return Promise.resolve(null);
-}
-
 /** The time. */
 export function now(): Date {
   return new Date();

@@ -25,10 +25,10 @@ record is or how it is verified. It can change without invalidating records.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in ten
+  itself and an IPv6 address by its /64, and counts them apart in eleven
   classes, so that being over one's limit does not stop the others
   (ADR-0026): `challenges`; `card-state`; `records`; `ballots`
-  ([`ballots.md`](ballots.md)); the public reads `config`, `fingerprint`,
+  ([`ballots.md`](ballots.md)); `card-face`; the public reads `config`, `fingerprint`,
   `rebuild` and `faces` together; `counts`; `feedback`
   ([`feedback.md`](feedback.md)); `face-preview` and `card-image`
   together; `card-page`; and the visitors' pages.
@@ -70,7 +70,7 @@ record is or how it is verified. It can change without invalidating records.
     it takes to reproduce a failed verification.
 
   Nothing is written for any other request: a page, a static file,
-  `config`, `challenges`, `card-state`, `fingerprint`, `faces`,
+  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
   `face-preview`, `card-page`, `card-image`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a
@@ -300,7 +300,7 @@ Submits one card proof: the card's whole list of accounts.
 - Response `201`:
 
   ```
-  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}
+  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"1795321800.6a6a…"}
   ```
 
   `ordinal` is the card's ordinal once the record is applied: the place of
@@ -318,6 +318,15 @@ Submits one card proof: the card's whole list of accounts.
   declares no Threads account, or the short ID resolves to more than one
   card.
 
+  `face_permit` is the permit to choose a face for the card (`card-face`,
+  below), for the 30 minutes after the record was written. It is null when
+  the page of the card's short ID does not draw the card once the record is
+  applied: the card declares no Threads account. A card has one permit at
+  most: a new record of the card ends the one before, whether or not it
+  gives another. The server makes it: the moment it expires, in seconds
+  since the epoch, a `.`, and 32 random bytes in lowercase hex. The device
+  does not read what is in it.
+
   `kinds` has one entry for every platform on which the record has a kind
   ([`spec/record-rules.md`](../../spec/record-rules.md)), in ascending order
   of `platform`; there is at least one. `kind` is `first`, `refresh`,
@@ -334,7 +343,8 @@ Submits one card proof: the card's whole list of accounts.
   this response. The device uses `kinds` to tell the cardholder what was
   recorded, `account_cards` only to say whether other cards declare the
   same account, `ordinal` only in the text it suggests for sharing the
-  link, and `card_image_version` only in the link it suggests for sharing,
+  link, `face_permit` only to choose a face (`card-face`), and
+  `card_image_version` only in the link it suggests for sharing,
   as `?v=` after the card's page: the address changes whenever anything
   drawn on the card does, so a platform that keeps previews by address
   fetches the preview again then; when nothing drawn changed, the address
@@ -467,6 +477,48 @@ Submits one card proof: the card's whole list of accounts.
   usable ones with the highest `crl_number`; when the second newest is
   accepted is in [`spec/revocation-tree.md`](../../spec/revocation-tree.md),
   "Who checks what".
+
+## `POST /api/v1/card-face`
+
+Chooses a face for a card, with the permit its last card proof gave
+(`face_permit`, under `records`). From then on the card's page and its link
+preview draw the card with that face. The card can choose again, another
+face or the same, until the permit expires; after that, it chooses only
+with a new card proof. A face is never chosen without the card: the permit
+is given only to a card proof that the card signed (ADR-0006).
+
+- Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
+  `face` is the code of a face of the list (`faces/index.jsonl`, "Public
+  files"). It is read as `card-state` reads its own, with these four keys.
+- Response `200`: `{"card_image_version":"5e3d92c8bbb9"}`: the version of
+  the link preview of the page of the card's short ID with the face, as
+  `card_image_version` under `records`; null when that page has no image of
+  its own. The device puts it in the link it suggests for sharing.
+- The face chosen is not part of the proof log. Nothing of the proof log,
+  its files, its fingerprint or the card state file changes, and a rebuild
+  from the proof log keeps it. The server keeps, for each card that chose
+  one, the code of the face; a face that is taken off the list is drawn as
+  the default face on the cards that chose it, until it is back. Of a
+  permit it keeps the SHA-256, the card and when it expires, until it
+  expires.
+- The server writes nothing else for this request: it has no entry in the
+  connection log ("Rules for every endpoint").
+- Errors, in the order they are looked at:
+
+  | Status | Code | Meaning |
+  |---|---|---|
+  | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
+  | `400` | `permit_expired` | The permit's 30 minutes are over: the moment in it has come. This is looked at first, so a text in the form of a permit whose moment has come is `permit_expired` whether or not the server gave it |
+  | `400` | `permit_unknown` | Not a permit this server gave, or one the card's next card proof ended |
+  | `400` | `permit_card` | The permit is another card's |
+  | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
+  | `429` | `rate_limited` | ("Rules for every endpoint") |
+  | `503` | `busy` | ("Rules for every endpoint") |
+
+What the device does with it: the permit stays in memory, never in
+storage, and is gone once the card proof's flow ends or the app is closed.
+With `permit_unknown` or `permit_expired` the device tells
+the cardholder that changing the face takes another card proof.
 
 ## `GET /api/v1/config`
 
