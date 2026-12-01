@@ -560,16 +560,13 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.signatures, 6, "two signatures for each of the three card proofs so far")
         XCTAssertEqual(asked.asked["challenges", default: 0] - challenges, 1, "step 5 asked for a challenge of its own; the tap made again signs the same")
         XCTAssertFalse(model.holdsPIN)
-        // Another account: the whole of step 6, for the new account's profile.
+        // Another account: step 6, for the new account's profile.
         XCTAssertEqual(model.screen.step, 6)
-        XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
-        XCTAssertTrue(model.screen.blocks.contains(.sideBySide([
-            Button(label: "複製連結", action: .copyLink),
-            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
-        ])))
-        XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
+        XCTAssertTrue(model.screen.texts.contains("放到 Threads 個人檔案"))
+        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
+        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"), main: false)))
         // Step 7, asked again (nothing is kept on this phone), and "這次不要": nothing is kept, on to the last step.
-        try await press("下一步", in: model)
+        try await press("我放好了", in: model)
         XCTAssertEqual(model.screen.links.map(\.label), ["這次不要"])
         try await press("這次不要", in: model)
         XCTAssertNil(reminderStore.kept)
@@ -736,8 +733,9 @@ final class CardProofTests: XCTestCase {
 
         try await press("重新放上連結", in: model)
         XCTAssertFalse(model.screen.inSteps)
-        XCTAssertEqual(model.screen.texts.first, "把島民證明放到你的 Threads 個人檔案上")
+        XCTAssertEqual(model.screen.texts.first, "放到 Threads 個人檔案")
         XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("的紀錄已經公開。") })
+        XCTAssertFalse(model.screen.texts.contains("我放好了"), "out of the eight steps: 上一步 and 回到開頭 instead")
         let counted = countsSent.count
         try await press("複製連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
