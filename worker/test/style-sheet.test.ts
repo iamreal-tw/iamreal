@@ -38,6 +38,9 @@ function rootValues(text: string): Map<string, string> {
 /** The one media query that is not about the width: reduced motion (the test of what moves). */
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
+/** Where the navigation bar's links go into the menu, the button staying out (design/DESIGN.md, 元件): --breakpoint-nav. */
+const NAV_QUERY = `(width < ${tokens["--breakpoint-nav"]})`;
+
 for (const [which, sheet] of SHEETS) {
   test(`${which}: every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses`, () => {
     const root = rootValues(sheet);
@@ -58,11 +61,25 @@ for (const [which, sheet] of SHEETS) {
   });
 
   test(`${which}: the narrow layout starts below --breakpoint`, () => {
-    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION);
+    const queries = [...sheet.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => q !== REDUCED_MOTION && q !== NAV_QUERY);
     assert.ok(queries.length > 0, "the sheet has a narrow layout");
     for (const q of queries) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
   });
 }
+
+test("below --breakpoint-nav the bar's links go into the menu and the button stays: that query sets nothing else", () => {
+  const blocks = [...css.matchAll(/@media\s*([^{]*)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].filter((m) => m[1]!.trim() === NAV_QUERY);
+  assert.equal(blocks.length, 1, `one @media ${NAV_QUERY}`);
+  const selectors = [...blocks[0]![2]!.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim());
+  assert.deepEqual(selectors, [".top .links", ".menu", ".menu .nav-button"]);
+});
+
+test("teal is the default card face's only: no other rule of the visitors' pages uses it", () => {
+  // design/DESIGN.md, 顏色: the page is white, ink, grey and raspberry red; teal stays on the default face of the island proof card.
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /var\(--proof(-soft)?\)/.test(m[2]!));
+  assert.ok(rules.length > 0, "the default face is drawn");
+  for (const m of rules) assert.match(m[1]!.trim(), /^\.proof-card\.face-island\b/, `${m[1]!.trim()} uses teal`);
+});
 
 test("nothing of the visitors' pages moves by itself in the style sheet: the demonstrations of hanging a proof are the player's", () => {
   // design/DESIGN.md, 動態. Every place the sheet sets an animation.

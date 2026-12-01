@@ -16,7 +16,7 @@
  * nothing that looks like a platform's verified badge; the one check mark
  * is the island proof card's, on the facts checked, each with its day
  * (design/DESIGN.md, 記號), never beside an account. The
- * raspberry red is for links, buttons and "you".
+ * raspberry red is for links and buttons; teal is the default card face's only.
  *
  * Headings are in GenRyuMin2 TW, the subset of design/fonts/, which the
  * site sends itself (/fonts/, a copy: scripts/site-files.ts); the body and
@@ -33,24 +33,24 @@
 
 :root {
   --bg: #FFFFFF;
-  --ink: #141414;
-  --text: #2E3135;
-  --mute: #5A5F64;
-  --line: #E3E5E7;
+  --ink: #1A1A1A;
+  --text: #1A1A1A;
+  --mute: #6B6B6B;
+  --line: #E2E2E2;
   --soft: #F6F7F7;
   --dot: #CDD2D6;
   --proof: #1D6B78;
   --proof-soft: #EEF5F6;
-  --proof-track: #D3E4E7;
   --you: #BF2150;
   --you-hover: #A51A44;
-  --stale: #8A4B00;
+  --stale: #8A5A00;
   --stale-soft: #FFF1D6;
   --stale-line: #E0A93B;
   --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --size-h1: 60px;
+  --size-h1: 68px;
+  --size-h1-phone: 40px;
   --size-h3: 26px;
   --size-h3-phone: 21px;
   --size-lead: 22px;
@@ -59,8 +59,8 @@
   --size-figure-phone: 76px;
   --size-body: 18px;
   --size-body-phone: 16px;
-  --size-h2: 40px;
-  --size-h2-phone: 28px;
+  --size-heading: 34px;
+  --size-heading-phone: 25px;
   --size-account: 76px;
   --size-account-phone: 48px;
   --size-kicker: 15px;
@@ -79,10 +79,10 @@
   --leading-small: 1.7;
   --gutter: 40px;
   --gutter-phone: 20px;
-  --section: 120px;
-  --section-phone: 72px;
+  --section: 84px;
+  --section-phone: 52px;
   --column-gap: 80px;
-  --max-width: 1200px;
+  --max-width: 1280px;
   --measure: 32em;
   --button-height: 56px;
   --radius: 4px;
@@ -185,8 +185,9 @@ h2 {
 
 /* The navigation bar and the foot (home.md, 導覽列 and 頁尾; design/DESIGN.md, 元件) ---------
    Both as wide as the site: --max-width, with --gutter inside the line
-   that sets them off. On a narrow screen the bar shows the name and the
-   menu, a <details> with the same links and the button. */
+   that sets them off. Below --breakpoint-nav the bar shows the name, the
+   button and the menu, a <details> with the same links; on a phone the name
+   and the menu, with the button in it too. */
 
 .top,
 .foot {
@@ -360,6 +361,22 @@ h2 {
   min-height: var(--button-height);
 }
 
+/* A desktop too narrow for the five links (--breakpoint-nav, which a media query cannot read): they go into the
+   menu, the button stays in the bar (design/DESIGN.md, 元件). */
+@media (width < 1100px) {
+  .top .links {
+    display: none;
+  }
+
+  .menu {
+    display: block;
+  }
+
+  .menu .nav-button {
+    display: none;
+  }
+}
+
 .foot {
   margin-top: 48px;
 }
@@ -499,7 +516,7 @@ body.proof_log .head {
 /* The title starts a label's height lower than the lookup box, so that it is level with the box and not with the label; the line under the box for a name not in the format then grows downwards only. */
 body.proof_log .title {
   grid-area: title;
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: var(--leading-h2);
   margin: 30px 0 20px;
 }
@@ -675,7 +692,7 @@ body.proof_log .download a + a {
   }
 
   body.proof_log .title {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
     margin-top: 0;
   }
 
@@ -839,7 +856,7 @@ body.home .heading {
   margin: 0;
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: var(--leading-h2);
   color: var(--ink);
 }
@@ -873,7 +890,7 @@ body.home .split {
   align-items: start;
 }
 
-/* Dots: one an account (design/DESIGN.md, 點). The grey rings are a pattern on --dot-pitch; the others are SVG, on the same grid. */
+/* Dots: one an account, until the home page is laid out again (design/DESIGN.md, 插圖: no dots; #717), in ink and grey. The grey rings are a pattern on --dot-pitch; the others are SVG, on the same grid. */
 body.home .rings {
   background-image: radial-gradient(circle at calc(var(--dot-pitch) / 2) calc(var(--dot-pitch) / 2), transparent 0 3.1px, var(--dot) 3.3px 4.4px, transparent 4.7px);
   background-size: var(--dot-pitch) var(--dot-pitch);
@@ -888,7 +905,7 @@ body.home .dot-field {
 }
 
 body.home .dot-field .proof {
-  fill: var(--proof);
+  fill: var(--ink);
 }
 
 body.home .dot-field .you {
@@ -1017,7 +1034,7 @@ body.home .why .split {
 }
 
 body.home .why .head .heading {
-  font-size: min(var(--size-h2), calc((100vw - 4 * var(--gutter) - var(--column-gap)) * 500 / 1056 / 12.3));
+  font-size: min(var(--size-heading), calc((100vw - 4 * var(--gutter) - var(--column-gap)) * 500 / 1056 / 12.3));
 }
 
 body.why-page .why .head {
@@ -1510,7 +1527,7 @@ body.home .stat {
 }
 
 body.home .stat.recent {
-  border-top-color: var(--proof);
+  border-top-color: var(--ink);
 }
 
 body.home .stat .label {
@@ -1532,7 +1549,7 @@ body.home .stat .number {
 }
 
 body.home .stat.recent .number {
-  color: var(--proof);
+  color: var(--ink);
 }
 
 body.home .stat .unit {
@@ -1552,11 +1569,11 @@ body.home .ratio {
 }
 
 body.home .ratio .track {
-  fill: var(--proof-track);
+  fill: var(--line);
 }
 
 body.home .ratio .part {
-  fill: var(--proof);
+  fill: var(--ink);
 }
 
 body.home .ratio-key {
@@ -1578,11 +1595,11 @@ body.home .ratio-key i {
 }
 
 body.home .ratio-key .part {
-  background: var(--proof);
+  background: var(--ink);
 }
 
 body.home .ratio-key .track {
-  background: var(--proof-track);
+  background: var(--line);
 }
 
 body.home .tally .note {
@@ -1607,7 +1624,7 @@ body.home .crowd .rings {
 
 /* The foundation and what is built on it, from left to right in the order they are numbered (design/DESIGN.md, 元件, 地基;
    線: dashed for what is not built yet): three columns as wide and as high as one another, each but the first joined
-   to the middle of the one before it by a dashed teal line. */
+   to the middle of the one before it by a dashed line in ink. *
 body.home .stack {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1659,25 +1676,25 @@ body.home .up::before {
   top: 50%;
   right: 100%;
   width: 32px;
-  border-top: 2px dashed var(--proof);
+  border-top: 2px dashed var(--ink);
 }
 
 body.home .ground {
-  background: var(--proof-soft);
-  border: 1.5px solid var(--proof);
+  background: var(--soft);
+  border: 1.5px solid var(--ink);
 }
 
 body.home .ground .when {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--proof);
+  color: var(--ink);
 }
 
 body.home .ground .when i {
   width: 10px;
   height: 10px;
-  background: var(--proof);
+  background: var(--ink);
   border-radius: 50%;
 }
 
@@ -1815,11 +1832,11 @@ body.home .after {
   }
 
   body.home .headline {
-    font-size: calc((100vw - 2 * var(--gutter-phone)) / 9.3);
+    font-size: min(var(--size-h1-phone), calc((100vw - 2 * var(--gutter-phone)) / 9.3));
   }
 
   body.home .heading {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
   }
 
   body.home .kicker {
@@ -1867,7 +1884,7 @@ body.home .after {
 
   body.home .hero .headline {
     order: 2;
-    font-size: calc((100vw - 2 * var(--gutter-phone)) / 9.3);
+    font-size: min(var(--size-h1-phone), calc((100vw - 2 * var(--gutter-phone)) / 9.3));
   }
 
   body.home .hero-figure {
@@ -1925,11 +1942,11 @@ body.home .after {
 
   /* Twelve characters a line, and the fourteen of /why's conclusion, on a screen too narrow for them at the heading's size. */
   body.home .why .head .heading {
-    font-size: min(var(--size-h2-phone), calc((100vw - 2 * var(--gutter-phone)) / 12.3));
+    font-size: min(var(--size-heading-phone), calc((100vw - 2 * var(--gutter-phone)) / 12.3));
   }
 
   body.home .why .conclusion {
-    font-size: min(var(--size-h2-phone), calc((100vw - 2 * var(--gutter-phone)) / 14.3));
+    font-size: min(var(--size-heading-phone), calc((100vw - 2 * var(--gutter-phone)) / 14.3));
   }
 
   body.home .get .steps {
@@ -2059,7 +2076,7 @@ body.home .after {
     width: 0;
     height: 20px;
     border-top: 0;
-    border-left: 2px dashed var(--proof);
+    border-left: 2px dashed var(--ink);
   }
 
   body.home .questions summary,
@@ -2078,7 +2095,7 @@ body.faq main {
 }
 
 body.faq .title {
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: 1.3;
   margin: 56px 0 0;
 }
@@ -2300,7 +2317,7 @@ body.verify .yourself p {
    then the two lines of part 3 and the picture of the result, or the button of the page without a proof. */
 
 body.hang .title {
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: var(--leading-h2);
   margin: 56px 0 24px;
 }
@@ -3095,7 +3112,7 @@ body.verify .title,
 body.check .title,
 body.developers .title,
 body.feedback .title {
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: 1.3;
   margin: 56px 0 20px;
 }
@@ -3303,7 +3320,7 @@ body.developers .document a {
 /* The width of what a card proof needs (body.prepare main) and its title; then the fourteen sections one under another, each
    heading over a line of ink as the FAQ's categories are, the text at the measure. */
 body.privacy .title {
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
   line-height: 1.3;
   margin: 56px 0 8px;
 }
@@ -3750,7 +3767,7 @@ body.account .title .account {
 
 /* An account longer than 12 characters (src/pages/proof.ts, LONG_ACCOUNT): one size smaller, and broken anywhere only when even that does not fit. */
 body.account .title .account.long {
-  font-size: var(--size-h2);
+  font-size: var(--size-heading);
 }
 
 /* The ordinal of a withdrawn card (proof-page.md, section 5): a small line in the secondary colour right above the title. */
@@ -4177,8 +4194,8 @@ body.account-not-a-name .title {
     display: none;
   }
 
-  .menu {
-    display: block;
+  .menu .nav-button {
+    display: flex;
   }
 
   .foot .bar {
@@ -4261,7 +4278,7 @@ body.account-not-a-name .title {
   body.check .title,
   body.developers .title,
   body.feedback .title {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
     margin-top: 28px;
   }
 
@@ -4372,7 +4389,7 @@ body.account-not-a-name .title {
 
   /* Hanging a proof: the two buttons share the row; the button of the page without a proof is as wide as the screen, under its question. */
   body.hang .title {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
     margin: 28px 0 20px;
   }
 
@@ -4419,7 +4436,7 @@ body.account-not-a-name .title {
   }
 
   body.faq .title {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
     margin-top: 28px;
   }
 
@@ -4516,7 +4533,7 @@ body.account-not-a-name .title {
   }
 
   body.account .title .account.long {
-    font-size: var(--size-h2-phone);
+    font-size: var(--size-heading-phone);
   }
 
   body.proof .last .when .date {
@@ -4563,7 +4580,7 @@ body.account-not-a-name .title {
 
 /* One column, as the other pages' own content: the title, the two stores' buttons one under the other, as wide as the longer one. */
 body.no-app .title {
-  font-size: var(--size-h2-phone);
+  font-size: var(--size-heading-phone);
   line-height: 1.3;
   margin: 40px 0 16px;
 }

@@ -124,7 +124,7 @@ describe("the page of a card", () => {
     assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>'), "the ordinal at the bottom right of the card");
     assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
-    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張</a>']) {
+    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a>']) {
       assert.ok(page.includes(link), `the page has ${link}`);
     }
     noCheckSection("one card", page);

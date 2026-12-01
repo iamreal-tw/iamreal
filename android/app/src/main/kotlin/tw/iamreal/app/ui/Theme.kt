@@ -19,10 +19,10 @@ import tw.iamreal.app.R
 internal object Tokens {
     val css: Map<String, String> = mapOf(
         "--bg" to "#FFFFFF",
-        "--ink" to "#141414",
-        "--text" to "#2E3135",
-        "--mute" to "#5A5F64",
-        "--line" to "#E3E5E7",
+        "--ink" to "#1A1A1A",
+        "--text" to "#1A1A1A",
+        "--mute" to "#6B6B6B",
+        "--line" to "#E2E2E2",
         "--soft" to "#F6F7F7",
         "--dot" to "#CDD2D6",
         "--you" to "#BF2150",

@@ -10,8 +10,8 @@
 // raspberry red is what you have to do, so a feedback that is 新的 or
 // 待處理, the button that saves, and the links; 不處理 and 處理完 are on the
 // soft grey. The button that deletes is drawn in ink, apart from the others,
-// never in red: red is not a warning. Teal is not used: it is the proof's
-// colour. The parts of a page are set apart by lines, not boxes (線).
+// never in red: red is not a warning. Teal is not used: it is the default card
+// face's only. The parts of a page are set apart by lines, not boxes (線).
 //
 // The page has no script and no inline style (headers.ts, ADMIN_HEADERS):
 // a radio that is chosen is drawn by `:has(:checked)`. This file holds no
@@ -20,10 +20,10 @@
 /** The admin's style sheet. */
 export const ADMIN_CSS = `:root {
   --bg: #FFFFFF;
-  --ink: #141414;
-  --text: #2E3135;
-  --mute: #5A5F64;
-  --line: #E3E5E7;
+  --ink: #1A1A1A;
+  --text: #1A1A1A;
+  --mute: #6B6B6B;
+  --line: #E2E2E2;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
@@ -41,7 +41,7 @@ export const ADMIN_CSS = `:root {
   --leading-small: 1.7;
   --gutter: 40px;
   --gutter-phone: 20px;
-  --max-width: 1200px;
+  --max-width: 1280px;
   --radius: 4px;
   --button-height: 56px;
   --min-target: 44px;

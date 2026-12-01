@@ -311,13 +311,13 @@ internal class Model(
     var pinStop by mutableStateOf<PastStop?>(null)
         private set
 
-    /** What step 3 says under the PIN's field. "請輸入 PIN。" and the sentence of the PIN's form only while the field is empty (design/copy/card-proof.md, "3. 輸入 PIN", app). */
+    /** What step 3 says under the PIN's field. "請輸入 PIN 碼。" and the sentence of the PIN's form only while the field is empty (design/copy/card-proof.md, "3. 輸入 PIN 碼", app). */
     val pinNote: String? get() = pinMessage?.takeUnless { (it == copy.say("app_pin.need_pin") || it == copy.say("app_pin.pin_format")) && pin.length > 0 }
 
     /**
      * The tap of step 3 did not get as far as a PIN the card refused, and the PIN typed is still the one to send:
      * the card left, or was not the card that was read. The one button is 再感應一次, and the field is not typed in
-     * (design/copy/card-proof.md, "3. 輸入 PIN", app: "PIN 還在，不用再輸入").
+     * (design/copy/card-proof.md, "3. 輸入 PIN 碼", app: "PIN 碼還在，不用再輸入").
      */
     var pinKept by mutableStateOf(false)
         private set
@@ -328,7 +328,7 @@ internal class Model(
 
     /**
      * The card signed and the server turned its state away as too many: 再試一次 asks again, nothing signed again; the PIN is the
-     * flow's, kept for the last tap, and the field is not typed in (design/copy/card-proof.md, "3. 輸入 PIN").
+     * flow's, kept for the last tap, and the field is not typed in (design/copy/card-proof.md, "3. 輸入 PIN 碼").
      */
     var pinRetry by mutableStateOf(false)
         private set
@@ -732,7 +732,7 @@ internal class Model(
             }
             // The card did not take the PIN, or may have: it is typed again (never sent again by itself).
             // Nor is it kept for a card the secure channel cannot be made with: the sentence sends the cardholder to a card reader,
-            // and another tap needs the PIN typed again (design/copy/card-proof.md, "3. 輸入 PIN", app).
+            // and another tap needs the PIN typed again (design/copy/card-proof.md, "3. 輸入 PIN 碼", app).
             // Nor for an answer of the card the app does not know: it may be its answer to the PIN.
             stop.code == "card" && reason in setOf(CardException.Reason.PIN_INCORRECT.name, CardException.Reason.PIN_MAYBE_SENT.name, CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name) -> {
                 pin.clear()

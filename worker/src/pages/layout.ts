@@ -110,8 +110,9 @@ export const LOGO = new Html(
 /** home.md's 〈需要什麼〉: the one place it is written. The home page shows it once (第一屏). */
 export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；或讀卡機和電腦。";
 
-/** The four links of the navigation bar (home.md, 導覽列), and its one button. */
-const NAV_LINKS = html`<a href="/check">如何檢查島民證明</a>
+/** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page, and its one button. */
+const NAV_LINKS = html`<a href="/why">為什麼需要島民證明</a>
+<a href="/check">如何檢查島民證明</a>
 <a href="/proof-log">所有島民證明</a>
 <a href="/faq">常見問題</a>
 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>`;
@@ -119,10 +120,12 @@ const NAV_BUTTON = html`<a class="button nav-button" href="/proof" data-count="s
 
 /**
  * The navigation bar (home.md, 導覽列; design/DESIGN.md, 元件). On a wide
- * screen the links and the button are in the bar; on a narrow one the style
- * sheet hides them and shows the menu instead: a <details>, which opens
- * without a script and from the keyboard, with the same links and button.
- * The two are in the document once each, and the style sheet shows one.
+ * screen the links and the button are in the bar; below --breakpoint-nav the
+ * style sheet hides the links and shows the menu instead: a <details>, which
+ * opens without a script and from the keyboard, with the same links, the
+ * button staying in the bar; on a phone the button goes into the menu too.
+ * The links and the button are in the document twice each, and the style
+ * sheet shows one of each.
  * The button is counted when it is pressed (`data-count`, site/count.js),
  * as every link to the card proof page is.
  * The links and the button are one group, so that where they do not fit
@@ -146,7 +149,7 @@ ${NAV_BUTTON}
 </div>
 </header>`;
 
-/** The foot (home.md, 頁尾). */
+/** The foot (home.md, 頁尾). /how is to come in it, between 所有島民證明 and 如何驗證證明紀錄, with that page. */
 const FOOT = html`<footer class="foot">
 <div class="bar">
 <span class="site"><b>島民證明</b><span>iamreal.tw</span></span>
@@ -155,11 +158,10 @@ const FOOT = html`<footer class="foot">
 <a href="/proof-log">所有島民證明</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
-<a href="/prepare">過卡需要什麼</a>
 <a href="/privacy">隱私權說明</a>
 <a href="/feedback">意見回饋</a>
-<a href="/developers">開發者</a>
-<a href="https://github.com/iamreal-tw/iamreal">GitHub</a>
+<a href="/developers">用島民證明開發服務</a>
+<a href="https://github.com/iamreal-tw/iamreal">GitHub 原始碼</a>
 </div>
 </footer>`;
 

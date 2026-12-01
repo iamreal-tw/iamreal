@@ -21,10 +21,10 @@
 
 :root {
   --bg: #FFFFFF;
-  --ink: #141414;
-  --text: #2E3135;
-  --mute: #5A5F64;
-  --line: #E3E5E7;
+  --ink: #1A1A1A;
+  --text: #1A1A1A;
+  --mute: #6B6B6B;
+  --line: #E2E2E2;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
@@ -50,7 +50,7 @@
   --leading-small: 1.7;
   --gutter: 40px;
   --gutter-phone: 20px;
-  --max-width: 1200px;
+  --max-width: 1280px;
   --button-height: 56px;
   --radius: 4px;
   --radius-panel: 12px;

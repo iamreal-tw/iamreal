@@ -21,7 +21,7 @@ const CONTENT: Html = html`<section class="why">
 <h1 class="kicker">為什麼需要島民證明？</h1>
 <p class="heading"><span class="line">我們看得見聲量，</span><span class="line">卻不一定看得清它的來源。</span></p>
 <p class="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協調操作。AI 只會讓這件事更便宜、更像真人。</p>
-<p class="lede">我們可以立場不同、支持不同的黨。但知道彼此是同一國的人，討論才有意義。</p>
+<p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。</p>
 </div>
 <ul class="cases">
 <li class="case">
