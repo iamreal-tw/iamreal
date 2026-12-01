@@ -131,6 +131,16 @@ export function checkAddresses(b: BuildContents): void {
   assert.ok(!/(?<!async )\bfetch\(/.test(b.code), "the deploy build asks no host for anything: it calls no fetch(");
 }
 
+/**
+ * The build never restores the accounts' storage to an earlier time:
+ * Cloudflare keeps what a SQLite-backed Durable Object held for 30 days, and
+ * the privacy statement says what was deleted may be there for that long
+ * and no more. Code that brings it back is a change to that statement first.
+ */
+export function checkNoRestore(b: BuildContents): void {
+  for (const s of ["onNextSessionRestoreBookmark", "getBookmarkForTime", "getCurrentBookmark"]) assert.ok(!b.code.includes(s), `the deploy build contains ${JSON.stringify(s)}`);
+}
+
 /** Every check of a deploy build in `dir`, with what wrangler printed when it made it. */
 export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   const b = readBuild(dir);
@@ -138,5 +148,6 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkBindings(wranglerOutput);
   checkNothingOfTheTestBuild(b);
   checkAddresses(b);
+  checkNoRestore(b);
   assert.deepEqual(b.files, {}, "the deploy build has no module but JavaScript");
 }

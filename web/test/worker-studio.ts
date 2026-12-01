@@ -134,7 +134,7 @@ try {
     await loads(page, () => page.clickButton("登入"));
     must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "等待核准", `${which}: with the mail's code, the account's page opens and says it waits`, `${await here()}: ${await page.text("body")}`);
     const main = await page.text("main");
-    check(main.includes("已經收到你的申請。核准之後會寄信給你。") && main.includes(who.email) && main.includes(who.name) && main.includes(who.link), `${which}: it shows the account as it was signed up`, main);
+    check(main.includes("已經收到你的申請。") && main.includes(who.email) && main.includes(who.name) && main.includes(who.link), `${which}: it shows the account as it was signed up`, main);
     check((await sideways()) === 0, `${which}: the account's page does not scroll sideways`, String(await sideways()));
     await shot(`studio-pending-${which}.png`);
 

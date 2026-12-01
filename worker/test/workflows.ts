@@ -732,10 +732,22 @@ export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
 export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
 const STUDIO_BUILD_ARTIFACT: YamlMap = { name: "studio-build", path: "${{ runner.temp }}/studio-build" };
 
-/** The line of the studio's upload step: the arguments of `uploadArgs` (studio/scripts/deploy.ts), with wrangler kept quiet. */
-export const STUDIO_UPLOAD = `${Object.entries(WRANGLER_QUIET)
+/** What the studio's upload step says when the repository has no token for it yet: one notice on the run's page. */
+export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)";
+
+/**
+ * The line of the studio's upload step: the arguments of `uploadArgs`
+ * (studio/scripts/deploy.ts), with wrangler kept quiet. Until the maintainer
+ * has made the Worker and its token (studio/README.md, "維護者在 Cloudflare 和
+ * GitHub 上設的"), the step has no token: it then uploads nothing, says so
+ * (STUDIO_NOT_DEPLOYED) and succeeds, so that a merge to main is not a
+ * failed run for a Worker that is not there yet. With a token it uploads,
+ * and a failed upload fails the run as before. An empty token is the only
+ * thing it looks at: a token that is set and wrong is wrangler's to refuse.
+ */
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${Object.entries(WRANGLER_QUIET)
   .map(([k, v]) => `${k}=${v}`)
-  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`;
+  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}; fi`;
 
 /** The studio's deploy workflow's jobs, exactly. */
 export const STUDIO_DEPLOY_JOBS: YamlMap = {

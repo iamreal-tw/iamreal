@@ -91,10 +91,12 @@ jobs:
           path: ${{ runner.temp }}/studio-build
       # The build's index.js as it is (--no-bundle), with the bindings of studio/wrangler.jsonc. The
       # arguments are uploadArgs of studio/scripts/deploy.ts; --env-file=/dev/null keeps wrangler
-      # from loading a .env file of the checkout.
+      # from loading a .env file of the checkout. Until the repository has the token (the maintainer
+      # makes the Worker and the token first: studio/README.md), the step uploads nothing, says so in
+      # a notice and succeeds; with a token, a failed upload fails the run.
       - name: Upload to iamreal-studio-test
         working-directory: studio
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/studio-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null
+        run: if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)"; else WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/studio-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null; fi

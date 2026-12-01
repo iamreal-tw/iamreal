@@ -93,6 +93,8 @@ pnpm typecheck   # 型別檢查
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊 | 只留當天的 |
 
+**刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy.md` 第 14、16 段）。
+
 過期的列在每次要驗證碼、試驗證碼時清一次，另外每天台灣時間換日時清一次（物件的 alarm），沒有人來的日子也會清。
 
 **帳號在輸入驗證碼之後才建立。** 註冊表單填的署名和連結先跟著驗證碼存 10 分鐘；驗證碼輸入正確，才寫進 `accounts`。沒有收到信的人建不出帳號，所以待核准的名單裡不會有別人亂填的 email。
@@ -218,7 +220,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（`worker/README.md`「從 GitHub Actions 部署」）：
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那八個、沒有測試專用的程式、程式裡寫的網址只有自己和網站的隱私權說明、沒有呼叫 `fetch`）。交出 `studio-build`
-2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）
+2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。
 
@@ -226,7 +228,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
-部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。**下面每一項都還沒做**；做之前，合併到 `main` 之後 `deploy-studio-test` 那個工作流程會在上傳那一步失敗，後端的部署不受影響。
+部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。**下面每一項都還沒做**；做之前，`deploy-studio-test` 每次都打包、檢查，但不上傳（上面「部署」），後端的部署不受影響。
 
 | 在哪裡 | 要設什麼 | 靠它的地方 |
 |---|---|---|

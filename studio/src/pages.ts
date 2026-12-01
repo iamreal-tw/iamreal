@@ -128,7 +128,7 @@ export function accountPage(setting: StudioSetting, account: Account): string {
   return page(
     setting,
     account.state === "pending" ? "等待核准" : "設計師後台",
-    html`${account.state === "pending" ? new Html("<p>已經收到你的申請。核准之後會寄信給你。</p>") : NOTHING}
+    html`${account.state === "pending" ? new Html("<p>已經收到你的申請。</p>") : NOTHING}
 <dl>
 <dt>Email</dt>
 <dd>${account.email}</dd>
