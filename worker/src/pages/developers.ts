@@ -16,8 +16,9 @@ import type { Document } from "./layout.ts";
 /** Where the developer document is: the one place the commitments to developers are written (docs/developers.md). */
 const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
 
-/** Where the specification is on GitHub: a record's `circuit` field (spec/record.md) and what each circuit checks (spec/proof-verification.md), #711. */
-const SPEC = "https://github.com/iamreal-tw/iamreal/blob/main/spec";
+/** Where the specification says what a record's `circuit` field is (spec/record.md) and what each circuit checks (spec/proof-verification.md), #711. */
+const SPEC_RECORD = "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md";
+const SPEC_PROOF_VERIFICATION = "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md";
 
 export function developersPage(): Document {
   const content = html`<section class="intro">
@@ -35,7 +36,7 @@ export function developersPage(): Document {
 </dl>
 <p>資料網域 <code>data.iamreal.tw</code> 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。</p>
 <p class="limit">證明紀錄和宣告總覽記錄的是一張卡片（以匿名編號區分）在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
-<p>證明紀錄裡的紀錄，不一定都由同一份電路檢查。一筆紀錄經過哪些檢查，以它的 <code>circuit</code> 欄位為準：這個欄位是驗證金鑰的 SHA-256 雜湊值，格式寫在 <a href="${SPEC}/record.md">spec/record.md</a>；每一份電路檢查的項目，列在 <a href="${SPEC}/proof-verification.md">spec/proof-verification.md</a>。你寫的程式讀取資料或重新驗證時，只接受能辨識的 <code>circuit</code>；遇到不能辨識的 <code>circuit</code>，不要把這一筆紀錄當成已經檢查過。</p>
+<p>證明紀錄裡的紀錄，不一定都由同一份電路檢查。一筆紀錄經過哪些檢查，以它的 <code>circuit</code> 欄位為準：這個欄位是驗證金鑰的 SHA-256 雜湊值，格式寫在 <a href="${SPEC_RECORD}">spec/record.md</a>；每一份電路檢查的項目，列在 <a href="${SPEC_PROOF_VERIFICATION}">spec/proof-verification.md</a>。你寫的程式讀取資料或重新驗證時，只接受能辨識的 <code>circuit</code>；遇到不能辨識的 <code>circuit</code>，不要把這一筆紀錄當成已經檢查過。</p>
 </section>
 <section class="uses">
 <h2>可以做什麼</h2>

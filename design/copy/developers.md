@@ -58,7 +58,7 @@ data.iamreal.tw/summary/
 
 - 每一項三行：名稱、網址、內容。網址用等寬字，不是連結（`/p/` 和 `/threads/` 是例子，資料網域的是目錄）
 - 倒數第二段是開發者最容易誤會的事（原則 2），放在這一段：外掛顯示的東西不能說得比它多。完整的說法在開發者文件的「限制」
-- 最後一段也是寫死了就會算錯的事：拿公開資料做東西的程式容易假設每一筆紀錄都是同一種檢查。出處：`spec/record.md`「Fields」「Accepted circuits」、`spec/proof-verification.md`「Circuits and proving system」「What a proof guarantees」。只講現在的規則，不寫之後會加哪一種電路（#711）
+- 最後一段是寫死了就會算錯的事：拿公開資料做東西的程式容易假設每一筆紀錄都是同一種檢查。出處：`spec/record.md`「Fields」「Accepted circuits」、`spec/proof-verification.md`「Circuits and proving system」「What a proof guarantees」。只講現在的規則，不寫之後會加哪一種電路（#711）
 - 「circuit」是欄位名稱，用等寬字
 - 「spec/record.md」是連結，連到 `https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md`
 - 「spec/proof-verification.md」是連結，連到 `https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md`

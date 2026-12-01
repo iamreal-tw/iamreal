@@ -202,9 +202,13 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.ts).
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
+  "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md",
+  "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md",
   "https://iamreal.tw/developers",
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md",
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md",
+  "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/record.md",
+  "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md",
 ];
 
 export function checkAddresses(b: BuildContents): void {

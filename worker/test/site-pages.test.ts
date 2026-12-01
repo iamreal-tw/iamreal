@@ -673,7 +673,7 @@ describe("for developers", () => {
       assert.ok(page.includes(`<dt>${name}</dt>`), `the name ${name}`);
       assert.ok(page.includes(`<code>${address}</code>`), `the address ${address} in code`);
     }
-    // The page's two links, where developers.md says they go; and nothing else in <main> is a link.
+    // The page's four links, where developers.md says they go; and nothing else in <main> is a link.
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
     const linked: [string, string, string][] = [
       ["2. ", "spec/record.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md"],
