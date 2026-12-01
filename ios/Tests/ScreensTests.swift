@@ -109,7 +109,6 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-5-confirm-refresh-phone", screens.confirm(card(), consequence("refresh", "alice"))),
             ("card-proof-app-5-confirm-switch-phone", screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3))),
             ("card-proof-app-5-confirm-withdraw-phone", screens.confirm(card(), consequence("withdraw", "alice"))),
-            ("card-proof-app-6-hang-short-phone", screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)),
             ("card-proof-app-7-reminder-on-phone", screens.remind(.on(threeMonths, counted: true), notAfter: nil)),
             ("card-proof-app-8-done-switch-phone", screens.finish(recorded("switch", "carol.tw"), single: "Threads")),
             ("card-proof-app-8-withdraw-phone", screens.finish(recorded("withdraw", "alice"), single: "Threads")),
@@ -132,10 +131,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(Set([open.page, switching.page, editing.page]).count, 3)
         // Typing, and what is wrong with it, stay on the page.
         XCTAssertEqual(screens.accounts(card(), mode: .switching, typed: ["threads": "c"], errors: ["threads": "x"], message: nil).page, switching.page)
-        // Step 6: the short one and the whole one; copying the link stays on it.
-        let short = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
-        XCTAssertNotEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false, whole: true).page, short.page)
-        XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, short.page)
+        // Step 6: copying the link stays on it.
+        let hang = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
+        XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, hang.page)
         // 3 records today: step 4 and the whole step 6 its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
@@ -355,16 +353,16 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.step, 4)
         XCTAssertFalse(screen.inSteps, "no 第 N 步，共 8 步")
         XCTAssertEqual(screen.texts, [
-            "把島民證明放到你的 Threads 個人檔案上",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
+            "放到 Threads 個人檔案",
+            "把連結貼到個人檔案，大家就看得到。",
+            "複製連結",
             "iamreal.tw/p/7K2Q9FM4XD",
-            "複製證明連結",
-            "打開 Threads",
-            "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
+            "複製連結",
+            "到 Threads 貼上",
+            "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "再看一次",
-            "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-            "連結放好了嗎？打開你的島民證明看看。",
-            "頁面上的個人檔案裡看得到這個連結，就成功了。",
+            "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了。",
+            "打開 Threads",
             "上一步", "回到開頭",
         ])
         XCTAssertEqual(screen.buttons, [Button(label: "上一步", action: .back), Button(label: "回到開頭", action: .restart)])
@@ -372,7 +370,7 @@ final class ScreensTests: XCTestCase {
         guard case .demo(let demo) = try XCTUnwrap(screen.blocks.first { if case .demo = $0 { return true } else { return false } }) else { return }
         XCTAssertEqual(demo.account, "@alice")
         XCTAssertEqual(demo.address, "https://iamreal.tw/p/7K2Q9FM4XD")
-        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[3], "已複製")
+        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[4], "已複製")
         document.check(screen)
     }
 

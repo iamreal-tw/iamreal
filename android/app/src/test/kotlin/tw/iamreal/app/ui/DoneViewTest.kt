@@ -41,8 +41,8 @@ class DoneViewTest {
         assertEquals(copy.say("done.record_single"), view.record)
         assertNull(view.kindsUnreadable)
         assertEquals(listOf(listOf("threads", "alice", copy.say("kinds.first"), null, null)), view.rows.map(::lines))
-        // The card's first record: a new card has a new link. Nothing else under the steps.
-        assertEquals(listOf("如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。"), view.notes)
+        // The card's first record: nothing under the two things (a new card's new link is in the FAQ).
+        assertEquals(emptyList<String>(), view.notes)
     }
 
     @Test
@@ -52,12 +52,10 @@ class DoneViewTest {
         // Step 6, as design/copy/card-proof.md's example writes it (app).
         assertEquals(copy.say("done.recorded_on", "date" to "2026-11-16"), view.recordedOn)
         assertEquals(copy.say("hang.title_single", "platform" to "Threads"), view.hangTitle)
-        assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
+        assertEquals("把連結貼到個人檔案，大家就看得到。", view.why)
+        assertEquals("到 Threads 貼上", view.pasteTitle)
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
-        assertEquals(listOf("按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」"), view.steps)
-        assertEquals(copy.say("done.hung", "open_proof" to copy.say("done.open_proof")), view.hung)
-        assertEquals(false, view.short)
-        assertNull(view.stillThere)
+        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了。"), view.demoLines)
         // Step 8.
         assertEquals("恭喜你完成島民證明", view.title)
         assertEquals(listOf<Pair<String?, String>>(null to "@alice"), view.card)
@@ -69,33 +67,14 @@ class DoneViewTest {
     }
 
     @Test
-    fun `a card proof again, step 6 asks only whether the link is still there`() {
+    fun `a card proof again, the same two things of step 6 as a first one`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
         val view = messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1))), "Threads")
-        assertEquals(true, view.short)
-        assertEquals("你的 Threads 個人檔案上，還有這個連結嗎？", view.stillThere)
-        assertEquals("打開你的島民證明看看。", view.look)
-        assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
+        val first = messages.done(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true), "Threads")
+        assertEquals(listOf(first.hangTitle, first.why, first.pasteTitle), listOf(view.hangTitle, view.why, view.pasteTitle))
+        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了。"), view.demoLines)
         assertEquals("島民證明已更新", view.title)
         assertEquals(emptyList<String>(), view.notes)
-    }
-
-    @Test
-    fun `step 6 is the whole one for anything but a card proof again on one platform, recorded as step 5 said`() {
-        val unchanged = listOf(row("threads", "refresh", "alice", current = "alice"))
-        val same = listOf(Recorded("threads", "refresh", "alice", 1))
-        fun short(d: CardProof.Done, single: String? = "Threads") = messages.done(d, single).let { it.short to it.stillThere }
-        val whole = false to null
-        // Several platforms.
-        assertEquals(whole, short(done(unchanged, same), single = null))
-        // The server recorded something else than step 5 said.
-        assertEquals(whole, short(done(unchanged, listOf(Recorded("threads", "switch", "alice", 1)), listOf("threads"))))
-        // The answer's kinds could not be read.
-        assertEquals(whole, short(done(unchanged, null)))
-        // A new declaration, a switch, an account declared again after a withdrawal.
-        assertEquals(whole, short(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)))
-        assertEquals(whole, short(done(listOf(row("threads", "switch", "bob", current = "alice", previous = "alice", switchesLeft = 4)), listOf(Recorded("threads", "switch", "bob", 1)))))
-        assertEquals(whole, short(done(listOf(row("threads", "refresh", "alice", current = null)), listOf(Recorded("threads", "refresh", "alice", 1)))))
     }
 
     @Test
@@ -151,7 +130,7 @@ class DoneViewTest {
         // No page of an account on a platform the app does not know.
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
         assertEquals(emptyList<String>(), view.notes)
-        assertEquals(false, view.short)
+        assertEquals("到 Threads 貼上", view.pasteTitle)
     }
 
     @Test

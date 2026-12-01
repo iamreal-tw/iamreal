@@ -35,7 +35,7 @@ struct ScreenView: View {
     var unscrolled = false
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
     @Environment(\.sizeCategory) private var sizeCategory
-    /// Which of step 6's written steps its demonstration is at, 1 to 4; 0 when at none.
+    /// Which part step 6's demonstration is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
 
     var body: some View {
@@ -228,24 +228,27 @@ struct ScreenView: View {
         case .proofCard(let card):
             // In the middle of the screen, as on Android (design/DESIGN.md, the components: the proof card).
             proofCard(card).frame(maxWidth: 260).frame(maxWidth: .infinity).padding(.top, 24)
-        case .steps(let steps):
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    // The step the demonstration is at: on soft grey, a red line at its left (design/copy/hang.md).
-                    let now = index + 1 == demoStep
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(verbatim: String(index + 1)).font(Theme.display(Theme.sizeHeading)).foregroundColor(Theme.ink.color)
-                        Text(step).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.vertical, 6).padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(now ? Theme.soft.color : Theme.bg.color)
-                    .overlay(alignment: .leading) { Rectangle().fill(now ? Theme.you.color : Theme.bg.color).frame(width: 3) }
-                    .padding(.horizontal, -10)
-                }
+        case .part(let number, let text):
+            // One of step 6's two things: the number in the headings' typeface, as the steps of the site's page draw theirs.
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(verbatim: String(number)).font(Theme.display(Theme.sizeHeading)).foregroundColor(Theme.ink.color)
+                Text(text).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 20)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 28)
+        case .demoLine(let lines):
+            // The part the demonstration is at; hidden from VoiceOver, which reads the demonstration's whole sentence.
+            // No timeline, no picture: no line either.
+            if HangTimeline.bundled != nil {
+            Text(lines.indices.contains(demoStep) ? lines[demoStep] : lines.first ?? "")
+                .font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+                .padding(.top, 12)
+            }
         case .linked(let before, let link, let after):
             Parts.linkedSentence(before, link.label, after) { perform(link.action) }
                 .padding(.top, 28)
@@ -360,7 +363,7 @@ struct ScreenView: View {
         case .sideBySide(let buttons):
             sideBySide(buttons).padding(.top, 12)
         case .demo(let demo):
-            // Without the timeline there is no picture; the written steps under it say the same.
+            // Without the timeline there is no picture, and no line under it.
             if let timeline = HangTimeline.bundled {
                 demoFrame(demo.control) { HangDemoView(demo: demo, timeline: timeline, perform: perform, step: $demoStep) }
                     .padding(.top, 24)
