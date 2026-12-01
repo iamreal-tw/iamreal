@@ -15,7 +15,7 @@ import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
 import { type RateBinding, type TestWorker, startWorker, withRateLimits } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard, publishG3, sub } from "./records.ts";
 
-const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_BALLOTS: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3 };
+const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_BALLOTS: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
 
 let worker: TestWorker;
 before(async () => {
@@ -65,6 +65,11 @@ const REQUESTS: Readonly<Record<string, { binding: RateBinding; send: (ip: strin
   counts: { binding: "RATE_COUNTS", send: (ip) => ask("/api/v1/counts", ip, { method: "POST", body: "{}" }), ok: 204 },
   // Not a feedback that is kept: it is counted against the limit all the same, before it is read (ADR-0041).
   feedback: { binding: "RATE_FEEDBACK", send: (ip) => ask("/api/v1/feedback", ip, { method: "POST", body: "{" }), ok: 400 },
+  // The list of faces is a public read, counted with the three above.
+  faces: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/faces", ip), ok: 200 },
+  // Not well formed: counted all the same, before it is read; the proof log is not asked.
+  "face-preview": { binding: "RATE_FACE_PREVIEWS", send: (ip) => ask("/api/v1/face-preview", ip, { method: "POST", body: "{" }), ok: 400 },
+  "card-page": { binding: "RATE_CARD_PAGES", send: (ip) => ask("/api/v1/card-page", ip, { method: "POST", body: "{" }), ok: 400 },
   "the home page": { binding: "RATE_PAGES", send: (ip) => ask("/", ip), ok: 200 },
   "a page that asks the proof log nothing": { binding: "RATE_PAGES", send: (ip) => ask("/faq", ip), ok: 200 },
   "an address that is no page": { binding: "RATE_PAGES", send: (ip) => ask("/nothing-here", ip), ok: 404 },
@@ -92,10 +97,10 @@ describe("each class: answered as ever within its limit, 429 and Retry-After ove
     });
   }
 
-  test("the public reads are one class: config, fingerprint and rebuild count together", async () => {
+  test("the public reads are one class: config, fingerprint, rebuild and the list of faces count together", async () => {
     const ip = newIpv4();
-    const reads = [REQUESTS.config!, REQUESTS.fingerprint!, REQUESTS.rebuild!];
-    for (let i = 0; i < LIMITS.RATE_PUBLIC_READS; i++) assert.equal((await reads[i % 3]!.send(ip)).status, 200);
+    const reads = [REQUESTS.config!, REQUESTS.fingerprint!, REQUESTS.rebuild!, REQUESTS.faces!];
+    for (let i = 0; i < LIMITS.RATE_PUBLIC_READS; i++) assert.equal((await reads[i % reads.length]!.send(ip)).status, 200);
     for (const r of reads) assert.equal((await r.send(ip)).status, 429);
   });
 });

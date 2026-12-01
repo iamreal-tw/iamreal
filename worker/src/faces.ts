@@ -33,7 +33,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -151,10 +151,10 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
-  /** Whether a face of this code is listed now, and not unlisted since: one a card may choose (api.ts, `postCardFace`) and a ballot may name (`postBallot`). */
-  listed(code: string): boolean {
+  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`), and a ballot may name only such a face (`postBallot`). */
+  listed(code: string): PictureFace | null {
     const face = this.#face(code);
-    return face !== null && face.unlistedAt === null;
+    return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
   }
 
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
@@ -322,6 +322,13 @@ async function putOnce(bucket: R2Bucket, key: string, body: Uint8Array): Promise
 export async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
   const canvas = new Canvas(PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT, [255, 255, 255]);
   canvas.picture(picture, 0, 0, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  return png(canvas);
+}
+
+/** The thumbnail of a face's picture, as the list of faces gives it (api.ts, `GET /api/v1/faces`): THUMBNAIL_WIDTH wide, a PNG, made from the copy the pages show. */
+export async function thumbnailOf(pageCopy: Pixels): Promise<Uint8Array> {
+  const canvas = new Canvas(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, [255, 255, 255]);
+  canvas.picture(pageCopy, 0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
   return png(canvas);
 }
 

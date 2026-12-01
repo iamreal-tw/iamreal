@@ -14,19 +14,24 @@ record is or how it is verified. It can change without invalidating records.
 
 - Same origin as the page. No cookies, no credentials, no CORS headers.
 - Requests and responses are JSON (`application/json`, UTF-8) unless stated.
-- Responses carry `Cache-Control: no-store`, except the static files.
+- Responses carry `Cache-Control: no-store`, except the static files and
+  the list of faces (`faces`).
 - Every response carries `X-Content-Type-Options: nosniff`.
-- **A request that carries a scoped ID is a `POST` with the scoped ID in the
-  body, never in the URL.**
+- **A request that carries a scoped ID or a short ID is a `POST` with it in
+  the body, never in the URL.** Of a short ID that is so for `face-preview`
+  and `card-page`, which an app sends after the card proof is done: the
+  network the service is reached through keeps the address of a request,
+  and lists no field of its body (ADR-0039, "不動的線").
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in nine
+  itself and an IPv6 address by its /64, and counts them apart in eleven
   classes, so that being over one's limit does not stop the others
   (ADR-0026): `challenges`; `card-state`; `records`; `ballots`
-  ([`ballots.md`](ballots.md)); `card-face`; the public reads
-  `config`, `fingerprint` and `rebuild` together; `counts`; `feedback`
-  ([`feedback.md`](feedback.md)); and the visitors' pages.
+  ([`ballots.md`](ballots.md)); `card-face`; the public reads `config`, `fingerprint`,
+  `rebuild` and `faces` together; `counts`; `feedback`
+  ([`feedback.md`](feedback.md)); `face-preview`; `card-page`; and the
+  visitors' pages.
   A request that is answered `429` was not read: it does not count towards
   a challenge's five submissions, and nothing is kept of it. The limits
   are more than a household or an office behind one address uses; they
@@ -65,7 +70,8 @@ record is or how it is verified. It can change without invalidating records.
     it takes to reproduce a failed verification.
 
   Nothing is written for any other request: a page, a static file,
-  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, a count (`counts`,
+  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
+  `face-preview`, `card-page`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a
   submission that was not counted: one that is not well formed, one refused because
@@ -685,6 +691,115 @@ members of a count and which counts are taken are in
   ("Rules for every endpoint"), and the count is then not read; `405` for
   another method; `500` `internal` when the server's settings are not
   right, as for every endpoint.
+
+## `GET /api/v1/faces`
+
+The faces a card can be drawn with (#687), as the screens of choosing one
+show them: every face of the list, the categories and the row under
+"你的島民證明" (#736, 定了的, 19 and 20). Which categories there are, in
+what order, and which faces the row has are data the server gives, so they
+change without a new app.
+
+- Response `200`:
+
+  ```json
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png"}],
+   "categories":[{"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
+   "row":["black-bear"]}
+  ```
+
+  - `faces`: every face listed now, in ascending order of `code`. `code` is
+    the face's code, 1 to 40 of `a-z0-9-`, which `face-preview` takes;
+    `name` and `credit` are its name and who made it, as the card page
+    writes them; `credit_url` is where the credit leads, an `https:`
+    address, or `null`; `thumbnail` is the path on this site of a picture of
+    the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
+    thumbnail's path never changes (`Cache-Control: public,
+    max-age=31536000, immutable`).
+  - `categories`: in the order they are shown, each with its code, its
+    name, and the codes of its faces in the order they are shown. A face can
+    be in several. A category with no face listed now is left out.
+  - `row`: the codes of the faces of the row under "你的島民證明", in order.
+  - A face that was unlisted is in none of them; the cards that chose it are
+    drawn with the default face.
+- The same for every device: `Cache-Control: public, max-age=300`, so a face
+  listed or unlisted shows within five minutes.
+- Errors: `429` `rate_limited`, counted with the public reads ("Rules for
+  every endpoint").
+
+What the device does with it: shows the row and the categories as they are
+given, in that order, with the thumbnails; a code in `categories` or `row`
+that is not in `faces` is left out. It decides nothing with it: which face a
+card has is the server's to draw.
+
+- **A field it does not know**, in the response or in a face or a category:
+  the device ignores it.
+
+## `POST /api/v1/face-preview`
+
+The card of a card page as it would be with another face of the list (#687,
+定了的, 5): the account, the ordinal and the date are the card's, the face is
+the one named. It is the image the card page's link preview would be with
+that face (`proof-page.md`, section 7, 預覽圖): the server draws a card one
+way only, and the device shows the image it is given. No permit is needed:
+everything drawn is public.
+
+- Request: `{"short_id":"7K2Q9FM4XD","face":"black-bear"}`. The short ID in
+  its one spelling (10 characters of the alphabet of `spec/scoped-id.md`,
+  uppercase; not read leniently as in an address); `face` a code of
+  `faces`. Anything else is `400` `malformed`.
+- Response `200`: the image, `Content-Type: image/png`, 1200 by 630 pixels.
+- Nothing is written: the card keeps its face, and its page and its link
+  preview are as they were. The image is not kept.
+
+  | Status | `error` | When |
+  |---|---|---|
+  | `404` | `face_unknown` | `face` is no face listed now |
+  | `404` | `proof_unknown` | The short ID resolves to no card page with a link preview of its own: no card, several cards, or one with no account on Threads |
+  | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
+
+What the device does with it: shows the image in place of the card until
+the cardholder chooses or picks another. It does not keep it.
+
+## `POST /api/v1/card-page`
+
+What a card page says now, for an app that keeps it on the phone and
+refreshes it when the cardholder pulls down (#736, 定了的, 6), and the
+card's records of today, which the page of faces tells before a card is
+read (#736, 定了的, 23).
+
+- Request: `{"short_id":"7K2Q9FM4XD"}`, the short ID as in `face-preview`.
+  Anything else is `400` `malformed`.
+- Response `200`:
+  `{"account":"alice","ordinal":128,"last_card_proof":"2026-11-06","face":{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null},"card_image_version":"0123456789ab","proofs_today":0,"daily_limit":3}`
+  - `account`: the account on Threads the card gives its place to, without
+    the @.
+  - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../spec/record-rules.md),
+    "The ordinal").
+  - `last_card_proof`: the date of the card's last card proof.
+  - `face`: the face the card is drawn with now, its fields as in `faces`:
+    the one it chose if that is listed, else the default face; `null` for the
+    face the server draws itself.
+  - `card_image_version`: the version of the card page's link preview, as
+    `records` gives it.
+  - `proofs_today`: the card's records dated today (Taiwan's date), out of
+    `daily_limit`, as in `card-state`.
+
+  | Status | `error` | When |
+  |---|---|---|
+  | `404` | `proof_unknown` | As for `face-preview`: the card page is no longer one an app keeps (every account withdrawn, or the proof log cleared) |
+  | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
+
+What the device does with it: replaces what it keeps of the card page with
+it; with `proof_unknown`, deletes what it keeps. With `proofs_today` at
+`daily_limit` it says before a card is read that the card can be read again
+tomorrow. An app does not ask it when it is opened: it shows what it keeps,
+and asks only when the cardholder pulls down or opens the page of faces
+(ADR-0016).
+
+- **A field it does not know**: the device ignores it.
 
 ## Public files
 

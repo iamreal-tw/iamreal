@@ -125,7 +125,9 @@
         { "name": "RATE_PUBLIC_READS", "namespace_id": "1004", "simple": { "limit": 180, "period": 60 } },
         { "name": "RATE_PAGES", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } },
         { "name": "RATE_COUNTS", "namespace_id": "1006", "simple": { "limit": 120, "period": 60 } },
-        { "name": "RATE_FEEDBACK", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } }
+        { "name": "RATE_FEEDBACK", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "1009", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_PAGES", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
       ],
       "vars": {
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
