@@ -1,0 +1,113 @@
+// The studio and the back end are apart (issue #767; #764, "兩邊分得開"):
+// both in the local workerd at once, the back end by its own test's tool
+// (worker/test/harness.ts) with a record of a fake card in its proof log.
+//
+// - The studio's paths are not there on the site, on the app domain or on
+//   the admin's domain: the back end answers none of them.
+// - While a designer signs up, logs in and logs out on the studio, nothing
+//   of the back end changes: the public data's files, the proof log's and
+//   its fingerprint's among them, are the same byte for byte, and the
+//   connection log has no entry more.
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
+import { START, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { STUDIO_ROUTES } from "../src/routes.ts";
+import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
+
+const SITE = "https://test.iamreal.tw";
+const APP = "https://test-app.iamreal.tw";
+const ADMIN_ORIGIN = `https://${ADMIN.host}`;
+
+let backEnd: TestWorker;
+let studio: TestStudio;
+let jwt: string;
+
+before(async () => {
+  [backEnd, studio] = await Promise.all([startWorker(), startStudio()]);
+  await backEnd.setVerifier("stand-in");
+  await backEnd.setClock(START);
+  const key = await signingKey("test-key-1");
+  await backEnd.setAccessCerts(certsOf(key));
+  jwt = await accessJwt(key, maintainerClaims(START));
+});
+after(async () => {
+  await Promise.all([backEnd?.close(), studio?.close()]);
+});
+
+/** The studio's paths, each once: every route but `/`, which the site has a page of its own at. */
+const PATHS = [...new Set(STUDIO_ROUTES.map((r) => r.path))].filter((p) => p !== "/");
+
+describe("the studio's paths", () => {
+  test("are /signup, /login, /login/code, /logout and /studio.css", () => {
+    assert.deepEqual(PATHS, ["/signup", "/login", "/login/code", "/logout", "/studio.css"]);
+  });
+
+  test("are not there on the site", async () => {
+    for (const route of STUDIO_ROUTES.filter((r) => r.path !== "/")) {
+      const res = await backEnd.fetch(`${SITE}${route.path}`, { method: route.method, headers: { "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com" }) });
+      assert.ok(res.status === 404 || res.status === 405, `${route.method} ${route.path}: ${res.status}`);
+      assert.equal(res.headers.get("Set-Cookie"), null);
+      assert.ok(!(await res.text()).includes("設計師"), `${route.method} ${route.path}`);
+    }
+  });
+
+  test("are not there on the app domain: every address of it is the page for a phone without the app, or 404", async () => {
+    for (const path of PATHS) {
+      const res = await backEnd.fetch(`${APP}${path}`);
+      const page = await res.text();
+      assert.ok(!page.includes("設計師") && !page.includes("<form"), path);
+      assert.equal(res.headers.get("Set-Cookie"), null);
+    }
+  });
+
+  test("are not there on the admin's domain: 404 to a maintainer, 403 to anyone else", async () => {
+    for (const path of PATHS) {
+      assert.equal((await backEnd.fetch(`${ADMIN_ORIGIN}${path}`, { headers: { "Cf-Access-Jwt-Assertion": jwt } })).status, 404, path);
+      assert.equal((await backEnd.fetch(`${ADMIN_ORIGIN}${path}`)).status, 403, path);
+    }
+  });
+
+  test("and the studio answers none of the back end's: the API, the pages, the admin", async () => {
+    for (const path of ["/api/v1/config", "/api/v1/records", "/p/7K2Q9FM4XD", "/privacy", "/admin/", "/proof", "/pages.css"]) assert.equal((await studio.fetch(path)).status, 404, path);
+  });
+});
+
+describe("while a designer signs up, logs in and logs out", () => {
+  /** Everything the back end keeps that a test can read: the public data's files and the connection log's entries. */
+  const kept = async (): Promise<{ files: string[]; connectionLog: string[] }> => ({
+    files: (await backEnd.files()).map((f) => `${f.key} ${f.cacheControl} ${f.contentType} ${Buffer.from(f.bytes).toString("base64")}`),
+    connectionLog: (await backEnd.connectionLog()).map((e) => `${e.key} ${e.etag} ${e.text}`),
+  });
+
+  test("the proof log's files, its fingerprint and the connection log are the same byte for byte", async () => {
+    // A proof log with a record in it, published: its files and the fingerprint's are in the public data.
+    await freshProofLog(backEnd);
+    const root = await publishG3(backEnd);
+    await mustSubmit(backEnd, await sub(backEnd, newCard(), root, "threads:alice"), "threads first");
+    // The next day: the object's alarm publishes the day's log file, the card state's and the fingerprint's line.
+    await day(backEnd, 1);
+    await backEnd.proofLog.runAlarm();
+    assert.equal((await checkProofLog(backEnd)).length, 1);
+    const before = await kept();
+    assert.ok(before.files.some((f) => f.startsWith("proof-log/fingerprints.jsonl ")), "the fingerprint's file is there");
+    assert.ok(before.files.filter((f) => f.startsWith("proof-log/")).length >= 3, "and the proof log's files");
+    assert.equal(before.connectionLog.length, 1, "the one record's entry");
+
+    const post = (path: string, fields: Record<string, string>, cookie?: string): Promise<Response> =>
+      studio.fetch(path, { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, ...(cookie !== undefined && { Cookie: cookie }) }, body: new URLSearchParams(fields).toString() });
+    assert.equal((await post("/signup", { email: "alice@example.com", name: "Alice", link: "@alice" })).status, 200);
+    const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
+    assert.equal((await post("/login/code", { email: "alice@example.com", code: code === "000000" ? "000001" : "000000" })).status, 400);
+    const login = await post("/login/code", { email: "alice@example.com", code });
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+    assert.equal((await studio.fetch("/", { headers: { Cookie: cookie } })).status, 200);
+    assert.equal((await post("/logout", {}, cookie)).status, 303);
+    assert.equal((await post("/login", { email: "nobody@example.com" })).status, 200);
+
+    assert.deepEqual(await kept(), before);
+    assert.equal((await checkProofLog(backEnd)).length, 1, "and the proof log still verifies, with its one record");
+  });
+});
