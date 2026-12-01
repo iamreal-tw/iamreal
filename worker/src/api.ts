@@ -561,7 +561,8 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     cache: FACES_LIST_CACHE,
     body: {
       faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: count(counts.votes, f.code) })),
-      categories: [popular, ...now.categories.map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
+      // A category of the maintainer's with the code of 熱門, made before the code was kept (faces.ts, setCategory), is left out.
+      categories: [popular, ...now.categories.filter((c) => c.code !== POPULAR.code).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
       row: only(now.row),
       vote: { month: counts.month, counted_on: counts.countedOn },
     },

@@ -141,6 +141,7 @@ describe("熱門", () => {
     // January has begun and its work has not run: the list is December's still, and says so.
     await worker.setClock(tw("2027-01-01", "00:00:00"));
     assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-30" });
+    assert.deepEqual(await votes(), { ...none, "black-bear": 2, "leopard-cat": 1 });
     // The first work of January: no ballot of January yet, every face has none; December's decide 熱門.
     await dailyWorkAt("2027-01-01", "00:00:00");
     assert.deepEqual((await faceList()).vote, { month: "2027-01", counted_on: "2027-01-01" });

@@ -1845,10 +1845,13 @@ export class ProofLog extends DurableObject<Env> {
    * of faces reads them until the next date's (`ballotCounts`), never the
    * ballots themselves.
    *
-   * A piece of its own, beside the publication of the proof log: neither
-   * waits for the other, and the counts are made while the proof log is
-   * paused or rebuilt, as they read nothing of it. Nothing in it waits, so
-   * the counts are of one moment, and nothing else writes them: no retry.
+   * A piece of its own, beside the publication of the proof log: whether
+   * one is due, or fails, has no bearing on the other, and the counts are
+   * made while the proof log is paused or rebuilt, as they read nothing of
+   * it. In one alarm it runs after the publication and the summary, as
+   * `timedWork()` lists them, so the counts are of when it runs, ballots
+   * kept since midnight included. Nothing in it waits, so they are of one
+   * moment, and nothing else writes them: no retry.
    */
   #dailyBallotCount: TimedWork = {
     due: () => {
