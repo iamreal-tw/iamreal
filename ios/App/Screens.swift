@@ -849,26 +849,37 @@ struct Screens {
         return Screen(step: 7, blocks: blocks, buttons: [back, Button(label: copy("common.next"), action: .toFinish)], links: [adjust])
     }
 
-    /// What the share sheet gets before the card's address, on the line
-    /// above it: the sentence with the card's ordinal, written as the
-    /// card's page writes it, or without a number when the answer had none
-    /// (design/copy/card-proof.md, step 8).
-    func shareText(_ done: Flow.Done) -> String {
-        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered") }
-        return copy("done.share_text", ["ordinal": Self.thousands(ordinal)])
+    /// The sentence step 8 shares on `platform`, above the card's address:
+    /// with the card's ordinal, written as the card's page writes it, or
+    /// without a number when the answer had none; the name of `platform`, and
+    /// the account the card declares there, as the card writes it
+    /// (design/copy/card-proof.md, step 8). nil when the card declares none there: nothing to share on it.
+    func shareText(_ done: Flow.Done, on platform: String) -> String? {
+        guard let account = done.accounts.first(where: { $0.platform == platform }) else { return nil }
+        let values = ["platform": Platform.of(platform)?.name ?? platform, "account": Platform.handle(account.platform, account.username)]
+        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", values) }
+        return copy("done.share_text", values.merging(["ordinal": Self.thousands(ordinal)]) { $1 })
     }
 
-    /// What sharing posts, to Threads's composer and to the share sheet
-    /// alike: the sentence, and on the line under it the card's page with
-    /// the version of its link preview (`?v=`): an address that changes
-    /// whenever anything drawn on the card does, so that a platform which
-    /// keeps previews by address shows the card as it is now; the card's
-    /// page alone when the answer had no version
+    /// What sharing on `platform` posts, to its composer and to the share
+    /// sheet alike: the sentence, and on the line under it the card's page
+    /// with the version of its link preview (`?v=`): an address that
+    /// changes whenever anything drawn on the card does, so that a platform
+    /// which keeps previews by address shows the card as it is now; the
+    /// card's page alone when the answer had no version
     /// (spec/records-response.md). Only this link carries it: the one for
-    /// the profiles is the card's page.
-    func shared(_ done: Flow.Done, page: URL) -> String {
+    /// the profiles is the card's page. nil when the card declares no
+    /// account on `platform`.
+    func shared(_ done: Flow.Done, on platform: String, page: URL) -> String? {
+        guard let text = shareText(done, on: platform) else { return nil }
         let link = done.answer.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString
-        return "\(shareText(done))\n\(link)"
+        return "\(text)\n\(link)"
+    }
+
+    /// The platform step 8 shares on: the first the app knows on which the
+    /// card declares an account; nil when there is none, and nothing to share.
+    static func sharePlatform(_ done: Flow.Done) -> Platform? {
+        Platform.known.first { platform in done.accounts.contains { $0.platform == platform.id } }
     }
 
     /// A whole number with a comma between groups of three digits.
@@ -904,10 +915,11 @@ struct Screens {
             // The thanks is in the ordinal's sentence; without an ordinal, on its own (card-proof.md, step 8).
             .sentences((ordinal.isEmpty ? [copy("finish.thanks")] : ordinal) + [copy("finish.invite")]),
         ]
-        // The main button on top: the composer of the platform the app knows, with the share sheet beside it as a
+        // The main button on top: the composer of the platform the app knows (the card declares an account there, which
+        // the sentence names), with the share sheet beside it as a
         // small button of the system's symbol; 上一步 and 完成 side by side under them (design/DESIGN.md, the
         // components: buttons).
-        let share = Platform.known.first.map { Button(label: copy("done.share", ["platform": $0.name]), action: .shareOn($0.id)) }
+        let share = Self.sharePlatform(done).map { Button(label: copy("done.share", ["platform": $0.name]), action: .shareOn($0.id)) }
         return Screen(
             step: 8, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), end], top: share,

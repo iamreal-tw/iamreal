@@ -765,13 +765,12 @@ private fun Finish(m: Model, outside: Outside) {
     Body(view.invite, Modifier.padding(top = 8.dp))
     if (view.shares.isNotEmpty()) {
         // The platform's composer, the text filled in; beside it the system's share sheet with the same text (card-proof.md, step 8, app).
-        val text = view.shared(url)
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // One main button a screen (design/DESIGN.md): the first platform's, were there more than one.
             for ((n, share) in view.shares.withIndex()) {
-                Button(share.label, Modifier.weight(1f), primary = n == 0) { outside.open(share.platform.newPostUrl(text)) }
+                Button(share.label, Modifier.weight(1f), primary = n == 0) { outside.open(share.platform.newPostUrl(view.shared(share, url))) }
             }
-            ShareSymbol(c.say("app_done.share_other")) { outside.share(text) }
+            ShareSymbol(c.say("app_done.share_other")) { outside.share(view.shared(view.shares[0], url)) }
         }
     }
     // Under it, 上一步 and 完成 side by side as the two buttons of a step, 完成 on the right (design/DESIGN.md, the components: buttons).

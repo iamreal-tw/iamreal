@@ -245,9 +245,10 @@ final class CardProofModel: ObservableObject {
             if let username, let address = Platform.of(platform)?.profile(username) { deps.open(address) }
         case .shareOn(let platform):
             // The same text in the platform's composer (design/copy/card-proof.md, step 8, app).
-            if let finished, let address = Platform.of(platform)?.newPost(shared(finished.done)) { deps.open(address) }
+            if let finished, let text = shared(finished.done, on: platform), let address = Platform.of(platform)?.newPost(text) { deps.open(address) }
         case .share:
-            if let finished { deps.share(shared(finished.done)) }
+            // The share sheet gets the text of the platform whose 「分享到 Threads」 is beside it.
+            if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) { deps.share(text) }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
         case .report(let requestID): deps.openFeedback(requestID)
@@ -613,9 +614,9 @@ final class CardProofModel: ObservableObject {
         deps.site.appendingPathComponent("p").appendingPathComponent(shortID)
     }
 
-    /// What step 8 shares: the sentence, and on the line under it the card's page with its preview's version (design/copy/card-proof.md, step 8).
-    private func shared(_ done: CardProofFlow.Done) -> String {
-        screens.shared(done, page: proofAddress(done.shortID))
+    /// What step 8 shares on `platform`: the sentence, and on the line under it the card's page with its preview's version (design/copy/card-proof.md, step 8).
+    private func shared(_ done: CardProofFlow.Done, on platform: String) -> String? {
+        screens.shared(done, on: platform, page: proofAddress(done.shortID))
     }
 
     /// The card whose page the screen links to: the record's, or on step 4 the card's whose state was read.

@@ -1193,14 +1193,16 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   if (!o.unnumbered) check(/^[1-9][0-9,]*$/.test(d!.pageOrdinal), `${o.label}: the card's page writes its ordinal "${d!.pageOrdinal}"`);
   const invite = [(o.unnumbered ? C.finish.thanks : fill(C.finish.ordinal, { ordinal: d!.pageOrdinal })) + C.finish.invite];
   check(JSON.stringify(fin.invite) === JSON.stringify(invite), `${o.label}: the call to share ${JSON.stringify(fin.invite)}`);
-  const sentence = o.unnumbered ? C.done.share_text_unnumbered : fill(C.done.share_text, { ordinal: d!.pageOrdinal });
+  // The account the card declares on Threads, as the card writes it; a card with none there has nothing to share on it.
+  const threads = o.card.find(([name]) => name === THREADS_NAME)?.[1];
+  const sentence = (account: string): string => (o.unnumbered ? fill(C.done.share_text_unnumbered, { platform: THREADS_NAME, account }) : fill(C.done.share_text, { ordinal: d!.pageOrdinal, platform: THREADS_NAME, account }));
   // The card's page with the version of its preview, as the answer gave it: the page's own (card-proof.md, step 8). An
   // answer that is not read (unnumbered) has none either.
   const version = o.unnumbered ? "" : d!.pageVersion;
   if (!o.unnumbered && (o.single || o.card.some(([name]) => name === THREADS_NAME))) check(version !== "", `${o.label}: the card's page has an image of its own, whose version the link shared carries`);
-  const text = `${sentence}\nhttps://${SITE_DOMAIN}/${cardPath(sid)}${version === "" ? "" : `?v=${version}`}`;
-  const shares = [[fill(C.done.share, { platform: THREADS_NAME }), `https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`]];
-  check(JSON.stringify(fin.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads, the text${o.unnumbered ? " without a number" : " with the card's ordinal"} and the card's page ${JSON.stringify(fin.shares)}`);
+  const link = `https://${SITE_DOMAIN}/${cardPath(sid)}${version === "" ? "" : `?v=${version}`}`;
+  const shares = threads === undefined ? [] : [[fill(C.done.share, { platform: THREADS_NAME }), `https://www.threads.com/intent/post?text=${encodeURIComponent(`${sentence(threads)}\n${link}`)}`]];
+  check(JSON.stringify(fin.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads, the text${o.unnumbered ? " without a number" : " with the card's ordinal"}, its Threads account and the card's page ${JSON.stringify(fin.shares)}`);
   check(fin.comeBack && fin.main.includes(C.done.return_title) && fin.main.includes(C.done.return_note), `${o.label}: the last step, when to come back`);
   check(JSON.stringify(fin.buttons) === JSON.stringify([C.common.back, C.finish.done]), `${o.label}: the last step's buttons ${JSON.stringify(fin.buttons)}`);
   check(d!.backToHang, `${o.label}: 上一步 goes back to step 6 as it was left`);

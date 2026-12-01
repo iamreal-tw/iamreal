@@ -2180,7 +2180,8 @@ try {
   // The address carries the version of the card page's preview, as the answer gave it: the page's own (card-proof.md, step 8).
   const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
   check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
-  const text = `${say("done.share_text", { ordinal })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
+  // The sentence names the account the card declares on Threads, as the card writes it.
+  const text = `${say("done.share_text", { ordinal, platform: THREADS, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   press(say("done.share", { platform: THREADS }));
   await sleep(2_000);
   check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`), "step 8: 分享到 Threads opens Threads's composer with the text filled in");
@@ -2189,7 +2190,7 @@ try {
   emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
   const shared = await waitText(text, "the share sheet with the sentence and the card's address", 20_000);
   check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "step 8: the share symbol opens the system's share sheet");
-  check(textsOf(visible()).filter((t) => t.includes(SITE)).length === 1 && shared.text === text, "step 8: what is shared is the sentence with the card's ordinal and the card's address with its preview's version");
+  check(textsOf(visible()).filter((t) => t.includes(SITE)).length === 1 && shared.text === text, "step 8: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
   emulator.shell("input keyevent KEYCODE_BACK");
   await backToApp(8);
   // 完成: step 1.
