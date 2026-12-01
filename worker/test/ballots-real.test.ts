@@ -11,6 +11,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Ballot, readBallotLine } from "iamreal-protocol/ballot.ts";
+import { asciiBytes } from "iamreal-protocol/bytes.ts";
+import { declarationCode } from "iamreal-protocol/declaration-code.ts";
+import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";
+import { decodeProof } from "iamreal-protocol/record.ts";
+import { ballotPublicInputsOf } from "../src/record-proof.ts";
 import { ALPHABET } from "iamreal-protocol/base32.ts";
 import { BALLOT_TESTDATA, CARD_PROOF_TESTDATA, ballotIssuers } from "./crls.ts";
 import { darkPicture } from "./face-pictures.ts";
@@ -86,9 +91,26 @@ describe("ballots with real proofs, from the challenge to the table of ballots",
     assert.deepEqual(await send(bodyOf(second)), [201, { kind: "change" }]);
   });
 
+  test("what the proof is bound to is the ballot code: with the declaration code of the same scope string and challenge as the last public input, or one that begins with D in place of V, the ballot's proof does not verify", async () => {
+    const ballot = ballots.get("2026-12-10")!;
+    const statement = await ballotPublicInputsOf(ballot, ballotIssuers());
+    assert.ok(statement !== null);
+    const proof = decodeProof(ballot.proof)!;
+    assert.equal(await worker.verify(statement.circuit, proof, statement.inputs), true, "the statement the back end rebuilds");
+    // Packed, the first byte of the code is the lowest of the field element (spec/scope.md, "Packing").
+    const code = new TextDecoder().decode(statement.inputs.at(-1)!.subarray(1).toReversed());
+    assert.match(code, /^V[0-9A-Z]{30}$/);
+    const withCode = (bytes: Uint8Array): Uint8Array[] => [...statement.inputs.slice(0, -1), fieldBytes(pack31(bytes))];
+    for (const accounts of [[], [{ platform: "threads", username: "alice" }]]) {
+      const declared = await declarationCode(ballot.scopeString, accounts, ballot.challenge);
+      assert.equal(await worker.verify(statement.circuit, proof, withCode(declared)), false, `the declaration code of ${JSON.stringify(accounts)}`);
+    }
+    assert.equal(await worker.verify(statement.circuit, proof, withCode(asciiBytes(`D${code.slice(1)}`))), false, "the same code with D for V");
+  });
+
   test("the proof of a card proof is not the proof of a ballot: sent as one, with its own scoped ID, issuer, root and circuit, it is `proof`", async () => {
     // A proof that verifies as a record (test/records-real.test.ts), of another card and another issuer key than this
-    // Worker has: the statement of a ballot differs from a record's in the scope string and in the code besides.
+    // Worker has, so this alone does not show what the code does: the test above does, with a proof that verifies.
     const { body } = (JSON.parse(readFileSync(join(CARD_PROOF_TESTDATA, "card-proofs.json"), "utf8")) as { body: Record<string, string> }[])[0]!;
     const challenge = await worker.issueChallenge();
     assert.deepEqual(await send({ scope_string: SCOPE, scoped_id: body.scoped_id!, face: "blue-magpie", challenge, issuer: body.issuer!, smt_root: body.smt_root!, circuit: body.circuit!, proof: body.proof! }), [400, { error: "proof" }]);

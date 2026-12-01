@@ -47,6 +47,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { monthInTaiwan } from "./ballot-submission.ts";
 import { BALLOT_TABLE, ballotsOf, keepBallot } from "./ballot-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
@@ -267,6 +268,14 @@ const TABLES: readonly string[] = [
   REBUILD_STATE_TABLE,
   // The ballots (ballot-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
   BALLOT_TABLE,
+  // What each challenge that was submitted was first submitted as, "record" or "ballot" (`#countSubmission`): a row
+  // from the first submission that counted until the challenge is deleted. It came with the ballots, with
+  // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
+  // next submission.
+  `CREATE TABLE IF NOT EXISTS challenge_uses (
+     challenge TEXT PRIMARY KEY,
+     use       TEXT NOT NULL
+   ) WITHOUT ROWID`,
 ];
 
 /**
@@ -758,27 +767,42 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#paused || this.#rebuilding()) return "paused";
     // Before the submission is counted: a record could not be written, and the challenge stays as it was.
     this.#checkViews();
-    return this.#countSubmission(challenge);
+    return this.#countSubmission(challenge, "record");
   }
 
   /**
    * `beginSubmission` for a ballot (`POST /api/v1/ballots`): the same
-   * challenges, counted the same way, so a challenge is submitted five times
-   * at most whether as a record, as a ballot or as both, and is used once.
-   * The views are not looked at: a ballot is not written with them.
+   * challenges, counted the same way and used once. The views are not
+   * looked at: a ballot is not written with them.
    */
   beginBallot(challenge: string): "ok" | SubmissionRefusal {
     this.#checkTables();
     if (this.#paused || this.#rebuilding()) return "paused";
-    return this.#countSubmission(challenge);
+    return this.#countSubmission(challenge, "ballot");
   }
 
-  /** Counts one submission of a challenge that can be submitted; says why for one that cannot. */
-  #countSubmission(challenge: string): "ok" | Exclude<SubmissionRefusal, "paused"> {
+  /**
+   * Counts one submission of a challenge that can be submitted; says why
+   * for one that cannot.
+   *
+   * A challenge is a record's or a ballot's, whichever it was first
+   * submitted as, and never both: submitted as the other, it is
+   * `challenge_used` and not counted. A submission of a record that counted
+   * and was refused is in the connection log with its body, the challenge
+   * and the card's scoped ID of the proof log among it, next to an IP
+   * address and a card proof device ID (ADR-0022); a ballot's line holds
+   * its challenge. One challenge in both would tie that ballot to that
+   * entry (ADR-0042).
+   */
+  #countSubmission(challenge: string, use: "record" | "ballot"): "ok" | Exclude<SubmissionRefusal, "paused"> {
+    const sql = this.ctx.storage.sql;
     const row = this.#challenge(challenge);
     if (row === null) return "challenge_unknown";
     if (row.accepted) return "challenge_used";
-    this.ctx.storage.sql.exec("UPDATE challenges SET submissions = submissions + 1 WHERE challenge = ?", challenge);
+    const first = sql.exec<{ use: string }>("SELECT use FROM challenge_uses WHERE challenge = ?", challenge).toArray()[0];
+    if (first !== undefined && first.use !== use) return "challenge_used";
+    sql.exec("INSERT OR IGNORE INTO challenge_uses (challenge, use) VALUES (?, ?)", challenge, use);
+    sql.exec("UPDATE challenges SET submissions = submissions + 1 WHERE challenge = ?", challenge);
     return row.submissions + 1 > MAX_SUBMISSIONS ? "challenge_attempts" : "ok";
   }
 
@@ -972,7 +996,7 @@ export class ProofLog extends DurableObject<Env> {
     const month = voteScopeMonth(kind, ballot.scopeString);
     const date = parseChallenge(ballot.challenge);
     if (month === null || date === null || (ballot.issuer !== "G2" && ballot.issuer !== "G3")) throw new Error("the ballot's fields are not in their formats");
-    if (month !== formatDay(taiwanDay(now().getTime())).slice(0, 7)) return no("scope_month");
+    if (month !== monthInTaiwan(now().getTime())) return no("scope_month");
 
     const challenge = this.#challenge(ballot.challenge);
     if (challenge === null) return no("challenge_unknown");
@@ -1177,6 +1201,8 @@ export class ProofLog extends DurableObject<Env> {
     },
     run: (time) => {
       this.ctx.storage.sql.exec("DELETE FROM challenges WHERE issued_ms <= ?", time - CHALLENGE_LIFETIME_MS);
+      // What a challenge was submitted as goes with it, also for one a rebuild deleted (rebuild.ts).
+      this.ctx.storage.sql.exec("DELETE FROM challenge_uses WHERE challenge NOT IN (SELECT challenge FROM challenges)");
     },
   };
 

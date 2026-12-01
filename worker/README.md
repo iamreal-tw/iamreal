@@ -146,6 +146,7 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 | `newest_crls` | 一把發證金鑰最新兩份可用清冊的其中一份，照鏡像上一次交來的（[排程做什麼](#排程做什麼)第三步） | `issuer`、`place`（0 是最新的）、`root`、`crl_number`、`crl_date` |
 | `crl_arrivals` | 一份清冊第一次交給物件的時間 | `issuer`、`crl_number`、`root`、`first_ms` |
 | `ballots` | 卡面票選的一張選票（[收票](#收票)）。不是證明紀錄的一部分 | `scope_string`（投票場合字串）、`scoped_id`（卡片在這個投票場合的匿名編號）、`n`（這個匿名編號在這個投票場合的第幾張，從 1 起）、`face` 和 `date`（卡面的代號、題目的日期，都是從那一行讀出來的）、`line`（它在全部選票的檔案裡的那一行，含結尾的換行） |
+| `challenge_uses` | 一個送出過、還沒刪掉的題目第一次送出時當什麼用（[收票](#收票)） | `challenge`、`use`（`record` 或 `ballot`）。題目刪掉時跟著刪 |
 | `proof_log` | 整份證明紀錄，只有一列 | `count`（筆數）、`fingerprint`（指紋）、`latest_valid_date`（證明紀錄裡最晚的有效日期）、`rules_version`（卡片狀態是照哪一版規則算的）、`schema_version`（這些表是照哪一版建的） |
 
 - `cards` 的欄位就是 `spec/record-rules.md`「State」的項目，加上 `last_seq` 和 `proofs_on_last_date`（這張卡片日期是 `last_card_proof` 的有效紀錄有幾筆）。後者不是紀錄規則的狀態，是後端自己的上限要讀的（[送出一筆](#送出一筆)的 `daily_limit`），卡片狀態檔不寫它；放在同一列，是因為它和規則的狀態在同一個交易裡跟著每一筆有效紀錄改。`slots` 是一個 JSON 物件，鍵是平台代號，每個值恰好是 `current`、`last_declared`、`switch_count`，名稱和寫法跟 `card-state` 回應的 `platforms` 相同。只存事實（更換過幾次），不存結論（還能不能換）。沒有有效紀錄的卡片沒有列。
@@ -498,15 +499,15 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 ## 收票
 
-`POST /api/v1/ballots` 收卡面票選的一張選票（ADR-0042，[#747](https://github.com/iamreal-tw/iamreal/issues/747)、[#754](https://github.com/iamreal-tw/iamreal/issues/754)）。介面和錯誤代碼在 [`docs/api/ballots.md`](../docs/api/ballots.md)；選票的格式、怎麼驗證、怎麼計票在 [`spec/ballot.md`](../spec/ballot.md)，後端呼叫 `protocol/` 的那一份，自己不判斷一張票有效或無效。
+`POST /api/v1/ballots` 收卡面票選的一張選票（ADR-0042，[#747](https://github.com/iamreal-tw/iamreal/issues/747)、[#754](https://github.com/iamreal-tw/iamreal/issues/754)）。介面和錯誤代碼在 [`docs/api/ballots.md`](../docs/api/ballots.md)；選票的格式、怎麼驗證、怎麼計票在 [`spec/ballot.md`](../spec/ballot.md)，後端呼叫 `protocol/` 裡的實作，自己不判斷一張票有效或無效。
 
-一張票用的是過卡的同一份電路：卡片簽的第一段字是那個月的投票場合字串，第二段是選票碼。題目用 `POST /api/v1/challenges` 拿，和過卡是同一張題目表：一個題目只能用一次，用在一筆紀錄或一張票；送出的 5 次也合起來算。
+一張票用的是過卡的同一份電路：卡片簽的第一段字是那個月的投票場合字串，第二段是選票碼。題目透過 `POST /api/v1/challenges` 取得，和過卡共用同一張題目表：一個題目只能用一次，用在一筆紀錄或一張票。**一個題目第一次送出時當什麼用，之後就只能當那一種**：送過卡用過的題目（不管有沒有寫成一筆）不收票，送過票的題目也不寫紀錄，都回 `challenge_used`，不算次數（`src/proof-log.ts` 的 `#countSubmission`，表 `challenge_uses`）。理由是沒有寫成紀錄的送出在連線紀錄裡留著內文，內文裡有題目，旁邊是 IP 和過卡裝置編號；選票的那一行裡也有題目。同一個題目兩邊都出現，那張票就接到那一筆連線紀錄。
 
 和[送出一筆](#送出一筆)一樣分四段，Worker 和 Durable Object 各兩段：
 
-1. **Worker**：讀請求，檢查每個欄位的格式（`malformed`）；場合字串要是這個網站的投票場合字串（`scope`：測試網站只收 `iamreal-test` 的，正式網站只收 `iamreal` 的）；要是台灣時間這個月的（`scope_month`）；題目的日期要在那個月裡（`challenge_month`）；維護者沒有停止收過卡（`paused`）；卡面在清單裡（`face_unlisted`，問[卡面的清單](#卡面的清單)的物件）。停在這一段的不算次數，不問證明紀錄的物件。
+1. **Worker**：讀請求，檢查每個欄位的格式（`malformed`）；場合字串必須是這個網站的投票場合字串（`scope`：測試網站只收 `iamreal-test` 的，正式網站只收 `iamreal` 的）；必須是台灣時間這個月的場合字串（`scope_month`）；題目的日期必須在那個月裡（`challenge_month`）；維護者沒有停止收過卡（`paused`）；卡面在清單裡（`face_unlisted`，問[卡面的清單](#卡面的清單)的物件）。停在這一段的請求不算次數，也不問證明紀錄的物件。
 2. **Durable Object**（`beginBallot`）：題目，和送出一筆相同（`challenge_unknown`、`challenge_used`、`challenge_attempts`）；通過就算一次。
-3. **Worker**：驗證證明（`proof`）。公開輸入照 `spec/ballot.md`「Verifying a ballot」從這張票自己的欄位重建，最後一個是後端自己算的選票碼。選票碼是 `V` 開頭、宣告碼是 `D` 開頭，所以過卡的證明當不成選票，選票的證明也寫不成紀錄（`test/ballots-real.test.ts` 用真的證明看過）。
+3. **Worker**：驗證證明（`proof`）。公開輸入照 `spec/ballot.md`「Verifying a ballot」從這張票自己的欄位重建，最後一個是後端自己算的選票碼。選票碼是 `V` 開頭、宣告碼是 `D` 開頭，所以過卡的證明當不成選票。`test/ballots-real.test.ts` 用一張帶真的證明的選票看過：最後一個公開輸入是後端算的選票碼時證明成立，換成同一個場合字串和題目的宣告碼、或把開頭的 `V` 換成 `D`，就不成立。選票的證明也寫不成紀錄：證明紀錄不收投票場合字串（`scope`）。
 4. **Durable Object**（`acceptBallot`）：月份和題目再看一次；樹根照送出一筆的規則（`crl_stale`、`root`，同一段程式）；一天的上限（`daily_limit`）；然後把這張票和「題目已經用過」在同一個交易裡寫下。回 `201` 和 `{"kind":"new"}` 或 `{"kind":"change"}`：這個匿名編號在這個投票場合之前沒有票是 `new`，有就是 `change`（改票）。
 
 - **不必有島民證明。** 卡片在投票場合的匿名編號和它在證明紀錄裡的不同，每個月也不同（`spec/scoped-id.md`），後端查不出投票的卡片有沒有島民證明，也不查。
@@ -522,14 +523,15 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 - **沒有時間。** 一張票的日期是題目裡的日期，在那一行裡。
 - **沒有不同卡片之間的先後。** `n` 只在同一個匿名編號、同一個投票場合裡數（第 1 張、第 2 張），這是公布時同一個匿名編號的幾張票要照的順序（`spec/ballot.md`「The ballot log」）。表是 `WITHOUT ROWID`，SQLite 不另外記一個照寫入順序的編號。
-- **沒有請求的東西**：請求編號、IP、過卡裝置編號都不在。送票的請求本來就不帶過卡裝置編號，帶了是 `malformed`。
+- **沒有請求的資料**：請求編號、IP、過卡裝置編號都不在。送票的請求本來就不帶過卡裝置編號，帶了是 `malformed`。
 
 `test/ballots.test.ts` 逐一比對一列的欄位，多一欄就不過。
 
-**這不表示後端對不出來。** 後端收票的當下同時看得到 IP 和票的內容，只是不把兩樣記在一起（ADR-0042「Consequences」）。另外有兩件事，都在 31 天內：
+**這不表示後端無法把一張票對到送出它的請求。** 後端收票的當下同時看得到 IP 和票的內容，只是不把兩樣記在一起（ADR-0042「Consequences」）。另外有三件事：
 
-- 連線紀錄裡送票的那一筆有時間（到毫秒），公布的選票有日期。同一個 IP 幾分鐘內的一筆過卡和一筆送票都在連線紀錄裡；兩筆都沒有寫是哪一張票、投給哪一張卡面。
-- 表存在 Cloudflare 的 Durable Object 裡。它的 SQLite 可以還原到過去 30 天內的任何一個時間點（[Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)），所以拿著 Cloudflare 帳號的人，從儲存本身查得出某一列大約是什麼時候寫的，雖然表裡沒有時間。
+- 題目表記著每個題目發出的時間（到毫秒），到題目過期（10 分鐘）、被刪掉為止（[過期的題目怎麼刪](#過期的題目怎麼刪)）。選票的那一行裡有題目，所以這段時間物件裡查得出一張票的題目是什麼時候發的。發題目的請求不進連線紀錄。
+- 連線紀錄留 31 天。送票的那一筆有時間（到毫秒），公布的選票有日期。同一個 IP 幾分鐘內的一筆過卡和一筆送票都在連線紀錄裡；兩筆都沒有寫是哪一張票、投給哪一張卡面。
+- 表存在 Cloudflare 的 Durable Object 裡。它的 SQLite 可以還原到過去 30 天內的任何一個時間點（[Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)），所以持有 Cloudflare 帳號的人，從儲存本身查得出某一列大約是什麼時候寫的，雖然表裡沒有時間；題目表在那些時間點的內容也讀得到。
 
 ### 清空測試的證明紀錄時
 
@@ -1708,7 +1710,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 - 第 2 段擋下的送出：題目不是後端發的或已經過期（`challenge_unknown`）、這個題目已經寫過一筆（`challenge_used`）、第 6 次起（`challenge_attempts`）、停止收過卡（`paused`）。這幾種誰都能無限次送。第 4 段再看題目時才擋下的 `challenge_used`、`challenge_unknown` 不同：那一次已經算了，照記，有內文
 - 被限流擋下的請求（[限流](#限流)）：在讀內文、問 Durable Object 之前就回 `429`，沒有被算，走不到這裡
 
-**送票記什麼**（ADR-0042「伺服器收票時記什麼」）。被 Durable Object 算了一次的送票（[收票](#收票)的第 2 段通過）記一筆，欄位只有 `request_id`、`time`、`result`、`ip`、`country`、`asn`；沒有收下的多一個 `error`。沒有 `device_id`、`seq`、`body`：收下的和沒收下的都不記內文，所以這一筆裡沒有匿名編號、卡面的代號、題目和證明，看不出是哪一張票。代價是送票出問題時，沒有內文可以重現。`src/api.ts` 交給連線紀錄的只有「這是一張被算了一次的票」，沒有票的內容（`ballotEntryOf`）；`test/ballots.test.ts` 逐一比對物件的鍵。沒被算的送票（第 1 段擋下的、題目沒通過的、被限流的）不記，和送出一筆相同。
+**送票記什麼**（ADR-0042「伺服器收票時記什麼」）。被 Durable Object 算了一次的送票（[收票](#收票)的第 2 段通過）記一筆，欄位只有 `request_id`、`time`、`result`、`ip`、`country`、`asn`；沒有收下的多一個 `error`。沒有 `device_id`、`seq`、`body`：收下的票和沒收下的票都不記內文，所以這一筆裡沒有匿名編號、卡面的代號、題目和證明，看不出是哪一張票。代價是送票出問題時，連線紀錄裡沒有內文可以用來重現問題。`src/api.ts` 交給連線紀錄的只有「這是一張被算了一次的票」，沒有票的內容（`ballotEntryOf`）；`test/ballots.test.ts` 逐一比對物件的鍵。沒被算的送票（第 1 段擋下的、題目沒通過的、被限流的）不記，和送出一筆相同。
 
 **送出一筆記什麼**。一筆一個 JSON 物件，欄位就是下面這些，沒有別的（`test/connection-log.test.ts` 逐一比對物件的鍵）：
 

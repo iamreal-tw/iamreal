@@ -116,7 +116,7 @@ export const PRODUCTION_DAILY_LIMIT = 3;
  */
 export const PRODUCTION_BALLOT_DAILY_LIMIT = 3;
 
-/** The most `TEST_DAILY_LIMIT` may be. A card's records on one date are read together by its page (README.md, "設定檔"). */
+/** The most `TEST_DAILY_LIMIT` may be: a card's records on one date are read together by its page (README.md, "設定檔"). `TEST_BALLOT_DAILY_LIMIT` has the same bound, for the two settings to be written alike. */
 export const MOST_TEST_DAILY_LIMIT = 100;
 
 /**

@@ -121,8 +121,8 @@ Issues a challenge ([`spec/challenge.md`](../../spec/challenge.md)).
 - Response `200`: `{"challenge":"2026-11-16.000G40R40M30E209185GR38E1W"}`
 - The server stores the challenge with the time it was issued. It is usable
   for 10 minutes, for one accepted card proof or one accepted ballot
-  ([`ballots.md`](ballots.md)), and for at most 5 submissions, of either
-  kind together.
+  ([`ballots.md`](ballots.md)), and for at most 5 submissions, all of the
+  kind it was first submitted as.
 - The server writes nothing for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
@@ -351,7 +351,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `platform` | An account of the list is on a platform this proof log does not accept |
   | `503` | `paused` | The server accepts no card proof for now. Nothing is wrong with the request, which was not looked at beyond its format |
   | `400` | `challenge_unknown` | Not issued by this server, or expired |
-  | `400` | `challenge_used` | A card proof, or a ballot ([`ballots.md`](ballots.md)), was already accepted for it |
+  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a ballot before ([`ballots.md`](ballots.md)): a challenge is a record's or a ballot's, never both |
   | `400` | `challenge_attempts` | Submitted more than 5 times |
   | `400` | `proof` | The record does not verify |
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |

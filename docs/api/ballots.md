@@ -30,7 +30,13 @@ log, and to its scoped ID in any other month
 - The challenge is one of `POST /api/v1/challenges`
   ([`card-proof.md`](card-proof.md)): the same challenges, with the same
   10 minutes and the same five submissions. A challenge is used once,
-  either for a record or for a ballot.
+  either for a record or for a ballot. **The device asks for a new
+  challenge for every ballot, and never uses one it submitted with a card
+  proof**: a challenge is a record's or a ballot's, whichever it was first
+  submitted as, and the server refuses it as the other (`challenge_used`).
+  A submission of a record that was refused is kept in the connection log
+  with its body, which holds the challenge; a ballot's line holds its
+  challenge too, so the two must never be the same one.
 - The device does not ask `card-state` for a ballot. It has no use for the
   state of the card in the proof log, and it does not send the card's
   scoped ID of the proof log anywhere while it casts a ballot.
@@ -97,7 +103,7 @@ the current month.
   | `503` | `paused` | The maintainer has stopped taking card proofs; no ballot is taken either |
   | `400` | `face_unlisted` | `face` is not in the list of card faces now: never listed, or unlisted |
   | `400` | `challenge_unknown` | The server did not issue the challenge, or issued it 10 minutes ago or more |
-  | `400` | `challenge_used` | A record or a ballot was already accepted for the challenge |
+  | `400` | `challenge_used` | A record or a ballot was already accepted for the challenge, or the challenge was submitted as a record before, accepted or not |
   | `400` | `challenge_attempts` | The challenge was already submitted five times |
   | `400` | `proof` | The ballot's proof does not verify: `circuit` is not an accepted circuit of `issuer`, or the proof was not made for exactly this scope string, scoped ID, face, challenge and root. The proof of a card proof is never the proof of a ballot |
   | `503` | `crl_stale` | The newest CRL of `issuer` in the mirror is more than 3 days old |
@@ -154,24 +160,32 @@ the current month.
   ID is stored nowhere else. A ballot that was not counted (the codes
   before `challenge_unknown`, and `challenge_unknown`, `challenge_used` and
   `challenge_attempts` themselves) leaves no entry, like a submission of a
-  record that was not counted.
+  record that was not counted. No entry of the connection log holds the
+  challenge of a ballot: a challenge that was submitted as a ballot is
+  refused as a record before that submission is counted.
 
 **What this does not mean.** When a ballot arrives, the server reads the
 ballot and the address it came from in the same request. It does not keep
 the two together; that is something it does not do, not something it could
-not do (ADR-0042, "Consequences"). Two more things hold for the same 31
-days:
+not do (ADR-0042, "Consequences"). Three more things hold, for the times
+given:
 
 - The entry's time is exact, and a published ballot has a date. An entry of
   a ballot and an entry of a card proof from one address within minutes of
   each other are both in the connection log; neither says which ballot or
   which face.
+- The server keeps each challenge with the millisecond it was issued,
+  until the challenge has expired and is deleted: 10 minutes, and until
+  the deletion next runs. A ballot's line holds its challenge, so for that
+  long the server's storage says when the challenge of a kept ballot was
+  issued. The request that issued it is in no log.
 - The server's storage is Cloudflare's. A Durable Object's SQLite storage
   can be restored to any point of the last 30 days
   ([Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)),
   so whoever holds the Cloudflare account could find out, from the storage
   itself, about when a row of the table was written, though the table
-  stores no time.
+  stores no time, and could read the challenges as they were at any of
+  those points.
 
 ## The ballot log and the counts
 

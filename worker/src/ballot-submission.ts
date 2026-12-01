@@ -8,9 +8,13 @@
 // card proof device ID (ADR-0042), and one that came with one is not read
 // as a ballot without it.
 import { type Ballot, ballotFieldsProblem } from "iamreal-protocol/ballot.ts";
+import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { readStrings } from "./json.ts";
 import type { ProofLogKind } from "./settings.ts";
+
+/** The month it is in Taiwan at `epochMs`, `YYYY-MM`: the month whose vote scope takes ballots then (ADR-0042). */
+export const monthInTaiwan = (epochMs: number): string => formatDay(taiwanDay(epochMs)).slice(0, 7);
 
 /** The keys of the body, as the document spells them, and the field each is. */
 const KEYS = [

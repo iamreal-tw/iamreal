@@ -20,14 +20,14 @@
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
+import { formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
-import { readBallot } from "./ballot-submission.ts";
+import { monthInTaiwan, readBallot } from "./ballot-submission.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, ballotEntryOf, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
@@ -127,9 +127,11 @@ const refuse = (code: SubmissionRefusal | RecordRefusal | BallotRefusal): Reply 
  *              a number
  *   card_proofs_switch  the object of the admin's switch that stops taking
  *              card proofs could not be asked (card-proofs-switch.ts)
+ *   faces      the object of the list of card faces could not be asked
+ *              whether a ballot's face is listed (faces.ts)
  *   handler    anywhere else
  */
-type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "handler";
+type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "faces" | "handler";
 
 /** A failure of the back end itself. */
 class Internal extends Error {
@@ -319,13 +321,18 @@ async function postBallot(request: Request, env: Env, parts: ApiParts, notes: No
   if (typeof ballot === "string") return fail(400, ballot);
   // A vote scope of another month than this one, the month just over among them: its vote takes no ballot.
   const month = voteScopeMonth(kind, ballot.scopeString);
-  if (month !== formatDay(taiwanDay(now().getTime())).slice(0, 7)) return refuse("scope_month");
+  if (month !== monthInTaiwan(now().getTime())) return refuse("scope_month");
   // Check 3 of a ballot (spec/ballot.md), which needs nothing but the ballot: no ballot is kept that counting again would not count.
   const date = parseChallenge(ballot.challenge);
   if (date === null || formatDay(date).slice(0, 7) !== month) return refuse("challenge_month");
   if (await cardProofsPaused(env)) return refuse("paused");
-  // The list's object is its own (faces.ts); a failure to ask it is the handler's.
-  if (!(await facesOf(env).listed(ballot.face))) return fail(400, "face_unlisted");
+  let listed: boolean;
+  try {
+    listed = await facesOf(env).listed(ballot.face);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  if (!listed) return fail(400, "face_unlisted");
 
   const proofLog = proofLogOf(env);
   const begun = await askProofLog(() => proofLog.beginBallot(ballot.challenge));
@@ -587,7 +594,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       const cause = e instanceof Internal ? e.cause : e;
       if (isOverloaded(cause)) {
         // The proof log's object, or the admin's switch's, is overloaded: not to be asked again at once (ADR-0026).
-        const object = e instanceof Internal && e.where === "card_proofs_switch" ? "card_proofs_switch" : "proof_log";
+        const object = e instanceof Internal && (e.where === "card_proofs_switch" || e.where === "faces") ? e.where : "proof_log";
         console.error(JSON.stringify({ event: `${object}_overloaded`, id, endpoint: pathname }));
         reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
       } else {

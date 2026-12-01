@@ -238,6 +238,30 @@ describe("a ballot is refused, each with its own code, and nothing is kept", () 
     assert.equal((await worker.proofLog.ballots()).length, 1);
   });
 
+  test("a challenge is a record's or a ballot's, never both: one that was submitted as a record, and refused, takes no ballot, so no ballot's line holds a challenge that is in the connection log; and the reverse", async () => {
+    await worker.emptyConnectionLog();
+    // A card proof that counted and was refused: its body, the challenge among it, is in the connection log with the IP address.
+    const refused = { ...(await sub(worker, newCard(), root, "threads:alice")), proof: BAD_PROOF };
+    const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify({ ...refused, device_id: "0123456789abcdef0123456789abcdef" }), headers: { "CF-Connecting-IP": IP } });
+    assert.deepEqual([res.status, await res.json()], [400, { error: "proof" }]);
+    const [logged] = await entries(1);
+    assert.ok(logged!.text.includes(refused.challenge) && logged!.text.includes(IP));
+    // The device then casts a ballot with that challenge, which has four submissions and nine minutes left.
+    await wantRefused(await ballot(newCard(), "blue-magpie", { challenge: refused.challenge }), 400, "challenge_used");
+    await nothingKept();
+    await entries(1);
+    // It is still a record's: the submission with a proof that verifies is written.
+    assert.equal((await submit(worker, { ...refused, proof: GOOD_PROOF })).status, 201);
+
+    // The reverse: a challenge submitted as a ballot, and refused, writes no record, and that submission leaves no entry with its body.
+    const b = await ballot(newCard(), "blue-magpie", { proof: BAD_PROOF });
+    await wantRefused(b, 400, "proof");
+    assert.deepEqual(await submit(worker, { ...(await sub(worker, newCard(), root, "threads:bob")), challenge: b.challenge }), { status: 400, body: { error: "challenge_used" } });
+    const found = await entries(3);
+    assert.ok(!found.some((f) => f.text.includes(b.challenge)), "no entry holds the ballot's challenge");
+    await wantKept({ ...b, proof: GOOD_PROOF }, "new");
+  });
+
   test("`proof`: a proof the verifier does not accept; `500` when the verifier cannot run, and the ballot can be sent again", async () => {
     const b = await ballot(newCard(), "blue-magpie");
     await wantRefused({ ...b, proof: BAD_PROOF }, 400, "proof");
@@ -335,6 +359,12 @@ describe("the proof log knows nothing of a ballot", () => {
 
     assert.deepEqual(await proofLogNow(card), before);
     assert.equal((await checkProofLog(worker)).length, 1);
+    // The next day's publication: its line of the fingerprint file has the count and the fingerprint of the day before.
+    await worker.setClock(tw("2026-12-12", "00:00:05"));
+    await worker.proofLog.runAlarm();
+    const lines = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).split("\n").slice(0, -1).map((l) => JSON.parse(l) as { date: string; count: number; fingerprint: string });
+    assert.deepEqual(lines.map((l) => [l.date, l.count]), [["2026-12-11", 1], ["2026-12-12", 1]]);
+    assert.equal(lines[1]!.fingerprint, lines[0]!.fingerprint);
     // No file of the public data holds a ballot.
     for (const file of await worker.files()) assert.ok(!new TextDecoder().decode(file.bytes).includes("faces-2026-12"), file.key);
   });
@@ -364,8 +394,10 @@ describe("the connection log of a ballot (ADR-0022, ADR-0042)", () => {
     ];
     for (const [b] of cases) await send(b);
     const found = await entries(3);
-    for (const [i, [b, code]] of cases.entries()) {
-      const object = found[i]!;
+    for (const [b, code] of cases) {
+      // The three have the same time, so their keys are in the order of their request IDs.
+      const object = found.find((f) => f.entry.error === code)!;
+      assert.ok(object !== undefined, code);
       assert.deepEqual(Object.keys(object.entry), REFUSED_KEYS, code);
       assert.deepEqual([object.entry.error, object.entry.ip], [code, IP]);
       for (const part of [b.scoped_id, b.face, b.challenge, b.smt_root, "faces-", "device"]) assert.ok(!object.text.includes(part), `${code}: ${part}`);

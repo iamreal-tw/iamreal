@@ -66,6 +66,11 @@ export async function recordVerifies(fields: RecordFields, issuers: readonly Iss
   return verifier.verify(statement.circuit, proof, statement.inputs);
 }
 
+/** `publicInputsOf` for a ballot: the last public input is the ballot code, recomputed from the ballot's scope string, face and challenge. */
+export async function ballotPublicInputsOf(ballot: Ballot, issuers: readonly IssuerKey[]): Promise<{ circuit: CircuitName; inputs: Uint8Array[] } | null> {
+  return statementOf(ballot, await ballotCode(ballot.scopeString, ballot.face, ballot.challenge), issuers);
+}
+
 /**
  * Whether the ballot's proof verifies: check 1 of a ballot (spec/ballot.md,
  * "Verifying a ballot"), the three steps of a record with the ballot code,
@@ -76,7 +81,7 @@ export async function recordVerifies(fields: RecordFields, issuers: readonly Iss
  * the verifier could not run, as `recordVerifies` does.
  */
 export async function ballotVerifies(ballot: Ballot, issuers: readonly IssuerKey[], verifier: ProofVerifier): Promise<boolean> {
-  const statement = statementOf(ballot, await ballotCode(ballot.scopeString, ballot.face, ballot.challenge), issuers);
+  const statement = await ballotPublicInputsOf(ballot, issuers);
   const proof = decodeProof(ballot.proof);
   if (statement === null || proof === null) return false;
   return verifier.verify(statement.circuit, proof, statement.inputs);
