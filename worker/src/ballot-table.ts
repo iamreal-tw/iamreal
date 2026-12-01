@@ -23,7 +23,7 @@
 // comes in (ADR-0042, Consequences).
 import { type Ballot, ballotLine, readBallotLine } from "iamreal-protocol/ballot.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { formatDay } from "iamreal-protocol/date.ts";
+import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { type BallotLog, isVoteMonth, voteScopeOf } from "iamreal-protocol/vote-scope.ts";
 
 /**
@@ -109,13 +109,14 @@ export function monthBefore(month: string): string {
 }
 
 /**
- * Makes the counts of `date` (`YYYY-MM-DD`): of its month and of the month
+ * Makes the counts of `day`, a date in Taiwan: of its month and of the month
  * before it, from every ballot kept so far of the two vote scopes of
  * `ballotLog`, each scoped ID's last ballot counted and no other. A month
  * without a vote scope has no ballot, and counts none. Replaces the counts
  * made before. Not in a transaction of its own: the caller's.
  */
-export function countBallots(sql: SqlStorage, ballotLog: BallotLog, date: string): void {
+export function countBallots(sql: SqlStorage, ballotLog: BallotLog, day: Day): void {
+  const date = formatDay(day);
   sql.exec("DELETE FROM ballot_counts");
   for (const month of [date.slice(0, 7), monthBefore(date.slice(0, 7))]) {
     if (!isVoteMonth(month)) continue;
@@ -139,7 +140,7 @@ export function countedOn(sql: SqlStorage): string | null {
 /** The counts as last made; if never, those of `month` (`YYYY-MM`), none for any face. */
 export function ballotCounts(sql: SqlStorage, month: string): BallotCounts {
   const date = countedOn(sql);
-  const of = date === null ? month : date.slice(0, 7);
+  const countedMonth = date === null ? month : date.slice(0, 7);
   const counts = (m: string): Record<string, number> => Object.fromEntries(sql.exec<{ face: string; votes: number }>("SELECT face, votes FROM ballot_counts WHERE month = ? ORDER BY face", m).toArray().map((r) => [r.face, r.votes]));
-  return { month: of, countedOn: date, votes: counts(of), monthBefore: counts(monthBefore(of)) };
+  return { month: countedMonth, countedOn: date, votes: counts(countedMonth), monthBefore: counts(monthBefore(countedMonth)) };
 }

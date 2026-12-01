@@ -7,6 +7,7 @@
 // object's alarm is held, so its daily work runs only when a test runs it.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { GOOD_PROOF, circuitOf, freshProofLog, newCard, publishCrl, tw } from "./records.ts";
@@ -77,10 +78,13 @@ async function votes(): Promise<Record<string, number>> {
 }
 const none = Object.fromEntries(FACES.map((f) => [f, 0]));
 
+/** The name of the category "熱門", as design/copy/ writes it. */
+const [[POPULAR_NAME]] = codeBlocks(copySection("faces.md", "分類「熱門」")) as [[string]];
+
 /** The faces of "熱門", the first category. */
 async function popular(): Promise<string[]> {
   const [first] = (await faceList()).categories;
-  assert.deepEqual([first!.code, first!.name], ["popular", "熱門"]);
+  assert.deepEqual([first!.code, first!.name], ["popular", POPULAR_NAME]);
   return first!.faces;
 }
 
@@ -89,23 +93,27 @@ describe("the counts are made once a day", () => {
     await vote(newCard(), "blue-magpie");
     await vote(newCard(), "blue-magpie");
     await vote(newCard(), "leopard-cat");
-    // Never counted yet: every face has none.
+    // Never counted yet: every face has none. A new object first counts when the date after its first begins.
     assert.deepEqual(await votes(), none);
     assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: null });
-
-    await dailyWorkAt("2026-12-10", "12:00:01");
-    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 1 });
-    assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-10" });
-
-    // More ballots the same day: the list gives the counts of the morning until the next date's work.
-    await vote(newCard(), "leopard-cat");
-    await vote(newCard(), "leopard-cat");
     await dailyWorkAt("2026-12-10", "23:59:59");
-    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 1 });
+    assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: null });
 
     await dailyWorkAt("2026-12-11", "00:00:00");
-    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 3 });
+    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 1 });
     assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-11" });
+
+    // More ballots the same day: the list gives the counts of midnight until the next date's work.
+    await worker.setClock(tw("2026-12-11", "12:00:00"));
+    root = await publishCrl(worker, { issuer: "G3", number: 21, thisUpdate: new Date("2026-12-10T21:00:00Z"), serials: [11, 12] });
+    await vote(newCard(), "leopard-cat");
+    await vote(newCard(), "leopard-cat");
+    await dailyWorkAt("2026-12-11", "23:59:59");
+    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 1 });
+
+    await dailyWorkAt("2026-12-12", "00:00:00");
+    assert.deepEqual(await votes(), { ...none, "blue-magpie": 2, "leopard-cat": 3 });
+    assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-12" });
   });
 
   test("a card that changed its ballot counts once, for the face of its last", async () => {
@@ -114,7 +122,7 @@ describe("the counts are made once a day", () => {
     await vote(card, "leopard-cat");
     await vote(card, "black-bear");
     await vote(newCard(), "blue-magpie");
-    await dailyWorkAt("2026-12-10", "12:00:01");
+    await dailyWorkAt("2026-12-11", "00:00:00");
     assert.deepEqual(await votes(), { ...none, "blue-magpie": 1, "black-bear": 1 });
   });
 });
@@ -130,6 +138,15 @@ describe("熱門", () => {
     await dailyWorkAt("2026-12-30", "12:00:01");
     assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "glass-white", "glass-night", "blue-magpie"]);
 
+    // January has begun and its work has not run: the list is December's still, and says so.
+    await worker.setClock(tw("2027-01-01", "00:00:00"));
+    assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-30" });
+    // The first work of January: no ballot of January yet, every face has none; December's decide 熱門.
+    await dailyWorkAt("2027-01-01", "00:00:00");
+    assert.deepEqual((await faceList()).vote, { month: "2027-01", counted_on: "2027-01-01" });
+    assert.deepEqual(await votes(), none);
+    assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "glass-white", "glass-night", "blue-magpie"]);
+
     // January: blue-magpie 2, leopard-cat 1, black-bear 1, the glass ones none in either month.
     await worker.setClock(tw("2027-01-05", "12:00:00"));
     root = await publishCrl(worker, { issuer: "G3", number: 46, thisUpdate: new Date("2027-01-04T21:00:00Z"), serials: [11, 12] });
@@ -138,8 +155,8 @@ describe("熱門", () => {
     await vote(newCard(), "blue-magpie");
     await vote(newCard(), "leopard-cat");
     await vote(newCard(), "black-bear");
-    // Before January's first work, the list is still December's, and says so.
-    assert.deepEqual((await faceList()).vote, { month: "2026-12", counted_on: "2026-12-30" });
+    // Before the work of the 5th, the list is still the 1st's.
+    assert.deepEqual((await faceList()).vote, { month: "2027-01", counted_on: "2027-01-01" });
     await dailyWorkAt("2027-01-05", "12:00:01");
 
     const list = await faceList();
@@ -149,7 +166,7 @@ describe("熱門", () => {
       list.categories.map((c) => [c.code, c.name, c.faces]),
       [
         // 2; then 1 and 1, black-bear had 2 in December and leopard-cat 1; then 0 and 0 in both months, glass-white was listed after glass-night.
-        ["popular", "熱門", ["blue-magpie", "black-bear", "leopard-cat", "glass-white", "glass-night"]],
+        ["popular", POPULAR_NAME, ["blue-magpie", "black-bear", "leopard-cat", "glass-white", "glass-night"]],
         ["glass", "海棠花玻璃", ["glass-night", "glass-white"]],
         ["animals", "台灣的動物", ["blue-magpie", "leopard-cat", "black-bear"]],
       ],
@@ -160,7 +177,7 @@ describe("熱門", () => {
   test("a face unlisted is in neither the faces nor 熱門, and its ballots are kept; listed again, it has its count", async () => {
     await vote(newCard(), "glass-night");
     await vote(newCard(), "glass-night");
-    await dailyWorkAt("2026-12-10", "12:00:01");
+    await dailyWorkAt("2026-12-11", "00:00:00");
     assert.equal((await popular())[0], "glass-night");
 
     assert.equal(await worker.faces.unlist("glass-night"), "done");

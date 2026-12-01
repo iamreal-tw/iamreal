@@ -42,7 +42,7 @@ import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { ballotVerifies, recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
-import { type Face, POPULAR, faceThumbnailPath, popularOrder } from "./face-list.ts";
+import { type Face, POPULAR, count, faceThumbnailPath, popularOrder } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -555,13 +555,12 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
-  const votes = (code: string): number => (Object.hasOwn(counts.votes, code) ? counts.votes[code]! : 0);
   const popular = { code: POPULAR.code, name: POPULAR.name, faces: popularOrder(listed, counts.votes, counts.monthBefore) };
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: votes(f.code) })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: count(counts.votes, f.code) })),
       categories: [popular, ...now.categories.map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
       row: only(now.row),
       vote: { month: counts.month, counted_on: counts.countedOn },

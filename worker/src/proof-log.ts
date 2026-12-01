@@ -1836,8 +1836,10 @@ export class ProofLog extends DurableObject<Env> {
 
   /**
    * Counting the ballots, once for each date in Taiwan (#747, 定了的, 6):
-   * due when the date after the last count begins, the same moment as the
-   * publication of the proof log, and at once if the object never counted.
+   * due when the date after the last count begins (after the date the
+   * object first ran, if it never counted), the same moment as the
+   * publication of the proof log (`#dailyPublication`). An object that ran
+   * before it had this work counts at its first alarm.
    * The counts are of every ballot kept so far of this month's vote scope
    * and of the month before's (ballot-table.ts, `countBallots`); the list
    * of faces reads them until the next date's (`ballotCounts`), never the
@@ -1850,15 +1852,13 @@ export class ProofLog extends DurableObject<Env> {
    */
   #dailyBallotCount: TimedWork = {
     due: () => {
-      const last = countedOn(this.ctx.storage.sql);
-      if (last === null) return 0;
-      const day = parseDay(last);
+      const sql = this.ctx.storage.sql;
+      const day = parseDay(countedOn(sql) ?? sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
       if (day === null) throw new Error("ballots_counted: a date is not a date");
       return startOfTaiwanDay(day + 1);
     },
     run: (time) => {
-      const date = formatDay(taiwanDay(time));
-      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, date));
+      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, taiwanDay(time)));
     },
   };
 

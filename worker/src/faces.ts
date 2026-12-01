@@ -32,7 +32,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, POPULAR, PAGE_COPY_WIDTH, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, POPULAR, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";

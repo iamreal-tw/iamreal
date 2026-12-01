@@ -675,7 +675,8 @@ new app.
     is always `popular`, "熱門", which the server makes from the counts:
     every face of `faces`, by `votes`, the most first; faces with as many,
     by their count of the month before `vote.month`, the most first; then
-    the face listed most recently first (#747, 定了的, 9). No other category,
+    the face listed most recently first; then by `code`, ascending (#747,
+    定了的, 9). No other category,
     and not `row`, depends on the counts: they are the maintainer's.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - `vote`: which counts these are. `month` is the month (`YYYY-MM`, in

@@ -196,8 +196,11 @@ export function facesOfLines(text: string): Face[] {
   return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
-/** The code and the name of the category the server makes, "熱門" (#747, 定了的, 9): no category of the maintainer's has the code. */
+/** The code and the name of the category the server makes, "熱門" (#747, 定了的, 9; design/copy/faces.md): no category of the maintainer's has the code. */
 export const POPULAR = { code: "popular", name: "熱門" } as const;
+
+/** The count of the face `code` in `counts`, by code: 0 if it is not there. */
+export const count = (counts: Readonly<Record<string, number>>, code: string): number => (Object.hasOwn(counts, code) ? counts[code]! : 0);
 
 /**
  * The faces of "熱門" in their order (#747, 定了的, 9): by `votes`, this
@@ -207,7 +210,6 @@ export const POPULAR = { code: "popular", name: "熱門" } as const;
  * `faces` is there, and no other.
  */
 export function popularOrder(faces: readonly Face[], votes: Readonly<Record<string, number>>, monthBefore: Readonly<Record<string, number>>): string[] {
-  const count = (counts: Readonly<Record<string, number>>, code: string): number => (Object.hasOwn(counts, code) ? counts[code]! : 0);
   return [...faces]
     .sort((a, b) => count(votes, b.code) - count(votes, a.code) || count(monthBefore, b.code) - count(monthBefore, a.code) || (a.listedAt === b.listedAt ? 0 : a.listedAt < b.listedAt ? 1 : -1) || (a.code < b.code ? -1 : 1))
     .map((f) => f.code);
