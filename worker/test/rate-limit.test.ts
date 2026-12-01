@@ -204,7 +204,7 @@ describe("a request that is turned away leaves nothing", () => {
 });
 
 describe("the limits are settings", () => {
-  test("the Worker above runs with the numbers it was started with, not wrangler.jsonc's; the repository's file has the nine, each once", () => {
+  test("the Worker above runs with the numbers it was started with, not wrangler.jsonc's; the repository's file has one binding to each class, each with a namespace of its own", () => {
     const config = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
     const limitOf = (text: string, name: string): number => Number(new RegExp(`"name": "${name}", "namespace_id": "[0-9]+", "simple": \\{ "limit": ([0-9]+), "period": 60 \\}`).exec(text)?.[1]);
     const changed = withRateLimits(config, LIMITS);
@@ -215,9 +215,11 @@ describe("the limits are settings", () => {
     // Nothing else of the file changes, and a binding that is not there is an error, not a silent no.
     assert.equal(changed.replace(/"limit": [0-9]+/g, ""), config.replace(/"limit": [0-9]+/g, ""));
     assert.throws(() => withRateLimits(config.replace("RATE_PAGES", "RATE_OTHER"), { RATE_PAGES: 1 }));
-    // Each counter is its own: no two bindings share a namespace.
-    const namespaces = [...config.matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]);
-    assert.deepEqual([namespaces.length, new Set(namespaces).size], [9, 9]);
+    // Each counter is its own: no two bindings share a namespace, whichever pull requests added them, and there is one
+    // binding to each class the test limits.
+    const namespaces = [...config.matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]!);
+    assert.deepEqual(namespaces.filter((n, i) => namespaces.indexOf(n) !== i), [], "a namespace_id given to two bindings");
+    assert.equal(namespaces.length, Object.keys(LIMITS).length);
   });
 
   test("another Worker, started with another number for one class, stops that class at that number", async () => {
