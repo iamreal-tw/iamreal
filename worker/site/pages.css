@@ -3449,13 +3449,14 @@ body.check .date {
   border-bottom: 1px solid var(--line);
 }
 
+/* The two sections' headings are section headings (design/DESIGN.md, 字: 段落標題). */
 body.check .date h2,
 body.check .limits h2 {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
   color: var(--ink);
 }
 
@@ -3496,9 +3497,10 @@ body.check .verify-line {
   margin: 40px 0 0;
 }
 
-/* The picture of point 2 (check.md, 示意圖): two rows of the two accounts side by side with ＝ or ≠ between them, a thin
-   line between the rows, the second row's accounts in the secondary colour. Nothing marks an account. An account is
-   never broken: in a narrow column it is smaller (the picture's pieces are a container, cqi its width). */
+/* The picture of the second thing (check.md, 示意圖, 第 2 塊): two rows of the two accounts side by side with ＝ or ≠
+   between them, a thin line between the rows, the second row's accounts in the secondary colour. No ○ or ✕ by an
+   account, and no account highlighted whole: only the extra _ of @alice_. An account is never broken: in a narrow
+   column it is smaller (the picture's pieces are a container, cqi its width). */
 body.check .sketch-body {
   container-type: inline-size;
 }
@@ -3547,7 +3549,7 @@ body.check .pair .relation {
   color: var(--ink);
 }
 
-/* The picture of point 3: each domain a row, its mark in an ink ring on the left (the body's typeface: the headings'
+/* The picture of the third thing (第 3 塊): each domain a row, its mark in an ink ring on the left (the body's typeface: the headings'
    has no ✕); the right one in a thick ink frame and bold, the wrong ones in a thin frame in the secondary colour. */
 body.check .domain-row {
   display: flex;
@@ -3636,7 +3638,8 @@ body.hang .sketch .sketch-note {
   line-height: var(--leading-small);
 }
 
-/* The example profile (hang.md, pictures 1 and the result; home.md, 第一屏; check.md, 第 1 塊): a white card with a thin frame, nothing of Threads' own look. */
+/* The example profile (hang.md, pictures 1 and the result; home.md, 第一屏; check.md, 第 1 塊): a white card with a
+   thin frame, nothing of Threads' own look. */
 body.check .profile,
 body.hang .profile,
 body.home .profile {
@@ -4411,7 +4414,7 @@ body.account-not-a-name .title {
 
   body.check .date h2,
   body.check .limits h2 {
-    font-size: var(--size-h3-phone);
+    font-size: var(--size-heading-phone);
   }
 
   body.check .limits {
