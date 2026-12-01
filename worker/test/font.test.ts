@@ -24,7 +24,7 @@ const ORIGINAL_OTF = join(DESIGN_DIR, "fonts", "GenRyuMin2TW-B.otf");
  */
 const NOT_IN_TYPEFACE: Readonly<Record<string, string>> = {
   "▸": "card-proof.md, the mark before the two questions of step 1",
-  "✕": "hang.md, the mark at the top left of the screen of the links in Android's demonstration; check.md, the mark of a wrong domain in the picture of point 3",
+  "✕": "hang.md, the mark at the top left of the screen of the links in Android's demonstration; check.md, the mark of a wrong domain in the picture of the third thing (第 3 塊)",
 };
 
 /** The tables of a WOFF2 file, uncompressed, by tag (https://www.w3.org/TR/WOFF2/). Only tables that are stored as they are can be read. */
