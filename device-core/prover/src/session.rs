@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
+use iamreal_device_checks::ballot::{ballot_code, check_ballot};
 use iamreal_device_checks::certificate::{
     CardCertificate, Selection, is_card_signature, select_certificate,
 };
@@ -768,6 +769,144 @@ fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
     id.map_err(|_| IDC_ERR_INTERNAL)
 }
 
+/// The two messages a card signs: the scope string, and the code of what
+/// it states (a declaration code, a ballot code). 31 bytes each.
+struct Messages {
+    scope: [u8; 31],
+    code: [u8; 31],
+}
+
+/// What a proof made for a session gives its request.
+struct Proved {
+    scope: [u8; 31],
+    scoped_id: String,
+    issuer: IssuerName,
+    smt_root: String,
+    circuit: String,
+    proof: String,
+}
+
+/// The proof of the card's two signatures over the messages `messages`
+/// gives, for the challenge the session took: the part of
+/// [`records_request`] and [`ballot_request`] that is the same.
+///
+/// `messages` is called with the session's proof log and the challenge's
+/// date, once the session is found to hold for that date; it gives
+/// `IDC_ERR_INPUT` for values that make no messages.
+fn prove_signed(
+    session: &mut Session,
+    files: &Files<'_>,
+    challenge: &[u8],
+    scope_signature: &[u8],
+    code_signature: &[u8],
+    messages: impl FnOnce(ProofLog, Date) -> Result<Messages, i32>,
+) -> Result<Proved, i32> {
+    // Whatever else is passed in, a session that passed nothing refuses,
+    // and so does one that did not take this challenge.
+    if session
+        .today
+        .and_then(|today| session.passed(today))
+        .is_none()
+        || session.challenge.as_ref().map(|c| c.as_slice()) != Some(challenge)
+    {
+        return Err(IDC_ERR_REFUSED);
+    }
+    let issuer = session
+        .certificate
+        .as_ref()
+        .ok_or(IDC_ERR_REFUSED)?
+        .issuer();
+    session.artifacts_checked = session.trust.artifacts.match_files(
+        issuer,
+        files.circuit,
+        files.verification_key,
+        files.crs_g1,
+        files.crs_g2,
+        &mut Sha2,
+    );
+    if !session.artifacts_checked {
+        // Step 4 must pass again, and the challenge be taken again.
+        session.challenge = None;
+        return Err(IDC_ERR_INPUT);
+    }
+    // The proof is dated the challenge's date: the session's checks hold
+    // for that date, or there is no proof.
+    let date = parse_challenge(challenge).ok_or(IDC_ERR_INPUT)?;
+    let passed = session.passed(date).ok_or(IDC_ERR_REFUSED)?;
+    let Messages { scope, code } = messages(session.proof_log, date)?;
+    // Each of the card's signatures is checked before it is used.
+    if !is_card_signature(passed.certificate, &scope, scope_signature, &mut Sha2)
+        || !is_card_signature(passed.certificate, &code, code_signature, &mut Sha2)
+    {
+        return Err(IDC_ERR_INPUT);
+    }
+    // From here on a proof is computed: the only one for this challenge,
+    // and so for the card's signature over its code.
+    if let Some(taken) = session.challenge.take() {
+        session.spent.push(taken);
+    }
+    let passed = session.passed(date).ok_or(IDC_ERR_REFUSED)?;
+    let id = scoped_id_of(scope_signature)?;
+    let issuers = session.trust.issuer_keys();
+    let issuer_key = issuers
+        .iter()
+        .find(|key| key.name == issuer)
+        .ok_or(IDC_ERR_INTERNAL)?;
+    // Signatures that verified are 256 bytes.
+    let mut signatures: [[u8; SIGNATURE_LENGTH]; 2] = [
+        scope_signature.try_into().map_err(|_| IDC_ERR_INPUT)?,
+        code_signature.try_into().map_err(|_| IDC_ERR_INPUT)?,
+    ];
+    let inputs = circuit_inputs(
+        passed.certificate,
+        issuer_key.modulus,
+        passed.path,
+        current_time(date),
+        &scope,
+        &signatures[0],
+        &code,
+        &signatures[1],
+    );
+    for signature in &mut signatures {
+        wipe(signature);
+    }
+    // The checks of the certificate and the tree leave no other case.
+    let inputs = inputs.ok_or(IDC_ERR_INTERNAL)?;
+    // The file is the one written into the core: it is a circuit.
+    let circuit = Circuit::read(files.circuit).map_err(|_| IDC_ERR_INTERNAL)?;
+    let mut witness = circuit.solve(&inputs).map_err(|error| match error {
+        WitnessError::Unsatisfied => IDC_ERR_INPUT,
+        WitnessError::Circuit => IDC_ERR_INTERNAL,
+    })?;
+    let proof = prove(
+        circuit.bytecode(),
+        files.verification_key,
+        &witness,
+        files.crs_g1,
+        files.crs_g2,
+    );
+    wipe(&mut witness);
+    let proof = proof.map_err(|_| IDC_ERR_INTERNAL)?;
+    // A proof that says anything else is not sent
+    // (spec/circuit-inputs.md, "Public inputs the device expects").
+    if proof.public_inputs != inputs.expected_public_inputs(&id) {
+        return Err(IDC_ERR_INTERNAL);
+    }
+    Ok(Proved {
+        scope,
+        scoped_id: scoped_id_text(&id).ok_or(IDC_ERR_INTERNAL)?,
+        issuer,
+        smt_root: hex(&passed.path.root),
+        circuit: hex(&session.trust.artifacts.circuit_of(issuer).verification_key),
+        proof: base64::engine::general_purpose::STANDARD.encode(&proof.proof),
+    })
+}
+
+/// ASCII bytes (a scope string, a challenge, a face ID) as a JSON string.
+fn text(bytes: &[u8]) -> Result<&str, i32> {
+    std::str::from_utf8(bytes).map_err(|_| IDC_ERR_INTERNAL)
+}
+
 /// The body of `POST /api/v1/records` (docs/api/card-proof.md): the
 /// fields of a record except `seq` (spec/record.md), with the proof made
 /// here from the session's certificate and path, the card's two
@@ -812,124 +951,92 @@ pub fn records_request(
     declaration_code_signature: &[u8],
 ) -> Result<Vec<u8>, i32> {
     with(handle, |session| {
-        // Whatever else is passed in, a session that passed nothing
-        // refuses, and so does one that did not take this challenge.
-        if session
-            .today
-            .and_then(|today| session.passed(today))
-            .is_none()
-            || session.challenge.as_ref().map(|c| c.as_slice()) != Some(challenge)
-        {
-            return Err(IDC_ERR_REFUSED);
-        }
-        let issuer = session
-            .certificate
-            .as_ref()
-            .ok_or(IDC_ERR_REFUSED)?
-            .issuer();
-        session.artifacts_checked = session.trust.artifacts.match_files(
-            issuer,
-            files.circuit,
-            files.verification_key,
-            files.crs_g1,
-            files.crs_g2,
-            &mut Sha2,
-        );
-        if !session.artifacts_checked {
-            // Step 4 must pass again, and the challenge be taken again.
-            session.challenge = None;
-            return Err(IDC_ERR_INPUT);
-        }
-        // The record is dated the challenge's date: the session's checks
-        // hold for that date, or there is no proof.
-        let date = parse_challenge(challenge).ok_or(IDC_ERR_INPUT)?;
-        let passed = session.passed(date).ok_or(IDC_ERR_REFUSED)?;
-        let scope = scope_string(session.proof_log);
-        let code =
-            declaration_code(scope, accounts, challenge, &mut Sha2).map_err(|_| IDC_ERR_INPUT)?;
-        // Each of the card's signatures is checked before it is used.
-        if !is_card_signature(passed.certificate, scope, scope_signature, &mut Sha2)
-            || !is_card_signature(
-                passed.certificate,
-                &code,
-                declaration_code_signature,
-                &mut Sha2,
-            )
-        {
-            return Err(IDC_ERR_INPUT);
-        }
-        // From here on a proof is computed: the only one for this
-        // challenge, and so for the card's signature over its code.
-        if let Some(taken) = session.challenge.take() {
-            session.spent.push(taken);
-        }
-        let passed = session.passed(date).ok_or(IDC_ERR_REFUSED)?;
-        let id = scoped_id_of(scope_signature)?;
-        let issuers = session.trust.issuer_keys();
-        let issuer_key = issuers
-            .iter()
-            .find(|key| key.name == issuer)
-            .ok_or(IDC_ERR_INTERNAL)?;
-        // Signatures that verified are 256 bytes.
-        let mut signatures: [[u8; SIGNATURE_LENGTH]; 2] = [
-            scope_signature.try_into().map_err(|_| IDC_ERR_INPUT)?,
-            declaration_code_signature
-                .try_into()
-                .map_err(|_| IDC_ERR_INPUT)?,
-        ];
-        let inputs = circuit_inputs(
-            passed.certificate,
-            issuer_key.modulus,
-            passed.path,
-            current_time(date),
-            scope,
-            &signatures[0],
-            &code,
-            &signatures[1],
-        );
-        for signature in &mut signatures {
-            wipe(signature);
-        }
-        // The checks of the certificate and the tree leave no other case.
-        let inputs = inputs.ok_or(IDC_ERR_INTERNAL)?;
-        // The file is the one written into the core: it is a circuit.
-        let circuit = Circuit::read(files.circuit).map_err(|_| IDC_ERR_INTERNAL)?;
-        let mut witness = circuit.solve(&inputs).map_err(|error| match error {
-            WitnessError::Unsatisfied => IDC_ERR_INPUT,
-            WitnessError::Circuit => IDC_ERR_INTERNAL,
-        })?;
-        let proof = prove(
-            circuit.bytecode(),
-            files.verification_key,
-            &witness,
-            files.crs_g1,
-            files.crs_g2,
-        );
-        wipe(&mut witness);
-        let proof = proof.map_err(|_| IDC_ERR_INTERNAL)?;
-        // A proof that says anything else is not sent
-        // (spec/circuit-inputs.md, "Public inputs the device expects").
-        if proof.public_inputs != inputs.expected_public_inputs(&id) {
-            return Err(IDC_ERR_INTERNAL);
-        }
-        let text = |bytes: &[u8]| {
-            std::str::from_utf8(bytes)
-                .map(str::to_string)
-                .map_err(|_| IDC_ERR_INTERNAL)
-        };
+        let proved = prove_signed(
+            session,
+            files,
+            challenge,
+            scope_signature,
+            declaration_code_signature,
+            |proof_log, _| {
+                let scope = *scope_string(proof_log);
+                let code = declaration_code(&scope, accounts, challenge, &mut Sha2)
+                    .map_err(|_| IDC_ERR_INPUT)?;
+                Ok(Messages { scope, code })
+            },
+        )?;
         let accounts: Vec<Value> = accounts
             .iter()
             .map(|a| json!({ "platform": a.platform, "username": a.username }))
             .collect();
         bytes_of(json!({
-            "scope_string": text(scope)?,
-            "scoped_id": scoped_id_text(&id).ok_or(IDC_ERR_INTERNAL)?,
+            "scope_string": text(&proved.scope)?,
+            "scoped_id": proved.scoped_id,
             "accounts": accounts,
             "challenge": text(challenge)?,
-            "issuer": issuer.as_str(),
-            "smt_root": hex(&passed.path.root),
-            "circuit": hex(&session.trust.artifacts.circuit_of(issuer).verification_key),
-            "proof": base64::engine::general_purpose::STANDARD.encode(&proof.proof),
+            "issuer": proved.issuer.as_str(),
+            "smt_root": proved.smt_root,
+            "circuit": proved.circuit,
+            "proof": proved.proof,
+        }))
+    })
+}
+
+/// A ballot (spec/ballot.md, "Fields"): the card's vote for the card face
+/// `face` in the vote scope `vote_scope_string`, with the proof made here
+/// from the session's certificate and path, the card's two signatures and
+/// the challenge, with the circuit and the verification key of a card
+/// proof (ADR-0042). The JSON object has the eight fields of a ballot.
+///
+/// - `files`, `challenge`: as for [`records_request`].
+/// - `vote_scope_string`: a vote scope string of the site of the session's
+///   proof log (spec/scope.md, "Vote scopes"), of the month of the
+///   challenge's date.
+/// - `face`: a face ID. Whether it is in the list of card faces is for the
+///   server.
+/// - `scope_signature`, `ballot_code_signature`: the card's signatures over
+///   `vote_scope_string` and over the ballot code of `vote_scope_string`,
+///   `face` and `challenge`.
+///
+/// Everything else is as for [`records_request`]: the public inputs are
+/// compared, no signature is kept, the card's signatures get one proof,
+/// and the same `IDC_ERR_REFUSED`. `IDC_ERR_INPUT` as there, and when the
+/// vote scope string, the face or the challenge make no ballot that can be
+/// valid ([`check_ballot`]): this is checked before the signatures.
+pub fn ballot_request(
+    handle: u64,
+    files: &Files<'_>,
+    vote_scope_string: &[u8],
+    face: &[u8],
+    challenge: &[u8],
+    scope_signature: &[u8],
+    ballot_code_signature: &[u8],
+) -> Result<Vec<u8>, i32> {
+    with(handle, |session| {
+        let proved = prove_signed(
+            session,
+            files,
+            challenge,
+            scope_signature,
+            ballot_code_signature,
+            |proof_log, date| {
+                if check_ballot(proof_log, vote_scope_string, face, challenge) != Ok(date) {
+                    return Err(IDC_ERR_INPUT);
+                }
+                let scope = vote_scope_string.try_into().map_err(|_| IDC_ERR_INPUT)?;
+                let code = ballot_code(vote_scope_string, face, challenge, &mut Sha2)
+                    .ok_or(IDC_ERR_INPUT)?;
+                Ok(Messages { scope, code })
+            },
+        )?;
+        bytes_of(json!({
+            "scope_string": text(&proved.scope)?,
+            "scoped_id": proved.scoped_id,
+            "face": text(face)?,
+            "challenge": text(challenge)?,
+            "issuer": proved.issuer.as_str(),
+            "smt_root": proved.smt_root,
+            "circuit": proved.circuit,
+            "proof": proved.proof,
         }))
     })
 }
