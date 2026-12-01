@@ -298,16 +298,22 @@ try {
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
 
-  // How to check a proof (design/copy/check.md, section 1): on a phone's 390×700 the first screen holds sections 1 and 2,
-  // the production site's way, without the test log's mark above the navigation bar; item 2 breaks after its comma.
+  // How to check a proof (design/copy/check.md): on a phone's 390 no scrolling sideways, the three things one under
+  // another; on a desktop's 1100 the three side by side, their pictures starting on one line.
   await visitor.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true });
   await visitor.goto(`${ORIGIN}/check`);
-  const fold = await visitor.eval<{ bottom: number; halves: number[] }>(`document.fonts.ready.then(() => ({
-    bottom: document.querySelector(".limits").getBoundingClientRect().bottom - document.querySelector("header.top").getBoundingClientRect().top,
-    halves: [...document.querySelectorAll(".checklist .phrase")].map((e) => e.getClientRects().length),
-  }))`);
-  check(fold.bottom <= 700, `/check: the first screen of a phone holds the list and what a proof cannot tell (their bottom at ${Math.round(fold.bottom)} of 700)`);
-  check(fold.halves.join() === "1,1", `/check: item 2 of the list breaks after its comma, each half one line (${fold.halves.join()})`);
+  /** How wide the page is, and the top of each of the three things' pictures. */
+  const checkLayout = (): Promise<{ width: number; tops: number[] }> =>
+    visitor.eval(`document.fonts.ready.then(() => ({
+      width: document.documentElement.scrollWidth,
+      tops: [...document.querySelectorAll(".things .thing .sketch")].map((f) => Math.round(f.getBoundingClientRect().top)),
+    }))`);
+  const phoneCheck = await checkLayout();
+  check(phoneCheck.width <= 390, `/check: a phone's 390 does not scroll sideways (${phoneCheck.width})`);
+  check(phoneCheck.tops.length === 3 && phoneCheck.tops[0]! < phoneCheck.tops[1]! && phoneCheck.tops[1]! < phoneCheck.tops[2]!, `/check: on a phone the three things one under another (${phoneCheck.tops.join()})`);
+  await visitor.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+  const desktopCheck = await checkLayout();
+  check(desktopCheck.tops.length === 3 && new Set(desktopCheck.tops).size === 1, `/check: on a desktop the three things side by side (${desktopCheck.tops.join()})`);
   await shot(visitor, "check-phone.png", 390);
   await shot(visitor, "check-desktop.png", 1100);
 

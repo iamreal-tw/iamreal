@@ -563,88 +563,104 @@ describe("what a card proof needs", () => {
 });
 
 /**
- * check.md's two pictures (section 3, 示意圖), under points 2 and 3: each its words (its title first), what a screen
- * reader is told, and whether its last line is the sentence under the picture (最後一句在圖的下面).
+ * check.md's four pictures (示意圖): one for each of the three things of section 2, then the one of the date. Each its
+ * words (its title first), what a screen reader is told, and whether its last line is the sentence under the picture
+ * (最後一句在圖的下面).
  */
-function checkPictures(): { point: number; picture: string[]; told: string[]; note: boolean }[] {
-  const section = copySection("check.md", "3. ");
-  const pictures = section.slice(section.indexOf("\n### 示意圖\n")).split("\n#### ").slice(1);
-  assert.deepEqual(pictures.map((p) => p.slice(0, p.indexOf("\n"))), ["第 2 點", "第 3 點"], "check.md has a picture under point 2 and one under point 3");
-  return pictures.map((p, i) => {
+function checkPictures(): { name: string; picture: string[]; told: string[]; note: boolean }[] {
+  const pictures = copySection("check.md", "示意圖").split("\n### ").slice(1);
+  assert.deepEqual(pictures.map((p) => p.slice(0, p.indexOf("\n"))), ["第 1 塊", "第 2 塊", "第 3 塊", "日期"], "check.md has a picture for each of the three things and one of the date");
+  return pictures.map((p) => {
+    const name = p.slice(0, p.indexOf("\n"));
     const blocks = codeBlocks(p);
-    assert.equal(blocks.length, 2, `check.md, picture ${i + 2}: two code blocks`);
-    return { point: i + 2, picture: blocks[0]!, told: blocks[1]!, note: p.includes("最後一句在圖的下面") };
+    assert.equal(blocks.length, 2, `check.md, picture ${name}: two code blocks`);
+    return { name, picture: blocks[0]!, told: blocks[1]!, note: p.includes("最後一句在圖的下面") };
   });
 }
 
 describe("how to check a proof", () => {
-  test("every sentence of check.md, in order, then the foot; the list of three, its item 3 the site's domain; a picture under points 2 and 3, ○ and ✕ only by the domains; no <details>; the one link, to how to verify; the preview", async () => {
+  test("every sentence of check.md, in order, then the foot; three things, each its title, its picture and its sentence; the date's picture; the highlighted words only in the pictures; ○ and ✕ only by the domains; the one link, to how to verify; the preview", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/check");
     assert.equal(status, 200);
-    // The test site writes its own domain in item 3 of the list and in the picture of point 3, and the rest as it is (check.md, 測試網站).
+    // The test site writes its own domain where check.md writes iamreal.tw, and the rest as it is (check.md, 測試網站).
     const host = "test.iamreal.tw";
     const onTestSite = ["iamreal.tw", host];
-    const pictures = checkPictures().map((p) => ({ point: p.point, picture: copyLines(p.picture, ...onTestSite), told: copyLines(p.told, ...onTestSite).join(""), note: p.note }));
-    // Each picture after the words of its point: its title, what a screen reader is told, its pieces and the sentence under it.
-    const points = copyLines(block("check.md", "3. "));
-    const why: string[] = [];
-    for (const [i, line] of points.entries()) {
-      why.push(line);
-      const n = /^([1-3]) /.exec(points[i - 1] ?? "")?.[1];
-      const picture = pictures.find((p) => String(p.point) === n);
-      if (picture !== undefined) why.push(picture.picture[0]!, picture.told, ...picture.picture.slice(1));
-    }
-    assert.equal(why.length, points.length + pictures.reduce((sum, p) => sum + p.picture.length + 1, 0), "a picture under the words of each of points 2 and 3");
-    const want = [...["1. ", "2. "].flatMap((s) => copyLines(block("check.md", s), ...onTestSite)), ...why, ...copyLines(block("check.md", "4. "))];
+    const pictures = checkPictures().map((p) => ({ ...p, picture: copyLines(p.picture, ...onTestSite), told: copyLines(p.told, ...onTestSite).join("") }));
+    /** A picture's lines as the page reads: its title, what a screen reader is told, its pieces and the sentence under it. */
+    const read = (p: (typeof pictures)[number]): string[] => [p.picture[0]!, p.told, ...p.picture.slice(1)];
+
+    // Section 2: each thing its numbered title, its picture, its sentence. Section 3: its heading, the date's picture, its two sentences.
+    const things = copyLines(block("check.md", "2. "), ...onTestSite);
+    assert.equal(things.length, 6, "check.md section 2: three things, a title and a sentence each");
+    const date = copyLines(block("check.md", "3. "));
+    const want = [
+      ...copyLines(block("check.md", "1. ")),
+      ...[0, 1, 2].flatMap((i) => [things[2 * i]!, ...read(pictures[i]!), things[2 * i + 1]!]),
+      date[0]!,
+      ...read(pictures[3]!),
+      ...date.slice(1),
+      ...copyLines(block("check.md", "4. ")),
+      ...copyLines(block("check.md", "5. ")),
+    ];
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last line and the foot");
 
-    // The list of three: an ordered list, one item to each numbered line of section 1, the domain the site's own.
-    const listed = block("check.md", "1. ").filter((l) => /^\d /.test(l));
-    assert.equal(listed.length, 3, "check.md section 1 has three numbered lines");
-    const list = /<ol class="checklist">([\s\S]*?)<\/ol>/.exec(page);
-    assert.ok(list !== null, "the list is an <ol>");
-    const items = [...list[1]!.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => squash(visibleText(m[1]!)));
-    assert.deepEqual(items, listed.map((l) => squash(l.replace("iamreal.tw", host))), "its three items, in order");
-    // Item 2 in two halves that each keep to one line, so that it breaks after its comma (check.md, section 1).
-    const [before, after] = listed[1]!.slice(2).split("，");
-    assert.ok(list[1]!.includes(`<span class="phrase">${before}，</span><span class="phrase">${after}</span>`), "item 2 in its two halves");
-
-    // Nothing folded, no image: no 惡意手法 to open (the navigation bar's menu is outside <main>).
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.doesNotMatch(main, /<details|<img|<svg/);
+    assert.doesNotMatch(main, /<details|<img|<svg/, "nothing folded, no image");
     assert.doesNotMatch(page, /\sstyle=/, "no inline style");
 
-    // The two pictures, each in the section of its point: its title, what a screen reader is told, its pieces hidden from
-    // a screen reader, and under the picture of the accounts its one sentence, read as it is (check.md, 示意圖).
-    const figures = [...main.matchAll(/<section class="point"><h3><span class="n">(\d)<\/span>[\s\S]*?<\/section>/g)].flatMap((m) =>
-      [...m[0].matchAll(/<figure class="sketch[^"]*">([\s\S]*?)<\/figure>/g)].map((f) => ({ point: Number(m[1]), inside: f[1]! })),
-    );
-    assert.equal([...main.matchAll(/<figure/g)].length, 2, "two pictures on the page");
-    assert.deepEqual(figures.map((f) => f.point), [2, 3], "one under point 2, one under point 3");
+    // The three things: an ordered list, each item its numbered title, then one picture, then its sentence.
+    const list = /<ol class="things">([\s\S]*?)<\/ol>/.exec(main);
+    assert.ok(list !== null, "the three things are an <ol>");
+    const items = [...list[1]!.matchAll(/<li class="thing">([\s\S]*?)<\/li>/g)].map((m) => m[1]!);
+    assert.equal(items.length, 3, "one item a thing");
+    items.forEach((item, i) => {
+      const m = /^\s*<h2><span class="n">(\d)<\/span>([^<]*)<\/h2>\s*<figure class="sketch[^"]*">[\s\S]*?<\/figure>\s*<p>([^<]*)<\/p>\s*$/.exec(item);
+      assert.ok(m !== null, `thing ${i + 1}: its title, its picture, its sentence:\n${item}`);
+      assert.deepEqual([`${m[1]} ${unescapeHtml(m[2]!)}`, unescapeHtml(m[3]!)], [things[2 * i], things[2 * i + 1]], `thing ${i + 1}: its words`);
+    });
+
+    // Each picture: its title, what a screen reader is told, its pieces hidden from a screen reader and, under the
+    // picture of the accounts, its one sentence, read as it is (check.md, 示意圖).
+    const figures = [...main.matchAll(/<figure class="sketch[^"]*">([\s\S]*?)<\/figure>/g)].map((f) => f[1]!);
+    assert.equal(figures.length, 4, "four pictures: one a thing, one of the date");
+    assert.ok(main.indexOf(figures[3]!) > main.indexOf("</ol>"), "the date's picture after the three things");
     for (const [i, p] of pictures.entries()) {
-      const m = /^\s*<figcaption>([^<]*)<\/figcaption>\s*<p class="sr">([^<]*)<\/p>\s*<div class="sketch-body" aria-hidden="true">([\s\S]*?)<\/div>\s*(?:<p class="sketch-note">([^<]*)<\/p>\s*)?$/.exec(figures[i]!.inside);
-      assert.ok(m !== null, `picture ${p.point}: its title, what a screen reader is told, its hidden pieces and the sentence under it:\n${figures[i]!.inside}`);
+      const m = /^\s*<figcaption>([^<]*)<\/figcaption>\s*<p class="sr">([^<]*)<\/p>\s*<div class="sketch-body" aria-hidden="true">([\s\S]*?)<\/div>\s*(?:<p class="sketch-note">([^<]*)<\/p>\s*)?$/.exec(figures[i]!);
+      assert.ok(m !== null, `picture ${p.name}: its title, what a screen reader is told, its hidden pieces and the sentence under it:\n${figures[i]}`);
       const note = p.note ? p.picture[p.picture.length - 1]! : undefined;
       const pieces = note === undefined ? p.picture.slice(1) : p.picture.slice(1, -1);
-      assert.deepEqual([unescapeHtml(m[1]!), unescapeHtml(m[2]!), squash(visibleText(m[3]!)), m[4] === undefined ? undefined : unescapeHtml(m[4])], [p.picture[0], p.told, squash(pieces.join("")), note], `picture ${p.point}: its words`);
-      assert.match(p.picture[0]!, /（示意）$/, `picture ${p.point}: its title says it is an illustration`);
+      assert.deepEqual([unescapeHtml(m[1]!), unescapeHtml(m[2]!), squash(visibleText(m[3]!)), m[4] === undefined ? undefined : unescapeHtml(m[4])], [p.picture[0], p.told, squash(pieces.join("")), note], `picture ${p.name}: its words`);
+      assert.match(p.picture[0]!, /（示意）$/, `picture ${p.name}: its title says it is an illustration`);
     }
-    // ○ and ✕ mark only the domains, in pairs: none by an account, none in the picture of the accounts (principles.md, 原則 4).
-    assert.deepEqual(pictures.map((p) => p.note), [true, false], "a sentence under the picture of the accounts, none under the domains'");
-    const [accounts, domains] = figures.map((f) => f.inside);
-    assert.doesNotMatch(accounts!, /[○✕✓✔]/, "no mark in the picture of the accounts");
+    assert.deepEqual(pictures.map((p) => p.note), [false, true, false, false], "a sentence under the picture of the accounts only");
+
+    // The words to look at, on the highlighter yellow, and only these: the link, the extra underscore, .abc.com, rn and
+    // 12 天前 (check.md, 示意圖). Each inside a picture's hidden pieces; never a whole account, never outside a picture.
+    const marked = [...page.matchAll(/<mark>([^<]*)<\/mark>/g)].map((m) => unescapeHtml(m[1]!));
+    assert.deepEqual(marked, [`${host}/p/7K2Q9FM4XD`, "_", ".abc.com", "rn", "12 天前"]);
+    const inPictures = figures.flatMap((f) => [...(/<div class="sketch-body" aria-hidden="true">([\s\S]*?)<\/div>\s*(?:<p class="sketch-note">|$)/.exec(f)?.[1] ?? "").matchAll(/<mark>/g)]);
+    assert.equal(inPictures.length, marked.length, "every highlighted word in a picture's hidden pieces");
+    assert.ok(figures[1]!.includes("@alice<mark>_</mark>"), "of @alice_, only its underscore");
+
+    // ○ and ✕ mark only the domains, in pairs: none by an account (principles.md, 原則 4). The link of the profile is in a frame.
+    const [profile, accounts, domains] = figures;
+    assert.doesNotMatch(profile! + accounts! + figures[3]!, /[○✕✓✔]/, "no mark but by the domains");
+    assert.match(profile!, /<p class="link-row boxed">[\s\S]*?<mark>/, "the link of the profile in its frame");
     assert.match(accounts!, /＝[\s\S]*≠/, "the accounts compared with ＝ and ≠");
-    const marks = [...domains!.matchAll(/<span class="mark">([^<]*)<\/span>\s*<span class="domain">((?:[^<]|<\/?b>)*)<\/span>/g)].map((m) => [m[1], unescapeHtml(m[2]!.replace(/<\/?b>/g, ""))]);
+    const marks = [...domains!.matchAll(/<span class="mark">([^<]*)<\/span>\s*<span class="domain">((?:[^<]|<\/?(?:b|mark)>)*)<\/span>/g)].map((m) => [m[1], unescapeHtml(m[2]!.replace(/<\/?(?:b|mark)>/g, ""))]);
     assert.deepEqual(marks, [["○", host], ["✕", `${host}.abc.com`], ["✕", "iarnreal.tw"]], "each domain with its mark, the right one the site's own");
     assert.ok(domains!.includes(`<span class="domain"><b>${host}</b></span>`), "the right domain in bold");
-    // Nothing highlighted: no character of a picture set apart from the rest of its account or domain.
-    assert.doesNotMatch(accounts! + domains!, /<mark|class="extra"/);
+
+    // What a proof cannot tell: a list of two.
+    const limits = /<section class="limits">\s*<h2>([^<]*)<\/h2>\s*<ul>([\s\S]*?)<\/ul>\s*<\/section>/.exec(main);
+    assert.ok(limits !== null, "what a proof cannot tell: its heading and a list");
+    assert.deepEqual([limits[1], ...[...limits[2]!.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1])], copyLines(block("check.md", "4. ")));
 
     // Its one link: how to verify the proof log.
-    assert.ok(copySection("check.md", "4. ").includes("「如何驗證證明紀錄」是連結，連到 `/verify`"), "check.md says where 如何驗證證明紀錄 goes");
+    assert.ok(copySection("check.md", "5. ").includes("「如何驗證證明紀錄」是連結，連到 `/verify`"), "check.md says where 如何驗證證明紀錄 goes");
     assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), ['<a href="/verify">如何驗證證明紀錄</a>']);
 
     const { title, site, summary } = previewOf("check.md", "連結被貼出去時的預覽");
