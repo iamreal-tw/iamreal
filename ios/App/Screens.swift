@@ -139,7 +139,7 @@ struct Screens {
     /// where the card goes is playing; `demoPlayed`: it has played since
     /// the step came up.
     func read(reached: Int, running: Bool, stop: Flow.Stop?, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
-        let labels = [copy("read.server"), copy("app_read.certificate"), copy("read.check"), copy("read.crl")]
+        let labels = [copy("read.server"), copy("read.certificate"), copy("read.check"), copy("read.crl")]
         let done = reached == labels.count
         let spot = copy("app_read.spot_iphone")
         var blocks: [Block] = [
@@ -199,7 +199,7 @@ struct Screens {
             .cardName(label: copy("pin.card_read"), name: name, note: copy("pin.name_note")),
             .pinField(label: copy("pin.label")),
         ]
-        var buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("pin.confirm_card"), action: .confirmCard)]
+        var buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .confirmCard)]
         switch state {
         case .waiting(let message):
             if let message { blocks.append(.message(message)) }
@@ -487,10 +487,13 @@ struct Screens {
         case "withdraw": lines = [copy("kinds.withdraw")]
         default: lines = [copy("kinds.switch", ["previous": Platform.handle(row.platform, row.previous ?? "")])]
         }
-        if row.kind == "switch" {
-            lines.append(row.switchesLeft == 0 ? copy("confirm.uses_final_switch") : copy("confirm.uses_switch", ["switches_left": String(row.switchesLeft ?? 0)]))
-        }
+        if row.kind == "switch" { lines.append(switchUse(row)) }
         return lines
+    }
+
+    /// What a switch uses up, by the switches left after it.
+    private func switchUse(_ row: Flow.ConsequenceRow) -> String {
+        row.switchesLeft == 0 ? copy("confirm.uses_final_switch") : copy("confirm.uses_switch", ["switches_left": String(row.switchesLeft ?? 0)])
     }
 
     private func row(_ row: Flow.ConsequenceRow, lines: [String]) -> Block {
@@ -505,44 +508,51 @@ struct Screens {
     }
 
     /// Step 5 (design/copy/card-proof.md, step 5); the same choices as
-    /// confirmView of web/src/ui/messages.ts.
+    /// confirmView of web/src/ui/messages.ts. With one platform, the
+    /// sentence the record makes public, printed as it is; with more, the
+    /// whole list and what each row does.
     func confirm(_ status: Flow.CardStatus, _ consequence: Flow.Consequence) -> Screen {
         let single = Self.onePlatform(status)
         let empty = consequence.accounts.isEmpty
-        var blocks: [Block] = [
-            .title(copy("confirm.title")),
-            .text(empty ? copy("confirm.intro_withdraw_all") : single != nil ? copy("confirm.intro_public") : copy("confirm.intro")),
-        ]
-        blocks += consequence.rows.map { row($0, lines: rowSentences($0)) }
-        blocks += [
-            .pair(copy("confirm.date"), consequence.today),
-            .pair(copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": status.shortID])),
-        ]
-        if !empty, single == nil {
-            if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
-            blocks.append(.lead(copy("confirm.listed_together")))
-        }
-        // The points name the platforms of the screens: the one, or each the app knows of the server's table.
-        let named = single ?? status.knownPlatforms.map { Platform.of($0)?.name ?? $0 }.joined(separator: copy("confirm.platform_separator"))
-        let notIdentifiable = copy("confirm.not_identifiable", ["platform": named])
-        if empty {
-            blocks.append(.points([copy("confirm.history_stays"), notIdentifiable, copy("confirm.holder_later_withdraw")]))
-        } else {
-            // "所有紀錄公開後無法刪除" in ink and bold: red is for the way on, not for a warning (card-proof.md, step 5).
-            let cannotDelete = copy("confirm.cannot_delete")
-            blocks.append(.points([notIdentifiable, copy("confirm.holder_later", ["platform": named, "cannot_delete": cannotDelete])], bold: cannotDelete))
-        }
+        let unchanged = Self.allUnchanged(consequence.rows)
+        // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
+        let cannotDelete = copy("confirm.cannot_delete")
+        let points = empty
+            ? Block.points([copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private"), copy("confirm.holder_withdraw")], bold: cannotDelete)
+            : Block.points([copy("confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private"), copy("confirm.holder")], bold: cannotDelete)
+        var blocks: [Block] = [.title(copy("confirm.title"))]
         let button: String
-        if empty {
-            if single != nil, consequence.rows.count == 1, let only = consequence.rows.first {
-                button = copy("confirm.button_withdraw", ["account": Platform.handle(only.platform, only.username)])
-            } else {
-                button = copy("confirm.button_withdraw_all")
+        if let single, consequence.rows.count == 1, let only = consequence.rows.first {
+            let account = Platform.handle(only.platform, only.username)
+            blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("confirm.intro_sentence")))
+            var notes = [copy("confirm.dated", ["date": consequence.today, "short_id": status.shortID])]
+            if !empty, unchanged { notes.append(copy("confirm.unchanged")) }
+            let said = ["platform": single, "account": account]
+            blocks.append(.printed(empty ? copy("confirm.withdrawn", said) : copy("confirm.sentence", said), notes: notes))
+            // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
+            if only.kind == "switch" {
+                let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
+                blocks.append(.lead(linked + switchUse(only)))
             }
-        } else if Self.allUnchanged(consequence.rows) {
-            button = copy("confirm.button_refresh")
+            blocks.append(points)
+            button = empty
+                ? copy("confirm.button_withdraw", ["account": account])
+                : unchanged ? copy("confirm.button_refresh")
+                : only.kind == "switch" ? copy("confirm.button_switch", ["account": account])
+                : copy("confirm.button_get")
         } else {
-            button = single != nil ? copy("confirm.button_declare_single") : copy("confirm.button_declare")
+            blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("confirm.intro")))
+            blocks += consequence.rows.map { row($0, lines: rowSentences($0)) }
+            blocks += [
+                .pair(copy("confirm.date"), consequence.today),
+                .pair(copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": status.shortID])),
+            ]
+            if !empty {
+                if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
+                blocks.append(.lead(copy("confirm.listed_together")))
+            }
+            blocks.append(points)
+            button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
         return Screen(
             step: 5, blocks: blocks,

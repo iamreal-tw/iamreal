@@ -203,6 +203,21 @@ struct ScreenView: View {
             display(text, Theme.sizeLead, Theme.leadingHeading).padding(.top, 28)
         case .small(let text):
             small(text).padding(.top, 12)
+        case .printed(let sentence, let notes):
+            // Between a rule in ink and a hairline, as on the web (web/src/ui/style.css, .printed).
+            VStack(alignment: .leading, spacing: 6) {
+                Text(sentence)
+                    .font(Theme.display(Theme.sizeLead))
+                    .lineSpacing(Theme.spacing(Theme.leadingHeading, Theme.sizeLead))
+                    .foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in small(note) }
+            }
+            .padding(.vertical, 14)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.ink.color).frame(height: 1.5) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line.color).frame(height: 1) }
+            .padding(.top, 24)
         case .kicker(let text):
             VStack(alignment: .leading, spacing: 16) {
                 Divider().overlay(Theme.line.color)

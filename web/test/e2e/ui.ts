@@ -933,7 +933,7 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
     check(c.unchanged === (kinds[0] === C.kinds.unchanged), `${label}: step 5 ${c.unchanged ? "says" : "does not say"} ${f.unchanged}`);
     const switchHead = C.kinds.switch.split("{previous}")[0]!;
     const previous = kinds[0]!.startsWith(switchHead) ? kinds[0]!.slice(switchHead.length, -1) : null;
-    const linked = previous === null ? "" : `${fill(f.linked, { previous, account })} ${kinds[1]}`;
+    const linked = previous === null ? "" : `${fill(f.linked, { previous, account })}${kinds[1]}`;
     check(c.linked === linked, `${label}: step 5, a switch: "${c.linked}"`);
   } else {
     check(JSON.stringify(rows) === JSON.stringify(want), `${label}: step 5's list ${JSON.stringify(rows)}`);

@@ -66,7 +66,7 @@ final class DoneScreenTests: XCTestCase {
         Flow.Recorded(platform: platform, kind: kind, username: username, accountCards: cards)
     }
 
-    /// The blocks after "證明紀錄記下了這一筆", as their texts.
+    /// The blocks after "公開的是這一筆紀錄", as their texts.
     private func record(of screen: Screen) throws -> [[String]] {
         let from = try XCTUnwrap(screen.blocks.firstIndex(of: .heading(copy("done.recorded"))))
         return screen.blocks[(from + 1)...].map(\.texts)
@@ -100,8 +100,8 @@ final class DoneScreenTests: XCTestCase {
         let screen = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads", copied: false)
         XCTAssertEqual(screen.step, 6)
         XCTAssertEqual(screen.texts, [
-            "2026-11-16 已寫入證明紀錄。",
-            "把證明掛上你的 Threads 個人檔案",
+            "2026-11-16 的紀錄已經公開。",
+            "把島民證明放到你的 Threads 個人檔案上",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "iamreal.tw/p/7K2Q9FM4XD",
             "複製證明連結",
@@ -111,7 +111,7 @@ final class DoneScreenTests: XCTestCase {
             "再看一次",
             "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
             "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。",
-            "掛好了嗎？打開你的島民證明看看。",
+            "連結放好了嗎？打開你的島民證明看看。",
             "頁面上的個人檔案裡看得到這個連結，就成功了。",
             "下一步",
         ])
@@ -135,23 +135,23 @@ final class DoneScreenTests: XCTestCase {
     func testStepSixOfACardProofAgainIsTheShortOne() throws {
         let screen = screens.hang(again, single: "Threads", copied: false)
         XCTAssertEqual(screen.texts, [
-            "2026-11-16 已寫入證明紀錄。",
+            "2026-11-16 的紀錄已經公開。",
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "iamreal.tw/p/7K2Q9FM4XD",
             "打開你的島民證明看看。",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
-            "重新掛上連結",
+            "重新放上連結",
             "下一步",
         ])
         XCTAssertEqual(screen.buttons.map(\.action), [.rehang, .toRemind])
         XCTAssertTrue(screen.mainButton, "the way on is the main button")
         XCTAssertEqual(inline(screen).map(\.action), [.openProof])
         try CopyDocument.load().check(screen)
-        // "重新掛上連結": the whole step, without the sentence of a new card.
+        // "重新放上連結": the whole step, without the sentence of a new card.
         XCTAssertFalse(screen.blocks.contains { if case .demo = $0 { return true } else { return false } }, "no demonstration on the short step")
         let whole = screens.hang(again, single: "Threads", copied: false, whole: true)
         XCTAssertEqual(whole.step, 6)
-        XCTAssertEqual(title(of: whole), "把證明掛上你的 Threads 個人檔案")
+        XCTAssertEqual(title(of: whole), "把島民證明放到你的 Threads 個人檔案上")
         XCTAssertTrue(whole.texts.contains("複製證明連結"))
         XCTAssertFalse(whole.texts.contains(copy("hang.new_card")))
         // Reached from the short one: 上一步 back to it, left of 下一步 (card-proof.md, step 6, the short one).
@@ -206,7 +206,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(demo.link, "iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(demo.address, "https://iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(demo.words.all, [
-            "把證明掛上你的 Threads 個人檔案", "複製證明連結", "已複製", "打開 Threads",
+            "把島民證明放到你的 Threads 個人檔案上", "複製證明連結", "已複製", "打開 Threads",
             "編輯個人檔案", "訪客找的就是這一行",
             "名稱", "用戶名稱", "個人簡介", "興趣", "連結", "精選",
             "新增連結", "完成", "網址", "貼上", "標題（選填）",
@@ -296,7 +296,7 @@ final class DoneScreenTests: XCTestCase {
         let screen = screens.remind(.ask(threeMonths), notAfter: nil)
         XCTAssertEqual(screen.step, 7)
         XCTAssertEqual(screen.texts, [
-            "提醒我回來過卡",
+            "提醒我更新島民證明",
             "建議定期更新島民證明，增加說服力。",
             "這支手機會在 2027-02-08（星期一）晚上 9:00 提醒你，大約三個月後。",
             "上一步", "設定提醒",
@@ -312,7 +312,7 @@ final class DoneScreenTests: XCTestCase {
     func testStepSevenWithTheReminderOn() throws {
         let screen = screens.remind(.on(threeMonths, counted: true), notAfter: nil)
         XCTAssertEqual(screen.texts, [
-            "提醒我回來過卡",
+            "提醒我更新島民證明",
             "建議定期更新島民證明，增加說服力。",
             "這支手機會在 2027-02-08（星期一）晚上 9:00 提醒你，大約三個月後。",
             "上一步", "下一步",
@@ -332,7 +332,7 @@ final class DoneScreenTests: XCTestCase {
     /// The certificate ends before the reminder's day: said under the day;
     /// the day it ends in Taiwan, from its UTC time.
     func testACertificateEndingBeforeTheReminderIsSaid() throws {
-        let ending = "這張自然人憑證在 2027-01-15 到期，比下次提醒早。到期之後要展期或換新卡，才能再過卡。"
+        let ending = "這張自然人憑證在 2027-01-15 到期，比下次提醒早。到期之後要展期或換新卡，才能再更新島民證明。"
         func last(_ reminder: DoneReminder, _ notAfter: String?) -> [String] { screens.remind(reminder, notAfter: notAfter).blocks.last?.texts ?? [] }
         XCTAssertEqual(last(.ask(threeMonths), "270115155959"), [ending])
         XCTAssertEqual(last(.on(threeMonths, counted: true), "270114170000"), [ending])
@@ -423,7 +423,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(title(done([row("threads", first, "alice")], [recorded("threads", first, "alice")], firstRecord: true)), "恭喜你完成島民證明")
         XCTAssertEqual(title(done(unchanged, [recorded("threads", "refresh", "alice")])), "島民證明已更新")
         XCTAssertEqual(title(done([row("threads", "switch", "carol.tw", current: "alice", previous: "alice")], [recorded("threads", "switch", "carol.tw")])), "島民證明換成 @carol.tw 了")
-        XCTAssertEqual(title(done([row("threads", "withdraw", "alice", current: "alice")], [recorded("threads", "withdraw", "alice", 0)])), "已全部收回")
+        XCTAssertEqual(title(done([row("threads", "withdraw", "alice", current: "alice")], [recorded("threads", "withdraw", "alice", 0)])), "已拿掉所有帳號")
         // Declared again after everything was withdrawn.
         XCTAssertEqual(title(done([row("threads", "refresh", "alice")], [recorded("threads", "refresh", "alice")])), "恭喜你完成島民證明")
         // More than one platform: the general title for anything but a first record and a card proof again.
@@ -452,8 +452,8 @@ final class DoneScreenTests: XCTestCase {
         let screen = screens.finish(withdrawn, single: "Threads")
         XCTAssertEqual(screen.step, 8)
         XCTAssertEqual(screen.texts, [
-            "已全部收回",
-            "2026-11-16 已寫入證明紀錄。",
+            "已拿掉所有帳號",
+            "2026-11-16 的紀錄已經公開。",
             "你可以拿掉 Threads 個人檔案上的證明連結。",
             "完成",
         ])
@@ -461,7 +461,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertTrue(screen.mainButton)
         try CopyDocument.load().check(screen)
         // More than one platform.
-        XCTAssertTrue(screens.finish(withdrawn, single: nil).texts.contains("已經收回的帳號，個人檔案上的連結可以拿掉。"))
+        XCTAssertTrue(screens.finish(withdrawn, single: nil).texts.contains("已經拿掉的帳號，個人檔案上的連結也可以刪掉。"))
         // Recorded as something else than step 5 said: said first, and the record under it, on this step.
         let other = screens.finish(done([row("threads", "withdraw", "alice", current: "alice")], [recorded("threads", "withdraw", "bob", 0)], mismatches: ["threads"]), single: "Threads")
         XCTAssertEqual(other.blocks.first, .message(copy("done.mismatch")))

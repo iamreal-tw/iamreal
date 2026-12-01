@@ -905,7 +905,7 @@ export function startApp(o: AppOptions): void {
               pair(el("dt", {}, c.short_id_label), el("dd", {}, sentence(c.short_id, { short_id: status?.shortId ?? "" }))),
             ),
         // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
-        view.linked ? el("p", { class: "public", attrs: { "data-linked": "" } }, ...view.linked.flatMap((l, i) => (i === 0 ? [say(l)] : [" ", say(l)]))) : null,
+        view.linked ? el("p", { class: "public", attrs: { "data-linked": "" } }, ...view.linked.map(say)) : null,
         view.withdrawStays ? el("p", { class: "small", attrs: { "data-withdraw-stays": "" } }, c.withdraw_stays) : null,
         // More than one platform: as plain to see as the list, above the buttons, apart from the points below.
         // With one, the first sentence says the account is made public.
