@@ -16,8 +16,15 @@ export const FACE_PERMIT_LIFETIME_MS = 30 * 60 * 1000;
 
 const PERMIT = /^([1-9][0-9]{0,11})\.[0-9a-f]{64}$/;
 
-/** A new permit that expires `FACE_PERMIT_LIFETIME_MS` after `nowMs`, rounded up to the second, with its SHA-256 and that moment in milliseconds. */
-export async function newFacePermit(nowMs: number): Promise<{ readonly permit: string; readonly sha256: string; readonly expiresMs: number }> {
+/** A permit as it is made: the text the device gets, its SHA-256 and when it expires, in milliseconds since the epoch. */
+export interface FacePermit {
+  readonly permit: string;
+  readonly sha256: string;
+  readonly expiresMs: number;
+}
+
+/** A new permit that expires `FACE_PERMIT_LIFETIME_MS` after `nowMs`, rounded up to the second. */
+export async function newFacePermit(nowMs: number): Promise<FacePermit> {
   const seconds = Math.ceil((nowMs + FACE_PERMIT_LIFETIME_MS) / 1000);
   const permit = `${seconds}.${hexOf(crypto.getRandomValues(new Uint8Array(32)))}`;
   return { permit, sha256: await facePermitSha256(permit), expiresMs: seconds * 1000 };

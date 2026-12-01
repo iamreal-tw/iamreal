@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { DRAWING } from "../src/pages/card-image.ts";
-import { darkPicture, lightPicture } from "./face-pictures.ts";
+import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CLEARED_ON, cardVersion, getPage } from "./pages.ts";
+import { readPng } from "./png.ts";
 import { TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
 let worker: TestWorker;
@@ -54,6 +55,11 @@ describe("a permit, and choosing a face with it", () => {
     const { page } = await getPage(worker, `/p/${shortOf(card)}`);
     assert.ok(page.includes(`<img class="face" src="/faces/${darkSha}.png" alt="">`));
     assert.ok(page.includes(`card.png?v=${chosen.body.card_image_version}`));
+    // The link preview at that version is drawn with the picture: its largest spot, at the right of the card (test/faces.test.ts).
+    const preview = await worker.fetch(`/p/${shortOf(card)}/card.png?v=${chosen.body.card_image_version}`);
+    assert.equal(preview.status, 200);
+    const image = readPng(new Uint8Array(await preview.arrayBuffer()));
+    assert.deepEqual([...image.rgb.subarray((343 * image.width + 865) * 3, (343 * image.width + 865) * 3 + 3)], [...DARK.spots]);
     // Changed one's mind: the same permit chooses again.
     const again = await choose(card, answer.face_permit, "sika-deer");
     assert.deepEqual(again, { status: 200, body: { card_image_version: versionOf("sika-deer", "alice", "2026-11-20", answer.ordinal) } });
@@ -68,6 +74,7 @@ describe("a permit, and choosing a face with it", () => {
     const refused = (error: string) => ({ status: 400, body: { error } });
     assert.deepEqual(await choose(card, `${first.face_permit.split(".")[0]}.${"0".repeat(64)}`, "black-bear"), refused("permit_unknown"), "random bytes the back end never gave");
     assert.deepEqual(await choose(card, "not a permit", "black-bear"), refused("permit_unknown"));
+    assert.deepEqual(await choose(card, `1.${"0".repeat(64)}`, "black-bear"), refused("permit_expired"), "a text in the form of a permit whose moment has come, whoever made it");
     assert.deepEqual(await choose(card, theOther.face_permit, "black-bear"), refused("permit_card"));
     assert.deepEqual(await choose(card, first.face_permit, "nobody"), refused("face_unknown"));
     assert.deepEqual(await choose(card, first.face_permit, "black-bear", "iamreal-test:public:1__________"), { status: 400, body: { error: "malformed" } }, "a scope this proof log does not take");
@@ -153,5 +160,22 @@ describe("a permit, and choosing a face with it", () => {
     assert.deepEqual(await choose(card, answer.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "nor can it be chosen while it is unlisted");
     assert.equal(await worker.faces.relist("black-bear"), "done");
     assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`card.png?v=${versionOf("black-bear", "frank", checked, answer.ordinal)}`));
+  });
+
+  test("the card state file is byte for byte that of a proof log in which the card chose nothing", async () => {
+    const card = newCard();
+    const cardStateFile = async (chooses: boolean): Promise<Uint8Array> => {
+      await freshProofLog(worker, { clearedOn: CLEARED_ON });
+      const crl = await publishG3(worker);
+      await worker.setClock(tw("2026-11-20", "23:50:00"));
+      const answer = await mustSubmit(worker, await sub(worker, card, crl, "threads:alice"), "threads first");
+      if (chooses) assert.equal((await choose(card, answer.face_permit, "black-bear")).status, 200);
+      await worker.setClock(tw("2026-11-21", "00:00:01"));
+      await worker.proofLog.runAlarm();
+      return (await worker.files("proof-log/card-state/2026-11-21.jsonl"))[0]!.bytes;
+    };
+    const [chose, didNot] = [await cardStateFile(true), await cardStateFile(false)];
+    assert.ok(chose.length > 0);
+    assert.ok(Buffer.from(chose).equals(Buffer.from(didNot)));
   });
 });

@@ -496,8 +496,8 @@ is given only to a card proof that the card signed (ADR-0006).
   | Status | Code | Meaning |
   |---|---|---|
   | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
+  | `400` | `permit_expired` | The permit's 30 minutes are over: the moment in it has come. This is looked at first, so a text in the form of a permit whose moment has come is `permit_expired` whether or not the server gave it |
   | `400` | `permit_unknown` | Not a permit this server gave, or one the card's next card proof ended |
-  | `400` | `permit_expired` | The permit's 30 minutes are over |
   | `400` | `permit_card` | The permit is another card's |
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
