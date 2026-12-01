@@ -32,6 +32,7 @@
 | `home-desktop.png`、`home-phone.png` | `/` | 實作版 |
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
 | `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證確認超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
+| `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
 | `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，全部拿掉之後（`proof-page.md` 第 5 段） | 實作版 |
 | `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
 | `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |

@@ -2152,6 +2152,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 ### 畫在頁面和預覽圖上
 
 - **島民證明頁**：卡面是一個 `<img>`，網址是本網站的 `/faces/<SHA-256>.png`，由 Worker 從資料網域的儲存桶讀出寬 1200 像素的那一份送出。不直接連到資料網域，訪客頁面的 `Content-Security-Policy` 就維持 `img-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。網址裡的 SHA-256 是原圖的，同一個網址的內容不會變，所以快取一年；儲存桶裡沒有這個檔時回 `404`。這個請求算在照 IP 的「頁面」那一類。卡上的字、記號和它們的位置，和程式畫的那一張卡面的卡是同一份標記，只有最下面那一層換成圖
+- **卡面的名稱和署名**（#733）：島民證明頁在卡（和琥珀色那一行）的正下方寫一行「卡面：名稱　繪：署名」（`design/copy/proof-page.md` 第 1 段「署名」），名稱和署名照清單寫。署名的連結只用清單裡的那一個，而且必須是上架時接受的網址（`src/face-list.ts` 的 `isCreditUrl`），在新分頁打開、不帶來源（`rel="noopener noreferrer"`）；清單裡的卡面沒有署名的連結時，署名是一般的字。程式畫的那一張卡面沒有這一行。預覽圖上不寫這一行。
 - **字後面的漸層**（#687「定了的」第 13 點）：卡面設成要加時，圖和字中間多一層，兩個漸層是 `design/tokens.json` 的 `--card-shade-light`、`--card-shade-dark`，和 [`src/pages/proof-card.ts`](src/pages/proof-card.ts) 的 `SHADES` 是同一組數字（`test/face-card.test.ts` 比對）。白色字的卡面用深色的漸層，墨色字的卡面用白色的漸層
 - **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`src/pages/card-image.ts` 的 `REVERSED_MARK`；`design/tokens.json` 的 `--mark-light-*`）
 - **預覽圖**：[`src/pages/card-image.ts`](src/pages/card-image.ts) 讀寬 1200 像素的那一份，縮到卡在圖上的大小（每個像素取它蓋到的原圖範圍的平均），畫上漸層，照卡的圓角切掉四個角，再用和程式畫的那一張卡面相同的程式畫字和記號，所以字和記號的位置相同（`test/face-card.test.ts` 比對兩種卡面畫出來的每一個字的外框）。版本號的 `face` 那一行是卡面的代號；卡面上架之後不會變，所以代號相同，圖就相同。程式畫的那一張卡面的像素沒有變，`DRAWING` 沒有加
@@ -2753,7 +2754,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
 | `src/page-data.ts` | 頁面讀證明紀錄的介面 `PageData`，和問 Durable Object 的那一個實作 |
 | `src/views.ts` | 頁面用的衍生表：建表、一筆紀錄寫什麼、清空和照一串紀錄重寫、頁面的查詢、數有幾張卡片宣告同一個帳號 |
-| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
+| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`face-credit.ts`（島民證明頁上卡面的名稱和署名那一行）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
 | `count/` | 訪客頁面的使用統計的原始檔 `visitor.js`；送出去的是 `site/count.js` |
 | `demo/` | 掛上去的示範的播放程式的原始檔 `player.js`；送出去的是 `site/demo.js` |
 | `site/` | Static Assets 的檔案，Cloudflare 直接送：`pages.css`、`copy.js`、`count.js`、`demo.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 在版控裡，`proof/` 放 `web/` 的建置 |
