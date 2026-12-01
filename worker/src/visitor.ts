@@ -132,12 +132,13 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face_picture" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face_picture" | "face_thumbnail" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
   if (CARD_IMAGE.test(pathname)) return "card_image";
-  if (FACE_PICTURE.test(pathname) || FACE_THUMBNAIL.test(pathname)) return "face_picture";
+  if (FACE_PICTURE.test(pathname)) return "face_picture";
+  if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -265,13 +266,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
     const now = await cardImageVersion(image);
     if (url.searchParams.get("v") !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
     // Kept by the address with the version only: another query is the same image.
-    const kept = new Request(`${url.origin}${cardImagePath(short, now)}`);
-    const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
-    const hit = cache === null ? undefined : await cache.match(kept);
-    if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
-    const png = await cardImagePng(await picturedImage(parts, image));
-    if (cache !== null) await cache.put(kept, new Response(png, { headers }));
-    return { status: 200, headers, body: png };
+    return (await keptPng(`${url.origin}${cardImagePath(short, now)}`, headers, async () => cardImagePng(await picturedImage(parts, image))))!;
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -307,24 +302,36 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
  */
 async function faceThumbnail(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
   const sha256 = FACE_THUMBNAIL.exec(url.pathname)![1]!;
-  const headers = { "Content-Type": "image/png", "Cache-Control": FACE_CACHE };
-  const kept = new Request(`${url.origin}${faceThumbnailPath(sha256)}`);
+  const kept = await keptPng(`${url.origin}${faceThumbnailPath(sha256)}`, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
+    let copy;
+    try {
+      copy = await parts.faces.pageCopy(sha256);
+    } catch (e) {
+      throw new Internal("faces", e);
+    }
+    if (copy === null) return null;
+    try {
+      return await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+    } catch (e) {
+      throw new Internal("render", e);
+    }
+  });
+  return kept ?? page(site, 404, notFoundPage());
+}
+
+/**
+ * A PNG kept in this data centre's cache (the Cache API) under `key`, an
+ * address of this site: the one kept there, or else the one `draw` makes,
+ * which is then kept. With `draw` answering null nothing is kept, and the
+ * answer is null. Where there is no such cache, `draw` every time.
+ */
+async function keptPng(key: string, headers: Record<string, string>, draw: () => Promise<Uint8Array | null>): Promise<Answer | null> {
+  const kept = new Request(key);
   const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
   const hit = cache === null ? undefined : await cache.match(kept);
   if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
-  let copy;
-  try {
-    copy = await parts.faces.pageCopy(sha256);
-  } catch (e) {
-    throw new Internal("faces", e);
-  }
-  if (copy === null) return page(site, 404, notFoundPage());
-  let png: Uint8Array;
-  try {
-    png = await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
-  } catch (e) {
-    throw new Internal("render", e);
-  }
+  const png = await draw();
+  if (png === null) return null;
   if (cache !== null) await cache.put(kept, new Response(png, { headers }));
   return { status: 200, headers, body: png };
 }
@@ -429,7 +436,8 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     } else if (kind === "home") answer = await home(site, parts);
     else if (kind === "card") answer = await card(site, parts, pathname);
     else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
-    else if (kind === "face_picture") answer = FACE_THUMBNAIL.test(pathname) ? await faceThumbnail(site, parts, new URL(request.url)) : await facePicture(site, parts, pathname);
+    else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
+    else if (kind === "face_thumbnail") answer = await faceThumbnail(site, parts, new URL(request.url));
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);

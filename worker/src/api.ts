@@ -3,10 +3,12 @@
 // another face and what a card page says now (#726); and feedback
 // (docs/api/feedback.md).
 //
-// Every answer is JSON with `Cache-Control: no-store` and an `X-Request-Id`
-// of its own (the answer to a count has no body; a preview's is a PNG; the
-// list of faces may be kept by a cache); none sets a cookie or a
-// CORS header. The back end keeps a
+// Every answer has an `X-Request-Id` and sets no cookie and no CORS header.
+// An answer is JSON, but for a count's, which has no body, and a preview's,
+// which is a PNG. Every answer is `Cache-Control: no-store` and so has a
+// request ID of its own, but for the list of faces when it is answered:
+// that is the same for everyone and a cache may keep it, and with it its
+// request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
 // connection log of one kind of request and no other (ADR-0022): a
 // submission of a record that the proof log's object counted, written by
 // connection-log.ts with the IP address it came from, kept 31 days. For any
@@ -35,7 +37,7 @@ import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
-import { faceThumbnailPath } from "./face-list.ts";
+import { type Face, faceThumbnailPath } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -476,15 +478,26 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl === "" ? null : f.creditUrl, thumbnail: faceThumbnailPath(f.sha256) })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256) })),
       categories: now.categories.map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) })).filter((c) => c.faces.length > 0),
       row: only(now.row),
     },
   };
 }
 
-/** A short ID as a body carries it: in its one spelling only, never read leniently as in an address. */
-const isShortId = (v: string): boolean => readShortIdInUrl(v) === v;
+/** A face of the list as the API gives it (`faces`, `card-page`): its code, name and credit, and where the credit leads or null. */
+const faceJson = (f: Face): { code: string; name: string; credit: string; credit_url: string | null } => ({ code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl === "" ? null : f.creditUrl });
+
+/**
+ * The body of `face-preview` and `card-page`: exactly these keys, each a
+ * string, and `short_id` a short ID in its one spelling, never read
+ * leniently as in an address. Null for anything else, which is `malformed`.
+ */
+async function readShortIdBody<K extends string>(request: Request, keys: readonly ("short_id" | K)[]): Promise<Record<"short_id" | K, string> | null> {
+  const text = await readBody(request);
+  const fields = text === null ? null : readStrings(text, keys);
+  return fields === null || readShortIdInUrl(fields.short_id) !== fields.short_id ? null : fields;
+}
 
 /**
  * The card page of a short ID as the link preview draws it (pages/proof.ts,
@@ -512,10 +525,8 @@ async function cardPageOf(env: Env, faces: CardFaces, short: string): Promise<{ 
  */
 async function postFacePreview(request: Request, env: Env): Promise<Reply> {
   settings(env);
-  const text = await readBody(request);
-  if (text === null) return MALFORMED;
-  const fields = readStrings(text, ["short_id", "face"]);
-  if (fields === null || !isShortId(fields.short_id)) return MALFORMED;
+  const fields = await readShortIdBody(request, ["short_id", "face"]);
+  if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
   const face = await askFaces(() => faces.listed(fields.face));
   if (face === null) return fail(404, "face_unknown");
@@ -536,10 +547,8 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
  */
 async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const { kind, dailyLimit } = settings(env);
-  const text = await readBody(request);
-  if (text === null) return MALFORMED;
-  const fields = readStrings(text, ["short_id"]);
-  if (fields === null || !isShortId(fields.short_id)) return MALFORMED;
+  const fields = await readShortIdBody(request, ["short_id"]);
+  if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
   const card = await cardPageOf(env, faces, fields.short_id);
   if (card === null) return fail(404, "proof_unknown");
@@ -550,7 +559,7 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
     account: words.account,
     ordinal: words.ordinal,
     last_card_proof: formatDay(words.checkedOn),
-    face: listed === undefined ? null : { code: listed.code, name: listed.name, credit: listed.credit, credit_url: listed.creditUrl === "" ? null : listed.creditUrl },
+    face: listed === undefined ? null : faceJson(listed),
     card_image_version: await cardImageVersion(card.image),
     proofs_today: words.checkedOn === card.today ? proofsOnLastDate : 0,
     daily_limit: dailyLimit,

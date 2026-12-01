@@ -41,7 +41,7 @@ import { Canvas, type Pixels, png } from "./raster.ts";
 export const FACES_OBJECT = "faces";
 
 /** A face as a card is drawn with it (pages/proof-card.ts). */
-export const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
+const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
 
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
