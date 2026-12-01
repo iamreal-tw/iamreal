@@ -131,16 +131,22 @@ test("the contrast of the words on a face: every block is measured with a short 
   assert.ok(!blocks(face("light", true), grey).includes("say"));
 });
 
-test("the style sheet's shade and mark are SHADES' and LIGHT_MARK's numbers", () => {
-  const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
-  const rgba = (hex: string, alpha: number): string => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")}, ${alpha})`;
+test("the shade and the mark of a face of white words are design/tokens.json's, and the style sheet uses those tokens", () => {
+  const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
+  const rgb = (hex: string, alpha: number): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ")} / ${alpha})`;
   const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
   for (const ink of ["light", "dark"] as const) {
     const { colour, low, top } = SHADES[ink];
-    const want = `.proof-card.ink-${ink} .shade { background: radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgba(colour, low[0])}, ${rgba(colour, low[1])} ${stops[0] * 100}%, ${rgba(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgba(colour, top)}, ${rgba(colour, 0)} ${topEnds * 100}%); }`;
-    assert.ok(css.includes(want), want);
+    assert.equal(tokens[`--card-shade-${ink}`], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
   }
-  assert.ok(css.includes(`.proof-card.ink-light .logo-card-body { fill: ${LIGHT_MARK.card.toLowerCase()}; }`));
-  assert.ok(css.includes(`.proof-card.ink-light .logo-chip { fill: ${LIGHT_MARK.chip.toLowerCase()}; }`));
-  assert.ok(css.includes(`.proof-card.ink-light .logo-island-body { fill: ${LIGHT_MARK.island.toLowerCase()}; stroke: ${LIGHT_MARK.around.toLowerCase()}; }`));
+  assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [LIGHT_MARK.card, LIGHT_MARK.chip, LIGHT_MARK.island]);
+  assert.equal(LIGHT_MARK.around, LIGHT_MARK.chip, "the line around the island is the chip's colour");
+  const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
+  for (const rule of [
+    ".proof-card.ink-light .shade { background: var(--card-shade-light); }",
+    ".proof-card.ink-dark .shade { background: var(--card-shade-dark); }",
+    ".proof-card.ink-light .logo-card-body { fill: var(--mark-light-card); }",
+    ".proof-card.ink-light .logo-chip { fill: var(--mark-light-chip); }",
+    ".proof-card.ink-light .logo-island-body { fill: var(--mark-light-island); stroke: var(--mark-light-chip); }",
+  ]) assert.ok(css.includes(rule), rule);
 });

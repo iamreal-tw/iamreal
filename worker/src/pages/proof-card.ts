@@ -60,7 +60,7 @@ export const facePicturePath = (sha256: string): string => `/faces/${sha256}.png
  * (#687, 定了的, 13): the colour of the words' opposite, most of it under the
  * sentence and the account at the bottom left and under the two lines at the
  * top, none at the right of the middle. Two CSS gradients, of one colour
- * each (site/pages.css, .proof-card .shade, has the same numbers; the link
+ * each (design/tokens.json, --card-shade-light and --card-shade-dark, have the same numbers; the link
  * preview draws them, card-image.ts):
  *
  *   radial-gradient(130% 105% at 0% 100%, <colour, low[0]>, <colour, low[1]> 40%, <colour, 0> 74%)
@@ -79,8 +79,8 @@ export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], to
 /**
  * The mark's colours on a face of white words (#687, 定了的, 14): the island
  * a light solid, the card a lighter red, the chip and the line around the
- * island near black. On a face of ink words they are the page's (layout.ts,
- * LOGO; pages.css, .logo-*).
+ * island near black (design/tokens.json, --mark-light-*). On a face of ink
+ * words they are the page's (layout.ts, LOGO; pages.css, .logo-*).
  */
 export const LIGHT_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
 

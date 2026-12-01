@@ -90,6 +90,11 @@
   --radius-panel: 12px;
   --radius-card: 4.2% / 6.66%;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
+  --card-shade-light: radial-gradient(130% 105% at 0% 100%, rgb(12 10 28 / 0.86), rgb(12 10 28 / 0.62) 40%, rgb(12 10 28 / 0) 74%), linear-gradient(180deg, rgb(12 10 28 / 0.55), rgb(12 10 28 / 0) 30%);
+  --card-shade-dark: radial-gradient(130% 105% at 0% 100%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.66) 40%, rgb(255 255 255 / 0) 74%), linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0) 30%);
+  --mark-light-card: #D94A72;
+  --mark-light-chip: #1B1B1F;
+  --mark-light-island: #F4F1EA;
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -4104,8 +4109,9 @@ body.proof .stale {
 }
 
 /* A face that is a picture (src/pages/proof-card.ts, PictureFace): the picture covers the card. Over it and under the
-   words, if the face has it, the shade: two gradients of one colour, the opposite of the words' (proof-card.ts, SHADES,
-   has the same numbers, and src/pages/card-image.ts draws them on the link preview). */
+   words, if the face has it, the shade: two gradients of one colour, the opposite of the words' (--card-shade-light under
+   white words, --card-shade-dark under ink ones; proof-card.ts, SHADES, has the same numbers, and
+   src/pages/card-image.ts draws them on the link preview). */
 .proof-card img.face {
   object-fit: cover;
 }
@@ -4116,29 +4122,26 @@ body.proof .stale {
 }
 
 .proof-card.ink-light .shade {
-  background:
-    radial-gradient(130% 105% at 0% 100%, rgba(12, 10, 28, 0.86), rgba(12, 10, 28, 0.62) 40%, rgba(12, 10, 28, 0) 74%),
-    linear-gradient(180deg, rgba(12, 10, 28, 0.55), rgba(12, 10, 28, 0) 30%);
+  background: var(--card-shade-light);
 }
 
 .proof-card.ink-dark .shade {
-  background:
-    radial-gradient(130% 105% at 0% 100%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.66) 40%, rgba(255, 255, 255, 0) 74%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 30%);
+  background: var(--card-shade-dark);
 }
 
-/* The mark on a face of white words (proof-card.ts, LIGHT_MARK): a light island, a lighter red card, a near-black chip. */
+/* The mark on a face of white words (proof-card.ts, LIGHT_MARK): a light island, a lighter red card, a near-black chip
+   and line around the island. */
 .proof-card.ink-light .logo-card-body {
-  fill: #d94a72;
+  fill: var(--mark-light-card);
 }
 
 .proof-card.ink-light .logo-chip {
-  fill: #1b1b1f;
+  fill: var(--mark-light-chip);
 }
 
 .proof-card.ink-light .logo-island-body {
-  fill: #f4f1ea;
-  stroke: #1b1b1f;
+  fill: var(--mark-light-island);
+  stroke: var(--mark-light-chip);
 }
 
 /* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */

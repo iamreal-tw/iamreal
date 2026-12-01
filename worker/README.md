@@ -2103,8 +2103,8 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 ### 畫在頁面和預覽圖上
 
 - **島民證明頁**：卡面是一個 `<img>`，網址是本網站的 `/faces/<SHA-256>.png`，由 Worker 從資料網域的儲存桶讀出寬 1200 像素的那一份送出。不直接連到資料網域，訪客頁面的 `Content-Security-Policy` 就維持 `img-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。網址裡的 SHA-256 是原圖的，同一個網址的內容不會變，所以快取一年；儲存桶裡沒有這個檔時回 `404`。這個請求算在照 IP 的「頁面」那一類。卡上的字、記號和它們的位置，和程式畫的那一張卡面的卡是同一份標記，只有最下面那一層換成圖
-- **字後面的漸層**（#687「定了的」第 13 點）：卡面設成要加時，圖和字中間多一層，樣式表的兩個漸層和 [`src/pages/proof-card.ts`](src/pages/proof-card.ts) 的 `SHADES` 是同一組數字（`test/face-card.test.ts` 比對）。白色字的卡面用深色的漸層，墨色字的卡面用白色的漸層
-- **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`LIGHT_MARK`）
+- **字後面的漸層**（#687「定了的」第 13 點）：卡面設成要加時，圖和字中間多一層，兩個漸層是 `design/tokens.json` 的 `--card-shade-light`、`--card-shade-dark`，和 [`src/pages/proof-card.ts`](src/pages/proof-card.ts) 的 `SHADES` 是同一組數字（`test/face-card.test.ts` 比對）。白色字的卡面用深色的漸層，墨色字的卡面用白色的漸層
+- **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`LIGHT_MARK`；`design/tokens.json` 的 `--mark-light-*`）
 - **預覽圖**：[`src/pages/card-image.ts`](src/pages/card-image.ts) 讀寬 1200 像素的那一份，縮到卡在圖上的大小（每個像素取它蓋到的原圖範圍的平均），畫上漸層，照卡的圓角切掉四個角，再用和程式畫的那一張卡面相同的程式畫字和記號，所以字和記號的位置相同（`test/face-card.test.ts` 比對兩種卡面畫出來的每一個字的外框）。版本號的 `face` 那一行是卡面的代號；卡面上架之後不會變，所以代號相同，圖就相同。程式畫的那一張卡面的像素沒有變，`DRAWING` 沒有加
 
 ### 圖檔的卡面量到的
