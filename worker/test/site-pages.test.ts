@@ -773,11 +773,68 @@ describe("why a proof", () => {
   });
 });
 
+describe("how it works", () => {
+  test("every sentence of how.md, in order, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can verify a numbered list; the eight things it cannot guarantee, each led by its first sentence in bold; its four links, to the privacy statement and the three ways on, and no button to get one; the preview; counted", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    const res = await worker.fetch("/how");
+    const page = await res.text();
+    assert.equal(res.status, 200);
+    checkVisitorHeaders("/how", res, { cache: "public, max-age=60", script: true });
+    const sections = ["1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. "];
+    // A numbered item's number is the list's, not words of the page.
+    const want = sections.flatMap((heading) => copyLines(block("how.md", heading)).map((l) => l.replace(/^\d+\. /, "")));
+    const foot = copyLines(block("home.md", "頁尾"));
+    wantLines(page, [...want, ...foot]);
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    // The page's name is its <h1>; sections 2 to 8 each start with an <h2>, their first line.
+    assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("how.md", "1. ")[0]);
+    assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]), sections.slice(1).map((heading) => block("how.md", heading)[0]));
+    // Section 6: the two things, a numbered list.
+    const two = block("how.md", "6. ").filter((l) => /^\d+\. /.test(l));
+    assert.equal(two.length, 2);
+    assert.deepEqual([...main.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/g)].map((m) => [...m[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((li) => li[1])), [two.map((l) => l.replace(/^\d+\. /, ""))]);
+    // Section 7: eight things, each led by its first sentence in bold.
+    const limits = block("how.md", "7. ").filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
+    assert.equal(limits.length, 8, "how.md section 7 has eight things");
+    for (const limit of limits) {
+      const lead = limit.slice(0, limit.indexOf("。") + 1);
+      assert.ok(main.includes(`<li><strong>${lead}</strong>${limit.slice(lead.length)}</li>`), `the thing ${lead}`);
+    }
+    // Section 4: each item's words before its colon in bold.
+    for (const item of block("how.md", "4. ").filter((l) => l.startsWith("· ") && l.includes("："))) {
+      const [name, rest] = item.slice(2).split("：");
+      assert.ok(main.includes(`<li><strong>${name}</strong>：${rest}</li>`), `the item ${name}`);
+    }
+    // The page's four links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
+    const linked: [string, string, string][] = [
+      ["4. ", "隱私權說明", "/privacy"],
+      ["8. ", "如何驗證證明紀錄", "/verify"],
+      ["8. ", "用島民證明開發服務", "/developers"],
+      ["8. ", "GitHub 原始碼", "https://github.com/iamreal-tw/iamreal"],
+    ];
+    for (const [heading, words, href] of linked) {
+      assert.ok(copySection("how.md", heading).includes(`「${words}」是連結，連到 \`${href}\``), `how.md ${heading} says where ${words} goes`);
+    }
+    assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), linked.map(([, words, href]) => `<a href="${href}">${words}</a>`));
+    assert.doesNotMatch(main, /<button|href="\/proof"/, "no button to get one");
+    // What has to be true before the page is on the production site (#718).
+    const before = copySection("how.md", "在正式網站上線的前提");
+    for (const words of ["資料網域", "正式的證明紀錄", "每天重算的正式工作"]) assert.ok(before.includes(words), `how.md's prerequisites name ${words}`);
+    const { title, site, summary } = previewOf("how.md", "連結被貼出去時的預覽");
+    wantPreview(page, title, site);
+    assert.ok(copySection("how.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "how.md gives the <title>");
+    assert.equal(summary, "");
+    assert.doesNotMatch(page, OG_DESCRIPTION);
+    assert.ok(page.includes(countScript("/how")), "the page is counted as how");
+  });
+});
+
 describe("the links", () => {
   test("every link to this site on the home page, the page of a card, the navigation bar, the foot and the pages of this file and of test/lookup-pages.test.ts is 200, with no redirect", async () => {
     const recs = Array.from({ length: 51 }, (_, i) => r("2026-11-01", newCard(), `threads:a${String(i).padStart(2, "0")}`));
     await pagesWorld(worker, "2026-11-18", [...recs, r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
-    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/hang", `/hang/${CARD_A}`, "/nothing"];
+    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/nothing"];
     const links = new Set<string>();
     for (const path of pages) {
       const { page } = await getPage(worker, path);

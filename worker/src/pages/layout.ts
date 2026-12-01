@@ -174,13 +174,14 @@ ${NAV_BUTTON}
 </div>
 </header>`;
 
-/** The foot (home.md, 頁尾). /how is to come in it, between 所有島民證明 and 如何驗證證明紀錄, with that page. */
+/** The foot (home.md, 頁尾). */
 const FOOT = html`<footer class="foot">
 <div class="bar">
 <span class="site"><b>島民證明</b><span>iamreal.tw</span></span>
 <a href="/why">為什麼需要島民證明</a>
 <a href="/check">如何檢查島民證明</a>
 <a href="/proof-log">所有島民證明</a>
+<a href="/how">島民證明如何運作</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
 <a href="/privacy">隱私權說明</a>
