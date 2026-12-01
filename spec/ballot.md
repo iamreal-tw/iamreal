@@ -317,6 +317,13 @@ formats, the order and the count, not proof verification. Lines write the
 proof as a token, to be replaced by the string given under `tokens` before
 testing.
 
+[`vectors/ballot-inputs.json`](vectors/ballot-inputs.json): test cards
+that signed a vote scope string and a ballot code, one for each circuit,
+with the CRL, the root and the public inputs the proof of each ballot must
+carry: as in [`circuit-inputs.json`](vectors/circuit-inputs.json), with the
+vote scope string as `scope_packed` and the ballot code as
+`declaration_code_packed`. A device makes a real proof from them.
+
 Example:
 
 ```
