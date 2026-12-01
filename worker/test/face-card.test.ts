@@ -11,12 +11,12 @@ import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } from "../src/face-check.ts";
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "../src/pages/card-image.ts";
-import { ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
+import { ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, faceCredit, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const SHA = "ab".repeat(32);
-const face = (ink: "dark" | "light", shade: boolean): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade });
+const face = (ink: "dark" | "light", shade: boolean): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, credit: { name: "測試的卡面", by: "島民證明提供", url: "" } });
 const hexOf = (c: Colour): string => `#${Buffer.from(c).toString("hex").toUpperCase()}`;
 
 /** A picture in the card's proportions: a field, and whatever `draw` lays on it (in a box 856 by 540, the card's own units). */
@@ -51,6 +51,15 @@ test("the card of a picture has the picture from this site as its face, the shad
   assert.equal(facePicturePath(SHA), `/faces/${SHA}.png`);
   // A card with no words has no shade either.
   assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" src="/faces/${SHA}.png" alt="">\n</div>`);
+});
+
+test("the line that credits a face: its name and credit escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
+  const credited = (name: string, by: string, url: string): string => faceCredit({ ...face("light", true), credit: { name, by, url } }).text;
+  assert.equal(faceCredit(ISLAND_FACE).text, "", "no line, and no room left for it");
+  assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", ""), '\n<p class="face-credit">卡面：&lt;b&gt;台灣黑熊&lt;/b&gt;　繪：某某 &amp; 某某</p>');
+  assert.equal(credited("台灣黑熊", "某某", "https://example.com/?a=1&b=2"), '\n<p class="face-credit">卡面：台灣黑熊　繪：<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">某某</a></p>');
+  // An address the list would not have taken (src/face-list.ts, `isCreditUrl`) is no link.
+  for (const url of ["javascript:alert(1)", "http://example.com/", "https://user:pw@example.com/", "https://example.com/a b"]) assert.equal(credited("台灣黑熊", "某某", url), '\n<p class="face-credit">卡面：台灣黑熊　繪：某某</p>', url);
 });
 
 test("the link preview draws the same words and the same mark in the same places on a picture as on the default face", () => {

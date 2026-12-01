@@ -10,6 +10,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { isCreditUrl } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -38,8 +39,20 @@ export interface DrawnFace extends FaceOfAnyKind {
   readonly art: Html;
 }
 
+/** What the page of a card writes under it of a face of the list (design/copy/proof-page.md, section 1, 署名; src/pages/proof.ts, `faceCredit`). */
+export interface FaceCredit {
+  /** The face's name. */
+  readonly name: string;
+  /** Who made it. */
+  readonly by: string;
+  /** Where the credit leads: an https address, or "" for nowhere. */
+  readonly url: string;
+}
+
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
+  /** Its name and who made it, as listed: never changed (src/faces.ts). */
+  readonly credit: FaceCredit;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
   /** Whether the shade is laid between the picture and the words (SHADES). */
@@ -54,6 +67,21 @@ export const isPicture = (face: CardFace): face is PictureFace => "sha256" in fa
 
 /** The path, on this site, of the copy of a face's picture the page of a card shows (src/visitor.ts): the picture's SHA-256 is its name, so what is at a path never changes. */
 export const facePicturePath = (sha256: string): string => `/faces/${sha256}.png`;
+
+/**
+ * The line under the card (and the amber line) that names its face and
+ * credits who made it (proof-page.md, section 1, 署名): for a face of the
+ * list, which has both. The credit is a link when the face has an address,
+ * to that address only, in a new tab and with no referrer; an address the
+ * list would not have taken (face-list.ts, `isCreditUrl`) is no link. The
+ * face the Worker draws has neither: no line, and no room is left for it.
+ */
+export function faceCredit(face: CardFace): Html {
+  if (!isPicture(face)) return new Html("");
+  const { name, by, url } = face.credit;
+  const who = isCreditUrl(url) ? html`<a href="${url}" target="_blank" rel="noopener noreferrer">${by}</a>` : html`${by}`;
+  return html`\n<p class="face-credit">卡面：${name}　繪：${who}</p>`;
+}
 
 /**
  * The shade between a face's picture and the words, for a face that has it

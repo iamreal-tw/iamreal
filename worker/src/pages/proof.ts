@@ -10,7 +10,7 @@ import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { INTRO, TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
-import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
+import { type CardFace, ISLAND_FACE, claimSentence, faceCredit, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
@@ -161,16 +161,6 @@ const ABOUT = html`<section class="about">
 </section>`;
 
 /**
- * The place of the line under the card that credits its face (proof-page.md,
- * section 1, 署名): its name and who drew it, for a face that has someone to
- * credit. No face has one yet (the default face has none; #733 writes the
- * line), so there is no line, and no room is left for it.
- */
-function credit(_face: CardFace): Html {
-  return new Html("");
-}
-
-/**
  * Sections 1 to 3 of one card, or section 5 for one that gives its place
  * to no account. On the page of one card with an account, `what` (section
  * 4, block 1) comes right under the card, before the profile. In this
@@ -193,9 +183,10 @@ ${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${titl
 ${lastCardProofAndRecord(card, today)}
 </div>`;
   }
+  const face = faces.get(card.scopedId) ?? ISLAND_FACE;
   return html`<div class="first">
 <section class="claim">
-${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face: faces.get(card.scopedId) ?? ISLAND_FACE })}${staleLine(card, today)}${credit(faces.get(card.scopedId) ?? ISLAND_FACE)}
+${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
 </section>
 ${what}<section class="owner">
 <h2 class="ask">@${account} 的${profileLink(account)}上，有沒有這個連結？</h2>

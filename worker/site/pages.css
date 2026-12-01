@@ -3988,6 +3988,17 @@ body.proof .stale {
   text-wrap: pretty;
 }
 
+/* The line that names the face and credits who made it (proof-page.md, section 1, 署名): right under the card and the
+   amber line, small words in the secondary colour, the credit a link in the links' colour; as wide as the card. */
+body.proof .face-credit {
+  max-width: 600px;
+  margin: 12px 0 0;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+  text-wrap: pretty;
+}
+
 /* The island proof card (design/DESIGN.md, 島民證明卡; src/pages/proof-card.ts) -----------------------------------
 
    The proportions of a citizen digital certificate, its corners rounded by 4.2% of its own width, two shadows under
