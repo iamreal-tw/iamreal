@@ -58,9 +58,9 @@ interface CardPages {
 enum class Refreshed { KEPT, GONE, FAILED }
 
 /**
- * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, without
- * asking; asked for again only when the cardholder pulls down ([refresh]); forgotten from the settings ([forget]). The
- * app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
+ * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
+ * asked for then ([afterCardProof]); asked for again only when the cardholder pulls down ([refresh]); forgotten from the
+ * settings ([forget]). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
  * thread, except [kept] and [image].
  *
  * Nothing kept here goes into the counts (spec/counts.md): with the card proof device ID, a short ID that does not
@@ -142,6 +142,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         fillImage()
         return Refreshed.KEPT
     }
+
+    /**
+     * Right after [keep], in the background: what the server says of the card now (as [refresh]: its face, and the image
+     * of its version). Without an answer that can be used, the image of the version the card proof's answer gave.
+     */
+    fun afterCardProof(): Refreshed = refresh().also { if (it == Refreshed.FAILED) fillImage() }
 
     /** "讓這支手機忘記這張島民證明": nothing of it is left on the phone. */
     @Synchronized

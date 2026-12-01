@@ -992,14 +992,15 @@ internal class Model(
 
     /**
      * A card proof was done on this phone: the island proof it got is the one kept, without asking (#736, 定了的, 7), and
-     * its image is asked for. Everything withdrawn: nothing is kept.
+     * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
      */
     private fun keep(d: CardProof.Done) {
         val got = Got(d.shortId, d.accounts.firstOrNull { it.first == THREADS }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
         keeper.execute {
             keptProofs.keep(got)
             keptChanged()
-            keptProofs.fillImage()
+            // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
+            keptProofs.afterCardProof()
             keptChanged()
         }
     }

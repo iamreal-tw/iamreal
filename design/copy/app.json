@@ -21,6 +21,8 @@
     "what": "島民證明是什麼？",
     "picture_title": "Threads 個人檔案（示意）",
     "picture_told": "Threads 個人檔案的示意：@alice 的簡介下面有一個連結，連到一張島民證明：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。",
+    "picture_account": "@alice",
+    "picture_link": "{domain}/p/7K2Q9FM4XD",
     "intro_1": "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人。不是 Threads 或政府發的認證。",
     "intro_2": "一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。",
     "citizens_only": "非本國國民持有的自然人憑證無法用於島民證明。",

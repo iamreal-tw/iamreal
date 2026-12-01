@@ -221,13 +221,13 @@ private fun HomePicture(a: Copy, domain: String) {
                     Box(Modifier.size(36.dp).background(Colours.dot, CircleShape))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Bar(90.dp)
-                        BasicText("@alice", style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
+                        BasicText(a.say("home.picture_account"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
                     }
                 }
                 Bar(240.dp)
                 Bar(170.dp)
                 BasicText(
-                    "$domain/p/7K2Q9FM4XD",
+                    a.say("home.picture_link", "domain" to domain),
                     Modifier.border(1.5.dp, Colours.ink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
                         .onGloballyPositioned { frame = it },
                     style = TextStyle(color = Colours.ink, fontSize = 13.sp, fontFamily = Type.mono),
@@ -300,6 +300,9 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
                     TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading, fontFamily = Type.display)
                 },
             )
+            // As above step 1's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
+            if (m.paused) Problem(m.copy.say("before.paused"), Modifier.padding(top = 6.dp))
+            if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
             if (view.main.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text (as step 8).
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

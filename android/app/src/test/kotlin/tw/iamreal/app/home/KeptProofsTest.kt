@@ -74,6 +74,27 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `after a card proof, what the server says of the card now, then its image`() {
+        keepAlice()
+        server.page = cards(card(date = "2026-11-06", face = """{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null}"""))
+        server.image = png
+        assertEquals(Refreshed.KEPT, proofs.afterCardProof())
+        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertEquals(KeptFace("black-bear", "台灣黑熊", "以 AI 繪製"), proofs.kept?.face)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `after a card proof, without an answer of card-page, the image of the version kept`() {
+        keepAlice()
+        server.page = "{}"
+        server.image = png
+        assertEquals(Refreshed.FAILED, proofs.afterCardProof())
+        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
     fun `an answer that is not a PNG is not kept`() {
         keepAlice()
         server.image = "<html>".toByteArray()
