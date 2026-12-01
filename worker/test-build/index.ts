@@ -61,7 +61,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
-import { now, setTestAccessCerts, setTestChosenFace, setTestClock, takeAccessCertsAsked } from "./target.ts";
+import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
 
@@ -342,6 +342,18 @@ export class ProofLog extends DeployedProofLog {
       delete: (keys: string | string[]) => real.delete(keys),
     };
     return faulty as unknown as FileBucket;
+  }
+
+  /** From now on the card of `scopedId`, in the scope the pages show, chose the face `face`, or with null none: the row `chooseFace` writes, without a permit. */
+  testChooseFace(scopedId: string, face: string | null): void {
+    const scope = scopeOf(this.settings.kind);
+    if (face === null) this.ctx.storage.sql.exec("DELETE FROM card_faces WHERE scope_string = ? AND scoped_id = ?", scope, scopedId);
+    else this.ctx.storage.sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", scope, scopedId, face);
+  }
+
+  /** Every row of `face_permits`, every column, as stored. */
+  testFacePermits(): Record<string, SqlStorageValue>[] {
+    return this.ctx.storage.sql.exec("SELECT * FROM face_permits ORDER BY scope_string, scoped_id").toArray();
   }
 
   /** The names of the tables of the object's SQLite, in byte order. */
@@ -778,13 +790,16 @@ export default {
    *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
    *   list it again: what the admin's page of faces asks of the object.
    *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
-   *   card of that scoped ID chose that face, or with null none (#725 is to
-   *   let a card holder choose). `PUT /__test/faces/fail-writes` with
+   *   card of that scoped ID, in the scope the pages show, chose that face,
+   *   or with null none, written as `card-face` writes it but without a
+   *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
    *   `before`, `after` or `false`, as the switch's.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
    *   Access team domain's certs answer (test-build/target.ts), the keys the
    *   admin trusts (src/admin/access.ts). `GET` answers the addresses the
    *   admin asked for them at since it was last asked.
+   * - `GET /__test/proof-log/face-permits` answers every row of the permits
+   *   to choose a face, as stored.
    * - `GET /__test/seen` answers the method and path of every request that
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
@@ -845,11 +860,6 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
       return done();
     }
-    if (route === "PUT /__test/faces/chosen") {
-      const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
-      setTestChosenFace(scoped_id, face);
-      return done();
-    }
     if (route === "POST /__test/faces/list") {
       // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
       const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
@@ -869,6 +879,11 @@ export default {
       return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code)));
     }
     const env = testEnv(deployedEnv);
+    if (route === "PUT /__test/faces/chosen") {
+      const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
+      await testProofLogOf(env).testChooseFace(scoped_id, face);
+      return done();
+    }
     if (route === "POST /__test/counts/alarm") {
       await (countsOf(env) as unknown as DurableObjectStub<Counts>).testRunAlarm();
       return done();
@@ -967,6 +982,7 @@ export default {
     if (route === "GET /__test/proof-log/ballots") return json(await testProofLogOf(env).testBallots());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
+    if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
     if (route === "GET /__test/proof-log/views") return json(await testProofLogOf(env).testViews());
     if (route === "DELETE /__test/proof-log/views") {
       await testProofLogOf(env).testClearViews();

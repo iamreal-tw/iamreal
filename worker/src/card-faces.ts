@@ -3,12 +3,12 @@
 // (page-data.ts): they ask `CardFaces` and know nothing of where the answer
 // comes from. src/index.ts and src/api.ts are the only places that say which
 // one it is.
-import { chosenFace } from "#target";
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type FacesNow, facePageCopyKey } from "./face-list.ts";
 import { facesOf } from "./faces.ts";
 import type { CardImage } from "./pages/card-image.ts";
-import { type PictureFace, isPicture } from "./pages/proof-card.ts";
+import { type CardFace, ISLAND_FACE, type PictureFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
+import { proofLogOf } from "./proof-log.ts";
 
 export interface CardFaces {
   /** The code of the face the card of this scoped ID chose, or null for none. */
@@ -28,13 +28,13 @@ export interface CardFaces {
 }
 
 /**
- * The faces of the deployed Worker: the list's object and the data bucket.
- * Which face a card chose is `#target`'s to say (src/target.ts,
- * `chosenFace`): none, until there is something to choose one with (#725).
+ * The faces of the deployed Worker: which face a card chose is the proof
+ * log's object's (proof-log.ts, `card_faces`); the list is its own object's
+ * (faces.ts); the pictures are in the data bucket.
  */
 export function cardFacesOf(env: Env): CardFaces {
   return {
-    chosen: chosenFace,
+    chosen: (scopedId) => proofLogOf(env).pageFace(scopedId),
     shown: (chosen) => facesOf(env).shown(chosen),
     listed: (code) => facesOf(env).listed(code),
     now: () => facesOf(env).now(),
@@ -55,4 +55,11 @@ export async function withPicture(faces: CardFaces, image: CardImage): Promise<C
   const copy = await faces.pageCopy(image.face.sha256);
   if (copy === null) throw new Error("a listed face's picture is not in the bucket");
   return { ...image, picture: await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT) };
+}
+
+/** The face each of `cards` is drawn with, by scoped ID: the one it chose if that is listed, or else the default; the one the Worker draws if neither is. The pages and a card proof's answer read it the same way. */
+export async function facesOfCards(faces: CardFaces, cards: readonly { readonly scopedId: string }[]): Promise<Map<string, CardFace>> {
+  const out = new Map<string, CardFace>();
+  for (const { scopedId } of cards) out.set(scopedId, (await faces.shown(await faces.chosen(scopedId))) ?? ISLAND_FACE);
+  return out;
 }
