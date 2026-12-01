@@ -373,7 +373,7 @@ internal class Model(
     var hangDemo by mutableStateOf<HangDemoPlayer?>(null)
         private set
 
-    /** Step 6 is the whole one: "重新掛上連結" was pressed on the short one. */
+    /** Step 6 is the whole one: "重新放上連結" was pressed on the short one. */
     var hangWhole by mutableStateOf(false)
         private set
     var single by mutableStateOf<String?>(null)
@@ -808,7 +808,7 @@ internal class Model(
         choose(listNow(status ?: return))
     }
 
-    /** "收回對 @alice 的宣告" (one platform): the list without it, to step 5. */
+    /** "拿掉 @alice" (one platform): the list without it, to step 5. */
     fun withdraw() {
         choose(listNow(status ?: return).mapValues { "" })
     }
@@ -948,16 +948,16 @@ internal class Model(
 
     // Steps 6 to 8 -----------------------------------------------------------------------
 
-    /** "重新掛上連結": step 6 still, the whole of it. */
+    /** "重新放上連結": step 6 still, the whole of it. */
     fun hangAgain() {
         hangWhole = true
     }
 
-    /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新掛上連結); 上一步 goes back to it. */
+    /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新放上連結); 上一步 goes back to it. */
     var hangFromLimit by mutableStateOf(false)
         private set
 
-    /** 重新掛上連結 of step 4's 今天已經到了一天的上限: the whole of step 6 for the accounts the card declares now. */
+    /** 重新放上連結 of step 4's 今天已經到了一天的上限: the whole of step 6 for the accounts the card declares now. */
     fun showHangFromLimit() {
         if (status == null) return
         hangDemo = HangDemoPlayer(hangTimeline)
