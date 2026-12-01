@@ -1,43 +1,41 @@
-// The island proof card (design/DESIGN.md, 島民證明卡 and 記號;
-// design/copy/proof-page.md, section 1): the card's five words, always in the
-// same places, over a face that covers the whole card. The face is a
-// parameter: the first version has the default one, the island in dots
-// (ISLAND_FACE); choosing another is #687. The page of a card shows it at the
-// top; the home page's first screen and each card's link preview are to show
-// the same card (#688).
+// The island proof card (design/DESIGN.md, 島民證明卡; design/copy/proof-page.md,
+// section 1): four things, always in the same places, over a face that
+// covers the whole card: at the top left the mark and the card's name, at
+// the top right its ordinal and the day it was signed, at the bottom left
+// the sentence and under it the account. The face is a parameter: the first
+// version has the default one, the island in dots (ISLAND_FACE); choosing
+// another is #687. The page of a card shows it at the top, the home page
+// draws it, and each card's link preview is the same card (card-image.ts).
 //
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
-// units of its own width, so it is the same card at any size: the words in
-// the left two thirds, the face's subject in the right third, the ordinal in
-// the bottom right corner.
+// units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
-import { ISLAND_PATH } from "./layout.ts";
+import { ISLAND_PATH, LOGO } from "./layout.ts";
 
 /**
  * The coordinates a face is drawn in: the card's proportions (85.6 by 54,
  * the size of a citizen digital certificate, `--card-ratio`), ten units a
- * millimetre; and the grid of the default face's dots.
+ * millimetre; and the grid of the default face's dots and their radius.
  */
-export const CARD_VIEW = { width: 856, height: 540, pitch: 18 } as const;
+export const CARD_VIEW = { width: 856, height: 540, pitch: 16, dot: 5.4 } as const;
 
 /** A face of the card (design/DESIGN.md, 島民證明卡, 卡面的規格). */
 export interface CardFace {
   /** Its name, in the class `face-<name>`: letters, digits and hyphens. */
   readonly name: string;
-  /** The colour of every word, check mark and cobweb on it: ink on a light face, white on a dark one. */
+  /** The colour of every word on it: ink on a light face, white on a dark one. */
   readonly ink: "dark" | "light";
   /**
    * What covers the card, drawn in CARD_VIEW: SVG elements, made with `html`
-   * (html.ts), never from a visitor's or the proof log's value. A card made
-   * taller than its proportions by a long account (pages.css) is covered by
-   * the art scaled up, its right edge kept, so the subject stays in view.
+   * (html.ts), never from a visitor's or the proof log's value.
    */
   readonly art: Html;
 }
 
 /** The island's outline, in its own coordinates: the corners of ISLAND_PATH (moves and lines only). */
-function islandOutline(): { x: number; y: number }[] {
+export function islandOutline(): { x: number; y: number }[] {
   return [...ISLAND_PATH.matchAll(/[ML]\s*([\d.]+)\s+([\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
 }
 
@@ -54,18 +52,18 @@ function inside(p: { x: number; y: number }, polygon: readonly { x: number; y: n
 
 /**
  * The default face's dots, in CARD_VIEW: the grid points inside the island
- * of the mark, which is drawn 80% of the card's height high, its right edge
- * 56 units in from the card's, so that it stays in the right third and ends
- * above the ordinal's corner (design/DESIGN.md, 島民證明卡).
+ * of the mark, drawn in the right of the card between the words: under the
+ * ordinal and the day at the top right, above the line a long account is
+ * written on along the bottom (pages.css, .card-meta, .card-account).
  */
 export function islandDots(): { x: number; y: number }[] {
   const outline = islandOutline();
   const width = Math.max(...outline.map((p) => p.x));
   const height = Math.max(...outline.map((p) => p.y));
-  const scale = (CARD_VIEW.height * 0.8) / height;
-  const left = CARD_VIEW.width - 56 - width * scale;
-  // From 32 units down, so that the island's tail ends at 464, above the ordinal's line (its top at about 470).
-  const top = 32;
+  // From 126 units down (the top right words end at 120) to 436 (a long account begins at 441).
+  const top = 126;
+  const scale = (436 - top) / height;
+  const left = CARD_VIEW.width - 64 - width * scale;
   const { pitch } = CARD_VIEW;
   const dots: { x: number; y: number }[] = [];
   for (let y = pitch / 2; y < CARD_VIEW.height; y += pitch) {
@@ -80,58 +78,86 @@ export function islandDots(): { x: number; y: number }[] {
 export const ISLAND_FACE: CardFace = {
   name: "island",
   ink: "dark",
-  art: html`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>${islandDots().map((d) => html`<circle class="dot" cx="${d.x}" cy="${d.y}" r="6"></circle>`)}`,
+  art: html`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>${islandDots().map((d) => html`<circle class="dot" cx="${d.x}" cy="${d.y}" r="${CARD_VIEW.dot}"></circle>`)}`,
 };
 
-/** The check mark's drawing, in a 16 by 16 box with the stroke of the style sheet (pages.css, .proof-card .tick): TICK, and the link preview of a card (card-image.ts). */
-export const TICK_DRAWING = { box: { x: 1, y: 3.5, size: 11.5, radius: 2.5 }, tick: [{ x: 4, y: 9.2 }, { x: 7.1, y: 12.2 }, { x: 14.8, y: 1.6 }], view: 16, stroke: 1.6 } as const;
-
-/**
- * The check mark (design/DESIGN.md, 記號): a line drawing of a box with
- * rounded corners and a tick whose upper end leaves the box; in the colour of
- * the face's words, never filled.
- */
-const TICK = new Html(
-  '<svg class="tick" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1" y="3.5" width="11.5" height="11.5" rx="2.5"></rect><path d="M4 9.2 L7.1 12.2 L14.8 1.6"></path></svg>',
-);
-
-/**
- * How large the account is written: the largest of the card's words, smaller
- * the longer it is, so that it stays on one line in the left two thirds up to
- * 13 characters after the @ (size-1 to size-3); a longer one is written in
- * size-4, on up to two lines.
- */
-export function accountSize(account: string): "size-1" | "size-2" | "size-3" | "size-4" {
-  const n = [...account].length;
-  return n <= 6 ? "size-1" : n <= 9 ? "size-2" : n <= 13 ? "size-3" : "size-4";
-}
-
-/** The card's name, at its top (proof-page.md, section 1). */
+/** The card's name, at its top left, after the mark (proof-page.md, section 1). */
 export const CARD_NAME = "島民證明";
 
 /** The card's sentence, in its two lines: broken after the comma (docs/design/principles.md, principle 4). */
 export const CARD_SAY = ["有人用一張自然人憑證，", "表示這個 Threads 帳號是台灣人"] as const;
 
-/** The two checked facts, each after its day (design/DESIGN.md, 記號). */
-export const CARD_CHECKS = ["本國國民的自然人憑證，有效", "在 Threads 只對應這個帳號"] as const;
+/** What follows the day at the top right: the day is the one the card was last signed on. */
+export const CARD_SIGNED = "簽署";
 
-/** The card's ordinal as it writes it, in its bottom right corner. */
+/** The card's ordinal as it writes it, at its top right. */
 export const ordinalWords = (ordinal: number): string => `第 ${thousands(ordinal)} 張`;
+
+/** The day the card was last signed on, as it writes it under its ordinal. */
+export const signedWords = (checkedOn: Day): string => `${formatDay(checkedOn)} ${CARD_SIGNED}`;
 
 /** What a card says: the account its holder gave the place on Threads to, the day it was last checked, its ordinal. */
 export interface CardWords {
   /** A Threads username, without the @. */
   readonly account: string;
-  /** The day of the last card proof: the day both facts were checked. */
+  /** The day of the last card proof: the day the card writes, once. */
   readonly checkedOn: Day;
   /** The card's ordinal (spec/record-rules.md, "The ordinal"). */
   readonly ordinal: number;
+}
+
+/**
+ * The account's sizes, in hundredths of the card's width (pages.css,
+ * .card-account.size-1 to size-6): the four an account is written in by its
+ * length, and two smaller ones that only an account of the widest letters
+ * (thirty of m) comes to.
+ */
+export const ACCOUNT_SIZES = { "size-1": 10.6, "size-2": 8, "size-3": 6.1, "size-4": 4.5, "size-5": 3.6, "size-6": 2.8 } as const;
+export type AccountSize = keyof typeof ACCOUNT_SIZES;
+
+/** The width of the account's line, in hundredths of the card's width: the card less its margin on both sides (pages.css, .card-claim). */
+export const ACCOUNT_LINE = 88.8;
+
+/** The space the account's letters are set apart by, in ems (pages.css, .card-account). */
+export const ACCOUNT_TRACKING = 0.005;
+
+/**
+ * The width of the account with its @, in ems of the headings' typeface the
+ * card writes it in (card-glyphs.ts has its advances, the printable ASCII: a
+ * Threads username has no other character; one that is not there counts a
+ * whole em).
+ */
+export function accountWidth(account: string): number {
+  const { glyphs, unitsPerEm } = GLYPHS.display;
+  let width = 0;
+  for (const ch of `@${account}`) width += (glyphs[ch]?.advance ?? unitsPerEm) / unitsPerEm + ACCOUNT_TRACKING;
+  return width;
+}
+
+/**
+ * How large the account is written: the largest of the card's words, on one
+ * line, smaller the longer it is. Four sizes by its length with the @: up
+ * to 10 characters, up to 16, up to 24, longer (Threads allows 30). If the
+ * account is too wide for the line at its size (many of m or w), the next
+ * size that it fits in: thirty of the widest letter fit in the smallest.
+ */
+export function accountSize(account: string): AccountSize {
+  const n = [...account].length + 1;
+  const sizes = Object.keys(ACCOUNT_SIZES) as AccountSize[];
+  let at = n <= 10 ? 0 : n <= 16 ? 1 : n <= 24 ? 2 : 3;
+  const width = accountWidth(account);
+  while (at < sizes.length - 1 && width * ACCOUNT_SIZES[sizes[at]!] > ACCOUNT_LINE) at++;
+  return sizes[at]!;
 }
 
 /** The whole sentence of a card with its account (GLOSSARY.md, 有自然人憑證持卡人宣告): the tab's title, the link preview's title, the heading a screen reader reads. */
 export function claimSentence(account: string): string {
   return `有人用一張自然人憑證，表示 Threads 的 @${account} 是台灣人`;
 }
+
+/** The face, as the card's lowest layer. */
+const faceLayer = (face: CardFace): Html =>
+  html`<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /**
  * The card. With `heading`, the whole sentence (`claimSentence`) is a
@@ -143,15 +169,27 @@ export function proofCard(words: CardWords, { face = ISLAND_FACE, heading }: { f
   const { account, checkedOn, ordinal } = words;
   const hidden = heading === undefined ? new Html("") : new Html(' aria-hidden="true"');
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
-  const day = formatDay(checkedOn);
   return html`<div class="proof-card face-${face.name} ink-${face.ink}">
-<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">${face.art}</svg>
-${title}<p class="card-name">${CARD_NAME}</p>
+${faceLayer(face)}
+${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
+<div class="card-meta">
+<p class="card-ordinal">${ordinalWords(ordinal)}</p>
+<p class="card-signed"><time>${formatDay(checkedOn)}</time> ${CARD_SIGNED}</p>
+</div>
+<div class="card-claim">
 <p class="card-say"${hidden}>${CARD_SAY[0]}<br>${CARD_SAY[1]}</p>
 <p class="card-account ${accountSize(account)}"${hidden}>@${account}</p>
-<ul class="card-checks">
-${CARD_CHECKS.map((check) => html`<li>${TICK}<time>${day}</time>　${check}</li>`)}
-</ul>
-<p class="card-ordinal">${ordinalWords(ordinal)}</p>
+</div>
+</div>`;
+}
+
+/**
+ * The face alone, with no words and no mark: a small card beside a comment
+ * or in a row of cards (the home page, /why), too small for its words to be
+ * read. A drawing only, so a screen reader passes it.
+ */
+export function cardFace(face: CardFace = ISLAND_FACE): Html {
+  return html`<div class="proof-card face-${face.name} ink-${face.ink} blank" aria-hidden="true">
+${faceLayer(face)}
 </div>`;
 }
