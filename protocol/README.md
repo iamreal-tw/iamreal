@@ -1,6 +1,6 @@
 # protocol/：`spec/` 的 TypeScript 實作
 
-**這個目錄讓人檢查的事：後端和裝置用的是同一份規則。** 紀錄規則、場合字串、宣告碼、匿名編號、題目、選票，照 `spec/` 寫成 TypeScript，過卡的頁面（`web/`）和之後的後端（`worker/`）都引用這一份，不各自再寫一次。Go 的另一份實作（`verifier/`、`prooflog/`）和這裡讀同一份標準答案（`spec/vectors/`），兩份的差異會在測試時出現。
+**這個目錄讓人檢查的事：後端和裝置用的是同一份規則。** 紀錄規則、場合字串、宣告碼、匿名編號、題目，照 `spec/` 寫成 TypeScript，過卡的頁面（`web/`）和之後的後端（`worker/`）都引用這一份，不各自再寫一次。Go 的另一份實作（`verifier/`、`prooflog/`）和這裡讀同一份標準答案（`spec/vectors/`），兩份的差異會在測試時出現。
 
 - 沒有執行期的套件。開發用的只有 TypeScript 和 `@types/node`，版本和 `web/` 的相同
 - 不引用 `web/`、`worker/`，也不引用這個程式庫的其他 TypeScript
@@ -14,13 +14,13 @@
 | `platforms.ts` | `spec/scope.md`「Platforms」 | 每份證明紀錄的平台表（`platformsOf`）：平台代號、顯示名稱、帳號名稱的格式，和 Go 的 `verifier/scope.go` 的 `Platforms` 相同。紀錄規則收的平台表就是這種列（`PlatformRow`）；後端和從第 1 筆重算的人傳這裡的表，裝置傳後端 `config` 給它的表 |
 | `rules-memory.ts` | `spec/record-rules.md` | `MemoryRules`：把狀態放在記憶體裡、照順序一筆一筆呼叫 `applyRecord`，就是從第 1 筆重算整份證明紀錄的寫法。它只保管每張卡片的狀態、每張卡片的順序號碼（第一筆有效紀錄時給，之後不變；不是卡片的狀態）、證明紀錄裡最晚的有效日期、用過的題目；判斷全部在 `applyRecord` |
 | `scope.ts` | `spec/scope.md` | 每份證明紀錄的場合字串（公開的證明紀錄、測試的證明紀錄），寫死在這裡，不從後端或網址來（ADR-0016） |
-| `vote-scope.ts` | `spec/scope.md`「Vote scopes」 | 卡面票選的投票場合字串（ADR-0042）：從 2026-12 到 2049-12 每個月一個，正式的和測試的各一個（`voteScopeOf`）；`voteScopeMonth` 讀一個字串是不是某一種選票紀錄的投票場合字串、是哪個月。證明紀錄不收投票場合字串（`scope.ts` 的 `lookupScope`） |
+| `vote-scope.ts` | `spec/scope.md`「Vote scopes」 | 卡面票選的投票場合字串（ADR-0042）：從 2026-12 到 2049-12，正式的選票紀錄和測試的選票紀錄每個月各一個（`voteScopeOf`）；`voteScopeMonth` 讀一個字串是不是某一種選票紀錄的投票場合字串、是哪個月。證明紀錄不收投票場合字串（`scope.ts` 的 `lookupScope`） |
 | `username-format.ts` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；裝置不認得的平台上帳號最低限度的檢查 |
 | `declaration-code.ts` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
 | `scoped-id.ts` | `spec/scoped-id.md` | 匿名編號、它的文字寫法和 10 個字元的短編號 |
 | `challenge.ts` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（`checkChallenge`） |
 | `record.ts` | `spec/record.md` | 紀錄：每個欄位的格式（`fieldsProblem`、`accountsProblem`、`decodeProof`）、照樣板寫出紀錄檔的那一行（`recordLine`）、紀錄雜湊（`recordHash`）、指紋的下一步（`nextFingerprint`）、讀一行（`readRecordLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；紀錄目錄的切法（`LINES_PER_FILE`）、紀錄檔和雜湊清單的檔名（`proofLogFileName`、`hashListName`）、雜湊清單的寫法（`hashList`）；指紋檔的檔名和一行的寫法（`FINGERPRINT_FILE_NAME`、`fingerprintLine`）。後端寫入一筆、把寫滿的紀錄檔搬到 R2、每天公布時用它 |
-| `ballot.ts` | `spec/ballot.md` | 選票：卡面的代號在選票裡的格式（`isFaceId`）、選票碼和它的原文（`ballotCode`、`ballotPreimage`）、照樣板寫出選票的一行（`ballotLine`）、讀一行（`readBallotLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；一張票有效或無效和無效的代碼（`ballotProblem`，一個不保管任何東西的函式：證明驗不驗得過、樹根對到的清冊日期由呼叫的人給，它不驗證證明）；把收到的選票排成選票紀錄的順序（`inBallotLogOrder`：照匿名編號，同一個匿名編號的選票照收到的先後）、讀一份選票紀錄檔的位元組（`readBallotLogFile`，回每一張選票，或第一個不對的行號和代碼 `line`、`order`）、每 1,000 行切成一個檔並算出每個檔的 SHA-256（`ballotLogFiles`）；重算（`countBallots`：每個匿名編號取最後一張有效的選票，照卡面的代號加總，不讀卡面的清單）、照樣板寫出結果檔（`ballotResult`）。後端收票、每天算票數、月份結束後公布選票紀錄和結果時用它 |
+| `ballot.ts` | `spec/ballot.md` | 選票：卡面的代號在選票裡的格式（`isFaceId`）、選票碼和它的原文（`ballotCode`、`ballotPreimage`）、照樣板寫出選票的一行（`ballotLine`）、讀一行（`readBallotLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；一張選票有效或無效、無效時的代碼（`ballotProblem`，一個不保管任何東西的函式：證明驗不驗得過、樹根對到的清冊日期由呼叫的人給，它不驗證證明）；把收到的選票排成選票紀錄的順序（`inBallotLogOrder`：照匿名編號，同一個匿名編號的選票照收到的先後）、讀一份選票紀錄檔的位元組（`readBallotLogFile`，回每一張選票，或第一個不對的行號和代碼 `line`、`order`）、每 1,000 行切成一個檔並算出每個檔的 SHA-256（`ballotLogFiles`）；重算（`countBallots`：每個匿名編號取最後一張有效的選票，照卡面的代號加總，不讀卡面的清單）、照樣板寫出結果檔（`ballotResult`）。後端之後收票、每天算票數、月份結束後公布選票紀錄和結果時會用它；現在還沒有程式引用它 |
 | `card-state-file.ts` | `spec/record-rules.md`「The card state file」 | 卡片狀態檔：`cardStateFile` 收每張有過有效紀錄的卡片（狀態和它最後一筆有效紀錄的序號），照樣板寫出整個檔，卡片自己排序、初始狀態的名額不列；`readCardStateFile` 讀一個檔的位元組（`Uint8Array`，下載到什麼就給什麼，不先解碼：解碼會把位元組順序記號吃掉、把不是 UTF-8 的位元組換掉），每一列解析、檢查每個值、照樣板重寫一次比對，再檢查列的順序，回每一列，或第一個不對的行號和代碼（`line`、`order`）。`cardStateFile` 回的是字串，每個字都是 ASCII，檔案的位元組就是它的 UTF-8。只檢查每個值各自的格式，不判斷這一列是不是規則留得下來的狀態：這個檔是拿來讓人比出存錯的狀態的。`cardStateFileWriter` 是一次寫一列的寫法：卡片要照檔的順序給，每一列寫的時候檢查格式、而且卡片比上一列大，接起來和 `cardStateFile` 寫出的位元組相同。後端每天寫這個檔時用它，一邊讀卡片狀態表的複本一邊寫（`worker/README.md`「每天換日公布證明紀錄」）；`cardStateFile` 留著當逐位元組的對照 |
 | `declaration-summary.ts` | `spec/declaration-summary.md` | 宣告總覽：`summaryCards` 收有效紀錄（照序號，每一筆帶紀錄規則給的每個平台的種類和清單上那個平台的帳號），攤成每張卡片的歷史：第一筆有效紀錄的日期、上次過卡日、每個平台宣告過的帳號和起訖日期；卡片照第一筆有效紀錄的順序。它不重做規則的判斷，只照種類開、關每一段；規則給不出的組合（`first` 之前已經有帳號、沒有宣告著的帳號卻 `withdraw`、`refresh` 的帳號和宣告著的不同）丟錯。`declarationSummaryWriter` 一次寫一列，每一列寫的時候檢查每個值的格式（不判斷是不是規則留得下來的歷史），沒有段的平台不寫、平台照代號排；`declarationSummary` 一次寫整個檔。後端每天寫這個檔時用它，從衍生表讀（`worker/README.md`「每天換日公布證明紀錄」） |
 | `min-app.ts` | `spec/min-app.md` | 最低版本：app 怎麼讀 `config` 的 `min_app`，這一版照常過卡、先提醒從哪天起不能過卡、還是停下來。網頁版不讀它；後端（`worker/`）的測試拿它讀自己送出的值 |
@@ -75,8 +75,8 @@ pnpm test
 
 `test/ballot.test.ts`：
 
-- `scope.json` 的 `vote_scopes`：每個字串是不是那一種選票紀錄的投票場合字串、是哪個月、打包值，都和標準答案相同；`scopes` 裡的投票場合字串，兩份證明紀錄都不收；從 2026-12 到 2049-12 每個月都有 31 個位元組的投票場合字串，這個範圍以外的月份沒有；`spec/scope.md` 寫出來的兩個字串和這裡算的相同
-- `ballot.json`：卡面的代號合不合格式；每一個選票碼的原文、SHA-256、選票碼、打包值；只差卡面的代號、只差月份、只差題目的三案各自得到不同的選票碼；同一個場合字串和題目算出的宣告碼和選票碼不同；`spec/ballot.md` 的例子就是第一案。每一行格式正確的都讀得出來，重寫一次位元組相同；33 種格式不對的行都讀不出來。`verification` 的每一張選票，有效或無效和無效的代碼和標準答案相同。`ballot_logs` 的每一份選票紀錄：收到的選票排出來的順序、選票紀錄檔的位元組、每個檔的檔名、行數、SHA-256、重算的結果、結果檔的位元組，都和標準答案相同。`generated_ballot_log` 的 2,001 張選票切成三個檔，每個檔的 SHA-256 和結果檔相同。`files` 的每一個檔成立或不成立，不成立的行號和代碼相同（讀的是位元組；前面多一個位元組順序記號的檔和不是 UTF-8 的檔在標準答案裡寫成 `content_hex`）
+- `scope.json` 的 `vote_scopes`：每個字串是不是該案那一種選票紀錄的投票場合字串、是哪個月、打包值，都和標準答案相同；`vote_scopes` 裡收下的每個投票場合字串，兩份證明紀錄都不收；`scopes` 裡的投票場合字串在標準答案裡都標成不收（`test/spec.test.ts` 對 `scopes` 的每一案呼叫 `lookupScope`）；從 2026-12 到 2049-12 每個月都有 31 個位元組的投票場合字串，這個範圍以外的月份沒有；`spec/scope.md` 寫出來的兩個字串和這裡算的相同
+- `ballot.json`：卡面的代號合不合格式；每一個選票碼的原文、SHA-256、選票碼、打包值；只差卡面的代號、只差月份、只差題目的三案各自得到不同的選票碼；同一個場合字串和題目算出的宣告碼和選票碼不同；`spec/ballot.md` 的例子就是第一案。每一行格式正確的都讀得出來，重寫一次位元組相同；33 種格式不對的行都讀不出來。`verification` 的每一張選票，有效或無效、無效時的代碼，都和標準答案相同。`ballot_logs` 的每一份選票紀錄：收到的選票排出來的順序、選票紀錄檔的位元組、每個檔的檔名、行數、SHA-256、重算的結果、結果檔的位元組，都和標準答案相同。`generated_ballot_log` 的 2,001 張選票切成三個檔，每個檔的 SHA-256 和結果檔都和標準答案相同。`files` 的每一個檔成立或不成立、不成立時的行號和代碼，都和標準答案相同（讀的是位元組；前面多一個位元組順序記號的檔和不是 UTF-8 的檔在標準答案裡寫成 `content_hex`）
 - 寫不出來的結果檔：不是這一種選票紀錄的投票場合字串、卡面沒照代號排或重複、0 票的卡面、各卡面的票數加起來不等於投過票的匿名編號數、檔案的數目或檔名和選票的張數對不上
 - Go 和 Rust 還沒有實作選票，現在讀 `ballot.json` 和 `vote_scopes` 的只有這裡
 - 標準答案由 `test/generate/ballot.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/ballot.ts`），它也寫 `scope.json` 裡投票場合字串的案例。每一案收不收、原因、每一張選票有效或無效、選票紀錄檔的順序、重算的結果是手寫的，寫檔前用 `src/` 算一次，有一案不同就不寫；雜湊、選票碼和每一行是算出來的
