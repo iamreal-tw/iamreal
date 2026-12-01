@@ -152,10 +152,12 @@ export class Accounts extends DurableObject<Env> {
    * email's code, not run out; null otherwise, whatever the reason. A wrong
    * try is counted, and the fifth deletes the code. The right code is
    * deleted too: it logs in once. With it an email that has no account gets
-   * one, pending, of what its sign-up form said. A disabled account's code
+   * one, pending, of what its sign-up form said, if the page the code was
+   * typed on came of that same form (`signup`: what the page carried, or
+   * null from the login form's page). A disabled account's code
    * logs nobody in.
    */
-  async tryCode(email: string, code: string, time: number): Promise<string | null> {
+  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
     const sql = this.ctx.storage.sql;
     // Everything that is awaited comes first, as in `askCode`: two tries sent at once are counted one after the
     // other, and a code logs in once. The hashes are made for an email without a code too, so that both take as long.
@@ -174,7 +176,10 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("DELETE FROM codes WHERE email = ?", email);
     const account = sql.exec<{ state: string }>("SELECT state FROM accounts WHERE email = ?", email).toArray()[0];
     if (account === undefined) {
-      if (row.name === null || row.link === null) return null;
+      // The page the code was typed on carries what the sign-up form said (`signup`), and it is what is kept with the
+      // code: so the one who types the code is the one who filled in that form, not someone who came by the login
+      // form and was mailed the code of a sign-up another sent with this email.
+      if (row.name === null || row.link === null || signup === null || signup.name !== row.name || signup.link !== row.link) return null;
       sql.exec("INSERT INTO accounts (email, name, link, state, created) VALUES (?, ?, ?, 'pending', ?)", email, row.name, row.link, time);
     } else if (account.state === "disabled") return null;
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
