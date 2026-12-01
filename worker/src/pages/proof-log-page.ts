@@ -1,8 +1,8 @@
 // The page 所有島民證明 (/proof-log): design/copy/proof-log-page.md. Every
 // valid record on Threads, by its place in the proof log, the latest first,
 // 50 at a time, each row without its accounts; the link 更多 carries the `seq`
-// of the last one listed. Below the numbers,
-// before the list (proof-log-page.md, 下載), 下載全部的證明紀錄 goes to the
+// of the last one listed. Below the list and 更多
+// (proof-log-page.md, 下載), 下載全部的證明紀錄 goes to the
 // part of iamreal-verify's README about downloading: the proof log is on the
 // data domain (ADR-0027), not under /proof-log/. This file only turns data into HTML; the Worker
 // (src/visitor.ts) reads the address and the proof log.
@@ -80,12 +80,12 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
     empty
       ? new Html("")
       : html`
-<p class="small">每一列是一張島民證明的一筆紀錄。每張自然人憑證只有一個島民編號。點進一列，可以在那張島民證明的頁面上看到帳號名稱；全部的紀錄最晚隔天可以下載。</p>`
+<p class="small">點進一列，可以看到那張島民證明寫的帳號。</p>`
   }
-<p class="download"><a href="${DOWNLOAD}">下載全部的證明紀錄</a> <a href="/verify">如何驗證證明紀錄</a></p>
 </section>
 </div>
 <section class="log">${list}
+<p class="download"><a href="${DOWNLOAD}">下載全部的證明紀錄</a> <a href="/verify">如何驗證證明紀錄</a></p>
 </section>`;
   return { title: "所有島民證明", kind: "proof_log", content };
 }
