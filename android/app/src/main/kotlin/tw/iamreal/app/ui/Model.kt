@@ -997,7 +997,32 @@ internal class Model(
         if (done != null) step = Step.DONE
     }
 
+    /**
+     * 複製證明連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
+     * the attempt ID of the card proof that was done.
+     */
+    fun copiedLink() {
+        attempt?.afterDone("done_copy_link")
+    }
+
+    /**
+     * The button of step 8 that opens [platform]'s composer was pressed (spec/counts.md, `done_share_threads`): pressed is
+     * counted, not posted, and nothing of the platform is read (ADR-0003). The system's share sheet beside it is not counted.
+     */
+    fun sharedOn(platform: String) {
+        SHARE_COUNTS[platform]?.let { attempt?.afterDone(it) }
+    }
+
     // Leaving ----------------------------------------------------------------------------
+
+    /**
+     * The app was left (its activity finished) while this process goes on: the attempt of a card proof that was done is
+     * dropped, so the two actions after done are not counted when the app is opened again (spec/counts.md, "Actions of a card
+     * proof"). The screen stays; the next card proof begins a new attempt at step 1, as it would.
+     */
+    fun leftApp() {
+        if (attempt?.done == true) attempt = null
+    }
 
     /** "取消" on the panel of a tap. */
     fun cancelTap() {
@@ -1080,5 +1105,8 @@ internal class Model(
     private companion object {
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
+
+        /** The count of step 8's button of each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
+        val SHARE_COUNTS = mapOf("threads" to "done_share_threads")
     }
 }

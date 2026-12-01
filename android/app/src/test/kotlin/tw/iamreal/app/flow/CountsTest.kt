@@ -107,6 +107,68 @@ class CountsTest {
     }
 
     @Test
+    fun `the two actions after done - only once the card proof is done, under its attempt ID, one for each press`() {
+        val r = RecordedCounts()
+        val attempt = r.counts.attempt()
+        attempt.step("read")
+        // Before done there is no proof page: nothing.
+        attempt.afterDone("done_copy_link")
+        attempt.step("done")
+        attempt.afterDone("done_copy_link")
+        attempt.afterDone("done_share_threads")
+        attempt.afterDone("done_share_threads")
+        // Not an action after done: not sent by this.
+        attempt.afterDone("resubmit")
+        assertEquals(listOf("step:read", "step:done", "action:done_copy_link", "action:done_share_threads", "action:done_share_threads"), r.events())
+        val id = r.sent.first().getString("attempt_id")
+        assertTrue(r.sent.all { it.getString("attempt_id") == id })
+        // A card proof that stopped is over, and was never done.
+        val stopped = RecordedCounts()
+        stopped.counts.attempt().apply {
+            step("read")
+            stop("no_tap")
+            afterDone("done_copy_link")
+        }
+        assertEquals(listOf("step:read", "stop:no_tap"), stopped.events())
+    }
+
+    @Test
+    fun `an action after done that cannot be sent holds nothing up`() {
+        val r = RecordedCounts(sendFails = true)
+        val attempt = r.counts.attempt()
+        attempt.step("done")
+        attempt.afterDone("done_copy_link")
+        assertEquals(listOf("step:done", "action:done_copy_link"), r.events())
+    }
+
+    @Test
+    fun `the actions after done are sent as the vectors' counts of the app`() {
+        val cases = org.json.JSONObject(java.io.File(System.getProperty("iamreal.vectors"), "counts.json").readText()).getJSONArray("cases")
+        val ours = (0 until cases.length()).map(cases::getJSONObject).filter {
+            // Some cases are not objects at all: not ours.
+            val count = it.optJSONObject("count") ?: return@filter false
+            it.getBoolean("taken") && count.optString("client") == "android" && count.optString("action").startsWith("done_")
+        }
+        assertEquals(setOf("done_copy_link", "done_share_threads"), ours.map { it.getJSONObject("count").getString("action") }.toSet())
+        for (case in ours) {
+            val want = case.getJSONObject("count")
+            // The versions and the model as the case has them, or none in their format when it has none.
+            val r = RecordedCounts(
+                osVersion = want.optString("os_version", "VanillaIceCream"),
+                appVersion = want.optString("app_version", "dev"),
+                model = want.optString("model", "Alice’s phone"),
+            )
+            val attempt = r.counts.attempt()
+            attempt.step("done")
+            attempt.afterDone(want.getString("action"))
+            val got = r.sent.last()
+            val name = case.getString("name")
+            assertEquals(name, want.keys().asSequence().toSet(), got.keys().asSequence().toSet())
+            for (member in want.keys()) if (member != "device_id" && member != "attempt_id") assertEquals("$name: $member", want.getString(member), got.getString(member))
+        }
+    }
+
+    @Test
     fun `a count that cannot be sent holds nothing up`() {
         val r = RecordedCounts(sendFails = true)
         val attempt = r.counts.attempt()

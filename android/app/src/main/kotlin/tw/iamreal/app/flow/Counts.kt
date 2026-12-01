@@ -97,6 +97,10 @@ class Counts(private val deps: Deps) {
         val begun: Boolean
             @Synchronized get() = stopped || "read" in reached
 
+        /** The card proof reached `done`: the server took the record. */
+        val done: Boolean
+            @Synchronized get() = "done" in reached
+
         /** The card proof reached [step]. */
         @Synchronized
         fun step(step: String) {
@@ -128,6 +132,17 @@ class Counts(private val deps: Deps) {
         @Synchronized
         fun resubmitted() {
             if (!stopped) send("event" to "action", "action" to "resubmit")
+        }
+
+        /**
+         * The cardholder pressed [action] on a step after the card proof was done: `done_copy_link` or
+         * `done_share_threads` (spec/counts.md, "Actions of a card proof"), under this card proof's attempt ID. Nothing
+         * before `done`, after a stop, or for any other action. Each press is one.
+         */
+        @Synchronized
+        fun afterDone(action: String) {
+            if (stopped || "done" !in reached || action !in AFTER_DONE) return
+            send("event" to "action", "action" to action)
         }
 
         /** The timed step [step] (`crl`, `tree`, `proved`) took [ms] milliseconds. */
@@ -175,6 +190,9 @@ class Counts(private val deps: Deps) {
     }
 
     companion object {
+        /** The actions pressed after a card proof was done, the only counts after `done` (spec/counts.md, "Actions of a card proof"). */
+        val AFTER_DONE = setOf("done_copy_link", "done_share_threads")
+
         /**
          * The reason code of [stop] (spec/counts.md, "Reasons"), chosen by its own codes and by nothing else it holds: not
          * its dates, days, request ID. Null when there is none to count: the cardholder left ([Stop] `cancelled`), or a card

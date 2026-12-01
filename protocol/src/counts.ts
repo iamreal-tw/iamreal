@@ -140,8 +140,8 @@ export type Reason = keyof typeof REASONS;
 export const CARD_PROOF_ACTIONS = {
   tap_dropped: APPS,
   resubmit: ALL,
-  done_copy_link: WEB,
-  done_share_threads: WEB,
+  done_copy_link: ALL,
+  done_share_threads: ALL,
 } as const satisfies Codes;
 export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
 /** The actions of a card proof pressed after it was done: sent with its attempt ID, and the only counts after `done`. */

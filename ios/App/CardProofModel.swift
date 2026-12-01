@@ -232,6 +232,8 @@ final class CardProofModel: ObservableObject {
             screen = before()
         case .copyLink:
             guard let shortID = proofShown else { return }
+            // Pressed is counted, whether or not the pasteboard took it; only after a card proof was done (spec/counts.md, `done_copy_link`).
+            attempt?.afterDone("done_copy_link")
             deps.copyText(proofAddress(shortID).absoluteString)
             copied = true
             redraw()
@@ -245,9 +247,14 @@ final class CardProofModel: ObservableObject {
             if let username, let address = Platform.of(platform)?.profile(username) { deps.open(address) }
         case .shareOn(let platform):
             // The same text in the platform's composer (design/copy/card-proof.md, step 8, app).
-            if let finished, let text = shared(finished.done, on: platform), let address = Platform.of(platform)?.newPost(text) { deps.open(address) }
+            if let finished, let text = shared(finished.done, on: platform), let address = Platform.of(platform)?.newPost(text) {
+                // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
+                if let action = Self.shareCounts[platform] { attempt?.afterDone(action) }
+                deps.open(address)
+            }
         case .share:
-            // The share sheet gets the text of the platform whose 「分享到 Threads」 is beside it.
+            // The share sheet gets the text of the platform whose 「分享到 Threads」 is beside it; not counted, nor which
+            // app it hands the text to.
             if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) { deps.share(text) }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
@@ -280,6 +287,9 @@ final class CardProofModel: ObservableObject {
     static let findOffice = URL(string: "https://maps.apple.com/?q=%E6%88%B6%E6%94%BF%E4%BA%8B%E5%8B%99%E6%89%80")!
     /// MOICA's page on applying: who can apply, where and when, what to bring (card-proof.md, step 1).
     static let moica = URL(string: "https://moica.nat.gov.tw/rac.html")!
+    /// The count of step 8's button of each platform the table has one
+    /// for (spec/counts.md, "Actions of a card proof").
+    static let shareCounts = ["threads": "done_share_threads"]
 
     // The screens that show the reminder ---------------------------------------------
 

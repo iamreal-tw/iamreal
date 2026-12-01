@@ -137,8 +137,8 @@ pub const REASONS: &[Code] = &[
 pub const CARD_PROOF_ACTIONS: &[Code] = &[
     ("tap_dropped", APPS),
     ("resubmit", ALL),
-    ("done_copy_link", WEB),
-    ("done_share_threads", WEB),
+    ("done_copy_link", ALL),
+    ("done_share_threads", ALL),
 ];
 
 /// The actions of a visitor.

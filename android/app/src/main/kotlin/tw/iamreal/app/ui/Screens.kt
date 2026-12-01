@@ -696,6 +696,7 @@ private fun HangWhole(m: Model, outside: Outside, title: String, why: String, pr
     val profile = profiles.firstOrNull()
     SideBySide(Modifier.fillMaxWidth().padding(top = 20.dp)) {
         Button(if (copied) c.say("done.copied") else c.say("hang.copy"), primary = true) {
+            m.copiedLink()
             outside.copy(url)
             copied = true
         }
@@ -768,8 +769,12 @@ private fun Finish(m: Model, outside: Outside) {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // One main button a screen (design/DESIGN.md): the first platform's, were there more than one.
             for ((n, share) in view.shares.withIndex()) {
-                Button(share.label, Modifier.weight(1f), primary = n == 0) { outside.open(share.platform.newPostUrl(view.shared(share, url))) }
+                Button(share.label, Modifier.weight(1f), primary = n == 0) {
+                    m.sharedOn(share.platform.platform)
+                    outside.open(share.platform.newPostUrl(view.shared(share, url)))
+                }
             }
+            // Not counted: which app the sheet hands it to is the phone's, and the press alone is no count of the table.
             ShareSymbol(c.say("app_done.share_other")) { outside.share(view.shared(view.shares[0], url)) }
         }
     }
