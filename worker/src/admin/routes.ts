@@ -10,7 +10,7 @@ export type Who = "maintainer" | "ai";
 /** One route. */
 export interface AdminRoute {
   readonly method: "GET" | "POST";
-  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST). */
+  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST), `{code}` for a face's code (face-list.ts, `isCode`). */
   readonly path: string;
   /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
@@ -32,6 +32,15 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/card-proofs", changes: false, who: ["maintainer"], what: "the switch that stops taking card proofs: the admin's and the setting CARD_PROOFS_PAUSED, and the form that turns the admin's; the maintainer's only, as turning it is (ADR-0041)" },
   { method: "POST", path: "/admin/card-proofs/pause", changes: true, who: ["maintainer"], what: "stops taking card proofs, with `reason`, a line of the public file first (src/card-proofs-switch.ts); 303 to the switch's page" },
   { method: "POST", path: "/admin/card-proofs/resume", changes: true, who: ["maintainer"], what: "takes card proofs again, with `reason`, a line of the public file first; 303 to the switch's page" },
+  { method: "GET", path: "/admin/faces", changes: false, who: ["maintainer"], what: "the list of faces (src/faces.ts): every face that was listed, the form that lists one, and the settings beside the list; the maintainer's only, as everything about the faces is" },
+  { method: "GET", path: "/admin/faces/{code}/picture", changes: false, who: ["maintainer"], what: "the picture of one face, the copy the pages show: `image/png`" },
+  { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "lists a face (`multipart/form-data`): `picture`, `code`, `name`, `credit`, `credit_url`, `ink` (light, dark), `shade` (yes, no), `licence` (repository, face-terms), `political` (yes, no), `category` (one or more); checked, the picture stored in the data bucket, a line of the public list file first; 303 to the list, or a page that says which check it did not pass" },
+  { method: "POST", path: "/admin/faces/{code}/unlist", changes: true, who: ["maintainer"], what: "unlists a face, a line of the public list file first; 303 to the list" },
+  { method: "POST", path: "/admin/faces/{code}/relist", changes: true, who: ["maintainer"], what: "lists again a face that was unlisted, as it was, a line of the public list file first; 303 to the list" },
+  { method: "POST", path: "/admin/face-settings/category", changes: true, who: ["maintainer"], what: "makes or changes a category: `code`, `name`, `position`, `faces` (codes in order, separated by spaces); 303 to the list" },
+  { method: "POST", path: "/admin/face-settings/category/remove", changes: true, who: ["maintainer"], what: "takes a category away: `code`; 303 to the list" },
+  { method: "POST", path: "/admin/face-settings/row", changes: true, who: ["maintainer"], what: "sets the row under 你的島民證明: `faces` (codes in order, separated by spaces); 303 to the list" },
+  { method: "POST", path: "/admin/face-settings/default", changes: true, who: ["maintainer"], what: "sets the default face: `face`, a code, or empty for the one the Worker draws; 303 to the list" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */
