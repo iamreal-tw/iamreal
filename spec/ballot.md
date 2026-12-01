@@ -130,7 +130,7 @@ the ballot's reason code, and the later checks do not run.
 | # | Check | Code |
 |---|---|---|
 | 1 | The ballot's proof verifies, below | `proof` |
-| 2 | Its `smt_root` is recognized for its `issuer` and date ([`revocation-tree.md`](revocation-tree.md), "Which roots a record may use", with the ballot in place of the record) | `root` |
+| 2 | Its `smt_root` is recognized for its `issuer` and date: the rule of a record, with the same CRLs and the same bounds ([`revocation-tree.md`](revocation-tree.md), "Which roots a record may use"; [`record-rules.md`](record-rules.md), check 3) | `root` |
 | 3 | Its date is in the month of its `scope_string` | `month` |
 
 The **date** of a ballot is the date in its challenge. The **month** of a
@@ -217,7 +217,9 @@ this specification.
 - `result.json`, in the same directory, is the result ("The result file").
 
 A directory that breaks one of these rules (a missing file, a file of the
-wrong length, a file with another name) is broken, like a malformed line.
+wrong length, a `.jsonl` file whose name is not the number of ballots before
+it) is broken, like a malformed line; someone counting again reports it with
+the code `directory`, as for a proof log.
 There are no record hash lists and no fingerprint file: a ballot log is
 published once and does not grow, and the result file gives the SHA-256 of
 every file.

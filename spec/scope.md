@@ -102,10 +102,11 @@ padding           = "_", up to 31 bytes in total
   card's record, or with the same card's ballot of another month.
 - **The range says what is voted on**, `faces`, and the month. A second kind
   of vote in the same month gets a range of its own.
-- **Every month from 2026-12 has its vote scope string**, by the format
-  above; no row is added each month. The last is 2049-12, the last month a
-  challenge can be dated in ([`challenge.md`](challenge.md)). A vote scope
-  string never changes: its version is `0`.
+- **Every month from 2026-12 has its vote scope string**, the one the
+  format above gives for it: each month one more is in use, and none is
+  ever removed or respelled (ADR-0042). The table above writes out the
+  first month only. The last is 2049-12, the last month a challenge can be
+  dated in ([`challenge.md`](challenge.md)).
 - A production ballot log holds only ballots in `iamreal:…`, a test ballot
   log only ballots in `iamreal-test:…`, and each ballot log only the ballots
   of its one month.
