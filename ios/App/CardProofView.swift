@@ -11,7 +11,8 @@ struct CardProofView: View {
             copy: model.copy,
             pinText: $model.pinText,
             perform: model.perform,
-            type: model.type)
+            type: model.type,
+            refresh: { await model.refreshKept() })
             .task { model.open() }
     }
 }
@@ -31,8 +32,14 @@ struct ScreenView: View {
     var perform: (Action) -> Void
     /// What the cardholder typed in the field of a platform.
     var type: (String, String) -> Void
+    /// The home screen pulled down, with a kept island proof: what the server says of it now.
+    var refresh: (() async -> Void)?
     /// The whole screen, not scrolled: for pictures of it.
     var unscrolled = false
+    /// The height the screen has for its content, when it is not scrolled: what the home screen's first part fills.
+    var viewport: CGFloat = 700
+    /// Told where the home screen's main button is, in the screen's content: for tests.
+    var mainButtonFrame: ((CGRect) -> Void)?
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which of step 6's written steps its demonstration is at, 1 to 4; 0 when at none.
@@ -44,10 +51,13 @@ struct ScreenView: View {
             // Another page is another view, from its top: nothing of the page before (a button at the same
             // place, how far it was scrolled) carries over to it.
             if unscrolled {
-                content.id(screen.page)
+                content(viewport: viewport).id(screen.page)
                 Spacer(minLength: 0)
             } else {
-                ScrollView { content }.id(screen.page)
+                GeometryReader { geometry in
+                    scroll(viewport: geometry.size.height)
+                }
+                .id(screen.page)
             }
         }
         .background(Theme.bg.color.ignoresSafeArea())
@@ -65,15 +75,88 @@ struct ScreenView: View {
         AppHeader(name: copy("common.service_name"), link: screen.settings.map { button in (button.label, { perform(button.action) }) })
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(screen.warnings.enumerated()), id: \.offset) { _, warning in self.notice(warning) }
-            if let notice = screen.notice { self.notice(notice) }
-            // A screen in the place of step 1, and the whole step 6 shown from step 4, are none of the steps.
-            if screen.step > 0, screen.inSteps { stepBars }
-            ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
-                self.block(block, first: index == 0)
+    /// The content in a scroll view; the home screen with a kept island
+    /// proof is pulled down to ask the server what it says now (#736, 定了的, 6).
+    @ViewBuilder
+    private func scroll(viewport: CGFloat) -> some View {
+        if case .kept = screen.home, let refresh {
+            if #available(iOS 16.0, *) {
+                ScrollView { content(viewport: viewport) }.refreshable { await refresh() }
+            } else {
+                PullToRefresh(refresh: refresh) { content(viewport: viewport) }
             }
+        } else {
+            ScrollView { content(viewport: viewport) }
+        }
+    }
+
+    /// Where the content starts under the header, and the room under it.
+    private static let contentTop: CGFloat = 24
+    private static let contentBottom: CGFloat = 48
+
+    private func content(viewport: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if case .intro(let intro) = screen.home {
+                // The first screen, without scrolling: the picture takes what the words and the button leave, down
+                // to nothing on a small phone (#736, 定了的, 2). The questions under it are scrolled to.
+                VStack(alignment: .leading, spacing: 0) {
+                    warningsAndNotice
+                    IntroPictureView(picture: intro.picture)
+                        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: 340)
+                        .layoutPriority(-1)
+                    display(intro.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 20)
+                    paragraph(intro.lead).padding(.top, 12)
+                    Text(intro.needs).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 16)
+                    ForEach(Array(intro.needed.enumerated()), id: \.offset) { _, needed in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Circle().fill(Theme.ink.color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
+                            paragraph(needed)
+                        }
+                        .padding(.top, 4)
+                    }
+                    ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
+                    buttonRows
+                }
+                .frame(minHeight: max(0, viewport - Self.contentTop - 16), alignment: .top)
+            } else {
+                warningsAndNotice
+                if case .kept(let kept) = screen.home {
+                    KeptCardView(image: kept.image, card: kept.card, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
+                    Text(kept.checked)
+                        .font(Theme.body(Theme.sizeBody, kept.stale ? Theme.weightHeading : Theme.weightBody))
+                        .foregroundColor(kept.stale ? Theme.stale.color : Theme.text.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                }
+                // A screen in the place of step 1, and the whole step 6 shown from step 4, are none of the steps.
+                if screen.step > 0, screen.inSteps { stepBars }
+                ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
+                    self.block(block, first: index == 0)
+                }
+                buttonRows
+                if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, perform: perform) }
+            }
+            restOfContent
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.gutter.value)
+        .padding(.top, Self.contentTop)
+        .padding(.bottom, Self.contentBottom)
+        .coordinateSpace(name: "content")
+    }
+
+    @ViewBuilder
+    private var warningsAndNotice: some View {
+        ForEach(Array(screen.warnings.enumerated()), id: \.offset) { _, warning in self.notice(warning) }
+        if let notice = screen.notice { self.notice(notice) }
+    }
+
+    @ViewBuilder
+    private var buttonRows: some View {
+        Group {
             if let top = screen.top {
                 HStack(spacing: SideBySide.spacing) {
                     self.button(top, main: true)
@@ -91,7 +174,16 @@ struct ScreenView: View {
                     }
                 }
                 .padding(.top, screen.top == nil ? 36 : SideBySide.spacing)
+                .background(GeometryReader { place in
+                    Color.clear.onAppear { mainButtonFrame?(place.frame(in: .named("content"))) }
+                })
             }
+        }
+    }
+
+    @ViewBuilder
+    private var restOfContent: some View {
+        Group {
             ForEach(Array(screen.under.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
             // The ways back, as links: to the screen before, then out of the card proof.
             ForEach(Array((screen.links + [screen.cancel].compactMap { $0 }).enumerated()), id: \.offset) { index, link in
@@ -105,10 +197,6 @@ struct ScreenView: View {
                 .padding(.top, index == 0 ? 16 : 4)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.gutter.value)
-        .padding(.top, 24)
-        .padding(.bottom, 48)
     }
 
     /// The box above the step: the note of the reminder the app was opened from.

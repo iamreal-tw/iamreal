@@ -27,7 +27,12 @@ final class ReminderPages: ObservableObject {
         var open: (URL) -> Void
         /// A new feedback form, the request ID of a card proof that stopped in its text if there was one.
         var feedback: ((String?) -> FeedbackForm)?
+        /// The island proof the phone keeps, whose rows the settings show.
+        var kept: KeptProofs?
     }
+
+    /// Starts a card proof, the settings closed: 改成別的帳號 and 拿掉 @alice lead to it, as far as its step of the accounts.
+    var startCardProof: () -> Void = {}
 
     /// The screens on top of the card proof, the last one showing.
     @Published private(set) var pages: [Page] = []
@@ -58,6 +63,19 @@ final class ReminderPages: ObservableObject {
         settings = screens.settings(nil, notified: false, version: deps.version)
         drawSettings()
         deps.reminders.observe { [weak self] in self?.drawSettings() }
+        deps.kept?.observe { [weak self] in self?.drawSettings() }
+    }
+
+    /// 改成別的帳號, 拿掉 @alice: a card proof, from the settings (#736, 定了的, 8 and 11).
+    func changeKeptProof() {
+        guard deps.kept?.proof != nil else { return }
+        close()
+        startCardProof()
+    }
+
+    /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.
+    func forgetKeptProof() {
+        deps.kept?.forget()
     }
 
     var serviceName: String { deps.serviceName }
@@ -116,7 +134,7 @@ final class ReminderPages: ObservableObject {
 
     private func drawSettings() {
         let reminders = deps.reminders
-        settings = screens.settings(reminders.settings, notified: reminders.notified, version: deps.version)
+        settings = screens.settings(reminders.settings, notified: reminders.notified, version: deps.version, kept: deps.kept?.proof)
     }
 
     // The schedule screen -----------------------------------------------------------------

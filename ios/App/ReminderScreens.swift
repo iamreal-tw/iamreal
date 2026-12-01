@@ -104,6 +104,8 @@ struct SettingsScreen: Equatable {
 
     var back: String
     var title: String
+    /// The island proof the phone keeps, on top: none when it keeps none (#736, 定了的, 8).
+    var proof: Proof?
     var reminder: String
     var toggle: String
     var on: Bool
@@ -114,6 +116,21 @@ struct SettingsScreen: Equatable {
     /// The rows under the version, each with what it opens: the feedback,
     /// and the pages the browser opens (the questions, the privacy notice).
     var links: [Link]
+
+    /// The rows of the island proof kept: the card proofs that change its
+    /// account or take it away, and having the phone forget it, which asks first.
+    struct Proof: Equatable {
+        /// The heading over the three rows.
+        var title: String
+        var switchAccount: String
+        var withdraw: String
+        var forget: String
+        /// What forgetting asks before it does: the question, what it does, the two answers.
+        var forgetAsk: String
+        var forgetWhat: String
+        var forgetConfirm: String
+        var forgetCancel: String
+    }
 
     struct Link: Equatable {
         enum Opens: Equatable { case feedback, faq, privacy }
@@ -130,7 +147,9 @@ struct SettingsScreen: Equatable {
     }
 
     var texts: [String] {
-        var texts = [back, title, reminder, toggle]
+        var texts = [back, title]
+        if let proof { texts += [proof.title, proof.switchAccount, proof.withdraw, proof.forget] }
+        texts += [reminder, toggle]
         for row in rows {
             texts += [row.label, row.value]
             if let change = row.change { texts.append(change) }
@@ -176,8 +195,8 @@ struct ReminderScreens {
     }
 
     /// `settings`: what the phone keeps; `notified`: its reminder came
-    /// already; `version`: of this app.
-    func settings(_ settings: ReminderSettings?, notified: Bool, version: String) -> SettingsScreen {
+    /// already; `version`: of this app; `kept`: the island proof the phone keeps, if any.
+    func settings(_ settings: ReminderSettings?, notified: Bool, version: String, kept: KeptProof? = nil) -> SettingsScreen {
         var rows: [SettingsScreen.Row] = []
         if let settings {
             rows = [
@@ -186,9 +205,22 @@ struct ReminderScreens {
                 .init(label: appCopy("settings.next"), value: notified ? appCopy("settings.next_none") : when.day(settings.next), change: nil),
             ]
         }
+        var proof: SettingsScreen.Proof?
+        if let kept {
+            proof = SettingsScreen.Proof(
+                title: appCopy("settings.proof"),
+                switchAccount: appCopy("settings.switch_account"),
+                withdraw: appCopy("settings.withdraw", ["account": Platform.handle(kept.platform, kept.account)]),
+                forget: appCopy("settings.forget"),
+                forgetAsk: appCopy("settings.forget_title"),
+                forgetWhat: appCopy("settings.forget_body"),
+                forgetConfirm: appCopy("settings.forget_confirm"),
+                forgetCancel: appCopy("settings.forget_cancel"))
+        }
         return SettingsScreen(
             back: appCopy("settings.back"),
             title: appCopy("settings.title"),
+            proof: proof,
             reminder: appCopy("settings.reminder"),
             toggle: appCopy("settings.switch"),
             on: settings != nil,

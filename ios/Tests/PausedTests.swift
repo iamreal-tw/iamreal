@@ -102,7 +102,7 @@ final class PausedTests: XCTestCase {
         model.open()
         try await until("the config answered") { backend.configs == 1 }
         XCTAssertEqual(model.screen.buttons.map(\.action), [.start])
-        // The maintainer stops card proofs; the cardholder presses 下一步, whose config (with the mark of a start) says so.
+        // The maintainer stops card proofs; the cardholder presses 取得我的島民證明, whose config (with the mark of a start) says so.
         backend.paused = true
         model.perform(.start)
         await model.work?.value

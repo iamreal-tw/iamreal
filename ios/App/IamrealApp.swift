@@ -22,6 +22,8 @@ struct IamrealApp: App {
         // Feedback goes to the site of this build, on a session of its own made as the card proof's is.
         let feedbackBackend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let reminders = Reminders(store: StoredReminder(), notifier: notifier)
+        // The island proof the phone keeps (ADR-0016), asked about on the card proof's session only when the cardholder pulls down or a card proof is done.
+        let kept = KeptProofs(store: FileKeptProofStore(), backend: HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles))
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders,
             appCopy: appCopy,
@@ -39,8 +41,10 @@ struct IamrealApp: App {
                     device: .ofThisPhone(),
                     backend: feedbackBackend,
                     openPrivacy: { UIApplication.shared.open(AppEnvironment.privacyOnFeedback) }), requestID: requestID)
-            }))
-        let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages)
+            },
+            kept: kept))
+        let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages, kept: kept)
+        pages.startCardProof = { [weak model] in model?.perform(.start) }
         notifier.snoozed = { [weak model] in await model?.snoozeReminder() }
         notifier.opened = { [weak model, weak pages] in
             pages?.close()
@@ -95,7 +99,7 @@ extension CardProofModel {
     /// The card proof of this build: the site and the proof log of
     /// AppEnvironment, the core's own session (MOICA's keys), the files
     /// the app carries.
-    static func ofThisBuild(copy: Copy, appCopy: Copy, reminders: Reminders, pages: ReminderPages) -> CardProofModel {
+    static func ofThisBuild(copy: Copy, appCopy: Copy, reminders: Reminders, pages: ReminderPages, kept: KeptProofs) -> CardProofModel {
         let backend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let flow = CardProofFlow.Dependencies(
             proofLog: AppEnvironment.proofLog,
@@ -120,7 +124,8 @@ extension CardProofModel {
             canReadCards: { NFCCard.available },
             minApp: { config, now in MinApp.read(config: config, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, now: now) },
             storePage: AppEnvironment.storePage,
-            openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) }))
+            openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
+            kept: kept))
     }
 
     /// The system's share sheet with `text`, over what the app shows.

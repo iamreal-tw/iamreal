@@ -82,7 +82,7 @@ final class ScreensTests: XCTestCase {
     private func firstDeclaration() -> [(String, Screen)] {
         let (consequence, done) = declaration()
         return [
-            ("card-proof-app-1-before-phone", screens.before()),
+            ("app-home-intro-phone", screens.home(nil, Self.homeState())),
             // The demonstration at rest: the card in place behind the top of the phone.
             ("card-proof-app-2-read-iphone-phone", screens.read(reached: 0, running: false, stop: nil, demoPlayed: true)),
             ("card-proof-app-3-pin-phone", screens.pin(name: "王小明", state: .waiting(nil))),
@@ -161,15 +161,22 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// Step 1 as card-proof.md writes it for the app: what to prepare, the
-    /// two questions, and under the second the two ways out.
-    func testStepOneSaysWhatToPrepareAndWhereToGetACard() {
-        let screen = screens.before()
+    /// The home screen in the place of step 1 (app.md, 主畫面): what is
+    /// needed, the three questions, and under the last the two ways out.
+    func testTheHomeScreenSaysWhatIsNeededAndWhereToGetACard() {
+        let screen = screens.home(nil, Self.homeState())
         XCTAssertEqual(screen.texts, [
-            "開始之前",
-            "請準備好你的實體自然人憑證卡片。",
+            appCopy("home.picture_told"),
+            "在 Threads 上證明你是台灣人",
+            appCopy("home.lede"),
+            "你需要",
+            "自然人憑證的實體卡片",
+            "卡片的 PIN 碼",
+            "取得我的島民證明",
+            "島民證明是什麼？",
+            appCopy("home.intro_1"),
+            appCopy("home.intro_2"),
             "非本國國民持有的自然人憑證無法用於島民證明。",
-            "下一步",
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -178,8 +185,8 @@ final class ScreensTests: XCTestCase {
             "找附近的戶政事務所",
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
         ])
-        // The way on above the two questions, which can be skipped (card-proof.md, step 1).
-        XCTAssertEqual(screen.buttons.map(\.label), ["下一步"])
+        // The way on above the questions, which can be skipped (card-proof.md, step 1).
+        XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         guard case .question(_, let answer)? = screen.under.last else { return XCTFail("no question at the end: \(screen.under)") }
         XCTAssertEqual(Array(answer.dropFirst()), [
             .button(Button(label: "找附近的戶政事務所", action: .findOffice), main: false),
@@ -617,6 +624,18 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy"])
     }
 
+    /// The home screen's state: nothing to say above it, unless given.
+    static func homeState(notice: Notice? = nil, updateFrom: String? = nil, idle: Bool = false, today: Day = Day(2026, 11, 16), reminder: String? = nil) -> Screens.HomeState {
+        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminder: reminder, today: today)
+    }
+
+    /// @alice's island proof as the phone keeps it, with the example card as its image.
+    static func keptAlice() throws -> KeptProof {
+        KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
+            face: nil, cardImageVersion: "5e3d92c8bbb9", cardImage: try Repository.data("design/screens/proof-og-image.png"), cardImageOf: "5e3d92c8bbb9")
+    }
+
     /// A build that has its page in the store.
     private var inStore: Screens { Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw", storePage: true) }
 
@@ -624,7 +643,7 @@ final class ScreensTests: XCTestCase {
     /// the reminder's note, with the way to the store; from the day, in the place of step 1, with nothing that
     /// leads to a card. A build with no page in the store yet says the same without the button.
     func testTheLowestVersionBeforeTheDayAndFromIt() {
-        let soon = inStore.before(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true)
+        let soon = inStore.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true))
         XCTAssertEqual(soon.step, 1)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
@@ -648,9 +667,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(stop.buttons, [])
         XCTAssertNil(stop.cancel)
         // No page in the store yet: the same sentences, no button.
-        XCTAssertNil(screens.before(updateFrom: "2027-03-01").warnings.first?.button)
+        XCTAssertNil(screens.home(nil, Self.homeState(updateFrom: "2027-03-01")).warnings.first?.button)
         XCTAssertFalse(screens.tooOld(from: "2027-03-01").texts.contains("到 App Store 更新"))
-        for screen in [inStore.before(updateFrom: "2027-03-01", idle: true), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
+        for screen in [inStore.home(nil, Self.homeState(updateFrom: "2027-03-01", idle: true)), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
     }
 
     /// A phone that cannot read a card: in the place of step 1, the other way to a card proof.
@@ -696,13 +715,13 @@ final class ScreensTests: XCTestCase {
     /// Step 1 opened from the notification: the note on top, as app.md writes it.
     func testStepOneFromTheNotification() {
         let reminderScreens = ReminderScreens(appCopy: appCopy)
-        let asked = screens.before(notice: reminderScreens.fromNotification(snoozed: nil))
+        let asked = screens.home(nil, Self.homeState(notice: reminderScreens.fromNotification(snoozed: nil)))
         XCTAssertEqual(asked.notice, Notice(text: "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。", button: Button(label: "一週後再提醒我", action: .snoozeReminder)))
-        XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.before().texts)
+        XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.home(nil, Self.homeState()).texts)
         let snoozed = reminderScreens.fromNotification(snoozed: ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 15)))
         XCTAssertEqual(snoozed, Notice(text: "會在 2027-02-15（星期一）晚上 9:00 再提醒你。", button: nil))
-        // The settings are on steps 1 and 8 only.
-        XCTAssertEqual(screens.before().settings, Button(label: "設定", action: .openSettings))
+        // The settings are on the home screen and step 8 only.
+        XCTAssertEqual(screens.home(nil, Self.homeState()).settings, Button(label: "設定", action: .openSettings))
         XCTAssertNil(screens.read(reached: 0, running: false, stop: nil).settings)
     }
 
@@ -840,10 +859,13 @@ final class ScreensTests: XCTestCase {
         var storeScreens: Screens = screens
         storeScreens.storePage = true
         let reminderScreens: [(String, Screen)] = [
-            ("app-reminder-4-from-notification-phone", screens.before(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil))),
+            ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the
             // store (AppEnvironment.storePage), which the development build does not have. And a phone without NFC.
-            ("app-update-soon-phone", storeScreens.before(updateFrom: "2027-03-01")),
+            ("app-update-soon-phone", storeScreens.home(nil, Self.homeState(updateFrom: "2027-03-01"))),
+            // The home screen with an island proof kept, 12 days after its card proof and 100 (app.md, 主畫面).
+            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: "2027-02-08"))),
+            ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
         ]

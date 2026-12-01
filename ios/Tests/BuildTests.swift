@@ -223,7 +223,9 @@ final class BuildTests: XCTestCase {
     /// system would offer to save what is typed. What is kept: the highest
     /// CRL number of each issuer, in App/CRLNumbers.swift, and the four
     /// settings of the reminder, in App/Reminder.swift (ADR-0016), and the
-    /// card proof device ID, in App/Counts.swift (ADR-0039).
+    /// card proof device ID, in App/Counts.swift (ADR-0039), and the last
+    /// island proof's card page, in App/KeptProof.swift, a file left out of
+    /// backups (ADR-0016; Tests/HomeTests.swift checks what it holds).
     func testNothingOfACardProofIsWrittenToDisk() throws {
         let forbidden = try NSRegularExpression(pattern: #"SceneStorage|AppStorage|NSUserActivity|restorationIdentifier|encodeRestorableState|UserDefaults|FileManager|NSKeyedArchiver|\.write\(|Keychain|SecItem|NSUbiquitous|CoreData|UIPasteboard|textContentType"#)
         var allowed = 0
@@ -231,7 +233,8 @@ final class BuildTests: XCTestCase {
             for match in forbidden.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
                 let word = String(source[try XCTUnwrap(Range(match.range, in: source))])
                 // The CRL numbers, and the link the cardholder asks to copy.
-                if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard") {
+                if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard")
+                    || (name == "KeptProof.swift" && ["FileManager", ".write(", "UserDefaults"].contains(word)) {
                     allowed += 1
                     continue
                 }
@@ -239,6 +242,15 @@ final class BuildTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(allowed, 0)
+    }
+
+    /// The home screen's picture carries the example card as the server
+    /// draws it (design/screens/proof-og-image.png, checked by
+    /// worker/test/card-image.test.ts), the same bytes.
+    func testTheIntroductionsCardIsTheServersExample() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "proof-og-image", withExtension: "png"))
+        XCTAssertEqual(try Data(contentsOf: url), try Repository.data("design/screens/proof-og-image.png"))
+        XCTAssertNotNil(IntroPictureView.card)
     }
 
     /// The Swift sources of the app, by file name.

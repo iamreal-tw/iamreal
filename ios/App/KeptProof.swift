@@ -1,0 +1,257 @@
+import Foundation
+
+/// What the phone keeps of the last island proof it got: the public content
+/// of its card page (ADR-0016, "app 在手機上留下什麼"; #736, 定了的, 6 and
+/// 7). The home screen shows it without asking the server. Nothing here is
+/// of the card: no certificate, no key, no signature, no PIN, not the whole
+/// scoped ID; everything is on the card's page for anyone to read.
+struct KeptProof: Equatable, Codable {
+    /// The face the card is drawn with, as `card-page` gives it (docs/api/card-proof.md); none for the one the server draws itself.
+    struct Face: Equatable, Codable {
+        var code: String
+        var name: String
+        var credit: String
+        var creditURL: String?
+    }
+
+    var shortID: String
+    /// The platform the account is on (`threads`), and the account, without the @.
+    var platform: String
+    var account: String
+    /// The card's ordinal, which tells it from another card of the same short ID (#732); none when the server's answer had none.
+    var ordinal: Int?
+    /// The day of the last card proof, `2026-11-06`: Taiwan's date.
+    var lastCardProof: String
+    var face: Face?
+    /// The version of the card's image now: the link for sharing carries it (`?v=`).
+    var cardImageVersion: String?
+    /// The card's image as the server drew it (`card-image`), a PNG, and the version it is of. None until it came.
+    var cardImage: Data?
+    var cardImageOf: String?
+}
+
+/// Where the kept proof is. One proof at most; saving another puts it in the place of the one before.
+protocol KeptProofStore: AnyObject {
+    func load() -> KeptProof?
+    func save(_ proof: KeptProof)
+    /// Deletes it: nothing of it is left on the phone.
+    func forget()
+}
+
+/// The kept proof in one file, `kept-proof.json` in the app's Application
+/// Support, written whole each time and excluded from the system's backups
+/// (`isExcludedFromBackup`): not in iCloud's nor the computer's, so that a
+/// backup made before it was forgotten does not bring it back. Not in
+/// `UserDefaults`, which goes into the backups and cannot be left out of
+/// them (ADR-0016).
+final class FileKeptProofStore: KeptProofStore {
+    let file: URL
+
+    init(directory: URL? = nil) {
+        let base = directory ?? (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        file = base.appendingPathComponent("kept-proof.json")
+    }
+
+    func load() -> KeptProof? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(KeptProof.self, from: data)
+    }
+
+    func save(_ proof: KeptProof) {
+        guard let data = try? JSONEncoder().encode(proof) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // A new file each time (atomically): the mark is set on it again after every write.
+        guard (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var marked = file
+        if (try? marked.setResourceValues(values)) == nil {
+            // Not kept where a backup would take it.
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func forget() {
+        try? FileManager.default.removeItem(at: file)
+    }
+}
+
+/// The kept proof in memory only: for tests.
+final class MemoryKeptProofStore: KeptProofStore {
+    var proof: KeptProof?
+
+    init(_ proof: KeptProof? = nil) {
+        self.proof = proof
+    }
+
+    func load() -> KeptProof? { proof }
+    func save(_ proof: KeptProof) { self.proof = proof }
+    func forget() { proof = nil }
+}
+
+/// The server's two requests for a kept proof (docs/api/card-proof.md):
+/// what a card page says now, and the image of one of its cards. The short
+/// ID goes in the body, never in the address (ADR-0016).
+protocol CardPageBackend {
+    /// `POST /api/v1/card-page`: the answer's body.
+    func cardPage(shortID: String) async throws -> Data
+    /// `POST /api/v1/card-image`: the PNG.
+    func cardImage(shortID: String, ordinal: Int) async throws -> Data
+}
+
+/// The kept proof, and when it changes: once a card proof is done on this
+/// phone, when the cardholder pulls the home screen down, when the
+/// cardholder has the phone forget it. Opening the app asks the server
+/// nothing (ADR-0016): the home screen shows what is kept.
+@MainActor
+final class KeptProofs {
+    private let store: KeptProofStore
+    private let backend: CardPageBackend?
+    private(set) var proof: KeptProof?
+    private var observers: [() -> Void] = []
+
+    init(store: KeptProofStore, backend: CardPageBackend?) {
+        self.store = store
+        self.backend = backend
+        proof = store.load()
+    }
+
+    /// Calls `changed` each time the kept proof changes.
+    func observe(_ changed: @escaping () -> Void) {
+        observers.append(changed)
+    }
+
+    private func keep(_ proof: KeptProof?) {
+        guard proof != self.proof else { return }
+        self.proof = proof
+        if let proof { store.save(proof) } else { store.forget() }
+        for changed in observers { changed() }
+    }
+
+    /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
+    func forget() {
+        store.forget()
+        keep(nil)
+    }
+
+    /// A card proof was done on this phone: its card page is kept, in the
+    /// place of whatever was (#736, 定了的, 7), from the server's answer;
+    /// the rest (the face, the image) is the server's to give, as when the
+    /// cardholder pulls down (`refresh`), which the caller asks next.
+    /// Everything withdrawn: none is kept. True when one is.
+    @discardableResult
+    func keep(_ done: CardProofFlow.Done) -> Bool {
+        guard let platform = Platform.known.first(where: { platform in done.accounts.contains { $0.platform == platform.id } }),
+              let account = done.accounts.first(where: { $0.platform == platform.id })
+        else {
+            forget()
+            return false
+        }
+        // The same card again: its image stays until the new one comes.
+        let before = proof.flatMap { $0.shortID == done.shortID && $0.ordinal == done.answer.ordinal ? $0 : nil }
+        keep(KeptProof(
+            shortID: done.shortID,
+            platform: platform.id,
+            account: account.username,
+            ordinal: done.answer.ordinal,
+            lastCardProof: done.date,
+            face: before?.face,
+            cardImageVersion: done.answer.cardImageVersion,
+            cardImage: before?.cardImage,
+            cardImageOf: before?.cardImageOf))
+        return true
+    }
+
+    /// What asking the server came to.
+    enum Refreshed: Equatable {
+        /// The kept proof is the server's now.
+        case kept
+        /// The server has no such card page any more: what was kept is deleted.
+        case gone
+        /// The server did not answer, or not so that it can be read: what was kept stays.
+        case failed
+    }
+
+    /// Asks the server what the kept card page says now (`card-page`) and
+    /// keeps it, the image too when it changed (`card-image`). The card of
+    /// the kept ordinal: a short ID is not certain to be one card's (#732).
+    /// None with that ordinal, or none at all: it is gone, and deleted.
+    @discardableResult
+    func refresh() async -> Refreshed {
+        guard let kept = proof, let backend else { return .failed }
+        let body: Data
+        do {
+            body = try await backend.cardPage(shortID: kept.shortID)
+        } catch let failure as BackendFailure where failure.code == "proof_unknown" {
+            if proof?.shortID == kept.shortID { forget() }
+            return .gone
+        } catch {
+            return .failed
+        }
+        guard let cards = Self.cards(body) else { return .failed }
+        // Another card proof may have been done meanwhile: that one is kept.
+        guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return .failed }
+        let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
+        guard let card else {
+            forget()
+            return .gone
+        }
+        var now = kept
+        now.account = card.account
+        now.ordinal = card.ordinal
+        now.lastCardProof = card.lastCardProof
+        now.face = card.face
+        now.cardImageVersion = card.cardImageVersion
+        if now.cardImage == nil || now.cardImageOf != card.cardImageVersion,
+           let image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal) {
+            now.cardImage = image
+            now.cardImageOf = card.cardImageVersion
+        }
+        guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return .failed }
+        keep(now)
+        return .kept
+    }
+
+    /// One card of `card-page`'s answer.
+    struct Card: Equatable {
+        var account: String
+        var ordinal: Int
+        var lastCardProof: String
+        var face: KeptProof.Face?
+        var cardImageVersion: String?
+    }
+
+    /// An account as a server may give one to be shown and put in a link:
+    /// 1 to 30 of `a-z`, `0-9`, `.` and `_`, Threads's (the core holds what
+    /// a card signs to the server's own format; this only keeps what is
+    /// shown to what the screens can write).
+    static func isAccount(_ account: String) -> Bool {
+        (1...30).contains(account.utf8.count) && account.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 46 || $0 == 95 }
+    }
+
+    /// The cards of `card-page`'s answer; nil when it cannot be read. A
+    /// field it does not know is ignored (docs/api/card-proof.md).
+    static func cards(_ body: Data) -> [Card]? {
+        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let cards = answer["cards"] as? [[String: Any]]
+        else { return nil }
+        var out: [Card] = []
+        for card in cards {
+            guard let account = card["account"] as? String, Self.isAccount(account),
+                  let ordinal = card["ordinal"] as? Int, ordinal > 0,
+                  let last = card["last_card_proof"] as? String, Day(iso: last) != nil
+            else { return nil }
+            var face: KeptProof.Face?
+            if let f = card["face"] as? [String: Any] {
+                guard let code = f["code"] as? String, let name = f["name"] as? String, let credit = f["credit"] as? String else { return nil }
+                face = KeptProof.Face(code: code, name: name, credit: credit, creditURL: f["credit_url"] as? String)
+            }
+            let version = (card["card_image_version"] as? String).flatMap { v in
+                v.utf8.count == 12 && v.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) ? v : nil
+            }
+            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version))
+        }
+        return out
+    }
+}

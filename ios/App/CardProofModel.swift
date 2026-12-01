@@ -38,6 +38,8 @@ final class CardProofModel: ObservableObject {
         var storePage: URL?
         /// The feedback in the app (回報問題), with the server's request ID if a step stopped with one.
         var openFeedback: (String?) -> Void = { _ in }
+        /// The island proof the phone keeps, which the home screen shows (KeptProofs); none: the home screen is always the introduction.
+        var kept: KeptProofs?
     }
 
     /// How long a PIN may stay in memory: from the moment it is taken from
@@ -107,6 +109,8 @@ final class CardProofModel: ObservableObject {
     private var rehanging = false
     /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6 is up, for the accounts the card declares now.
     private var hangingFromLimit = false
+    /// "放到 Threads 個人檔案" of the home screen: the whole of step 6 is up, for the island proof kept.
+    private var hangingKept = false
     /// The demonstration of step 6 is playing; it has played in this card proof.
     private var demoPlaying = false
     private var demoPlayed = false
@@ -132,9 +136,17 @@ final class CardProofModel: ObservableObject {
     init(_ deps: Dependencies) {
         self.deps = deps
         screens = Screens(copy: deps.copy, appCopy: deps.appCopy, host: deps.site.host ?? "", storePage: deps.storePage != nil)
-        screen = screens.before()
-        if !deps.canReadCards() { screen = screens.noNFC() }
+        screen = Screen(step: 0, blocks: [])
+        screen = deps.canReadCards() ? before() : screens.noNFC()
         deps.reminders.observe { [weak self] in self?.redraw() }
+        deps.kept?.observe { [weak self] in self?.redraw() }
+    }
+
+    /// The home screen pulled down: what the kept island proof says now,
+    /// from the server (KeptProofs.refresh). The screen follows the kept
+    /// proof: the card as it is now, or the introduction when it is gone.
+    func refreshKept() async {
+        await deps.kept?.refresh()
     }
 
     /// The app was opened from the reminder's notification: step 1, with
@@ -230,6 +242,12 @@ final class CardProofModel: ObservableObject {
             reset()
             askConfigAgain()
             screen = before()
+        case .hangKept:
+            guard flow == nil, finished == nil, deps.kept?.proof != nil else { return }
+            hangingKept = true
+            copied = false
+            demoPlaying = false
+            redraw()
         case .copyLink:
             guard let shortID = proofShown else { return }
             // Pressed is counted, whether or not the pasteboard took it; only after a card proof was done (spec/counts.md, `done_copy_link`).
@@ -242,7 +260,8 @@ final class CardProofModel: ObservableObject {
         case .openSite: deps.open(deps.site)
         case .openProfile(let platform):
             // The account of the record sent, or the one the card declares now (step 4 on a day with 3 records).
-            let accounts = finished?.done.accounts ?? status.map(Screens.hangable) ?? []
+            let kept = deps.kept?.proof.map { [CardProofFlow.Account(platform: $0.platform, username: $0.account)] }
+            let accounts = finished?.done.accounts ?? status.map(Screens.hangable) ?? (hangingKept ? kept : nil) ?? []
             let username = accounts.first(where: { $0.platform == platform })?.username
             if let username, let address = Platform.of(platform)?.profile(username) { deps.open(address) }
         case .shareOn(let platform):
@@ -251,11 +270,19 @@ final class CardProofModel: ObservableObject {
                 // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
                 if let action = Self.shareCounts[platform] { attempt?.afterDone(action) }
                 deps.open(address)
+            } else if finished == nil, screen.home != nil, let kept = deps.kept?.proof, kept.platform == platform,
+                      let text = screens.shared(kept, page: proofAddress(kept.shortID)), let address = Platform.of(platform)?.newPost(text) {
+                // The home screen's: not of a card proof, so not counted.
+                deps.open(address)
             }
         case .share:
             // The share sheet gets the text of the platform whose 「分享到 Threads」 is beside it; not counted, nor which
             // app it hands the text to.
-            if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) { deps.share(text) }
+            if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) {
+                deps.share(text)
+            } else if finished == nil, screen.home != nil, let kept = deps.kept?.proof, let text = screens.shared(kept, page: proofAddress(kept.shortID)) {
+                deps.share(text)
+            }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
         case .report(let requestID): deps.openFeedback(requestID)
@@ -317,7 +344,22 @@ final class CardProofModel: ObservableObject {
         case .asked: notice = reminderScreens.fromNotification(snoozed: nil)
         case .snoozed(let settings): notice = reminderScreens.fromNotification(snoozed: settings)
         }
-        return screens.before(notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, busy: startTurnedAway, starting: starting)
+        // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
+        var reminder: String?
+        if let settings = deps.reminders.settings {
+            reminder = deps.reminders.notified ? deps.appCopy("settings.next_none") : reminderScreens.when.day(settings.next)
+        }
+        let state = Screens.HomeState(
+            notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, busy: startTurnedAway, starting: starting,
+            reminder: reminder, today: Self.taiwanDay(deps.flow.clock()))
+        return screens.home(deps.kept?.proof, state)
+    }
+
+    /// The day of `date` in Taiwan: the dates of the proof log are Taiwan's.
+    static func taiwanDay(_ date: Date) -> Day {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Taipei") ?? TimeZone(secondsFromGMT: 8 * 3600) ?? .current
+        return Day(date, calendar: calendar)
     }
 
     // The counts -------------------------------------------------------------------------
@@ -496,7 +538,7 @@ final class CardProofModel: ObservableObject {
             screen = read(reached: reading.reached, running: reading.running, stop: reading.stop)
             return
         }
-        guard (finished != nil && after == .hang) || hangingFromLimit, demoPlaying != playing else { return }
+        guard (finished != nil && after == .hang) || hangingFromLimit || hangingKept, demoPlaying != playing else { return }
         demoPlaying = playing
         if playing { demoPlayed = true }
         redraw()
@@ -531,7 +573,11 @@ final class CardProofModel: ObservableObject {
     /// The reminder changed, the link was copied, or another step is up:
     /// the screen that shows it is drawn again.
     private func redraw() {
-        if hangingFromLimit, let status {
+        // Forgotten meanwhile (the settings): nothing to hang.
+        if hangingKept, deps.kept?.proof == nil { hangingKept = false }
+        if hangingKept, let kept = deps.kept?.proof {
+            screen = screens.hangKept(kept, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+        } else if hangingFromLimit, let status {
             screen = screens.hangFromLimit(status, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         } else if let finished {
             screen = afterSending(finished)
@@ -575,6 +621,7 @@ final class CardProofModel: ObservableObject {
         after = .hang
         rehanging = false
         hangingFromLimit = false
+        hangingKept = false
         demoPlaying = false
         demoPlayed = false
         sensePlaying = false
@@ -584,6 +631,14 @@ final class CardProofModel: ObservableObject {
     }
 
     private func back() {
+        // The whole step 6 shown from the home screen: the home screen again.
+        if hangingKept {
+            hangingKept = false
+            copied = false
+            demoPlaying = false
+            screen = before()
+            return
+        }
         // The whole step 6 shown from step 4 on a day with 3 records: step 4 again.
         if hangingFromLimit, let status {
             hangingFromLimit = false
@@ -630,7 +685,9 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The card whose page the screen links to: the record's, or on step 4 the card's whose state was read.
-    private var proofShown: String? { finished?.done.shortID ?? (screen.step == 4 ? status?.shortID : nil) }
+    private var proofShown: String? {
+        finished?.done.shortID ?? (screen.step == 4 ? status?.shortID : nil) ?? (hangingKept || screen.home != nil ? deps.kept?.proof?.shortID : nil)
+    }
 
     // Tap 1 -------------------------------------------------------------------------
 
@@ -952,6 +1009,10 @@ final class CardProofModel: ObservableObject {
             // Set again from today, as last chosen, before the screen says when.
             await deps.reminders.cardProofDone()
             finished = (done, single)
+            // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
+            if let kept = deps.kept, kept.keep(done) {
+                Task { await kept.refresh() }
+            }
             // Everything withdrawn: nothing to hang, to be reminded of or to share.
             after = done.accounts.isEmpty ? .finish : .hang
             redraw()

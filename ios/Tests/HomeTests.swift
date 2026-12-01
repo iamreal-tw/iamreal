@@ -1,0 +1,264 @@
+import XCTest
+@testable import IamrealApp
+
+/// The home screen (#736; design/copy/app.md, 主畫面) and what the phone
+/// keeps for it (ADR-0016): where it is kept, what asking the server keeps,
+/// what the screen says of it.
+@MainActor
+final class HomeTests: XCTestCase {
+    private var copy: Copy!
+    private var appCopy: Copy!
+    private var screens: Screens!
+
+    override func setUpWithError() throws {
+        copy = Copy(json: try Repository.data("design/copy/card-proof.json"))
+        appCopy = Copy(json: try Repository.data("design/copy/app.json"))
+        screens = Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw")
+    }
+
+    private static let alice = KeptProof(
+        shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
+        face: nil, cardImageVersion: "0123456789ab", cardImage: Data([1, 2, 3]), cardImageOf: "0123456789ab")
+
+    // MARK: Where it is kept
+
+    func testTheFileIsLeftOutOfBackupsAndGoneWhenForgotten() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = FileKeptProofStore(directory: directory)
+        XCTAssertNil(store.load())
+        store.save(Self.alice)
+        XCTAssertEqual(store.load(), Self.alice)
+        let values = try store.file.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+        // Saved again: a new file, marked again.
+        var other = Self.alice
+        other.account = "bob"
+        store.save(other)
+        XCTAssertEqual(store.load()?.account, "bob")
+        XCTAssertEqual(try store.file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        store.forget()
+        XCTAssertNil(store.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
+    }
+
+    /// Nothing of the card: the file holds what the card's page shows anyone.
+    func testTheFileHoldsOnlyWhatTheCardPageShows() throws {
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Self.alice)) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "cardImage", "cardImageOf"])
+    }
+
+    // MARK: Asking the server
+
+    private final class Pages: CardPageBackend {
+        var page: Result<Data, Error>
+        var images: [Int: Data] = [:]
+        var asked: [String] = []
+
+        init(_ page: Result<Data, Error>) { self.page = page }
+
+        static func cards(_ cards: [[String: Any]]) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["cards": cards, "daily_limit": 3])
+        }
+
+        func cardPage(shortID: String) async throws -> Data {
+            asked.append("card-page \(shortID)")
+            return try page.get()
+        }
+
+        func cardImage(shortID: String, ordinal: Int) async throws -> Data {
+            asked.append("card-image \(shortID) \(ordinal)")
+            guard let image = images[ordinal] else { throw BackendFailure(code: "proof_unknown", requestID: nil) }
+            return image
+        }
+    }
+
+    private static func card(_ account: String, _ ordinal: Int, version: String = "0123456789ab", last: String = "2026-11-20") -> [String: Any] {
+        ["account": account, "ordinal": ordinal, "last_card_proof": last, "face": NSNull(), "card_image_version": version, "proofs_today": 0]
+    }
+
+    func testOpeningKeepsWhatWasKeptAndAsksNothing() {
+        let pages = Pages(.success(Pages.cards([])))
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
+        XCTAssertEqual(kept.proof, Self.alice)
+        XCTAssertEqual(pages.asked, [])
+    }
+
+    func testTheCardOfTheKeptOrdinalIsKept() async {
+        let pages = Pages(.success(Pages.cards([Self.card("bob", 3), Self.card("alice", 128, last: "2026-11-20")])))
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: pages)
+        let refreshed = await kept.refresh()
+        XCTAssertEqual(refreshed, .kept)
+        XCTAssertEqual(kept.proof?.account, "alice")
+        XCTAssertEqual(kept.proof?.lastCardProof, "2026-11-20")
+        // The same version of the image: not asked for again.
+        XCTAssertEqual(pages.asked, ["card-page 7K2Q9FM4XD"])
+        XCTAssertEqual(store.proof, kept.proof)
+    }
+
+    func testANewVersionOfTheImageIsFetched() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: "ba9876543210")])))
+        pages.images[128] = Data([9])
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
+        await kept.refresh()
+        XCTAssertEqual(pages.asked, ["card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"])
+        XCTAssertEqual(kept.proof?.cardImage, Data([9]))
+        XCTAssertEqual(kept.proof?.cardImageOf, "ba9876543210")
+        XCTAssertEqual(kept.proof?.cardImageVersion, "ba9876543210")
+    }
+
+    func testAnImageThatDidNotComeIsAskedForNextTime() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: "ba9876543210")])))
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
+        await kept.refresh()
+        XCTAssertEqual(kept.proof?.cardImage, Data([1, 2, 3]), "the old image stays until the new one comes")
+        XCTAssertEqual(kept.proof?.cardImageOf, "0123456789ab")
+        pages.images[128] = Data([9])
+        await kept.refresh()
+        XCTAssertEqual(kept.proof?.cardImage, Data([9]))
+    }
+
+    func testNoCardOfTheShortIDAnyMoreAndItIsForgotten() async {
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: Pages(.failure(BackendFailure(code: "proof_unknown", requestID: nil))))
+        let refreshed = await kept.refresh()
+        XCTAssertEqual(refreshed, .gone)
+        XCTAssertNil(kept.proof)
+        XCTAssertNil(store.proof)
+    }
+
+    func testAnotherOrdinalOnlyAndItIsForgotten() async {
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: Pages(.success(Pages.cards([Self.card("bob", 3)]))))
+        let refreshed = await kept.refresh()
+        XCTAssertEqual(refreshed, .gone)
+        XCTAssertNil(kept.proof)
+    }
+
+    func testNoAnswerAndWhatWasKeptStays() async {
+        for page: Result<Data, Error> in [.failure(BackendFailure(code: "network", requestID: nil)), .success(Data("{}".utf8)), .success(Pages.cards([["account": "ALICE!", "ordinal": 128, "last_card_proof": "2026-11-20"]]))] {
+            let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: Pages(page))
+            let refreshed = await kept.refresh()
+            XCTAssertEqual(refreshed, .failed)
+            XCTAssertEqual(kept.proof, Self.alice)
+        }
+    }
+
+    private static func done(_ accounts: [CardProofFlow.Account], ordinal: Int? = 129, shortID: String = "7K2Q9FM4XD") -> CardProofFlow.Done {
+        CardProofFlow.Done(
+            date: "2026-12-02", shortID: shortID, accounts: accounts, expected: [],
+            answer: CardProofFlow.Answer(seq: 1, recordHash: nil, ordinal: ordinal, cardImageVersion: "ba9876543210", kinds: nil, mismatches: []),
+            firstRecord: false)
+    }
+
+    func testACardProofDoneIsKeptInThePlaceOfWhatWas() {
+        let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: nil)
+        XCTAssertTrue(kept.keep(Self.done([CardProofFlow.Account(platform: "threads", username: "bob")], ordinal: 128)))
+        XCTAssertEqual(kept.proof?.account, "bob")
+        XCTAssertEqual(kept.proof?.lastCardProof, "2026-12-02")
+        XCTAssertEqual(kept.proof?.cardImageVersion, "ba9876543210")
+        XCTAssertEqual(kept.proof?.cardImage, Data([1, 2, 3]), "the same card: its image until the new one comes")
+        XCTAssertTrue(kept.keep(Self.done([CardProofFlow.Account(platform: "threads", username: "carol")], shortID: "A1B2C3D4E5")))
+        XCTAssertEqual(kept.proof?.shortID, "A1B2C3D4E5")
+        XCTAssertNil(kept.proof?.cardImage, "another card: none of the other's image")
+    }
+
+    func testEverythingWithdrawnAndNothingIsKept() {
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: nil)
+        XCTAssertFalse(kept.keep(Self.done([])))
+        XCTAssertNil(kept.proof)
+        XCTAssertNil(store.proof)
+    }
+
+    // MARK: The screen
+
+    private func state(_ today: Day = Day(2026, 11, 18), reminder: String? = nil, paused: Bool = false) -> Screens.HomeState {
+        Screens.HomeState(paused: paused, reminder: reminder, today: today)
+    }
+
+    func testWithoutAProofTheHomeScreenIsTheIntroduction() throws {
+        let screen = screens.home(nil, state())
+        guard case .intro(let intro) = screen.home else { return XCTFail("not the introduction") }
+        XCTAssertEqual(intro.title, "在 Threads 上證明你是台灣人")
+        XCTAssertEqual(intro.needed, ["自然人憑證的實體卡片", "卡片的 PIN 碼"])
+        XCTAssertEqual(intro.picture.link, "iamreal.tw/p/7K2Q9FM4XD")
+        XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
+        XCTAssertEqual(screen.buttons.first?.action, .start)
+        XCTAssertFalse(screen.inSteps)
+        XCTAssertEqual(screen.under.count, 3)
+        XCTAssertNotNil(screen.settings)
+    }
+
+    func testStoppedCardProofsAndTheMessageIsInThePlaceOfTheButton() {
+        let screen = screens.home(nil, state(paused: true))
+        XCTAssertEqual(screen.buttons, [])
+        XCTAssertTrue(screen.texts.contains(copy("before.paused")))
+    }
+
+    /// home.md's two lines are the app's (design/copy/app.md, 主畫面, 〈兩行介紹〉).
+    func testTheTwoLinesOfTheIntroductionAreHomeMDs() throws {
+        let home = try XCTUnwrap(String(data: try Repository.data("design/copy/home.md"), encoding: .utf8))
+        let section = try XCTUnwrap(home.components(separatedBy: "## 兩行介紹").dropFirst().first)
+        let block = try XCTUnwrap(section.components(separatedBy: "```").dropFirst().first)
+        let lines = block.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines, [appCopy("home.intro_1"), appCopy("home.intro_2")])
+    }
+
+    func testAProofKeptIsShownWithHowLongAgo() {
+        let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: "2027-02-08"))
+        guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
+        XCTAssertEqual(kept.checked, "上次用自然人憑證確認：12 天前")
+        XCTAssertFalse(kept.stale)
+        XCTAssertEqual(kept.card.action, .openProof)
+        XCTAssertEqual(screen.top?.label, "分享到 Threads")
+        XCTAssertEqual(screen.top?.action, .shareOn("threads"))
+        XCTAssertEqual(screen.beside?.action, .share)
+        XCTAssertEqual(kept.rows.map(\.button.label), ["更新島民證明", "放到 Threads 個人檔案", "提醒我更新"])
+        XCTAssertEqual(kept.rows.map(\.value), [nil, nil, "2027-02-08"])
+        XCTAssertEqual(screens.home(Self.alice, state(Day(2026, 11, 6))).home.flatMap { if case .kept(let k) = $0 { k.checked } else { nil } }, "上次用自然人憑證確認：今天")
+    }
+
+    func testMoreThanThreeMonthsAndUpdatingIsTheMainButton() {
+        let screen = screens.home(Self.alice, state(Day(2027, 2, 14)))
+        guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
+        XCTAssertTrue(kept.stale)
+        XCTAssertEqual(kept.checked, "上次用自然人憑證確認是 100 天前，超過建議的三個月")
+        XCTAssertNil(screen.top)
+        XCTAssertEqual(screen.buttons.map(\.label), ["更新島民證明"])
+        XCTAssertEqual(kept.rows.map(\.button.label), ["分享到 Threads", "放到 Threads 個人檔案", "提醒我更新"])
+        XCTAssertEqual(kept.rows.last?.value, "沒開")
+        // Ninety days is still within.
+        guard case .kept(let ninety) = screens.home(Self.alice, state(Day(2027, 2, 4))).home else { return XCTFail() }
+        XCTAssertFalse(ninety.stale)
+    }
+
+    func testSharingTheKeptProofPostsWhatStep8Does() {
+        let text = screens.shared(Self.alice, page: URL(string: "https://iamreal.tw/p/7K2Q9FM4XD")!)
+        XCTAssertEqual(text, copy("done.share_text", ["platform": "Threads", "account": "@alice", "ordinal": "128"]) + "\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=0123456789ab")
+    }
+
+    func testTheSettingsHaveTheProofsRowsOnlyWhenOneIsKept() {
+        let reminders = ReminderScreens(appCopy: appCopy)
+        XCTAssertNil(reminders.settings(nil, notified: false, version: "dev").proof)
+        let proof = reminders.settings(nil, notified: false, version: "dev", kept: Self.alice).proof
+        XCTAssertEqual(proof?.title, "這支手機記著的島民證明")
+        XCTAssertEqual(proof?.switchAccount, "改成別的帳號")
+        XCTAssertEqual(proof?.withdraw, "拿掉 @alice")
+        XCTAssertEqual(proof?.forget, "讓這支手機忘記這張島民證明")
+    }
+
+    func testTheKeptProofsHangingIsStep6Whole() {
+        let screen = screens.hangKept(Self.alice, copied: false)
+        XCTAssertFalse(screen.inSteps)
+        XCTAssertEqual(screen.buttons.map(\.action), [.back])
+        XCTAssertTrue(screen.texts.contains { $0.contains("7K2Q9FM4XD") })
+    }
+
+    func testDaysAreCountedByTheCalendar() {
+        XCTAssertEqual(Screens.days(since: "2026-11-06", to: Day(2026, 11, 18)), 12)
+        XCTAssertEqual(Screens.days(since: "2026-02-28", to: Day(2026, 3, 1)), 1)
+        XCTAssertEqual(Screens.days(since: "2026-12-03", to: Day(2026, 12, 2)), 0)
+        XCTAssertNil(Screens.days(since: "not a day", to: Day(2026, 12, 2)))
+    }
+}
