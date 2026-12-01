@@ -302,12 +302,14 @@ describe("a code", () => {
     assert.ok(new Set(codes).size > 1, codes.join(" "));
   });
 
-  test("a mail that fails does not take away a code asked for since, whose mail went", async () => {
+  test("a mail that fails takes away its own code and no other", async () => {
     await signUp();
+    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
     const code = await askCode();
     await studio.failMail(true);
-    assert.equal((await post("/login", { email: "bob@example.com" })).status, 503, "another email's mail fails");
+    assert.equal((await post("/login", { email: "bob@example.com" })).status, 503, "another email's mail of a code fails");
     await studio.failMail(false);
+    assert.deepEqual((await studio.stored()).codes.map((c) => c.email), [ALICE.email], "the code whose mail failed is gone, the other is kept");
     assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
   });
 
