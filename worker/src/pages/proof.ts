@@ -10,7 +10,8 @@ import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { INTRO, TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
-import { type CardFace, ISLAND_FACE, claimSentence, faceCredit, proofCard } from "./proof-card.ts";
+import { faceCredit } from "./face-credit.ts";
+import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
