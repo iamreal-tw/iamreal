@@ -5,6 +5,8 @@
 //   /p/…              the page of a card (design/copy/proof-page.md)
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
+//   /faces/….png      the picture of a card's face, as the page of a card
+//                     shows it (faces.ts; README.md, "卡面的清單")
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
