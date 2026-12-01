@@ -64,19 +64,11 @@ for (const [which, sheet] of SHEETS) {
   });
 }
 
-test("the one thing that moves by itself: the home page's 你 pulses --pulse-count times of --pulse-duration, then stops; still from the start for reduced motion", () => {
-  // design/DESIGN.md, 動態. Every animation of the sheet, and every place one is set.
+test("nothing of the visitors' pages moves by itself in the style sheet: the demonstrations of hanging a proof are the player's", () => {
+  // design/DESIGN.md, 動態. Every place the sheet sets an animation.
   const animations = [...css.matchAll(/([^{}]+)\{[^}]*?\banimation(-name)?\s*:\s*([^;}]+)/g)].map((m) => [m[1]!.trim(), m[3]!.trim()]);
-  const moving = animations.filter(([, value]) => value !== "none");
-  assert.equal(moving.length, 1, `one animation: ${JSON.stringify(animations)}`);
-  const [selector, value] = moving[0]!;
-  assert.match(selector!, /^body\.home .*\.pulse$/, "on the first screen's 你");
-  const name = /^([a-z-]+) /.exec(value!)?.[1] ?? "";
-  assert.deepEqual(value!.split(/\s+/).filter((w) => w.startsWith("var(")).sort(), ["var(--pulse-count)", "var(--pulse-duration)"], "its length and how many times, from the tokens");
-  assert.match(css, new RegExp(`@keyframes ${name}\\s*\\{`), `the sheet has @keyframes ${name}`);
-  // For reduced motion, the same element does not move at all.
-  const reduced = new RegExp(`@media ${REDUCED_MOTION.replace(/[()]/g, "\\$&")}\\s*\\{\\s*${selector!.replace(/[.()]/g, "\\$&")}\\s*\\{\\s*animation:\\s*none;?\\s*\\}\\s*\\}`);
-  assert.match(css, reduced, "reduced motion: no animation");
+  assert.deepEqual(animations.filter(([, value]) => value !== "none"), []);
+  assert.ok(!/@keyframes/.test(css), "no @keyframes");
 });
 
 test("the headings' typeface is the subset the site sends, under the name --font-display gives first", () => {
@@ -95,7 +87,7 @@ test("how to check a proof is laid out in ink, text, secondary, line, soft and t
   // design/DESIGN.md, 顏色: a page where visitors judge an account; check.md, 示意圖. Its link is a link's colour, from the rule of every <a>, not from these.
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /body\.check\b/.test(m[1]!));
   assert.ok(rules.length > 10, "the sheet lays the page out");
-  const colours = new Set(rules.flatMap((m) => [...m[2]!.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((v) => v[1]!)).filter((name) => !/^--(font|size|weight|leading|gutter|section|column|max|measure|button|radius|min|focus|dot-pitch|pulse)/.test(name)));
+  const colours = new Set(rules.flatMap((m) => [...m[2]!.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((v) => v[1]!)).filter((name) => !/^--(font|size|weight|leading|gutter|section|column|max|measure|button|radius|min|focus|dot-pitch)/.test(name)));
   assert.deepEqual([...colours].filter((c) => !["--bg", "--ink", "--text", "--mute", "--line", "--soft"].includes(c)), []);
   assert.ok(colours.has("--ink"), "its lines and headings are in ink");
   assert.ok(colours.has("--soft"), "the pictures are on the soft grey");

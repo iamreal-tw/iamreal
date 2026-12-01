@@ -367,7 +367,7 @@ describe("the proof log page", () => {
     const root = await publishG3(worker);
     const card = cardStarting(CARD_A);
     wantLines((await getPage(worker, "/threads/@alice")).page, [noCard()]);
-    wantLines((await getPage(worker, "/proof-log")).page, ["現在有 0 張島民證明"]);
+    wantLines((await getPage(worker, "/proof-log")).page, ["現在有 0 張寫著 Threads 帳號的島民證明"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     wantLines((await getPage(worker, "/threads/@alice")).page, ["有 1 張自然人憑證", "島民編號 7K2Q9FM4XD 開頭 看這張島民證明 2026-11-20 起 上次過卡 今天"]);
     wantLines((await getPage(worker, "/proof-log")).page, [wholePage("1,284", "1", "1,031", "1").find((l) => l.startsWith("現在有"))!, row("2026-11-20", CARD_A, "新宣告")]);
@@ -375,7 +375,7 @@ describe("the proof log page", () => {
     wantLines((await getPage(worker, "/threads/@alice")).page, [noCard()]);
     wantLines((await getPage(worker, "/threads/@bob")).page, ["有 1 張自然人憑證"]);
     const proofLog = (await getPage(worker, "/proof-log")).page;
-    wantLines(proofLog, ["現在有 1 張島民證明", row("2026-11-20", CARD_A, "更換"), row("2026-11-20", CARD_A, "新宣告")]);
+    wantLines(proofLog, ["現在有 1 張寫著 Threads 帳號的島民證明", row("2026-11-20", CARD_A, "更換"), row("2026-11-20", CARD_A, "新宣告")]);
   });
 
   test("with an object that answers nothing, the page is 500, and a lookup that goes to a page of an account is answered without it", async () => {

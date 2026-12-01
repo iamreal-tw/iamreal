@@ -1,5 +1,6 @@
 // The pictures of the pages that teach (design/copy/hang.md, 示意圖;
-// design/copy/check.md, 示意圖): a rounded panel on the soft grey, its title
+// design/copy/check.md, 示意圖; the profile is the home page's first screen's
+// too, design/copy/home.md): a rounded panel on the soft grey, its title
 // a small line, its pieces drawn with the style sheet's classes and hidden
 // from a screen reader, which is told the picture in words instead. No
 // image, no inline style.
@@ -28,17 +29,17 @@ export interface Profile {
   name: string | null;
   /** The account, with its @. */
   account: string;
-  /** The link under the bio, written without https://, and the label of the frame around it if it has one. */
-  link?: { address: string; found?: string };
-  /** The number of followers as words, or null for a grey bar in its place. */
-  followers: string | null;
+  /** The link under the bio, written without https://; the label of the frame around it if it has one; `framed` for the frame with no label (home.md, 第一屏). */
+  link?: { address: string; found?: string; framed?: boolean };
+  /** The number of followers as words, null for a grey bar in its place, or none of the two for a profile that ends at its link. */
+  followers?: string | null;
   /** The two buttons under the profile, the left one 編輯個人檔案 marked as where to press with this label (hang.md, 圖 1). */
   edit?: string;
 }
 
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {
-  const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined ? "" : " boxed"}"><span class="link-icon"></span>${p.link.address}</p>
+  const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}"><span class="link-icon"></span>${p.link.address}</p>
 ${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
 `}`;
   return html`<div class="profile">
@@ -46,7 +47,7 @@ ${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
 <span class="avatar"></span>
 <span class="bio"></span>
 <span class="bio short"></span>
-${link}${p.followers === null ? html`<span class="followers blank"></span>` : html`<p class="followers">${p.followers}</p>`}
+${link}${p.followers === undefined ? html`` : p.followers === null ? html`<span class="followers blank"></span>` : html`<p class="followers">${p.followers}</p>`}
 ${p.edit === undefined ? html`` : html`<p class="buttons"><span class="press">編輯個人檔案</span><span class="blank"></span></p>
 ${tag(p.edit, "press")}
 `}</div>`;
