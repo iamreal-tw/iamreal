@@ -88,7 +88,7 @@ ${COMMENTS.map((c) => html`<li>${hidden("avatar")}<span class="said">${hidden("w
 <h2 class="kicker">我們一起，能改變什麼？</h2>
 <p class="heading"><span class="line">越多人取得島民證明，</span><span class="line">我們就多一份可以驗證的資訊。</span></p>
 <figure class="grow">
-<p class="sr">同一串留言的示意，畫了三次：現在，六則留言裡有一則的旁邊有島民證明；更多人取得之後，有三則；再更多，有五則。</p>
+<p class="sr">同一串留言的示意，畫了三次：現在，六則留言裡有一則的旁邊有島民證明；更多人取得之後，有三則；再更多人取得之後，有五則。</p>
 <div class="threads" aria-hidden="true">
 ${THREADS.map(thread)}
 </div>
