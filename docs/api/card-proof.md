@@ -643,17 +643,20 @@ members of a count and which counts are taken are in
 ## `GET /api/v1/faces`
 
 The faces a card can be drawn with (#687), as the screens of choosing one
-show them: every face of the list, the categories and the row under
-"你的島民證明" (#736, 定了的, 19 and 20). Which categories there are, in
-what order, and which faces the row has are data the server gives, so they
-change without a new app.
+show them: every face of the list with its count of the vote on card faces,
+the categories and the row under "你的島民證明" (#736, 定了的, 19 and 20;
+#747, 定了的, 9 and 11). Which categories there are, in what order, and
+which faces the row has are data the server gives, so they change without a
+new app.
 
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png"}],
-   "categories":[{"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
-   "row":["black-bear"]}
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png","votes":128}],
+   "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
+                 {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
+   "row":["black-bear"],
+   "vote":{"month":"2026-12","counted_on":"2026-12-10"}}
   ```
 
   - `faces`: every face listed now, in ascending order of `code`. `code` is
@@ -663,15 +666,35 @@ change without a new app.
     address, or `null`; `thumbnail` is the path on this site of a picture of
     the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
     thumbnail's path never changes (`Cache-Control: public,
-    max-age=31536000, immutable`).
+    max-age=31536000, immutable`). `votes` is the face's count of the
+    month `vote.month`: the number of cards whose last ballot of that month
+    names it (`spec/ballot.md`, "Counting"; `ballots.md`), 0 for none.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
-    be in several. A category with no face listed now is left out.
+    be in several. A category with no face listed now is left out. The first
+    is always `popular`, "熱門", which the server makes from the counts:
+    every face of `faces`, by `votes`, the most first; faces with as many,
+    by their count of the month before `vote.month`, the most first; then
+    the face listed most recently first (#747, 定了的, 9). No other category,
+    and not `row`, depends on the counts: they are the maintainer's.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
-  - A face that was unlisted is in none of them; the cards that chose it are
-    drawn with the default face.
+  - `vote`: which counts these are. `month` is the month (`YYYY-MM`, in
+    Taiwan) the counts are of; `counted_on` the date (`YYYY-MM-DD`, in
+    Taiwan) they were made on, or `null` before the server first made them,
+    when every face has 0.
+  - **The counts are made once a day**, not as ballots come in: at the
+    start of each date in Taiwan, when the proof log is published, the
+    server counts every ballot it has kept so far of the month (`month`
+    then becomes the new date's month: on the first of a month, the counts
+    start again from the ballots of that month). Until then this endpoint
+    gives the counts made the date before. They are the server's own
+    counts: the result anyone can count again is the one published after
+    the month ends (`ballots.md`).
+  - A face that was unlisted is in none of them, `popular` included; the
+    cards that chose it are drawn with the default face. The ballots for it
+    are kept, and are counted again if it is listed again.
 - The same for every device: `Cache-Control: public, max-age=300`, so a face
-  listed or unlisted shows within five minutes.
+  listed or unlisted, or the counts of a new date, show within five minutes.
 - Errors: `429` `rate_limited`, counted with the public reads ("Rules for
   every endpoint").
 
@@ -681,7 +704,8 @@ that is not in `faces` is left out. It decides nothing with it: which face a
 card has is the server's to draw.
 
 - **A field it does not know**, in the response or in a face or a category:
-  the device ignores it.
+  the device ignores it. A device made before `votes`, `vote` and `popular`
+  shows "熱門" as one more category, the first, and ignores the rest.
 
 ## `POST /api/v1/face-preview`
 

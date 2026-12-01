@@ -195,3 +195,20 @@ export function facesOfLines(text: string): Face[] {
   }
   return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }
+
+/** The code and the name of the category the server makes, "熱門" (#747, 定了的, 9): no category of the maintainer's has the code. */
+export const POPULAR = { code: "popular", name: "熱門" } as const;
+
+/**
+ * The faces of "熱門" in their order (#747, 定了的, 9): by `votes`, this
+ * month's counts, the most first; of faces with as many, by `monthBefore`,
+ * the month before's, the most first; of those, the face listed last
+ * first; then by code. A face missing from a count has none. Every face of
+ * `faces` is there, and no other.
+ */
+export function popularOrder(faces: readonly Face[], votes: Readonly<Record<string, number>>, monthBefore: Readonly<Record<string, number>>): string[] {
+  const count = (counts: Readonly<Record<string, number>>, code: string): number => (Object.hasOwn(counts, code) ? counts[code]! : 0);
+  return [...faces]
+    .sort((a, b) => count(votes, b.code) - count(votes, a.code) || count(monthBefore, b.code) - count(monthBefore, a.code) || (a.listedAt === b.listedAt ? 0 : a.listedAt < b.listedAt ? 1 : -1) || (a.code < b.code ? -1 : 1))
+    .map((f) => f.code);
+}

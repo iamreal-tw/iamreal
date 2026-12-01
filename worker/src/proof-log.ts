@@ -24,6 +24,8 @@
 //                ADR-0042): no part of the proof log, and nothing of the
 //                proof log is read or written for one, but the challenge
 //                and the newest CRLs
+//   ballot_counts, ballots_counted
+//                the counts of the vote, made once a day (ballot-table.ts)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -48,7 +50,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { monthInTaiwan } from "./ballot-submission.ts";
-import { BALLOT_TABLE, ballotsOf, keepBallot } from "./ballot-table.ts";
+import { BALLOT_COUNT_TABLES, BALLOT_TABLE, type BallotCounts, ballotCounts, ballotsOf, countBallots, countedOn, keepBallot } from "./ballot-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -268,6 +270,8 @@ const TABLES: readonly string[] = [
   REBUILD_STATE_TABLE,
   // The ballots (ballot-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
   BALLOT_TABLE,
+  // The counts of the vote (ballot-table.ts), which came with the daily counts, with SCHEMA_VERSION unchanged.
+  ...BALLOT_COUNT_TABLES,
   // What each challenge that was submitted was first submitted as, "record" or "ballot" (`#countSubmission`): a row
   // from the first submission that counted until the challenge is deleted. It came with the ballots, with
   // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
@@ -1830,9 +1834,48 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
+  /**
+   * Counting the ballots, once for each date in Taiwan (#747, 定了的, 6):
+   * due when the date after the last count begins, the same moment as the
+   * publication of the proof log, and at once if the object never counted.
+   * The counts are of every ballot kept so far of this month's vote scope
+   * and of the month before's (ballot-table.ts, `countBallots`); the list
+   * of faces reads them until the next date's (`ballotCounts`), never the
+   * ballots themselves.
+   *
+   * A piece of its own, beside the publication of the proof log: neither
+   * waits for the other, and the counts are made while the proof log is
+   * paused or rebuilt, as they read nothing of it. Nothing in it waits, so
+   * the counts are of one moment, and nothing else writes them: no retry.
+   */
+  #dailyBallotCount: TimedWork = {
+    due: () => {
+      const last = countedOn(this.ctx.storage.sql);
+      if (last === null) return 0;
+      const day = parseDay(last);
+      if (day === null) throw new Error("ballots_counted: a date is not a date");
+      return startOfTaiwanDay(day + 1);
+    },
+    run: (time) => {
+      const date = formatDay(taiwanDay(time));
+      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, date));
+    },
+  };
+
+  /**
+   * The counts of the vote as last made (`#dailyBallotCount`), which the
+   * list of faces gives (api.ts, `GET /api/v1/faces`): of which month, on
+   * which date, each face's count that month and the month before. Before
+   * the object first counts, none, for this month in Taiwan.
+   */
+  ballotCounts(): BallotCounts {
+    this.#checkTables();
+    return ballotCounts(this.ctx.storage.sql, monthInTaiwan(now().getTime()));
+  }
+
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyBallotCount];
   }
 
   /**
