@@ -339,7 +339,7 @@ describe("hanging a proof on a profile", () => {
     assert.match(css, /body\.hang \.shot \.clip \{\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;\s*\}/);
   });
 
-  test("/hang without a proof: the page from the home page, a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
+  test("/hang without a proof: a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page: whole } = await getPage(worker, "/hang");
     assert.equal(status, 200);

@@ -512,7 +512,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
 | `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
 | `/llms.txt` | 給 AI 程式助理的索引（`design/copy/developers.md`「llms.txt」，格式照 <https://llmstxt.org/>）：純文字（`text/plain; charset=utf-8`），每個網站都是同一份，寫正式網站的網址；不是頁面，不送使用統計。由 Worker 送、不放 Static Assets，所以 WAF 的限流規則照樣算它，不用加排除 | Worker 產生，不問證明紀錄 |
-| `/hang` | 掛上去，沒有帶著一張島民證明時（`design/copy/hang.md`「從首頁點進來時」）；短編號對不到島民證明時轉到這裡 | Worker 產生，不問證明紀錄 |
+| `/hang` | 掛上去，沒有帶著一張島民證明時（`design/copy/hang.md`「沒有帶著島民證明時」）；`/hang/<短編號>` 對不到一張有 Threads 帳號的島民證明時轉到這裡 | Worker 產生，不問證明紀錄 |
 | `/hang/<短編號>` | 掛上去，帶著一張島民證明（`design/copy/hang.md`） | Worker 產生，短編號讀得成才問證明紀錄 |
 | `/copy.js` | 複製按鈕的程式，只有 `/faq`、`/verify` 和 `/hang/<短編號>` 載入；在常見問題上也展開網址指到的那一題 | Static Assets 直接送 `site/copy.js`，不跑 Worker |
 | `/demo.js` | 掛上去的示範的播放程式（`design/copy/hang.md`「示範」），只有 `/hang` 和 `/hang/<短編號>` 載入 | Static Assets 直接送 `site/demo.js`，不跑 Worker |
