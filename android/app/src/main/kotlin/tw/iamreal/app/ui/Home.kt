@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,9 +53,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -195,7 +194,9 @@ private val CARD_IN_IMAGE = Rect(158f / 1200, 36f / 630, 1042f / 1200, 594f / 63
  */
 @Composable
 private fun HomePicture(a: Copy, domain: String) {
-    val card = ImageBitmap.imageResource(R.raw.home_card)
+    // From raw/, where the build puts it byte for byte (README.md, "內建的檔案"), not from drawable/.
+    val resources = LocalContext.current.resources
+    val card = remember(resources) { resources.openRawResource(R.raw.home_card).use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
     // Where the link's frame and the card's image are, in the picture: the two lines join them.
     var whole by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var frame by remember { mutableStateOf<LayoutCoordinates?>(null) }
