@@ -3,7 +3,7 @@
 // (worker/src/pages/html.ts), which escapes it. No page has a script or an
 // inline style (headers.ts).
 import { Html, html } from "../../worker/src/pages/html.ts";
-import type { Account } from "./accounts.ts";
+import type { Account } from "./account.ts";
 import type { StudioSetting } from "./setting.ts";
 
 /** The most characters of a name works are signed with. */

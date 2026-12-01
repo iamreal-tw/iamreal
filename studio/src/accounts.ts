@@ -27,6 +27,7 @@
 // nothing here reads a clock but the alarm, which sweeps once a day.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import type { Account, AccountState, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -37,23 +38,6 @@ export const CODE_TRIES = 5;
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long an account that was not approved is kept: 30 days. */
 export const PENDING_MS = 30 * 24 * 60 * 60 * 1000;
-
-/** The states of an account. This Worker makes pending ones only; the review pages change them. */
-export type AccountState = "pending" | "approved" | "disabled";
-
-/** An account, as the pages show it to its own designer. */
-export interface Account {
-  readonly email: string;
-  readonly name: string;
-  readonly link: string;
-  readonly state: AccountState;
-}
-
-/** What the sign-up form said besides the email. */
-export interface Signup {
-  readonly name: string;
-  readonly link: string;
-}
 
 /**
  * What came of asking for a code: over one of the day's limits, and nothing

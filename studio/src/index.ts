@@ -23,7 +23,8 @@
 // STUDIO_ROUTES is every path there is, and ANSWERS has an answer for each
 // and no other; test/studio.test.ts goes through each of them.
 import { now } from "#target";
-import { SESSION_MS, type Signup, accountsOf } from "./accounts.ts";
+import type { Signup } from "./account.ts";
+import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";

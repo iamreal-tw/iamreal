@@ -47,7 +47,7 @@ export class Accounts extends DeployedAccounts {
 const done = (): Response => new Response(null, { status: 204 });
 
 export default {
-  async fetch(request, env, ctx): Promise<Response> {
+  async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     const laid = { ...env, ...testSettings, MAIL: mail } as unknown as Env;
@@ -77,6 +77,6 @@ export default {
       }
       return new Response("no such door\n", { status: 404 });
     }
-    return worker.fetch(request as never, laid, ctx);
+    return worker.fetch(request as never, laid);
   },
 } satisfies ExportedHandler<Env>;

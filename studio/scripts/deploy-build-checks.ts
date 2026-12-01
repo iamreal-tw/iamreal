@@ -16,7 +16,8 @@
 //   no build command, no route, no workers.dev address, no service binding
 //   and no secret store.
 // - The build holds nothing of the test build (`checkNothingOfTheTestBuild`)
-//   and no address but its own and the site's (`checkAddresses`).
+//   and no address but its own and the site's, and asks no host for
+//   anything (`checkAddresses`).
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { dirname } from "node:path";
@@ -111,12 +112,17 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 }
 
 /**
- * The addresses written in the build are none: the studio's own and the
- * site's are made from the setting, and the code asks no other host for
- * anything. (`cloudflare:workers` and the like are not addresses.)
+ * The addresses written in the build, exactly: the studio's own, in the
+ * mails, and the site's privacy statement, on the sign-up page, both made
+ * from the setting (`checkConfiguration` holds its two domains). The code
+ * names no other host, and asks none for anything.
  */
+export const ADDRESSES: readonly string[] = ["https://${setting.host}", "https://${setting.site}/privacy#designers"];
+
 export function checkAddresses(b: BuildContents): void {
-  assert.deepEqual(urlsIn(b.code), [], "the deploy build names no address");
+  assert.deepEqual(urlsIn(b.code), ADDRESSES, "the addresses the deploy build names");
+  // The one `fetch(` of the build is the handler's own, `async fetch(request, env)`.
+  assert.ok(!/(?<!async )\bfetch\(/.test(b.code), "the deploy build asks no host for anything: it calls no fetch(");
 }
 
 /** Every check of a deploy build in `dir`, with what wrangler printed when it made it. */

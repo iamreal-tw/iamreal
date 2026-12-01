@@ -6,11 +6,11 @@
 // holder's, nor the other way round.
 //
 // What a request is counted as is the back end's own reading of an address
-// (worker/src/rate-limit.ts, `networkOf`): an IPv4 address by itself, an
+// (worker/src/network.ts, `networkOf`): an IPv4 address by itself, an
 // IPv6 address by its /64. A request without an address, or from this
 // computer itself, is not counted. Nothing is written for a request that is
 // turned away, and nothing here keeps an address.
-import { networkOf } from "../../worker/src/rate-limit.ts";
+import { networkOf } from "../../worker/src/network.ts";
 
 /** The classes of request that are counted apart. */
 export type RateClass = "studio" | "codes";
