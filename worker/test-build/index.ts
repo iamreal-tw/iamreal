@@ -50,6 +50,8 @@ import { type ApiParts, api, isApiPath } from "../src/api.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
+import type { FaceFields } from "../src/face-list.ts";
+import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
 import worker from "../src/index.ts";
@@ -59,7 +61,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
-import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
+import { now, setTestAccessCerts, setTestChosenFace, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
 
@@ -214,6 +216,26 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+
+/**
+ * The object of the list of faces: the deployed one, whose writes to the
+ * data bucket a test can make fail (`PUT /__test/faces/fail-writes`), as the
+ * switch's above. Kept in memory.
+ */
+export class Faces extends DeployedFaces {
+  #failWrites: false | "before" | "after" = false;
+
+  protected override get bucket(): R2Bucket {
+    const real = super.bucket;
+    if (this.#failWrites === "before") return failingBucket(real);
+    if (this.#failWrites === "after") return writtenThenFailingBucket(real);
+    return real;
+  }
+
+  testFailWrites(fails: false | "before" | "after"): void {
+    this.#failWrites = fails;
+  }
+}
 
 /** Whether every call to the admin switch's object is turned away as overloaded, as the test chose (`PUT /__test/card-proofs-switch-overloaded`). */
 let cardProofsSwitchOverloaded = false;
@@ -740,6 +762,18 @@ export default {
    *   last asked.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
+   * - `POST /__test/faces/list` with a picture as its body and, in the header
+   *   `X-Face`, `{fields, categories}` as JSON (URI-encoded): lists a face by
+   *   the one action that does (src/faces.ts, `listFace`) and answers what it
+   *   came to. `GET /__test/faces` answers everything the object of the list
+   *   keeps; `POST /__test/faces/setting` with `{category}`,
+   *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
+   *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
+   *   list it again: what the admin's page of faces asks of the object.
+   *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
+   *   card of that scoped ID chose that face, or with null none (#725 is to
+   *   let a card holder choose). `PUT /__test/faces/fail-writes` with
+   *   `before`, `after` or `false`, as the switch's.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
    *   Access team domain's certs answer (test-build/target.ts), the keys the
    *   admin trusts (src/admin/access.ts). `GET` answers the addresses the
@@ -798,6 +832,34 @@ export default {
       const fails = await request.text();
       await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
       return done();
+    }
+    if (route === "PUT /__test/faces/fail-writes") {
+      const fails = await request.text();
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
+      return done();
+    }
+    if (route === "PUT /__test/faces/chosen") {
+      const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
+      setTestChosenFace(scoped_id, face);
+      return done();
+    }
+    if (route === "POST /__test/faces/list") {
+      // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
+      const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
+      return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
+    }
+    if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
+    if (route === "POST /__test/faces/setting") {
+      const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; remove_category?: string; row?: string[]; default?: string | null };
+      const faces = facesOf(deployedEnv);
+      if (set.category !== undefined) return json(await faces.setCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
+      if (set.remove_category !== undefined) return json(await faces.removeCategory(set.remove_category));
+      if (set.row !== undefined) return json(await faces.setRow(set.row));
+      return json(await faces.setDefault(set.default ?? null));
+    }
+    if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
+      const code = await request.text();
+      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code)));
     }
     const env = testEnv(deployedEnv);
     if (route === "POST /__test/counts/alarm") {

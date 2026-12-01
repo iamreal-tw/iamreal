@@ -84,7 +84,8 @@ p { margin: 0 0 8px; }
 .bar-in > a { color: var(--ink); font-weight: var(--weight-heading); text-decoration: none; }
 .bar-in > a:hover { color: var(--ink); text-decoration: underline; }
 .host { color: var(--mute); font-family: var(--font-mono); font-size: var(--size-small); }
-.bar-in > a.side { margin-left: auto; color: var(--text); font-weight: normal; }
+.bar-in > a.side { margin-left: auto; }
+.bar-in > a.side, .bar-in > a.side ~ a { color: var(--text); font-weight: normal; }
 main { padding-top: 32px; padding-bottom: 64px; }
 
 /* A state, as a label: red for what is to be handled, grey for what is not. */
@@ -171,6 +172,14 @@ table.device th { width: 9em; padding-right: 16px; color: var(--mute); font-weig
 .screenshots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin: 0; }
 .screenshots img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 
+/* The page of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
+ul.faces { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 20px; }
+.face { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.face img { display: block; width: 100%; height: auto; aspect-ratio: 85.6 / 54; border-radius: 4.2% / 6.66%; border: 1px solid var(--line); }
+.face.unlisted img { opacity: 0.45; }
+.face form { margin-top: 8px; }
+input[type="file"] { width: 100%; min-height: var(--min-target); font: inherit; }
+
 /* The forms. */
 fieldset { border: none; margin: 0 0 16px; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 8px; color: var(--mute); font-size: var(--size-small); }
@@ -240,6 +249,7 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   body { font-size: var(--size-body-phone); }
   .one { gap: 32px; }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .face { grid-template-columns: minmax(0, 1fr); }
   button { width: 100%; }
 }
 `;

@@ -37,6 +37,20 @@ export function setTestClock(ms: number): void {
   testClock = ms;
 }
 
+/** The face each card chose, as the test set it (`PUT /__test/faces/chosen`), by scoped ID. */
+const testChosenFaces = new Map<string, string>();
+
+/** In place of the deployed Worker's none: the face the test set for the card. */
+export function chosenFace(scopedId: string): Promise<string | null> {
+  return Promise.resolve(testChosenFaces.get(scopedId) ?? null);
+}
+
+/** From now on the card of `scopedId` chose the face `code`, or with null none. */
+export function setTestChosenFace(scopedId: string, code: string | null): void {
+  if (code === null) testChosenFaces.delete(scopedId);
+  else testChosenFaces.set(scopedId, code);
+}
+
 /** The certs the test set (`PUT /__test/access-certs`): the team domain's keys, as the test's own. None until then. */
 let testAccessCerts: unknown = { keys: [] };
 /** Every address the admin asked for the keys at, since the test last looked (`GET /__test/access-certs`). */
