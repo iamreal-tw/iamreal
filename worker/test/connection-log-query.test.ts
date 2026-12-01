@@ -41,11 +41,17 @@ const ENTRIES: readonly Entry[] = [
   made("2026-11-22T12:00:00.000Z", "0000000000000006", A, LAPTOP, { status: 201, seq: 10 }),
 ];
 
+/** The entries of two ballots, in the keys ballotEntryOf writes (src/connection-log.ts): no device ID, no `seq`, no body. */
+const BALLOTS: readonly Entry[] = [
+  { request_id: "0000000000000007", time: "2026-11-26T01:00:00.000Z", result: 201, ip: A, country: null, asn: null },
+  { request_id: "0000000000000008", time: "2026-11-26T02:00:00.000Z", result: 400, error: "proof", ip: A, country: null, asn: null },
+];
+
 before(async () => {
   worker = await startWorker();
   await worker.emptyConnectionLog();
   // Written out of order: the query lists each day's keys, and sorts what it found.
-  for (const e of [...ENTRIES].reverse()) await worker.putInConnectionLogBucket(keyOf(e), JSON.stringify(e));
+  for (const e of [...ENTRIES, ...BALLOTS].reverse()) await worker.putInConnectionLogBucket(keyOf(e), JSON.stringify(e));
   // Something else in the bucket, not under connection/: never read.
   await worker.putInConnectionLogBucket("counts/2026-11-20/x.json", '{"not":"an entry"}');
 });
@@ -83,6 +89,17 @@ test("by result: accepted, refused, a status, an error code", async () => {
   assert.deepEqual(await ids({ result: "409" }), ["2"]);
   assert.deepEqual(await ids({ result: "proof" }), ["4"]);
   assert.deepEqual(await ids({ result: "daily_limit" }), []);
+});
+
+test("the entries of ballots (ADR-0042): a kept one is accepted and a refused one refused, though neither has a `seq`; no device ID finds them", async () => {
+  const day = { from: "2026-11-26", to: "2026-11-26" };
+  assert.deepEqual(await ids({ ...day }), ["7", "8"]);
+  assert.deepEqual(await ids({ ...day, result: "accepted" }), ["7"]);
+  assert.deepEqual(await ids({ ...day, result: "refused" }), ["8"]);
+  assert.deepEqual(await ids({ ...day, result: "proof" }), ["8"]);
+  assert.deepEqual(await ids({ ...day, ip: A }), ["7", "8"]);
+  assert.deepEqual(await ids({ ...day, device: PHONE }), []);
+  assert.deepEqual(JSON.parse(lineOf(BALLOTS[0]!, true)), BALLOTS[0]);
 });
 
 test("by IP address: exactly that address, IPv4 or IPv6", async () => {

@@ -120,7 +120,8 @@
         { "name": "RATE_CHALLENGES", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_CARD_STATE", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_RECORDS", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_CARD_FACE", "namespace_id": "1008", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_BALLOTS", "namespace_id": "1008", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_FACE", "namespace_id": "1009", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_PUBLIC_READS", "namespace_id": "1004", "simple": { "limit": 180, "period": 60 } },
         { "name": "RATE_PAGES", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } },
         { "name": "RATE_COUNTS", "namespace_id": "1006", "simple": { "limit": 120, "period": 60 } },
@@ -156,6 +157,10 @@
         // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day
         // is full, and back; the next deploy writes this file's value over the dashboard's.
         "TEST_DAILY_LIMIT": "20",
+        // The most ballots of one card the back end keeps with one date (ADR-0042; README.md, "收票"): a whole number,
+        // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
+        // setting. Changed on Cloudflare's dashboard like the one above; the next deploy writes this file's value over it.
+        "TEST_BALLOT_DAILY_LIMIT": "20",
         // How many counts one minute's file holds at most (ADR-0032; src/counts.ts): plain digits, 0 to
         // 100000. More than that in a minute are not kept; the file says how many there were.
         "COUNT_EVENTS_PER_MINUTE": "600",

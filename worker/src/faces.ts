@@ -151,7 +151,7 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
-  /** Whether the face of this code is in the list now: listed, and not unlisted since. */
+  /** Whether a face of this code is listed now, and not unlisted since: one a card may choose (api.ts, `postCardFace`) and a ballot may name (`postBallot`). */
   listed(code: string): boolean {
     const face = this.#face(code);
     return face !== null && face.unlistedAt === null;

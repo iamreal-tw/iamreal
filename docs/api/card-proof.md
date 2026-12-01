@@ -21,9 +21,10 @@ record is or how it is verified. It can change without invalidating records.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in eight
+  itself and an IPv6 address by its /64, and counts them apart in nine
   classes, so that being over one's limit does not stop the others
-  (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; the public reads
+  (ADR-0026): `challenges`; `card-state`; `records`; `ballots`
+  ([`ballots.md`](ballots.md)); `card-face`; the public reads
   `config`, `fingerprint` and `rebuild` together; `counts`; `feedback`
   ([`feedback.md`](feedback.md)); and the visitors' pages.
   A request that is answered `429` was not read: it does not count towards
@@ -44,12 +45,15 @@ record is or how it is verified. It can change without invalidating records.
   `config` answers `503` `busy` too, when it carries the mark of a card
   proof's start and too many card proofs started in this minute (`config`,
   below).
-- **The server keeps a connection log of one kind of request, and of no
-  other** (ADR-0022): a submission of a record (`POST /api/v1/records`)
-  that carried a challenge the server issued and that it counted towards
-  the challenge's five (under `records`: "a submission counts once the
-  challenge passed the first look"). For
-  each it keeps one entry, for 31 days, after which the entry is deleted:
+- **The server keeps a connection log of two kinds of request, and of no
+  other** (ADR-0022): a submission of a record (`POST /api/v1/records`),
+  and a ballot (`POST /api/v1/ballots`), that carried a challenge the
+  server issued and that it counted towards the challenge's five (under
+  `records`: "a submission counts once the challenge passed the first
+  look"). Of a ballot the entry holds less, and nothing of the body:
+  [`ballots.md`](ballots.md), "What the server keeps of a ballot". For
+  each submission of a record it keeps one entry, for 31 days, after which
+  the entry is deleted:
   - the request ID, the time, the HTTP status answered, the IP address the
     request came from, the country code and the AS number of that address,
     and the card proof device ID if the request carried one (`device_id`,
@@ -116,7 +120,9 @@ Issues a challenge ([`spec/challenge.md`](../../spec/challenge.md)).
   ([`spec/declaration-code.md`](../../spec/declaration-code.md)).
 - Response `200`: `{"challenge":"2026-11-16.000G40R40M30E209185GR38E1W"}`
 - The server stores the challenge with the time it was issued. It is usable
-  for 10 minutes, for one accepted card proof, and for at most 5 submissions.
+  for 10 minutes, for one accepted card proof or one accepted ballot
+  ([`ballots.md`](ballots.md)), and for at most 5 submissions, all of the
+  kind it was first submitted as.
 - The server writes nothing for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
@@ -355,7 +361,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `platform` | An account of the list is on a platform this proof log does not accept |
   | `503` | `paused` | The server accepts no card proof for now. Nothing is wrong with the request, which was not looked at beyond its format |
   | `400` | `challenge_unknown` | Not issued by this server, or expired |
-  | `400` | `challenge_used` | A card proof was already accepted for it |
+  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a ballot before ([`ballots.md`](ballots.md)): a challenge is a record's or a ballot's, never both |
   | `400` | `challenge_attempts` | Submitted more than 5 times |
   | `400` | `proof` | The record does not verify |
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |

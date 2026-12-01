@@ -10,11 +10,12 @@
 |---|---|
 | 清冊鏡像（[排程做什麼](#排程做什麼)）：每小時抓內政部的兩份廢止清冊，原始位元組存進 R2 的 `crl/<SHA-256>.crl`，驗章、建樹，寫清冊存檔的索引 `crl/index.jsonl`，寫清冊差異檔 `crl/patches/`。`crl/testdata/` 的每一案和 Go 的 `crl/` 比對過 | |
 | 證明紀錄的 Durable Object：題目表、紀錄、卡片狀態表、證明紀錄的一列（[題目、卡片現況、設定](#題目卡片現況設定)、[送出一筆](#送出一筆)），和每把發證金鑰最新兩份可用清冊的樹根、編號、日期，以及每份第一次交來的時間 | |
-| 限流（[限流](#限流)）：照 IP 的上限，題目、卡片現況、送出、選卡面、公開的讀取、使用統計、回饋、頁面八類分開算，IPv4 照單一位址、IPv6 照 /64，超過回 `429` 和 `Retry-After`，訪客頁面回一頁說明；全站的總量上限，只數開始過卡的那一次 `config?start`；Durable Object 撐不住時介面回 `503` `busy`、頁面回人太多的那一頁。第二層的 WAF 限流規則（整個 zone，照 IP 每 10 秒 100 次）開著，緊急時的挑戰頁做好、關著，2026-11-27 在測試網站設好、實際打過一次（[維護者的說明](#維護者的說明)，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 正式上線時挑戰頁的規則要加 `iamreal.tw`；資料網域多一個目錄時，WAF 的規則要加進排除；兩層的上限照量測再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)） |
+| 限流（[限流](#限流)）：照 IP 的上限，題目、卡片現況、送出、送票、選卡面、公開的讀取、使用統計、回饋、頁面九類分開算，IPv4 照單一位址、IPv6 照 /64，超過回 `429` 和 `Retry-After`，訪客頁面回一頁說明；全站的總量上限，只數開始過卡的那一次 `config?start`；Durable Object 撐不住時介面回 `503` `busy`、頁面回人太多的那一頁。第二層的 WAF 限流規則（整個 zone，照 IP 每 10 秒 100 次）開著，緊急時的挑戰頁做好、關著，2026-11-27 在測試網站設好、實際打過一次（[維護者的說明](#維護者的說明)，[#423](https://github.com/iamreal-tw/iamreal/issues/423)） | 正式上線時挑戰頁的規則要加 `iamreal.tw`；資料網域多一個目錄時，WAF 的規則要加進排除；兩層的上限照量測再調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)） |
 | 收使用統計（[使用統計](#使用統計)，ADR-0032、ADR-0039）：`POST /api/v1/counts` 照 `spec/counts.md` 的表收，不合的整筆丟掉；收下的交給專門收使用統計的 Durable Object，每分鐘寫成不公開的儲存桶裡 `count-events/` 底下的一個檔，裡面沒有 IP，留 31 天；每分鐘的明細有上限；每小時公布最舊一檔的日期。送使用統計的客戶端有網頁版的過卡和訪客頁面（[頁面和檔案](#頁面和檔案)「訪客頁面送使用統計」）。加總（[使用統計的加總](#使用統計的加總)）：每天的、每月的、每張島民證明每月一筆、每月送出好幾張卡片的裝置，永久存在 `count-totals/`，裡面沒有 IP 和編號；每小時公布最早一天的加總的日期，外部檢查每小時讀它（[#435](https://github.com/iamreal-tw/iamreal/issues/435)，2026-11-27 打開）。維護者在自己的電腦上產生看數字的那一頁（[維護者看數字的那一頁](#維護者看數字的那一頁)） | 兩個 app 送使用統計（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；島民證明的「下載 app」和商店的來源參數（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；這個物件一秒收得了多少還沒量；手機型號的加總（表上還沒有這個欄位） |
-| 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文），留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
+| 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文）；被算了一次的送票也各記一個，只有前六項，沒收下的加錯誤代碼，不記內文；留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
 | 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。有新的回饋時，排程每小時最多寄一封通知信給維護者，信裡只寫是哪個網站、有幾份新的回饋，以及管理後台的連結（[回饋](#回饋)「通知信」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)） | 兩個 app 的表單（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；部署後確認 Gmail 收到第一封通知信（[回饋](#回饋)「通知信」）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
-| API 的八個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges` 和 `records` 回 `paused` | 限流見上面那一列 |
+| 收票（[收票](#收票)，ADR-0042，[#754](https://github.com/iamreal-tw/iamreal/issues/754)）：`POST /api/v1/ballots` 收卡面票選的一張選票，不必有島民證明；同一張卡片同一個月再送是改票。選票存在證明紀錄的 Durable Object 裡另一張表，不寫進證明紀錄，表裡沒有時間，也沒有不同卡片之間的先後；連線紀錄對送票只記請求編號、時間、結果、錯誤代碼、IP、國家代碼、網路業者的編號；照 IP 的上限另算一類；一張卡片一天最多收 3 張（測試網站照設定） | 每天的票數、取卡面清單的介面帶票數和「熱門」、計票頁、月份結束後公布全部選票和結果（#747 的其他子票）；兩個 app 的投票 |
+| API 的九個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/ballots`（[收票](#收票)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `ballots` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
 | 驗證證明和 Poseidon2 的雜湊（[驗證證明](#驗證證明)），在本機的 workerd 裡逐案和原生的 `bb verify` 比對過；送出一筆時用它驗證 | |
@@ -144,6 +145,8 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 | `cards_copy` | 公布途中才有：卡片狀態表在公布那一刻的複本，欄位和 `cards` 相同 | 同 `cards` |
 | `newest_crls` | 一把發證金鑰最新兩份可用清冊的其中一份，照鏡像上一次交來的（[排程做什麼](#排程做什麼)第三步） | `issuer`、`place`（0 是最新的）、`root`、`crl_number`、`crl_date` |
 | `crl_arrivals` | 一份清冊第一次交給物件的時間 | `issuer`、`crl_number`、`root`、`first_ms` |
+| `ballots` | 卡面票選的一張選票（[收票](#收票)）。不是證明紀錄的一部分 | `scope_string`（投票場合字串）、`scoped_id`（卡片在這個投票場合的匿名編號）、`n`（這個匿名編號在這個投票場合的第幾張，從 1 起）、`face` 和 `date`（卡面的代號、題目的日期，都是從那一行讀出來的）、`line`（它在全部選票的檔案裡的那一行，含結尾的換行） |
+| `challenge_uses` | 一個送出過、還沒刪掉的題目第一次送出時當什麼用（[收票](#收票)） | `challenge`、`use`（`record` 或 `ballot`）。題目刪掉時跟著刪 |
 | `proof_log` | 整份證明紀錄，只有一列 | `count`（筆數）、`fingerprint`（指紋）、`latest_valid_date`（證明紀錄裡最晚的有效日期）、`rules_version`（卡片狀態是照哪一版規則算的）、`schema_version`（這些表是照哪一版建的） |
 
 - `cards` 的欄位就是 `spec/record-rules.md`「State」的項目，加上 `last_seq` 和 `proofs_on_last_date`（這張卡片日期是 `last_card_proof` 的有效紀錄有幾筆）。後者不是紀錄規則的狀態，是後端自己的上限要讀的（[送出一筆](#送出一筆)的 `daily_limit`），卡片狀態檔不寫它；放在同一列，是因為它和規則的狀態在同一個交易裡跟著每一筆有效紀錄改。`slots` 是一個 JSON 物件，鍵是平台代號，每個值恰好是 `current`、`last_declared`、`switch_count`，名稱和寫法跟 `card-state` 回應的 `platforms` 相同。只存事實（更換過幾次），不存結論（還能不能換）。沒有有效紀錄的卡片沒有列。
@@ -155,6 +158,7 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 - `retries` 是失敗後等多久再試（[#181](https://github.com/iamreal-tw/iamreal/issues/181)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上一張空表，等於沒有失敗過。一件定時工作（重建衍生表、搬檔、每天公布、宣告總覽）上一次失敗時有一列：連續失敗了幾次、下一次什麼時候試；成功就刪掉那一列（[過期的題目怎麼刪](#過期的題目怎麼刪)的「失敗後多久再試」）。
 - `crl_arrivals` 是後端收第二新的樹根加時限（[#543](https://github.com/iamreal-tw/iamreal/issues/543)）加的新表，表的版本沒有變。列寫了就不改：同一份清冊再交一次，時間不變。不在最新兩份裡、而且是 7 天前交來的列刪掉；7 天比任何一份清冊能當最新的時間都長（清冊日期加 3 天），所以換回比較舊的兩份時，還找得到它們第一次的時間。在它之前建的物件下一次啟動時補上這張表，存著的最新兩份都當作那一刻才交來：升級那一刻正在進行的過卡，照樣收第二新的樹根。
 - `summary_written` 是宣告總覽（[#665](https://github.com/iamreal-tw/iamreal/issues/665)）加的新表，表的版本沒有變。只有一列：最新寫過宣告總覽的那一行的日期。在它之前建的物件下一次啟動時補上一張空表，等於還沒寫過，接著就寫最新那一行的宣告總覽（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。
+- `ballots` 是收票（[#754](https://github.com/iamreal-tw/iamreal/issues/754)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上一張空表。列寫了就不改、不刪。表裡有什麼、沒有什麼，見[收票](#收票)「存什麼」。
 - `rules_version` 在物件第一次啟動時記下當時程式的版本號；和程式的不同時不收過卡（見下面）。
 
 ### 兩個版本號
@@ -492,6 +496,46 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 下限是 2026-11-20 第 2 版時定的（約是當時次數的四分之三），只有「同一天換帳號」是第 3 版新加的。
 
 量到的時間（Apple Silicon，本機的 workerd 1.20261110.1）：2026-11-20 單獨跑這個檔約 107 秒（2026-11-27 約 126 秒）。Go 算答案（含編譯測試）約 0.7 秒，記憶體 0.07 秒，Durable Object 約 106 秒（含啟動 Worker）：每一筆約 10 ms，是套用、重啟、讀 `card-state` 三次往返，加上 100 次讀 `rule-state`。
+
+## 收票
+
+`POST /api/v1/ballots` 收卡面票選的一張選票（ADR-0042，[#747](https://github.com/iamreal-tw/iamreal/issues/747)、[#754](https://github.com/iamreal-tw/iamreal/issues/754)）。介面和錯誤代碼在 [`docs/api/ballots.md`](../docs/api/ballots.md)；選票的格式、怎麼驗證、怎麼計票在 [`spec/ballot.md`](../spec/ballot.md)，後端呼叫 `protocol/` 裡的實作，自己不判斷一張票有效或無效。
+
+一張票用的是過卡的同一份電路：卡片簽的第一段字是那個月的投票場合字串，第二段是選票碼。題目透過 `POST /api/v1/challenges` 取得，和過卡共用同一張題目表：一個題目只能用一次，用在一筆紀錄或一張票。**一個題目第一次送出時當什麼用，之後就只能當那一種**：送過卡用過的題目（不管有沒有寫成一筆）不收票，送過票的題目也不寫紀錄，都回 `challenge_used`，不算次數（`src/proof-log.ts` 的 `#countSubmission`，表 `challenge_uses`）。理由是沒有寫成紀錄的送出在連線紀錄裡留著內文，內文裡有題目，旁邊是 IP 和過卡裝置編號；選票的那一行裡也有題目。同一個題目兩邊都出現，那張票就接到那一筆連線紀錄。
+
+和[送出一筆](#送出一筆)一樣分四段，Worker 和 Durable Object 各兩段：
+
+1. **Worker**：讀請求，檢查每個欄位的格式（`malformed`）；場合字串必須是這個網站的投票場合字串（`scope`：測試網站只收 `iamreal-test` 的，正式網站只收 `iamreal` 的）；必須是台灣時間這個月的場合字串（`scope_month`）；題目的日期必須在那個月裡（`challenge_month`）；維護者沒有停止收過卡（`paused`）；卡面在清單裡（`face_unlisted`，問[卡面的清單](#卡面的清單)的物件）。停在這一段的請求不算次數，也不問證明紀錄的物件。
+2. **Durable Object**（`beginBallot`）：題目，和送出一筆相同（`challenge_unknown`、`challenge_used`、`challenge_attempts`；存著的規則版本和程式不同、或正在從證明紀錄重建時是 `paused`）；通過就算一次。
+3. **Worker**：驗證證明（`proof`）。公開輸入照 `spec/ballot.md`「Verifying a ballot」從這張票自己的欄位重建，最後一個是後端自己算的選票碼。選票碼是 `V` 開頭、宣告碼是 `D` 開頭，所以過卡的證明當不成選票。`test/ballots-real.test.ts` 用一張帶真的證明的選票看過：最後一個公開輸入是後端算的選票碼時證明成立，換成同一個場合字串和題目的宣告碼、或把開頭的 `V` 換成 `D`，就不成立。選票的證明也寫不成紀錄：證明紀錄不收投票場合字串（`scope`）。
+4. **Durable Object**（`acceptBallot`）：月份和題目再看一次；樹根照送出一筆的規則（`crl_stale`、`root`，同一段程式）；一天的上限（`daily_limit`）；然後把這張票和「題目已經用過」在同一個交易裡寫下。回 `201` 和 `{"kind":"new"}` 或 `{"kind":"change"}`：這個匿名編號在這個投票場合之前沒有票是 `new`，有就是 `change`（改票）。
+
+- **不必有島民證明。** 卡片在投票場合的匿名編號和它在證明紀錄裡的不同，每個月也不同（`spec/scoped-id.md`），後端查不出投票的卡片有沒有島民證明，也不查。
+- **證明紀錄不動。** 收票不讀、不寫 `records`、`cards`、`proof_log` 和頁面用的衍生表，也不寫資料儲存桶。`test/ballots.test.ts` 在收票前後比對資料儲存桶裡 `faces/` 以外的每一個檔、物件存的紀錄、指紋和卡片現況，逐位元組相同。
+- **一天的上限**是後端的政策，不是選票的規則（ADR-0042）：同一個匿名編號、題目日期是同一天的票，正式網站最多收 3 張（`src/settings.ts` 的 `PRODUCTION_BALLOT_DAILY_LIMIT`，不是設定值），測試網站照設定值 `TEST_BALLOT_DAILY_LIMIT`（[設定檔](#設定檔)）。和過卡的[一天的上限](#一天的上限)分開算。
+- **只存通過全部檢查的票。** 被擋下的票不進這張表。
+- **停止收過卡時也不收票**（[停止和恢復收過卡](#停止和恢復收過卡)）：題目那時本來就不發。
+- **全站的總量上限**（[限流](#限流)）數的是 `config?start`。`docs/api/ballots.md` 要客戶端在投票開始時照過卡的做法問一次，這樣一次投票算一次開始。後端不另外數送票的請求，也不檢查送票之前有沒有問過；兩個 app 的投票還沒做。
+
+### 存什麼
+
+表在 [`src/ballot-table.ts`](src/ballot-table.ts)，欄位見[Durable Object 裡存的](#durable-object-裡存的)。一列就是那張票在全部選票的檔案裡的那一行，加上從那一行讀出來的卡面代號和日期。
+
+- **沒有時間。** 一張票的日期是題目裡的日期，在那一行裡。
+- **沒有不同卡片之間的先後。** `n` 只在同一個匿名編號、同一個投票場合裡數（第 1 張、第 2 張），這是公布時同一個匿名編號的幾張票要照的順序（`spec/ballot.md`「The ballot log」）。表是 `WITHOUT ROWID`，SQLite 不另外記一個照寫入順序的編號。
+- **沒有請求的資料**：請求編號、IP、過卡裝置編號都不在。送票的請求本來就不帶過卡裝置編號，帶了是 `malformed`。
+
+`test/ballots.test.ts` 逐一比對一列的欄位，多一欄就不過。
+
+**這不表示後端無法把一張票對到送出它的請求。** 後端收票的當下同時看得到 IP 和票的內容，只是不把兩樣記在一起（ADR-0042「Consequences」）。另外有三件事：
+
+- 題目表記著每個題目發出的時間（到毫秒），到題目過期（10 分鐘）、被刪掉為止（[過期的題目怎麼刪](#過期的題目怎麼刪)）。選票的那一行裡有題目，所以這段時間物件裡查得出一張票的題目是什麼時候發的。發題目的請求不進後端的連線紀錄；Cloudflare 自己那一份請求的紀錄（IP、路徑、時間，31 天，抽樣的，ADR-0022）裡，發題目和送票的請求都可能在。
+- 連線紀錄留 31 天。送票的那一筆有時間（到毫秒），公布的選票有日期。同一個 IP 幾分鐘內的一筆過卡和一筆送票都在連線紀錄裡；兩筆都沒有寫是哪一張票、投給哪一張卡面。
+- 表存在 Cloudflare 的 Durable Object 裡。它的 SQLite 可以還原到過去 30 天內的任何一個時間點（[Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)），所以持有 Cloudflare 帳號的人，從儲存本身查得出某一列大約是什麼時候寫的，雖然表裡沒有時間；題目表在那些時間點的內容也讀得到。
+
+### 清空測試的證明紀錄時
+
+選票跟著一起清：表在證明紀錄的物件裡，[清空測試的證明紀錄](#清空測試的證明紀錄)是換一個新的物件，新的物件沒有任何選票。舊的物件還在 Cloudflare 上，連同它存的選票，之後沒有請求會到它那裡，它也不再做定時的工作。清空那一刻還沒過期的題目和它發出的時間也留在舊的物件裡，不會被刪。月份中途清空的話，那個月清空之前的票不會算進票數，也不會公布。
 
 ## 頁面和檔案
 
@@ -1039,7 +1083,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `workers_dev`、`preview_urls` | `false` | 不開 `workers.dev` 的網址，只走自訂網域 `test.iamreal.tw`、app 網域 `test-app.iamreal.tw` 和管理後台的網域 `test-admin.iamreal.tw`。自訂網域在儀表板上設，不在這裡（ADR-0029） |
 | `triggers.crons` | `0 * * * *` | 每小時整點跑一次排程 |
 | `durable_objects` | `PROOF_LOG` → 類別 `ProofLog`；`COUNTS` → 類別 `Counts`；`STARTS` → 類別 `Starts`；`CARD_PROOFS_SWITCH` → 類別 `CardProofsSwitch` | 一份證明紀錄一個 Durable Object；收使用統計的是另一個（[使用統計](#使用統計)），最上層的 migration `v3` 建它的類別；數開始過卡的又是另一個（[全站的總量上限](#全站的總量上限)），migration `v4` 建它的類別；管理後台停止收過卡的開關又是另一個（[停止和恢復收過卡](#停止和恢復收過卡)），migration `v5` 建它的類別。這個開關的狀態不存放在證明紀錄的物件裡：清空測試的證明紀錄會換物件的名稱，開關的狀態不能跟著消失 |
-| `ratelimits` | `RATE_CHALLENGES` 等七個 | 照 IP 的上限，一類一個（[限流](#限流)） |
+| `ratelimits` | `RATE_CHALLENGES` 等八個 | 照 IP 的上限，一類一個（[限流](#限流)） |
 | `vars.COUNT_EVENTS_PER_MINUTE` | `600` | 一分鐘的使用統計明細最多留幾筆（[使用統計](#使用統計)）。0 到 100000 的整數；不是的話收使用統計的介面回 `500` |
 | `vars.FEEDBACK_PER_DAY` | `200` | 全站每天（UTC）最多存下幾份回饋（[回饋](#回饋)）。0 到 10000 的整數；不是的話收回饋的介面回 `500`，什麼都不存 |
 | `vars.CARD_PROOF_STARTS_PER_MINUTE` | `60` | 全站每分鐘最多幾次開始過卡（[全站的總量上限](#全站的總量上限)）。0 到 100000 的整數；不是的話不擋，即時的輸出寫一行 |
@@ -1048,6 +1092,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.PROOF_LOG_KIND` | `test` | 這個環境用哪一份證明紀錄，`test` 或 `production`。它決定接受哪個場合字串、平台表是哪一張（ADR-0028）；兩者的內容寫在 `protocol/`，不在設定裡。不是這兩個值、或和 `PROOF_LOG_OBJECT_NAME` 對不上時，五個介面和 Worker 產生的每個頁面都回 `500`（Static Assets 的檔案不跑 Worker，照常送） |
 | `vars.TEST_PROOF_LOG_CLEARED_ON` | `2026-11-27` | 測試的證明紀錄上次清空的日期，每一頁的標示旁寫它（[測試的證明紀錄的標示](#測試的證明紀錄的標示)）。第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](#清空測試的證明紀錄)） |
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
+| `vars.TEST_BALLOT_DAILY_LIMIT` | `20` | 同一個匿名編號、題目日期是同一天的選票最多收幾張（[收票](#收票)）。1 到 100，寫法和不合時的結果同上一列。正式網站是 3，寫在 `src/settings.ts`，不是設定值 |
 | `send_email` | `FEEDBACK_MAIL` → 收件 `th33ts@gmail.com`，寄件 `feedback@notify.iamreal.tw` | 新回饋的通知信（[回饋](#回饋)「通知信」）。綁定只寄到這一個收件地址、只用這一個寄件地址 |
 | `vars.FEEDBACK_NOTICE` | `from`、`to`，和上一列的兩個地址相同 | 通知信的寄件人和收件人，給程式用。格式不對時，Worker 不寄通知信，即時的輸出寫一行 `feedback_notice_not_sent`，`error` 是 `settings`。地址和綁定不同，或寄件地址不在 `iamreal.tw` 的子網域上時，部署前的檢查不會通過 |
 | `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](#停止和恢復收過卡)）。管理後台壞掉時、要從證明紀錄重建時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
@@ -1513,13 +1558,14 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 程式在 [`src/rate-limit.ts`](src/rate-limit.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。
 
-**八類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](wrangler.jsonc) 的 `ratelimits`：
+**九類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](wrangler.jsonc) 的 `ratelimits`：
 
 | 類 | 綁定 | 哪些請求 | 每分鐘（起始值，待維護者定） |
 |---|---|---|---|
 | 題目 | `RATE_CHALLENGES` | `POST /api/v1/challenges` | 30 |
 | 卡片現況 | `RATE_CARD_STATE` | `POST /api/v1/card-state` | 30 |
 | 送出 | `RATE_RECORDS` | `POST /api/v1/records` | 30 |
+| 送票 | `RATE_BALLOTS` | `POST /api/v1/ballots`（[收票](#收票)） | 30 |
 | 選卡面 | `RATE_CARD_FACE` | `POST /api/v1/card-face`（[選卡面](#選卡面)） | 30 |
 | 公開的讀取 | `RATE_PUBLIC_READS` | `GET /api/v1/config`、`fingerprint`、`rebuild`，三個合起來 | 180 |
 | 使用統計 | `RATE_COUNTS` | `POST /api/v1/counts`（[使用統計](#使用統計)） | 120 |
@@ -1555,7 +1601,7 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 - 期間只能是 10 或 60 秒（「Must be either 10 or 60」）
 - 「Rate limits are approximate and apply separately in each Cloudflare location.」文件說每個機房各算各的，是近似值。**實際量到的是每台機器各一份**（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)，測試網站，連線都進 SJC）：同一條連線連送 50 次 `POST /api/v1/challenges`，29 次 `200`、21 次 `429`；每次開新連線平行送 100 次，3 秒內全部 `200`；緊接著再用新連線送 40 次，只有 4 次 `429`，是落到剛才那台機器的。文件寫的「Cloudflare updates shared counts in the background within the same Cloudflare location」在一分鐘內看不出效果
 - 文件寫「It is not recommended to use IP addresses or locations (regions or countries)」當鍵，理由是很多人可能共用一個 IP。這裡照 ADR-0026 用 IP：上限訂成共用 IP 的家庭或辦公室也用不完的量，擋的是單一來源的大量請求；之後查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵
-- `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1008（1008 給選卡面那一類用）；正式環境要另外八個。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
+- `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1009（1008 給送票、1009 給選卡面那一類用）；正式環境要另外九個。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
 
 **改上限**：改 `wrangler.jsonc` 那一行的 `limit`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。照 Cloudflare 的分析裡被擋的量調；被擋的請求後端自己不留紀錄。
 
@@ -1655,7 +1701,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 
 ## 連線紀錄
 
-後端替送出一筆（`POST /api/v1/records`）的請求記一筆連線紀錄，其他的請求不記（ADR-0022，[#20](https://github.com/iamreal-tw/iamreal/issues/20)）。這是後端唯一存 IP 的地方。程式在 [`src/connection-log.ts`](src/connection-log.ts)，一個不引用別的模組的檔。
+後端替送出一筆（`POST /api/v1/records`）和送票（`POST /api/v1/ballots`，ADR-0042）的請求記一筆連線紀錄，其他的請求不記（ADR-0022，[#20](https://github.com/iamreal-tw/iamreal/issues/20)）。送票的那一筆欄位比較少，見下面「送票記什麼」。這是後端唯一存 IP 的地方。程式在 [`src/connection-log.ts`](src/connection-log.ts)，一個不引用別的模組的檔。
 
 **記哪些請求**：被 Durable Object 算了一次的送出（[送出一筆](#送出一筆)的第 2 段通過），不管後來停在哪一段。這樣定的理由是量有上限：一個題目最多算 5 次，所以一個題目最多 5 筆（第 5 次成功的話就是那 5 筆之一）。不記的：
 
@@ -1664,7 +1710,9 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 - 第 2 段擋下的送出：題目不是後端發的或已經過期（`challenge_unknown`）、這個題目已經寫過一筆（`challenge_used`）、第 6 次起（`challenge_attempts`）、停止收過卡（`paused`）。這幾種誰都能無限次送。第 4 段再看題目時才擋下的 `challenge_used`、`challenge_unknown` 不同：那一次已經算了，照記，有內文
 - 被限流擋下的請求（[限流](#限流)）：在讀內文、問 Durable Object 之前就回 `429`，沒有被算，走不到這裡
 
-**一筆記什麼**。一筆一個 JSON 物件，欄位就是下面這些，沒有別的（`test/connection-log.test.ts` 逐一比對物件的鍵）：
+**送票記什麼**（ADR-0042「伺服器收票時記什麼」）。被 Durable Object 算了一次的送票（[收票](#收票)的第 2 段通過）記一筆，欄位只有 `request_id`、`time`、`result`、`ip`、`country`、`asn`；沒有收下的多一個 `error`。沒有 `device_id`、`seq`、`body`：收下的票和沒收下的票都不記內文，所以這一筆裡沒有匿名編號、卡面的代號、題目和證明，看不出是哪一張票。代價是送票出問題時，連線紀錄裡沒有內文可以用來重現問題。`src/api.ts` 交給連線紀錄的只有「這是一張被算了一次的票」，沒有票的內容（`ballotEntryOf`）；`test/ballots.test.ts` 逐一比對物件的鍵。沒被算的送票（第 1 段擋下的、題目沒通過的、被限流的）不記，和送出一筆相同。
+
+**送出一筆記什麼**。一筆一個 JSON 物件，欄位就是下面這些，沒有別的（`test/connection-log.test.ts` 逐一比對物件的鍵）：
 
 | 欄位 | 成功寫入的送出 | 沒有寫入的送出 |
 |---|---|---|
@@ -1734,7 +1782,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 | 條件 | 意思 |
 |---|---|
 | `--after <時間>`、`--before <時間>` | 這段時間裡的（含 `--after`，不含 `--before`）。ISO 8601，要寫時區：`2026-11-20T08:00:00Z`，或台灣時間 `2026-11-20T16:00:00+08:00` |
-| `--result <結果>` | `accepted`（寫成了一筆）、`refused`（沒有）、一個狀態碼（`409`），或一個錯誤代碼（`challenge_used`）。錯誤代碼拼錯的話只會查不到，不會報錯 |
+| `--result <結果>` | `accepted`（寫成了一筆，或收下了一張票）、`refused`（沒有）、一個狀態碼（`409`），或一個錯誤代碼（`challenge_used`）。錯誤代碼拼錯的話只會查不到，不會報錯 |
 | `--ip <位址>` | 正好是這個 IP 位址的，IPv4 或 IPv6，不比對開頭。IPv6 的大小寫、省略的寫法不同也對得上（`2001:DB8::42` 和 `2001:db8:0::42` 是同一個） |
 | `--device <過卡裝置編號>` | 這台裝置的送出（ADR-0039）：每一筆的時間、結果、IP，成功的那幾筆有 `seq`，是證明紀錄的第幾筆 |
 | `--body` | 沒有成功的那幾筆連內文一起印（預設不印：一份完整的送出） |
@@ -2726,6 +2774,8 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/counts.ts` | 收使用統計的 Durable Object：一分鐘的使用統計放在記憶體、寫成 `count-events/` 底下的一個檔、每分鐘的上限（[使用統計](#使用統計)） |
 | `src/count-totals.ts` | 使用統計的加總：每天、每月、每張島民證明、送出好幾張卡片的裝置，寫進 `count-totals/`；每天的 `devices.json` 和它 31 天的刪除（[使用統計的加總](#使用統計的加總)） |
 | `src/submission.ts` | 讀 `records` 的請求：`malformed`、`scope`、`platform` 各是哪一種 |
+| `src/ballot-submission.ts` | 讀 `ballots` 的請求：`malformed`、`scope` 各是哪一種 |
+| `src/ballot-table.ts` | 選票的表：建表的程式，數一個匿名編號的票，寫一張票 |
 | `src/record-proof.ts` | 從一筆紀錄的欄位重建公開輸入、交給驗證器 |
 | `src/json.ts` | 讀請求的 JSON，鍵重複就拒絕 |
 | `src/mirror.ts` | 清冊鏡像：介面 `CrlMirror` 和在 Worker 裡做的那一個 |
@@ -2763,6 +2813,8 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/app-domain.test.ts` | app 網域：兩個檔的內容和標頭、`/.well-known/` 的其他路徑、沒裝 app 時的那一頁逐字照 `design/copy/app-domain.md`、`test.iamreal.tw` 上沒有兩個檔、設定不對時、部署前的檢查擋得下的每一種設定 |
 | `test/api.test.ts` | `challenges`、`card-state`、`config` 和 `/api/` 的外框，整個 Worker 在本機的 workerd 裡 |
 | `test/records.test.ts`、`test/records.ts` | `records` 的每個錯誤代碼和先後順序、題目、清冊、午夜、`201` 的內容（Go 的舊後端的 `api_test.go` 的案例），用只看第一個位元組的驗證器 |
+| `test/ballots.test.ts` | `ballots` 的每個錯誤代碼、新的一票和改票、一天的上限、收票前後證明紀錄不變、表的一列和連線紀錄的一筆各有哪些欄位，用只看第一個位元組的驗證器 |
+| `test/ballots-real.test.ts` | 帶真的證明的選票（`cmd/iamreal-verify/testdata/ballots/`）從題目走到表裡；換了卡面、匿名編號或題目的同一份證明是 `proof`，過卡的證明當選票也是 |
 | `test/records-real.test.ts` | `cmd/iamreal-verify/testdata/card-proofs/` 的十三份真的證明，從鏡像抓清冊、發題目走到寫入，用部署的那一個驗證器；寫出來的證明紀錄公布之後，Go 建出來的 `iamreal-verify` 配原生的 `bb` 獨立驗證通過（這一項要設 `IAMREAL_BB`、要有 `go`） |
 | `test/records-storage.test.ts` | 同時送出時序號連續、每筆之間重啟、寫到一半失敗、`paused`、`spec/vectors/record-rules.json` 配 Durable Object 的儲存 |
 | `test/rebuild.test.ts` | 從證明紀錄重建：重算的和原本的相同、改壞的一列修回來、跨 1,000 筆中斷後接著做、R2 的檔被改過或不是指紋檔那一行的證明紀錄時不換表、空的物件從 R2 重建、換完重寫卡片狀態檔、用設定值觸發而且只在停止收過卡時；`test/publication-verify.test.ts` 在 Go 獨立驗證之前也重建一次 |

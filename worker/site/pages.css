@@ -1852,7 +1852,7 @@ body.faq .question[open] summary::after {
   }
 }
 
-/* The FAQ (faq.md): the list of the categories, then every question, folded as the home page's are -- */
+/* The FAQ (faq.md): the list of the categories, then 最多人問的 open, then every question, folded as the home page's are -- */
 
 /* Laid out after design/DESIGN.md: as wide as the site, its edges the navigation bar's (.top .bar); the list of the
    categories a narrow column at the left that stays on the screen, the questions beside it. */
@@ -1947,6 +1947,17 @@ body.faq .question strong {
 
 body.faq .question ul.dots li {
   margin: 12px 0 0;
+}
+
+/* After the last question, the button to a card proof (faq.md, 最後一題下面), as large as the home page's. */
+body.faq .ask {
+  margin: var(--section) 0 0;
+}
+
+body.faq .button.big {
+  margin: 0;
+  padding: 0 30px;
+  font-size: 18px;
 }
 
 ul.dots {
@@ -4559,6 +4570,14 @@ body.account-not-a-name .title {
   body.faq .categories {
     position: static;
     padding-top: 0;
+  }
+
+  body.faq .ask {
+    margin-top: var(--section-phone);
+  }
+
+  body.faq .button.big {
+    width: 100%;
   }
 
   body.faq .categories ol {

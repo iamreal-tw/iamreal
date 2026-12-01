@@ -574,6 +574,11 @@ export class ProofLog extends DeployedProofLog {
     };
   }
 
+  /** The rows of `ballots` (src/ballot-table.ts), every column as it is stored, in the order of the table's key. */
+  testBallots(): Record<string, unknown>[] {
+    return this.ctx.storage.sql.exec("SELECT * FROM ballots ORDER BY scope_string, scoped_id, n").toArray();
+  }
+
   /**
    * What the stored state says besides the cards' rows (RuleStateAnswer):
    * the latest valid date as `ruleState` reads it, and the cards of each
@@ -742,6 +747,8 @@ export default {
    * - `POST /__test/proof-log/page-plans` with a PagePlanQuestion answers
    *   PagePlans: the plan SQLite makes for each statement the pages' reads
    *   run.
+   * - `GET /__test/proof-log/ballots` answers the rows of the object's
+   *   table of ballots, every column.
    * - `GET /__test/proof-log/stored` answers a StoredProofLog: the rows the
    *   object keeps of its records, and the count and the proof log
    *   fingerprint of its row of the proof log. `GET /__test/proof-log/kept`
@@ -972,6 +979,7 @@ export default {
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
     if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
+    if (route === "GET /__test/proof-log/ballots") return json(await testProofLogOf(env).testBallots());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
