@@ -1101,7 +1101,7 @@ export function startApp(o: AppOptions): void {
               // No demonstration in the card proof's page (it is on the page the QR code opens): the steps in one sentence.
               el("p", { class: "small", attrs: { "data-paste-steps": "" } }, h.paste_steps),
               // The short words on the button; a screen reader is told whose profile it opens.
-              ...view.profiles.map((pr) => newTab(pr.url, { class: "btn ghost", "data-profile": "", "aria-label": fill(pr.text.template, pr.text.values) }, say(pr.label))),
+              ...view.profiles.map((pr) => newTab(pr.url, { class: "btn ghost", "data-profile": "", "aria-label": fill(pr.told.template, pr.told.values) }, say(pr.label))),
             ),
           ),
         ),

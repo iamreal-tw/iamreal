@@ -242,12 +242,12 @@ struct ScreenView: View {
             // The part the demonstration is at; hidden from VoiceOver, which reads the demonstration's whole sentence.
             // No timeline, no picture: no line either.
             if HangTimeline.bundled != nil {
-            Text(lines.indices.contains(demoStep) ? lines[demoStep] : lines.first ?? "")
-                .font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHidden(true)
-                .padding(.top, 12)
+                Text(lines.indices.contains(demoStep) ? lines[demoStep] : lines.first ?? "")
+                    .font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                    .padding(.top, 12)
             }
         case .linked(let before, let link, let after):
             Parts.linkedSentence(before, link.label, after) { perform(link.action) }
@@ -360,8 +360,6 @@ struct ScreenView: View {
                 .padding(.top, 20)
         case .button(let button, let main):
             self.button(button, main: main).padding(.top, 12)
-        case .sideBySide(let buttons):
-            sideBySide(buttons).padding(.top, 12)
         case .demo(let demo):
             // Without the timeline there is no picture, and no line under it.
             if let timeline = HangTimeline.bundled {
@@ -455,14 +453,6 @@ struct ScreenView: View {
         }
         .buttonStyle(Framed(main: false))
         .accessibilityLabel(button.label)
-    }
-
-    /// Buttons side by side, the first the main one, on the left: the
-    /// order of step 6's demonstration's first screen (ButtonRow).
-    private func sideBySide(_ buttons: [Button]) -> some View {
-        ButtonRow(firstOnRight: false) {
-            ForEach(Array(buttons.enumerated()), id: \.offset) { index, button in self.button(button, main: index == 0) }
-        }
     }
 
     /// The main button red with white words, darker while pressed; the
@@ -588,8 +578,7 @@ struct ScreenView: View {
 /// and where there are more than two (design/DESIGN.md, the components:
 /// buttons). One button alone is as wide as the screen. `firstOnRight`:
 /// side by side, the first is on the right (a step's way on); otherwise on
-/// the left (step 6's 複製連結, as the first screen of its
-/// demonstration draws it). One under the other, the first is on top.
+/// the left. One under the other, the first is on top.
 /// Before iOS 16 the system cannot be asked how wide a button would be:
 /// one under the other.
 struct ButtonRow<Content: View>: View {

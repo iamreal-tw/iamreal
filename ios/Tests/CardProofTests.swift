@@ -1305,7 +1305,6 @@ final class CardProofTests: XCTestCase {
         func within(_ block: Block) -> [Button] {
             switch block {
             case .button(let button, _), .linked(_, let button, _), .action(let button): return [button]
-            case .sideBySide(let buttons): return buttons
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]
             case .account(let row): return row.preview.map { [$0] } ?? []

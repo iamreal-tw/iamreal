@@ -139,9 +139,6 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
-    /// Buttons side by side, the first the screen's main button; one
-    /// under the other where they do not fit side by side.
-    case sideBySide([Button])
     /// The demonstration of hanging the link (step 6), and its one button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
@@ -170,7 +167,6 @@ enum Block: Equatable {
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
-        case .sideBySide(let buttons): return buttons.map(\.label)
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }

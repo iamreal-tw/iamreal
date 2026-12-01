@@ -742,8 +742,8 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(v.hangUrl, "https://iamreal.tw/hang/7K2Q9FM4XD");
     // test-example has no public page.
     // The short words on the button, whose profile told to a screen reader.
-    assert.deepEqual(v.profiles.map((p) => [t(p.label), t(p.text), p.url]), [["打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
-    // More than one platform: the second thing is pasting on the first of the profiles' platforms.
+    assert.deepEqual(v.profiles.map((p) => [t(p.label), t(p.told), p.url]), [["打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
+    // More than one platform: the second thing is pasting on Threads, the platform its steps are of.
     assert.equal(t(v.pasteTitle), "到 Threads 貼上");
     // The sentence with the card's ordinal and its Threads account, and on the line under it the card's page with its preview's version.
     const text = encodeURIComponent("我取得了第 128 張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");

@@ -213,7 +213,7 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
  * Two buttons side by side, each half the width, where both of their words fit on one line so; one under the other, each as
  * wide as the screen, where one's would not (a long account, the system's font made large), and where there are more than
  * two. One button alone is as wide as the screen. `firstOnRight`: side by side, the first is on the right (a step's way on,
- * [Actions]); otherwise on the left (step 6's 複製連結, as the first screen of its demonstration draws it).
+ * [Actions]); otherwise on the left.
  */
 @Composable
 internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = false, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->

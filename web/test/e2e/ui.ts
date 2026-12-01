@@ -2465,11 +2465,12 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   });
   // The words of design/copy/card-proof.md, steps 6 and 7, as written there.
   const hangTitle = await page.text("[data-step=\"hang\"] h1");
-  check(hangTitle === "把島民證明放到你的 Threads 個人檔案上", `step 6, one platform: the heading "${hangTitle}"`);
-  check((await page.text("[data-why-hang]")) === "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
-  check((await page.text("[data-new-card]")) === "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。", "step 6: a new card's new link");
-  check((await page.eval<string>("document.title")) === "把島民證明放到你的 Threads 個人檔案上", "step 6: the page's title");
-  await page.clickButton(C.common.next);
+  check(hangTitle === "放到 Threads 個人檔案", `step 6, one platform: the heading "${hangTitle}"`);
+  check((await page.text("[data-why-hang]")) === "把連結貼到個人檔案，大家就看得到。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
+  check((await page.text("[data-paste-steps]")) === "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。", "step 6: the second thing in one sentence");
+  check(!(await page.text()).includes("如果你換了新的自然人憑證"), "step 6: no sentence of a new card (#739)");
+  check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 6: the page's title");
+  await page.clickButton("我放好了");
   await waitStep("done", "the last step");
   check((await page.text("[data-step=\"done\"] h1")) === "恭喜你完成島民證明", "the last step: 恭喜你完成島民證明");
   const invite = await page.text("[data-invite]");

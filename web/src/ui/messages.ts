@@ -766,7 +766,7 @@ export interface DoneView {
   hangTitle: Sentence;
   /** Why to hang it: done.anyone, or with one platform hang.why_single. */
   why: Sentence;
-  /** The heading of step 6's second thing (hang.part_paste): the one platform's name, or the first of the profiles'. */
+  /** The heading of step 6's second thing (hang.part_paste): the one platform's name, or Threads' (the platform the steps are of). */
   pasteTitle: Sentence;
   /** finish.ordinal, before the invitation to share; null when the answer had no ordinal. */
   ordinal: Sentence | null;
@@ -777,7 +777,7 @@ export interface DoneView {
   /** What the QR code holds: the page to hang the card's page from, on this build's site (hang.md, part 2). */
   hangUrl: string;
   /** For each account of the card whose platform has a public page: hang.open_threads on the button, done.open_profile told to a screen reader, and the profile it opens. */
-  profiles: { label: Sentence; text: Sentence; url: string }[];
+  profiles: { label: Sentence; told: Sentence; url: string }[];
   /** done.share and the page it opens, with the text suggested (`shareText`) and the link shared (`sharedLink`), for each platform of the build with a page to share from on which the card declares an account. */
   shares: { platform: string; button: Sentence; url: string }[];
   /** An account was withdrawn and the list is not empty: its link can be taken down (step 6). */
@@ -902,10 +902,6 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     return [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }];
   });
   const h = COPY.hang;
-  const profiles = d.accounts.flatMap((a) => {
-    const p = rawOf(a.platform) ? null : presentationOf(a.platform);
-    return p?.profileUrl ? [{ label: say(h.open_threads, { platform: p.name }), text: say(t.open_profile, { account: accountOf(a.platform, a.username), platform: p.name }), url: p.profileUrl(a.username), name: p.name }] : [];
-  });
   return {
     title: doneTitle(d, single),
     withdrawAll,
@@ -917,12 +913,15 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     recordedOn: say(t.recorded_on, { date: d.date }),
     hangTitle: single !== null ? say(h.title_single, { platform: single }) : say(h.title),
     why: single !== null ? say(h.why_single) : say(t.anyone),
-    pasteTitle: say(h.part_paste, { platform: single ?? profiles[0]?.name ?? "" }),
+    pasteTitle: say(h.part_paste, { platform: single ?? presentationOf("threads")!.name }),
     ordinal: d.ordinal === null ? null : say(COPY.finish.ordinal, { ordinal: thousands(d.ordinal) }),
     link,
     url: `https://${link}`,
     hangUrl: `https://${SITE_DOMAIN}/${hangPath(d.shortId)}`,
-    profiles: profiles.map(({ label, text, url }) => ({ label, text, url })),
+    profiles: d.accounts.flatMap((a) => {
+      const p = rawOf(a.platform) ? null : presentationOf(a.platform);
+      return p?.profileUrl ? [{ label: say(h.open_threads, { platform: p.name }), told: say(t.open_profile, { account: accountOf(a.platform, a.username), platform: p.name }), url: p.profileUrl(a.username) }] : [];
+    }),
     shares,
     withdrawnLink: withdrew && !withdrawAll,
     showRecord: d.mismatches.length > 0,

@@ -103,7 +103,6 @@ final class CardProofModel: ObservableObject {
     private var finished: (done: CardProofFlow.Done, single: String?)?
     /// Which of the steps after the record was sent is up.
     private var after = After.hang
-    /// "重新放上連結" was pressed: step 6 is the whole one.
     /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6 is up, for the accounts the card declares now.
     private var hangingFromLimit = false
     /// The demonstration of step 6 is playing; it has played in this card proof.
