@@ -25,7 +25,7 @@ Apache License 2.0，見 `LICENSE`。
 
 `design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
 
-`design/` 裡別人投稿的卡面圖檔，也不適用這個授權，而是適用給作者的條款（`design/face-terms.md`）。卡面的清單標明每一張卡面適用哪一種；第一批的十張卡面以 AI 繪製，適用這個授權。
+`design/` 裡由作者投稿的卡面圖檔，也不適用這個授權，而是適用給作者的條款（`design/face-terms.md`）。卡面的清單標明每一張卡面適用哪一種授權；第一批的十張卡面以 AI 繪製，適用這個授權。
 
 ## 致謝
 
