@@ -78,13 +78,18 @@
 
 - 網站和 app 送出的回饋存在不公開的 R2，收到後 90 天刪除；不帶能對回一次過卡的編號，送出回饋不進連線紀錄；不直接進 GitHub。維護者在管理後台（自己的網域，Cloudflare Access 加上 Worker 驗 JWT）標處理狀態、停止和恢復收過卡，每次停止、恢復公開一行；AI 用 service token 進來，能做的比維護者少。[ADR-0041](0041-feedback-and-admin.md)
 
+## 設計師後台
+
+- 設計師用 email 加一次性的驗證碼註冊和登入，帳號不連到任何島民證明；登入用的 cookie 只在設計師後台的網域上。設計師後台是另一個 Worker：能寄給任何人的寄信綁定只在它那裡，它拿不到證明紀錄和連線紀錄，後端拿不到設計師的 email 和作品，兩邊之間只有「誰在用」「上架」兩條線。設計師看得到用他卡面的島民證明的帳號名稱和連結。審核頁在設計師後台的網域上，用管理後台的那一套登入。卡面清單在後端的資料庫，圖檔放在資料網域、網址由內容決定；上架是後端的一個動作，審核頁的「通過」和管理後台的「卡面」頁叫的是同一個；上架後不能改，下架只在管理後台，上架和下架記在資料網域上一份只增不改的檔；兩個 Worker 都不拿能寫程式庫的權杖。[ADR-0043](0043-designer-studio.md)
+
 ## 隱私和維護者看得到什麼
 
 - 連線紀錄只記送出一筆的請求和它的 IP，留 31 天；帶著有效題目而失敗的送出連內文一起記；其他的請求不記；對外講到個人資料保護法第 8 條要求的程度。[ADR-0022](0022-connection-log-keeps-ip-for-31-days.md)
 - 分析只數事件：不放 cookie、沒有第三方的程式；使用統計的欄位只能從寫死的表裡選；使用統計不存 IP、不進連線紀錄，明細留 31 天；維護者在自己電腦上看加總。[ADR-0032](0032-analytics-counts-events-not-people.md)（部分由 ADR-0039 取代）
 - 使用統計可以帶活不過一個月的隨機編號：造訪編號（一次造訪）、過卡裝置編號（31 天換）、嘗試編號（一次過卡）；31 天後對不回證明紀錄裡的紀錄；永久保存的只有加總。[ADR-0039](0039-counts-carry-ids-that-live-under-a-month.md)
 - 過卡停在哪一步和錯誤代碼當成使用統計送給後端，裡面沒有匿名編號。[ADR-0032](0032-analytics-counts-events-not-people.md)、[ADR-0016](0016-device-protections-not-set-by-server.md)
-- 平常不放 cookie；唯一的例外是緊急時的挑戰頁。[ADR-0026](0026-rate-limiting-in-three-layers.md)
+- 網站和過卡的頁面平常不放 cookie；唯一的例外是緊急時的挑戰頁。[ADR-0026](0026-rate-limiting-in-three-layers.md)
+- 設計師後台在自己的網域上放登入用的 cookie。[ADR-0043](0043-designer-studio.md)
 
 ## 程式還沒跟上
 
@@ -104,6 +109,7 @@
 | 0039 | 網頁版、Android、iOS 過卡的使用統計帶過卡裝置編號和嘗試編號、送出一筆帶過卡裝置編號了，兩個 app 的使用統計帶型號和版本（[#54](https://github.com/iamreal-tw/iamreal/issues/54)、[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；訪客頁面的使用統計帶造訪編號，過卡的頁面打開時換掉它，島民證明上按的動作帶短編號了（[#275](https://github.com/iamreal-tw/iamreal/issues/275)）；網頁版和兩個 app 完成之後按「複製證明連結」「分享到 Threads」帶完成的那一次的嘗試編號了（[#683](https://github.com/iamreal-tw/iamreal/issues/683)、[#684](https://github.com/iamreal-tw/iamreal/issues/684)）。還沒有的：島民證明帶來幾次「下載 app」還沒做（[#457](https://github.com/iamreal-tw/iamreal/issues/457)） | [#457](https://github.com/iamreal-tw/iamreal/issues/457) |
 | 0040 | `android/`、`ios/`、上傳的工作流程只有正式 app 和開發用 build，還沒有測試 app；開發用 build 的 build 號碼還是 1；`.github/README.md`、`design/copy/app.md`、`design/screens/README.md`、兩個 app 的 README 和 `worker/test/workflows.ts` 的註解還寫一個 app 的說法（ADR-0037）；`.github/README.md` 還寫 Android 的簽章金鑰由維護者保管 | 施工的票待開 |
 | 0041 | 網頁的回饋表單有了：內文和最多三張截圖，存進不公開的 R2，頁尾的「意見回饋」連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)、[#613](https://github.com/iamreal-tw/iamreal/issues/613)）；網頁版過卡出錯的畫面帶請求編號到表單（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）；管理後台（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），AI 用 service token 讀回饋、改處理狀態（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；從管理後台停止和恢復收過卡，每次在資料網域公開一行（[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。還沒有：兩個 app 的表單、新回饋的通知信；儲存桶 `feedback/` 的 90 天生命週期規則等維護者設 | [#608](https://github.com/iamreal-tw/iamreal/issues/608) |
+| 0043 | 沒有 `studio/`；後端沒有回「這張卡面有哪些島民證明在用」的介面、沒有上架的介面，卡面清單不在資料庫；選卡面的畫面沒有「設計師看得到」那一句；隱私權說明沒有「設計師的帳號」那一段 | 規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) |
 
 `worker/` 還沒做完：清冊鏡像、過卡的四個介面、每一種訪客頁面、每天公布證明紀錄有了，限流還沒有（[`worker/README.md`「現在有什麼」](../../worker/README.md#現在有什麼)）。2026-11-19 第一次部署到測試網站：從 Cloudflare 抓得到內政部的兩個清冊網址，只有 `Editor` 權限的權杖也跑得了 Durable Object 的 migration（[`worker/README.md`「第一次部署量到的」](../../worker/README.md#第一次部署量到的)）。測試網站跑的是 `worker/`；Go 的舊後端 `server/` 在 2026-11-22 刪掉了（[#74](https://github.com/iamreal-tw/iamreal/issues/74)）。
 
