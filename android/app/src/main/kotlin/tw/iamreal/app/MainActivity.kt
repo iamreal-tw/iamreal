@@ -35,7 +35,7 @@ import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
-import tw.iamreal.app.home.KeptProofs
+import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.StoredProof
 import tw.iamreal.app.ui.FeedbackModel
 import tw.iamreal.app.ui.FeedbackScreen
@@ -184,10 +184,9 @@ class MainActivity : ComponentActivity() {
                             Screen.SETTINGS -> SettingsScreen(
                                 reminder, outside, version, model.site,
                                 KeptSettings(
-                                    model.kept?.let { tw.iamreal.app.flow.Platforms.handle("threads", it.account) },
+                                    model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
                                     // The card proof from the home screen; "你的帳號" shows what can be done with the card's account.
-                                    switch = { reminder.closeSettings(); model.start() },
-                                    withdraw = { reminder.closeSettings(); model.start() },
+                                    start = { reminder.closeSettings(); model.start() },
                                     forget = { model.forgetKept() },
                                 ),
                             )
@@ -306,7 +305,7 @@ class MainActivity : ComponentActivity() {
             senseMotion = { context.resources.openRawResource(R.raw.sense_motion).use { String(it.readBytes(), Charsets.UTF_8) } },
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
-            keptProofs = KeptProofs(StoredProof(context), Backend(wiring(context).site, wiring(context).data)),
+            keptStorage = StoredProof(context),
         ).also { model = it }
 
         private var feedback: FeedbackModel? = null

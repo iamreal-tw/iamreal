@@ -18,8 +18,8 @@ class HomeViewTest {
     private val card = Copy(File(dir, "card-proof.json").readText())
     private val alice = KeptProof("7K2Q9FM4XD", "alice", 1284, LocalDate.parse("2026-11-06"), null, "0123456789ab")
 
-    private fun on(today: String, kept: KeptProof = alice, reminder: LocalDate? = null, reminderOn: Boolean = reminder != null) =
-        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", reminderOn)
+    private fun on(today: String, kept: KeptProof = alice, reminder: LocalDate? = null, reminderOn: Boolean = reminder != null, paused: Boolean = false) =
+        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", reminderOn, paused)
 
     @Test
     fun `12 days on, the date line, and 分享到 Threads is the main button`() {
@@ -28,7 +28,7 @@ class HomeViewTest {
         assertFalse(v.stale)
         assertEquals(HomeAction.SHARE, v.main.action)
         assertEquals("分享到 Threads", v.main.label)
-        assertEquals(listOf("更新島民證明", "放到 Threads 個人檔案", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf("更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
         assertEquals(listOf(HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
 
@@ -51,7 +51,7 @@ class HomeViewTest {
         assertTrue(v.stale)
         assertEquals(HomeAction.UPDATE, v.main.action)
         assertEquals("更新島民證明", v.main.label)
-        assertEquals(listOf("分享到 Threads", "放到 Threads 個人檔案", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf("分享到 Threads", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
         assertEquals(listOf(HomeAction.SHARE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
 
@@ -79,5 +79,14 @@ class HomeViewTest {
         val v = on("2026-11-18")
         assertEquals("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", v.cardTold)
         assertEquals("https://test.iamreal.tw/p/7K2Q9FM4XD", v.page)
+    }
+
+    @Test
+    fun `card proofs stopped, 更新島民證明 is not there, the sentence is in its place`() {
+        for (today in listOf("2026-11-18", "2027-03-01")) {
+            val v = on(today, paused = true)
+            assertEquals(HomeAction.SHARE, v.main.action)
+            assertEquals(listOf(HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+        }
     }
 }

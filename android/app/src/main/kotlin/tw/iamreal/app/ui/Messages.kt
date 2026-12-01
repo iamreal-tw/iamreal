@@ -469,7 +469,7 @@ internal class Messages(private val c: Copy) {
         hangOf(status.slots.mapNotNull { s -> s.current?.let { Triple(s.platform, it, s.known) } }, single)
 
     /** The whole of step 6 from the home screen, for the account on Threads of the island proof the phone keeps (design/copy/app.md, "主畫面"). */
-    fun hangFromHome(account: String, single: String?): HangFromLimitView = hangOf(listOf(Triple("threads", account, true)), single)
+    fun hangFromHome(account: String, single: String?): HangFromLimitView = hangOf(listOf(Triple(Platforms.THREADS.platform, account, true)), single)
 
     private fun hangOf(declared: List<Triple<String, String, Boolean>>, single: String?): HangFromLimitView {
         val openProof = c.say("done.open_proof")
@@ -548,7 +548,7 @@ internal class Messages(private val c: Copy) {
          * card as it is now; [url] alone when the answer had no version (spec/records-response.md). Only this link
          * carries it: the one for the profiles is [url].
          */
-        fun shared(share: Share, url: String): String = "${share.text}\n" + if (cardImageVersion == null) url else "$url?v=$cardImageVersion"
+        fun shared(share: Share, url: String): String = sharedWith(share.text, url, cardImageVersion)
     }
 
     fun done(d: CardProof.Done, single: String?): DoneView {
@@ -607,9 +607,7 @@ internal class Messages(private val c: Copy) {
             shares = Platforms.known.mapNotNull { p ->
                 // The account the card declares on the platform: a card with none there has nothing to share on it.
                 d.accounts.firstOrNull { it.first == p.platform }?.let { (platform, username) ->
-                    val named = arrayOf("platform" to p.name, "account" to account(platform, username))
-                    val text = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), *named) } ?: c.say("done.share_text_unnumbered", *named)
-                    Share(c.say("done.share", "platform" to p.name), p, text)
+                    Share(c.say("done.share", "platform" to p.name), p, shareText(c, p.name, account(platform, username), d.answer.ordinal))
                 }
             },
             cardImageVersion = d.answer.cardImageVersion,
@@ -648,6 +646,18 @@ internal class Messages(private val c: Copy) {
 
         /** A whole number with a comma between groups of three digits, as the card's page writes the ordinal. */
         fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
+
+        /**
+         * The sentence that is shared (card-proof.md, "8. 完成和分享"): the card's [ordinal] when the server gave one, and
+         * its [account] on the platform named [platform], as the card writes it. `c` is card-proof.json.
+         */
+        fun shareText(c: Copy, platform: String, account: String, ordinal: Long?): String {
+            val named = arrayOf("platform" to platform, "account" to account)
+            return ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), *named) } ?: c.say("done.share_text_unnumbered", *named)
+        }
+
+        /** [text], and on the line under it the card's page [url] with the version of its link preview, when there is one (`?v=`). */
+        fun sharedWith(text: String, url: String, version: String?): String = "$text\n" + if (version == null) url else "$url?v=$version"
 
         /** Codes of a submission the server did not accept that have no sentence of their own (card-proof.md, step 5). */
         private val REJECTED = setOf("scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order")

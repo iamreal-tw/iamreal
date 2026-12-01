@@ -153,6 +153,29 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `without an ordinal kept, several cards for the short ID cannot be told apart, and what is kept stays`() {
+        proofs.keep(Got("7K2Q9FM4XD", "alice", null, "2026-11-06", null))
+        server.page = cards(card(ordinal = 9), card(ordinal = 128))
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", proofs.kept?.account)
+        server.page = cards()
+        assertEquals(Refreshed.GONE, proofs.refresh())
+    }
+
+    @Test
+    fun `an image that could not be written is not taken for the version kept`() {
+        keepAlice()
+        server.image = png
+        storage.failImage = true
+        proofs.fillImage()
+        assertNull(proofs.image)
+        storage.failImage = false
+        proofs.fillImage()
+        assertEquals("asked again", 2, server.asked.size)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
     fun `no answer, too many, or an answer that cannot be read, what is kept stays`() {
         keepAlice()
         val before = proofs.kept
@@ -216,7 +239,11 @@ internal class MemoryKept : KeptStorage {
 
     override fun readImage(): ByteArray? = image
 
+    /** The phone's storage refuses to write the image. */
+    var failImage = false
+
     override fun writeImage(bytes: ByteArray?) {
+        if (failImage && bytes != null) throw java.io.IOException("no room")
         image = bytes
     }
 }

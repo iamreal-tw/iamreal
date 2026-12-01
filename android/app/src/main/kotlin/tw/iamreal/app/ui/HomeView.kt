@@ -35,9 +35,19 @@ internal const val RECENT_DAYS = 90
 /**
  * The home screen of [kept] on [today] (Taiwan's date), with the reminder's next day [reminder]: off when not
  * [reminderOn], and nothing written when it is on with no day to come (it came, and waits for the next card proof). [site] is
- * the site the build talks to: the card's page is on it. `app` is design/copy/app.json, `card` card-proof.json.
+ * the site the build talks to: the card's page is on it. While card proofs are [paused], 更新島民證明 is not there: the
+ * sentence that says so is in its place (card-proof.md, step 1). `app` is design/copy/app.json, `card` card-proof.json.
  */
-internal fun homeView(app: Copy, card: Copy, kept: KeptProof, today: LocalDate, reminder: LocalDate?, site: String, reminderOn: Boolean = reminder != null): HomeView {
+internal fun homeView(
+    app: Copy,
+    card: Copy,
+    kept: KeptProof,
+    today: LocalDate,
+    reminder: LocalDate?,
+    site: String,
+    reminderOn: Boolean = reminder != null,
+    paused: Boolean = false,
+): HomeView {
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = days > RECENT_DAYS
     val checked = when {
@@ -51,18 +61,17 @@ internal fun homeView(app: Copy, card: Copy, kept: KeptProof, today: LocalDate, 
         HomeRow(HomeAction.HANG, app.say("home.hang")),
         HomeRow(HomeAction.REMIND, app.say("home.remind"), if (reminderOn) reminder?.toString() else app.say("home.remind_off")),
     )
-    val account = Platforms.handle("threads", kept.account)
-    val named = arrayOf("platform" to "Threads", "account" to account)
-    val text = kept.ordinal?.let { card.say("done.share_text", "ordinal" to Messages.thousands(it), *named) } ?: card.say("done.share_text_unnumbered", *named)
+    val threads = Platforms.THREADS
+    val account = Platforms.handle(threads.platform, kept.account)
     val page = "$site/p/${kept.shortId}"
     return HomeView(
         checked = checked,
         stale = stale,
         // Over three months, updating is what the cardholder should do: it is the main button, and sharing one of the rows.
-        main = if (stale) update else share,
-        rows = (if (stale) listOf(share) else listOf(update)) + rest,
+        main = if (stale && !paused) update else share,
+        rows = (if (paused) emptyList() else if (stale) listOf(share) else listOf(update)) + rest,
         // As step 8 shares it: the link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
-        shared = "$text\n" + (kept.cardImageVersion?.let { "$page?v=$it" } ?: page),
+        shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
         cardTold = app.say("home.card_told", "account" to account),
         page = page,
     )

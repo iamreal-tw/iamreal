@@ -349,7 +349,7 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 }
 
 /**
- * The whole of step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案" (design/copy/app.md,
+ * The whole of step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案上" (design/copy/app.md,
  * "主畫面"): no new record, so no date and no step of the 8; 上一步 back to the home screen.
  */
 @Composable

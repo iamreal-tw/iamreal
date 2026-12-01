@@ -1993,6 +1993,10 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     const files = keptFiles();
     const image = answered.get("POST /api/v1/card-image") === 200;
     check(JSON.stringify(files) === JSON.stringify(image ? [KEPT_IMAGE, KEPT_PREFS] : [KEPT_PREFS]), `the phone keeps the island proof in its file${image ? " and the card's image" : ""} only: ${JSON.stringify(files)}`);
+    // Everything else the app keeps is what it kept before (the end of this test): the island proof is all that was added.
+    const all = emulator.shell(`find /data/data/${APP} -type f`).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
+    const allowed = [`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...files].sort();
+    check(JSON.stringify(all) === JSON.stringify(allowed), `the app's storage holds what it held before and the island proof, and nothing else: ${JSON.stringify(all)}`);
     const prefs = emulator.shell(`cat ${KEPT_PREFS}`);
     const names = [...prefs.matchAll(/name="([^"]+)"/g)].map((m) => m[1]!);
     check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account and the island proof's other public values only: ${names.join(",")}`);
@@ -2011,7 +2015,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with step 8's text");
   await backHome();
 
-  // 放到 Threads 個人檔案: the whole of step 6 for the account kept, no step of the 8; 上一步 back to the home screen.
+  // 放到 Threads 個人檔案上: the whole of step 6 for the account kept, no step of the 8; 上一步 back to the home screen.
   press(app("home.hang"));
   await waitText(say("hang.open_threads", { platform: THREADS }), "step 6 from the home screen", 10_000);
   {

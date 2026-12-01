@@ -19,6 +19,7 @@ import tw.iamreal.app.flow.Counts
 import tw.iamreal.app.home.Got
 import tw.iamreal.app.home.KeptProof
 import tw.iamreal.app.home.KeptProofs
+import tw.iamreal.app.home.KeptStorage
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
@@ -177,11 +178,12 @@ internal class Model(
     deviceIdStore: Counts.Store,
     /** The app's own version as the store shows it (`versionName`). */
     appVersion: String,
-    /** The island proof the phone keeps (home/KeptProofs.kt): what the home screen shows. */
-    private val keptProofs: KeptProofs,
+    /** Where the phone keeps the island proof the home screen shows (home/StoredProof.kt). */
+    keptStorage: KeptStorage,
 ) {
     val messages = Messages(copy)
     private val backend = Backend(wiring.site, wiring.data)
+    private val keptProofs = KeptProofs(keptStorage, backend)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "card-proof") }
 
@@ -975,7 +977,8 @@ internal class Model(
      */
     var kept by mutableStateOf<KeptProof?>(keptProofs.kept)
         private set
-    var keptImage by mutableStateOf<ByteArray?>(keptProofs.image)
+    /** Read in the background as the app opens: not on the thread that draws the screen. */
+    var keptImage by mutableStateOf<ByteArray?>(null)
         private set
 
     /** Pulled down: `card-page` is under way. */
@@ -983,7 +986,7 @@ internal class Model(
         private set
 
     /** What is kept, read and written one at a time, never in the way of a card proof's requests. */
-    private val keeper = Executors.newSingleThreadExecutor { Thread(it, "kept") }
+    private val keeper = Executors.newSingleThreadExecutor { Thread(it, "kept") }.also { it.execute { keptChanged() } }
 
     private fun keptChanged() = main.post {
         kept = keptProofs.kept
@@ -995,7 +998,7 @@ internal class Model(
      * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
      */
     private fun keep(d: CardProof.Done) {
-        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == THREADS }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
+        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
         keeper.execute {
             keptProofs.keep(got)
             keptChanged()
@@ -1010,27 +1013,25 @@ internal class Model(
         if (refreshing || kept == null) return
         refreshing = true
         keeper.execute {
-            keptProofs.refresh()
-            main.post {
-                kept = keptProofs.kept
-                keptImage = keptProofs.image
-                refreshing = false
+            try {
+                keptProofs.refresh()
+            } finally {
+                keptChanged()
+                main.post { refreshing = false }
             }
         }
     }
 
     /** "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once. */
     fun forgetKept() {
+        // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
+        keptProofs.forget()
         kept = null
         keptImage = null
         hangFromHome = false
-        keeper.execute {
-            keptProofs.forget()
-            keptChanged()
-        }
     }
 
-    /** "放到 Threads 個人檔案" of the home screen: the whole of step 6 for the island proof kept. */
+    /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
     var hangFromHome by mutableStateOf(false)
         private set
 
@@ -1208,7 +1209,6 @@ internal class Model(
         const val PANEL_DONE_MS = 1200L
 
         /** The platform whose account the home screen shows (design/copy/app.md, "主畫面"): only Threads for now. */
-        const val THREADS = "threads"
 
         /** The count of step 8's button of each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
         val SHARE_COUNTS = mapOf("threads" to "done_share_threads")

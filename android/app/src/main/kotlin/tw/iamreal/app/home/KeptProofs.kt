@@ -41,7 +41,7 @@ interface KeptStorage {
 
     fun readImage(): ByteArray?
 
-    /** Replaces the image; null deletes it. */
+    /** Replaces the image; null deletes it. Throws [java.io.IOException] when it could not be written, and the image there stays. */
     fun writeImage(bytes: ByteArray?)
 }
 
@@ -71,9 +71,18 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     var kept: KeptProof? = read(storage.read())
         private set
 
-    @Volatile
-    var image: ByteArray? = if (kept == null) null else storage.readImage()
-        private set
+    private var imageRead = false
+    private var imageBytes: ByteArray? = null
+
+    /** The card's image, read from the storage the first time it is asked for: not on the thread that draws the screen. */
+    val image: ByteArray?
+        @Synchronized get() {
+            if (!imageRead) {
+                imageBytes = if (kept == null) null else storage.readImage()
+                imageRead = true
+            }
+            return imageBytes
+        }
 
     /** The version of the link preview [image] was drawn for. */
     private var imageVersion: String? = storage.read()[IMAGE_VERSION]
@@ -101,9 +110,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * is changed when it does not come.
      */
     fun fillImage() {
-        val (p, at) = synchronized(this) { (kept ?: return) to generation }
+        val (p, at) = synchronized(this) {
+            val p = kept ?: return
+            if (image != null && imageVersion == p.cardImageVersion) return
+            p to generation
+        }
         val ordinal = p.ordinal ?: return
-        if (image != null && imageVersion == p.cardImageVersion) return
         val png = try {
             pages.cardImage(p.shortId, ordinal)
         } catch (e: ServerException) {
@@ -112,8 +124,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         if (!isPng(png)) return
         synchronized(this) {
             if (generation != at) return
-            storage.writeImage(png)
-            image = png
+            try {
+                storage.writeImage(png)
+            } catch (e: java.io.IOException) {
+                return
+            }
+            imageBytes = png
+            imageRead = true
             write(p, p.cardImageVersion)
         }
     }
@@ -132,7 +149,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             return Refreshed.FAILED
         }
         val cards = readCards(answer) ?: return Refreshed.FAILED
-        val card = cards.firstOrNull { it.ordinal == p.ordinal } ?: if (p.ordinal == null) cards.singleOrNull() else null
+        // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
+        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return Refreshed.FAILED else cards.singleOrNull()
         if (card == null) return gone(at)
         val account = card.account ?: return gone(at)
         synchronized(this) {
@@ -166,10 +184,15 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     private fun clear() {
-        storage.writeImage(null)
+        try {
+            storage.writeImage(null)
+        } catch (e: java.io.IOException) {
+            // Deleting does not throw; nothing else is written over it.
+        }
         storage.write(emptyMap())
         kept = null
-        image = null
+        imageBytes = null
+        imageRead = true
         imageVersion = null
     }
 

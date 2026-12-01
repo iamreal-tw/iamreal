@@ -33,7 +33,10 @@ internal class StoredProof(private val context: Context) : KeptStorage {
         // Written beside it and moved over it: an image cut short is never the one read.
         val part = File(context.filesDir, "$IMAGE.part")
         part.writeBytes(bytes)
-        if (!part.renameTo(file)) part.delete()
+        if (!part.renameTo(file)) {
+            part.delete()
+            throw java.io.IOException("the card's image was not moved into place")
+        }
     }
 
     private companion object {

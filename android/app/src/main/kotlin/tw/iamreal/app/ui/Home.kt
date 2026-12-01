@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -153,8 +155,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
 
 /**
  * [above], [picture] and [below] one under the other, within [height] where they can be: the picture is made smaller
- * (never larger than it is) so that what is under it, the button, is not pushed off the first screen; on a screen too
- * small even for that, it keeps a quarter of its size and the screen scrolls.
+ * (never larger than it is), down to nothing, so that what is under it, the button, is not pushed off the first screen.
  */
 @Composable
 private fun FirstScreen(height: Dp, above: @Composable () -> Unit, picture: @Composable () -> Unit, below: @Composable () -> Unit) {
@@ -167,7 +168,7 @@ private fun FirstScreen(height: Dp, above: @Composable () -> Unit, picture: @Com
         val gaps = (if (top.height > 0) gap else 0) + gap
         val room = budget - top.height - under.height - gaps
         val pictureNatural = p.maxIntrinsicHeight(constraints.maxWidth)
-        val pictureHeight = room.coerceIn(pictureNatural / 4, pictureNatural)
+        val pictureHeight = room.coerceIn(0, pictureNatural)
         val pic = p.measure(loose.copy(maxHeight = pictureHeight))
         val total = top.height + pic.height + under.height + gaps
         layout(constraints.maxWidth, total) {
@@ -199,7 +200,7 @@ private fun HomePicture(a: Copy, domain: String) {
     var whole by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var frame by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var image by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Scaled(PICTURE_WIDTH, Modifier.clearAndSetSemantics { contentDescription = a.say("home.picture_told") }.testTag("home-picture")) {
+    Scaled(PICTURE_WIDTH, Modifier.clearAndSetSemantics { contentDescription = a.say("home.picture_told"); testTag = "home-picture" }) {
         Column(
             Modifier.onGloballyPositioned { whole = it }.drawWithContent {
                 drawContent()
@@ -257,7 +258,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
             placeable.placeWithLayer(0, 0) {
                 scaleX = scale
                 scaleY = scale
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                transformOrigin = TransformOrigin(0f, 0f)
             }
         }
     }
@@ -273,7 +274,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
     val plan = r.plan
-    val view = homeView(a, m.copy, kept, taiwanToday(), plan?.day?.takeIf { !r.passed }, m.site, reminderOn = plan != null)
+    val view = homeView(a, m.copy, kept, taiwanToday(), plan?.day?.takeIf { !r.passed }, m.site, reminderOn = plan != null, paused = m.paused)
     val act = { action: HomeAction ->
         when (action) {
             HomeAction.SHARE -> {
@@ -306,11 +307,11 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             if (view.main.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text (as step 8).
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true) { act(view.main.action) }
+                    Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
                     ShareSymbol(m.copy.say("app_done.share_other")) { outside.share(view.shared) }
                 }
             } else {
-                Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true) { act(view.main.action) }
+                Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
             }
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Rule()
@@ -345,7 +346,8 @@ private fun KeptCard(c: Copy, kept: KeptProof, image: ByteArray?, told: String, 
     val tap = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).clearAndSetSemantics {
         contentDescription = told
         role = Role.Button
-    }.testTag("home-card")
+        testTag = "home-card"
+    }
     if (bitmap != null) {
         Image(bitmap, null, tap.aspectRatio(1200f / 630))
         return
@@ -359,7 +361,7 @@ private fun KeptCard(c: Copy, kept: KeptProof, image: ByteArray?, told: String, 
             BasicText(c.say("done.proof"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
         }
         BasicText(
-            Platforms.handle("threads", kept.account),
+            Platforms.handle(Platforms.THREADS.platform, kept.account),
             style = TextStyle(color = Colours.ink, fontSize = 32.sp, lineHeight = 1.2.em, fontFamily = Type.display),
             maxLines = 1,
         )
@@ -379,7 +381,7 @@ private fun PullDown(refreshing: Boolean, label: String, onRefresh: () -> Unit, 
     val enough = with(LocalDensity.current) { PULL_ENOUGH.toPx() }
     var pulled by remember { mutableFloatStateOf(0f) }
     val refresh by rememberUpdatedState(onRefresh)
-    val connection = remember {
+    val connection = remember(enough) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // Pushed back up while pulled: the pull gives way first.

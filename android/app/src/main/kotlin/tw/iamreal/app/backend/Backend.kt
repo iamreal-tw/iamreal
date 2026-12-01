@@ -83,8 +83,9 @@ class Backend(private val site: String, private val data: String) : CardPages {
     }
 
     /**
-     * `POST /api/v1/card-page`: what the card page of [shortId] says now (the body of the answer). Only when the
-     * cardholder pulls down the home screen: the short ID in the body, never in the address (ADR-0016).
+     * `POST /api/v1/card-page`: what the card page of [shortId] says now (the body of the answer). Only once a card
+     * proof is done on this phone and when the cardholder pulls down the home screen: the short ID in the body, never in
+     * the address (ADR-0016).
      */
     override fun cardPage(shortId: String): ByteArray =
         request("POST", "$site/api/v1/card-page", JSONObject().put("short_id", shortId).toString().toByteArray(), API_TIMEOUT_MS, MAX_ANSWER)

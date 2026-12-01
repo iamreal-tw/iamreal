@@ -487,7 +487,7 @@ internal fun versionWritten(app: Copy, versionName: String, build: Int): String 
  * What the settings do with the island proof the phone keeps (design/copy/app.md, "設定"): [account] is its account on
  * Threads as it is written (`@alice`), null when the phone keeps none, and the three rows are not there.
  */
-internal class KeptSettings(val account: String?, val switch: () -> Unit, val withdraw: () -> Unit, val forget: () -> Unit)
+internal class KeptSettings(val account: String?, val start: () -> Unit, val forget: () -> Unit)
 
 /** The settings (design/copy/app.md, "設定"; design/screens/app-settings-phone.png). The links open the site in the browser. */
 @Composable
@@ -502,8 +502,8 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
                 Label(a.say("settings.proof"), Modifier.padding(bottom = 8.dp))
                 Rule()
                 // Each begins a card proof, which comes to "你的帳號" with the card's account (card-proof.md, "4. 你的帳號").
-                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.switch() }.testTag("settings-switch-account")) { Arrow() }
-                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.withdraw() }.testTag("settings-withdraw")) { Arrow() }
+                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start() }.testTag("settings-switch-account")) { Arrow() }
+                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start() }.testTag("settings-withdraw")) { Arrow() }
                 SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
             }
         }
