@@ -2181,7 +2181,7 @@ try {
   const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
   check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
   // The sentence names the account the card declares on Threads, as the card writes it.
-  const text = `${say("done.share_text", { ordinal, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
+  const text = `${say("done.share_text", { ordinal, platform: THREADS, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   press(say("done.share", { platform: THREADS }));
   await sleep(2_000);
   check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`), "step 8: 分享到 Threads opens Threads's composer with the text filled in");

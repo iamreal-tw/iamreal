@@ -807,12 +807,12 @@ export function doneTitle(d: Done, single: string | null = null): Sentence {
 /**
  * The text suggested for sharing the card's page, on the line above its link: with the
  * card's ordinal, written as the card's page writes it (a comma every three
- * digits), or without a number when the answer had none; and `account`, the
- * account the card declares on the platform shared to, as the card writes it
- * (design/copy/card-proof.md, step 8).
+ * digits), or without a number when the answer had none; `platform`, the name
+ * of the platform shared to, and `account`, the account the card declares
+ * there, as the card writes it (design/copy/card-proof.md, step 8).
  */
-export function shareText(ordinal: number | null, account: string): string {
-  return ordinal === null ? fill(COPY.done.share_text_unnumbered, { account }) : fill(COPY.done.share_text, { ordinal: thousands(ordinal), account });
+export function shareText(ordinal: number | null, platform: string, account: string): string {
+  return ordinal === null ? fill(COPY.done.share_text_unnumbered, { platform, account }) : fill(COPY.done.share_text, { ordinal: thousands(ordinal), platform, account });
 }
 
 /**
@@ -879,7 +879,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     const p = presentationOf(id)!;
     const account = d.accounts.find((a) => a.platform === id);
     if (!p.shareUrl || account === undefined) return [];
-    const text = `${shareText(d.ordinal, accountOf(id, account.username))}\n${sharedLink(`https://${link}`, d.cardImageVersion)}`;
+    const text = `${shareText(d.ordinal, p.name, accountOf(id, account.username))}\n${sharedLink(`https://${link}`, d.cardImageVersion)}`;
     return [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }];
   });
   const h = COPY.hang;

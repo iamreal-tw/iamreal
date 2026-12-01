@@ -81,7 +81,7 @@ test("the pixels of two cards are the ones they were: a change of the drawing ra
   // The SHA-256 of the pixels, not of the PNG: another zlib may compress the same pixels to other bytes.
   const pixels = async (image: CardImage): Promise<string> => createHash("sha256").update(readPng(await cardImagePng(image)).rgb).digest("hex");
   const kept = { alice: await pixels(ALICE), long: await pixels(LONG) };
-  assert.deepEqual(kept, { alice: "80d58ecb34b01b76576fc00c7623046b43b0db0ccd0bb9ff69d4ddd368d051fd", long: "26e9133dedb55e7970d3cec7fd7f43a1bd0bc99c9685f70911f472ad85c468b5" }, `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`);
+  assert.deepEqual(kept, { alice: "80d58ecb34b01b76576fc00c7623046b43b0db0ccd0bb9ff69d4ddd368d051fd", long: "bc4ff2e7025b42e95bb491e9a0ec1f0536547135dbe8bdcb8fa4856231df8799" }, `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`);
 });
 
 test("every character the image can draw has its outline: the card's words, the amber line and the printable ASCII in each typeface", () => {

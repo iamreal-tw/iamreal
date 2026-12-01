@@ -1328,17 +1328,17 @@ iamreal.tw/p/7K2Q9FM4XD
 - 「分享到 Threads」打開 Threads 的發文畫面，預先填好下面這段文字（Threads 的 web intent，`https://www.threads.com/intent/post?text=…`，見 Meta 的 [Web intents](https://developers.facebook.com/docs/threads/threads-web-intents) 說明）：
 
   ```
-  我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。
+  我取得了第 128 張島民證明，表示 Threads 的 @alice 是台灣人。
   https://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9
   ```
 
   `128` 是同一個順序號碼。沒有號碼時，第一行換成：
 
   ```
-  我取得了一張島民證明，表示這個帳號 @alice 是台灣人。
+  我取得了一張島民證明，表示 Threads 的 @alice 是台灣人。
   ```
 
-  `@alice` 是這次送出、這張卡片在 Threads 宣告的帳號，寫法和上面小卡上的相同。清單在 Threads 沒有帳號時，沒有「分享到 Threads」（現在只有 Threads 一個平台，清單不是空的就有）
+  `@alice` 是這次送出、這張卡片在 Threads 宣告的帳號，寫法和上面小卡上的相同。句子寫出平台的名稱：系統的分享面板可以把同一段文字貼到別的平台，那裡同名的帳號不在這張島民證明上。清單在 Threads 沒有帳號時，沒有「分享到 Threads」（現在只有 Threads 一個平台，清單不是空的就有）
 
   第二行是這張島民證明的網址，帶 `https://`，網域是這個網站的（測試網站是 `test.iamreal.tw`），後面接 `?v=` 和版本號。版本號是這張島民證明連結預覽圖的版本號（`proof-page.md`「預覽圖」），後端在送出的回應裡給（`card_image_version`，`spec/records-response.md`），網頁和兩個 app 不自己算。卡上畫的任何一樣變了，版本號就跟著變，分享出去的網址也不同，Threads 會重新抓這一頁的預覽；什麼都沒變時，網址和上次分享的相同，Threads 存著的預覽畫的也還是同一張卡。回應裡讀不到版本號時（包括再送一次才從現況找到這一筆的時候），第二行就是島民證明的網址，不接 `?v=`。兩行都放在 `text` 裡，不用 `url`（那是連結的附件，網址不一定出現在貼文的文字裡）
 
@@ -1381,7 +1381,7 @@ iamreal.tw/p/7K2Q9FM4XD
 
 - 沒有「記得每三個月回來過卡一次」那兩行
 - 「分享到 Threads」和網頁相同，打開 Threads 的 web intent（手機上裝了 Threads 時會打開 Threads app 的發文畫面，預填同一段文字：專案擁有者 2026-11-28 在 iPhone 和 Android 上試過）
-- 「分享到 Threads」右邊多一顆小的方形按鈕，只放系統的分享符號（iPhone 和 Android 各用自己的），打開系統的分享面板，讓持卡人自己選分享到哪裡。分享的是一段文字：和網頁預填的兩行相同，第一行是有號碼或沒有號碼、帶帳號名稱的那一句，第二行是這張島民證明帶版本號的網址。按鈕上沒有字，螢幕閱讀器唸下面這一句：
+- 「分享到 Threads」右邊多一顆小的方形按鈕，只放系統的分享符號（iPhone 和 Android 各用自己的），打開系統的分享面板，讓持卡人自己選分享到哪裡。分享的是一段文字：和網頁預填的兩行相同，第一行是有號碼或沒有號碼、帶平台和帳號名稱的那一句，第二行是這張島民證明帶版本號的網址。按鈕上沒有字，螢幕閱讀器唸下面這一句：
 
   ```
   用其他 app 分享

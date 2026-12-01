@@ -851,14 +851,14 @@ struct Screens {
 
     /// The sentence step 8 shares on `platform`, above the card's address:
     /// with the card's ordinal, written as the card's page writes it, or
-    /// without a number when the answer had none; and the account the card
-    /// declares on `platform`, as the card writes it (design/copy/card-proof.md,
-    /// step 8). nil when the card declares none there: nothing to share on it.
+    /// without a number when the answer had none; the name of `platform`, and
+    /// the account the card declares there, as the card writes it
+    /// (design/copy/card-proof.md, step 8). nil when the card declares none there: nothing to share on it.
     func shareText(_ done: Flow.Done, on platform: String) -> String? {
         guard let account = done.accounts.first(where: { $0.platform == platform }) else { return nil }
-        let handle = Platform.handle(account.platform, account.username)
-        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", ["account": handle]) }
-        return copy("done.share_text", ["ordinal": Self.thousands(ordinal), "account": handle])
+        let values = ["platform": Platform.of(platform)?.name ?? platform, "account": Platform.handle(account.platform, account.username)]
+        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", values) }
+        return copy("done.share_text", values.merging(["ordinal": Self.thousands(ordinal)]) { $1 })
     }
 
     /// What sharing on `platform` posts, to its composer and to the share

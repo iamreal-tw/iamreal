@@ -392,8 +392,8 @@ internal class Messages(private val c: Copy) {
 
     /**
      * A button of step 8 that opens [platform]'s composer with the text to share: [text], the sentence with the card's
-     * ordinal (or without a number when the answer had none) and the account the card declares on [platform], as the
-     * card writes it; the card's address goes on the line under it ([DoneView.shared]).
+     * ordinal (or without a number when the answer had none), [platform]'s name and the account the card declares
+     * there, as the card writes it; the card's address goes on the line under it ([DoneView.shared]).
      */
     data class Share(val label: String, val platform: Presentation, val text: String)
 
@@ -566,8 +566,8 @@ internal class Messages(private val c: Copy) {
             shares = Platforms.known.mapNotNull { p ->
                 // The account the card declares on the platform: a card with none there has nothing to share on it.
                 d.accounts.firstOrNull { it.first == p.platform }?.let { (platform, username) ->
-                    val handle = "account" to account(platform, username)
-                    val text = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), handle) } ?: c.say("done.share_text_unnumbered", handle)
+                    val named = arrayOf("platform" to p.name, "account" to account(platform, username))
+                    val text = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), *named) } ?: c.say("done.share_text_unnumbered", *named)
                     Share(c.say("done.share", "platform" to p.name), p, text)
                 }
             },

@@ -1195,7 +1195,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(JSON.stringify(fin.invite) === JSON.stringify(invite), `${o.label}: the call to share ${JSON.stringify(fin.invite)}`);
   // The account the card declares on Threads, as the card writes it; a card with none there has nothing to share on it.
   const threads = o.card.find(([name]) => name === THREADS_NAME)?.[1];
-  const sentence = (account: string): string => (o.unnumbered ? fill(C.done.share_text_unnumbered, { account }) : fill(C.done.share_text, { ordinal: d!.pageOrdinal, account }));
+  const sentence = (account: string): string => (o.unnumbered ? fill(C.done.share_text_unnumbered, { platform: THREADS_NAME, account }) : fill(C.done.share_text, { ordinal: d!.pageOrdinal, platform: THREADS_NAME, account }));
   // The card's page with the version of its preview, as the answer gave it: the page's own (card-proof.md, step 8). An
   // answer that is not read (unnumbered) has none either.
   const version = o.unnumbered ? "" : d!.pageVersion;

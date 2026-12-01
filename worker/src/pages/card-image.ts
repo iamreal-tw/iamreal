@@ -63,9 +63,9 @@ export interface CardImage {
   readonly over: Over;
 }
 
-/** The amber line under the card on the image (proof-page.md, section 7, 預覽圖): the page's amber line with the day instead of how many days ago, which a platform keeping the image for long would leave wrong. A later card proof changes the day and so the version: a platform that reads the page again fetches the new image. */
+/** The amber line under the card on the image (proof-page.md, section 7, 預覽圖): a time gone by since the day, not how many days ago nor the last one, so that it stays true however long a platform keeps it, a later card proof too. */
 export function overLine(checkedOn: Day): string {
-  return `上次用自然人憑證確認是 ${formatDay(checkedOn)}，超過建議的三個月`;
+  return `${formatDay(checkedOn)} 用自然人憑證確認後，超過建議的三個月沒有再確認`;
 }
 
 /** The image's alt text (og:image:alt; proof-page.md, section 7, 預覽圖): the card's words, the sentence whole, and the amber line if there is one. */
