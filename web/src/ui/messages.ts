@@ -647,13 +647,23 @@ export interface ConfirmRowView {
 
 export interface ConfirmView {
   intro: string;
+  /**
+   * One platform (`single`): the sentence the card's page will show, printed as it is (confirm.sentence),
+   * or for a withdrawal the record (confirm.withdrawn); and under it the date and the island ID
+   * (confirm.dated), and for a card proof again confirm.unchanged. Null with more than one platform:
+   * the rows say it.
+   */
+  printed: { sentence: Sentence; dated: Sentence; unchanged: boolean } | null;
+  /** More than one platform: the whole list to be signed, each row's consequence. Empty with one platform. */
   rows: ConfirmRowView[];
   date: string;
+  /** One platform, a switch: confirm.linked and what it uses up, above the points. */
+  linked: Sentence[] | null;
   /** confirm.withdraw_stays: more than one platform, an account withdrawn, the list not empty. */
   withdrawStays: boolean;
   /** confirm.listed_together: the list is not empty, and the screens speak of more than one platform (onePlatform). */
   listedTogether: boolean;
-  /** The points under the list; in confirm.holder_later, the value `cannot_delete` is shown in bold. */
+  /** The three points; in the first, the value `cannot_delete` is shown in bold. */
   points: Sentence[];
   button: string;
 }
@@ -665,13 +675,39 @@ function allUnchanged(rows: readonly { kind: string; username: string; current: 
 
 /**
  * `single`: the one platform's name when the screens speak of one platform
- * (onePlatform of the card's status); null otherwise. `platforms`: the
- * names of the platforms the points speak of (the one, or each the device
- * knows of the server's table).
+ * (onePlatform of the card's status); null otherwise. `shortId`: the card's
+ * short ID, shown with the date.
  */
-export function confirmView(cq: Consequence, single: string | null, platforms: readonly string[]): ConfirmView {
+export function confirmView(cq: Consequence, single: string | null, shortId: string): ConfirmView {
   const c = COPY.confirm;
   const empty = cq.accounts.length === 0;
+  const unchanged = allUnchanged(cq.rows);
+  const points = empty
+    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder_withdraw)]
+    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder)];
+  const dated = say(c.dated, { date: cq.today, short_id: shortId });
+  const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
+  if (only !== null) {
+    const account = handle(only.platform, only.username);
+    const sw = only.kind === "switch" ? switchSentence(only) : null;
+    return {
+      intro: empty ? c.intro_withdraw_all : c.intro_sentence,
+      printed: { sentence: say(empty ? c.withdrawn : c.sentence, { platform: single!, account }), dated, unchanged: !empty && unchanged },
+      rows: [],
+      date: cq.today,
+      linked: sw === null ? null : [say(c.linked, { previous: handle(only.platform, only.previous ?? ""), account }), sw],
+      withdrawStays: false,
+      listedTogether: false,
+      points,
+      button: empty
+        ? fill(c.button_withdraw, { account })
+        : unchanged
+          ? c.button_refresh
+          : only.kind === "switch"
+            ? fill(c.button_switch, { account })
+            : c.button_get,
+    };
+  }
   const rows = cq.rows.map((r) => ({
     platform: r.platform,
     name: platformName(r),
@@ -680,27 +716,16 @@ export function confirmView(cq: Consequence, single: string | null, platforms: r
     raw: r.row === null,
     lines: rowSentences(r),
   }));
-  const named = platforms.join(c.platform_separator);
-  const notIdentifiable = say(c.not_identifiable, { platform: named });
-  const button = empty
-    ? single !== null && rows.length === 1
-      ? fill(c.button_withdraw, { account: rows[0]!.account })
-      : c.button_withdraw_all
-    : allUnchanged(cq.rows)
-      ? c.button_refresh
-      : single !== null
-        ? c.button_declare_single
-        : c.button_declare;
   return {
-    intro: empty ? c.intro_withdraw_all : single !== null ? c.intro_public : c.intro,
+    intro: empty ? c.intro_withdraw_all : c.intro,
+    printed: null,
     rows,
     date: cq.today,
+    linked: null,
     withdrawStays: !empty && single === null && cq.rows.some((r) => r.kind === "withdraw"),
     listedTogether: !empty && single === null,
-    points: empty
-      ? [say(c.history_stays), notIdentifiable, say(c.holder_later_withdraw)]
-      : [notIdentifiable, say(c.holder_later, { platform: named, cannot_delete: c.cannot_delete })],
-    button,
+    points,
+    button: empty ? c.button_withdraw_all : unchanged ? c.button_refresh : c.button_declare,
   };
 }
 
