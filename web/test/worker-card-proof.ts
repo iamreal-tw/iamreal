@@ -293,7 +293,7 @@ try {
 
   await visitor.goto(`${ORIGIN}/`);
   const home = squash(await visitor.text("body"));
-  check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內過卡")), "the home page counts the card");
+  check(home.includes(squash("現在有 1 張寫著 Threads 帳號的島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")), "the home page counts the card");
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
