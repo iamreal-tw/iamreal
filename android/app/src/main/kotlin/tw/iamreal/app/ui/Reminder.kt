@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import tw.iamreal.app.reminder.Interval
 import tw.iamreal.app.reminder.Plan
 import tw.iamreal.app.reminder.Reminders
@@ -481,12 +483,30 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
 internal fun versionWritten(app: Copy, versionName: String, build: Int): String =
     if (versionName == "dev") versionName else app.say("settings.version_value", "app_version" to versionName, "app_build" to build)
 
+/**
+ * What the settings do with the island proof the phone keeps (design/copy/app.md, "設定"): [account] is its account on
+ * Threads as it is written (`@alice`), null when the phone keeps none, and the three rows are not there.
+ */
+internal class KeptSettings(val account: String?, val switch: () -> Unit, val withdraw: () -> Unit, val forget: () -> Unit)
+
 /** The settings (design/copy/app.md, "設定"; design/screens/app-settings-phone.png). The links open the site in the browser. */
 @Composable
-internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String) {
+internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String, kept: KeptSettings) {
     val a = r.app
+    var asking by remember { mutableStateOf(false) }
     Page("settings", { BackBar(a.say("test_site.mark"), a.say("settings.back")) { r.closeSettings() } }) {
         Title(a.say("settings.title"))
+        val account = kept.account
+        if (account != null) {
+            Column(Modifier.fillMaxWidth()) {
+                Label(a.say("settings.proof"), Modifier.padding(bottom = 8.dp))
+                Rule()
+                // Each begins a card proof, which comes to "你的帳號" with the card's account (card-proof.md, "4. 你的帳號").
+                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.switch() }.testTag("settings-switch-account")) { Arrow() }
+                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.withdraw() }.testTag("settings-withdraw")) { Arrow() }
+                SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
+            }
+        }
         Column(Modifier.fillMaxWidth()) {
             Label(a.say("settings.reminder"), Modifier.padding(bottom = 8.dp))
             Rule()
@@ -513,6 +533,25 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             SettingRow(a.say("settings.privacy"), Modifier.clickable(role = Role.Button) { outside.open("$site/privacy") }) { Arrow() }
         }
         Spacer(Modifier.height(8.dp))
+    }
+    if (asking && kept.account != null) {
+        // Asked once: forgotten, nothing of the island proof is left on the phone, and only another card proof brings it back.
+        Dialog(onDismissRequest = { asking = false }) {
+            Column(
+                Modifier.fillMaxWidth().background(Colours.bg, RoundedCornerShape(Type.radiusPanel)).padding(24.dp).semantics { testTagsAsResourceId = true }.testTag("forget-ask"),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Stress(a.say("settings.forget_title"))
+                Body(a.say("settings.forget_body"))
+                Actions {
+                    Button(a.say("settings.forget_confirm"), Modifier.fillMaxWidth().testTag("forget-confirm"), primary = true) {
+                        asking = false
+                        kept.forget()
+                    }
+                    Button(a.say("settings.forget_cancel"), Modifier.fillMaxWidth().testTag("forget-cancel")) { asking = false }
+                }
+            }
+        }
     }
 }
 

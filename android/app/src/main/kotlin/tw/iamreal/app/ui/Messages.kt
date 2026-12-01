@@ -465,8 +465,13 @@ internal class Messages(private val c: Copy) {
      */
     fun canHangFromLimit(status: CardProof.Status): Boolean = status.slots.any { it.current != null && it.known && Platforms.of(it.platform) != null }
 
-    fun hangFromLimit(status: CardProof.Status, single: String?): HangFromLimitView {
-        val declared = status.slots.mapNotNull { s -> s.current?.let { Triple(s.platform, it, s.known) } }
+    fun hangFromLimit(status: CardProof.Status, single: String?): HangFromLimitView =
+        hangOf(status.slots.mapNotNull { s -> s.current?.let { Triple(s.platform, it, s.known) } }, single)
+
+    /** The whole of step 6 from the home screen, for the account on Threads of the island proof the phone keeps (design/copy/app.md, "主畫面"). */
+    fun hangFromHome(account: String, single: String?): HangFromLimitView = hangOf(listOf(Triple("threads", account, true)), single)
+
+    private fun hangOf(declared: List<Triple<String, String, Boolean>>, single: String?): HangFromLimitView {
         val openProof = c.say("done.open_proof")
         return HangFromLimitView(
             title = hangTitle(single),
@@ -642,7 +647,7 @@ internal class Messages(private val c: Copy) {
         )
 
         /** A whole number with a comma between groups of three digits, as the card's page writes the ordinal. */
-        private fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
+        fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
         /** Codes of a submission the server did not accept that have no sentence of their own (card-proof.md, step 5). */
         private val REJECTED = setOf("scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order")

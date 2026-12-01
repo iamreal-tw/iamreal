@@ -68,13 +68,12 @@ internal class Outside(
 )
 
 /**
- * The eight steps (design/copy/card-proof.md), one screen each, laid out
- * after design/screens/card-proof-app-*, and the panel of a tap over them.
- * Every sentence is the copy's; which one is [Messages]'s and [Model]'s to
- * say. No screen links to a page of the site but steps 6 and 8, whose links
- * are the card's own page and the platform's; step 1's two links are for someone
- * without a card yet, who gets no further, and step 4's link to the card's page
- * for a card that cannot go on today (docs/design/principles.md, 1).
+ * The home screen in place of step 1 (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
+ * (design/copy/card-proof.md), one screen each, laid out after design/screens/card-proof-app-*, and the panel of a tap
+ * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
+ * the site but steps 6 and 8, whose links are the card's own page and the platform's, and the home screen's card, which
+ * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
+ * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -82,27 +81,31 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
-            // The settings from the first and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
-            val settings = m.step == Step.BEFORE || m.step == Step.DONE
+            // The settings from the home screen and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
+            val settings = (m.step == Step.BEFORE && !m.hangFromHome) || m.step == Step.DONE
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
-            // Each step starts at its top, and so does the whole step 6 shown from step 4.
-            key(m.step, m.hangFromLimit) {
+            val home = m.step == Step.BEFORE && m.gate == null && !m.hangFromHome
+            // What stands above the home screen, as it stood above step 1.
+            val top = @Composable {
+                // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
+                m.notice?.let { Problem(it) }
+                // The minimum version's sentence is above everything, the reminder's too (design/screens/app-update-soon-phone.png).
+                (m.minApp as? MinApp.Until)?.let { UpdateSoon(m, it.from, outside) }
+                // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
+                FromReminder(r)
+            }
+            // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
+            if (home) key(m.kept == null) { Home(m, r, outside, top) }
+            // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
+            if (!home) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = 28.dp, bottom = 48.dp).testTag("step-${m.step.name.lowercase()}"),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // What stands in the place of step 1 has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
+                    // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.BEFORE) m.gate else null
-                    if (m.step == Step.BEFORE && gate == null) {
-                        // Why the card proof came back to step 1: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
-                        m.notice?.let { Problem(it) }
-                        // The minimum version's sentence is above everything of step 1, the reminder's too (design/screens/app-update-soon-phone.png).
-                        (m.minApp as? MinApp.Until)?.let { UpdateSoon(m, it.from, outside) }
-                        // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
-                        FromReminder(r)
-                    }
-                    // Out of the 8 steps: the whole of step 6 from step 4's daily limit.
-                    if (gate == null && !m.hangFromLimit) {
+                    // Out of the 8 steps: the whole of step 6 from step 4's daily limit, or from the home screen.
+                    if (m.step != Step.BEFORE && !m.hangFromLimit) {
                         StepBar(m.copy, m.step.number)
                         Spacer(Modifier.height(6.dp))
                     }
@@ -110,7 +113,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.BEFORE -> when (gate) {
                             Gate.NO_NFC -> NoNfc(m, outside)
                             Gate.TOO_OLD -> TooOld(m, (m.minApp as MinApp.TooOld).from, outside)
-                            null -> Before(m, outside)
+                            null -> HangFromHome(m, outside)
                         }
                         Step.READ -> Read(m, outside)
                         Step.PIN -> Pin(m)
@@ -139,7 +142,7 @@ internal const val FIND_OFFICE_MAP = "geo:0,0?q=$FIND_OFFICE_QUERY"
 internal const val FIND_OFFICE_SITE = "https://www.google.com/maps/search/?api=1&query=$FIND_OFFICE_QUERY"
 
 /** before.how_to_get_moica: the certificate authority's page on applying (design/copy/card-proof.md, "1. 開始之前"). */
-private const val MOICA = "https://moica.nat.gov.tw/rac.html"
+internal const val MOICA = "https://moica.nat.gov.tw/rac.html"
 
 /** The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: on Android, Google Play). */
 private const val STORE = "Google Play"
@@ -186,35 +189,25 @@ private fun NoNfc(m: Model, outside: Outside) {
     LinkInSentence(c.say("app_before.no_nfc_reader", "domain" to m.domain), m.domain, "open-site") { outside.open(m.site) }
 }
 
+/**
+ * Two of the home screen's questions, which were step 1's (design/copy/card-proof.md, "1. 開始之前"): why the card has to be
+ * the physical one, and how to get one. Its two links are the one way out of the screen: someone without a card yet gets no
+ * further, and has to know where to get one.
+ */
 @Composable
-private fun Before(m: Model, outside: Outside) {
+internal fun BeforeQuestions(m: Model, outside: Outside) {
     val c = m.copy
-    Title(c.say("before.title"))
-    Body(c.say("before.prepare_card"), strong = true)
-    Body(c.say("before.citizens_only"))
-    // With one platform nothing more: what the proof says, and that it is public, is step 5's to say.
-    for (line in m.messages.beforeSeveral()) Body(line)
-    // The maintainer stopped taking card proofs: said here, before a card is read, in place of common.next (card-proof.md, step 1).
-    if (m.paused) {
-        Problem(c.say("before.paused"))
-    } else {
-        // Too many people now: above common.next, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
-        if (m.startTurnedAway) Problem(c.say("before.busy"))
-        Actions { Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true, enabled = !m.starting) { m.start() } }
+    Question(c.say("before.why_physical")) {
+        Answer(c.say("before.why_physical_card"))
+        Answer(c.say("before.why_physical_mobile"))
     }
-    Questions {
-        Question(c.say("before.why_physical")) {
-            Answer(c.say("before.why_physical_card"))
-            Answer(c.say("before.why_physical_mobile"))
+    Question(c.say("before.how_to_get")) {
+        Answer(c.say("before.how_to_get_counter"))
+        // Nothing of a card proof goes with either: there is none yet.
+        Button(c.say("before.find_office"), Modifier.fillMaxWidth().testTag("find-office"), height = 46.dp) {
+            if (!outside.open(FIND_OFFICE_MAP)) outside.open(FIND_OFFICE_SITE)
         }
-        Question(c.say("before.how_to_get")) {
-            Answer(c.say("before.how_to_get_counter"))
-            // Nothing of a card proof goes with either: there is none yet.
-            Button(c.say("before.find_office"), Modifier.fillMaxWidth().testTag("find-office"), height = 46.dp) {
-                if (!outside.open(FIND_OFFICE_MAP)) outside.open(FIND_OFFICE_SITE)
-            }
-            Link(c.say("before.how_to_get_moica"), Modifier.padding(top = 4.dp, bottom = 8.dp), size = 15.sp) { outside.open(MOICA) }
-        }
+        Link(c.say("before.how_to_get_moica"), Modifier.padding(top = 4.dp, bottom = 8.dp), size = 15.sp) { outside.open(MOICA) }
     }
 }
 
@@ -353,6 +346,19 @@ private fun HangFromLimit(m: Model, outside: Outside) {
         Button(c.say("accounts.restart"), wide) { m.cancel() }
         Button(c.say("common.back"), wide) { m.backFromHangFromLimit() }
     }
+}
+
+/**
+ * The whole of step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案" (design/copy/app.md,
+ * "主畫面"): no new record, so no date and no step of the 8; 上一步 back to the home screen.
+ */
+@Composable
+private fun HangFromHome(m: Model, outside: Outside) {
+    val c = m.copy
+    val kept = m.kept ?: return
+    val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
+    HangWhole(m, outside, view.title, view.why, view.profiles, view.steps, view.hung, view.account, emptyList(), kept.shortId)
+    Actions { Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backFromHangFromHome() } }
 }
 
 /** The card declares accounts: what it declares and when it last did, "更新島民證明", and the other things to do. */

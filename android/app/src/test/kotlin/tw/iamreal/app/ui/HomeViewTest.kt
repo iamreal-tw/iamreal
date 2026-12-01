@@ -1,0 +1,83 @@
+package tw.iamreal.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tw.iamreal.app.home.KeptProof
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * What the home screen says of the island proof the phone keeps (design/copy/app.md, "主畫面", "有島民證明時"), on a day
+ * the test gives: the days since the last card proof are the phone's to count, from the date kept.
+ */
+class HomeViewTest {
+    private val dir = File(System.getProperty("iamreal.copy"))
+    private val app = Copy(File(dir, "app.json").readText())
+    private val card = Copy(File(dir, "card-proof.json").readText())
+    private val alice = KeptProof("7K2Q9FM4XD", "alice", 1284, LocalDate.parse("2026-11-06"), null, "0123456789ab")
+
+    private fun on(today: String, kept: KeptProof = alice, reminder: LocalDate? = null, reminderOn: Boolean = reminder != null) =
+        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", reminderOn)
+
+    @Test
+    fun `12 days on, the date line, and 分享到 Threads is the main button`() {
+        val v = on("2026-11-18")
+        assertEquals("上次用自然人憑證確認：12 天前", v.checked)
+        assertFalse(v.stale)
+        assertEquals(HomeAction.SHARE, v.main.action)
+        assertEquals("分享到 Threads", v.main.label)
+        assertEquals(listOf("更新島民證明", "放到 Threads 個人檔案", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf(HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+    }
+
+    @Test
+    fun `on the day of the last card proof, today`() {
+        assertEquals("上次用自然人憑證確認：今天", on("2026-11-06").checked)
+    }
+
+    @Test
+    fun `90 days on is not yet over three months`() {
+        val v = on("2027-02-04")
+        assertEquals("上次用自然人憑證確認：90 天前", v.checked)
+        assertFalse(v.stale)
+    }
+
+    @Test
+    fun `100 days on, the amber line, 更新島民證明 is the main button and sharing moves to the rows`() {
+        val v = on("2027-02-14")
+        assertEquals("上次用自然人憑證確認是 100 天前，超過建議的三個月", v.checked)
+        assertTrue(v.stale)
+        assertEquals(HomeAction.UPDATE, v.main.action)
+        assertEquals("更新島民證明", v.main.label)
+        assertEquals(listOf("分享到 Threads", "放到 Threads 個人檔案", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf(HomeAction.SHARE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+    }
+
+    @Test
+    fun `the reminder's row says the next day, or that it is off`() {
+        assertEquals("沒開", on("2026-11-18").rows.last().value)
+        assertEquals("2027-02-08", on("2026-11-18", reminder = LocalDate.parse("2027-02-08")).rows.last().value)
+        assertEquals("on, and its day has come: nothing written", null, on("2026-11-18", reminder = null, reminderOn = true).rows.last().value)
+    }
+
+    @Test
+    fun `sharing posts the sentence with the ordinal and the account, and the card's page with its version`() {
+        assertEquals(
+            "我取得了第 1,284 張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://test.iamreal.tw/p/7K2Q9FM4XD?v=0123456789ab",
+            on("2026-11-18").shared,
+        )
+        assertEquals(
+            "我取得了一張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://test.iamreal.tw/p/7K2Q9FM4XD",
+            on("2026-11-18", alice.copy(ordinal = null, cardImageVersion = null)).shared,
+        )
+    }
+
+    @Test
+    fun `the card is told as the page's title, and opens the card's page`() {
+        val v = on("2026-11-18")
+        assertEquals("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", v.cardTold)
+        assertEquals("https://test.iamreal.tw/p/7K2Q9FM4XD", v.page)
+    }
+}
