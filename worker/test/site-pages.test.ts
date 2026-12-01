@@ -81,7 +81,7 @@ describe("the FAQ", () => {
 
     // Each answer's first sentence, to the first 。, answers the question and is bold (#713); 我的個資會外流嗎？ says which.
     for (const q of questions) assert.match(q.answer.join("\n"), /^\*\*[^*。]*。\*\*/, `${q.question}: the first sentence bold`);
-    assert.ok(faqByQuestion("我的個資會外流嗎？").answer[0]!.startsWith("**姓名和身分證字號不會。**"));
+    assert.ok(faqByQuestion("我的個資會外流嗎？").answer[0]!.startsWith("**姓名和身分證字號不會，除非你自己寫在回饋裡，或附在截圖裡。**"));
 
     // The list of the categories: each name a link to its category, in faq.md's order, under the title and above the first question.
     const listName = /螢幕閱讀器唸的名稱是「([^」]*)」/.exec(readCopy("faq.md"))?.[1];
