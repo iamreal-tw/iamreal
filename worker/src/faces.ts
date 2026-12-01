@@ -150,6 +150,12 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
+  /** Whether a face of this code is listed now: one a ballot may name (api.ts, `postBallot`). */
+  listed(code: string): boolean {
+    const face = this.#face(code);
+    return face !== null && face.unlistedAt === null;
+  }
+
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
   mayAdd(code: string, categories: readonly string[]): ListRefusal | null {
     if (this.#face(code) !== null) return "code_taken";

@@ -1,13 +1,15 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, config and counts; and feedback (docs/api/feedback.md).
+// records, config and counts; ballots (docs/api/ballots.md); and feedback
+// (docs/api/feedback.md).
 //
 // Every answer is JSON with `Cache-Control: no-store` and an `X-Request-Id`
 // of its own (the answer to a count has no body); none sets a cookie or a
 // CORS header. The back end keeps a
-// connection log of one kind of request and no other (ADR-0022): a
-// submission of a record that the proof log's object counted, written by
-// connection-log.ts with the IP address it came from, kept 31 days. For any
-// other request nothing is written. When the back end itself fails it
+// connection log of two kinds of request and no other (ADR-0022): a
+// submission of a record, and a submission of a ballot (ADR-0042), that the
+// proof log's object counted, written by connection-log.ts with the IP
+// address it came from, kept 31 days; of a ballot nothing that says which
+// ballot it was. For any other request nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
@@ -17,20 +19,24 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { formatDay } from "iamreal-protocol/date.ts";
+import { parseChallenge } from "iamreal-protocol/challenge.ts";
+import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
+import { readBallot } from "./ballot-submission.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
-import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
+import { type CountedSubmission, ballotEntryOf, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
+import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
-import { recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { ballotVerifies, recordVerifies } from "./record-proof.ts";
+import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { cardImageVersion } from "./pages/card-image.ts";
 import { cardImageOf } from "./pages/proof.ts";
 import { proofLogSettingsOf } from "./settings.ts";
@@ -54,18 +60,26 @@ interface Reply {
 }
 
 /**
+ * A ballot the proof log's object counted, as far as the connection log
+ * keeps it: that it was one. `postBallot` hands over nothing of the ballot,
+ * so no entry can hold any of it (ADR-0042).
+ */
+const COUNTED_BALLOT = "ballot";
+
+/**
  * What an endpoint leaves for `api` beside its answer, also when it throws:
- * the submission the proof log's object counted, if the request was one.
- * Only that request gets an entry of the connection log.
+ * the submission the proof log's object counted, if the request was one, or
+ * that it was a ballot the object counted. Only those requests get an entry
+ * of the connection log.
  */
 interface Notes {
-  counted?: CountedSubmission;
+  counted?: CountedSubmission | typeof COUNTED_BALLOT;
   /**
-   * Called by `postRecord` the moment the object counted the submission.
-   * From then on the request is kept alive until its entry is written,
-   * also if the client goes away before the answer.
+   * Called by `postRecord` and `postBallot` the moment the object counted
+   * the submission. From then on the request is kept alive until its entry
+   * is written, also if the client goes away before the answer.
    */
-  count(submission: CountedSubmission): void;
+  count(submission: CountedSubmission | typeof COUNTED_BALLOT): void;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
@@ -80,7 +94,9 @@ const MALFORMED = fail(400, "malformed");
  * CRL is too old, while the other issuer key's are taken as ever. `400`
  * otherwise.
  */
-const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>> = {
+const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | BallotRefusal, number>> = {
+  scope_month: 400,
+  challenge_month: 400,
   paused: 503,
   challenge_unknown: 400,
   challenge_used: 400,
@@ -93,7 +109,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>
   daily_limit: 400,
 };
 
-const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_STATUS[code], code);
+const refuse = (code: SubmissionRefusal | RecordRefusal | BallotRefusal): Reply => fail(REFUSAL_STATUS[code], code);
 
 /**
  * Where the back end failed, as the one line about it says (`where`):
@@ -271,6 +287,65 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
 }
 
 /**
+ * `POST /api/v1/ballots`: one ballot of the vote on card faces (ADR-0042;
+ * spec/ballot.md). The checks run in the order of docs/api/ballots.md, and
+ * the first that fails gives the error:
+ *
+ *   1. here: the request is read and every field's format checked
+ *      (`malformed`, `scope`); the vote scope is the one of the month it is
+ *      now in Taiwan (`scope_month`) and the challenge's date is in that
+ *      month (`challenge_month`); card proofs are not stopped (`paused`);
+ *      the face is listed (`face_unlisted`, asked of the list's object). A
+ *      ballot that ends here does not count, and the proof log's object is
+ *      not asked;
+ *   2. the proof log's object: the challenge, as for a record; this
+ *      submission is counted;
+ *   3. here: the ballot's proof verifies (`proof`);
+ *   4. the object: the month and the challenge again, the back end's rule
+ *      on `smt_root`, the limit of a day; then the ballot is kept.
+ *
+ * From step 2 on the request is one the connection log keeps, and all it
+ * is told is that a ballot was counted: the entry has nothing of the body,
+ * whether the ballot was kept or not (connection-log.ts).
+ *
+ * Nothing of the proof log is read or written for a ballot, and the answer
+ * says only whether it is the card's first of this vote scope or a change.
+ */
+async function postBallot(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
+  const { kind } = settings(env);
+  const text = await readBody(request);
+  if (text === null) return MALFORMED;
+  const ballot = readBallot(kind, text);
+  if (typeof ballot === "string") return fail(400, ballot);
+  // A vote scope of another month than this one, the month just over among them: its vote takes no ballot.
+  const month = voteScopeMonth(kind, ballot.scopeString);
+  if (month !== formatDay(taiwanDay(now().getTime())).slice(0, 7)) return refuse("scope_month");
+  // Check 3 of a ballot (spec/ballot.md), which needs nothing but the ballot: no ballot is kept that counting again would not count.
+  const date = parseChallenge(ballot.challenge);
+  if (date === null || formatDay(date).slice(0, 7) !== month) return refuse("challenge_month");
+  if (await cardProofsPaused(env)) return refuse("paused");
+  // The list's object is its own (faces.ts); a failure to ask it is the handler's.
+  if (!(await facesOf(env).listed(ballot.face))) return fail(400, "face_unlisted");
+
+  const proofLog = proofLogOf(env);
+  const begun = await askProofLog(() => proofLog.beginBallot(ballot.challenge));
+  if (begun !== "ok") return refuse(begun);
+  notes.count(COUNTED_BALLOT);
+
+  let verifies: boolean;
+  try {
+    verifies = await ballotVerifies(ballot, ISSUERS, parts.verifier);
+  } catch (e) {
+    throw new Internal("verifier", e);
+  }
+  if (!verifies) return fail(400, "proof");
+
+  const answer = await askProofLog<BallotAnswer>(() => proofLog.acceptBallot(ballot));
+  if (answer.outcome === "refused") return refuse(answer.code);
+  return { status: 201, body: { kind: answer.kind } };
+}
+
+/**
  * `POST /api/v1/card-state`: the state of one card on every platform of the
  * proof log's table, as the rules left it, and the back end's count and
  * limit of its records of a date. Facts, not conclusions. The keys are
@@ -444,7 +519,8 @@ interface Endpoint {
   /**
    * The class its requests are counted in, by where they come from
    * (rate-limit.ts; ADR-0026). The three of a card proof each have their
-   * own. `config`, `fingerprint` and `rebuild` are public reads, counted
+   * own, and so have ballots (ADR-0042): sending them does not use up what
+   * a network may send of card proofs. `config`, `fingerprint` and `rebuild` are public reads, counted
    * together: anyone may ask them at any time, and two of them ask the
    * proof log's object every time. Counts are a class of their own
    * (ADR-0032): a page sends several for one card proof. Feedback is one
@@ -458,6 +534,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
+  ["/api/v1/ballots", { method: "POST", rate: "ballots", handle: postBallot }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
   ["/api/v1/rebuild", { method: "GET", rate: "public_reads", handle: getRebuild }],
@@ -519,7 +596,11 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       }
     }
   }
-  if (notes.counted !== undefined) {
+  if (notes.counted === COUNTED_BALLOT) {
+    // The status and, for a ballot that was not kept, the error code: nothing else of the answer, nothing of the request's body.
+    const error = reply.status === 201 ? null : (reply.body as { error: string }).error;
+    void writeEntry(env.CONNECTION_LOG, ballotEntryOf(request, id, now(), reply.status, error)).then(written);
+  } else if (notes.counted !== undefined) {
     const seq = reply.status === 201 ? (reply.body as { seq: number }).seq : undefined;
     const end = seq !== undefined ? { status: reply.status, seq } : { status: reply.status, error: (reply.body as { error: string }).error };
     // Not awaited: the answer is the same whether the entry is written or not (connection-log.ts).

@@ -47,6 +47,13 @@ export interface ProofLogSettings {
    */
   readonly dailyLimit: number;
   /**
+   * The most ballots of one card the back end keeps with one date, the date
+   * of their challenges (docs/api/ballots.md, `daily_limit`; ADR-0042). The
+   * production log's is PRODUCTION_BALLOT_DAILY_LIMIT; a test log's is the
+   * setting `TEST_BALLOT_DAILY_LIMIT`, as `dailyLimit` has `TEST_DAILY_LIMIT`.
+   */
+  readonly ballotDailyLimit: number;
+  /**
    * The maintainer stopped taking card proofs by the setting
    * (`CARD_PROOFS_PAUSED`, ADR-0033; README.md, "停止和恢復收過卡"), which
    * stops them as the admin's switch does (api.ts, `cardProofsPaused`;
@@ -101,6 +108,14 @@ export const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: 
  */
 export const PRODUCTION_DAILY_LIMIT = 3;
 
+/**
+ * The most ballots of one card the production log's back end keeps with one
+ * date. The back end's policy, not a rule of the ballot log (ADR-0042): a
+ * ballot that is in the ballot log counts by spec/ballot.md alone. Written
+ * here and nowhere else, as PRODUCTION_DAILY_LIMIT is.
+ */
+export const PRODUCTION_BALLOT_DAILY_LIMIT = 3;
+
 /** The most `TEST_DAILY_LIMIT` may be. A card's records on one date are read together by its page (README.md, "設定檔"). */
 export const MOST_TEST_DAILY_LIMIT = 100;
 
@@ -140,5 +155,8 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   // The production log's is not a setting, and this one is not read for it.
   const perDay: unknown = (env as { TEST_DAILY_LIMIT?: unknown }).TEST_DAILY_LIMIT;
   if (kind === "test" && (typeof perDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(perDay) || Number(perDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_DAILY_LIMIT is not a number of 1 to 100");
-  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
+  // The same of the ballots of one card with one date.
+  const ballotsPerDay: unknown = (env as { TEST_BALLOT_DAILY_LIMIT?: unknown }).TEST_BALLOT_DAILY_LIMIT;
+  if (kind === "test" && (typeof ballotsPerDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(ballotsPerDay) || Number(ballotsPerDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_BALLOT_DAILY_LIMIT is not a number of 1 to 100");
+  return { ballotDailyLimit: kind === "test" ? Number(ballotsPerDay) : PRODUCTION_BALLOT_DAILY_LIMIT, rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
 }

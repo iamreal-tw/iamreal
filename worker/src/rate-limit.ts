@@ -33,13 +33,14 @@
 // connection log (ADR-0022).
 
 /** The classes of request that are counted apart. */
-export type RateClass = "challenges" | "card_state" | "records" | "public_reads" | "pages" | "counts" | "feedback";
+export type RateClass = "challenges" | "card_state" | "records" | "ballots" | "public_reads" | "pages" | "counts" | "feedback";
 
 /** The binding of each class (wrangler.jsonc, "ratelimits"). */
-const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK">> = {
+const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_BALLOTS" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK">> = {
   challenges: "RATE_CHALLENGES",
   card_state: "RATE_CARD_STATE",
   records: "RATE_RECORDS",
+  ballots: "RATE_BALLOTS",
   public_reads: "RATE_PUBLIC_READS",
   pages: "RATE_PAGES",
   counts: "RATE_COUNTS",
