@@ -183,7 +183,21 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month 2026-12 -ball
 文字輸出（`testdata/ballots/` 的測試資料，`-proof-log test`）：
 
 ```
-@@BALLOTS_OUTPUT@@
+ballot log: valid
+vote scope: iamreal-test:faces-2026-12:0___
+ballots: 4
+
+ballots:
+  1 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  blue-magpie  valid
+  2 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  leopard-cat  valid
+  3 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  leopard-cat  valid
+  4 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  blue-magpie  invalid root
+
+faces:
+  leopard-cat  2
+cards: 2
+
+result.json: the same as the count
 ```
 
 每一張票一行：行號、匿名編號、卡面的代號、`valid` 或 `invalid` 和代碼（有說明時加在括號裡）。接著列出每張卡面的票數（沒有票的卡面不列）和投過票的卡片數，最後一行是比對的結果：`the same as the count`、`differs from the count`（下面逐行列出不同的地方）、`missing`（目錄裡沒有 `result.json`），或 `none given, nothing compared`（給檔案、沒給 `-result`）。全部選票壞掉、又有結果檔時，這一行是 `not compared: the ballot log is broken`。`-ballots` 給目錄、沒給 `-result` 時，這一行開頭是 `result.json:`；其他情況開頭是 `result file:`。全部選票壞掉時，第一行是 `ballot log: broken at line 2: order (…)`；目錄裡多出照檔名讀不到的檔時，沒有行號。
