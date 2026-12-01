@@ -36,7 +36,7 @@
 | `design/` | 各客戶端共用的介面文字和設計語彙 | 各客戶端說同一句話、長得一樣 | 無 |
 | `crl/` | 廢止清冊的樹的建樹程式（Go） | 拿內政部的清冊能重建相同的樹根 | 無 |
 | `cmd/` | 獨立驗證證明紀錄、重算樹根的指令（Go） | 任何人都能從命令列獨立驗證 | `verifier/`、`prooflog/`、`crl/`（`iamreal-verify/testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具；那裡的 `card-proofs/` 是 `worker/` 的測試用的） |
-| `protocol/` | `spec/` 的 TypeScript 實作：紀錄規則、場合字串、宣告碼、匿名編號、題目 | 後端和裝置用的是同一份規則 | 無 |
+| `protocol/` | `spec/` 的 TypeScript 實作：紀錄規則、場合字串、宣告碼、匿名編號、題目、選票 | 後端和裝置用的是同一份規則 | 無 |
 | `worker/` | 後端（TypeScript，Cloudflare 的 Worker 專案，ADR-0023） | 規則有照做 | `protocol/` |
 | `device-core/` | Android、iOS 共用的核心（Rust，ADR-0034）：`spec/` 的實作、憑證和清冊的檢查、算證明 | 兩個 app 在手機上做的檢查和算法是同一份，而且不碰 PIN、網路、NFC、檔案 | Barretenberg（`barretenberg-rs`）、Noir 的 ACVM |
 | `web/`、`android/`、`ios/` | 持卡人裝置上執行的程式 | 憑證、公鑰、簽章、PIN 沒有離開裝置 | `web/`：`protocol/`；`android/`、`ios/`：`device-core/`；都不引用 `worker/`（`web/test/` 的端到端測試可以引用 `worker/test/` 的測試工具） |
