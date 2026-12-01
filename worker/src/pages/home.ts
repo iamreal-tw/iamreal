@@ -108,7 +108,7 @@ export function homePage(site: Site, numbers: HomeNumbers): Document {
 <p class="small needs">${NEEDS}</p>
 </div>
 <figure class="hero-figure">
-<figcaption class="sr">Threads 個人檔案的示意：@${EXAMPLE.account} 的簡介下面有一個連結，連到一張島民證明。島民證明上寫著：有人用一張自然人憑證，表示 Threads 的 @${EXAMPLE.account} 是台灣人。</figcaption>
+<figcaption class="sr">Threads 個人檔案的示意：@${EXAMPLE.account} 的簡介下面有一個連結，連到一張島民證明：有人用一張自然人憑證，表示 Threads 的 @${EXAMPLE.account} 是台灣人。</figcaption>
 <div class="drawing" aria-hidden="true">
 <p class="drawing-title">Threads 個人檔案（示意）</p>
 ${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
@@ -124,9 +124,9 @@ ${EXAMPLE_CARD}
 <h2 class="heading">如何取得島民證明</h2>
 <ol class="steps">
 <li><span class="n">1</span><div><b>準備自然人憑證</b><span class="small">實體的卡片，和支援 NFC 的手機（iPhone 或 Android 都可以）。用讀卡機和電腦也可以。</span></div></li>
-<li><span class="n">2</span><div><b>填上你的 Threads 帳號</b><span class="small">輸入你的 Threads 帳號名稱，用卡片在你的裝置上算出一份證明。</span></div></li>
-<li><span class="n">3</span><div><b>取得島民證明</b><span class="small">完成後，你會取得這張島民證明的連結。任何人打開連結，都能看到上面寫著：「有人用一張自然人憑證，表示這個 Threads 帳號是台灣人」。</span></div></li>
-<li><span class="n">4</span><div><b><a href="/hang">放到 Threads 個人檔案上</a></b><span class="small">把島民證明的連結放到 Threads 個人檔案上，別人才看得出這個帳號承認這張島民證明：任何一張自然人憑證都可以填上任何帳號，但一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</span></div></li>
+<li><span class="n">2</span><div><b>填上你的 Threads 帳號</b><span class="small">輸入你的 Threads 帳號名稱，用自然人憑證在你的裝置上算出一份證明。</span></div></li>
+<li><span class="n">3</span><div><b>取得島民證明</b><span class="small">完成後，你會取得島民證明的連結。任何人打開連結，都能看到島民證明上寫著：「有人用一張自然人憑證，表示這個 Threads 帳號是台灣人」。</span></div></li>
+<li><span class="n">4</span><div><b><a href="/hang">放到 Threads 個人檔案上</a></b><span class="small">把島民證明的連結放到 Threads 個人檔案上，別人才看得出這個帳號承認這張島民證明：任何持卡人都可以填上任何帳號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</span></div></li>
 </ol>
 <div class="after">
 <p class="small">還沒有自然人憑證？滿 18 歲，未受監護宣告，本人帶身分證到戶政事務所，250 元，當天拿到。任何一間戶政事務所都可以辦，不限戶籍地。</p>
@@ -144,11 +144,11 @@ ${EXAMPLE_CARD}
 </div>
 <div>
 <p class="lede">島民證明用台灣自然人憑證，在你自己的裝置上算出一份證明，內容是<span class="claim"><span class="line">「有人用一張有效的台灣自然人憑證，</span><span class="line">表示某個 Threads 帳號是台灣人」</span></span></p>
-<p class="lede">這份證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每一份證明都會公開在本網站上，任何人都能驗證兩件事：這份證明來自一張當時有效的自然人憑證；一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</p>
+<p class="lede">這份證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每一份證明都會公開在網站上，任何人都能驗證兩件事：每一份證明都來自一張當時有效的自然人憑證；一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</p>
 </div>
 </div>
 <figure class="flow">
-<figcaption class="sr">自然人憑證、姓名、身分證字號和 PIN 留在你的電腦或手機上；只有一份證明送出去，公開在本網站上；任何人都能驗證。</figcaption>
+<figcaption class="sr">自然人憑證、姓名、身分證字號和 PIN 留在你的電腦或手機上；只有一份證明送出去，公開在網站上；任何人都能驗證。</figcaption>
 <div class="at-home">
 <div class="laptop" aria-hidden="true">
 <div class="screen"><p class="s-brand">島民證明</p><p class="s-label">PIN</p><p class="s-pin">••••••</p><p class="s-run"><i></i>在這台電腦上算證明</p></div>
@@ -174,7 +174,7 @@ ${EXAMPLE_CARD}
 <dl class="tenets">
 <div><dt>保護個資</dt><dd>Threads、政府，甚至連維護者自己，都無法從公開的證明查出一張島民證明背後是哪一張自然人憑證，只知道那一張自然人憑證在取得或更新島民證明的那一天是有效的。</dd></div>
 <div><dt>自願參與</dt><dd>要不要取得島民證明、填上哪個帳號、要不要把島民證明的連結放到 Threads 個人檔案上，都由你決定。</dd></div>
-<div><dt>無關政治傾向</dt><dd>只要你持有本國國民的自然人憑證，就能取得島民證明。我們不審查你填上的帳號，任何政治立場的人都可以使用。</dd></div>
+<div><dt>無關政治傾向</dt><dd>只要你持有有效的本國國民自然人憑證，就能取得島民證明。我們不審查你填上的帳號，任何政治立場的人都可以使用。</dd></div>
 </dl>
 <div class="limit">
 <p class="heading"><span class="line">一張自然人憑證，</span><span class="line">只能替一個 Threads 帳號背書。</span></p>
@@ -207,7 +207,7 @@ ${EXAMPLE_CARD}
 <p class="lede">每多一個人取得島民證明，就多一個有島民證明的帳號。有島民證明的帳號越多，只靠假帳號堆出來的聲量就越顯得單薄，想操作輿論的人得付出更多。</p>
 </div>
 <div class="tally">
-<p class="stat"><span class="label">現在有</span> <b class="number">${thousands(numbers.declared)}</b> <span class="unit">張島民證明寫著 Threads 帳號</span></p>
+<p class="stat"><span class="label">現在有</span> <b class="number">${thousands(numbers.declared)}</b> <span class="unit">張寫著 Threads 帳號的島民證明</span></p>
 <p class="stat recent"><span class="label">其中</span> <b class="number">${thousands(numbers.recent)}</b> <span class="unit">張在過去三個月內用自然人憑證確認過</span></p>
 <svg class="ratio" aria-hidden="true" focusable="false"><rect class="track" width="100%" height="12" rx="6"></rect><rect class="part" width="${recentShare(numbers)}%" height="12" rx="6"></rect></svg>
 <p class="ratio-key" aria-hidden="true"><span><i class="part"></i>過去三個月內用自然人憑證確認過</span> <span><i class="track"></i>超過三個月沒有用自然人憑證確認</span></p>

@@ -76,7 +76,7 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
 </form>
 </section>
 <section class="numbers">
-<p>現在有 ${thousands(v.counts.declared)} 張島民證明寫著 Threads 帳號，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證確認過。</p>${
+<p>現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證確認過。</p>${
     empty
       ? new Html("")
       : html`

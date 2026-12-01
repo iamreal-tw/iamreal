@@ -572,9 +572,9 @@ describe("the home page", () => {
       const text = visibleText(page).replace(/\s+/g, " ");
       // The ratio bar: as long as the first number, its filled part the second (home.md, 一起能改變什麼).
       const filled = /<svg class="ratio"[^>]*>.*?<rect class="part" width="([^"]*)"/s.exec(page)?.[1] ?? "";
-      return [/現在有 ([\d,]+) 張島民證明寫著 Threads 帳號/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內用自然人憑證確認過/.exec(text)?.[1] ?? "", filled];
+      return [/現在有 ([\d,]+) 張寫著 Threads 帳號的島民證明/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內用自然人憑證確認過/.exec(text)?.[1] ?? "", filled];
     };
-    wantLines((await getPage(worker, "/")).page, ["現在有 0 張島民證明寫著 Threads 帳號", "其中 0 張在過去三個月內用自然人憑證確認過"]);
+    wantLines((await getPage(worker, "/")).page, ["現在有 0 張寫著 Threads 帳號的島民證明", "其中 0 張在過去三個月內用自然人憑證確認過"]);
     // No card yet: the bar is all track.
     assert.deepEqual(await numbers(), ["0", "0", "0%"]);
     const a = newCard();
