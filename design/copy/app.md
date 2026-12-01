@@ -60,7 +60,7 @@
 
 ## 啟動畫面
 
-打開 app 時，第 1 步之前的畫面（`design/screens/app-splash-phone.png`）：記號在中間，底下一行是名稱和網址，中間用一條細的豎線隔開，和網頁頁首的名稱旁邊一樣（`design/DESIGN.md`「元件」的導覽列）。三種 app 都寫這一行，不畫測試的標示。
+打開 app 時，主畫面之前的畫面（`design/screens/app-splash-phone.png`）：記號在中間，底下一行是名稱和網址，中間用一條細的豎線隔開，和網頁頁首的名稱旁邊一樣（`design/DESIGN.md`「元件」的導覽列）。三種 app 都寫這一行，不畫測試的標示。
 
 ```
 島民證明
@@ -232,7 +232,7 @@ iOS 要讀 NFC 的 app 在 `Info.plist` 寫一句用途說明（`NFCReaderUsageD
 - 第一行是標題，第二行是內文，第三行是通知上的按鈕
 - 不寫帳號、不寫「你的」：一支手機可能過好幾個人的卡。不寫「到期」「快失效」
 - 只通知一次。按「一週後再提醒我」，7 天後同一個時刻再通知一次，不限次數；沒有任何動作就不再通知，到下次過卡完成時再排
-- 點通知本身，打開 app 的過卡第 1 步
+- 點通知本身，打開 app 的主畫面
 
 Android 的通知要歸在一個類別，類別的名稱顯示在手機的設定裡（iOS 沒有）：
 
@@ -242,7 +242,7 @@ Android 的通知要歸在一個類別，類別的名稱顯示在手機的設定
 
 ### 從通知點進來
 
-點了通知打開的第 1 步，在最上面（`design/screens/app-reminder-4-from-notification-phone.png`）：
+點了通知打開的主畫面，在最上面（`design/screens/app-reminder-4-from-notification-phone.png`）：
 
 ```
 這是更新島民證明的提醒。現在不方便的話，可以晚點再做。
