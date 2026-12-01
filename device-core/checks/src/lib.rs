@@ -11,6 +11,7 @@
 //! reported with it (a certificate's dates, CRL numbers, a number of
 //! days), and nothing else.
 
+pub mod ballot;
 pub mod base32;
 pub mod certificate;
 pub mod challenge;
