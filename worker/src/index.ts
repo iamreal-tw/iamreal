@@ -2,11 +2,13 @@
 // hourly CRL mirror (mirror.ts), and the proof log's Durable Object
 // (proof-log.ts), which writes the records and keeps what the mirror tells it,
 // the visitors' pages and the card proof page (visitor.ts), the app
-// domain's two files and page (app-domain.ts), and the admin (admin/).
+// domain's two files and page (app-domain.ts), the admin (admin/), and the
+// object of the list of faces (faces.ts).
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { type ApiParts, api, isApiPath } from "./api.ts";
+import { cardFacesOf } from "./card-faces.ts";
 import { appDomain, isAppDomainHost } from "./app-domain.ts";
 import { poseidon2Hash, proofVerifier } from "./in-worker.ts";
 import { checkIssuerTable } from "./issuers.ts";
@@ -23,6 +25,7 @@ import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
 export { Counts } from "./counts.ts";
+export { Faces } from "./faces.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
 
@@ -42,8 +45,9 @@ export default {
     // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
     if (isAppDomainHost(env, url.hostname)) return appDomain(request, env);
     if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
-    // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object.
-    const parts: VisitorParts = { pageData: pageDataOfProofLog(env) };
+    // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
+    // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
+    const parts: VisitorParts = { pageData: pageDataOfProofLog(env), faces: cardFacesOf(env) };
     return visitor(request, env, parts);
   },
 

@@ -46,7 +46,8 @@ export interface Entry {
   readonly ip: string | null;
   readonly country: string | null;
   readonly asn: number | null;
-  readonly device_id: string | null;
+  /** Absent from the entry of a ballot (connection-log.ts, ballotEntryOf), which has neither `seq` nor `body` either. */
+  readonly device_id?: string | null;
   readonly seq?: number;
   readonly error?: string;
   readonly body?: string;
@@ -65,7 +66,7 @@ export interface Query {
   /** Times as `Date.parse` reads an ISO time with its zone: entries at or after `after`, before `before`. */
   readonly after?: string;
   readonly before?: string;
-  /** `accepted` (it became a record), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
+  /** `accepted` (it became a record, or a ballot that was kept), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
   readonly result?: string;
   readonly ip?: string;
   readonly device?: string;
@@ -100,7 +101,7 @@ export function matches(entry: Entry, q: Query): boolean {
   if (q.result !== undefined) {
     const r = q.result;
     const ok =
-      r === "accepted" ? entry.seq !== undefined : r === "refused" ? entry.seq === undefined : /^\d{3}$/.test(r) ? entry.result === Number(r) : entry.error === r;
+      r === "accepted" ? entry.error === undefined : r === "refused" ? entry.error !== undefined : /^\d{3}$/.test(r) ? entry.result === Number(r) : entry.error === r;
     if (!ok) return false;
   }
   if (q.ip !== undefined && (entry.ip === null || ipOf(entry.ip) !== ipOf(q.ip))) return false;

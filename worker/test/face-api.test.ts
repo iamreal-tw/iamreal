@@ -1,0 +1,199 @@
+// The three endpoints a client choosing a face asks (docs/api/card-proof.md;
+// #726): the list of faces, a preview of a card with another face, and what
+// a card page says now. Through the Worker, with faces the tests list
+// themselves (test/face-pictures.ts). That the short ID is never in the
+// address, that neither request leaves anything behind (the connection log,
+// the live log, the page and its link preview), and what each refuses.
+// Their rate limits are test/rate-limit.test.ts.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { after, before, describe, test } from "node:test";
+import { DRAWING } from "../src/pages/card-image.ts";
+import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, CARD_B, cardStarting, cardVersion, pagesWorld, r } from "./pages.ts";
+import { readPng } from "./png.ts";
+
+let worker: TestWorker;
+let dark: Uint8Array;
+let light: Uint8Array;
+
+const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, ...more });
+/** The version of the link preview of a card drawn with the face `face` (worker/README.md, 每一張島民證明的預覽圖). */
+const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
+
+/** Cards: A (@alice, 2026-11-06), C (withdrawn from every account), B (@bob, two card proofs today). */
+const SCOPED_A = cardStarting(CARD_A);
+const SCOPED_B = cardStarting(CARD_B);
+const CARD_C = "5QWERTYZ23";
+const SCOPED_C = cardStarting(CARD_C);
+const TODAY = "2026-11-20";
+
+before(async () => {
+  worker = await startWorker();
+  await worker.setVerifier("stand-in");
+  [dark, light] = [await darkPicture(), await lightPicture()];
+  await worker.setClock(new Date("2026-11-01T00:00:00Z"));
+  assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
+  assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");
+  for (const [f, categories, picture] of [
+    [fields("glass-night", "海棠花玻璃・夜晚"), ["glass"], dark],
+    [fields("glass-white", "海棠花玻璃・白", { ink: "dark", shade: false }), ["glass"], light],
+    [fields("black-bear", "台灣黑熊", { credit: "島民證明提供", creditUrl: "https://example.com/bear" }), ["animals", "glass"], dark],
+    [fields("gone", "下架的卡面"), ["animals"], dark],
+  ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
+  assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
+  assert.equal(await worker.faces.unlist("gone"), "done");
+  await pagesWorld(worker, TODAY, [r("2026-11-06", SCOPED_A, "threads:alice"), r("2026-11-07", SCOPED_C, "threads:carol"), r("2026-11-08", SCOPED_C), r(TODAY, SCOPED_B, "threads:bob"), r(TODAY, SCOPED_B, "threads:bob")], { dailyLimit: "3" });
+});
+after(() => worker.close());
+
+const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+
+describe("the list of faces", () => {
+  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; kept by a cache", async () => {
+    const res = await worker.fetch("/api/v1/faces");
+    assert.equal(res.status, 200);
+    assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
+    assert.match(res.headers.get("X-Request-Id") ?? "", /^[0-9a-f]{16}$/);
+    const [d, l] = [sha256(dark), sha256(light)];
+    assert.deepEqual(await res.json(), {
+      faces: [
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/faces/${d}.360.png` },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${d}.360.png` },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${l}.360.png` },
+      ],
+      categories: [
+        { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
+        { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
+      ],
+      row: ["black-bear", "glass-white"],
+    });
+  });
+
+  test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
+    const res = await worker.fetch(`/faces/${sha256(dark)}.360.png`);
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    const image = readPng(new Uint8Array(await res.arrayBuffer()));
+    assert.deepEqual([image.width, image.height], [360, 227]);
+    assert.deepEqual([...image.rgb.subarray(0, 3)], [...DARK.field], "the picture's field at the top left");
+    assert.equal((await worker.fetch(`/faces/${"0".repeat(64)}.360.png`)).status, 404);
+    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.361.png`)).status, 404);
+  });
+});
+
+describe("a preview of a card with a face", () => {
+  test("the short ID and the face's code in the body: the card's link preview as it would be with that face, and the page and its link preview are as they were", async () => {
+    const page = await (await worker.fetch(`/p/${CARD_A}`)).text();
+    const usual = cardVersion("alice", "2026-11-06", 1);
+    assert.ok(page.includes(`card.png?v=${usual}`));
+    const preview = await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" });
+    assert.equal(preview.status, 200, await preview.clone().text());
+    assert.deepEqual([preview.headers.get("Content-Type"), preview.headers.get("Cache-Control")], ["image/png", "no-store"]);
+    const png = new Uint8Array(await preview.arrayBuffer());
+    const image = readPng(png);
+    assert.deepEqual([image.width, image.height], [1200, 630]);
+    // A second time, the same image.
+    assert.ok(Buffer.from(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()).equals(Buffer.from(png)));
+    // Nothing changed: the page, and the address of its link preview.
+    assert.equal(await (await worker.fetch(`/p/${CARD_A}`)).text(), page);
+    const old = await worker.fetch(`/p/${CARD_A}/card.png?v=${usual}`);
+    assert.equal(old.status, 200);
+    // Once the card has chosen the face, its link preview is the preview, pixel for pixel.
+    await worker.faces.choose(SCOPED_A, "black-bear");
+    try {
+      const chosen = await worker.fetch(`/p/${CARD_A}/card.png?v=${versionOf("black-bear", "alice", "2026-11-06", 1)}`);
+      assert.equal(chosen.status, 200);
+      assert.ok(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb.equals(image.rgb), "the preview is the link preview with that face");
+    } finally {
+      await worker.faces.choose(SCOPED_A, null);
+    }
+  });
+
+  test("a face with ink words, on another card", async () => {
+    const res = await post("/api/v1/face-preview", { short_id: CARD_B, face: "glass-white" });
+    assert.equal(res.status, 200);
+    const image = readPng(new Uint8Array(await res.arrayBuffer()));
+    assert.deepEqual([...image.rgb.subarray((343 * 1200 + 865) * 3, (343 * 1200 + 865) * 3 + 3)], [90, 150, 170], "the light picture's spot");
+  });
+
+  test("a short ID of no card, of a card with no account, of two cards; a face not in the list or unlisted: each its own error", async () => {
+    const refused = async (body: unknown): Promise<[number, unknown]> => {
+      const res = await post("/api/v1/face-preview", body);
+      return [res.status, await res.json()];
+    };
+    assert.deepEqual(await refused({ short_id: "2222222222", face: "black-bear" }), [404, { error: "proof_unknown" }]);
+    assert.deepEqual(await refused({ short_id: CARD_C, face: "black-bear" }), [404, { error: "proof_unknown" }], "withdrawn from every account");
+    assert.deepEqual(await refused({ short_id: CARD_A, face: "nobody" }), [404, { error: "face_unknown" }]);
+    assert.deepEqual(await refused({ short_id: CARD_A, face: "gone" }), [404, { error: "face_unknown" }], "unlisted");
+    assert.deepEqual(await refused({ short_id: CARD_A, face: "island" }), [404, { error: "face_unknown" }]);
+  });
+
+  test("a request that is not well formed is malformed: the short ID in another spelling than its one, a key too many or too few", async () => {
+    for (const body of ["{", "[]", { short_id: CARD_A }, { face: "black-bear" }, { short_id: CARD_A, face: "black-bear", more: 1 }, { short_id: CARD_A.toLowerCase(), face: "black-bear" }, { short_id: CARD_A, face: 3 }, { short_id: "7K2Q9FM4X", face: "black-bear" }]) {
+      const res = await post("/api/v1/face-preview", body);
+      assert.deepEqual([res.status, await res.json()], [400, { error: "malformed" }], JSON.stringify(body));
+    }
+    const get = await worker.fetch("/api/v1/face-preview");
+    assert.deepEqual([get.status, get.headers.get("Allow")], [405, "POST"]);
+  });
+});
+
+describe("what a card page says now", () => {
+  test("the account, the ordinal, the last card proof, the face and the version of the link preview, and the card's records today out of the daily limit", async () => {
+    const res = await post("/api/v1/card-page", { short_id: CARD_A });
+    assert.deepEqual([res.status, res.headers.get("Cache-Control")], [200, "no-store"]);
+    assert.deepEqual(await res.json(), { account: "alice", ordinal: 1, last_card_proof: "2026-11-06", face: null, card_image_version: cardVersion("alice", "2026-11-06", 1), proofs_today: 0, daily_limit: 3 });
+    const b = await post("/api/v1/card-page", { short_id: CARD_B });
+    assert.deepEqual(await b.json(), { account: "bob", ordinal: 3, last_card_proof: TODAY, face: null, card_image_version: cardVersion("bob", TODAY, 3), proofs_today: 2, daily_limit: 3 });
+  });
+
+  test("a card drawn with a face of the list: the face and the version with it; the default face for a card that chose none", async () => {
+    await worker.faces.choose(SCOPED_A, "black-bear");
+    try {
+      const res = await post("/api/v1/card-page", { short_id: CARD_A });
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.deepEqual(body.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear" });
+      assert.equal(body.card_image_version, versionOf("black-bear", "alice", "2026-11-06", 1));
+    } finally {
+      await worker.faces.choose(SCOPED_A, null);
+    }
+    assert.equal(await worker.faces.setDefault("glass-white"), "done");
+    try {
+      const body = (await (await post("/api/v1/card-page", { short_id: CARD_B })).json()) as Record<string, unknown>;
+      assert.deepEqual(body.face, { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null });
+      assert.equal(body.card_image_version, versionOf("glass-white", "bob", TODAY, 3));
+    } finally {
+      assert.equal(await worker.faces.setDefault(null), "done");
+    }
+  });
+
+  test("a short ID that resolves to no card with an account is its own error; one that is not well formed is malformed", async () => {
+    for (const short of ["2222222222", CARD_C]) {
+      const res = await post("/api/v1/card-page", { short_id: short });
+      assert.deepEqual([res.status, await res.json()], [404, { error: "proof_unknown" }], short);
+    }
+    for (const body of ["{", { short_id: CARD_A, face: "x" }, { short_id: "7k2q9fm4xd" }, {}]) {
+      const res = await post("/api/v1/card-page", body);
+      assert.deepEqual([res.status, await res.json()], [400, { error: "malformed" }], JSON.stringify(body));
+    }
+    assert.equal((await worker.fetch(`/api/v1/card-page?short_id=${CARD_A}`)).status, 405, "never by its address");
+  });
+});
+
+describe("what neither request leaves behind", () => {
+  test("no entry in the connection log, and no line of the live log with the short ID", async () => {
+    await worker.emptyConnectionLog();
+    const lines = worker.logLines().length;
+    for (const short of [CARD_A, CARD_B, "2222222222"]) {
+      await post("/api/v1/face-preview", { short_id: short, face: "glass-night" });
+      await post("/api/v1/card-page", { short_id: short });
+    }
+    await worker.fetch("/api/v1/faces");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.deepEqual(await worker.connectionLog(), []);
+    const written = worker.logLines().slice(lines);
+    for (const short of [CARD_A, CARD_B, "2222222222"]) assert.ok(!written.some((l) => l.includes(short)), written.join("\n"));
+  });
+});

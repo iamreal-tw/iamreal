@@ -28,6 +28,7 @@ macro_rules! for_tests {
 }
 for_tests!(artifacts, hashes, proof, quiet, session, tree, witness);
 
+use iamreal_device_checks::ballot::device_ballot_code;
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
 use iamreal_device_checks::date::Date;
@@ -36,7 +37,7 @@ use iamreal_device_checks::field::fe_of_u64;
 use iamreal_device_checks::hash::Poseidon2;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
 use iamreal_device_checks::record_rules::{self, Reason};
-use iamreal_device_checks::scope::{ProofLog, scope_string};
+use iamreal_device_checks::scope::{ProofLog, VoteMonth, scope_string, vote_scope_string};
 use iamreal_device_checks::scoped_id::{parse_scoped_id, short_id};
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
@@ -199,6 +200,71 @@ pub extern "C" fn idc_self_check() -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_scope_string(proof_log: u32, out: *mut IdcBuf) -> i32 {
     output(out, || Ok(scope_string(proof_log_of(proof_log)?).to_vec()))
+}
+
+/// The vote scope string a card signs for a ballot (spec/scope.md, "Vote
+/// scopes"; ADR-0042): the one of the site of `proof_log`, for the month in
+/// Taiwan of `now` (seconds since 1970-01-01T00:00:00Z, the device's
+/// clock). 31 bytes in `*out`, the first message the card signs.
+///
+/// `IDC_ERR_ARGUMENT` for a clock whose month has no vote scope (before
+/// 2026-12, after 2049-12): the phone's time is wrong.
+///
+/// # Safety
+/// `out` is null or points to an `idc_buf` the core may write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_vote_scope_string(proof_log: u32, now: i64, out: *mut IdcBuf) -> i32 {
+    output(out, || {
+        let proof_log = proof_log_of(proof_log)?;
+        let month = Date::in_taiwan(now)
+            .and_then(VoteMonth::of)
+            .ok_or(IDC_ERR_ARGUMENT)?;
+        Ok(vote_scope_string(proof_log, month).to_vec())
+    })
+}
+
+/// The ballot code (spec/ballot.md) of a vote scope string, a face ID and
+/// a challenge: 31 bytes in `*out`, the second message the card signs for
+/// a ballot.
+///
+/// `vote_scope_string` is a vote scope string of the site of `proof_log`,
+/// as [`idc_vote_scope_string`] gives it; `face` a face ID (1 to 32
+/// characters of a-z, 0-9, `-`); `challenge` the challenge as the server
+/// issued it, dated in the month of the vote scope string. `IDC_ERR_INPUT`
+/// when they are not: such a ballot is not valid (spec/ballot.md, check 3),
+/// so the card is not asked to sign it. A challenge dated in another month
+/// means the month changed since the vote scope string was taken: the app
+/// starts the ballot again.
+///
+/// # Safety
+/// `vote_scope_string`, `face` and `challenge` point to as many bytes as
+/// their lengths say; `out` is null or points to an `idc_buf` the core may
+/// write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_ballot_code(
+    proof_log: u32,
+    vote_scope_string: *const u8,
+    vote_scope_string_len: usize,
+    face: *const u8,
+    face_len: usize,
+    challenge: *const u8,
+    challenge_len: usize,
+    out: *mut IdcBuf,
+) -> i32 {
+    output(out, || {
+        let proof_log = proof_log_of(proof_log)?;
+        // SAFETY: the caller's promise.
+        let (scope, face, challenge) = unsafe {
+            (
+                input(vote_scope_string, vote_scope_string_len)?,
+                input(face, face_len)?,
+                input(challenge, challenge_len)?,
+            )
+        };
+        device_ballot_code(proof_log, scope, face, challenge, &mut hashes::Sha2)
+            .map(|(_, code)| code.to_vec())
+            .map_err(|_| IDC_ERR_INPUT)
+    })
 }
 
 /// Reads the list a C function takes: a JSON array of
@@ -811,18 +877,23 @@ pub unsafe extern "C" fn idc_min_app(
 ///   row, `platform`, `kind` and `username` are read.
 ///
 /// `*out` is `{"seq":138,"record_hash":"…","ordinal":42,
-/// "card_image_version":"5e3d92c8bbb9","kinds":[{"platform":
-/// "threads","kind":"first","username":"alice","account_cards":1}],
-/// "mismatches":[]}`:
+/// "card_image_version":"5e3d92c8bbb9","face_permit":"1795321800.6a…",
+/// "kinds":[{"platform":"threads","kind":"first","username":"alice",
+/// "account_cards":1}],"mismatches":[]}`:
 ///
 /// - `seq`, `record_hash`: the record's, or both null when nothing of the
 ///   answer is told (the body is not an answer with the two in their
-///   form). `ordinal`, `card_image_version` and `kinds` are null then too.
+///   form). `ordinal`, `card_image_version`, `face_permit` and `kinds` are
+///   null then too.
 /// - `ordinal`: the card's ordinal, for the text the app suggests for
 ///   sharing; null when it is not a count of at least 1.
 /// - `card_image_version`: the version of the card page's link preview,
 ///   for the link the app suggests for sharing (`?v=`); null when it is
 ///   not 1 to 64 characters of `0-9a-f`.
+/// - `face_permit`: the permit to choose a face for the card for 30
+///   minutes, which the app holds in memory as it is and sends back with
+///   the face chosen; null when it is not 1 to 128 characters of `0-9a-f`
+///   and `.`, or the server gave none.
 /// - `kinds`: what the server says the record is on each platform, in
 ///   ascending order of platform; null when they cannot be read.
 ///   `account_cards` is null when it is not a count.
@@ -862,6 +933,7 @@ pub unsafe extern "C" fn idc_records_response(
             "record_hash": answer.as_ref().map(|answer| answer.record_hash.as_str()),
             "ordinal": answer.as_ref().and_then(|answer| answer.ordinal),
             "card_image_version": answer.as_ref().and_then(|answer| answer.card_image_version.as_deref()),
+            "face_permit": answer.as_ref().and_then(|answer| answer.face_permit.as_deref()),
             "kinds": kinds.map(|kinds| {
                 kinds
                     .iter()
@@ -1224,6 +1296,64 @@ pub unsafe extern "C" fn idc_session_records_request(
             challenge,
             scope_signature,
             declaration_code_signature,
+        )
+    })
+}
+
+/// See [`session::ballot_request`]. It makes the proof: seconds, on as
+/// many threads as the device has cores. Call it from a background thread.
+///
+/// # Safety
+/// Each pointer points to as many bytes as its length says; `out` is null
+/// or points to an `idc_buf` the core may write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_session_ballot_request(
+    session: u64,
+    circuit: *const u8,
+    circuit_len: usize,
+    verification_key: *const u8,
+    verification_key_len: usize,
+    crs_g1: *const u8,
+    crs_g1_len: usize,
+    crs_g2: *const u8,
+    crs_g2_len: usize,
+    vote_scope_string: *const u8,
+    vote_scope_string_len: usize,
+    face: *const u8,
+    face_len: usize,
+    challenge: *const u8,
+    challenge_len: usize,
+    scope_signature: *const u8,
+    scope_signature_len: usize,
+    ballot_code_signature: *const u8,
+    ballot_code_signature_len: usize,
+    out: *mut IdcBuf,
+) -> i32 {
+    output(out, || {
+        // SAFETY: the caller's promise.
+        let (files, scope, face, challenge, scope_signature, ballot_code_signature) = unsafe {
+            (
+                session::Files {
+                    circuit: input(circuit, circuit_len)?,
+                    verification_key: input(verification_key, verification_key_len)?,
+                    crs_g1: input(crs_g1, crs_g1_len)?,
+                    crs_g2: input(crs_g2, crs_g2_len)?,
+                },
+                input(vote_scope_string, vote_scope_string_len)?,
+                input(face, face_len)?,
+                input(challenge, challenge_len)?,
+                input(scope_signature, scope_signature_len)?,
+                input(ballot_code_signature, ballot_code_signature_len)?,
+            )
+        };
+        session::ballot_request(
+            session,
+            &files,
+            scope,
+            face,
+            challenge,
+            scope_signature,
+            ballot_code_signature,
         )
     })
 }

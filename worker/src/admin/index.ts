@@ -18,6 +18,9 @@
 //      press a button for a maintainer who is logged in.
 //   6. The route's answer: a page to a maintainer, JSON to the AI.
 //
+// The routes of the faces (README.md, "卡面的清單") are the maintainers'
+// only: the AI's token lists, unlists and sets nothing.
+//
 // ADMIN_ROUTES is every path there is, and ANSWERS has an answer for each
 // and no other; test/admin.test.ts goes through each of them, and fails when
 // one is added that it does not list. Nothing
@@ -26,10 +29,13 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
+import { FACE_MOST_BYTES, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
+import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot, receivedOf } from "./feedback-store.ts";
+import { SETTING_PROBLEMS, facesPage, listProblem } from "./faces-page.ts";
 import { DEFAULT_FILTER, FILTERS, cardProofsPage, deletion, feedbackPage, listPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
@@ -55,7 +61,7 @@ export const isAdminPath = (pathname: string): boolean => pathname === "/admin" 
 export const LIST_PAGE = 50;
 /** How many characters of a feedback's text the list shows. */
 const OPENING_CHARS = 80;
-/** The largest form read, in bytes: four fields, the issues the longest. */
+/** The largest form read, in bytes, but the one that lists a face (MAX_FACE_FORM_BYTES): a few fields, the longest a list of issues or of faces' codes. */
 const MAX_FORM_BYTES = 4096;
 
 interface Asked {
@@ -69,6 +75,8 @@ interface Asked {
   readonly name: string;
   /** The screenshot's number, 1 to SCREENSHOTS_MOST, for a route with `{n}`. */
   readonly n: number;
+  /** The face's code, for a route with `{code}`. */
+  readonly code: string;
 }
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
@@ -114,6 +122,92 @@ async function turnSwitch({ request, env, setting }: Asked, turn: Turn): Promise
   if (turned === "not_written") return page(503, problemPage(setting.host, "公開檔寫不進去，開關沒有改。請再試一次。", back));
   if (turned === "unchanged") return page(409, problemPage(setting.host, turn === "pause" ? "管理後台的開關已經是停止。" : "管理後台的開關已經是照常收過卡。", back));
   return seeOther(back);
+}
+
+/** Where the routes of the faces lead back to. */
+const FACES = "/admin/faces";
+
+/** The largest body read of the form that lists a face: the picture, and room for the other fields and the form's own lines. */
+const MAX_FACE_FORM_BYTES = FACE_MOST_BYTES + 64 * 1024;
+
+/** Codes as a maintainer typed them, separated by spaces or commas. */
+const readCodes = (codes: string): string[] => codes.split(/[\s,，、]+/).filter((p) => p !== "");
+
+/** A field of a form that is text, without the white space around it; "" for none, or for a file. */
+const typed = (form: { get(name: string): unknown }, name: string): string => {
+  const v = form.get(name);
+  return typeof v === "string" ? v.trim() : "";
+};
+
+/** The body of a request, or null once it is longer than `most` bytes: no more of it is read then. */
+async function bodyUpTo(request: Request, most: number): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > most) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.length;
+  }
+  return body;
+}
+
+/**
+ * Lists a face with what the form sent (faces.ts, `listFace`): the fields as
+ * they were typed and the picture as it was uploaded. A choice that was not
+ * made is left out, and the action says which.
+ */
+async function listFromForm({ request, env, setting }: Asked): Promise<Response> {
+  if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("multipart/form-data")) return text(400, "bad request\n");
+  const declared = request.headers.get("Content-Length");
+  if (declared !== null && !(Number(declared) <= MAX_FACE_FORM_BYTES)) return page(413, problemPage(setting.host, listProblem("too_large"), FACES));
+  // Read to MAX_FACE_FORM_BYTES and no further, whatever the request says its length is, and only then taken as a form.
+  const body = await bodyUpTo(request, MAX_FACE_FORM_BYTES);
+  if (body === null) return page(413, problemPage(setting.host, listProblem("too_large"), FACES));
+  let form: FormData;
+  try {
+    form = await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData();
+  } catch {
+    return text(400, "bad request\n");
+  }
+  const picture = form.get("picture") as unknown;
+  if (picture === null || typeof picture === "string") return page(400, problemPage(setting.host, "沒有選圖檔。", FACES));
+  const yesNo = (name: string): boolean | undefined => ({ yes: true, no: false })[typed(form, name)];
+  const fields = { code: typed(form, "code"), name: typed(form, "name"), credit: typed(form, "credit"), creditUrl: typed(form, "credit_url"), ink: typed(form, "ink"), shade: yesNo("shade"), licence: typed(form, "licence"), political: yesNo("political") };
+  const categories = (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string");
+  const listing = await listFace(env, fields, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
+  if (listing.listed) return seeOther(FACES);
+  const status = listing.why === "not_written" ? 503 : listing.why === "code_taken" ? 409 : listing.why === "too_large" ? 413 : 400;
+  return page(status, problemPage(setting.host, listProblem(listing.why, listing.contrasts), FACES));
+}
+
+/** Unlists a face or lists it again, and says so if nothing changed. */
+async function unlistOrRelist({ env, setting, code }: Asked, action: "unlist" | "relist"): Promise<Response> {
+  const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code));
+  if (done === "unknown") return text(404, "not found\n");
+  if (done === "not_written") return page(503, problemPage(setting.host, "公開的清單檔寫不進去，沒有改。請再試一次。", FACES));
+  if (done === "unchanged") return page(409, problemPage(setting.host, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES));
+  return seeOther(FACES);
+}
+
+/** Changes a setting beside the list with what the form sent, and says what is wrong with it if it is not taken. */
+async function setFaces({ request, setting }: Asked, set: (form: URLSearchParams) => Promise<Setting> | Setting): Promise<Response> {
+  const form = await formOf(request);
+  if (form === null) return text(400, "bad request\n");
+  const done = await set(form);
+  return done === "done" ? seeOther(FACES) : page(400, problemPage(setting.host, SETTING_PROBLEMS[done], FACES));
 }
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -182,16 +276,41 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
+  "GET /admin/faces": async ({ env, setting }) => page(200, facesPage(setting.host, await facesOf(env).now())),
+  "GET /admin/faces/{code}/picture": async ({ env, code }) => {
+    const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
+    const copy = face === undefined ? null : await env.DATA.get(facePageCopyKey(face.sha256));
+    if (copy === null) return text(404, "not found\n");
+    // The copy the Worker made itself when the face was listed (faces.ts, `pageCopyOf`): a PNG of its own writing.
+    return answer(200, { "Content-Type": "image/png" }, copy.body);
+  },
+  "POST /admin/faces/list": listFromForm,
+  "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
+  "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
+  "POST /admin/face-settings/category": (asked) =>
+    setFaces(asked, (form) => {
+      const position = (form.get("position") ?? "").trim();
+      if (!/^-?\d{1,6}$/.test(position)) return "name";
+      return facesOf(asked.env).setCategory((form.get("code") ?? "").trim(), (form.get("name") ?? "").trim(), Number(position), readCodes(form.get("faces") ?? ""));
+    }),
+  "POST /admin/face-settings/category/remove": (asked) => setFaces(asked, (form) => facesOf(asked.env).removeCategory(form.get("code") ?? "")),
+  "POST /admin/face-settings/row": (asked) => setFaces(asked, (form) => facesOf(asked.env).setRow(readCodes(form.get("faces") ?? ""))),
+  "POST /admin/face-settings/default": (asked) =>
+    setFaces(asked, (form) => {
+      const face = (form.get("face") ?? "").trim();
+      return facesOf(asked.env).setDefault(face === "" ? null : face);
+    }),
 };
 
-/** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number. */
+/** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number, a face's code. */
 const PLACEHOLDERS: ReadonlyMap<string, (part: string) => boolean> = new Map([
   ["{name}", (p: string) => NAME.test(p)],
   ["{n}", (p: string) => /^[1-9]$/.test(p) && Number(p) <= SCREENSHOTS_MOST],
+  ["{code}", (p: string) => isCode(p)],
 ]);
 
 /** The route of a method and a path, with the name and the number in it, or null: the path's parts between slashes are the route's, one by one, or what a placeholder may be. */
-function routeOf(method: string, pathname: string): { route: AdminRoute; name: string; n: number } | null {
+function routeOf(method: string, pathname: string): { route: AdminRoute; name: string; n: number; code: string } | null {
   const parts = pathname.split("/");
   for (const route of ADMIN_ROUTES) {
     if (route.method !== method) continue;
@@ -205,7 +324,7 @@ function routeOf(method: string, pathname: string): { route: AdminRoute; name: s
       if (placeholder === undefined ? w !== part : !placeholder(part)) matches = false;
       else if (placeholder !== undefined) found[w] = part;
     }
-    if (matches) return { route, name: found["{name}"] ?? "", n: Number(found["{n}"] ?? 0) };
+    if (matches) return { route, name: found["{name}"] ?? "", n: Number(found["{n}"] ?? 0), code: found["{code}"] ?? "" };
   }
   return null;
 }
@@ -255,7 +374,7 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   if (!found.route.who.includes(who.kind)) return text(403, "forbidden\n");
   if (found.route.changes && !fromThisSite(request, who)) return text(403, "forbidden\n");
   try {
-    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, who, name: found.name, n: found.n });
+    return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ request, url, env, setting, who, name: found.name, n: found.n, code: found.code });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", page: "admin", where: "route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");

@@ -1,6 +1,6 @@
 // The admin's pages (ADR-0041, "管理後台"): the list of feedback, one
-// feedback with the form of its marks, the page of the switch that stops
-// taking card proofs, and the admin's style sheet. They are
+// feedback with the form of its marks, and the page of the switch that stops
+// taking card proofs; the page of faces is faces-page.ts. They are
 // the maintainers' pages, not the public's, so their words are written here
 // and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
@@ -75,7 +75,8 @@ const issueText = (n: number): Html => html`#${n}`;
 const marksLine = (m: Marks, issue: (n: number) => Html): Html =>
   html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${m.issues.map(issue)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
 
-function layout(title: string, host: string, body: Html): string {
+/** A page of the admin: the bar at its top, with the links to the pages that are not the list of feedback, and `body`. */
+export function layout(title: string, host: string, body: Html): string {
   return html`<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -86,7 +87,7 @@ function layout(title: string, host: string, body: Html): string {
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/card-proofs">停止收過卡</a></div></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/faces">卡面</a> <a href="/admin/card-proofs">停止收過卡</a></div></header>
 <main>
 ${body}
 </main>

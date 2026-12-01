@@ -252,7 +252,7 @@ func runDataArchive(t *testing.T, source string, extra ...string) (int, string, 
 	t.Helper()
 	var out, errOut bytes.Buffer
 	args := append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-data", source}, extra...)
-	mk := func(verifier.Config) (prooflog.ProofVerifier, error) { return allVerify{}, nil }
+	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
 	code := run(args, &out, &errOut, deps{mk, openArchive(testIssuerKeys)})
 	return code, out.String(), errOut.String()
 }

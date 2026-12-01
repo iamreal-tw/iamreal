@@ -44,13 +44,6 @@ export function block(file: string, heading: string, n = 0): string[] {
   return blocks[n]!;
 }
 
-/** home.md's 〈需要什麼〉. */
-export function needs(): string {
-  const b = block("home.md", "需要什麼");
-  assert.equal(b.length, 1);
-  return b[0]!;
-}
-
 /** home.md's 〈兩行介紹〉: its two lines, each a paragraph. */
 export function intro(): string[] {
   const b = block("home.md", "兩行介紹");
@@ -63,8 +56,8 @@ export function intro(): string[] {
  * replaced (pairs of old and new, applied in the order given, so the longer
  * of two overlapping values comes first), placeholders dropped (a line that
  * is all in （）), a link's [ ](網址) and bold's ** **, a button's [ ], a
- * list item's · and a check mark's ☑ taken off, 〈需要什麼〉 put in, and a
- * line of 〈兩行介紹〉 its two lines.
+ * list item's · and a check mark's ☑ taken off, and a line of 〈兩行介紹〉
+ * its two lines.
  */
 export function copyLines(lines: readonly string[], ...replace: string[]): string[] {
   const out: string[] = [];
@@ -80,8 +73,7 @@ export function copyLines(lines: readonly string[], ...replace: string[]): strin
       .replace(/^☑ /, "")
       .replace(LINK, "$1")
       .replace(BOLD, "$1")
-      .replace(/\[\s*([^\]]*?)\s*\]/g, "$1")
-      .replaceAll("〈需要什麼〉", needs());
+      .replace(/\[\s*([^\]]*?)\s*\]/g, "$1");
     out.push(replaceEach(l, replace));
   }
   return out;
@@ -195,21 +187,25 @@ export interface FaqQuestion {
   readonly answer: string[];
 }
 
-/** One category of faq.md: its name (the "## " heading), its id on the page and its questions, in order. */
+/**
+ * One category of faq.md: its name (the "## " heading), its id on the page and its questions, in order. The
+ * group at the top, 最多人問的 (這一組, not 這一類), is one too, `mostAsked`: its answers open, not in the list of the categories.
+ */
 export interface FaqCategory {
   readonly name: string;
   readonly id: string;
+  readonly mostAsked: boolean;
   readonly questions: FaqQuestion[];
 }
 
-/** Every category of faq.md, in order, each with its questions in order. */
+/** Every category of faq.md, in order, each with its questions in order; the group 最多人問的 first. */
 export function faqCategories(): FaqCategory[] {
   const out: FaqCategory[] = [];
-  // The parts after the last category ("連結被貼出去時的預覽", "還沒定的") have no id and no questions.
+  // The parts after the last category ("最後一題下面", "連結被貼出去時的預覽", "還沒定的") have no id and no questions.
   for (const part of readCopy("faq.md").split("\n## ").slice(1)) {
     const name = part.slice(0, part.indexOf("\n"));
     const [head, ...rest] = part.split("\n### ");
-    const ids = [...head!.matchAll(/這一類在頁面上的 `id`：`([a-z0-9-]+)`/g)];
+    const ids = [...head!.matchAll(/這一(類|組)在頁面上的 `id`：`([a-z0-9-]+)`/g)];
     if (ids.length === 0 && rest.length === 0) continue;
     assert.equal(ids.length, 1, `faq.md category ${JSON.stringify(name)} has one id`);
     const questions = rest.map((q) => {
@@ -221,7 +217,7 @@ export function faqCategories(): FaqCategory[] {
       return { category: name, question, id: qids[0]![1]!, answer: blocks[0]! };
     });
     assert.ok(questions.length > 0, `faq.md category ${JSON.stringify(name)} has questions`);
-    out.push({ name, id: ids[0]![1]!, questions });
+    out.push({ name, id: ids[0]![2]!, mostAsked: ids[0]![1] === "組", questions });
   }
   assert.ok(out.length > 0, "faq.md has categories");
   return out;

@@ -50,6 +50,8 @@ import { type ApiParts, api, isApiPath } from "../src/api.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
+import type { FaceFields } from "../src/face-list.ts";
+import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
 import worker from "../src/index.ts";
@@ -215,6 +217,26 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
     },
   });
 
+/**
+ * The object of the list of faces: the deployed one, whose writes to the
+ * data bucket a test can make fail (`PUT /__test/faces/fail-writes`), as the
+ * switch's above. Kept in memory.
+ */
+export class Faces extends DeployedFaces {
+  #failWrites: false | "before" | "after" = false;
+
+  protected override get bucket(): R2Bucket {
+    const real = super.bucket;
+    if (this.#failWrites === "before") return failingBucket(real);
+    if (this.#failWrites === "after") return writtenThenFailingBucket(real);
+    return real;
+  }
+
+  testFailWrites(fails: false | "before" | "after"): void {
+    this.#failWrites = fails;
+  }
+}
+
 /** Whether every call to the admin switch's object is turned away as overloaded, as the test chose (`PUT /__test/card-proofs-switch-overloaded`). */
 let cardProofsSwitchOverloaded = false;
 
@@ -320,6 +342,18 @@ export class ProofLog extends DeployedProofLog {
       delete: (keys: string | string[]) => real.delete(keys),
     };
     return faulty as unknown as FileBucket;
+  }
+
+  /** From now on the card of `scopedId`, in the scope the pages show, chose the face `face`, or with null none: the row `chooseFace` writes, without a permit. */
+  testChooseFace(scopedId: string, face: string | null): void {
+    const scope = scopeOf(this.settings.kind);
+    if (face === null) this.ctx.storage.sql.exec("DELETE FROM card_faces WHERE scope_string = ? AND scoped_id = ?", scope, scopedId);
+    else this.ctx.storage.sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", scope, scopedId, face);
+  }
+
+  /** Every row of `face_permits`, every column, as stored. */
+  testFacePermits(): Record<string, SqlStorageValue>[] {
+    return this.ctx.storage.sql.exec("SELECT * FROM face_permits ORDER BY scope_string, scoped_id").toArray();
   }
 
   /** The names of the tables of the object's SQLite, in byte order. */
@@ -540,6 +574,11 @@ export class ProofLog extends DeployedProofLog {
     };
   }
 
+  /** The rows of `ballots` (src/ballot-table.ts), every column as it is stored, in the order of the table's key. */
+  testBallots(): Record<string, unknown>[] {
+    return this.ctx.storage.sql.exec("SELECT * FROM ballots ORDER BY scope_string, scoped_id, n").toArray();
+  }
+
   /**
    * What the stored state says besides the cards' rows (RuleStateAnswer):
    * the latest valid date as `ruleState` reads it, and the cards of each
@@ -708,6 +747,8 @@ export default {
    * - `POST /__test/proof-log/page-plans` with a PagePlanQuestion answers
    *   PagePlans: the plan SQLite makes for each statement the pages' reads
    *   run.
+   * - `GET /__test/proof-log/ballots` answers the rows of the object's
+   *   table of ballots, every column.
    * - `GET /__test/proof-log/stored` answers a StoredProofLog: the rows the
    *   object keeps of its records, and the count and the proof log
    *   fingerprint of its row of the proof log. `GET /__test/proof-log/kept`
@@ -740,10 +781,25 @@ export default {
    *   last asked.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
+   * - `POST /__test/faces/list` with a picture as its body and, in the header
+   *   `X-Face`, `{fields, categories}` as JSON (URI-encoded): lists a face by
+   *   the one action that does (src/faces.ts, `listFace`) and answers what it
+   *   came to. `GET /__test/faces` answers everything the object of the list
+   *   keeps; `POST /__test/faces/setting` with `{category}`,
+   *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
+   *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
+   *   list it again: what the admin's page of faces asks of the object.
+   *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
+   *   card of that scoped ID, in the scope the pages show, chose that face,
+   *   or with null none, written as `card-face` writes it but without a
+   *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
+   *   `before`, `after` or `false`, as the switch's.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
    *   Access team domain's certs answer (test-build/target.ts), the keys the
    *   admin trusts (src/admin/access.ts). `GET` answers the addresses the
    *   admin asked for them at since it was last asked.
+   * - `GET /__test/proof-log/face-permits` answers every row of the permits
+   *   to choose a face, as stored.
    * - `GET /__test/seen` answers the method and path of every request that
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
@@ -799,7 +855,35 @@ export default {
       await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
       return done();
     }
+    if (route === "PUT /__test/faces/fail-writes") {
+      const fails = await request.text();
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" ? fails : false);
+      return done();
+    }
+    if (route === "POST /__test/faces/list") {
+      // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
+      const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
+      return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
+    }
+    if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
+    if (route === "POST /__test/faces/setting") {
+      const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; remove_category?: string; row?: string[]; default?: string | null };
+      const faces = facesOf(deployedEnv);
+      if (set.category !== undefined) return json(await faces.setCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
+      if (set.remove_category !== undefined) return json(await faces.removeCategory(set.remove_category));
+      if (set.row !== undefined) return json(await faces.setRow(set.row));
+      return json(await faces.setDefault(set.default ?? null));
+    }
+    if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
+      const code = await request.text();
+      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code)));
+    }
     const env = testEnv(deployedEnv);
+    if (route === "PUT /__test/faces/chosen") {
+      const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
+      await testProofLogOf(env).testChooseFace(scoped_id, face);
+      return done();
+    }
     if (route === "POST /__test/counts/alarm") {
       await (countsOf(env) as unknown as DurableObjectStub<Counts>).testRunAlarm();
       return done();
@@ -895,8 +979,10 @@ export default {
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
     if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
+    if (route === "GET /__test/proof-log/ballots") return json(await testProofLogOf(env).testBallots());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
+    if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
     if (route === "GET /__test/proof-log/views") return json(await testProofLogOf(env).testViews());
     if (route === "DELETE /__test/proof-log/views") {
       await testProofLogOf(env).testClearViews();

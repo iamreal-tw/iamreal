@@ -39,6 +39,20 @@ int main(void) {
   if (out.ptr != NULL || out.len != 0) return 9;
   if (idc_scope_string(2, &out) != IDC_ERR_ARGUMENT) return 10;
 
+  /* The example of spec/ballot.md, on 2026-12-10 in Taiwan. */
+  {
+    static const char ballot_challenge[] = "2026-12-10.000G40R40M30E209185GR38E1W";
+    static const char vote_scope[] = "iamreal:faces-2026-12:0________";
+    if (idc_vote_scope_string(IDC_PROOF_LOG_PRODUCTION, INT64_C(1796875200), &out) != IDC_OK) return 27;
+    if (!same(&out, vote_scope)) return 28;
+    idc_buf_free(&out);
+    if (idc_ballot_code(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)vote_scope, strlen(vote_scope),
+                        (const uint8_t *)"blue-magpie", strlen("blue-magpie"),
+                        (const uint8_t *)ballot_challenge, strlen(ballot_challenge), &out) != IDC_OK) return 29;
+    if (!same(&out, "V8DY50X5ZP9HE0EHDA5945P0V4FGHY4")) return 30;
+    idc_buf_free(&out);
+  }
+
   /* A first declaration on a card without a record, on 2026-11-16 in Taiwan. */
   {
     static const char platforms[] =
@@ -60,7 +74,7 @@ int main(void) {
   {
     static const char rows[] = "[{\"platform\":\"threads\",\"kind\":\"first\",\"username\":\"alice\"}]";
     if (idc_records_response(NULL, 0, (const uint8_t *)rows, strlen(rows), &out) != IDC_OK) return 23;
-    if (!same(&out, "{\"card_image_version\":null,\"kinds\":null,\"mismatches\":[],\"ordinal\":null,\"record_hash\":null,\"seq\":null}")) return 24;
+    if (!same(&out, "{\"card_image_version\":null,\"face_permit\":null,\"kinds\":null,\"mismatches\":[],\"ordinal\":null,\"record_hash\":null,\"seq\":null}")) return 24;
     idc_buf_free(&out);
   }
 
@@ -78,6 +92,11 @@ int main(void) {
                                     strlen(accounts), (const uint8_t *)challenge, strlen(challenge), signature,
                                     sizeof signature, signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 18;
     if (out.ptr != NULL || out.len != 0) return 19;
+    /* Nor a ballot. */
+    if (idc_session_ballot_request(session, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
+                                   (const uint8_t *)challenge, strlen(challenge), signature, sizeof signature,
+                                   signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 31;
+    if (out.ptr != NULL || out.len != 0) return 32;
     /* Nor takes a challenge. */
     if (idc_session_check_challenge(session, 1794800000, (const uint8_t *)challenge, strlen(challenge), &out) !=
         IDC_ERR_REFUSED) return 25;

@@ -19,7 +19,7 @@ class DailyLimitTest : VectorCardProofFixture() {
     /** The day of the card's vector, in Taiwan: the date of a record made today. */
     private val today = declared.getString("challenge").substring(0, 10)
 
-    private fun sentence(limit: Int) = "這張卡片今天已經到了一天 $limit 次的上限，明天才能再過卡。"
+    private fun sentence(limit: Int) = copy.say("stops.daily_limit", "daily_limit" to limit)
 
     /** A server whose card state has [limit] and [today] records dated today (@alice declared when there are any). */
     private fun serverWith(limit: Int, today: Int): Server = server().also {

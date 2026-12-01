@@ -40,35 +40,48 @@ function faqByQuestion(question: string): ReturnType<typeof faqQuestions>[number
 }
 
 describe("the FAQ", () => {
-  test("every question of faq.md under its category, in order, each folded with its id, its answer under it; nothing after the last but the foot", async () => {
+  test("最多人問的 open at the top, then every question of faq.md under its category, in order, each folded with its id, its answer under it; the button after the last, then the foot", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/faq");
     assert.equal(status, 200);
-    const categories = faqCategories();
-    assert.deepEqual(categories.map((c) => c.name), ["關於隱私", "它能證明什麼", "怎麼用", "誰在做"], "faq.md's four categories, in order");
+    const all = faqCategories();
+    assert.deepEqual(all.map((c) => [c.name, c.mostAsked]), [["最多人問的", true], ["關於隱私", false], ["它能證明什麼", false], ["怎麼用", false], ["誰在做", false]], "faq.md's group at the top, then its four categories, in order");
+    const categories = all.filter((c) => !c.mostAsked);
+    const mostAsked = all[0]!;
+    // The five the most asked (#713): their answers open.
+    assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 24, "faq.md has the 24 questions the page writes");
-    // The title, the categories' names (the list of them), then each category: its name, its questions and their answers.
+    assert.equal(questions.length, 23, "faq.md has the 23 questions the page writes");
+    // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
+    // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
     // A test log's site: the limit of a day is wrangler.jsonc's, 20 (test-site.md).
-    for (const c of categories) want.push(c.name, ...c.questions.flatMap((q) => [q.question, ...copyLines(testSiteFaqAnswer(q.answer, 20))]));
-    const last = want[want.length - 1]!;
+    for (const c of all) want.push(c.name, ...c.questions.flatMap((q) => [q.question, ...copyLines(testSiteFaqAnswer(q.answer, 20))]));
+    const button = copyLines(block("faq.md", "最後一題下面"));
+    assert.deepEqual(button, ["取得我的島民證明"]);
     const foot = copyLines(block("home.md", "頁尾"));
-    wantLines(page, [...want, ...foot]);
-    assert.ok(squash(visibleText(page)).endsWith(squash(last) + foot.map(squash).join("")), "nothing between the last answer and the foot");
+    wantLines(page, [...want, ...button, ...foot]);
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + button.map(squash).join("") + foot.map(squash).join("")), "nothing between the last answer and the button, the button and the foot");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    assert.ok(main.includes(`<p class="ask"><a class="button big" href="/proof" data-count="start_card_proof">${button[0]}</a></p>\n</div>`), "the button, to a card proof as the bar's is, after the last question");
 
-    // Each question folded, as the home page's are (faq.md, at the top; home.md, 常見問題): a <details> with its id, the
-    // question its <summary>, which opens and closes it without a script and from the keyboard. None is open when the page
-    // opens; the copy buttons' script (copy.js) opens the one the address names (/faq#<id>), web/test/worker-card-proof.ts
-    // in a browser.
+    // Each question a <details> with its id, the question its <summary>, which opens and closes it without a script and
+    // from the keyboard. 最多人問的 open when the page opens; every other question folded, as the home page's are (faq.md, at the
+    // top; home.md, 常見問題); the copy buttons' script (copy.js) opens the one the address names (/faq#<id>),
+    // web/test/worker-card-proof.ts in a browser.
     const ids = [...page.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]!);
     assert.equal(new Set(ids).size, ids.length, "no id twice");
-    for (const q of questions) assert.ok(page.includes(`<details class="question" id="${q.id}"><summary>${q.question}</summary>\n`), `${q.question} is folded, with the id ${q.id}`);
-    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    for (const c of all) {
+      for (const q of c.questions) assert.ok(page.includes(`<details class="question" id="${q.id}"${c.mostAsked ? " open" : ""}><summary>${q.question}</summary>\n`), `${q.question}: ${c.mostAsked ? "open" : "folded"}, with the id ${q.id}`);
+    }
     assert.equal(main.match(/<details\b/g)?.length, questions.length, "a <details> a question, and no other");
-    assert.doesNotMatch(main, /<details\b[^>]*\sopen\b/, "every question folded when the page opens");
-    assert.ok(/每一題可以展開，一開始收起來/.test(readCopy("faq.md")) && /每一題可以展開，一開始收起來/.test(readCopy("home.md")), "faq.md folds its questions the way home.md does");
+    assert.equal(main.match(/<details\b[^>]*\sopen\b/g)?.length, mostAsked.questions.length, "only 最多人問的 open when the page opens");
+    assert.ok(/「最多人問的」五題，答案一開始就展開。四類裡的每一題一開始收起來/.test(readCopy("faq.md")) && /每一題可以展開，一開始收起來/.test(readCopy("home.md")), "faq.md folds the questions of its four categories the way home.md does");
     assert.match(readCopy("faq.md"), /連到某一題時，那一題展開/, "faq.md says a link to a question opens it");
+
+    // Each answer's first sentence, to the first 。, answers the question and is bold (#713); 我的個資會外流嗎？ says which.
+    for (const q of questions) assert.match(q.answer.join("\n"), /^\*\*[^*。]*。\*\*/, `${q.question}: the first sentence bold`);
+    assert.ok(faqByQuestion("我的個資會外流嗎？").answer[0]!.startsWith("**姓名和身分證字號不會，除非你自己寫在回饋裡，或附在截圖裡。**"));
 
     // The list of the categories: each name a link to its category, in faq.md's order, under the title and above the first question.
     const listName = /螢幕閱讀器唸的名稱是「([^」]*)」/.exec(readCopy("faq.md"))?.[1];
@@ -81,12 +94,12 @@ describe("the FAQ", () => {
       "each category's name, a link to it",
     );
     assert.ok(page.indexOf(list[0]) > page.indexOf('<h1 class="title">常見問題</h1>') && page.indexOf(list[0]) < page.indexOf(`id="${questions[0]!.id}"`), "the list is under the title, above the first question");
-    // Each link lands on its category, and each question is in its own category, in order.
-    const sections = page.split(/(?=<section class="category")/).slice(1);
-    assert.equal(sections.length, categories.length, "one section a category");
-    categories.forEach((c, i) => {
-      assert.ok(sections[i]!.startsWith(`<section class="category" id="${c.id}">\n<h2>${c.name}</h2>`), `${c.name}: the section #${c.id}, its name the heading`);
-      assert.deepEqual([...sections[i]!.matchAll(/<details class="question" id="([^"]*)">/g)].map((m) => m[1]), c.questions.map((q) => q.id), `${c.name}: its questions, in order`);
+    // Each link lands on its category, and each question is in its own category, in order; 最多人問的 first.
+    const sections = page.split(/(?=<section class="category[ "])/).slice(1);
+    assert.equal(sections.length, all.length, "one section a category, and 最多人問的");
+    all.forEach((c, i) => {
+      assert.ok(sections[i]!.startsWith(`<section class="category${c.mostAsked ? " most-asked" : ""}" id="${c.id}">\n<h2>${c.name}</h2>`), `${c.name}: the section #${c.id}, its name the heading`);
+      assert.deepEqual([...sections[i]!.matchAll(/<details class="question" id="([^"]*)"/g)].map((m) => m[1]), c.questions.map((q) => q.id), `${c.name}: its questions, in order`);
     });
     // Every link to a question that a copy file writes goes to one.
     for (const file of readdirSync(COPY_DIR).filter((f) => f.endsWith(".md"))) {
@@ -95,14 +108,30 @@ describe("the FAQ", () => {
 
     // Each answer exactly as faq.md writes it: its paragraphs, its list, its bold and its links.
     for (const q of questions) {
-      const shown = new RegExp(`<details class="question" id="${q.id}"><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(page);
+      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open)?><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(page);
       assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
+    // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
     for (const q of questions) {
-      for (const { words, href } of faqLinks(q.answer)) assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
+      for (const { words, href } of faqLinks(q.answer)) {
+        if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
+        else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
+      }
     }
+    assert.deepEqual(faqLinks(faqByQuestion("島民證明服務安全嗎？").answer).map((l) => l.href), ["https://github.com/iamreal-tw/iamreal", "/how"]);
+
+    // Three questions made one (#713): 誰可以用？ in 怎麼用; their ids are gone from the page. The question of the
+    // politics in 誰在做, after 誰在做島民證明？; the question of someone else's account, #713's words.
+    const use = categories.find((c) => c.id === "cat-use")!;
+    assert.equal(use.questions[0]!.question, "誰可以用？");
+    assert.equal(use.questions[0]!.id, "who-can-use");
+    for (const gone of ["not-a-citizen", "under-18", "mobile-certificate"]) assert.ok(!ids.includes(gone), `#${gone} is no longer on the page`);
+    const who = categories.find((c) => c.id === "cat-who")!;
+    assert.deepEqual(who.questions.slice(0, 2).map((q) => q.id), ["who", "politics"]);
+    assert.equal(faqByQuestion("島民證明有政治立場嗎？").id, "politics");
+    assert.equal(faqByQuestion("可以替別人的帳號取得島民證明嗎？").id, "someone-else");
 
     // The question of the ordinal (#299): in 它能證明什麼, right after the lost card; not on the home page.
     const what = categories.find((c) => c.id === "cat-what")!;
@@ -139,7 +168,7 @@ describe("the FAQ", () => {
     assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
   });
 
-  test("the home page's eight questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
+  test("the home page's six questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const home = (await getPage(worker, "/")).page;
     const faq = (await getPage(worker, "/faq")).page;
@@ -158,7 +187,7 @@ describe("the FAQ", () => {
     );
     for (const [, question, answer] of folded) {
       const q = faqByQuestion(question!);
-      const shown = new RegExp(`<details class="question" id="${q.id}"><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(faq);
+      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open)?><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(faq);
       assert.equal(shown?.[1], answer, `${question}: the home page's answer is the FAQ's`);
     }
   });
@@ -339,7 +368,7 @@ describe("hanging a proof on a profile", () => {
     assert.match(css, /body\.hang \.shot \.clip \{\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;\s*\}/);
   });
 
-  test("/hang without a proof: the page from the home page, a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
+  test("/hang without a proof: a picture under each step, no copy button; its demonstration writes hang.md's examples and says which page its first screen is", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page: whole } = await getPage(worker, "/hang");
     assert.equal(status, 200);
@@ -853,7 +882,7 @@ describe("the links", () => {
       const { page } = await getPage(worker, path);
       for (const m of page.matchAll(/\s(?:href|src|action)="(\/(?!\/)[^"]*)"/g)) links.add(unescapeHtml(m[1]!).replace(/#.*/, ""));
     }
-    for (const want of ["/", "/proof", "/privacy", "/developers", "/why", "/how", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
+    for (const want of ["/", "/proof", "/privacy", "/developers", "/why", "/how", "/verify", "/proof-log", "/faq", `/hang/${CARD_A}`, `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
     assert.ok([...links].some((l) => l.startsWith("/proof-log?after=")), "更多 is among them");
     const failing: string[] = [];
     for (const link of links) {

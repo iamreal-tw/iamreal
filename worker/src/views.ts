@@ -117,7 +117,7 @@ export const VIEW_TABLE_KEYS = {
 /**
  * How far back the counts look for a recent card proof: a last card proof
  * on the given date or up to 90 days before it, both included
- * (design/copy/home.md, 一起能改變什麼).
+ * (design/copy/home.md, 現在有幾張).
  */
 export const RECENT_DAYS = 90;
 
@@ -357,7 +357,7 @@ export function logRows(sql: SqlStorage, scopeString: string, platform: string, 
 }
 
 /**
- * The home page's two numbers (design/copy/home.md, 一起能改變什麼): the cards
+ * The home page's two numbers (design/copy/home.md, 現在有幾張): the cards
  * that give their place on the platform to an account now, and those among
  * them whose last card proof is `today` or up to 90 days before it. It
  * reads the index `view_slots_recency`.

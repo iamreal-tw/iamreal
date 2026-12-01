@@ -24,9 +24,10 @@ use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IdcBuf, idc_buf_free, idc_session_add_certificate,
-    idc_session_build_tree, idc_session_card_state_request, idc_session_check_artifacts,
-    idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_choose_crl, idc_session_close, idc_session_records_request, proof,
+    idc_session_ballot_request, idc_session_build_tree, idc_session_card_state_request,
+    idc_session_check_artifacts, idc_session_check_certificates, idc_session_check_challenge,
+    idc_session_check_crl, idc_session_choose_crl, idc_session_close, idc_session_records_request,
+    proof,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -837,6 +838,13 @@ fn making_a_proof_prints_nothing() {
 }
 
 /// The challenge of `card` with another date.
+/// A vote scope string of the card's site. Its challenge is dated in a
+/// month without a vote, which nothing reaches when the session refuses.
+fn vote_scope_of(card: &Card) -> Vec<u8> {
+    let month = iamreal_device_checks::scope::VoteMonth::new(2026, 12).unwrap();
+    iamreal_device_checks::scope::vote_scope_string(card.proof_log, month).to_vec()
+}
+
 fn challenge_on(card: &Card, date: &str) -> String {
     format!("{date}{}", &card.challenge[10..])
 }
@@ -893,6 +901,35 @@ fn the_cards_signatures_get_one_proof() {
         session.records_request(&card.files, &card.declaration()),
         Err(IDC_ERR_REFUSED)
     );
+    // Nor a ballot's (tests/ballot.rs has the other way round).
+    let (scope, face) = (vote_scope_of(card), "blue-magpie");
+    let files = &card.files;
+    let mut out = empty();
+    let code = unsafe {
+        idc_session_ballot_request(
+            session.0,
+            files.circuit.as_ptr(),
+            files.circuit.len(),
+            files.verification_key.as_ptr(),
+            files.verification_key.len(),
+            files.crs_g1.as_ptr(),
+            files.crs_g1.len(),
+            files.crs_g2.as_ptr(),
+            files.crs_g2.len(),
+            scope.as_ptr(),
+            scope.len(),
+            face.as_ptr(),
+            face.len(),
+            card.challenge.as_ptr(),
+            card.challenge.len(),
+            card.scope_signature.as_ptr(),
+            card.scope_signature.len(),
+            card.declaration_code_signature.as_ptr(),
+            card.declaration_code_signature.len(),
+            &mut out,
+        )
+    };
+    assert_eq!(finish(code, out), Err(IDC_ERR_REFUSED));
     // Nor once the challenge is offered again: it is not taken.
     assert_eq!(
         session.check_challenge(card.now, &card.challenge),

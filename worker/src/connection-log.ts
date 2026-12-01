@@ -1,6 +1,7 @@
 // The connection log (ADR-0022): one object in a bucket of its own for each
-// submission of a record (`POST /api/v1/records`) that the proof log's
-// object counted, and for nothing else. The bucket is private and has no
+// submission of a record (`POST /api/v1/records`) and each submission of a
+// ballot (`POST /api/v1/ballots`; ADR-0042) that the proof log's object
+// counted, and for nothing else. The bucket is private and has no
 // public domain; its lifecycle rule deletes every object under
 // `connection/` 31 days after it was written (README.md, "連線紀錄").
 // Whether that rule does its work is seen from outside: every hour the
@@ -18,6 +19,14 @@
 // - A submission that carried a challenge the back end issued and did not
 //   become a record: the same without `seq`, with the error code answered
 //   and the body as it came.
+//
+// - A ballot, kept or refused: the request ID, the time, the status
+//   answered, the error code if it was refused, the IP address, the country
+//   code and the AS number, and nothing more (`ballotEntryOf`). Not the
+//   body, also when it was refused; no scoped ID, no face, no challenge, no
+//   card proof device ID: nothing here says which ballot of the ballot log
+//   the request brought, or whether it was one a card sent before or after
+//   a card proof (ADR-0042, "伺服器收票時記什麼").
 //
 // Nothing of this module asks the proof log's object, and the request does
 // not wait for the write: an object that could not be written is one line
@@ -56,7 +65,18 @@ interface RefusedEntry {
   readonly body: string;
 }
 
-export type ConnectionLogEntry = AcceptedEntry | RefusedEntry;
+/** What the connection log keeps of a ballot: every key there is. `error` only if the ballot was not kept. */
+interface BallotEntry {
+  readonly request_id: string;
+  readonly time: string;
+  readonly result: number;
+  readonly error?: string;
+  readonly ip: string | null;
+  readonly country: string | null;
+  readonly asn: number | null;
+}
+
+export type ConnectionLogEntry = AcceptedEntry | RefusedEntry | BallotEntry;
 
 /** How a submission ended: the status answered, and the record's `seq` or the error code. */
 export type SubmissionEnd = { readonly status: number; readonly seq: number } | { readonly status: number; readonly error: string };
@@ -68,15 +88,28 @@ export type SubmissionEnd = { readonly status: number; readonly seq: number } | 
  * (a request in a local workerd), null.
  */
 export function entryOf(request: Request, requestId: string, time: Date, submission: CountedSubmission, end: SubmissionEnd): ConnectionLogEntry {
+  const from = { ...sourceOf(request), device_id: submission.deviceId };
+  const head = { request_id: requestId, time: time.toISOString(), result: end.status };
+  return "seq" in end ? { ...head, ...from, seq: end.seq } : { ...head, error: end.error, ...from, body: submission.body };
+}
+
+/** Where Cloudflare says a request came from: the IP address, the country code, the AS number; null for each it gave none of. */
+function sourceOf(request: Request): { ip: string | null; country: string | null; asn: number | null } {
   const cf = request.cf as { country?: unknown; asn?: unknown } | undefined;
-  const from = {
+  return {
     ip: request.headers.get("CF-Connecting-IP"),
     country: typeof cf?.country === "string" ? cf.country : null,
     asn: typeof cf?.asn === "number" ? cf.asn : null,
-    device_id: submission.deviceId,
   };
-  const head = { request_id: requestId, time: time.toISOString(), result: end.status };
-  return "seq" in end ? { ...head, ...from, seq: end.seq } : { ...head, error: end.error, ...from, body: submission.body };
+}
+
+/**
+ * The entry of one counted ballot: `error` is the code it was refused with,
+ * or null for one that was kept. It is given nothing of the ballot, so it
+ * can hold nothing of it.
+ */
+export function ballotEntryOf(request: Request, requestId: string, time: Date, status: number, error: string | null): ConnectionLogEntry {
+  return { request_id: requestId, time: time.toISOString(), result: status, ...(error !== null && { error }), ...sourceOf(request) };
 }
 
 /**

@@ -11,6 +11,7 @@ import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "../src/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
+import type { FaceFields, FacesNow, Listing, Relisting, Setting } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "../test-build/card-door.ts";
@@ -194,6 +195,24 @@ export interface TestWorker {
   overloadCardProofsSwitch(overloaded: boolean): Promise<void>;
   /** From now on every write of that object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. Kept in its memory. */
   failCardProofsSwitchWrites(fails: false | "before" | "after"): Promise<void>;
+  /** The list of faces (src/faces.ts), by the doors of the test build (`/__test/faces/…`). */
+  readonly faces: {
+    /** Lists a face by the one action that does (`listFace`): the fields as they would be typed, the categories, the picture. */
+    list(fields: { readonly [K in keyof FaceFields]?: unknown }, categories: readonly string[], picture: Uint8Array): Promise<Listing>;
+    /** Everything the object of the list keeps. */
+    now(): Promise<FacesNow>;
+    /** Makes or changes a category. */
+    setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting>;
+    removeCategory(code: string): Promise<Setting>;
+    setRow(faces: readonly string[]): Promise<Setting>;
+    setDefault(code: string | null): Promise<Setting>;
+    unlist(code: string): Promise<Relisting>;
+    relist(code: string): Promise<Relisting>;
+    /** From now on the card of this scoped ID chose this face, or with null none: what #725 is to let a card holder do. */
+    choose(scopedId: string, code: string | null): Promise<void>;
+    /** From now on every write of the object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. */
+    failWrites(fails: false | "before" | "after"): Promise<void>;
+  };
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
    * /__test/access-certs`): the keys the admin trusts (src/admin/access.ts).
@@ -432,6 +451,13 @@ export interface TestWorker {
      */
     stored(): Promise<StoredProofLog>;
     /**
+     * The ballots the object keeps (src/ballot-table.ts), each row with every
+     * column it has, in the order of the table's key (test build,
+     * `GET /__test/proof-log/ballots`). No endpoint of the deployed Worker
+     * shows them before their month is over.
+     */
+    ballots(): Promise<Record<string, unknown>[]>;
+    /**
      * How many records the object keeps, and the first and the last `seq`
      * among them (test build, `GET /__test/proof-log/kept`): for a proof log
      * that keeps more than `stored()` can answer with, which is some 1,600
@@ -441,6 +467,8 @@ export interface TestWorker {
     kept(): Promise<KeptRecords>;
     /** The names of the tables of the object's SQLite, in byte order (test build, `GET /__test/proof-log/tables`). */
     tables(): Promise<string[]>;
+    /** Every row of the permits to choose a face, every column, as stored (test build, `GET /__test/proof-log/face-permits`). */
+    facePermits(): Promise<Record<string, unknown>[]>;
     /**
      * Begins the rebuild from the proof log named `token` (src/rebuild.ts;
      * test build, `POST /__test/proof-log/rebuild`); whether one was begun: not
@@ -520,7 +548,7 @@ export interface StartOptions {
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
-export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK";
+export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_BALLOTS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
 
 /** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
 export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
@@ -691,6 +719,32 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       const res = await server.fetch("/__test/counts/alarm", { method: "POST" });
       if (res.status !== 204) throw new Error(`ringing the counts' alarm: HTTP ${res.status} ${await res.text()}`);
     },
+    faces: (() => {
+      const door = async <T>(path: string, init: RequestInit): Promise<T> => {
+        const res = await fetch(`/__test/faces${path}`, init);
+        if (res.status !== 200) throw new Error(`the faces' door ${path}: HTTP ${res.status} ${await res.text()}`);
+        return (await res.json()) as T;
+      };
+      const setting = (body: unknown): Promise<Setting> => door("/setting", { method: "POST", body: JSON.stringify(body) });
+      return {
+        list: (fields, categories, picture) => door<Listing>("/list", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify({ fields, categories })) }, body: picture as BodyInit }),
+        now: () => door<FacesNow>("", {}),
+        setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
+        removeCategory: (code) => setting({ remove_category: code }),
+        setRow: (faces) => setting({ row: faces }),
+        setDefault: (code) => setting({ default: code }),
+        unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
+        relist: (code) => door<Relisting>("/relist", { method: "POST", body: code }),
+        async choose(scopedId, code) {
+          const res = await server.fetch("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
+          if (res.status !== 204) throw new Error(`choosing a face: HTTP ${res.status}`);
+        },
+        async failWrites(fails) {
+          const res = await server.fetch("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
+          if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
+        },
+      };
+    })(),
     async setAccessCerts(certs) {
       const res = await server.fetch("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
       if (res.status !== 204) throw new Error(`setting the Access certs: HTTP ${res.status}`);
@@ -869,6 +923,11 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         if (res.status !== 200) throw new Error(`reading the stored proof log: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as StoredProofLog;
       },
+      async ballots() {
+        const res = await server.fetch("/__test/proof-log/ballots");
+        if (res.status !== 200) throw new Error(`reading the stored ballots: HTTP ${res.status} ${await res.text()}`);
+        return (await res.json()) as Record<string, unknown>[];
+      },
       async kept() {
         const res = await server.fetch("/__test/proof-log/kept");
         if (res.status !== 200) throw new Error(`reading what the proof log keeps: HTTP ${res.status} ${await res.text()}`);
@@ -892,6 +951,11 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         const res = await server.fetch("/__test/proof-log/tables");
         if (res.status !== 200) throw new Error(`reading the object's tables: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as string[];
+      },
+      async facePermits() {
+        const res = await server.fetch("/__test/proof-log/face-permits");
+        if (res.status !== 200) throw new Error(`reading the permits: HTTP ${res.status} ${await res.text()}`);
+        return (await res.json()) as Record<string, unknown>[];
       },
       async setHashDelay(ms) {
         const res = await server.fetch("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });

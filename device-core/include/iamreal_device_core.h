@@ -90,6 +90,37 @@ int32_t idc_declaration_code(uint32_t proof_log,
                              const uint8_t *challenge, size_t challenge_len,
                              idc_buf *out);
 
+/* The vote scope string a card signs for a ballot (spec/scope.md, "Vote
+ * scopes"): the one of the site of `proof_log`, for the month in Taiwan of
+ * `now` (seconds since 1970-01-01T00:00:00Z, the device's clock). 31 bytes
+ * in *out, the first message the card signs for a ballot, in place of
+ * idc_scope_string.
+ * IDC_ERR_ARGUMENT for a clock whose month has no vote scope (before
+ * 2026-12, after 2049-12): the phone's time is wrong. */
+int32_t idc_vote_scope_string(uint32_t proof_log, int64_t now, idc_buf *out);
+
+/* The ballot code (spec/ballot.md) of a vote scope string, a face ID and a
+ * challenge: 31 bytes in *out, the second message the card signs for a
+ * ballot, in place of idc_declaration_code.
+ *
+ * vote_scope_string: a vote scope string of the site of `proof_log`, as
+ * idc_vote_scope_string gives it.
+ * face: a face ID, 1 to 32 characters of a-z, 0-9, '-'. Whether it is in
+ * the list of card faces is for the server.
+ * challenge: the challenge as the server issued it.
+ * IDC_ERR_INPUT when they are not that, or the challenge is not dated in
+ * the month of the vote scope string: such a ballot is not valid
+ * (spec/ballot.md, check 3), so the card is not asked to sign it. With a
+ * face ID from the server's list and the string idc_vote_scope_string
+ * gave, IDC_ERR_INPUT means only the last: the month changed after the
+ * vote scope string was taken, and the app starts the ballot again with
+ * the new month's. */
+int32_t idc_ballot_code(uint32_t proof_log,
+                        const uint8_t *vote_scope_string, size_t vote_scope_string_len,
+                        const uint8_t *face, size_t face_len,
+                        const uint8_t *challenge, size_t challenge_len,
+                        idc_buf *out);
+
 /* What a list does on every platform, before the card signs it
  * (spec/list-consequence.md): JSON in *out, for the confirmation screen.
  *
@@ -246,14 +277,18 @@ int32_t idc_min_app(const uint8_t *config, size_t config_len, uint32_t client, u
  * platform, kind and username are read.
  *
  * *out is:
- *   {"seq":138,"record_hash":"...","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
+ *   {"seq":138,"record_hash":"...","ordinal":42,"card_image_version":"5e3d92c8bbb9","face_permit":"1795321800.6a...","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
  * seq and record_hash are the record's, or both null when nothing of the
  * answer is told (the body is not an answer with the two in their form);
- * ordinal, card_image_version and kinds are null then too. ordinal is the
+ * ordinal, card_image_version, face_permit and kinds are null then too. ordinal is the
  * card's ordinal, for the text the app suggests for sharing, or null when
  * it is not a count of at least 1. card_image_version is the version of the
  * card page's link preview, for the link the app suggests for sharing
- * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. kinds is
+ * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. face_permit
+ * is the permit to choose a face for the card for 30 minutes, which the app
+ * holds in memory as it is and sends back with the face chosen, or null
+ * when it is not 1 to 128 characters of 0-9a-f and ".", or the server gave
+ * none. kinds is
  * what the server says the record is on each platform, in ascending order
  * of platform, or null when they cannot be read; account_cards is null when it is not a count. mismatches is the
  * platforms on which kinds differs from the rows (another kind, another
@@ -417,8 +452,8 @@ int32_t idc_session_check_date(idc_session session, int64_t now, idc_buf *out);
  * step 4 again, or a records request refused for its files. With "ok": false the card
  * proof stops; the app says why and does not tell the server.
  * IDC_ERR_REFUSED unless steps 1 to 4 all passed, and for a challenge
- * this session computed a proof for (idc_session_records_request): it is
- * not taken again. IDC_ERR_ARGUMENT for a
+ * this session computed a proof for (idc_session_records_request,
+ * idc_session_ballot_request): it is not taken again. IDC_ERR_ARGUMENT for a
  * clock outside the years 2000 to 2049, and the session starts over. */
 int32_t idc_session_check_challenge(idc_session session, int64_t now,
                                     const uint8_t *challenge, size_t challenge_len,
@@ -489,6 +524,43 @@ int32_t idc_session_records_request(idc_session session,
                                     const uint8_t *declaration_code_signature,
                                     size_t declaration_code_signature_len,
                                     idc_buf *out);
+
+/* A ballot (spec/ballot.md, "Fields") in *out: a JSON object with its
+ * eight fields, scope_string, scoped_id, face, challenge, issuer, smt_root,
+ * circuit and proof, and no other. The keys are not in the order of the
+ * ballot's line; the server writes the line from the template. The proof is made here from the session's certificate
+ * and path, with the circuit and the verification key of a card proof
+ * (ADR-0042): the card's first message is the vote scope string, its
+ * second the ballot code. The scoped ID is the card's in the vote scope,
+ * unrelated to its scoped ID in the proof log.
+ *   circuit, verification_key, crs_g1, crs_g2, challenge:
+ *                 as for idc_session_records_request
+ *   vote_scope_string, face:
+ *                 as for idc_ballot_code with the session's proof log
+ *   scope_signature, ballot_code_signature:
+ *                 the card's signatures over the vote scope string and
+ *                 over idc_ballot_code of these values (256 bytes each)
+ * The session is the same as for a card proof: steps 1 to 4, then
+ * idc_session_check_challenge takes the challenge the server issued for
+ * this ballot. idc_session_card_state_request is not needed.
+ * Everything else is as for idc_session_records_request: the time and the
+ * memory it takes, the comparison of the public inputs, one proof for the
+ * card's signatures, the same IDC_ERR_REFUSED, and no copy of either
+ * signature kept. IDC_ERR_INPUT as there, and when the vote scope string,
+ * the face or the challenge are not what idc_ballot_code takes; these are
+ * checked before the signatures, and nothing is spent. */
+int32_t idc_session_ballot_request(idc_session session,
+                                   const uint8_t *circuit, size_t circuit_len,
+                                   const uint8_t *verification_key, size_t verification_key_len,
+                                   const uint8_t *crs_g1, size_t crs_g1_len,
+                                   const uint8_t *crs_g2, size_t crs_g2_len,
+                                   const uint8_t *vote_scope_string, size_t vote_scope_string_len,
+                                   const uint8_t *face, size_t face_len,
+                                   const uint8_t *challenge, size_t challenge_len,
+                                   const uint8_t *scope_signature, size_t scope_signature_len,
+                                   const uint8_t *ballot_code_signature,
+                                   size_t ballot_code_signature_len,
+                                   idc_buf *out);
 
 #ifdef __cplusplus
 }
