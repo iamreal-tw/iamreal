@@ -63,11 +63,11 @@ import { type Document, type Site, layout } from "./pages/layout.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
-import { type CardFaces, withPicture } from "./card-faces.ts";
+import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
 import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, faceThumbnailPath } from "./face-list.ts";
 import { thumbnailOf } from "./faces.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
-import { type CardFace, ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
+import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
@@ -108,11 +108,9 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** The face each of `cards` is drawn with, by scoped ID: the one it chose if that is listed, or else the default (card-faces.ts). A failure is `faces`. */
-async function facesOfCards(parts: VisitorParts, cards: readonly { readonly scopedId: string }[]): Promise<Map<string, CardFace>> {
+async function drawnFaces(parts: VisitorParts, cards: readonly { readonly scopedId: string }[]): Promise<Map<string, CardFace>> {
   try {
-    const faces = new Map<string, CardFace>();
-    for (const { scopedId } of cards) faces.set(scopedId, (await parts.faces.shown(await parts.faces.chosen(scopedId))) ?? ISLAND_FACE);
-    return faces;
+    return await facesOfCards(parts.faces, cards);
   } catch (e) {
     throw new Internal("faces", e);
   }
@@ -229,7 +227,7 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   if (short === null) return page(site, 404, proofMissing(site, typed));
   const found = await ask(() => parts.pageData.cards(short));
   if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
-  const faces = await facesOfCards(parts, found.cards);
+  const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
     const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
@@ -259,7 +257,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
   if (short === null || short !== typed) return page(site, 404, notFoundPage());
   const found = await ask(() => parts.pageData.cards(short));
   const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
-  const faces = await facesOfCards(parts, found.cards);
+  const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
     if (image === null) return page(site, 404, notFoundPage());
