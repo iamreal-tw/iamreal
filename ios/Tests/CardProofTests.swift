@@ -355,7 +355,7 @@ final class CardProofTests: XCTestCase {
         model.perform(.showDemo)
         XCTAssertEqual(demonstration(on: model.screen)?.playing, false)
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
-        try await press("下一步", in: model)
+        try await press("我放好了", in: model)
 
         // "設定提醒": the screen to choose the interval and time, where the system is asked (ReminderTests). Nothing is
         // asked or kept from here.
