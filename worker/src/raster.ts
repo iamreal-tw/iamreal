@@ -1,4 +1,4 @@
-// Draws filled shapes into an RGB image and writes it as a PNG: what the
+// Draws filled shapes and blurred shadows into an RGB image and writes it as a PNG: what the
 // link preview of a card (pages/card-image.ts) is drawn with, with no
 // library. A shape is one or more closed outlines; a pixel is covered by
 // the part of its area inside the shape (the signed-area accumulation of
@@ -10,7 +10,7 @@
 // counted once (a stroke made of pieces, a glyph whose contours overlap);
 // one that goes round the other way takes away (the hole of a ring, of a
 // glyph). So a shape made of pieces gives each the same direction
-// (`outward`), and a hole the other (`reversed`).
+// (`outward`), and a hole the other.
 
 /** A point, in pixels: x to the right, y down. */
 export interface Point {
@@ -43,11 +43,6 @@ export function outward(o: Outline): Outline {
   return area2(o) < 0 ? [...o].reverse() : o;
 }
 
-/** The outline going round anticlockwise on the screen: a hole in an `outward` one. */
-export function reversed(o: Outline): Outline {
-  return area2(o) > 0 ? [...o].reverse() : o;
-}
-
 /** How many straight pieces an arc or a curve of this length in pixels is drawn with: none longer than a pixel and a half. */
 const pieces = (length: number): number => Math.max(4, Math.ceil(length / 1.5));
 
@@ -76,11 +71,6 @@ export function roundedRect(x: number, y: number, w: number, h: number, r: numbe
     }
   }
   return out;
-}
-
-/** A border `width` wide just inside a rectangle with corners of radius `r`: its outer edge clockwise and its inner edge the other way (two outlines of one shape). */
-export function roundedRectBorder(x: number, y: number, w: number, h: number, r: number, width: number): Outline[] {
-  return [outward(roundedRect(x, y, w, h, r)), reversed(roundedRect(x + width, y + width, w - 2 * width, h - 2 * width, Math.max(0, r - width)))];
 }
 
 /** A line through `points`, `width` wide, with round ends and joins: a piece for each segment and a circle at each point, all clockwise. */
@@ -210,6 +200,48 @@ export class Canvas {
       }
     }
   }
+
+  /**
+   * The shadow of a rectangle with corners of radius `r`, blurred: black
+   * laid over every pixel by `opacity` times how far inside the blurred
+   * edge it is. The edge is blurred as a straight one is by a Gaussian of
+   * standard deviation `sigma` (half a CSS box-shadow's blur radius): by
+   * the pixel's distance to the rectangle's edge, which is what a browser
+   * draws but for the corners, where it is a little darker than that.
+   */
+  shadow(x: number, y: number, w: number, h: number, r: number, sigma: number, opacity: number): void {
+    const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+    const reach = 3 * sigma;
+    const top = Math.max(0, Math.floor(y - reach));
+    const bottom = Math.min(this.height, Math.ceil(y + h + reach));
+    const left = Math.max(0, Math.floor(x - reach));
+    const right = Math.min(this.width, Math.ceil(x + w + reach));
+    const [cx, cy] = [x + w / 2, y + h / 2];
+    const scale = 1 / (sigma * Math.SQRT2);
+    for (let py = top; py < bottom; py++) {
+      const qy = Math.abs(py + 0.5 - cy) - (h / 2 - rr);
+      for (let px = left; px < right; px++) {
+        // The distance from the pixel's middle to the rounded rectangle's edge, negative inside.
+        const qx = Math.abs(px + 0.5 - cx) - (w / 2 - rr);
+        const d = (qx > 0 && qy > 0 ? Math.sqrt(qx * qx + qy * qy) : Math.max(qx, qy)) - rr;
+        if (d >= reach) continue;
+        // Further inside than the blur reaches: the whole of it.
+        const keep = 1 - (d <= -reach ? opacity : opacity * 0.5 * (1 - erf(d * scale)));
+        if (keep > 1 - 1 / 512) continue;
+        const at = (py * this.width + px) * 3;
+        this.rgb[at] = Math.round(this.rgb[at]! * keep);
+        this.rgb[at + 1] = Math.round(this.rgb[at + 1]! * keep);
+        this.rgb[at + 2] = Math.round(this.rgb[at + 2]! * keep);
+      }
+    }
+  }
+}
+
+/** The error function, to about seven places (Abramowitz and Stegun, 7.1.26). */
+function erf(v: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(v));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-v * v);
+  return v < 0 ? -y : y;
 }
 
 /**

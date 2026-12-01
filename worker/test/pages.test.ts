@@ -113,15 +113,14 @@ describe("the page of a card", () => {
     notOnPage(page, "超過建議的三個月");
     const card = cardOf(page);
     // The card's words (DESIGN.md, 島民證明卡): the sentence whole in one element, the account alone in its own with nothing
-    // after it, the check marks on lines of their own, the ordinal last; 是台灣人 only in that sentence.
-    const [beforeComma, afterComma] = cardBlock()[1]!.split("，");
+    // after it, last on the card; no check mark on it; 是台灣人 only in that sentence.
+    const [beforeComma, afterComma] = cardBlock().find((l) => l.includes("，"))!.split("，");
     assert.ok(card.includes(`<p class="card-say" aria-hidden="true">${beforeComma}，<br>${afterComma}</p>`), "the sentence in one element, broken after its comma");
     assert.match(card, /<p class="card-account[^"]*" aria-hidden="true">@alice<\/p>/);
     assert.equal(card.replace(/<h1 class="sr">[^<]*<\/h1>/, "").split("是台灣人").length - 1, 1, "是台灣人 once on what the card shows, in the sentence");
-    const checks = card.slice(card.indexOf('<ul class="card-checks">'));
-    assert.equal(checks.split('<svg class="tick"').length - 1, 2, "two check marks, under the account");
-    assert.equal(card.slice(0, card.indexOf('<ul class="card-checks">')).split('<svg class="tick"').length - 1, 0, "no check mark on the account's line or above it");
-    assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>'), "the ordinal at the bottom right of the card");
+    assert.ok(!card.includes("tick") && !card.includes("card-checks"), "no check mark on the card");
+    assert.match(card, /@alice<\/p>\n<\/div>\n<\/div>/, "the account is the last thing on the card");
+    assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>\n<p class="card-signed"><time>2026-11-06</time> 簽署</p>'), "the ordinal, then the day the card was signed on, once");
     assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
     for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a>']) {
@@ -256,8 +255,8 @@ describe("the page of a card", () => {
     const c12 = cardStarting(CARD_A);
     const c13 = cardStarting(CARD_B);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c12, `threads:${"a".repeat(12)}`), r("2026-11-01", c13, `threads:${"a".repeat(13)}`)]);
-    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(12)}</p>`));
-    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(13)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account size-2" aria-hidden="true">@${"a".repeat(12)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account size-2" aria-hidden="true">@${"a".repeat(13)}</p>`));
     // The page of an account writes it at the same size (account-page.md).
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(12)}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(13)}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));
@@ -546,7 +545,7 @@ describe("the home page", () => {
     const hero = /<section class="hero">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
     assert.ok(hero.includes(`<p class="kicker brand">${first[0]}</p>\n<h1 class="headline"><span class="line">${first[1]}</span><span class="line">${first[2]}</span></h1>`), "the brand line, then the headline in its two lines");
     // The card is the component of the page of a card (src/pages/proof-card.ts), with home.md's fixed example.
-    const [, , , account, checked, , ordinalLine] = copyLines(block("home.md", "第一屏", 3));
+    const [, ordinalLine, checked, , , account] = copyLines(block("home.md", "第一屏", 3));
     const card = proofCard({ account: account!.slice(1), checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: Number(/\d+/.exec(ordinalLine!)![0]) }).text;
     assert.deepEqual([account, checked!.slice(0, 10), ordinalLine], ["@alice", "2026-11-06", "第 128 張"]);
     assert.ok(hero.includes(card), "the first screen draws the card with proofCard");

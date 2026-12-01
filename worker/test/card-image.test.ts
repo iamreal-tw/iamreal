@@ -22,8 +22,10 @@ const day = (s: string): number => parseDay(s)!;
 
 /** The copy's example: @alice, last checked 2026-11-06, the 128th card. */
 const ALICE: CardImage = { words: { account: "alice", checkedOn: day("2026-11-06"), ordinal: 128 }, face: ISLAND_FACE, over: "none" };
-/** A long account in two lines, an ordinal with a comma, more than three months. */
-const LONG: CardImage = { words: { account: "carol.tw_with_thirty_letters_", checkedOn: day("2026-08-01"), ordinal: 1284 }, face: ISLAND_FACE, over: "three-months" };
+/** The longest account, 30 characters, an ordinal with a comma, more than three months. */
+const LONG: CardImage = { words: { account: "carol.tw_with_thirty_letters__", checkedOn: day("2026-08-01"), ordinal: 1284 }, face: ISLAND_FACE, over: "three-months" };
+/** The longest account of the widest letter. */
+const WIDEST: CardImage = { words: { account: "m".repeat(30), checkedOn: day("2026-11-06"), ordinal: 128 }, face: ISLAND_FACE, over: "none" };
 
 const pixel = (img: { width: number; rgb: Buffer }, x: number, y: number): string => `#${img.rgb.subarray((y * img.width + x) * 3, (y * img.width + x) * 3 + 3).toString("hex").toUpperCase()}`;
 /** How many pixels are exactly this colour. */
@@ -59,38 +61,63 @@ test("the alt text and the amber line are proof-page.md's, with the card's value
   assert.equal(overLine(day("2026-08-01")), cardImageOverLine());
   assert.equal(
     cardImageAlt(LONG),
-    cardImageAltCopy().replace("@alice", "@carol.tw_with_thirty_letters_").replaceAll("2026-11-06", "2026-08-01").replace("第 128 張", "第 1,284 張") + `${cardImageOverLine()}。`,
+    cardImageAltCopy().replace("@alice", "@carol.tw_with_thirty_letters__").replaceAll("2026-11-06", "2026-08-01").replace("第 128 張", "第 1,284 張") + `${cardImageOverLine()}。`,
     "more than three months: the amber line after the card's words",
   );
 });
 
-test("the image is a 1200 by 630 PNG: white around the card, the card's teal field and dots, ink words; the amber line only with more than three months", async () => {
+test("the image is a 1200 by 630 PNG: white around the card, the card's teal field and dots, ink words, the mark's red; amber words only with more than three months, with no field under them", async () => {
   const alice = readPng(await cardImagePng(ALICE));
   assert.deepEqual([alice.width, alice.height], [IMAGE_WIDTH, IMAGE_HEIGHT]);
   assert.deepEqual([IMAGE_WIDTH, IMAGE_HEIGHT], [1200, 630]);
-  for (const [x, y] of [[5, 5], [1194, 5], [5, 624], [1194, 624], [600, 5], [600, 624]] as const) assert.equal(pixel(alice, x, y), TOKENS["--bg"], `(${x}, ${y}) is outside the card`);
-  // Inside the card's frame near its top right, above the island: the field.
+  for (const [x, y] of [[5, 5], [1194, 5], [5, 300], [1194, 300], [600, 5]] as const) assert.equal(pixel(alice, x, y), TOKENS["--bg"], `(${x}, ${y}) is outside the card and its shadow`);
+  // Inside the card, between the name and the ordinal: the field.
   assert.equal(pixel(alice, 600, 60), TOKENS["--proof-soft"]);
   for (const name of ["--proof-soft", "--proof", "--ink"] as const) assert.ok(count(alice, TOKENS[name]) > 1000, `many pixels of ${name}`);
-  for (const name of ["--stale", "--stale-soft", "--stale-line"] as const) assert.equal(count(alice, TOKENS[name]), 0, `no ${name} within three months`);
+  assert.ok(count(alice, TOKENS["--you"]) > 100, "the red card of the mark");
+  assert.equal(count(alice, TOKENS["--stale"]), 0, "no amber within three months");
+  // Under the card's lower edge, the shadow: darker than the page, and no line of ink around the card.
+  const under = pixel(alice, 600, 598);
+  assert.ok(under !== TOKENS["--bg"] && under !== TOKENS["--ink"], `the shadow under the card: ${under}`);
   const long = readPng(await cardImagePng(LONG));
-  for (const name of ["--stale", "--stale-soft", "--stale-line"] as const) assert.ok(count(long, TOKENS[name]) > 100, `${name} with more than three months`);
+  assert.ok(count(long, TOKENS["--stale"]) > 100, "amber words with more than three months");
 });
 
-test("the pixels of two cards are the ones they were: a change of the drawing raises DRAWING", async () => {
+test("the longest account is on one line inside the card: no ink is drawn right of the card's margin, the widest letters too", async () => {
+  // The card is 884.6 wide in the middle of the image (36 above and under it): its words end 5.6% of it from its right edge.
+  const cardRight = 600 + 884.6 / 2;
+  const marginLeft = Math.floor(cardRight - 0.056 * 884.6) + 1;
+  for (const [name, image] of [["30 characters", { ...LONG, over: "none" }], ["30 of m", WIDEST]] as const) {
+    const img = readPng(await cardImagePng(image));
+    // The account's line: the lowest sixth of the card.
+    let dark = 0;
+    for (let y = 450; y < 594; y++) for (let x = marginLeft; x < Math.floor(cardRight); x++) if (pixel(img, x, y) === TOKENS["--ink"]) dark++;
+    assert.equal(dark, 0, `${name}: nothing of the account in the card's right margin`);
+    let reaches = 0;
+    for (let y = 450; y < 594; y++) for (let x = 600; x < marginLeft; x++) if (pixel(img, x, y) === TOKENS["--ink"]) reaches++;
+    assert.ok(reaches > 100, `${name}: the account goes on past the middle of the card`);
+  }
+});
+
+test("the pixels of three cards are the ones they were: a change of the drawing raises DRAWING", async () => {
   // The SHA-256 of the pixels, not of the PNG: another zlib may compress the same pixels to other bytes.
   const pixels = async (image: CardImage): Promise<string> => createHash("sha256").update(readPng(await cardImagePng(image)).rgb).digest("hex");
-  const kept = { alice: await pixels(ALICE), long: await pixels(LONG) };
-  assert.deepEqual(kept, { alice: "94bd55e12f10f6362820f0d55c45479126086148baaa5b586e1f125f7391076c", long: "bc3ef25c6dbecfee008c3d64cfc18b47e82d757786d99dad3570e18263835ffe" }, `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`);
+  const kept = { alice: await pixels(ALICE), long: await pixels(LONG), widest: await pixels(WIDEST) };
+  assert.deepEqual(
+    kept,
+    { alice: "108c5dbfa9aab960fd0d11ed681f1d63ed774acd3936703d1d03c982f90dfe7a", long: "ea037ffc6ee38729cb70694cab1d56519b069da4eb65682d3ae2349d4d2ef0f4", widest: "7176539bdfc0a91d8c77ae0f96fd37a7fc10acd33ff102475f1dadbf2080b8e1" },
+    `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`,
+  );
 });
 
 test("every character the image can draw has its outline: the card's words, the amber line and the printable ASCII in each typeface", () => {
+  assert.deepEqual(Object.keys(GLYPH_TEXT).sort(), Object.keys(GLYPHS).sort(), "the typefaces the image writes in are the ones with outlines");
   for (const [name, text] of Object.entries(GLYPH_TEXT)) {
     const face = GLYPHS[name as keyof typeof GLYPHS];
     for (const ch of new Set(text + ASCII)) assert.ok(face.glyphs[ch] !== undefined, `${name} has ${JSON.stringify(ch)}: run scripts/card-glyphs.ts`);
   }
   // The amber line of any day: digits and the hyphen are ASCII.
-  for (const ch of overLine(day("2026-08-01"))) assert.ok(GLYPHS.regular.glyphs[ch] !== undefined, `regular has ${ch}`);
+  for (const ch of overLine(day("2026-08-01"))) assert.ok(GLYPHS.bold.glyphs[ch] !== undefined, `bold has ${ch}`);
 });
 
 test("the colours are design/tokens.json's", () => {
