@@ -3322,7 +3322,7 @@ body.developers .document a {
 
 /* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): seven sections, a thin line between
    each two, each laid out its own way: the card's two texts side by side; what the proof says in the size of a
-   lead; the fields of a record as rows; the two things anyone can verify under big numbers; the eight things a
+   lead; the fields of a record as rows; the two things anyone can verify side by side, each under its number; the eight things a
    proof cannot guarantee in two columns, each led by its first sentence in bold; the three ways on in a row. */
 body.how .part {
   margin-top: var(--section);
@@ -3404,11 +3404,12 @@ body.how .two li {
 body.how .two li::before {
   content: counter(two);
   display: block;
+  font-variant-numeric: tabular-nums;
   margin-bottom: 8px;
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: var(--size-figure-phone);
-  line-height: var(--leading-figure);
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
 }
 
 body.how .eight {
