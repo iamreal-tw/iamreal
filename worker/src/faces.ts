@@ -32,7 +32,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, faceKey, facePageCopyKey, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -41,7 +41,10 @@ import { Canvas, type Pixels, png } from "./raster.ts";
 export const FACES_OBJECT = "faces";
 
 /** A face as a card is drawn with it (pages/proof-card.ts). */
-const pictureFaceOf = (f: Face): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
+const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
+
+/** Now, as the lines of the public file and the list write a time: UTC, to the second. */
+const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
 
 interface FaceRow extends Record<string, SqlStorageValue> {
   code: string;
@@ -57,7 +60,7 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   unlisted_at: string | null;
 }
 
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as "dark" | "light", shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -125,9 +128,9 @@ export class Faces extends DurableObject<Env> {
     const faces = sql.exec<FaceRow>("SELECT * FROM faces ORDER BY code").toArray().map(faceOfRow);
     const members = sql.exec<{ category: string; face: string }>("SELECT category, face FROM category_faces ORDER BY category, position, face").toArray();
     const categories = sql
-      .exec<{ code: string; name: string }>("SELECT code, name FROM categories ORDER BY position, code")
+      .exec<{ code: string; name: string; position: number }>("SELECT code, name, position FROM categories ORDER BY position, code")
       .toArray()
-      .map((c) => ({ code: c.code, name: c.name, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
+      .map((c) => ({ code: c.code, name: c.name, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     return { faces, categories, row, defaultFace: set[0]?.face ?? null };
@@ -147,7 +150,7 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
-  /** What keeps `fields` from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
+  /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
   mayAdd(code: string, categories: readonly string[]): ListRefusal | null {
     if (this.#face(code) !== null) return "code_taken";
     if (categories.length === 0 || new Set(categories).size !== categories.length) return "categories";
@@ -164,7 +167,7 @@ export class Faces extends DurableObject<Env> {
     return this.#one(async () => {
       const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, categories);
       if (wrong !== null) return { listed: false, why: wrong };
-      const time = `${now().toISOString().slice(0, 19)}Z`;
+      const time = thisSecond();
       const { code, name, credit, creditUrl, ink, shade, licence, political } = fields;
       const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, sha256, listedAt: time, unlistedAt: null };
       if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
@@ -183,7 +186,7 @@ export class Faces extends DurableObject<Env> {
       const face = this.#face(code);
       if (face === null) return "unknown";
       if (face.unlistedAt !== null) return "unchanged";
-      const time = `${now().toISOString().slice(0, 19)}Z`;
+      const time = thisSecond();
       if (!(await this.#line({ time, action: "unlist", code }))) return "not_written";
       this.#sql.exec("UPDATE faces SET unlisted_at = ? WHERE code = ?", time, code);
       console.log(JSON.stringify({ event: "face_unlisted", code }));
@@ -197,7 +200,7 @@ export class Faces extends DurableObject<Env> {
       const face = this.#face(code);
       if (face === null) return "unknown";
       if (face.unlistedAt === null) return "unchanged";
-      const time = `${now().toISOString().slice(0, 19)}Z`;
+      const time = thisSecond();
       if (!(await this.#line(listLine(time, face)))) return "not_written";
       this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
       console.log(JSON.stringify({ event: "face_listed", code, again: true }));
@@ -305,9 +308,9 @@ export async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
  * code and the categories, the file's size and what it is, the words'
  * contrast on it, the two files in the bucket, the line and the row.
  */
-export async function listFace(env: Env, fields: { readonly [K in keyof FaceFields]?: unknown }, categories: readonly string[], file: Uint8Array, parts: { readonly faces?: DurableObjectStub<Faces>; readonly bucket?: R2Bucket } = {}): Promise<Listing> {
-  const faces = parts.faces ?? facesOf(env);
-  const bucket = parts.bucket ?? env.DATA;
+export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  const faces = facesOf(env);
+  const bucket = env.DATA;
   const wrong = wrongField(fields);
   if (wrong !== null) return { listed: false, why: wrong };
   const face = fields as FaceFields;
@@ -322,7 +325,7 @@ export async function listFace(env: Env, fields: { readonly [K in keyof FaceFiel
     throw e;
   }
   const sha256 = hex(await crypto.subtle.digest("SHA-256", file));
-  const contrasts = faceContrast({ name: face.code, ink: face.ink, sha256, shade: face.shade }, picture);
+  const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
   if (tooFaint(contrasts).length > 0) return { listed: false, why: "contrast", contrasts };
   if (!(await putOnce(bucket, faceKey(sha256), file)) || !(await putOnce(bucket, facePageCopyKey(sha256), await pageCopyOf(picture)))) {
     console.error(JSON.stringify({ event: "face_picture_not_written", code: face.code }));

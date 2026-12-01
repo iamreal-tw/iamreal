@@ -62,7 +62,7 @@ import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import type { CardFaces } from "./card-faces.ts";
-import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "./face-list.ts";
+import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "./face-list.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
@@ -291,7 +291,7 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
     throw new Internal("faces", e);
   }
   if (copy === null) return page(site, 404, notFoundPage());
-  return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE }, body: copy };
+  return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, body: copy };
 }
 
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */

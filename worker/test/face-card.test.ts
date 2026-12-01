@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } from "../src/face-check.ts";
 import { type CardImage, DRAWING, TOKENS, type WordBlock, drawCardImage } from "../src/pages/card-image.ts";
-import { ISLAND_FACE, LIGHT_MARK, type PictureFace, SHADES, SHADE_SHAPE, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
+import { ISLAND_FACE, LIGHT_MARK, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -49,6 +49,8 @@ test("the card of a picture has the picture from this site as its face, the shad
     assert.ok(!card.includes("test-face"), "the face's code is no class of the page");
   }
   assert.equal(facePicturePath(SHA), `/faces/${SHA}.png`);
+  // A card with no words has no shade either.
+  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" src="/faces/${SHA}.png" alt="">\n</div>`);
 });
 
 test("the link preview draws the same words and the same mark in the same places on a picture as on the default face", () => {

@@ -55,6 +55,12 @@ export const isWords = (v: unknown, most: number): v is string => typeof v === "
 export const LICENCES = ["repository", "face-terms"] as const;
 export type Licence = (typeof LICENCES)[number];
 
+/** The colour of the words on a face: `dark` is ink, `light` is white (pages/proof-card.ts). */
+export type Ink = "dark" | "light";
+
+/** The fields of a face as they come from outside, before `wrongField` has looked at them. */
+export type TypedFields = { readonly [K in keyof FaceFields]?: unknown };
+
 /** What a maintainer says of a face when listing it. None of it changes afterwards. */
 export interface FaceFields {
   readonly code: string;
@@ -64,7 +70,7 @@ export interface FaceFields {
   /** Where the credit leads: an https address, or "" for none. */
   readonly creditUrl: string;
   /** The colour of the words on it: ink on a light face, white on a dark one. */
-  readonly ink: "dark" | "light";
+  readonly ink: Ink;
   /** Whether the shade is laid between it and the words (pages/proof-card.ts, SHADES). */
   readonly shade: boolean;
   readonly licence: Licence;
@@ -86,6 +92,8 @@ export interface Face extends FaceFields {
 export interface Category {
   readonly code: string;
   readonly name: string;
+  /** Its place among the categories: they are shown by this number, the least first, then by code. */
+  readonly position: number;
   readonly faces: readonly string[];
 }
 
@@ -120,7 +128,7 @@ export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
 export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_category" | "face_without_category";
 
 /** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence or no word on whether it is political is not listed. */
-export function wrongField(fields: { readonly [K in keyof FaceFields]?: unknown }): ListRefusal | null {
+export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isCode(fields.code) || KEPT_CODES.includes(fields.code)) return "code";
   if (!isWords(fields.name, NAME_MOST)) return "name";
   if (!isWords(fields.credit, CREDIT_MOST)) return "credit";
@@ -145,7 +153,7 @@ function isCreditUrl(v: unknown): v is string {
 
 /** A line of the public file: a listing with the face's public fields, or an unlisting. */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: "dark" | "light"; shade: boolean; sha256: string; licence: Licence; political: boolean }
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean }
   | { time: string; action: "unlist"; code: string };
 
 export const listLine = (time: string, f: Face): FaceLine => ({ time, action: "list", code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl, ink: f.ink, shade: f.shade, sha256: f.sha256, licence: f.licence, political: f.political });
@@ -154,7 +162,7 @@ export const listLine = (time: string, f: Face): FaceLine => ({ time, action: "l
  * The list the public file comes to (docs/api/card-proof.md, "Public
  * files"), its lines read from the first: `list` lists the face of that
  * code with the fields the line gives, at the line's time; `unlist` unlists
- * it, at the line's time. A `list` of a code that was listed before gives
+ * it, at the line's time (the later, of two in a row). A `list` of a code that was listed before gives
  * the same fields again: a face is never changed, so one whose fields
  * differ is an error, as is an `unlist` of a code never listed. By code.
  */
@@ -166,7 +174,8 @@ export function facesOfLines(text: string): Face[] {
     const before = faces.get(line.code);
     if (line.action === "unlist") {
       if (before === undefined) throw new Error(`faces: line ${i + 1} unlists a face never listed`);
-      if (before.unlistedAt === null) faces.set(line.code, { ...before, unlistedAt: line.time });
+      // Of two unlistings in a row, the later is when it was (append-line.ts: the earlier is a line whose change did not happen).
+      faces.set(line.code, { ...before, unlistedAt: line.time });
     } else if (line.action === "list") {
       const face: Face = { code: line.code, name: line.name, credit: line.credit, creditUrl: line.credit_url, ink: line.ink, shade: line.shade, licence: line.licence, political: line.political, sha256: line.sha256, listedAt: line.time, unlistedAt: null };
       if (before !== undefined && JSON.stringify({ ...before, listedAt: "", unlistedAt: null }) !== JSON.stringify({ ...face, listedAt: "" })) throw new Error(`faces: line ${i + 1} lists a face with other fields than before`);

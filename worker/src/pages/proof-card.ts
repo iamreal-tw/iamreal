@@ -205,10 +205,10 @@ export function claimSentence(account: string): string {
   return `有人用一張自然人憑證，表示 Threads 的 @${account} 是台灣人`;
 }
 
-/** The face, as the card's lowest layer: a drawing, or a picture and over it its shade. A picture says nothing a screen reader is to read (`alt=""`). */
-const faceLayer = (face: CardFace): Html =>
+/** The face, as the card's lowest layer: a drawing, or a picture and over it its shade. The shade comes with the words: a card with none (`cardFace`) has none (#687, 定了的, 13). A picture says nothing a screen reader is to read (`alt=""`). */
+const faceLayer = (face: CardFace, words = true): Html =>
   isPicture(face)
-    ? html`<img class="face" src="${facePicturePath(face.sha256)}" alt="">${face.shade ? html`\n<div class="shade"></div>` : new Html("")}`
+    ? html`<img class="face" src="${facePicturePath(face.sha256)}" alt="">${face.shade && words ? html`\n<div class="shade"></div>` : new Html("")}`
     : html`<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
@@ -246,6 +246,6 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  */
 export function cardFace(face: CardFace = ISLAND_FACE): Html {
   return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
-${faceLayer(face)}
+${faceLayer(face, false)}
 </div>`;
 }

@@ -786,12 +786,13 @@ describe("the page of faces", () => {
     assert.equal((await post("/admin/face-settings/row", `faces=from-the-form,${FACE}`)).status, 303);
     assert.equal((await post("/admin/face-settings/default", `face=${FACE}`)).status, 303);
     const now = await worker.faces.now();
-    assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", faces: [FACE, "from-the-form"] });
+    assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", position: 0, faces: [FACE, "from-the-form"] });
     assert.deepEqual([now.row, now.defaultFace], [["from-the-form", FACE], FACE]);
     const page = await facePage();
     assert.ok(page.includes(`<code>${FACE}</code> <span class="state">上架中</span> <span class="state state-done">預設</span>`));
     assert.ok(page.includes(`name="faces" value="${FACE} from-the-form"`) && page.includes(`name="faces" value="from-the-form ${FACE}"`) && page.includes(`name="face" value="${FACE}"`));
     assert.ok(page.includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
+    assert.ok(page.includes('name="position" value="0" required'), "a category's form has the position it is kept at");
     const refused = async (path: string, body: string, says: string): Promise<void> => {
       const res = await post(path, body);
       const told = await res.text();

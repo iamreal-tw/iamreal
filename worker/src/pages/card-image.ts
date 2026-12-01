@@ -187,14 +187,14 @@ const SHADOWS = [
 const OVER_LINE = { gap: 16, size: 20, lineHeight: 1.5 } as const;
 
 /** The mark in a box `size` wide at (x, y) (layout.ts, LOGO): the card with its chip, turned; the island, with a line around it. On no canvas, nothing is drawn; `island` is told the island's shape either way. */
-function drawMark(canvas: Canvas | null, x: number, y: number, size: number, colours: { card: Colour; chip: Colour; island: Colour; around: Colour }, island_?: (outlines: readonly Outline[]) => void): void {
+function drawMark(canvas: Canvas | null, x: number, y: number, size: number, colours: { card: Colour; chip: Colour; island: Colour; around: Colour }, tellIsland?: (outlines: readonly Outline[]) => void): void {
   const { view, turn, card, chip, island } = LOGO_DRAWING;
   const u = size / view;
   const [cos, sin] = [Math.cos((turn.degrees * Math.PI) / 180), Math.sin((turn.degrees * Math.PI) / 180)];
   const turned = (p: Point): Point => ({ x: x + (turn.x + (p.x - turn.x) * cos - (p.y - turn.y) * sin) * u, y: y + (turn.y + (p.x - turn.x) * sin + (p.y - turn.y) * cos) * u });
   const rect = (r: { x: number; y: number; width: number; height: number; radius: number }): Outline[] => [outward(roundedRect(r.x * u, r.y * u, r.width * u, r.height * u, r.radius * u).map((p) => turned({ x: p.x / u, y: p.y / u })))];
   const outline = islandOutline().map((p) => ({ x: x + (island.x + p.x * island.scale) * u, y: y + (island.y + p.y * island.scale) * u }));
-  island_?.([outward(outline)]);
+  tellIsland?.([outward(outline)]);
   if (canvas === null) return;
   canvas.fill(rect(card), colours.card);
   canvas.fill(rect(chip), colours.chip);

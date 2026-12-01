@@ -131,13 +131,38 @@ const FACES = "/admin/faces";
 const MAX_FACE_FORM_BYTES = FACE_MOST_BYTES + 64 * 1024;
 
 /** Codes as a maintainer typed them, separated by spaces or commas. */
-const readCodes = (typed: string): string[] => typed.split(/[\s,，、]+/).filter((p) => p !== "");
+const readCodes = (codes: string): string[] => codes.split(/[\s,，、]+/).filter((p) => p !== "");
 
 /** A field of a form that is text, without the white space around it; "" for none, or for a file. */
 const typed = (form: { get(name: string): unknown }, name: string): string => {
   const v = form.get(name);
   return typeof v === "string" ? v.trim() : "";
 };
+
+/** The body of a request, or null once it is longer than `most` bytes: no more of it is read then. */
+async function bodyUpTo(request: Request, most: number): Promise<Uint8Array | null> {
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > most) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, at);
+    at += chunk.length;
+  }
+  return body;
+}
 
 /**
  * Lists a face with what the form sent (faces.ts, `listFace`): the fields as
@@ -148,9 +173,12 @@ async function listFromForm({ request, env, setting }: Asked): Promise<Response>
   if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("multipart/form-data")) return text(400, "bad request\n");
   const declared = request.headers.get("Content-Length");
   if (declared !== null && !(Number(declared) <= MAX_FACE_FORM_BYTES)) return page(413, problemPage(setting.host, listProblem("too_large"), FACES));
+  // Read to MAX_FACE_FORM_BYTES and no further, whatever the request says its length is, and only then taken as a form.
+  const body = await bodyUpTo(request, MAX_FACE_FORM_BYTES);
+  if (body === null) return page(413, problemPage(setting.host, listProblem("too_large"), FACES));
   let form: FormData;
   try {
-    form = await request.formData();
+    form = await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData();
   } catch {
     return text(400, "bad request\n");
   }
@@ -166,7 +194,7 @@ async function listFromForm({ request, env, setting }: Asked): Promise<Response>
 }
 
 /** Unlists a face or lists it again, and says so if nothing changed. */
-async function relistFace({ env, setting, code }: Asked, action: "unlist" | "relist"): Promise<Response> {
+async function unlistOrRelist({ env, setting, code }: Asked, action: "unlist" | "relist"): Promise<Response> {
   const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code));
   if (done === "unknown") return text(404, "not found\n");
   if (done === "not_written") return page(503, problemPage(setting.host, "公開的清單檔寫不進去，沒有改。請再試一次。", FACES));
@@ -257,8 +285,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return answer(200, { "Content-Type": "image/png" }, copy.body);
   },
   "POST /admin/faces/list": listFromForm,
-  "POST /admin/faces/{code}/unlist": (asked) => relistFace(asked, "unlist"),
-  "POST /admin/faces/{code}/relist": (asked) => relistFace(asked, "relist"),
+  "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
+  "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
   "POST /admin/face-settings/category": (asked) =>
     setFaces(asked, (form) => {
       const position = (form.get("position") ?? "").trim();

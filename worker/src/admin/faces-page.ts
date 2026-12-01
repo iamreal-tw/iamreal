@@ -11,14 +11,14 @@
 // https address (face-list.ts, `wrongField`). A picture is an <img> of the
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
-import { CONTRAST_LEAST, type BlockContrast } from "../face-check.ts";
+import { CONTRAST_LEAST, type BlockContrast, tooFaint } from "../face-check.ts";
 import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, type Setting } from "../face-list.ts";
 import { type Html, html } from "../pages/html.ts";
 import type { WordBlock } from "../pages/card-image.ts";
 import { layout } from "./pages.ts";
 
 /** What each licence is called. */
-const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給作者的條款（design/face-terms.md）" };
+const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給作者的條款" };
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
@@ -29,7 +29,7 @@ const shortTime = (time: string): string => `${time.slice(0, 10)} ${time.slice(1
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
   if (why === "contrast" && contrasts !== undefined) {
-    const faint = contrasts.filter((c) => c.contrast < CONTRAST_LEAST).map((c) => `${BLOCK_NAMES[c.block]} ${c.contrast.toFixed(1)}（用 @${c.account} 量）`);
+    const faint = tooFaint(contrasts).map((c) => `${BLOCK_NAMES[c.block]} ${c.contrast.toFixed(1)}（用 @${c.account} 量）`);
     return `字和後面的圖對比不到 ${CONTRAST_LEAST}:1：${faint.join("、")}。換字的顏色、加漸層，或換一張圖。`;
   }
   const problems: Readonly<Record<ListRefusal, string>> = {
@@ -110,7 +110,7 @@ ${now.categories.map(
   (c) => html`<form method="post" action="/admin/face-settings/category">
 <input type="hidden" name="code" value="${c.code}">
 <label class="field"><span>分類 <code>${c.code}</code> 的名稱</span><input type="text" name="name" value="${c.name}" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${now.categories.indexOf(c) + 1}" required inputmode="numeric" autocomplete="off"></label>
+<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${c.position}" required inputmode="numeric" autocomplete="off"></label>
 <label class="field"><span>卡面的代號，照顯示的順序，用空白隔開</span><input type="text" name="faces" value="${codes(c.faces)}" autocomplete="off"></label>
 <p><button type="submit">存這個分類</button></p>
 </form>
@@ -119,7 +119,7 @@ ${now.categories.map(
 <form method="post" action="/admin/face-settings/category">
 <label class="field"><span>新分類的代號（小寫英文、數字、連字號）</span><input type="text" name="code" required maxlength="40" autocomplete="off"></label>
 <label class="field"><span>名稱</span><input type="text" name="name" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${now.categories.length + 1}" required inputmode="numeric" autocomplete="off"></label>
+<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${Math.max(0, ...now.categories.map((c) => c.position)) + 1}" required inputmode="numeric" autocomplete="off"></label>
 <input type="hidden" name="faces" value="">
 <p><button type="submit">加一個分類</button></p>
 </form>
@@ -150,7 +150,7 @@ ${now.categories.map(
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
 <fieldset><legend>字後面的漸層</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
-<fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", "程式庫的授權")}${radio("licence", "face-terms", "給作者的條款")}</div></fieldset>
+<fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>
 <p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有重複。不合格的不會上架，會說是哪一項。</p>
