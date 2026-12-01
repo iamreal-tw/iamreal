@@ -129,6 +129,15 @@ describe("listing a face", () => {
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
   });
 
+  test("a line that is in the file although its face is not in the list holds its code: the same face lists it, another is refused", async () => {
+    const phantom = { time: "2026-12-02T03:00:00Z", action: "list", code: "phantom", name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: true, sha256: sha256(dark), licence: "repository", political: false };
+    await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
+    assert.deepEqual(await worker.faces.list(fields("phantom", { name: "另一個名稱" }), ["animals"], dark), { listed: false, why: "code_taken" });
+    assert.deepEqual(await worker.faces.list(fields("phantom", { ink: "dark", shade: false }), ["animals"], light), { listed: false, why: "code_taken" });
+    assert.equal((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed, true);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+  });
+
   test("the settings beside the list: every face stays in a category, and a setting names only faces of the list", async () => {
     assert.equal(await worker.faces.removeCategory("animals"), "face_without_category", "black-bear is in no other");
     assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["sika-deer"]), "face_without_category");
@@ -139,10 +148,10 @@ describe("listing a face", () => {
     assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
     assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");
     assert.equal(await worker.faces.setRow(["sika-deer", "black-bear"]), "done");
-    assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same"]), "done");
+    assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]), "done");
     const now = await worker.faces.now();
     assert.deepEqual(now.row, ["sika-deer", "black-bear"]);
-    assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-bear-2"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same"]]]);
+    assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-bear-2"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]]]);
     assert.deepEqual(facesOfLines(await listFile()), now.faces, "no setting is a line, and none changed a face");
   });
 });
@@ -158,7 +167,7 @@ describe("a card drawn with a face", () => {
   const cardOf = (page: string): string => /<div class="proof-card.*?\n<\/div>\n<\/div>/s.exec(page)![0];
 
   test("clearing the proof log left the list as it was", async () => {
-    assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-bear-2", "sika-deer", "written-all-the-same"]);
+    assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-bear-2", "phantom", "sika-deer", "written-all-the-same"]);
   });
 
   test("a card that chose a face: its page shows the card with the picture, from this site, and the words of the default card; its link preview is drawn with the picture, at another version", async () => {
@@ -217,7 +226,7 @@ describe("a card drawn with a face", () => {
     const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
-    assert.equal((await listFile()).trim().split("\n").length, 6, "four listings, an unlisting and a listing again");
+    assert.equal((await listFile()).trim().split("\n").length, 8, "six lines of listing (one twice, see above), an unlisting and a listing again");
     // Of two unlistings in a row (the first a line whose change did not happen), the later is when it was unlisted.
     const twice = facesOfLines(`${await listFile()}${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "black-bear" })}\n${JSON.stringify({ time: "2026-12-06T00:00:00Z", action: "unlist", code: "black-bear" })}\n`);
     assert.equal(twice.find((f) => f.code === "black-bear")!.unlistedAt, "2026-12-06T00:00:00Z");

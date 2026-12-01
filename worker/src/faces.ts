@@ -32,7 +32,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -170,6 +170,12 @@ export class Faces extends DurableObject<Env> {
       const time = thisSecond();
       const { code, name, credit, creditUrl, ink, shade, licence, political } = fields;
       const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, sha256, listedAt: time, unlistedAt: null };
+      // A line of this code that is in the file although its face is not in the list (written while the object could not
+      // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
+      // the file never lists one code with two faces.
+      const inFile = await this.#inFile(code);
+      if (inFile === "not_read") return { listed: false, why: "not_written" };
+      if (inFile !== null && JSON.stringify({ ...inFile, listedAt: "", unlistedAt: null }) !== JSON.stringify({ ...face, listedAt: "" })) return { listed: false, why: "code_taken" };
       if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
       this.ctx.storage.transactionSync(() => {
         this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, time);
@@ -206,6 +212,17 @@ export class Faces extends DurableObject<Env> {
       console.log(JSON.stringify({ event: "face_listed", code, again: true }));
       return "done";
     });
+  }
+
+  /** The face the public file's lines come to for `code`, null for none, or `not_read` when the file cannot be read. */
+  async #inFile(code: string): Promise<Face | null | "not_read"> {
+    try {
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      return file === null ? null : (facesOfLines(await inTime(file.text())).find((f) => f.code === code) ?? null);
+    } catch (e) {
+      console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
+      return "not_read";
+    }
   }
 
   async #line(line: FaceLine): Promise<boolean> {
