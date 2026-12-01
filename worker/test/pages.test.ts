@@ -13,9 +13,10 @@ import { icoImages } from "../scripts/favicon.ts";
 import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
 import { cardImagePng } from "../src/pages/card-image.ts";
 import { ISLAND_FACE, proofCard } from "../src/pages/proof-card.ts";
+import { TICK_SVG } from "../src/pages/layout.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, intro, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
 import { readPng } from "./png.ts";
@@ -50,8 +51,27 @@ function specialTitles(): string[] {
   return titles;
 }
 
-/** proof-page.md section 3's first code block: the last card proof, the record's heading and rows, the two small lines. */
+/** proof-page.md section 3's first code block: the last card proof, what was checked that day, the record's heading and rows, the advice. */
 const recordBlock = (): string[] => block("proof-page.md", "3. ");
+/** Section 3's first line: the last card proof. */
+const lastLine = (): string => recordBlock()[0]!;
+/** Section 3's 那一天檢查過： and its two checked facts, each after its check mark. */
+const checkedLines = (): string[] => {
+  const lines = recordBlock().filter((l) => l.startsWith("那一天") || l.startsWith("☑"));
+  assert.equal(lines.length, 3, "proof-page.md section 3 has 那一天檢查過： and two checked facts");
+  return lines;
+};
+/** Section 3's heading of the record. */
+const recordHeading = (): string => recordBlock().find((l) => l.startsWith("這張島民證明的紀錄"))!;
+/** Section 3's last line: the advice, in small words. */
+const adviceLine = (): string => recordBlock().at(-1)!;
+/** proof-page.md section 4: what this is, under the card (block 0); the small links and the button at the bottom (block 1); the one line at the bottom of the three other cases (block 2). */
+const whatIsBlock = (): string[] => block("proof-page.md", "4. ", 0);
+const bottomBlock = (): string[] => block("proof-page.md", "4. ", 1);
+const otherCasesLine = (): string[] => block("proof-page.md", "4. ", 2);
+/** The button of section 4's two blocks, to the home page; and the link of the line of the three other cases, to the home page too. */
+const MINE_BUTTON = '<a class="button" href="/">我也要一張島民證明</a>';
+const ABOUT_LINK = '<a href="/">認識島民證明</a>';
 
 /**
  * A row of the record as proof-page.md section 3's table writes the kind
@@ -91,22 +111,41 @@ function cardOf(page: string, from = 0): string {
 /**
  * The page of a card (proof-page.md): how to check a proof is on the
  * navigation bar and in the foot, not a section of the page's own content;
- * no link to /verify there either, and nowhere 驗證通過.
+ * in the content, only the small link 完整的檢查方法 of a card with an
+ * account (`checkLink`) goes to /check. No link to /verify there, and
+ * nowhere 驗證通過.
  */
-function noCheckSection(what: string, page: string): void {
+function noCheckSection(what: string, page: string, checkLink = false): void {
   const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-  assert.deepEqual([...main.matchAll(/<a\s[^>]*href="\/(check|verify)[^"]*"/g)].map((m) => m[1]), [], `${what}: no link to /check or /verify in the page's content`);
+  assert.deepEqual([...main.matchAll(/<a\s[^>]*href="\/(check|verify)[^"]*"/g)].map((m) => m[0]), checkLink ? ['<a class="to-check" href="/check"'] : [], `${what}: in the page's content, no link to /verify, and to /check ${checkLink ? "only 完整的檢查方法" : "none"}`);
   assert.ok(page.includes('href="/check"'), `${what}: /check from the navigation bar or the foot`);
   notOnPage(main, block("check.md", "1. ")[0]!);
   notOnPage(page, "驗證通過");
 }
 
 describe("the page of a card", () => {
-  test("one card: sections 1 to 4 of proof-page.md, in order; its links, the profile, the preview", async () => {
+  test("one card: in the order of proof-page.md, the card, what this is, the profile, the last card proof and the record, the small links and the button; its links, the profile, the preview", async () => {
     await exampleCards(true);
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...["2. ", "3. ", "4. "].flatMap((s) => copyLines(block("proof-page.md", s), ...ordinal(1)))]);
+    wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...copyLines(whatIsBlock()), ...copyLines(block("proof-page.md", "2. ")), ...copyLines(recordBlock()), ...copyLines(bottomBlock())]);
+    // The two lines of what this is are home.md's, each its own paragraph, right under the heading 這是什麼？ and above the button.
+    const what = page.slice(page.indexOf('<section class="what">'), page.indexOf("</section>", page.indexOf('<section class="what">')));
+    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n${intro().map((l) => `<p>${l}</p>`).join("\n")}\n<p>${MINE_BUTTON}</p>\n`);
+    // Right under the card (and its amber line, and the place of the face's credit, which the default face has none of):
+    // what this is comes before the profile.
+    assert.ok(page.includes('</section>\n<section class="what">'), "what this is right after the claim");
+    assert.ok(page.indexOf('<section class="what">') < page.indexOf('<section class="owner">'), "what this is before the profile");
+    assert.ok(!page.includes('class="credit"'), "the default face has no credit line");
+    // 這是什麼？ and its button only once on the page: under the card; the button again at the bottom; no 認識島民證明.
+    assert.equal(page.split(MINE_BUTTON).length - 1, 2, "我也要一張島民證明 twice, both to the home page");
+    assert.ok(!page.includes(ABOUT_LINK), "the line of the three other cases is not on the page of a card with an account");
+    // The checked facts: each after a check mark in ink, with nothing after it, no date of its own (DESIGN.md, 記號).
+    const checks = checkedLines().slice(1).map((l) => l.replace(/^☑ /, ""));
+    assert.ok(page.includes(`<p class="checked">${checkedLines()[0]}</p>\n<ul class="checks">\n${checks.map((c) => `<li>${TICK_SVG}${c}</li>`).join("\n")}\n</ul>`), "那一天檢查過： and the two facts, each after its check mark");
+    // The bottom: 完整的檢查方法 to /check, the links for the holder, the button; under both columns, outside the first screen's grid.
+    assert.ok(page.includes(`<section class="bottom">\n<p><a class="to-check" href="/check">${bottomBlock()[0]}</a></p>`), "完整的檢查方法 first at the bottom");
+    assert.ok(page.indexOf('<section class="bottom">') > page.indexOf('<section class="last">'), "the bottom after the record");
     // The heading a screen reader reads is the whole sentence, the same as the tab's title (proof-page.md sections 1 and 7).
     assert.ok(page.includes(`<h1 class="sr">${headingLine()}</h1>`), "the whole sentence is the page's heading");
     // 12 days: no line under the card (section 1).
@@ -123,20 +162,23 @@ describe("the page of a card", () => {
     assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>\n<p class="card-signed"><time>2026-11-06</time> 簽署</p>'), "the ordinal, then the day the card was signed on, once");
     assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
-    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a>']) {
+    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a class="to-check" href="/check">完整的檢查方法</a>', MINE_BUTTON]) {
       assert.ok(page.includes(link), `the page has ${link}`);
     }
-    noCheckSection("one card", page);
+    // The heading above the profile asks; 個人檔案 in it is the link to the profile.
+    assert.ok(page.includes(`<h2 class="ask">@alice 的<a href="https://www.threads.com/@alice">個人檔案</a>上，有沒有這個連結？</h2>`), "the heading above the profile");
+    noCheckSection("one card", page, true);
     // The address to look for on the profile is written, not a link. A test log's site writes its own domain
     // (design/copy/test-site.md): that is where this card's page is.
     assert.equal(testSiteCardAddress(CARD_A), "test.iamreal.tw/p/7K2Q9FM4XD");
     // The profile, embedded with no script of Threads and nothing sent with the request, right under the address to compare
-    // with it (proof-page.md section 2): nothing comes between the two, and no sentence follows the profile.
+    // with it (proof-page.md section 2): nothing comes between the two; under the profile, the one sentence of section 2.
+    const two = copyLines(block("proof-page.md", "2. "));
     assert.ok(
       page.includes(
-        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p>\n<iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>\n</section>`,
+        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p>\n<iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>\n<p class="unless">${two.at(-1)}</p>\n</section>`,
       ),
-      "the address, right under it the embedded profile, and nothing after it",
+      "the address, right under it the embedded profile, and under that the sentence",
     );
     // Every record listed, none folded (proof-page.md section 3).
     assert.ok(!page.slice(page.indexOf("<main>"), page.indexOf("</main>")).includes("<details"), "no record is folded");
@@ -151,7 +193,7 @@ describe("the page of a card", () => {
     notOnPage(page, "超過建議的三個月");
     await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
+    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), ...copyLines(whatIsBlock()), copyLines([lastLine()], "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!, ...copyLines(checkedLines())]);
     // Right under the card, in the claim, not in the record.
     assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
   });
@@ -279,8 +321,8 @@ describe("the page of a card", () => {
     ]);
     const { page } = await getPage(worker, "/p/E000000000");
     wantLines(page, [
-      ...copyLines(recordBlock().slice(0, 1), "12 天前", "41 天前", "2026-11-06", "2026-10-08"),
-      recordBlock()[2]!,
+      ...copyLines([lastLine()], "12 天前", "41 天前", "2026-11-06", "2026-10-08"),
+      recordHeading(),
       recordRow("收回之後宣告別的帳號", "2026-10-08", "erin", "frank"),
       recordRow("收回", "2026-10-08", "erin"),
       recordRow("更換", "2026-10-08", "carol.tw", "erin"),
@@ -292,7 +334,7 @@ describe("the page of a card", () => {
       recordRow("更換", "2026-10-03", "bob", "alice"),
       recordRow("再次過卡", "2026-10-02"),
       recordRow("新宣告", "2026-10-01", "bob"),
-      ...copyLines(recordBlock().slice(-2)),
+      adviceLine(),
     ]);
   });
 
@@ -300,7 +342,7 @@ describe("the page of a card", () => {
     const c = cardStarting(CARD_A);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-06", c, "threads:alice")]);
     let { page } = await getPage(worker, `/p/${CARD_A}`);
-    wantLines(page, copyLines(recordBlock().slice(0, 1)));
+    wantLines(page, copyLines([lastLine()]));
 
     await pagesWorld(worker, "2026-11-18", [r("2026-11-18", c, "threads:alice")]);
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
@@ -308,30 +350,31 @@ describe("the page of a card", () => {
     notOnPage(page, "0 天前");
   });
 
-  test("withdrawn from every account: section 5, then the record and section 4; the account is that of the latest withdrawal", async () => {
+  test("withdrawn from every account: section 5, then the record and the line of the three other cases; the account is that of the latest withdrawal", async () => {
     const c = cardStarting(CARD_A);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-05", c), r("2026-11-10", c, "threads:bob"), r("2026-11-15", c)]);
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
     wantLines(page, [
       ...copyLines(block("proof-page.md", "5. "), ...ordinal(1), "@alice", "@bob"),
-      recordBlock()[2]!,
+      recordHeading(),
       recordRow("收回", "2026-11-15", "bob"),
       recordRow("收回之後宣告別的帳號", "2026-11-10", "alice", "bob"),
       recordRow("收回", "2026-11-05", "alice"),
       recordRow("新宣告", "2026-11-01", "alice"),
-      ...copyLines(block("proof-page.md", "4. ")),
+      ...copyLines(otherCasesLine()),
     ]);
-    // No account of section 1, no section 2, no small lines at the end of section 3.
+    assert.ok(page.includes(ABOUT_LINK), "認識島民證明 to the home page");
+    // No account of section 1, no section 2, no checked facts nor advice in section 3, neither block of section 4: no button.
     const two = block("proof-page.md", "2. ");
-    notOnPage(page, cardBlock()[1]!, two[0]!, ...copyLines(recordBlock().slice(-2)), "更新島民證明", "超過建議的三個月");
+    notOnPage(page, cardBlock()[1]!, ...copyLines(two).slice(0, 1), ...copyLines(two).slice(-1), ...copyLines(checkedLines()), adviceLine(), whatIsBlock()[0]!, intro()[1]!, bottomBlock()[0]!, "更新島民證明", "超過建議的三個月", "我也要一張島民證明");
     assert.ok(!page.includes("<iframe"), "no profile on the page of a withdrawn card");
     assert.ok(!page.includes('class="proof-card'), "no card on the page of a withdrawn card");
     noCheckSection("withdrawn", page);
     wantPreview(page, specialTitles()[0]!, "島民證明 iamreal.tw");
   });
 
-  test("a short ID of two cards: section 6, both in the order of their scoped IDs, each under as many characters as tell them apart; section 4 once", async () => {
+  test("a short ID of two cards: section 6, both in the order of their scoped IDs, each under as many characters as tell them apart; the line of the three other cases once", async () => {
     const m1 = cardStarting("7K2Q9FM4XD3A");
     const m2 = cardStarting("7K2Q9FM4XD3B");
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", m2, "threads:bob"), r("2026-11-06", m1, "threads:alice"), r("2026-11-15", m2)]);
@@ -344,17 +387,19 @@ describe("the page of a card", () => {
       headingLine(),
       ...copyLines(cardBlock(), ...ordinal(2)),
       ...copyLines(block("proof-page.md", "2. ")),
-      ...copyLines(recordBlock().slice(0, 3)),
+      lastLine(),
+      ...copyLines(checkedLines()),
+      recordHeading(),
       recordRow("新宣告", "2026-11-06", "alice"),
-      ...copyLines(recordBlock().slice(-2)),
+      adviceLine(),
       ...copyLines(each, "7K2Q9FM4XD3A", "7K2Q9FM4XD3B"),
       ...copyLines(block("proof-page.md", "5. "), ...ordinal(1), "@alice", "@bob"),
-      ...copyLines(block("proof-page.md", "4. ")),
+      ...copyLines(otherCasesLine()),
     ]);
     const text = squash(visibleText(page));
-    // Section 4 by its longest line: a short line may be in the navigation bar or the foot too.
-    const longest = (lines: string[]): string => lines.reduce((a, b) => (b.length > a.length ? b : a));
-    assert.equal(text.split(squash(longest(copyLines(block("proof-page.md", "4. "))))).length - 1, 1, "section 4 once");
+    assert.equal(text.split(squash(copyLines(otherCasesLine())[0]!)).length - 1, 1, "the line of the three other cases once");
+    // Neither block of section 4: no 這是什麼？, no button, no small links.
+    notOnPage(page, whatIsBlock()[0]!, intro()[1]!, bottomBlock()[0]!, "更新島民證明", "我也要一張島民證明");
     wantPreview(page, specialTitles()[1]!, "島民證明 iamreal.tw");
     noCheckSection("two cards", page);
     // Each card's heading is under the page's: h2.
@@ -367,7 +412,8 @@ describe("the page of a card", () => {
     for (const typed of ["7K2Q9FM4XE", ...unreadable]) {
       const { status, page } = await getPage(worker, `/p/${typed}`);
       assert.equal(status, 404, `/p/${typed}`);
-      wantLines(page, copyLines(block("proof-page.md", "8. "), "7K2Q9FM4XD", typed));
+      wantLines(page, [...copyLines(block("proof-page.md", "8. "), "7K2Q9FM4XD", typed), ...copyLines(otherCasesLine())]);
+      assert.ok(page.includes(ABOUT_LINK) && !page.includes("我也要一張島民證明"), `/p/${typed}: 認識島民證明 to the home page, no button`);
       assert.ok(page.includes(`<span class="typed">${testSiteCardAddress(typed)}</span> 沒有對到任何一張自然人憑證。`), `/p/${typed}: the test site's own domain`);
       assert.ok(page.includes('<a href="/proof-log#q">查一個 Threads 帳號</a>'));
       wantPreview(page, specialTitles()[2]!, "島民證明 iamreal.tw");
