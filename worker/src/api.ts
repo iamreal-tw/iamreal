@@ -1,5 +1,5 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, config and counts; and feedback (docs/api/feedback.md).
+// records, card-face, config and counts; and feedback (docs/api/feedback.md).
 //
 // Every answer is JSON with `Cache-Control: no-store` and an `X-Request-Id`
 // of its own (the answer to a count has no body); none sets a cookie or a
@@ -23,14 +23,17 @@ import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
+import { cardFacesOf, facesOfCards } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
+import { facesOf } from "./faces.ts";
 import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import type { CardsOfShortId } from "./page-data.ts";
 import { cardImageVersion } from "./pages/card-image.ts";
 import { cardImageOf } from "./pages/proof.ts";
 import { proofLogSettingsOf } from "./settings.ts";
@@ -111,9 +114,11 @@ const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_
  *              a number
  *   card_proofs_switch  the object of the admin's switch that stops taking
  *              card proofs could not be asked (card-proofs-switch.ts)
+ *   faces      the list of faces could not be asked (faces.ts), or the face
+ *              a card chose (card-faces.ts)
  *   handler    anywhere else
  */
-type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "handler";
+type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "faces" | "handler";
 
 /** A failure of the back end itself. */
 class Internal extends Error {
@@ -259,15 +264,67 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The type is named: left to itself it is inferred from the first member of the union alone.
   const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   if (answer.outcome === "refused") return refuse(answer.code);
-  const { seq, recordHash, ordinal, kinds, page } = answer.record;
-  // The version in the address of the card page's link preview, as the page computes it (visitor.ts), for the link
-  // the device suggests for sharing (spec/records-response.md); none when the page has no image of its own.
-  const image = page === null ? null : cardImageOf(page);
-  const version = image === null ? null : await cardImageVersion(image);
+  const { seq, recordHash, ordinal, kinds, page, facePermit } = answer.record;
+  // The record is written: its answer is a `201` whatever comes of the version, which is then none (the device
+  // suggests the card's page without `?v=`), and one line says so.
+  let version: string | null = null;
+  try {
+    version = page === null ? null : await previewVersion(env, page);
+  } catch (e) {
+    const cause = e instanceof Internal ? e.cause : e;
+    console.error(JSON.stringify({ event: "card_image_version_unknown", error: cause instanceof Error ? cause.name : "unknown" }));
+  }
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit },
   };
+}
+
+/**
+ * The version in the address of the link preview of the page of a short ID,
+ * as the page computes it (visitor.ts), drawn with the face each card is
+ * drawn with: for the link the device suggests for sharing
+ * (spec/records-response.md). Null when the page has no image of its own.
+ * Asking for the faces fails as `faces`.
+ */
+async function previewVersion(env: Env, page: CardsOfShortId): Promise<string | null> {
+  let faces;
+  try {
+    faces = await facesOfCards(cardFacesOf(env), page.cards);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  const image = cardImageOf(page, faces);
+  return image === null ? null : cardImageVersion(image);
+}
+
+/**
+ * `POST /api/v1/card-face`: chooses a face of the list for a card, with the
+ * permit its last card proof gave (#687, 定了的 3; docs/api/card-proof.md).
+ * The request is read as `card-state` reads its own, with two keys more;
+ * the face is looked up in the list, then the proof log's object checks the
+ * permit and writes the choice (proof-log.ts, `chooseFace`). The answer is
+ * the version of the card page's link preview with the face. Nothing of the
+ * proof log changes, and nothing is kept of the request: it is no
+ * submission, and has no entry in the connection log.
+ */
+async function postCardFace(request: Request, env: Env): Promise<Reply> {
+  const { kind } = settings(env);
+  const text = await readBody(request);
+  if (text === null) return MALFORMED;
+  const fields = readStrings(text, ["scope_string", "scoped_id", "face_permit", "face"]);
+  if (fields === null) return MALFORMED;
+  if (!lookupScope(kind, fields.scope_string)) return MALFORMED;
+  if (parseScopedId(fields.scoped_id) === null) return MALFORMED;
+  let listed: boolean;
+  try {
+    listed = await facesOf(env).listed(fields.face);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(fields.scope_string, fields.scoped_id, fields.face_permit, fields.face, listed));
+  if (!choice.chosen) return fail(400, choice.why);
+  return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
 
 /**
@@ -448,7 +505,9 @@ interface Endpoint {
    * together: anyone may ask them at any time, and two of them ask the
    * proof log's object every time. Counts are a class of their own
    * (ADR-0032): a page sends several for one card proof. Feedback is one
-   * too (ADR-0041): each is stored, and for 90 days.
+   * too (ADR-0041): each is stored, and for 90 days. So is choosing a face
+   * (#687): a cardholder may choose again and again for 30 minutes, which
+   * must not use up the card proof's own.
    */
   readonly rate: RateClass;
   readonly handle: (request: Request, env: Env, parts: ApiParts, notes: Notes) => Promise<Reply>;
@@ -458,6 +517,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
+  ["/api/v1/card-face", { method: "POST", rate: "card_face", handle: postCardFace }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
   ["/api/v1/rebuild", { method: "GET", rate: "public_reads", handle: getRebuild }],

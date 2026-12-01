@@ -20,11 +20,19 @@
 //   summary_written  one row: the date of the newest line whose
 //                declaration summary was written
 //   view_*       the views: what the visitors' pages read (views.ts)
+//   face_permits the permits to choose a face (face-permits.ts) that have not
+//                expired, one to a card at most
+//   card_faces   the face each card chose (#687, 定了的 2)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
 // at any time. The rules' state (`cards`) cannot: it is kept apart from
 // them, and nothing that decides about a record reads a view.
+//
+// `face_permits` and `card_faces` are neither: they are no part of the proof
+// log and are computed from nothing in it. A rebuild from the proof log
+// (rebuild.ts) does not touch them; clearing the test log, which is a new
+// object, leaves them behind with the old one.
 //
 // Whether a record is valid is never decided here: that is the record rules'
 // (protocol/, applyRecord), called with the state this object keeps. What
@@ -41,6 +49,8 @@ import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFie
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
+import { facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -190,6 +200,23 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * The table came after the others, with SCHEMA_VERSION unchanged: an object
  * made without it gets it when it next starts, with the time of that start
  * for the CRLs it holds then.
+ *
+ * face_permits: the permit to choose a face (face-permits.ts) that the last
+ * card proof of a card gave, if the pages draw that card once the record is
+ * applied (it is in their scope and declares an account on their
+ * platform), until it expires: the permit's SHA-256,
+ * the card (`scope_string`, `scoped_id`) and when it expires
+ * (`expires_ms`, milliseconds since the epoch). Nothing else of the permit,
+ * and nothing of the request or the device. A card has one row at most:
+ * its next record replaces the row, or deletes it when it gives no permit.
+ * Expired rows are deleted (the timed work below). The table came after the
+ * others, with SCHEMA_VERSION unchanged.
+ *
+ * card_faces: the face each card chose (`face`, the code of a face of the
+ * list, faces.ts), by its scope and scoped ID; no row for a card that chose
+ * none. A face that is unlisted keeps its rows: such a card shows the
+ * default face until it is listed again (faces.ts, `shown`). The table came
+ * after the others, with SCHEMA_VERSION unchanged.
  */
 const TABLES: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS challenges (
@@ -258,6 +285,20 @@ const TABLES: readonly string[] = [
   ...VIEW_TABLES,
   // What the last rebuild from the proof log was (rebuild.ts). It came after the others, with SCHEMA_VERSION unchanged.
   REBUILD_STATE_TABLE,
+  `CREATE TABLE IF NOT EXISTS face_permits (
+     scope_string  TEXT    NOT NULL,
+     scoped_id     TEXT    NOT NULL,
+     permit_sha256 TEXT    NOT NULL UNIQUE,
+     expires_ms    INTEGER NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id)
+   ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS face_permits_expires ON face_permits (expires_ms)",
+  `CREATE TABLE IF NOT EXISTS card_faces (
+     scope_string TEXT NOT NULL,
+     scoped_id    TEXT NOT NULL,
+     face         TEXT NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id)
+   ) WITHOUT ROWID`,
 ];
 
 /**
@@ -322,10 +363,22 @@ export interface Accepted {
    * show.
    */
   readonly page: CardsOfShortId | null;
+  /**
+   * The permit to choose a face (face-permits.ts) this card proof gives, or
+   * null for none: the pages do not draw the card once the record is
+   * applied (no account on their platform, or another scope).
+   */
+  readonly facePermit: string | null;
 }
 
 /** What `accept` answers: the record that was written, or why none was. */
 export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accepted } | { readonly outcome: "refused"; readonly code: RecordRefusal };
+
+/** Why a face is not chosen (docs/api/card-proof.md, `card-face`), in the order they are looked at. */
+export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown";
+
+/** What `chooseFace` answers: the page of the card's short ID once the face is chosen, or why it is not. */
+export type FaceChoice = { readonly chosen: true; readonly page: CardsOfShortId } | { readonly chosen: false; readonly why: FaceChoiceRefusal };
 
 const refused = (code: RecordRefusal): AcceptAnswer => ({ outcome: "refused", code });
 
@@ -767,20 +820,25 @@ export class ProofLog extends DurableObject<Env> {
    * write, then runs without giving way, and only if the count is still
    * that one; otherwise it starts over. So no two records get the same
    * `seq`, and each is checked against the state the one before it left.
+   *
+   * The permit to choose a face the record gives, if it gives one, is made
+   * before, for the same reason: its SHA-256 gives way too.
    */
   async accept(fields: RecordFields): Promise<AcceptAnswer> {
     this.#checkTables();
     if (this.#paused || this.#rebuilding()) return refused("paused");
     this.#checkViews();
+    const permit = await newFacePermit(now().getTime());
     for (;;) {
       const { count, fingerprint } = this.#proofLogRow();
       const record: ProofLogRecord = { ...fields, seq: count + 1 };
       const hash = await this.hashOf(record);
-      const answer = this.#acceptAt(record, hash, await nextFingerprint(fingerprint, hash));
+      const answer = this.#acceptAt(record, hash, await nextFingerprint(fingerprint, hash), permit);
       if (answer.outcome === "the count moved") continue;
-      // The record that fills a log file: the file is due for the data bucket (`#fullFiles`). The record is
-      // written whatever becomes of that, so its answer waits for the alarm to be set and for nothing more.
-      if (answer.outcome === "written" && answer.record.seq % LINES_PER_FILE === 0) await this.#setAlarmWithoutFailing();
+      // The record that fills a log file: the file is due for the data bucket (`#fullFiles`); a permit is due to be
+      // deleted when it expires (`#expiredFacePermits`). The record is written whatever becomes of that, so its answer
+      // waits for the alarm to be set and for nothing more.
+      if (answer.outcome === "written" && (answer.record.seq % LINES_PER_FILE === 0 || answer.record.facePermit !== null)) await this.#setAlarmWithoutFailing();
       return answer;
     }
   }
@@ -823,7 +881,7 @@ export class ProofLog extends DurableObject<Env> {
    * the transaction, the answer included: a record is never written
    * without its answer, and nothing after the transaction can fail.
    */
-  #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string): AcceptTry {
+  #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string, permit: { readonly permit: string; readonly sha256: string; readonly expiresMs: number }): AcceptTry {
     const sql = this.ctx.storage.sql;
     // A rebuild may have begun while the record was hashed: it reads the records as they are, and none is added under it.
     if (this.#rebuilding()) return refused("paused");
@@ -879,6 +937,11 @@ export class ProofLog extends DurableObject<Env> {
     // What the record changes in the views, from the states the rules read and left.
     const view = viewOf(record, date, kinds, before, outcome.card);
 
+    // A permit to choose a face, for a card the pages draw: one of their scope with an account on their platform
+    // (#687, 定了的 3; pages/proof.ts). It replaces the card's permit before, which this card proof ends either way.
+    const pages = record.scopeString === scopeOf(kind);
+    const givesPermit = pages && (outcome.card.slots.get(PAGES_PLATFORM)?.current ?? null) !== null;
+
     // One transaction: the record with its `seq`, the card's state, the proof log's row, the views, the challenge. The
     // answer counts the cards of each account, and reads the card's ordinal, in the views the record leaves, so it is
     // made in the transaction too: if anything fails, nothing of the record is written.
@@ -888,13 +951,16 @@ export class ProofLog extends DurableObject<Env> {
       sql.exec("UPDATE proof_log SET count = ?, fingerprint = ? WHERE id = 1", record.seq, fingerprint);
       writeView(sql, view);
       sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", record.challenge);
+      if (givesPermit) sql.exec("INSERT OR REPLACE INTO face_permits (scope_string, scoped_id, permit_sha256, expires_ms) VALUES (?, ?, ?, ?)", record.scopeString, record.scopedId, permit.sha256, permit.expiresMs);
+      else sql.exec("DELETE FROM face_permits WHERE scope_string = ? AND scoped_id = ?", record.scopeString, record.scopedId);
       return {
         seq: record.seq,
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
         kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
         // As pageCards reads it, in the views the record leaves.
-        page: record.scopeString === scopeOf(this.settings.kind) ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
+        page: pages ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
+        facePermit: givesPermit ? permit.permit : null,
       };
     });
     return { outcome: "written", record: written };
@@ -1009,6 +1075,42 @@ export class ProofLog extends DurableObject<Env> {
     return accountCards(this.ctx.storage.sql, scopeString, platform, username);
   }
 
+  /**
+   * Chooses the face `face` for a card with a permit its last card proof
+   * gave (docs/api/card-proof.md, `card-face`): from then on the card is
+   * drawn with it (`pageFace`). `listed` is whether the face is in the list
+   * now (faces.ts), which the Worker asked. In order: a permit not in the
+   * format of one, or that this object does not have, is `permit_unknown`;
+   * one whose moment has come, `permit_expired`, whether or not its row was
+   * deleted; one of another card, `permit_card`; a face not listed,
+   * `face_unknown`. The permit stays: the card can choose again until it
+   * expires. Nothing of the proof log changes.
+   */
+  async chooseFace(scopeString: string, scopedId: string, permit: string, face: string, listed: boolean): Promise<FaceChoice> {
+    this.#checkTables();
+    const expiresMs = facePermitExpiresMs(permit);
+    if (expiresMs === null) return { chosen: false, why: "permit_unknown" };
+    if (now().getTime() >= expiresMs) return { chosen: false, why: "permit_expired" };
+    const sha256 = await facePermitSha256(permit);
+    // From here on nothing waits: the row read is the one written against.
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ scope_string: string; scoped_id: string; expires_ms: number }>("SELECT scope_string, scoped_id, expires_ms FROM face_permits WHERE permit_sha256 = ?", sha256).toArray()[0];
+    if (row === undefined) return { chosen: false, why: "permit_unknown" };
+    if (now().getTime() >= row.expires_ms) return { chosen: false, why: "permit_expired" };
+    if (row.scope_string !== scopeString || row.scoped_id !== scopedId) return { chosen: false, why: "permit_card" };
+    if (!listed) return { chosen: false, why: "face_unknown" };
+    this.#checkViews();
+    sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", scopeString, scopedId, face);
+    return { chosen: true, page: this.#cardsOfShortId(shortId(scopedId)) };
+  }
+
+  /** The code of the face the card of this scoped ID, in the scope the pages show, chose; null for none (card-faces.ts). */
+  pageFace(scopedId: string): string | null {
+    this.#checkTables();
+    const row = this.ctx.storage.sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", scopeOf(this.settings.kind), scopedId).toArray()[0];
+    return row?.face ?? null;
+  }
+
   /** The state of one card and the number of records it was computed at. */
   cardState(scopeString: string, scopedId: string): CardStateAnswer {
     this.#checkTables();
@@ -1083,6 +1185,18 @@ export class ProofLog extends DurableObject<Env> {
     },
     run: (time) => {
       this.ctx.storage.sql.exec("DELETE FROM challenges WHERE issued_ms <= ?", time - CHALLENGE_LIFETIME_MS);
+    },
+  };
+
+  /**
+   * Deleting the permits to choose a face that have expired: due when the
+   * first one left expires, and not at all when there is none. So a permit
+   * is kept no longer than it can be used, and a little more.
+   */
+  #expiredFacePermits: TimedWork = {
+    due: () => this.ctx.storage.sql.exec<{ first: number | null }>("SELECT MIN(expires_ms) AS first FROM face_permits").one().first,
+    run: (time) => {
+      this.ctx.storage.sql.exec("DELETE FROM face_permits WHERE expires_ms <= ?", time);
     },
   };
 
@@ -1712,7 +1826,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
   }
 
   /**

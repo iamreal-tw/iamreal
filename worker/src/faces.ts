@@ -20,9 +20,10 @@
 // - Every listing and unlisting adds a line to a public file of the data
 //   bucket, FACES_KEY, first (append-line.ts): the list is what the lines,
 //   read from the first, come to (face-list.ts, `facesOfLines`).
-// - Unlisting keeps the row, and whatever says which card chose the face is
-//   not this object's: a card that chose an unlisted face shows the default
-//   one (`shown`), and the face it chose again once that is listed again.
+// - Unlisting keeps the row, and which card chose the face is not this
+//   object's but the proof log's (proof-log.ts, `card_faces`): a card that
+//   chose an unlisted face shows the default one (`shown`), and the face it
+//   chose again once that is listed again.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
 //   time, and they are in no public file.
@@ -148,6 +149,12 @@ export class Faces extends DurableObject<Env> {
       if (face !== null && face.unlistedAt === null) return pictureFaceOf(face);
     }
     return null;
+  }
+
+  /** Whether the face of this code is in the list now: listed, and not unlisted since. */
+  listed(code: string): boolean {
+    const face = this.#face(code);
+    return face !== null && face.unlistedAt === null;
   }
 
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */

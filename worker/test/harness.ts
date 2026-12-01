@@ -460,6 +460,8 @@ export interface TestWorker {
     kept(): Promise<KeptRecords>;
     /** The names of the tables of the object's SQLite, in byte order (test build, `GET /__test/proof-log/tables`). */
     tables(): Promise<string[]>;
+    /** Every row of the permits to choose a face, every column, as stored (test build, `GET /__test/proof-log/face-permits`). */
+    facePermits(): Promise<Record<string, unknown>[]>;
     /**
      * Begins the rebuild from the proof log named `token` (src/rebuild.ts;
      * test build, `POST /__test/proof-log/rebuild`); whether one was begun: not
@@ -539,7 +541,7 @@ export interface StartOptions {
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
-export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK";
+export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK";
 
 /** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
 export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
@@ -937,6 +939,11 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         const res = await server.fetch("/__test/proof-log/tables");
         if (res.status !== 200) throw new Error(`reading the object's tables: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as string[];
+      },
+      async facePermits() {
+        const res = await server.fetch("/__test/proof-log/face-permits");
+        if (res.status !== 200) throw new Error(`reading the permits: HTTP ${res.status} ${await res.text()}`);
+        return (await res.json()) as Record<string, unknown>[];
       },
       async setHashDelay(ms) {
         const res = await server.fetch("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });
