@@ -178,7 +178,9 @@ given:
   until the challenge has expired and is deleted: 10 minutes, and until
   the deletion next runs. A ballot's line holds its challenge, so for that
   long the server's storage says when the challenge of a kept ballot was
-  issued. The request that issued it is in no log.
+  issued. The request that issued it is not in the server's connection
+  log; the network's own sample of requests (ADR-0022) may hold it, as it
+  may hold the request of the ballot.
 - The server's storage is Cloudflare's. A Durable Object's SQLite storage
   can be restored to any point of the last 30 days
   ([Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)),

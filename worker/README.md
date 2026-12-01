@@ -15,7 +15,7 @@
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文）；被算了一次的送票也各記一個，只有前六項，沒收下的加錯誤代碼，不記內文；留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
 | 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。有新的回饋時，排程每小時最多寄一封通知信給維護者，信裡只寫是哪個網站、有幾份新的回饋，以及管理後台的連結（[回饋](#回饋)「通知信」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)） | 兩個 app 的表單（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；部署後確認 Gmail 收到第一封通知信（[回饋](#回饋)「通知信」）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
 | 收票（[收票](#收票)，ADR-0042，[#754](https://github.com/iamreal-tw/iamreal/issues/754)）：`POST /api/v1/ballots` 收卡面票選的一張選票，不必有島民證明；同一張卡片同一個月再送是改票。選票存在證明紀錄的 Durable Object 裡另一張表，不寫進證明紀錄，表裡沒有時間，也沒有不同卡片之間的先後；連線紀錄對送票只記請求編號、時間、結果、錯誤代碼、IP、國家代碼、網路業者的編號；照 IP 的上限另算一類；一張卡片一天最多收 3 張（測試網站照設定） | 每天的票數、取卡面清單的介面帶票數和「熱門」、計票頁、月份結束後公布全部選票和結果（#747 的其他子票）；兩個 app 的投票 |
-| API 的九個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/ballots`（[收票](#收票)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges` 和 `records` 回 `paused` | 限流見上面那一列 |
+| API 的九個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/ballots`（[收票](#收票)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `ballots` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
 | 驗證證明和 Poseidon2 的雜湊（[驗證證明](#驗證證明)），在本機的 workerd 裡逐案和原生的 `bb verify` 比對過；送出一筆時用它驗證 | |
@@ -506,16 +506,16 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 和[送出一筆](#送出一筆)一樣分四段，Worker 和 Durable Object 各兩段：
 
 1. **Worker**：讀請求，檢查每個欄位的格式（`malformed`）；場合字串必須是這個網站的投票場合字串（`scope`：測試網站只收 `iamreal-test` 的，正式網站只收 `iamreal` 的）；必須是台灣時間這個月的場合字串（`scope_month`）；題目的日期必須在那個月裡（`challenge_month`）；維護者沒有停止收過卡（`paused`）；卡面在清單裡（`face_unlisted`，問[卡面的清單](#卡面的清單)的物件）。停在這一段的請求不算次數，也不問證明紀錄的物件。
-2. **Durable Object**（`beginBallot`）：題目，和送出一筆相同（`challenge_unknown`、`challenge_used`、`challenge_attempts`）；通過就算一次。
+2. **Durable Object**（`beginBallot`）：題目，和送出一筆相同（`challenge_unknown`、`challenge_used`、`challenge_attempts`；存著的規則版本和程式不同、或正在從證明紀錄重建時是 `paused`）；通過就算一次。
 3. **Worker**：驗證證明（`proof`）。公開輸入照 `spec/ballot.md`「Verifying a ballot」從這張票自己的欄位重建，最後一個是後端自己算的選票碼。選票碼是 `V` 開頭、宣告碼是 `D` 開頭，所以過卡的證明當不成選票。`test/ballots-real.test.ts` 用一張帶真的證明的選票看過：最後一個公開輸入是後端算的選票碼時證明成立，換成同一個場合字串和題目的宣告碼、或把開頭的 `V` 換成 `D`，就不成立。選票的證明也寫不成紀錄：證明紀錄不收投票場合字串（`scope`）。
 4. **Durable Object**（`acceptBallot`）：月份和題目再看一次；樹根照送出一筆的規則（`crl_stale`、`root`，同一段程式）；一天的上限（`daily_limit`）；然後把這張票和「題目已經用過」在同一個交易裡寫下。回 `201` 和 `{"kind":"new"}` 或 `{"kind":"change"}`：這個匿名編號在這個投票場合之前沒有票是 `new`，有就是 `change`（改票）。
 
 - **不必有島民證明。** 卡片在投票場合的匿名編號和它在證明紀錄裡的不同，每個月也不同（`spec/scoped-id.md`），後端查不出投票的卡片有沒有島民證明，也不查。
-- **證明紀錄不動。** 收票不讀、不寫 `records`、`cards`、`proof_log` 和頁面用的衍生表，也不寫資料儲存桶。`test/ballots.test.ts` 在收票前後比對資料儲存桶的每一個檔、物件存的紀錄、指紋和卡片現況，逐位元組相同。
+- **證明紀錄不動。** 收票不讀、不寫 `records`、`cards`、`proof_log` 和頁面用的衍生表，也不寫資料儲存桶。`test/ballots.test.ts` 在收票前後比對資料儲存桶裡 `faces/` 以外的每一個檔、物件存的紀錄、指紋和卡片現況，逐位元組相同。
 - **一天的上限**是後端的政策，不是選票的規則（ADR-0042）：同一個匿名編號、題目日期是同一天的票，正式網站最多收 3 張（`src/settings.ts` 的 `PRODUCTION_BALLOT_DAILY_LIMIT`，不是設定值），測試網站照設定值 `TEST_BALLOT_DAILY_LIMIT`（[設定檔](#設定檔)）。和過卡的[一天的上限](#一天的上限)分開算。
 - **只存通過全部檢查的票。** 被擋下的票不進這張表。
 - **停止收過卡時也不收票**（[停止和恢復收過卡](#停止和恢復收過卡)）：題目那時本來就不發。
-- **全站的總量上限**（[限流](#限流)）數的是 `config?start`。投票開始時客戶端照過卡的做法問一次，所以一次投票算一次開始；後端不另外數。
+- **全站的總量上限**（[限流](#限流)）數的是 `config?start`。`docs/api/ballots.md` 要客戶端在投票開始時照過卡的做法問一次，這樣一次投票算一次開始。後端不另外數送票的請求，也不檢查送票之前有沒有問過；兩個 app 的投票還沒做。
 
 ### 存什麼
 
@@ -529,13 +529,13 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 **這不表示後端無法把一張票對到送出它的請求。** 後端收票的當下同時看得到 IP 和票的內容，只是不把兩樣記在一起（ADR-0042「Consequences」）。另外有三件事：
 
-- 題目表記著每個題目發出的時間（到毫秒），到題目過期（10 分鐘）、被刪掉為止（[過期的題目怎麼刪](#過期的題目怎麼刪)）。選票的那一行裡有題目，所以這段時間物件裡查得出一張票的題目是什麼時候發的。發題目的請求不進連線紀錄。
+- 題目表記著每個題目發出的時間（到毫秒），到題目過期（10 分鐘）、被刪掉為止（[過期的題目怎麼刪](#過期的題目怎麼刪)）。選票的那一行裡有題目，所以這段時間物件裡查得出一張票的題目是什麼時候發的。發題目的請求不進後端的連線紀錄；Cloudflare 自己那一份請求的紀錄（IP、路徑、時間，31 天，抽樣的，ADR-0022）裡，發題目和送票的請求都可能在。
 - 連線紀錄留 31 天。送票的那一筆有時間（到毫秒），公布的選票有日期。同一個 IP 幾分鐘內的一筆過卡和一筆送票都在連線紀錄裡；兩筆都沒有寫是哪一張票、投給哪一張卡面。
 - 表存在 Cloudflare 的 Durable Object 裡。它的 SQLite 可以還原到過去 30 天內的任何一個時間點（[Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)），所以持有 Cloudflare 帳號的人，從儲存本身查得出某一列大約是什麼時候寫的，雖然表裡沒有時間；題目表在那些時間點的內容也讀得到。
 
 ### 清空測試的證明紀錄時
 
-選票跟著一起清：表在證明紀錄的物件裡，[清空測試的證明紀錄](#清空測試的證明紀錄)是換一個新的物件，新的物件沒有任何選票。舊的物件還在 Cloudflare 上，連同它存的選票，之後沒有請求會到它那裡，它也不再做定時的工作。月份中途清空的話，那個月清空之前的票不會算進票數，也不會公布。
+選票跟著一起清：表在證明紀錄的物件裡，[清空測試的證明紀錄](#清空測試的證明紀錄)是換一個新的物件，新的物件沒有任何選票。舊的物件還在 Cloudflare 上，連同它存的選票，之後沒有請求會到它那裡，它也不再做定時的工作。清空那一刻還沒過期的題目和它發出的時間也留在舊的物件裡，不會被刪。月份中途清空的話，那個月清空之前的票不會算進票數，也不會公布。
 
 ## 頁面和檔案
 
