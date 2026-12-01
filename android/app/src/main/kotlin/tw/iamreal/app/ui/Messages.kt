@@ -566,8 +566,9 @@ internal class Messages(private val c: Copy) {
             shares = Platforms.known.mapNotNull { p ->
                 // The account the card declares on the platform: a card with none there has nothing to share on it.
                 d.accounts.firstOrNull { it.first == p.platform }?.let { (platform, username) ->
-                    val named = "account" to account(platform, username)
-                    Share(c.say("done.share", "platform" to p.name), p, d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), named) } ?: c.say("done.share_text_unnumbered", named))
+                    val handle = "account" to account(platform, username)
+                    val text = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), handle) } ?: c.say("done.share_text_unnumbered", handle)
+                    Share(c.say("done.share", "platform" to p.name), p, text)
                 }
             },
             cardImageVersion = d.answer.cardImageVersion,

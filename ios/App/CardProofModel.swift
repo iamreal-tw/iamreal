@@ -247,8 +247,8 @@ final class CardProofModel: ObservableObject {
             // The same text in the platform's composer (design/copy/card-proof.md, step 8, app).
             if let finished, let text = shared(finished.done, on: platform), let address = Platform.of(platform)?.newPost(text) { deps.open(address) }
         case .share:
-            // The share sheet gets the text of the platform 分享到 beside it opens.
-            if let finished, let platform = Screens.sharedOn(finished.done), let text = shared(finished.done, on: platform.id) { deps.share(text) }
+            // The share sheet gets the text of the platform whose 「分享到 Threads」 is beside it.
+            if let finished, let platform = Screens.sharePlatform(finished.done), let text = shared(finished.done, on: platform.id) { deps.share(text) }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
         case .report(let requestID): deps.openFeedback(requestID)

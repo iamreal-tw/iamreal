@@ -856,9 +856,9 @@ struct Screens {
     /// step 8). nil when the card declares none there: nothing to share on it.
     func shareText(_ done: Flow.Done, on platform: String) -> String? {
         guard let account = done.accounts.first(where: { $0.platform == platform }) else { return nil }
-        let named = Platform.handle(account.platform, account.username)
-        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", ["account": named]) }
-        return copy("done.share_text", ["ordinal": Self.thousands(ordinal), "account": named])
+        let handle = Platform.handle(account.platform, account.username)
+        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", ["account": handle]) }
+        return copy("done.share_text", ["ordinal": Self.thousands(ordinal), "account": handle])
     }
 
     /// What sharing on `platform` posts, to its composer and to the share
@@ -878,7 +878,7 @@ struct Screens {
 
     /// The platform step 8 shares on: the first the app knows on which the
     /// card declares an account; nil when there is none, and nothing to share.
-    static func sharedOn(_ done: Flow.Done) -> Platform? {
+    static func sharePlatform(_ done: Flow.Done) -> Platform? {
         Platform.known.first { platform in done.accounts.contains { $0.platform == platform.id } }
     }
 
@@ -919,7 +919,7 @@ struct Screens {
         // the sentence names), with the share sheet beside it as a
         // small button of the system's symbol; 上一步 and 完成 side by side under them (design/DESIGN.md, the
         // components: buttons).
-        let share = Self.sharedOn(done).map { Button(label: copy("done.share", ["platform": $0.name]), action: .shareOn($0.id)) }
+        let share = Self.sharePlatform(done).map { Button(label: copy("done.share", ["platform": $0.name]), action: .shareOn($0.id)) }
         return Screen(
             step: 8, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), end], top: share,
