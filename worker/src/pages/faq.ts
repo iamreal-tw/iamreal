@@ -62,7 +62,7 @@ export const MOST_ASKED: Category = {
     {
       id: "not-a-troll",
       question: "有島民證明，就代表不是網軍嗎？",
-      answer: new Html(`<p><strong>不是。</strong>島民證明只代表有人用一張真的自然人憑證，表示島民證明上寫的 Threads 帳號是台灣人。島民證明無法阻止台灣人把自己的卡片賣掉，但會讓假帳號的成本變得很高。</p>
+      answer: new Html(`<p><strong>不代表。</strong>島民證明只代表有人用一張真的自然人憑證，表示島民證明上寫的 Threads 帳號是台灣人。島民證明無法阻止台灣人把自己的卡片賣掉，但會讓假帳號的成本變得很高。</p>
 <p>自然人憑證需要本人到戶政事務所申辦，一張 250 元。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；要建立一萬個有島民證明的帳號，得先有一萬張真的卡片。</p>`),
     },
     {
@@ -149,7 +149,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "ordinal",
         question: "島民證明上的「第 N 張」是什麼？",
-        answer: new Html(`<p><strong>這張自然人憑證第一次留下有效的紀錄時，它是證明紀錄裡的第幾張卡片。</strong>你可以當成「第 N 張開始使用島民證明的卡片」。之後改成別的帳號、拿掉帳號再填回來、更新島民證明，號碼都不變；換了新的自然人憑證會拿到新的號碼。</p>`),
+        answer: new Html(`<p><strong>「第 N 張」代表這張自然人憑證第一次留下有效的紀錄時，是證明紀錄裡的第幾張卡片。</strong>你可以當成「第 N 張開始使用島民證明的卡片」。之後改成別的帳號、拿掉帳號再填回來、更新島民證明，號碼都不變；換了新的自然人憑證會拿到新的號碼。</p>`),
       },
       {
         id: "profile-not-shown",
@@ -172,7 +172,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "who-can-use",
         question: "誰可以用？",
-        answer: new Html(`<p><strong>持有一張有效的本國國民自然人憑證（實體卡片），就可以用。</strong></p>
+        answer: new Html(`<p><strong>持有一張有效的、本國國民的自然人憑證（實體卡片），就可以用。</strong></p>
 <ul class="dots">
 <li>不是本國國民：不行。非本國國民持有的自然人憑證無法用於島民證明。</li>
 <li>未滿 18 歲：目前不行。自然人憑證要年滿 18 歲才能申辦。</li>
