@@ -166,12 +166,13 @@ struct Screens {
             let button = again ? Button(label: copy("app_read.tap_again"), action: .readCard) : Button(label: copy("app_read.restart"), action: .readAgain)
             return Screen(step: 2, blocks: blocks + [list], buttons: [button])
         }
-        // Before, "感應卡片" right under the demonstration, where it is seen without scrolling, and the list, all still
-        // to do, under it (card-proof.md, "2. 讀取卡片", app).
+        // "感應卡片" right under the demonstration, where it is seen without scrolling. Before it is pressed, no list:
+        // its items, none started, are not there to be pressed instead; while the card is read, the list under the
+        // buttons, which do not move (card-proof.md, "2. 讀取卡片", app).
         return Screen(
             step: 2, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back, enabled: !running), Button(label: copy("app_read.tap_card"), action: .readCard, enabled: !running)],
-            under: [list])
+            under: running || reached > 0 ? [list] : [])
     }
 
     // Step 3: the PIN ------------------------------------------------------------------

@@ -698,7 +698,7 @@ async function cardProof(p: Proof): Promise<string> {
     shot("step-2");
     await designShot("card-proof-app-2-read-android-phone.png");
     {
-      // Before the card is read: 感應卡片 on the first screen, right under the demonstration, beside 上一步; the list under them.
+      // Before the card is read: 感應卡片 on the first screen, right under the demonstration, beside 上一步; no list.
       toTop();
       const now = visible();
       const tapCard = now.find((n) => n.text === say("app_read.tap_card"));
@@ -707,13 +707,13 @@ async function cardProof(p: Proof): Promise<string> {
       if (check(tapCard !== undefined && back !== undefined && picture !== undefined && tapCard.bottom < emulator.size().height, "step 2: 感應卡片 is on the first screen, without scrolling")) {
         check(picture!.bottom < tapCard!.top, "step 2: 感應卡片 is under the demonstration");
         check(Math.abs(tapCard!.y - back!.y) < 40 && back!.x < tapCard!.x, `step 2: 上一步 and 感應卡片 are side by side, 上一步 on the left (${back!.x},${back!.y} and ${tapCard!.x},${tapCard!.y})`);
-        const first = find((n) => n.text === READ_ITEMS[0], "the first item of step 2's list");
-        check(tapCard!.bottom < first.top, "step 2: the list is under the buttons until the card is read");
         toTop();
       }
     }
     const s = wholeScreen();
-    shows(s, "step 2", [say("read.title"), say("app_read.how_android"), say("app_demo.replay"), ...READ_ITEMS, say("common.back"), say("app_read.tap_card")]);
+    shows(s, "step 2", [say("read.title"), say("app_read.how_android"), say("app_demo.replay"), say("common.back"), say("app_read.tap_card")]);
+    // The list comes once 感應卡片 is pressed (#738); 讀取卡片 is also the step's title.
+    check(!READ_ITEMS.filter((x) => x !== say("read.title")).some((x) => s.includes(x)) && s.filter((t) => t === say("read.title")).length === 1, "step 2: before 感應卡片 is pressed, no list");
     check(![say("read.component"), say("read.reader")].some((x) => s.includes(x)), "step 2's list has no item of MOICA's component or a card reader");
     // Where on its back differs from one Android phone to another: nothing here says the middle, or not to move the card.
     check(!s.some((t) => t.includes(say("app_read.spot_iphone")) || t === say("app_read.how", { spot: say("app_read.spot_iphone") })), "step 2 does not say where on the phone's back, nor the iPhone's sentence that says not to move the card");
@@ -730,7 +730,7 @@ async function cardProof(p: Proof): Promise<string> {
     if (p.thorough) shot("step-2-read");
     const s = wholeScreen();
     check(s.filter((t) => t === say("common.done")).length >= 1 && !s.includes(say("common.halted")) && !s.includes(say("common.working")), "step 2: the card was read, its certificate checked, the CRL the Worker mirrored downloaded and checked");
-    shows(s, "step 2, done,", [say("app_read.lift"), say("common.next")]);
+    shows(s, "step 2, done,", [say("app_read.lift"), ...READ_ITEMS, say("common.next")]);
     check(!s.includes(say("app_read.tap_card")), "step 2, done: 感應卡片 gave way to 下一步");
   }
   press(say("common.next"));
