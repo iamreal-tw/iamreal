@@ -215,7 +215,7 @@ describe("the limits are settings", () => {
     assert.throws(() => withRateLimits(config.replace("RATE_PAGES", "RATE_OTHER"), { RATE_PAGES: 1 }));
     // Each counter is its own: no two bindings share a namespace.
     const namespaces = [...config.matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]);
-    assert.deepEqual([namespaces.length, new Set(namespaces).size], [7, 7]);
+    assert.deepEqual([namespaces.length, new Set(namespaces).size], [8, 8]);
   });
 
   test("another Worker, started with another number for one class, stops that class at that number", async () => {
