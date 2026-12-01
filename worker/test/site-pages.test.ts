@@ -741,29 +741,42 @@ describe("for developers", () => {
 });
 
 describe("why a proof", () => {
-  test("every sentence of why.md, in order, then the foot; the two posts and the three layers in their order, the dots of a post hidden from a screen reader; no link in it; the preview; counted", async () => {
+  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, three boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/why");
     const page = await res.text();
     assert.equal(res.status, 200);
     checkVisitorHeaders("/why", res, { cache: "public, max-age=60", script: true });
-    const want = ["1. ", "2. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
+    const want = ["1. ", "2. ", "3. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
-    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the button and the foot");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    // The page's name is its <h1>, the first line of section 1; the second section's is an <h2>.
+    // The page's name is its <h1>, the first line of section 1; the kicker of section 3 is an <h2>, and so is section 2's one sentence.
     assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("why.md", "1. ")[0]);
-    assert.equal(firstMatch(/<h2[^>]*>([^<]*)<\/h2>/, main), block("why.md", "2. ")[0]);
-    // Two posts, each its rows of dots hidden; three layers, the first the ground, the other two dashed (still to come).
-    assert.equal(main.split('<li class="case">').length - 1, 2);
-    assert.equal(main.split('<span class="strip rings').length - 1, 2);
-    for (const strip of main.match(/<span class="strip[^>]*>/g)!) assert.match(strip, /aria-hidden="true"/);
-    const layers = [...main.matchAll(/<div class="layer (ground|up)"><p class="when">(?:<i><\/i>)?([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
-    assert.deepEqual(layers, [["ground", "現在"], ["up", "之後"], ["up", "願景"]]);
-    assert.doesNotMatch(main, /<a\s/, "nothing in the page is a link");
-    // No word the outward words leave out (GLOSSARY.md, 對外).
-    notOnPage(main, "過卡", "證明紀錄", "宣告");
+    const h2 = [...main.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => squash(visibleText(m[1]!)));
+    assert.deepEqual(h2, [squash(block("why.md", "2. ").join("")), squash(block("why.md", "3. ")[0]!)]);
+    // One example post, its avatars and the grey bars of its accounts hidden from a screen reader; the question right under it.
+    assert.equal(main.split('<figure class="post"').length - 1, 1);
+    const post = main.slice(main.indexOf('<figure class="post"'), main.indexOf("</figure>", main.indexOf('<figure class="post"')));
+    for (const drawn of post.match(/<span class="(?:avatar|who)"[^>]*>/g)!) assert.match(drawn, /aria-hidden="true"/);
+    assert.equal(post.match(/<span class="who"/g)!.length, 3, "a grey bar for the account of each of the three comments");
+    // The figure: told in one sentence, the drawing hidden; three threads of six comments, the small cards in one, three and five of them, faces only.
+    const figure = main.slice(main.indexOf('<figure class="grow"'), main.indexOf("</figure>", main.indexOf('<figure class="grow"')));
+    assert.equal(firstMatch(/<p class="sr">([^<]*)<\/p>/, figure), block("why.md", "3. ", 1)[0]);
+    assert.match(figure, /<div class="threads" aria-hidden="true">/);
+    const threads = figure.split('<div class="thread">').slice(1);
+    assert.deepEqual(threads.map((t) => firstMatch(/<p class="label">([^<]*)<\/p>/, t)), block("why.md", "3. ", 2).slice(0, 3));
+    assert.deepEqual(threads.map((t) => t.split("<li>").length - 1), [6, 6, 6]);
+    assert.deepEqual(threads.map((t) => t.split("face-only").length - 1), [1, 3, 5]);
+    assert.doesNotMatch(figure, /<p class="card-|@/, "the small cards have no words");
+    // Three boxes: now in a solid frame, the two still to come dashed.
+    const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(boxes, [["now", "現在"], ["later", "之後"], ["later", "願景"]]);
+    // The one link is the button, to where the navigation bar's goes.
+    assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), ['<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']);
+    // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).
+    notOnPage(main, "過卡", "證明紀錄", "宣告", "一則「真心推薦」", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "共同基礎");
     const { title, site, summary } = previewOf("why.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.ok(copySection("why.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "why.md gives the <title>");
