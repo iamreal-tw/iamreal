@@ -57,7 +57,7 @@ describe("the island proof card", () => {
 
   test("the face alone, for a small card: no words, no mark, nothing for a screen reader", () => {
     const small = cardFace().text;
-    assert.ok(small.startsWith('<div class="proof-card face-island ink-dark blank" aria-hidden="true">'));
+    assert.ok(small.startsWith('<div class="proof-card face-island ink-dark face-only" aria-hidden="true">'));
     assert.equal(textOf(small), "");
     assert.ok(!small.includes('class="logo"'), "no mark");
     assert.equal(small.split('class="dot"').length - 1, islandDots().length, "the same face");

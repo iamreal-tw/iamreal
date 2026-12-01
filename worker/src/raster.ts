@@ -10,7 +10,7 @@
 // counted once (a stroke made of pieces, a glyph whose contours overlap);
 // one that goes round the other way takes away (the hole of a ring, of a
 // glyph). So a shape made of pieces gives each the same direction
-// (`outward`), and a hole the other (`reversed`).
+// (`outward`), and a hole the other.
 
 /** A point, in pixels: x to the right, y down. */
 export interface Point {
@@ -43,11 +43,6 @@ export function outward(o: Outline): Outline {
   return area2(o) < 0 ? [...o].reverse() : o;
 }
 
-/** The outline going round anticlockwise on the screen: a hole in an `outward` one. */
-export function reversed(o: Outline): Outline {
-  return area2(o) > 0 ? [...o].reverse() : o;
-}
-
 /** How many straight pieces an arc or a curve of this length in pixels is drawn with: none longer than a pixel and a half. */
 const pieces = (length: number): number => Math.max(4, Math.ceil(length / 1.5));
 
@@ -76,11 +71,6 @@ export function roundedRect(x: number, y: number, w: number, h: number, r: numbe
     }
   }
   return out;
-}
-
-/** A border `width` wide just inside a rectangle with corners of radius `r`: its outer edge clockwise and its inner edge the other way (two outlines of one shape). */
-export function roundedRectBorder(x: number, y: number, w: number, h: number, r: number, width: number): Outline[] {
-  return [outward(roundedRect(x, y, w, h, r)), reversed(roundedRect(x + width, y + width, w - 2 * width, h - 2 * width, Math.max(0, r - width)))];
 }
 
 /** A line through `points`, `width` wide, with round ends and joins: a piece for each segment and a circle at each point, all clockwise. */
@@ -178,8 +168,8 @@ export class Canvas {
     for (let filled = 3; filled < this.rgb.length; filled *= 2) this.rgb.copyWithin(filled, 0, Math.min(filled, this.rgb.length - filled));
   }
 
-  /** Lays `colour` over every pixel by how much of it the shape's outlines cover, times `opacity`. */
-  fill(outlines: readonly Outline[], c: Colour, opacity = 1): void {
+  /** Lays `colour` over every pixel by how much of it the shape's outlines cover. */
+  fill(outlines: readonly Outline[], c: Colour): void {
     const points = outlines.flat();
     if (points.length === 0) return;
     const left = Math.floor(Math.min(...points.map((p) => p.x)));
@@ -202,7 +192,7 @@ export class Canvas {
       let sum = 0;
       for (let x = 0; x < w; x++) {
         sum += acc[y * w + x]!;
-        const cover = Math.min(1, Math.abs(sum)) * opacity;
+        const cover = Math.min(1, Math.abs(sum));
         const px = x + ox;
         if (cover < 1 / 512 || px < 0 || px >= this.width) continue;
         const at = ((y + top) * this.width + px) * 3;

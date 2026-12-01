@@ -3923,7 +3923,7 @@ body.proof .claim .proof-card {
   max-width: 600px;
 }
 
-/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 記號): right under
+/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 島民證明卡): right under
    the card, amber words on a light amber field with a thick amber line at the left, as wide as the card. */
 body.proof .stale {
   max-width: 600px;

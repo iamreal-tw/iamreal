@@ -184,12 +184,13 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 }
 
 /**
- * The face alone, with no words and no mark: a small card beside a comment
- * or in a row of cards (the home page, /why), too small for its words to be
- * read. A drawing only, so a screen reader passes it.
+ * The face alone, with no words and no mark: for a small card beside a
+ * comment or in a row of cards, too small for its words to be read (the home
+ * page and /why are to draw these: #717, #721). A drawing only, so a screen
+ * reader passes it.
  */
 export function cardFace(face: CardFace = ISLAND_FACE): Html {
-  return html`<div class="proof-card face-${face.name} ink-${face.ink} blank" aria-hidden="true">
+  return html`<div class="proof-card face-${face.name} ink-${face.ink} face-only" aria-hidden="true">
 ${faceLayer(face)}
 </div>`;
 }
