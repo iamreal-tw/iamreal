@@ -92,7 +92,7 @@ function staleLine(card: PageCard, today: number): Html {
 }
 
 /** The two facts checked on the day of the last card proof, each after a check mark (proof-page.md, section 3). */
-export const CHECKED_FACTS = ["本國國民的自然人憑證，有效", "在 Threads 只對應這個帳號"] as const;
+const CHECKED_FACTS = ["本國國民的自然人憑證，有效", "在 Threads 只對應這個帳號"] as const;
 
 /**
  * Section 3 of one card: the last card proof, the two facts checked that
@@ -140,12 +140,16 @@ ${INTRO.map((line) => html`<p>${line}</p>`)}
 <p>${MINE_BUTTON}</p>
 </section>`;
 
-/** proof-page.md section 4, block 2: at the bottom, under both columns on a desktop. */
-function bottom(shortId: string): Html {
+/**
+ * proof-page.md section 4, block 2: at the bottom, under both columns on a
+ * desktop. A short ID of several cards has it without the button (section
+ * 6), when one of them has an account.
+ */
+function bottom(shortId: string, button: boolean): Html {
   return html`<section class="bottom">
 <p><a class="to-check" href="/check">完整的檢查方法</a></p>
-<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
-<p>${MINE_BUTTON}</p>
+<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>${button ? html`
+<p>${MINE_BUTTON}</p>` : new Html("")}
 </section>`;
 }
 
@@ -228,7 +232,7 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
   let content: Html;
   if (cards.length === 1 && currentOf(cards[0]!) !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${WHAT}\n`)}\n${bottom(shortId)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${WHAT}\n`)}\n${bottom(shortId, true)}`;
   } else if (cards.length === 1) {
     content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""))}\n${ABOUT}`;
   } else {
@@ -243,7 +247,7 @@ ${cards.map(
 ${cardSections(site, card, shortId, today, true, new Html(""))}
 </article>`,
 )}
-${ABOUT}`;
+${cards.some((card) => currentOf(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
   }
   return { title: titleOf(cards), kind: "proof", content, ...(image === undefined ? {} : { image }) };
 }

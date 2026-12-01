@@ -4048,6 +4048,13 @@ body.proof .bottom p:last-child {
   margin: 24px 0 0;
 }
 
+/* A short ID of several cards: the small links, then right under them the one line, with no second line across. */
+body.proof .bottom + .about {
+  margin-top: 40px;
+  padding-top: 0;
+  border-top: 0;
+}
+
 body.proof .about p,
 body.proof-missing .about p {
   max-width: var(--measure);
@@ -4609,8 +4616,8 @@ body.account-not-a-name .title {
     padding-bottom: 24px;
   }
 
-  /* On a phone one under another, in this order: the account, the profile, then what only grows, so that it pushes
-     nothing down (proof-page.md, account-page.md). */
+  /* On a phone one under another, in this order: the account (on the page of a card, the card and what this is under
+     it), the profile, then what only grows, so that it pushes nothing down (proof-page.md, account-page.md). */
   body.proof .first,
   body.proof .first:has(.owner),
   body.account .first {

@@ -132,11 +132,11 @@ describe("the page of a card", () => {
     // The two lines of what this is are home.md's, each its own paragraph, right under the heading 這是什麼？ and above the button.
     const what = page.slice(page.indexOf('<section class="what">'), page.indexOf("</section>", page.indexOf('<section class="what">')));
     assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n${intro().map((l) => `<p>${l}</p>`).join("\n")}\n<p>${MINE_BUTTON}</p>\n`);
-    // Right under the card (and its amber line, and the place of the face's credit, which the default face has none of):
-    // what this is comes before the profile.
-    assert.ok(page.includes('</section>\n<section class="what">'), "what this is right after the claim");
+    // Right under the card: the default face has no one to credit, so nothing comes between the card and what this is
+    // (proof-page.md section 1, 署名); what this is comes before the profile.
+    const shown = proofCard({ account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, { heading: "h1" }).text;
+    assert.ok(page.includes(`<section class="claim">\n${shown}\n</section>\n<section class="what">`), "the claim is the card alone, and what this is right after it");
     assert.ok(page.indexOf('<section class="what">') < page.indexOf('<section class="owner">'), "what this is before the profile");
-    assert.ok(!page.includes('class="credit"'), "the default face has no credit line");
     // 這是什麼？ and its button only once on the page: under the card; the button again at the bottom; no 認識島民證明.
     assert.equal(page.split(MINE_BUTTON).length - 1, 2, "我也要一張島民證明 twice, both to the home page");
     assert.ok(!page.includes(ABOUT_LINK), "the line of the three other cases is not on the page of a card with an account");
@@ -394,14 +394,16 @@ describe("the page of a card", () => {
       adviceLine(),
       ...copyLines(each, "7K2Q9FM4XD3A", "7K2Q9FM4XD3B"),
       ...copyLines(block("proof-page.md", "5. "), ...ordinal(1), "@alice", "@bob"),
+      ...copyLines(bottomBlock().slice(0, 2)),
       ...copyLines(otherCasesLine()),
     ]);
     const text = squash(visibleText(page));
     assert.equal(text.split(squash(copyLines(otherCasesLine())[0]!)).length - 1, 1, "the line of the three other cases once");
-    // Neither block of section 4: no 這是什麼？, no button, no small links.
-    notOnPage(page, whatIsBlock()[0]!, intro()[1]!, bottomBlock()[0]!, "更新島民證明", "我也要一張島民證明");
+    assert.equal(text.split(squash(bottomBlock()[0]!)).length - 1, 1, "the small links once, after the last card");
+    // No 這是什麼？ and no button: one card of the two has an account, so the small links stay, without the button.
+    notOnPage(page, whatIsBlock()[0]!, intro()[1]!, "我也要一張島民證明");
     wantPreview(page, specialTitles()[1]!, "島民證明 iamreal.tw");
-    noCheckSection("two cards", page);
+    noCheckSection("two cards", page, true);
     // Each card's heading is under the page's: h2.
     assert.ok(page.includes(`<h2 class="sr">${headingLine()}</h2>`) && !page.includes('<h1 class="sr">'), "a card's heading under the page's");
   });
