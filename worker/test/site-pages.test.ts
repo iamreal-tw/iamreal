@@ -804,7 +804,7 @@ describe("how it works", () => {
     assert.doesNotMatch(main, /<button|href="\/proof"/, "no button to get one");
     // What has to be true before the page is on the production site (#718).
     const before = copySection("how.md", "在正式網站上線的前提");
-    for (const words of ["資料網域", "正式的證明紀錄", "每天從第 1 筆重算的正式工作"]) assert.ok(before.includes(words), `how.md's prerequisites name ${words}`);
+    for (const words of ["資料網域", "正式的證明紀錄", "每天重算的正式工作"]) assert.ok(before.includes(words), `how.md's prerequisites name ${words}`);
     const { title, site, summary } = previewOf("how.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.ok(copySection("how.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "how.md gives the <title>");
