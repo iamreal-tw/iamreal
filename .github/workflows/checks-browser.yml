@@ -41,6 +41,7 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - circuits/package.json
+      - studio/package.json
       - .npmrc
       - .pnpmfile.cjs
       - package.json

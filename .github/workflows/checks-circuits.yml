@@ -41,6 +41,7 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - protocol/package.json
+      - studio/package.json
       - web/package.json
       - worker/package.json
       - .npmrc

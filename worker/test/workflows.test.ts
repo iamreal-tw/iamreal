@@ -72,6 +72,9 @@ test("the workflows keep to the rules", () => {
 });
 
 const D = "deploy-test.yml";
+/** The studio's deploy workflow (#767), and the token only its upload step has. */
+const S = "deploy-studio-test.yml";
+const STUDIO_SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}";
 const C = "checks.yml";
 const B = "checks-browser.yml";
 const I = "checks-ios.yml";
@@ -305,6 +308,21 @@ const CHANGES: Record<string, Change[]> = {
   "312 one more step in the circuits job": [replace(CIRCUITS_WORKFLOW, "      - name: pnpm test", "      - run: curl -o .zkID/x https://example.invalid/x\n        working-directory: circuits\n      - name: pnpm test")],
   "313 a step of the circuits job in another directory": [replace(CIRCUITS_WORKFLOW, "        working-directory: circuits\n        run: ./rebuild.sh", "        working-directory: circuits/fuzz\n        run: ./rebuild.sh")],
   "314 the circuits job with an env": [replace(CIRCUITS_WORKFLOW, "    timeout-minutes: ", "    env:\n      ZKID_CIRCOM_BUILD: /tmp/x\n    timeout-minutes: ")],
+  // The studio's deploy workflow (#767): the same two jobs, a token of its own.
+  "320 the studio's deploy holding the back end's token": [replace(S, STUDIO_SECRET, SECRET)],
+  "321 the back end's deploy holding the studio's token": [replace(D, SECRET, STUDIO_SECRET)],
+  "322 the studio's build job holding the token": [replace(S, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          CLOUDFLARE_API_TOKEN: ${STUDIO_SECRET}\n`)],
+  "323 a step of the repository's code before the studio's upload": [replace(S, "      - name: Upload to iamreal-studio-test\n", "      - run: node --experimental-strip-types scripts/build-deploy.ts out\n        working-directory: studio\n      - name: Upload to iamreal-studio-test\n")],
+  "324 the studio's upload from the back end's directory, with the back end's bindings": [replace(S, "        working-directory: studio\n        env:", "        working-directory: worker\n        env:")],
+  "325 the studio's upload bundling again": [replace(S, " --no-bundle --config wrangler.jsonc", " --config wrangler.jsonc")],
+  "326 the studio's upload reading a .env file of the checkout": [replace(S, " --experimental-provision=false --env-file=/dev/null", " --experimental-provision=false")],
+  "327 the studio's wrangler installed with install scripts": [replace(S, "--ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio", "--filter iamreal-studio")],
+  "328 the studio deployed by a pull request": [replace(S, "on:\n  push:\n    branches:\n      - main\n", "on:\n  pull_request:\n")],
+  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "330 the studio's deploy allowed to restore caches": [replace(S, "cache-mode: none\n", "cache-mode: read\n")],
+  "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
+  "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
+  "333 the studio's deploy with write permissions": [replace(S, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
 };
 
 // Spaces outside ASCII. libyaml takes none of them for a space, so a line that starts with them and
@@ -1587,9 +1605,9 @@ test("every check that runs pnpm install at the root runs when a package of the 
   }
 });
 
-test("the typescript check runs when anything it uses changes: every file and directory the sources of protocol/, worker/ and web/ name is in its list", () => {
+test("the typescript check runs when anything it uses changes: every file and directory the sources of protocol/, worker/, studio/ and web/ name is in its list", () => {
   const list = CHECK_PATHS.typescript!;
-  const { paths, goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "web"));
+  const { paths, goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "studio", "web"));
   for (const p of ["protocol", "spec/vectors", "design/copy", "crl/testdata", "web/README.md", "crl/README.md", "android/gradle/wrapper", "ios/Tests", ".github/workflows", "circuits"]) assert.ok(paths.has(p), `the check found ${p}: ${[...paths].join(", ")}`);
   assert.ok(goPackages.has("./verifier") && goPackages.has("./cmd/iamreal-crl") && goPackages.has("./prooflog"), `the check read the Go commands: ${[...goPackages].join(", ")}`);
   assert.deepEqual(
@@ -1618,7 +1636,7 @@ test(
   () => {
     assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this check must run here");
     const list = CHECK_PATHS.typescript!;
-    const { goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "web"));
+    const { goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "studio", "web"));
     const dirs = goDirectories([...goPackages]);
     for (const d of ["verifier", "cmd/iamreal-verify", "cmd/iamreal-crl", "crl", "prooflog"]) assert.ok(dirs.includes(d), `the check found ${d}`);
     const named = namedByGo(trackedFiles(...dirs).filter((f) => dirs.includes(dirname(f))));

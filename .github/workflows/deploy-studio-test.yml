@@ -1,0 +1,100 @@
+# Deploys the test site's studio for designers (the Worker
+# iamreal-studio-test, test-studio.iamreal.tw) with each push to main
+# (ADR-0029). The studio is a Worker of its own (studio/), apart from the
+# back end, so it is deployed by a workflow of its own and with a token of
+# its own: this one holds no token of the back end, and deploy-test.yml none
+# of the studio. studio/README.md has the details; worker/test/workflows.ts
+# holds this file's two jobs, exactly, and worker/test/workflows.test.ts
+# checks this file against them.
+#
+# "build" has no token. It runs the repository's code:
+# studio/scripts/build-deploy.ts makes the deploy build of the Worker (a
+# wrangler dry run) and checks it (its bindings are the studio's own and no
+# other, it holds nothing of the test build), then hands it on as an
+# artifact.
+#
+# "deploy" uploads that build as it is. Only its last step has the token
+# (the repository's CLOUDFLARE_API_TOKEN_STUDIO_TEST and
+# CLOUDFLARE_ACCOUNT_ID). Before that step the job runs the pinned actions,
+# npm installing pnpm before the repository is checked out, and pnpm
+# installing the packages of the lockfile with no install script and no
+# .pnpmfile.cjs; it runs no script of the repository. What it still trusts:
+# the pinned actions; pnpm 10.16.1 as npm's registry serves it (no hash is
+# checked); the packages of pnpm-lock.yaml, wrangler among them, as
+# pnpm-workspace.yaml and the lockfile describe them; and studio/wrangler.jsonc,
+# which wrangler reads when it uploads (it has no build command: wrangler
+# would run it).
+name: deploy-studio-test
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
+# cache-mode; .github/README.md).
+cache-mode: none
+
+# One deploy at a time, the newest last; a running one is not stopped halfway.
+concurrency:
+  group: deploy-studio-test
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - run: pnpm install --frozen-lockfile
+      - name: Build the studio's Worker, and check the build
+        working-directory: studio
+        run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-build
+          path: ${{ runner.temp }}/studio-build
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Node and pnpm before the checkout: no file of the repository (an .npmrc) is there yet.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      # studio/wrangler.jsonc has the bindings; the lockfile has wrangler.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install wrangler
+        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: studio-build
+          path: ${{ runner.temp }}/studio-build
+      # The build's index.js as it is (--no-bundle), with the bindings of studio/wrangler.jsonc. The
+      # arguments are uploadArgs of studio/scripts/deploy.ts; --env-file=/dev/null keeps wrangler
+      # from loading a .env file of the checkout.
+      - name: Upload to iamreal-studio-test
+        working-directory: studio
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/studio-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null

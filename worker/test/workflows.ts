@@ -71,6 +71,7 @@
 //   printable ASCII is now a problem, and only the ASCII space (0x20) counts
 //   as a space here.
 import { uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
+import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
 export type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -258,6 +259,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "circuits/package.json",
+  "studio/package.json",
   ...ROOT_FILES_PATHS,
   ".github/workflows/checks-browser.yml",
 ];
@@ -297,6 +299,7 @@ export const CIRCUITS_PATHS: readonly string[] = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "protocol/package.json",
+  "studio/package.json",
   "web/package.json",
   "worker/package.json",
   ...ROOT_FILES_PATHS,
@@ -710,6 +713,61 @@ export const DEPLOY_JOBS: YamlMap = {
         "working-directory": "worker",
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
         run: UPLOAD,
+      },
+    ],
+  },
+};
+
+/**
+ * The studio's deploy workflow (studio/README.md, "部署"; #767): the designers'
+ * studio is a Worker of its own (studio/), deployed by a workflow of its
+ * own, with a token of its own (ADR-0029: a token to a Worker), so that
+ * neither Worker's deploy holds the other's token or waits on the other's
+ * build. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
+ * has no token and runs the repository's code (studio/scripts/build-deploy.ts),
+ * "deploy" runs none before its last step, which alone has the token.
+ */
+export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
+export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
+const STUDIO_BUILD_ARTIFACT: YamlMap = { name: "studio-build", path: "${{ runner.temp }}/studio-build" };
+
+/** The line of the studio's upload step: the arguments of `uploadArgs` (studio/scripts/deploy.ts), with wrangler kept quiet. */
+export const STUDIO_UPLOAD = `${Object.entries(WRANGLER_QUIET)
+  .map(([k, v]) => `${k}=${v}`)
+  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`;
+
+/** The studio's deploy workflow's jobs, exactly. */
+export const STUDIO_DEPLOY_JOBS: YamlMap = {
+  build: {
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/checkout"),
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      { run: "pnpm install --frozen-lockfile" },
+      { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"' },
+      { uses: uses("actions/upload-artifact"), with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
+    ],
+  },
+  deploy: {
+    needs: "build",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      step("actions/checkout"),
+      {
+        name: "Install wrangler",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
+      },
+      { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
+      {
+        name: "Upload to iamreal-studio-test",
+        "working-directory": "studio",
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        run: STUDIO_UPLOAD,
       },
     ],
   },
@@ -1177,6 +1235,8 @@ export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
 
 /** The only lines of all the workflows with the word "secrets" in them, comments included. */
 export const SECRET_LINES: readonly string[] = [
+  "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
@@ -1279,11 +1339,12 @@ export const GO_PATHS: readonly string[] = [
   "design/copy/**",
   "circuits/package.json",
   "protocol/package.json",
+  "studio/package.json",
   "web/package.json",
   "worker/package.json",
 ];
 /**
- * The typescript job: the three packages, what their tests read, the Go
+ * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and the workflows, which test/workflows.test.ts reads. That is every
  * directory of the repository but docs/.
@@ -1292,6 +1353,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
   "protocol/**",
   "worker/**",
+  "studio/**",
   "web/**",
   "design/**",
   "spec/**",
@@ -1632,6 +1694,7 @@ export const WORKFLOW_FILES: readonly string[] = [
   "checks-circuits.yml",
   "checks-ios.yml",
   "checks.yml",
+  STUDIO_DEPLOY_WORKFLOW,
   "deploy-test.yml",
   REVERIFY_WORKFLOW,
   UPLOAD_ANDROID_TEST_WORKFLOW,
@@ -1696,6 +1759,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === STUDIO_DEPLOY_WORKFLOW) {
+      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (!same(doc.concurrency, { group: STUDIO_DEPLOY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${STUDIO_DEPLOY_GROUP}, one run at a time and none cancelled`);
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, STUDIO_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === REVERIFY_WORKFLOW) {
@@ -1802,7 +1872,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         if ((s.uses === undefined) === (s.run === undefined)) sp("not exactly one of uses and run");
-        if (s["working-directory"] !== undefined && !["protocol", "worker", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, web, device-core, android, ios, circuits");
+        if (s["working-directory"] !== undefined && !["protocol", "worker", "studio", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, studio, web, device-core, android, ios, circuits");
         if (s.uses !== undefined) {
           const action = Object.keys(ACTIONS).find((a) => s.uses === uses(a));
           if (!action) sp(`an action not in the list: ${JSON.stringify(s.uses)}`);
