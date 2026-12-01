@@ -24,6 +24,7 @@ const ORIGINAL_OTF = join(DESIGN_DIR, "fonts", "GenRyuMin2TW-B.otf");
  */
 const NOT_IN_TYPEFACE: Readonly<Record<string, string>> = {
   "▸": "card-proof.md, the mark before the two questions of step 1",
+  "☑": "proof-page.md, the check mark before each of the two facts checked on the day of the last card proof (section 3), drawn on the page (layout.ts, TICK_SVG)",
   "✕": "hang.md, the mark at the top left of the screen of the links in Android's demonstration; check.md, the mark of a wrong domain in the picture of the third thing (第 3 塊)",
 };
 

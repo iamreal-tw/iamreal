@@ -8,9 +8,9 @@ import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
-import { type Document, type Site } from "./layout.ts";
+import { INTRO, TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
-import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
+import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
@@ -91,37 +91,94 @@ function staleLine(card: PageCard, today: number): Html {
   return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
+/** The two facts checked on the day of the last card proof, each after a check mark (proof-page.md, section 3). */
+const CHECKED_FACTS = ["本國國民的自然人憑證，有效", "在 Threads 只對應這個帳號"] as const;
+
 /**
- * Section 3 of one card: the last card proof, every valid record of the
- * card on Threads, newest first, and the two small lines for its holder.
- * On a card that gives its place to no account (section 5), the line of the
- * latest withdrawal comes under the last card proof instead, and the two
- * small lines are left out.
+ * Section 3 of one card: the last card proof, the two facts checked that
+ * day, every valid record of the card on Threads, newest first, and the
+ * advice. On a card that gives its place to no account (section 5), the
+ * line of the latest withdrawal comes under the last card proof instead,
+ * and the checked facts and the advice are left out: the account the second
+ * fact speaks of is gone.
  */
-function lastCardProofAndRecord(card: PageCard, shortId: string, today: number): Html {
+function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const rows = card.history.filter((row) => row.platform === PLATFORM);
   const giving = currentOf(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
-<p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${withdrawn === null ? new Html("") : html`
-<p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`}
+<p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
+    giving
+      ? html`
+<p class="checked">那一天檢查過：</p>
+<ul class="checks">
+${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
+</ul>`
+      : withdrawn === null
+        ? new Html("")
+        : html`
+<p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`
+  }
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
-<p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>
-<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>` : new Html("")}
+<p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>` : new Html("")}
 </section>`;
+}
+
+/** The button of proof-page.md section 4: to the home page, not into getting one (the home page says what it takes). */
+const MINE_BUTTON = html`<a class="button" href="/">我也要一張島民證明</a>`;
+
+/**
+ * proof-page.md section 4, block 1: what this is, right under the card, for
+ * whoever came from Threads not knowing; home.md's 〈兩行介紹〉, each line its
+ * own paragraph.
+ */
+const WHAT = html`<section class="what">
+<h2>這是什麼？</h2>
+${INTRO.map((line) => html`<p>${line}</p>`)}
+<p>${MINE_BUTTON}</p>
+</section>`;
+
+/**
+ * proof-page.md section 4, block 2: at the bottom, under both columns on a
+ * desktop. A short ID of several cards has it without the button (section
+ * 6), when one of them has an account.
+ */
+function bottom(shortId: string, button: boolean): Html {
+  return html`<section class="bottom">
+<p><a class="to-check" href="/check">完整的檢查方法</a></p>
+<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>${button ? html`
+<p>${MINE_BUTTON}</p>` : new Html("")}
+</section>`;
+}
+
+/** proof-page.md section 4, block 3: the one line at the bottom of the other three cases (sections 5, 6 and 8), once on the page; no button. */
+const ABOUT = html`<section class="about">
+<p>島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　<a href="/">認識島民證明</a></p>
+</section>`;
+
+/**
+ * The place of the line under the card that credits its face (proof-page.md,
+ * section 1, 署名): its name and who drew it, for a face that has someone to
+ * credit. No face has one yet (the default face has none; #733 writes the
+ * line), so there is no line, and no room is left for it.
+ */
+function credit(_face: CardFace): Html {
+  return new Html("");
 }
 
 /**
  * Sections 1 to 3 of one card, or section 5 for one that gives its place
- * to no account: in this order on a phone; on a desktop sections 1 and 2 in
- * the left column and section 3 in the right (pages.css). `nested` is one
- * of several cards: its heading is not the page's.
+ * to no account. On the page of one card with an account, `what` (section
+ * 4, block 1) comes right under the card, before the profile. In this
+ * order on a phone; on a desktop the card and what comes under it in the
+ * left column, the profile and section 3 in the right (pages.css).
+ * `nested` is one of several cards: its heading is not the page's.
  */
-function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean): Html {
+function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean, what: Html): Html {
   const account = currentOf(card);
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
   if (account === null) {
@@ -132,27 +189,22 @@ function cardSections(site: Site, card: PageCard, shortId: string, today: number
 <p class="ordinal">${ordinalOf(card)}</p>
 ${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
 </section>
-${lastCardProofAndRecord(card, shortId, today)}
+${lastCardProofAndRecord(card, today)}
 </div>`;
   }
   return html`<div class="first">
 <section class="claim">
-${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1" })}${staleLine(card, today)}
+${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1" })}${staleLine(card, today)}${credit(ISLAND_FACE)}
 </section>
-<section class="owner">
-<h2 class="ask">${profileLink(account)}上有這個連結，才代表 @${account} 承認本證明。</h2>
+${what}<section class="owner">
+<h2 class="ask">@${account} 的${profileLink(account)}上，有沒有這個連結？</h2>
 <p class="backlink">${site.host}/p/${shortId}</p>
 ${embed(account)}
+<p class="unless">如果沒有這個連結，代表 @${account} 沒有承認這張證明。</p>
 </section>
-${lastCardProofAndRecord(card, shortId, today)}
+${lastCardProofAndRecord(card, today)}
 </div>`;
 }
-
-/** proof-page.md, section 4: once on the page, after the last card. 認識島民證明 goes to the home page. */
-const MINE = html`<section class="mine">
-<p><b>這是什麼？</b>持有本國國民的自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。　<a href="/">認識島民證明</a></p>
-<p><a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a></p>
-</section>`;
 
 /**
  * What the link preview's image of the page of a short ID draws
@@ -180,8 +232,11 @@ export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null 
 export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"]): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   let content: Html;
-  if (cards.length === 1) {
-    content = cardSections(site, cards[0]!, shortId, today, false);
+  if (cards.length === 1 && currentOf(cards[0]!) !== null) {
+    // The page as an entry: what this is under the card, the small links and the button at the bottom.
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${WHAT}\n`)}\n${bottom(shortId, true)}`;
+  } else if (cards.length === 1) {
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""))}\n${ABOUT}`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     content = html`<section class="many">
@@ -191,11 +246,12 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
 ${cards.map(
   (card, i) => html`<article class="one-of-many">
 <p class="prefix">島民編號 <span class="id">${starts[i]!}</span> 開頭</p>
-${cardSections(site, card, shortId, today, true)}
+${cardSections(site, card, shortId, today, true, new Html(""))}
 </article>`,
-)}`;
+)}
+${cards.some((card) => currentOf(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
   }
-  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}`, ...(image === undefined ? {} : { image }) };
+  return { title: titleOf(cards), kind: "proof", content, ...(image === undefined ? {} : { image }) };
 }
 
 /**
@@ -209,6 +265,7 @@ export function proofMissing(site: Site, typed: string): Document {
 <p><span class="typed">${site.host}/p/${typed}</span> 沒有對到任何一張自然人憑證。請確認網址有沒有抄錯。</p>
 <p>如果你是從某個帳號的個人檔案點進來的，請留意這張島民證明並不存在。</p>
 <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
-</section>`;
+</section>
+${ABOUT}`;
   return { title: "找不到這張島民證明", kind: "proof-missing", content };
 }

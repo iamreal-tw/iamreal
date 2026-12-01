@@ -44,8 +44,6 @@
   --you: #BF2150;
   --you-hover: #A51A44;
   --stale: #8A5A00;
-  --stale-soft: #FFF1D6;
-  --stale-line: #E0A93B;
   --mark: #FFE45C;
   --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -3693,6 +3691,29 @@ body.account .first .card-list {
   grid-row: 1 / span 2;
 }
 
+/* The page of a card with an account (proof-page.md, at the top): on the left the card, then right under it what this is;
+   on the right the profile from the height of the card, then the last card proof and the record. Three rows: the card
+   alone sets the first, so what this is starts right under the card however tall the profile is; the profile spans the
+   first two, the record the third. */
+body.proof .first:has(.owner) {
+  grid-template-rows: auto auto 1fr;
+}
+
+body.proof .first .what {
+  grid-column: 1;
+  grid-row: 2 / span 2;
+}
+
+body.proof .first:has(.owner) .owner {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+body.proof .first:has(.owner) .last {
+  grid-column: 2;
+  grid-row: 3;
+}
+
 body.proof .title,
 body.account .title {
   font-size: var(--size-h3);
@@ -3842,24 +3863,107 @@ body.proof .one-of-many .first {
   margin-top: 24px;
 }
 
-/* What this is, and getting one's own (proof-page.md, section 4): under a line across the page, no box; no single
-   character left on the last line. 這是什麼？ in bold, as the start of the sentence. */
-body.proof .mine {
+/* What this is, under the card (proof-page.md, section 4, block 1): a small heading, the two lines, the button to the
+   home page; no box, as wide as the card. */
+body.proof .what {
+  max-width: 600px;
+}
+
+body.proof .what h2 {
+  margin: 0 0 12px;
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+}
+
+body.proof .what p {
+  margin: 0 0 8px;
+  text-wrap: pretty;
+}
+
+body.proof .what p:last-child {
+  margin: 20px 0 0;
+}
+
+/* The sentence under the profile (proof-page.md, section 2). */
+body.proof .owner .unless {
+  margin: 0;
+  max-width: var(--measure);
+  text-wrap: pretty;
+}
+
+/* The two facts checked on the day of the last card proof (proof-page.md, section 3; design/DESIGN.md, 記號): each
+   after a check mark in ink, a line drawing never filled. */
+body.proof .last .checked {
+  margin: 16px 0 6px;
+  color: var(--ink);
+}
+
+body.proof .last .checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+body.proof .last .checks li {
+  margin: 0 0 4px;
+  color: var(--ink);
+}
+
+body.proof .tick {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.4em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The bottom (proof-page.md, section 4, block 2; design/DESIGN.md, 版面): under a line across the page, under both
+   columns, 64 above and below: 完整的檢查方法, the links for the holder in small words, the button. And the one line at
+   the bottom of the other three cases (block 3), in its place. */
+body.proof .bottom,
+body.proof .about,
+body.proof-missing .about {
   margin-top: 64px;
   padding-top: 64px;
   border-top: 1px solid var(--line);
 }
 
-body.proof .mine p:first-child {
+body.proof .bottom p {
+  margin: 0 0 8px;
+}
+
+body.proof .bottom .yours {
+  line-height: var(--leading-small);
+}
+
+body.proof .bottom .yours a {
+  white-space: nowrap;
+}
+
+body.proof .bottom p:last-child {
+  margin: 24px 0 0;
+}
+
+/* A short ID of several cards: the small links, then right under them the one line, with no second line across. */
+body.proof .bottom + .about {
+  margin-top: 40px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+body.proof .about p,
+body.proof-missing .about p {
   max-width: var(--measure);
+  margin: 0;
   text-wrap: pretty;
 }
 
-body.proof .mine p:first-child b {
-  color: var(--ink);
-}
-
-body.proof .mine p:first-child a {
+body.proof .about a,
+body.proof-missing .about a {
   white-space: nowrap;
 }
 
@@ -3869,15 +3973,12 @@ body.proof .claim .proof-card {
 }
 
 /* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 島民證明卡): right under
-   the card, amber words on a light amber field with a thick amber line at the left, as wide as the card. */
+   the card, one line of amber words in bold, no field and no line beside it, as wide as the card. */
 body.proof .stale {
   max-width: 600px;
   margin: 16px 0 0;
-  padding: 10px 16px;
-  border-left: 4px solid var(--stale-line);
-  background: var(--stale-soft);
   color: var(--stale);
-  font-size: var(--size-small);
+  font-weight: 700;
   line-height: var(--leading-small);
   text-wrap: pretty;
 }
@@ -4449,9 +4550,10 @@ body.account-not-a-name .title {
     padding-bottom: 24px;
   }
 
-  /* On a phone one under another, in this order: the account, the profile, then what only grows, so that it pushes
-     nothing down (proof-page.md, account-page.md). */
+  /* On a phone one under another, in this order: the account (on the page of a card, the card and what this is under
+     it), the profile, then what only grows, so that it pushes nothing down (proof-page.md, account-page.md). */
   body.proof .first,
+  body.proof .first:has(.owner),
   body.account .first {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -4459,7 +4561,10 @@ body.account-not-a-name .title {
   }
 
   body.proof .first .claim,
+  body.proof .first .what,
+  body.proof .first:has(.owner) .owner,
   body.proof .first .owner,
+  body.proof .first:has(.owner) .last,
   body.proof .first .last,
   body.account .first .claim,
   body.account .first .owner,
@@ -4484,9 +4589,15 @@ body.account-not-a-name .title {
     margin-top: 28px;
   }
 
-  body.proof .mine {
+  body.proof .bottom,
+  body.proof .about,
+  body.proof-missing .about {
     margin-top: 40px;
     padding-top: 40px;
+  }
+
+  body.proof .what h2 {
+    font-size: var(--size-lead-phone);
   }
 
   body.proof .title,
@@ -4538,7 +4649,8 @@ body.account-not-a-name .title {
     margin-top: 56px;
   }
 
-  body.proof .mine .button {
+  body.proof .what .button,
+  body.proof .bottom .button {
     display: flex;
     width: 100%;
   }
