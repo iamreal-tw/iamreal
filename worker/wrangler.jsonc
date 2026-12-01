@@ -93,8 +93,8 @@
       ],
       // FEEDBACK_MAIL: the mail that tells the maintainers there is new feedback (ADR-0041; src/feedback-notice.ts;
       // README.md, "回饋"). The binding itself holds the one address it sends to and the one it sends from: whatever
-      // the Worker's code asks of it, it sends nothing else. On the account's paid plan Email Service sends to any
-      // address, verified or not (only the Workers Free plan holds it to verified ones): "destination_address" is what
+      // the Worker's code asks of it, it sends nothing else. Only the Workers Free plan is documented to send to
+      // verified addresses alone, and the account is on the paid plan: "destination_address" is what
       // holds it to the maintainers' one, the one the privacy page gives. The
       // one it sends from is on a subdomain the maintainer onboarded for sending, never iamreal.tw itself, whose null MX
       // and DMARC stay as they are. Both are FEEDBACK_NOTICE below too; the check of a deploy build holds the two to
