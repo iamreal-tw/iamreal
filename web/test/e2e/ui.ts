@@ -450,6 +450,8 @@ const items = (list: "read" | "progress") =>
     `[...document.querySelectorAll('[data-list="${list}"] [data-item]')].map((li) => ({ item: li.dataset.item, state: li.dataset.state, st: li.querySelector(".st").innerText, label: li.querySelector(".label").innerText, why: li.querySelector("[data-why]")?.innerText ?? "" }))`,
   );
 const READ_KEYS = ["component", "reader", "certificate", "check", "server", "crl"];
+/** Step 2's list is on the screen: not before 讀取卡片 is pressed; after, through a stop and another try (#738). */
+const readListShown = () => page.eval<boolean>(`(() => { const l = document.querySelector('[data-list="read"]'); return !!l && l.checkVisibility(); })()`);
 
 /** Records each state of step 2's list as it changes, in the page. */
 async function watchList(): Promise<void> {
@@ -780,6 +782,12 @@ async function toRead(o: { screenshots?: string } = {}): Promise<void> {
   check((await whereText()).includes(stepLine(2)), "step 2: 第 2 步，共 7 步");
   const list = await items("read");
   check(JSON.stringify(list.map((i) => i.item)) === JSON.stringify(READ_KEYS) && list.every((i) => i.state === "" && i.st === ""), `step 2: the six items, none started ${JSON.stringify(list.map((i) => i.state))}`);
+  check(!(await readListShown()), "step 2: before 讀取卡片 is pressed, the list is not on the screen");
+  check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.common.back, C.read.read_card]), `step 2: 上一步 and 讀取卡片 ${JSON.stringify(await buttonTexts())}`);
+  check(
+    await page.eval<boolean>(`[...document.querySelectorAll('main button')].every((b) => b.getBoundingClientRect().bottom <= innerHeight)`),
+    "step 2: before 讀取卡片 is pressed, the buttons are seen without scrolling",
+  );
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read`);
 }
 
@@ -788,12 +796,16 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   // samePage: step 1 is on the screen already (after 取消, 回到開頭 or the wait); no new page load.
   if (!o.samePage) await open();
   await toRead(o);
-  if (o.blockClicks) await blockedClick(C.read.read_card, "blocked window, reading the card");
+  if (o.blockClicks) {
+    await blockedClick(C.read.read_card, "blocked window, reading the card");
+    check(!(await readListShown()), "blocked window, reading the card: nothing was read, so no list");
+  }
   const signsBefore = componentCount("MakeSignature");
   const cardStates = cardStateCount();
   const r = await readCard();
   check(r.done, `the card was read; every item done ${r.item} ${r.why} ${r.message}`);
   const list = await items("read");
+  check(await readListShown(), "step 2: once 讀取卡片 is pressed, the list is on the screen");
   check(list.every((i) => i.state === "done" && i.st === C.common.done), `step 2: every item 完成 ${JSON.stringify(list.map((i) => i.st))}`);
   const seen = await listsSeen();
   check(seen.length > 2 && listInOrder(seen), `step 2: top to bottom, one at a time ${JSON.stringify(seen)}`);
@@ -1847,6 +1859,7 @@ await tryStep("step 3's 上一步: step 2 again, the card read again", async () 
   await waitStep("read", "step 2 again");
   const list = await items("read");
   check(list.every((i) => i.state === "") && (await buttons()).some((b) => b.text === C.read.read_card && !b.disabled), "step 2 again: nothing read, 讀取卡片 can be pressed");
+  check(!(await readListShown()), "step 2 again: the list is not on the screen until 讀取卡片 is pressed");
   await lastCardProofGone("step 3's 上一步", main);
   check((await readCard()).done, "read again");
   check(componentCount("GetUserCert") === reads + 1 && componentCount("MakeSignature") === signs, "the card read again; nothing signed");
@@ -2314,9 +2327,11 @@ await tryStep("再讀一次卡片 reads the card again", async () => {
   await toRead();
   const r1 = await readCard();
   check(!r1.done && r1.item === "reader", "an empty reader first");
+  check(await readListShown(), "stopped: the list stays on the screen, the reason under its item");
   component.card = main.spec();
   const r2 = await readCard(C.read.read_again);
   check(r2.done, "the card inserted, 再讀一次卡片: every item done");
+  check(await readListShown(), "再讀一次卡片: the list is still on the screen");
 });
 
 // Other cards: the same account declared by two cards; answers the page cannot read, or never got.

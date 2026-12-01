@@ -167,13 +167,9 @@ final class CardProofTests: XCTestCase {
             // as the step comes up.
             "示範：手機正面朝你，不用翻面。把自然人憑證貼到手機背面的上方，停住不動。",
             "停止播放",
-            // The buttons right under it, the list, all still to do, under them.
+            // The buttons right under it; no list until "感應卡片" is pressed (#738).
             "上一步",
             "感應卡片",
-            "連線",
-            "讀取卡片",
-            "檢查卡片",
-            "確認這張卡片沒有被停用",
         ])
 
         // Its button stops it, at rest with the card in place, and then plays it again; its three rounds over, as
