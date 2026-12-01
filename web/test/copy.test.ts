@@ -46,7 +46,7 @@ const EXAMPLES: Record<string, string> = {
   today: "2026-11-16",
   // done.recorded_on: the date of the record.
   date: "2026-11-16",
-  // done.hung: the link in the sentence.
+  // hang.look: the link in the sentence.
   open_proof: "打開你的島民證明",
   // confirm.stays, confirm.stays_withdraw: the words in bold.
   cannot_delete: "公開之後無法刪除",
