@@ -46,10 +46,17 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, deps{newVerifier, openArchive(crl.MOICAKeys)}))
 }
 
+// proofVerifier verifies the proof of a record and of a ballot.
+// *verifier.Verifier is one.
+type proofVerifier interface {
+	prooflog.ProofVerifier
+	prooflog.BallotVerifier
+}
+
 // deps makes the verifier and opens the CRL archive. Tests replace them to
 // use test issuer keys; the program uses only MOICA's.
 type deps struct {
-	verifier func(verifier.Config) (prooflog.ProofVerifier, error)
+	verifier func(verifier.Config) (proofVerifier, error)
 	// archive opens the archive directory dir: reading only its index if
 	// trustIndex, otherwise rebuilding the index from the files. When
 	// rebuilding, it also returns every difference between the index and
@@ -57,7 +64,7 @@ type deps struct {
 	archive func(files crlFiles, trustIndex bool, progress func(name string)) (prooflog.CRLArchive, []crl.IndexMismatch, error)
 }
 
-func newVerifier(cfg verifier.Config) (prooflog.ProofVerifier, error) { return verifier.New(cfg) }
+func newVerifier(cfg verifier.Config) (proofVerifier, error) { return verifier.New(cfg) }
 
 // openArchive opens an archive whose CRLs are checked under keys.
 func openArchive(keys func() ([]crl.NamedKey, error)) func(crlFiles, bool, func(string)) (prooflog.CRLArchive, []crl.IndexMismatch, error) {
@@ -118,15 +125,19 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	bb := fs.String("bb", "", "path of the `bb` 6.0.0 executable (required)")
 	crs := fs.String("crs", "", "`directory` holding "+verifier.CRSFile+" (required)")
 	timeout := fs.Duration("timeout", verifier.DefaultTimeout, "time one `bb verify` may take before the proof counts as rejected")
-	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test")
+	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test; with -ballots, whose vote scope strings")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
+	ballots := fs.String("ballots", "", "count a ballot log again instead of re-verifying a proof log: its `directory, URL or file` (- for standard input); see README.md, \"重算卡面票選的票數\"")
+	month := fs.String("month", "", "with -ballots: the `month` (YYYY-MM) of the ballot log's vote scope (required)")
+	resultFile := fs.String("result", "", "with -ballots: the result `file` to compare with the count; for a directory or URL, by default its "+prooflog.BallotResultFileName)
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
+		fmt.Fprintln(stderr, "       iamreal-verify -bb <bb> -crs <dir> -month <YYYY-MM> [flags] -ballots <ballot log directory | URL | file | ->")
 		fs.PrintDefaults()
 	}
 	var applyTestOptions func(*deps) error
@@ -158,6 +169,28 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	given := map[string]bool{} // the flags given on the command line
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if *ballots != "" {
+		// The flags of a proof log only.
+		for _, f := range []string{"card-state", "summary"} {
+			if given[f] {
+				fmt.Fprintf(stderr, "iamreal-verify: -%s goes with a proof log, not -ballots\n", f)
+				return exitError
+			}
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintln(stderr, "iamreal-verify: -ballots reads the ballot log it names: give it or a log file, not both")
+			return exitError
+		}
+		return runBallots(ballotArgs{
+			input: *ballots, month: *month, result: *resultFile, ballotLog: r,
+			cfg:        verifier.Config{BB: *bb, CRSDir: *crs, Timeout: *timeout},
+			archiveDir: *archiveDir, trustIndex: *trustIndex, data: *data, dataGiven: given["data"], asJSON: *asJSON,
+		}, stdout, stderr, d)
+	}
+	if given["month"] || given["result"] {
+		fmt.Fprintln(stderr, "iamreal-verify: -month and -result go with -ballots")
+		return exitError
+	}
 	// What to read: a log file or directory with -crl-archive, or else
 	// the published files at -data.
 	var input string
@@ -242,7 +275,6 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitError
 	}
 	files := crlFiles{dir: *archiveDir} // the CRL archive: the directory given, or what -data has
-	var archiveProblems []string
 	if crlSrc != nil {
 		made, cleanup, err := crlSrc.crlArchive(*trustIndex, stderr)
 		if err != nil {
@@ -252,7 +284,6 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		defer cleanup()
 		files = made
 	}
-	archive := files.dir
 	// Before the index is rebuilt, as it always was: a `bb` or a CRS that
 	// cannot be used is said before the minutes of rebuilding, and, now that
 	// the files of a URL are downloaded as the index is rebuilt, before
@@ -262,39 +293,10 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
 	}
-	var crls prooflog.CRLArchive = noArchive{}
-	var diffs []crl.IndexMismatch
-	switch {
-	case archive == "":
-		fmt.Fprintln(stderr, "iamreal-verify: no CRL archive (-crl-archive): no root is recognized, so check 3 (root) fails for every record that verifies")
-	case *trustIndex:
-		fmt.Fprintln(stderr, "iamreal-verify: trusting the CRL archive's index without checking it against the CRLs")
-	default:
-		fmt.Fprintln(stderr, "iamreal-verify: rebuilding the CRL archive's index from its CRLs")
-	}
-	if archive != "" {
-		progress := func(name string) { fmt.Fprintf(stderr, "iamreal-verify: CRL %s\n", name) }
-		if crls, diffs, err = d.archive(files, *trustIndex, progress); err != nil {
-			fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %v\n", err)
-			return exitError
-		}
-		// What reading the files found on the way (a file of a URL whose
-		// content is not what its name says): known only now that each was
-		// read as the index was rebuilt.
-		if files.problems != nil {
-			archiveProblems = files.problems()
-			for _, p := range archiveProblems {
-				fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %s\n", p)
-			}
-		}
-		// The rebuilt index is the one that counts (spec/revocation-tree.md,
-		// "Re-verifying with the index"): report every difference and go on.
-		for _, m := range diffs {
-			fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %s\n", m)
-		}
-		if len(diffs) > 0 {
-			fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %d difference(s) between %s and the CRL files; continuing with the index rebuilt from the files\n", len(diffs), crl.IndexFileName)
-		}
+	crls, archiveProblems, err := openCRLs(d, files, *trustIndex, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %v\n", err)
+		return exitError
 	}
 	var rep *prooflog.Report
 	if pub != nil && pub.broken != nil {
@@ -364,7 +366,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
 	}
-	if rep.Broken != nil || len(diffs) > 0 || len(archiveProblems) > 0 || len(dirProblems) > 0 {
+	if rep.Broken != nil || archiveProblems > 0 || len(dirProblems) > 0 {
 		return exitInvalid
 	}
 	for _, res := range rep.State.Records {
@@ -373,6 +375,48 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		}
 	}
 	return exitAllValid
+}
+
+// openCRLs opens the CRL archive files, if there is one, and says on stderr
+// how it is read. It returns the number of problems found: every difference
+// between the archive's index and its CRL files, and every file of a URL
+// whose content is not what its name says. The rebuilt index is the one that
+// counts (spec/revocation-tree.md, "Re-verifying with the index"), so with
+// problems the archive is still returned. An error means it could not be
+// opened. Without an archive no root is recognized.
+func openCRLs(d deps, files crlFiles, trustIndex bool, stderr io.Writer) (prooflog.CRLArchive, int, error) {
+	switch {
+	case files.dir == "":
+		fmt.Fprintln(stderr, "iamreal-verify: no CRL archive (-crl-archive): no root is recognized, so the root check fails for every record or ballot whose proof verifies")
+		return noArchive{}, 0, nil
+	case trustIndex:
+		fmt.Fprintln(stderr, "iamreal-verify: trusting the CRL archive's index without checking it against the CRLs")
+	default:
+		fmt.Fprintln(stderr, "iamreal-verify: rebuilding the CRL archive's index from its CRLs")
+	}
+	progress := func(name string) { fmt.Fprintf(stderr, "iamreal-verify: CRL %s\n", name) }
+	crls, diffs, err := d.archive(files, trustIndex, progress)
+	if err != nil {
+		return nil, 0, err
+	}
+	// What reading the files found on the way (a file of a URL whose
+	// content is not what its name says): known only now that each was
+	// read as the index was rebuilt.
+	var problems []string
+	if files.problems != nil {
+		problems = files.problems()
+		for _, p := range problems {
+			fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %s\n", p)
+		}
+	}
+	// Report every difference and go on.
+	for _, m := range diffs {
+		fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %s\n", m)
+	}
+	if len(diffs) > 0 {
+		fmt.Fprintf(stderr, "iamreal-verify: CRL archive: %d difference(s) between %s and the CRL files; continuing with the index rebuilt from the files\n", len(diffs), crl.IndexFileName)
+	}
+	return crls, len(diffs) + len(problems), nil
 }
 
 func readInput(name string) ([]byte, error) {

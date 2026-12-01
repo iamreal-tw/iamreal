@@ -48,6 +48,7 @@ func threeRecords(t *testing.T) []byte {
 type allVerify struct{}
 
 func (allVerify) VerifyRecord(*verifier.Record) error { return nil }
+func (allVerify) VerifyBallot(*verifier.Ballot) error { return nil }
 
 type everyRoot struct{}
 
@@ -58,9 +59,9 @@ func (everyRoot) CRLDates(string, string) ([]verifier.Date, error) {
 }
 
 // fakeDeps verifies with pv and opens every archive as crls.
-func fakeDeps(pv prooflog.ProofVerifier, crls prooflog.CRLArchive) deps {
+func fakeDeps(pv proofVerifier, crls prooflog.CRLArchive) deps {
 	return deps{
-		verifier: func(verifier.Config) (prooflog.ProofVerifier, error) { return pv, nil },
+		verifier: func(verifier.Config) (proofVerifier, error) { return pv, nil },
 		archive: func(crlFiles, bool, func(string)) (prooflog.CRLArchive, []crl.IndexMismatch, error) {
 			return crls, nil, nil
 		},
@@ -68,7 +69,7 @@ func fakeDeps(pv prooflog.ProofVerifier, crls prooflog.CRLArchive) deps {
 }
 
 // runWith runs the command on file with -crl-archive, unless crls is nil.
-func runWith(t *testing.T, file []byte, pv prooflog.ProofVerifier, crls prooflog.CRLArchive, extra ...string) (int, string, string) {
+func runWith(t *testing.T, file []byte, pv proofVerifier, crls prooflog.CRLArchive, extra ...string) (int, string, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "proof-log.jsonl")
 	os.WriteFile(path, file, 0o600)
