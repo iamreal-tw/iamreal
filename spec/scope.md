@@ -71,6 +71,47 @@ Retiring the scope voids the slots of every platform together (ADR-0017):
 the new version gives every card a new scoped ID, and every cardholder
 declares again on every platform. One platform cannot start over by itself.
 
+## Vote scopes
+
+The vote on card faces has one scope a month (ADR-0042). A ballot is made
+like a card proof, with the vote scope string as the first message the card
+signs ([`ballot.md`](ballot.md)).
+
+```
+vote_scope_string = name ":faces-" YYYY "-" MM ":0" padding      (exactly 31 bytes)
+name              = "iamreal" | "iamreal-test"
+YYYY "-" MM       = a month from 2026-12 to 2049-12, MM from 01 to 12
+padding           = "_", up to 31 bytes in total
+```
+
+| Ballot logs | Vote scope string of 2026-12 |
+|---|---|
+| Production | `iamreal:faces-2026-12:0________` |
+| Test | `iamreal-test:faces-2026-12:0___` |
+
+- **These are not scopes of a proof log.** The tables of "Accepted scopes"
+  do not list them, so a record in a vote scope string makes its line
+  malformed, in the production log and in a test log. Ballots are kept in
+  ballot logs, one per vote scope ([`ballot.md`](ballot.md)); nothing about
+  a vote is written to a proof log, and someone re-verifying a proof log
+  needs nothing of this section.
+- **One scope a month.** The month is the one in Taiwan. A card's scoped ID
+  in the vote scope of one month is unrelated to its scoped ID in the public
+  proof log and to its scoped ID in any other month
+  ([`scoped-id.md`](scoped-id.md)): a ballot cannot be matched with the
+  card's record, or with the same card's ballot of another month.
+- **The range says what is voted on**, `faces`, and the month. A second kind
+  of vote in the same month gets a range of its own.
+- **Every month from 2026-12 has its vote scope string**, the one the
+  format above gives for it: each month one more is in use, and none is
+  ever removed or respelled (ADR-0042). The table above writes out the
+  first month only. The last is 2049-12, the last month a challenge can be
+  dated in ([`challenge.md`](challenge.md)).
+- A production ballot log holds only ballots in `iamreal:…`, a test ballot
+  log only ballots in `iamreal-test:…`, and each ballot log only the ballots
+  of its one month.
+- In the proof a vote scope string is `scope_packed`, packed as below.
+
 ## Platforms
 
 A platform is the service an account is on. A proof log accepts records only
@@ -206,7 +247,10 @@ bound to the proof only through the declaration code.
 ## Test vectors
 
 [`vectors/scope.json`](vectors/scope.json): the accepted scope strings with
-their packed values; strings that are not accepted, with the reason;
+their packed values; strings that are not accepted, with the reason, among
+them vote scope strings; `vote_scopes`, the vote scope strings each kind of
+ballot log accepts, with their month and packed value, and strings it does
+not accept;
 platform IDs accepted and not accepted by each proof log, the accepted ones
 with their display name and `username` format; usernames valid and
 invalid for the format of each platform.
