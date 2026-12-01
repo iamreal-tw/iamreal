@@ -987,12 +987,6 @@ time {
   margin-top: 16px;
 }
 
-/* The short step 6: the link, the card's page, why. */
-[data-short="true"] .linkbox {
-  margin-top: 22px;
-  max-width: 420px;
-}
-
 .look {
   margin-top: 14px;
   font-weight: 700;
@@ -1073,30 +1067,29 @@ time {
   text-decoration: none;
 }
 
-.hang-steps {
-  margin: 14px 0 0;
-  padding-left: 1.4em;
-  font-size: 14px;
+.hang-thing + .hang-thing {
+  margin-top: 26px;
+}
+
+/* The two things, each a number and its words (card-proof.md, step 6): the number as the app draws it. */
+.step h4.hang-part {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: var(--size-body);
   line-height: var(--leading-small);
-}
-
-.hang-steps li + li {
-  margin-top: 6px;
-}
-
-.hung {
-  margin-top: 28px;
-  padding-top: 24px;
-}
-
-.hung-ask {
-  font-weight: 700;
   color: var(--ink);
 }
 
-.hung p + p {
-  margin-top: 6px;
+.hang-part .n {
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.hang-thing .small {
   font-size: 15px;
+  color: var(--text);
 }
 
 /* What the proof log recorded, where it is not what step 5 said. */
