@@ -58,7 +58,7 @@
 用 app 過卡時，app 會在手機上保存三項資料：一是它用過的廢止清冊的版本號，用途和網頁相同；二是開啟過卡提醒時，提醒的間隔、時刻和下次提醒的日期，關閉提醒時，這些設定隨即刪除；三是過卡裝置編號，產生 31 天後更換。前兩項不會傳送出去；過卡裝置編號在傳送使用統計和送出證明時都會帶著（見下方「Cookie 和使用統計」）。
 ```
 
-瀏覽器裡存的東西見 `web/src/storage.ts`（廢止清冊的版本號）、`web/src/counts.ts`（過卡裝置編號）和 ADR-0015。app 存的見 Android 的 `MainActivity.kt`（廢止清冊的版本號）、`reminder/Phone.kt`（提醒），過卡裝置編號存在 `MainActivity.kt`、31 天換新的在 `flow/Counts.kt`，iOS 的 `CRLNumbers.swift`、`Reminder.swift`、`Counts.swift`（過卡裝置編號）；提醒是手機自己排的通知，不經過維護者（#297）。「你自己附在回饋裡的除外」：回饋的內文和截圖會送到伺服器，裡面可能有姓名（下方「回饋」）；第 13 段內政部那一條同樣補上。
+瀏覽器裡存的東西見 `web/src/storage.ts`（廢止清冊的版本號）、`web/src/counts.ts`（過卡裝置編號）和 ADR-0015。app 存的見 Android 的 `MainActivity.kt`（廢止清冊的版本號）、`reminder/Phone.kt`（提醒），過卡裝置編號存在 `MainActivity.kt`、31 天換新的在 `flow/Counts.kt`，島民證明公開的內容在 `home/KeptProofs.kt`、`home/StoredProof.kt`（app 自己的偏好設定檔和資料夾裡的一張圖，`AndroidManifest.xml` 設了不進備份），iOS 的 `CRLNumbers.swift`、`Reminder.swift`、`Counts.swift`（過卡裝置編號）、`KeptProof.swift`（島民證明公開的內容，Application Support 裡設了排除備份的檔案）；提醒是手機自己排的通知，不經過維護者（#297）。第四項照 ADR-0016「app 在手機上留下什麼」和 #736 第 6、7 點；app 拿它的兩個請求（`docs/api/card-proof.md`「`POST /api/v1/card-page`」「`POST /api/v1/card-image`」）短編號放在請求的內容裡，不寫連線紀錄（ADR-0022）。「你自己附在回饋裡的除外」：回饋的內文和截圖會送到伺服器，裡面可能有姓名（下方「回饋」）；第 13 段內政部那一條同樣補上。
 
 ## 4. 持卡人：送出並公開的資料
 
