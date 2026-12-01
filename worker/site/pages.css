@@ -860,14 +860,6 @@ body.home .lede + .lede {
   margin-top: 10px;
 }
 
-body.home .stress {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: var(--leading-h3);
-  color: var(--ink);
-}
-
 body.home .button.big {
   margin: 0;
   padding: 0 30px;
@@ -939,6 +931,11 @@ body.home .hero .in {
 
 body.home .hero .copy {
   max-width: 600px;
+}
+
+/* The headline's longer line, seven characters, stays one line where the column is too narrow for it at the headline's size. */
+body.home .hero .headline {
+  font-size: min(var(--size-h1), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 7.3));
 }
 
 body.home .hero .lede {
@@ -1833,7 +1830,6 @@ body.home .after {
     font-size: var(--size-h3-phone);
   }
 
-  body.home .stress,
   body.home .claim,
   body.home .tenets dt {
     font-size: var(--size-lead-phone);
@@ -1871,6 +1867,7 @@ body.home .after {
 
   body.home .hero .headline {
     order: 2;
+    font-size: calc((100vw - 2 * var(--gutter-phone)) / 9.3);
   }
 
   body.home .hero-figure {
@@ -1882,8 +1879,9 @@ body.home .after {
     margin-left: 0;
   }
 
+  /* As wide as the screen: a test site's longer address stays on one line. */
   body.home .hero-figure .profile {
-    width: 84%;
+    width: 100%;
   }
 
   body.home .hero-figure .proof-card {

@@ -561,7 +561,7 @@ describe("the home page", () => {
     assert.ok(qa.length > 0);
     // 監護宣告 is the law's word for a guardianship order, not the project's 宣告.
     const text = squash(visibleText(main.replace(qa, ""))).replaceAll("未受監護宣告", "");
-    for (const word of ["換一張", "要換", "換給", "換過", "宣告", "宣稱", "過卡", "掛上", "掛到", "零知識證明", "證明紀錄", "名額", "收回", "更換", "卡片只能"]) assert.ok(!text.includes(word), `the home page does not write ${word}`);
+    for (const word of ["換", "宣告", "宣稱", "過卡", "掛上", "掛到", "零知識證明", "證明紀錄", "名額", "收回", "更換", "卡片只能"]) assert.ok(!text.includes(word), `the home page does not write ${word}`);
   });
 
   test("the two numbers follow the proof log: a declaration, a withdrawal, and a last card proof 90 and 91 days ago", async () => {

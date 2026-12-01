@@ -11,7 +11,7 @@
 // The pages allow no inline style (README.md, "頁面送的標頭"), so whatever
 // is placed by a number (a dot, the ratio bar) is SVG, placed by its
 // attributes; the style sheet gives it its colours.
-import { dayOf } from "iamreal-protocol/date.ts";
+import { dayOf, formatDay } from "iamreal-protocol/date.ts";
 import { type Question, question } from "./faq.ts";
 import { type Html, html, thousands } from "./html.ts";
 import { type Document, NEEDS, type Site } from "./layout.ts";
@@ -165,7 +165,7 @@ ${EXAMPLE_CARD}
 <p class="caption">這份證明裡有 Threads 帳號名稱和島民編號，沒有你的姓名和身分證字號。</p>
 </div>
 <div class="public">
-<div class="log-mock" aria-hidden="true"><p class="log-title">所有島民證明</p><p class="row first"><time>2026-11-06</time>　<span>島民編號 <span class="id">${EXAMPLE.shortId}</span> 開頭</span></p><p class="row"><i></i><i class="end"></i></p><p class="row"><i class="mid"></i><i class="end"></i></p><p class="row"><i class="long"></i><i class="end"></i></p></div>
+<div class="log-mock" aria-hidden="true"><p class="log-title">所有島民證明</p><p class="row first"><time>${formatDay(EXAMPLE.checkedOn)}</time>　<span>島民編號 <span class="id">${EXAMPLE.shortId}</span> 開頭</span></p><p class="row"><i></i><i class="end"></i></p><p class="row"><i class="mid"></i><i class="end"></i></p><p class="row"><i class="long"></i><i class="end"></i></p></div>
 <div class="viewers" aria-hidden="true"><span class="phone"></span><span class="laptop-icon"></span><span class="window"></span></div>
 <div class="caption"><b>不需要信任我們，任何人都能自己驗證</b><ol class="checks"><li>1. 每一份證明都來自一張當時有效的自然人憑證</li><li>2. 一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次</li></ol></div>
 </div>

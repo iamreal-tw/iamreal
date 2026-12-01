@@ -87,7 +87,7 @@ test("how to check a proof is laid out in ink, text, secondary, line, soft and t
   // design/DESIGN.md, 顏色: a page where visitors judge an account; check.md, 示意圖. Its link is a link's colour, from the rule of every <a>, not from these.
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /body\.check\b/.test(m[1]!));
   assert.ok(rules.length > 10, "the sheet lays the page out");
-  const colours = new Set(rules.flatMap((m) => [...m[2]!.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((v) => v[1]!)).filter((name) => !/^--(font|size|weight|leading|gutter|section|column|max|measure|button|radius|min|focus|dot-pitch|pulse)/.test(name)));
+  const colours = new Set(rules.flatMap((m) => [...m[2]!.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((v) => v[1]!)).filter((name) => !/^--(font|size|weight|leading|gutter|section|column|max|measure|button|radius|min|focus|dot-pitch)/.test(name)));
   assert.deepEqual([...colours].filter((c) => !["--bg", "--ink", "--text", "--mute", "--line", "--soft"].includes(c)), []);
   assert.ok(colours.has("--ink"), "its lines and headings are in ink");
   assert.ok(colours.has("--soft"), "the pictures are on the soft grey");
