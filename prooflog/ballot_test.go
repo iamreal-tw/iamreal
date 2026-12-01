@@ -183,7 +183,7 @@ func checkFilesAndResult(t *testing.T, ballots []*verifier.Ballot, count prooflo
 	if !reflect.DeepEqual(gotFiles, wantFiles) {
 		t.Errorf("files %+v, want %+v", gotFiles, wantFiles)
 	}
-	if got := string(prooflog.ResultFile(vs, len(ballots), count, files)); got != wantResult {
+	if got := string(prooflog.BallotResultFile(vs, len(ballots), count, files)); got != wantResult {
 		t.Errorf("result file\n%s\nwant\n%s", got, wantResult)
 	}
 }

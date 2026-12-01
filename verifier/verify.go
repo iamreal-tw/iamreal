@@ -131,8 +131,8 @@ func productionModuli() map[string]*big.Int {
 }
 
 func publicInputs(r *Record, issuers map[string]*big.Int) (Circuit, []Field, error) {
-	return cardProofInputs(proofFields{r.Circuit, r.Issuer, r.SMTRoot, r.Challenge, r.ScopedID, r.ScopeString},
-		func() string { return DeclarationCode(r.ScopeString, r.Accounts, r.Challenge) }, issuers)
+	f := proofFields{circuit: r.Circuit, issuer: r.Issuer, smtRoot: r.SMTRoot, challenge: r.Challenge, scopedID: r.ScopedID, scopeString: r.ScopeString}
+	return cardProofInputs(f, DeclarationCodePacked(DeclarationCode(r.ScopeString, r.Accounts, r.Challenge)), issuers)
 }
 
 // proofFields are the fields a record and a ballot share, from which the
@@ -142,10 +142,10 @@ type proofFields struct {
 }
 
 // cardProofInputs rebuilds the public inputs of a card proof, in the
-// circuit's order, from f and the second message the card signed: the
-// declaration code of a record, the ballot code of a ballot. An error is a
-// Rejection.
-func cardProofInputs(f proofFields, code func() string, issuers map[string]*big.Int) (Circuit, []Field, error) {
+// circuit's order, from f and the packed second message the card signed:
+// the declaration code of a record, the ballot code of a ballot. An error is
+// a Rejection.
+func cardProofInputs(f proofFields, code Field, issuers map[string]*big.Int) (Circuit, []Field, error) {
 	c, ok := LookupCircuit(f.circuit)
 	if !ok {
 		return c, nil, reject("circuit %s is not accepted", f.circuit)
@@ -177,8 +177,7 @@ func cardProofInputs(f proofFields, code func() string, issuers map[string]*big.
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}
-	packed := pack31([]byte(code()))
-	inputs := append(limbs, root, currentTimeField(date), nullifier, scope, packed)
+	inputs := append(limbs, root, currentTimeField(date), nullifier, scope, code)
 	return c, inputs, nil
 }
 
@@ -199,8 +198,8 @@ func (v *Verifier) BallotPublicInputs(b *Ballot) (Circuit, []Field, error) {
 }
 
 func ballotInputs(b *Ballot, issuers map[string]*big.Int) (Circuit, []Field, error) {
-	return cardProofInputs(proofFields{b.Circuit, b.Issuer, b.SMTRoot, b.Challenge, b.ScopedID, b.ScopeString},
-		b.Code, issuers)
+	f := proofFields{circuit: b.Circuit, issuer: b.Issuer, smtRoot: b.SMTRoot, challenge: b.Challenge, scopedID: b.ScopedID, scopeString: b.ScopeString}
+	return cardProofInputs(f, BallotCodePacked(b.Code()), issuers)
 }
 
 // EncodePublicInputs writes public inputs the way bb reads them: each a

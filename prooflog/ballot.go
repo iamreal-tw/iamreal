@@ -164,10 +164,10 @@ func BallotLogFiles(ballots []*verifier.Ballot) []File {
 // a published ballot log.
 const BallotResultFileName = "result.json"
 
-// ResultFile writes the result file of the ballot log of vote scope vs
+// BallotResultFile writes the result file of the ballot log of vote scope vs
 // (spec/ballot.md, "The result file"): the number of its ballots, its count
 // and its published files.
-func ResultFile(vs verifier.VoteScope, ballots int, count BallotCount, files []File) []byte {
+func BallotResultFile(vs verifier.VoteScope, ballots int, count BallotCount, files []File) []byte {
 	var b bytes.Buffer
 	b.WriteString(`{"scope_string":"` + vs.String + `","ballots":` + strconv.Itoa(ballots))
 	b.WriteString(`,"cards":` + strconv.FormatUint(count.Cards, 10) + `,"faces":[`)
@@ -195,8 +195,10 @@ type BallotReport struct {
 	Ballots []*verifier.Ballot
 	Results []BallotResult // one per ballot, in the order of the file
 	Count   BallotCount
-	// ResultFile is the result file written from the count, with the files
-	// of the file cut as published.
+	// Files are the files of the published ballot log, cut from the
+	// ballots (BallotLogFiles).
+	Files []File
+	// ResultFile is the result file written from the count and Files.
 	ResultFile []byte
 }
 
@@ -216,6 +218,7 @@ func CheckBallotLog(data []byte, vs verifier.VoteScope, proofs BallotVerifier, c
 		rep.Results[i] = res
 	}
 	rep.Count = CountBallots(ballots, rep.Results)
-	rep.ResultFile = ResultFile(vs, len(ballots), rep.Count, BallotLogFiles(ballots))
+	rep.Files = BallotLogFiles(ballots)
+	rep.ResultFile = BallotResultFile(vs, len(ballots), rep.Count, rep.Files)
 	return rep, nil
 }

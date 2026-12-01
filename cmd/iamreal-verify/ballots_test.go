@@ -13,6 +13,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +280,25 @@ func TestBallotsDirectory(t *testing.T) {
 			}
 		})
 	}
+	// Over HTTP nothing is listed: a file after a missing one is found by
+	// asking for the names result.json lists.
+	t.Run("a missing file, over HTTP", func(t *testing.T) {
+		dir := ballotDir(t, without("0000000000001000.jsonl"), result)
+		srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+		defer srv.Close()
+		code, out, errOut := runBallotsWith(t, allVerify{}, "-ballots", srv.URL+"/")
+		if code != exitInvalid || !strings.Contains(out, "ballot log: broken: directory (0000000000002000.jsonl is not named by the number of ballots before it)") {
+			t.Errorf("exit %d\n%s\n%s", code, out, errOut)
+		}
+	})
+	t.Run("over HTTP", func(t *testing.T) {
+		srv := httptest.NewServer(http.FileServer(http.Dir(ballotDir(t, files, result))))
+		defer srv.Close()
+		code, out, errOut := runBallotsWith(t, allVerify{}, "-ballots", srv.URL+"/")
+		if code != exitAllValid || !strings.Contains(out, "result.json: the same as the count\n") {
+			t.Errorf("exit %d\n%s\n%s", code, out, errOut)
+		}
+	})
 	t.Run("no result.json", func(t *testing.T) {
 		code, out, errOut := runBallotsWith(t, allVerify{}, "-ballots", ballotDir(t, files, nil))
 		if code != exitInvalid || !strings.Contains(out, "result.json: missing\n") {

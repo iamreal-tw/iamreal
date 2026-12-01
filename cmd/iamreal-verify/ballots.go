@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,6 +37,7 @@ type ballotArgs struct {
 	archiveDir string
 	trustIndex bool
 	data       string
+	dataGiven  bool // -data is on the command line
 	asJSON     bool
 }
 
@@ -60,20 +63,24 @@ func runBallots(a ballotArgs, stdout, stderr io.Writer, d deps) int {
 	fmt.Fprintf(stderr, "iamreal-verify: counting the %s ballot log of %s (%s)\n", a.ballotLog, vs.Month(), vs.String)
 
 	// The ballot log: a directory (local or at a URL) with its result.json,
-	// or one file.
+	// or one file. The result file to compare is -result, or else the
+	// directory's result.json.
 	var data []byte
 	var broken *prooflog.Broken
 	cmp := comparison{name: "result file"}
 	var published []byte
-	if a.input != "-" && isDirOrURL(a.input) {
+	isDir := a.input != "-" && isDirOrURL(a.input)
+	if a.result != "" {
+		if published, err = os.ReadFile(a.result); err != nil {
+			return fail("-result: %v", err)
+		}
+	}
+	if isDir {
 		src, err := openSource(a.input)
 		if err != nil {
 			return fail("-ballots: %v", err)
 		}
 		fmt.Fprintf(stderr, "iamreal-verify: reading the ballot log directory at %s\n", src)
-		if data, broken, err = readBallotDir(src); err != nil {
-			return fail("%v", err)
-		}
 		if a.result == "" {
 			cmp.name = prooflog.BallotResultFileName
 			published, err = src.get(prooflog.BallotResultFileName, maxResultFile)
@@ -84,18 +91,22 @@ func runBallots(a ballotArgs, stdout, stderr io.Writer, d deps) int {
 				return fail("%v", err)
 			}
 		}
-	} else if data, err = readInput(a.input); err != nil {
-		return fail("%v", err)
-	}
-	if a.result != "" {
-		if published, err = os.ReadFile(a.result); err != nil {
-			return fail("-result: %v", err)
+		if data, broken, err = readBallotDir(src, resultFileNames(published)); err != nil {
+			return fail("%v", err)
 		}
-	} else if cmp.note == "" && cmp.name != prooflog.BallotResultFileName {
-		cmp.note = "none given, nothing compared"
+	} else {
+		if data, err = readInput(a.input); err != nil {
+			return fail("%v", err)
+		}
+		if a.result == "" {
+			cmp.note = "none given, nothing compared"
+		}
 	}
 
 	// The CRL archive: the directory given, or else the one of -data.
+	if a.archiveDir != "" && a.dataGiven {
+		return fail("-crl-archive and -data each give the CRL archive: give one, not both")
+	}
 	files := crlFiles{dir: a.archiveDir}
 	if a.archiveDir == "" {
 		src, err := openSource(a.data)
@@ -168,9 +179,10 @@ func isDirOrURL(s string) bool {
 // 1,000; lines are counted by LF, plus one for bytes after the last LF. A
 // directory that breaks this is broken with the code `directory`. Where the
 // source can list its files, a .jsonl file not read that way (after a
-// missing file, or named otherwise) breaks it too; over HTTP nothing is
-// listed, and the file names of result.json show what is missing.
-func readBallotDir(src source) ([]byte, *prooflog.Broken, error) {
+// missing file, or named otherwise) breaks it too. Over HTTP nothing is
+// listed: there, each name in listed (the files of the result file) that was
+// not read is asked for, and one that is there breaks the directory.
+func readBallotDir(src source, listed []string) ([]byte, *prooflog.Broken, error) {
 	broken := func(line uint64, format string, args ...any) ([]byte, *prooflog.Broken, error) {
 		return nil, &prooflog.Broken{Line: int(line), Code: codeDirectory, Err: fmt.Errorf(format, args...)}, nil
 	}
@@ -203,19 +215,51 @@ func readBallotDir(src source) ([]byte, *prooflog.Broken, error) {
 		}
 		data = append(data, b...)
 	}
-	names, listed, err := src.list(".")
+	names, canList, err := src.list(".")
 	if err != nil {
 		return nil, nil, err
 	}
-	if listed {
-		sort.Strings(names)
-		for _, n := range names {
-			if strings.HasSuffix(n, ".jsonl") && !read[n] {
-				return broken(0, "%s is not named by the number of ballots before it", n)
+	if !canList {
+		names = nil
+		for _, n := range listed {
+			if read[n] {
+				continue
+			}
+			_, err := src.get(n, maxProofLogFile)
+			switch {
+			case err == nil:
+				names = append(names, n)
+			case !errors.Is(err, errNotFound):
+				return nil, nil, err
 			}
 		}
 	}
+	sort.Strings(names)
+	for _, n := range names {
+		if strings.HasSuffix(n, ".jsonl") && !read[n] {
+			return broken(0, "%s is not named by the number of ballots before it", n)
+		}
+	}
 	return data, nil, nil
+}
+
+// ballotFileName is the name of a file of a published ballot log.
+var ballotFileName = regexp.MustCompile(`^[0-9]{16}\.jsonl$`)
+
+// resultFileNames returns the names of the ballot log files a result file
+// lists, read loosely; only names a file of a ballot log can have.
+func resultFileNames(published []byte) []string {
+	var p publishedResult
+	if json.Unmarshal(published, &p) != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range p.Files {
+		if ballotFileName.MatchString(f.Name) {
+			out = append(out, f.Name)
+		}
+	}
+	return out
 }
 
 // publishedResult is a result file read loosely, to say how it differs
@@ -277,7 +321,7 @@ func resultDifferences(published []byte, rep *prooflog.BallotReport, vs verifier
 		ours[f.Face] = f.Votes
 	}
 	sort.Strings(faces)
-	for _, f := range slicesCompact(faces) {
+	for _, f := range slices.Compact(faces) {
 		diff("votes of "+f, theirs[f], ours[f])
 	}
 	theirFiles := map[string]string{}
@@ -287,7 +331,7 @@ func resultDifferences(published []byte, rep *prooflog.BallotReport, vs verifier
 		names = append(names, f.Name)
 	}
 	ourFiles := map[string]string{}
-	for _, f := range prooflog.BallotLogFiles(rep.Ballots) {
+	for _, f := range rep.Files {
 		sum := sha256.Sum256(f.Data)
 		ourFiles[f.Name] = hex.EncodeToString(sum[:])
 		if _, ok := theirFiles[f.Name]; !ok {
@@ -295,7 +339,7 @@ func resultDifferences(published []byte, rep *prooflog.BallotReport, vs verifier
 		}
 	}
 	sort.Strings(names)
-	for _, n := range slicesCompact(names) {
+	for _, n := range slices.Compact(names) {
 		t, inTheirs := theirFiles[n]
 		o, inOurs := ourFiles[n]
 		switch {
@@ -309,17 +353,6 @@ func resultDifferences(published []byte, rep *prooflog.BallotReport, vs verifier
 	}
 	if len(out) == 0 {
 		out = append(out, "the same values, not written exactly as the template")
-	}
-	return out
-}
-
-// slicesCompact drops repeats from a sorted list.
-func slicesCompact(s []string) []string {
-	var out []string
-	for i, v := range s {
-		if i == 0 || v != s[i-1] {
-			out = append(out, v)
-		}
 	}
 	return out
 }
