@@ -125,15 +125,19 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	bb := fs.String("bb", "", "path of the `bb` 6.0.0 executable (required)")
 	crs := fs.String("crs", "", "`directory` holding "+verifier.CRSFile+" (required)")
 	timeout := fs.Duration("timeout", verifier.DefaultTimeout, "time one `bb verify` may take before the proof counts as rejected")
-	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test")
+	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test; with -ballots, whose vote scope strings")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
+	ballots := fs.String("ballots", "", "count a ballot log again instead of re-verifying a proof log: its `directory, URL or file` (- for standard input); see README.md, \"Ballot logs\"")
+	month := fs.String("month", "", "with -ballots: the `month` (YYYY-MM) of the ballot log's vote scope (required)")
+	resultFile := fs.String("result", "", "with -ballots: the result `file` to compare with the count; for a directory or URL, by default its "+prooflog.BallotResultFileName)
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
+		fmt.Fprintln(stderr, "       iamreal-verify -bb <bb> -crs <dir> -month <YYYY-MM> [flags] -ballots <ballot log directory | URL | file | ->")
 		fs.PrintDefaults()
 	}
 	var applyTestOptions func(*deps) error
@@ -165,6 +169,28 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	given := map[string]bool{} // the flags given on the command line
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if *ballots != "" {
+		// The flags of a proof log only.
+		for _, f := range []string{"card-state", "summary"} {
+			if given[f] {
+				fmt.Fprintf(stderr, "iamreal-verify: -%s goes with a proof log, not -ballots\n", f)
+				return exitError
+			}
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintln(stderr, "iamreal-verify: -ballots reads the ballot log it names: give it or a log file, not both")
+			return exitError
+		}
+		return runBallots(ballotArgs{
+			input: *ballots, month: *month, result: *resultFile, ballotLog: r,
+			cfg:        verifier.Config{BB: *bb, CRSDir: *crs, Timeout: *timeout},
+			archiveDir: *archiveDir, trustIndex: *trustIndex, data: *data, asJSON: *asJSON,
+		}, stdout, stderr, d)
+	}
+	if given["month"] || given["result"] {
+		fmt.Fprintln(stderr, "iamreal-verify: -month and -result go with -ballots")
+		return exitError
+	}
 	// What to read: a log file or directory with -crl-archive, or else
 	// the published files at -data.
 	var input string
