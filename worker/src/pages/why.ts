@@ -26,19 +26,26 @@ const COMMENTS = ["現在才知道，震驚到說不出話", "難怪最近越來
 /** The number of comments of each drawn thread; the style sheet gives each row's grey bar its own length. */
 const ROWS = 6;
 
-/** The three threads (why.md, 3.): its label, and the comments with a small card beside them; each one's are the one before's and more. */
-const THREADS: readonly { label: string; cards: readonly number[] }[] = [
+/** One drawn thread (why.md, 3.): its label, and which of its comments (from 0) have a small card beside them. */
+interface Thread {
+  readonly label: string;
+  readonly cards: readonly number[];
+}
+
+/** The three threads: each one's cards are the one before's and more. */
+const THREADS: readonly Thread[] = [
   { label: "現在", cards: [2] },
   { label: "更多人取得", cards: [0, 2, 4] },
   { label: "再更多", cards: [0, 1, 2, 4, 5] },
 ];
 
-const hidden = (kind: string): Html => html`<span class="${kind}" aria-hidden="true"></span>`;
+/** A drawn piece of the example post, an avatar or the grey bar of an account: empty, hidden from a screen reader. */
+const drawn = (kind: "avatar" | "who"): Html => html`<span class="${kind}" aria-hidden="true"></span>`;
 
-function thread(t: { label: string; cards: readonly number[] }): Html {
+function thread(t: Thread): Html {
   const rows = Array.from(
     { length: ROWS },
-    (_, i) => html`<li><span class="avatar"></span><span class="bar"></span>${t.cards.includes(i) ? html`<span class="mini">${cardFace()}</span>` : html`<span class="mini"></span>`}</li>`,
+    (_, i) => html`<li><span class="avatar"></span><span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace() : html``}</span></li>`,
   );
   return html`<div class="thread"><p class="label">${t.label}</p>
 <ul>
@@ -62,13 +69,13 @@ const CONTENT: Html = html`<section class="why">
 </div>
 <div class="side">
 <figure class="post">
-<div class="op">${hidden("avatar")}<div>
+<div class="op">${drawn("avatar")}<div>
 <p class="kind">一則「大家都不知道的真相」（示意）</p>
 <blockquote>我一直以為大家都知道○○背後是誰在出錢，沒想到知道的人這麼少。</blockquote>
 <p class="count">2,316 則留言</p>
 </div></div>
 <ul class="comments">
-${COMMENTS.map((c) => html`<li>${hidden("avatar")}<span class="said">${hidden("who")}${c}</span></li>`)}
+${COMMENTS.map((c) => html`<li>${drawn("avatar")}<span class="said">${drawn("who")}${c}</span></li>`)}
 </ul>
 <p class="count more">還有 2,313 則</p>
 </figure>

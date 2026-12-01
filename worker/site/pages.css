@@ -4097,10 +4097,6 @@ body.why-page .thread .mini {
   aspect-ratio: var(--card-ratio);
 }
 
-body.why-page .thread .mini .proof-card {
-  box-shadow: 0 1px 2px var(--mute);
-}
-
 body.why-page .grow figcaption {
   margin-top: 14px;
   font-size: var(--size-small);
@@ -4185,13 +4181,13 @@ body.why-page .button.big {
     font-size: var(--size-heading-phone);
   }
 
-  body.why-page .split,
-  body.why-page .tiers {
+  body.why-page .split {
     grid-template-columns: minmax(0, 1fr);
     gap: 40px;
   }
 
   body.why-page .tiers {
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     margin-top: 40px;
   }
@@ -4230,7 +4226,6 @@ body.why-page .button.big {
 
   body.why-page .thread .label {
     margin-bottom: 6px;
-    font-size: 13px;
   }
 
   body.why-page .thread ul {
@@ -4265,6 +4260,11 @@ body.why-page .button.big {
   body.why-page .closing {
     margin-top: 40px;
     font-size: var(--size-h3-phone);
+  }
+
+  /* A main button fills the width on a phone (DESIGN.md, 元件). */
+  body.why-page .button.big {
+    width: 100%;
   }
 }
 
