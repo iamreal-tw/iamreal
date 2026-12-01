@@ -404,7 +404,7 @@ struct Screens {
     }
 
     /// The server's limit of records of the card today (card-proof.md, 今天已經到了一天的上限): under
-    /// what the card declares, the sentence and the card's page; 重新掛上連結
+    /// what the card declares, the sentence and the card's page; 重新放上連結
     /// where the card declares an account the app can hang, and 回到開頭.
     /// Neither is the main button: the card proof goes no further today.
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
@@ -422,7 +422,7 @@ struct Screens {
         }
     }
 
-    /// 重新掛上連結 of 3 records today: the whole of step 6 for the
+    /// 重新放上連結 of 3 records today: the whole of step 6 for the
     /// accounts the card declares now (card-proof.md, 今天已經到了一天的上限,
     /// app). Out of the eight steps, and no record this time: no date, no
     /// notes of one. 上一步 back to step 4, 回到開頭 to step 1. `copied`,
@@ -700,7 +700,7 @@ struct Screens {
     /// Step 6: the link to the card's page, to put on the profile
     /// (card-proof.md, step 6 and its "app"). `single`: the one platform's
     /// name, as step 5 decided it. `copied`: the link was copied. `whole`:
-    /// the whole step also where the short one would do ("重新掛上連結"
+    /// the whole step also where the short one would do ("重新放上連結"
     /// was pressed), with 上一步 back to the short one. The same parts as the web page's, but for
     /// what only the page has: the QR code, and "現在可以拔出卡片。" (the
     /// panel said the card can be taken away when it signed). In the
@@ -737,7 +737,7 @@ struct Screens {
         }
         blocks += hungYet
         blocks += record(done, single: single)
-        // Reached from the short one by "重新掛上連結": back to it, beside the way on (card-proof.md, step 6, the short one).
+        // Reached from the short one by "重新放上連結": back to it, beside the way on (card-proof.md, step 6, the short one).
         let back = whole && hangIsShort(done, single: single) ? [Button(label: copy("common.back"), action: .back)] : []
         // One main button a screen (design/DESIGN.md): copying the link, here.
         return Screen(step: 6, blocks: blocks, buttons: back + [Button(label: copy("common.next"), action: .toRemind)], mainButton: false)
@@ -753,7 +753,7 @@ struct Screens {
     /// `accounts` on platforms the app knows and the card's page
     /// (card-proof.md, step 6, app): the title, why, the link, copying it
     /// and beside it the public page of each account, the demonstration,
-    /// the four steps. Step 6's, and 重新掛上連結's of step 4 on a day
+    /// the four steps. Step 6's, and 重新放上連結's of step 4 on a day
     /// with 3 records.
     private func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
         var blocks: [Block] = [

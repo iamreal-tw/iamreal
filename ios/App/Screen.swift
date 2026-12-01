@@ -310,7 +310,7 @@ enum Action: Equatable {
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
-    /// "收回對 @alice 的宣告" of step 4: the list without its accounts, to step 5.
+    /// "拿掉 @alice" of step 4: the list without its accounts, to step 5.
     case withdraw
     /// "改成別的帳號" of step 4: a field for another account.
     case toSwitch
@@ -348,9 +348,9 @@ enum Action: Equatable {
     /// The page of the account typed on a platform.
     case preview(String)
     case openSettings
-    /// "重新掛上連結": the whole of step 6 in the place of the short one.
+    /// "重新放上連結": the whole of step 6 in the place of the short one.
     case rehang
-    /// "重新掛上連結" of step 4 on a day with 3 records: the whole of step 6
+    /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6
     /// for the accounts the card declares now.
     case hangFromLimit
     /// From step 6 to step 7.

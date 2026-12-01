@@ -463,7 +463,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
         XCTAssertTrue(model.screen.texts.contains("複製證明連結"))
         XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
-        // Its 上一步: the short one again, and 重新掛上連結 the whole one again.
+        // Its 上一步: the short one again, and 重新放上連結 the whole one again.
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.step, 6)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["重新放上連結", "下一步"])
@@ -729,7 +729,7 @@ final class CardProofTests: XCTestCase {
     }
 
     /// The card has had its 3 card proofs today (card-proof.md, 今天已經到了一天的上限): step 4 drops the PIN as it comes
-    /// up, and offers the card's page, 重新掛上連結 and 回到開頭. 重新掛上連結 is the whole of step 6 for the account the
+    /// up, and offers the card's page, 重新放上連結 and 回到開頭. 重新放上連結 is the whole of step 6 for the account the
     /// card declares, out of the eight steps, with no record of today; its 上一步 goes back to step 4. Nothing is signed
     /// again or sent.
     func testThreeCardProofsTodayLeadToTheProofAndTheWholeStepSix() async throws {

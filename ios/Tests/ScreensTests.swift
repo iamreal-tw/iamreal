@@ -136,7 +136,7 @@ final class ScreensTests: XCTestCase {
         let short = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
         XCTAssertNotEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false, whole: true).page, short.page)
         XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, short.page)
-        // 3 records today: step 4 and the whole step 6 its 重新掛上連結 shows, and back with 上一步.
+        // 3 records today: step 4 and the whole step 6 its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
         XCTAssertEqual(screens.hangFromLimit(limit, copied: true).page, screens.hangFromLimit(limit, copied: false).page)
@@ -348,7 +348,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 重新掛上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
+    /// 重新放上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
     /// with no record of today (no date, no sentence of a new card), 上一步 back and 回到開頭 (card-proof.md, 今天已經到了一天的上限, app).
     func testTheWholeStepSixFromThreeRecordsToday() throws {
         let screen = screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: false)

@@ -689,7 +689,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
   if (only !== null) {
     const account = handle(only.platform, only.username);
-    const sw = only.kind === "switch" ? switchSentence(only) : null;
+    const sw = switchSentence(only);
     return {
       intro: empty ? c.intro_withdraw_all : c.intro_sentence,
       printed: { sentence: say(empty ? c.withdrawn : c.sentence, { platform: single!, account }), dated, unchanged: !empty && unchanged },

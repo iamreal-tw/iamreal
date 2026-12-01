@@ -908,7 +908,7 @@ export function startApp(o: AppOptions): void {
         view.linked ? el("p", { class: "public", attrs: { "data-linked": "" } }, ...view.linked.map(say)) : null,
         view.withdrawStays ? el("p", { class: "small", attrs: { "data-withdraw-stays": "" } }, c.withdraw_stays) : null,
         // More than one platform: as plain to see as the list, above the buttons, apart from the points below.
-        // With one, the first sentence says the account is made public.
+        // With one, the sentence printed above says what is made public.
         view.listedTogether ? el("p", { class: "public", attrs: { "data-listed-together": "" } }, c.listed_together) : null,
         // The points; the words that no record can be deleted in bold ink (confirm.cannot_delete).
         // Each point in one element: the list item is a grid of the dot and the words.
