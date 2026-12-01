@@ -31,6 +31,9 @@ pub struct Answer {
     /// The version of the card page's link preview, for the link the app
     /// suggests for sharing; `None` when it is not 1 to 64 of `0-9a-f`.
     pub card_image_version: Option<String>,
+    /// The permit to choose a face, held as it came and sent back with the
+    /// face chosen; `None` when it is not 1 to 128 of `0-9a-f` and `.`.
+    pub face_permit: Option<String>,
     /// `None`: the kinds are unknown.
     pub kinds: Option<Vec<PlatformKind>>,
 }
@@ -45,6 +48,10 @@ fn is_record_hash(s: &str) -> bool {
 
 fn is_card_image_version(s: &str) -> bool {
     (1..=64).contains(&s.len()) && is_lower_hex(s)
+}
+
+fn is_face_permit(s: &str) -> bool {
+    (1..=128).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f' | b'.'))
 }
 
 /// A list with one entry per platform: every element has a platform ID, a
@@ -93,6 +100,11 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         .and_then(Json::as_str)
         .filter(|version| is_card_image_version(version))
         .map(str::to_owned);
+    let face_permit = body
+        .get("face_permit")
+        .and_then(Json::as_str)
+        .filter(|permit| is_face_permit(permit))
+        .map(str::to_owned);
     let kinds = body
         .get("kinds")
         .and_then(Json::as_array)
@@ -103,6 +115,7 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         record_hash: record_hash.to_owned(),
         ordinal,
         card_image_version,
+        face_permit,
         kinds,
     })
 }

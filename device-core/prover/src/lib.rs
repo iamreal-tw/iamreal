@@ -877,18 +877,23 @@ pub unsafe extern "C" fn idc_min_app(
 ///   row, `platform`, `kind` and `username` are read.
 ///
 /// `*out` is `{"seq":138,"record_hash":"…","ordinal":42,
-/// "card_image_version":"5e3d92c8bbb9","kinds":[{"platform":
-/// "threads","kind":"first","username":"alice","account_cards":1}],
-/// "mismatches":[]}`:
+/// "card_image_version":"5e3d92c8bbb9","face_permit":"1795321800.6a…",
+/// "kinds":[{"platform":"threads","kind":"first","username":"alice",
+/// "account_cards":1}],"mismatches":[]}`:
 ///
 /// - `seq`, `record_hash`: the record's, or both null when nothing of the
 ///   answer is told (the body is not an answer with the two in their
-///   form). `ordinal`, `card_image_version` and `kinds` are null then too.
+///   form). `ordinal`, `card_image_version`, `face_permit` and `kinds` are
+///   null then too.
 /// - `ordinal`: the card's ordinal, for the text the app suggests for
 ///   sharing; null when it is not a count of at least 1.
 /// - `card_image_version`: the version of the card page's link preview,
 ///   for the link the app suggests for sharing (`?v=`); null when it is
 ///   not 1 to 64 characters of `0-9a-f`.
+/// - `face_permit`: the permit to choose a face for the card for 30
+///   minutes, which the app holds in memory as it is and sends back with
+///   the face chosen; null when it is not 1 to 128 characters of `0-9a-f`
+///   and `.`, or the server gave none.
 /// - `kinds`: what the server says the record is on each platform, in
 ///   ascending order of platform; null when they cannot be read.
 ///   `account_cards` is null when it is not a count.
@@ -928,6 +933,7 @@ pub unsafe extern "C" fn idc_records_response(
             "record_hash": answer.as_ref().map(|answer| answer.record_hash.as_str()),
             "ordinal": answer.as_ref().and_then(|answer| answer.ordinal),
             "card_image_version": answer.as_ref().and_then(|answer| answer.card_image_version.as_deref()),
+            "face_permit": answer.as_ref().and_then(|answer| answer.face_permit.as_deref()),
             "kinds": kinds.map(|kinds| {
                 kinds
                     .iter()
