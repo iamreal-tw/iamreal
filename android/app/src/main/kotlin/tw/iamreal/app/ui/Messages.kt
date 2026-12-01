@@ -299,8 +299,11 @@ internal class Messages(private val c: Copy) {
     }
 
     /** What step 5 writes under a row: what it does, and for a switch what it uses up. */
-    fun rowSentences(row: CardProof.Row): String = kind(row.platform, row.kind, row.username, row.current, row.previous) + when {
-        row.kind != "switch" -> ""
+    fun rowSentences(row: CardProof.Row): String = kind(row.platform, row.kind, row.username, row.current, row.previous) + (switchSentence(row) ?: "")
+
+    /** For a switch, what it uses up (confirm.uses_switch, confirm.uses_final_switch); null for any other row. */
+    private fun switchSentence(row: CardProof.Row): String? = when {
+        row.kind != "switch" -> null
         row.switchesLeft == 0 -> c.say("confirm.uses_final_switch")
         else -> c.say("confirm.uses_switch", "switches_left" to row.switchesLeft!!)
     }
@@ -310,39 +313,72 @@ internal class Messages(private val c: Copy) {
     /** One of the points under step 5's list; `strong`: the words of it in bold ink (confirm.cannot_delete). */
     class ConfirmPoint(val text: String, val strong: String?)
 
+    /**
+     * One platform: the sentence the card's page will show, printed as it is (confirm.sentence; confirm.withdrawn for
+     * the account withdrawn), the date and short ID under it (confirm.dated), and confirm.unchanged when nothing but the
+     * date changes.
+     */
+    class Printed(val sentence: String, val dated: String, val unchanged: String?)
+
     /** What step 5 says around the list ("5. 確認"). The same choices as confirmView of web/src/ui/messages.ts. */
     class ConfirmView(
         val intro: String,
+        /** One platform: the sentence printed in place of the list (no rows, no 日期 or 島民編號); null with several. */
+        val printed: Printed?,
+        /** One platform, a switch: confirm.linked and what it uses up, joined as card-proof.md writes them, as plain to see as the sentence, above the points. */
+        val linked: String?,
         /** confirm.withdraw_stays: several platforms, an account withdrawn, the list not empty. */
         val withdrawStays: String?,
         /** confirm.listed_together: several platforms, the list not empty. */
         val listedTogether: String?,
         val points: List<ConfirmPoint>,
-        /** By the whole list: the same words as the button of step 4 that led here. */
+        /** By what this card proof does: the same words as the button of step 4 that led here. */
         val button: String,
     )
 
     fun confirmView(q: CardProof.Consequence, status: CardProof.Status): ConfirmView {
         val single = onePlatform(status)
         val empty = q.accounts.isEmpty()
-        // The points name the platforms of the screens: the one, or each the app knows of the server's table.
-        val named = if (single != null) single else status.tablePlatforms.joinToString(c.say("confirm.platform_separator")) { Platforms.of(it)?.name ?: it }
-        val notIdentifiable = ConfirmPoint(c.say("confirm.not_identifiable", "platform" to named), null)
+        val unchanged = allUnchanged(q.rows.map { Triple(it.kind, it.username, it.current) })
         val cannotDelete = c.say("confirm.cannot_delete")
+        val points = if (empty) {
+            listOf(ConfirmPoint(c.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null), ConfirmPoint(c.say("confirm.holder_withdraw"), null))
+        } else {
+            listOf(ConfirmPoint(c.say("confirm.stays", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null), ConfirmPoint(c.say("confirm.holder"), null))
+        }
+        val only = if (single != null && q.rows.size == 1) q.rows[0] else null
+        if (only != null) {
+            val account = Platforms.handle(only.platform, only.username)
+            val linked = switchSentence(only)?.let { c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + it }
+            return ConfirmView(
+                intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro_sentence"),
+                printed = Printed(
+                    sentence = c.say(if (empty) "confirm.withdrawn" else "confirm.sentence", "platform" to single!!, "account" to account),
+                    dated = c.say("confirm.dated", "date" to q.today, "short_id" to status.shortId),
+                    unchanged = if (!empty && unchanged) c.say("confirm.unchanged") else null,
+                ),
+                linked = linked,
+                withdrawStays = null,
+                listedTogether = null,
+                points = points,
+                button = when {
+                    empty -> c.say("confirm.button_withdraw", "account" to account)
+                    unchanged -> c.say("confirm.button_refresh")
+                    only.kind == "switch" -> c.say("confirm.button_switch", "account" to account)
+                    else -> c.say("confirm.button_get")
+                },
+            )
+        }
         return ConfirmView(
-            intro = if (empty) c.say("confirm.intro_withdraw_all") else if (single != null) c.say("confirm.intro_public") else c.say("confirm.intro"),
-            withdrawStays = if (!empty && single == null && q.rows.any { it.kind == "withdraw" }) c.say("confirm.withdraw_stays") else null,
-            listedTogether = if (!empty && single == null) c.say("confirm.listed_together") else null,
-            points = if (empty) {
-                listOf(ConfirmPoint(c.say("confirm.history_stays"), null), notIdentifiable, ConfirmPoint(c.say("confirm.holder_later_withdraw"), null))
-            } else {
-                listOf(notIdentifiable, ConfirmPoint(c.say("confirm.holder_later", "platform" to named, "cannot_delete" to cannotDelete), cannotDelete))
-            },
+            intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro"),
+            printed = null,
+            linked = null,
+            withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" }) c.say("confirm.withdraw_stays") else null,
+            listedTogether = if (!empty) c.say("confirm.listed_together") else null,
+            points = points,
             button = when {
-                empty && single != null && q.rows.size == 1 -> q.rows[0].let { c.say("confirm.button_withdraw", "account" to Platforms.handle(it.platform, it.username)) }
                 empty -> c.say("confirm.button_withdraw_all")
-                allUnchanged(q.rows.map { Triple(it.kind, it.username, it.current) }) -> c.say("confirm.button_refresh")
-                single != null -> c.say("confirm.button_declare_single")
+                unchanged -> c.say("confirm.button_refresh")
                 else -> c.say("confirm.button_declare")
             },
         )
@@ -376,7 +412,7 @@ internal class Messages(private val c: Copy) {
         return c.say("done.changed")
     }
 
-    /** A row of "證明紀錄記下了這一筆": one platform of the record, as the server says it recorded it. */
+    /** A row of "公開的是這一筆": one platform of the record, as the server says it recorded it. */
     class DoneRow(
         val platform: String,
         /** False for a platform the app does not know: its account is shown as it is. */
@@ -423,7 +459,7 @@ internal class Messages(private val c: Copy) {
     class HangFromLimitView(val title: String, val why: String, val profiles: List<OpensProfile>, val steps: List<String>, val hung: String, val account: String?)
 
     /**
-     * Whether step 4's 今天已經到了一天的上限 offers 重新掛上連結: the card declares an account on a platform the app knows. Not when
+     * Whether step 4's 今天已經到了一天的上限 offers 重新放上連結: the card declares an account on a platform the app knows. Not when
      * it declares nothing now (everything withdrawn today), nor only accounts on platforms the app does not know: no profile
      * to open, no demonstration.
      */

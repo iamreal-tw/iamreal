@@ -48,8 +48,8 @@ const EXAMPLES: Record<string, string> = {
   date: "2026-11-16",
   // done.hung: the link in the sentence.
   open_proof: "打開你的島民證明",
-  // confirm.holder_later: the words in bold.
-  cannot_delete: "所有紀錄公開後無法刪除",
+  // confirm.stays, confirm.stays_withdraw: the words in bold.
+  cannot_delete: "公開之後無法刪除",
   short_id: "7K2Q9FM4XD",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
@@ -81,6 +81,9 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   "accounts.switch_limit": { switches_left: "3" },
   // finish.switched: the account switched to, in the table of titles.
   "finish.switched": { account: "@carol.tw" },
+  // Step 5, a switch: the account switched to.
+  "confirm.linked": { account: "@carol.tw" },
+  "confirm.button_switch": { account: "@carol.tw" },
 };
 /**
  * Values the screen shows on their own, not in a sentence: the example
@@ -207,5 +210,48 @@ test("the screen's files hold no sentence of their own", () => {
     const text = readFileSync(f, "utf8");
     const line = text.split("\n").findIndex((l) => cjk.test(l));
     assert.equal(line, -1, `${f}:${line + 1} has CJK text; the screen's text comes from design/copy/card-proof.json`);
+  }
+});
+
+// The words of #736's table (point 26) are not on the screens of getting and
+// updating an island proof, on the web or in the apps: card-proof.json, and
+// app.json for the apps' own screens. They stay in what contributors read
+// (card-proof.md's notes, GLOSSARY.md). Each word with what the screens say
+// instead, in card-proof.md's opening notes.
+const OLD_WORDS = ["過卡", "宣告", "更換", "收回", "掛上", "掛好", "證明紀錄", "簽章", "零知識證明", "廢止清冊"];
+/** The app's buttons that read the card and have the card sign: both 感應卡片 (pin.confirm_card is the web's). */
+const OLD_APP_BUTTONS = ["確認卡片"];
+/**
+ * Where a word means something else, and the screen keeps it (card-proof.md's opening notes):
+ * the legal term of who can apply for a card, how a card and a mobile certificate sign, and
+ * that a mobile certificate's keys are replaced every year; iOS's reason for reading NFC,
+ * a setting of the build left for the project owner to decide (app.md); and the PIN screen's
+ * line of what never leaves the device, which names the card's signature on purpose (the project
+ * owner, 2026-12-01: card-proof.md, step 3).
+ */
+const OTHER_MEANINGS: Record<string, string[]> = {
+  "before.how_to_get_counter": ["宣告"],
+  "before.why_physical_card": ["簽章"],
+  "before.why_physical_mobile": ["簽章", "更換"],
+  "nfc.usage": ["簽章"],
+  "pin.stays": ["簽章"],
+  "app_pin.stays": ["簽章"],
+};
+
+test("the old words of the flow are on no screen of getting and updating an island proof, nor in the apps", () => {
+  const appCopy = JSON.parse(readFileSync(join(web, "..", "design", "copy", "app.json"), "utf8")) as Record<string, Record<string, string>>;
+  const all: [string, string][] = [...entries(), ...Object.entries(appCopy).flatMap(([g, kv]) => Object.entries(kv).map(([k, v]): [string, string] => [`${g}.${k}`, v]))];
+  assert.ok(all.length > 300);
+  for (const [key, text] of all) {
+    const allowed = OTHER_MEANINGS[key] ?? [];
+    for (const w of OLD_WORDS) if (!allowed.includes(w)) assert.ok(!text.includes(w), `${key} says ${w}: "${text}"`);
+    const app = key.startsWith("app_") || !(key.split(".")[0]! in copy);
+    if (app) for (const w of OLD_APP_BUTTONS) assert.ok(!text.includes(w), `${key} says ${w}: "${text}"`);
+  }
+  // The exceptions still hold the word: a key renamed or reworded drops out of the list.
+  for (const [key, words] of Object.entries(OTHER_MEANINGS)) {
+    const text = all.find(([k]) => k === key)?.[1];
+    assert.ok(text !== undefined, `${key} is gone`);
+    for (const w of words) assert.ok(text.includes(w), `${key} no longer says ${w}`);
   }
 });

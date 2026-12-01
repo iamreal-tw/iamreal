@@ -25,7 +25,7 @@ class RemindViewTest {
     fun `nothing stored, the reminder is offered, 12 weeks on at 9 in the evening`() {
         val r = say(null)
         assertEquals(RemindView.Kind.ASK, r.kind)
-        assertEquals("提醒我回來過卡", r.title)
+        assertEquals(card.say("app_done.reminder_title"), r.title)
         assertEquals(listOf("建議定期更新島民證明，增加說服力。", "這支手機會在 2027-02-08（星期一）晚上 9:00 提醒你，大約三個月後。"), r.lines)
         assertEquals("2027-02-08（星期一）晚上 9:00", r.at)
         assertNull(r.expires)
@@ -47,9 +47,9 @@ class RemindViewTest {
 
     @Test
     fun `a certificate that expires before the reminder says so`() {
-        assertEquals("這張自然人憑證在 2027-01-15 到期，比下次提醒早。到期之後要展期或換新卡，才能再過卡。", say(null, validUntil = "2027-01-15").expires)
+        assertEquals(card.say("app_done.reminder_expires", "valid_until" to "2027-01-15"), say(null, validUntil = "2027-01-15").expires)
         assertEquals(
-            "這張自然人憑證在 2026-12-13 到期，比下次提醒早。到期之後要展期或換新卡，才能再過卡。",
+            card.say("app_done.reminder_expires", "valid_until" to "2026-12-13"),
             say(Plan(Interval.WEEKS_4, nine, LocalDate.parse("2026-12-14")), validUntil = "2026-12-13").expires,
         )
     }

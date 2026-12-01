@@ -50,12 +50,12 @@ class DoneViewTest {
         val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)
         val view = messages.done(d, "Threads")
         // Step 6, as design/copy/card-proof.md's example writes it (app).
-        assertEquals("2026-11-16 已寫入證明紀錄。", view.recordedOn)
-        assertEquals("把證明掛上你的 Threads 個人檔案", view.hangTitle)
+        assertEquals(copy.say("done.recorded_on", "date" to "2026-11-16"), view.recordedOn)
+        assertEquals(copy.say("hang.title_single", "platform" to "Threads"), view.hangTitle)
         assertEquals("在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", view.why)
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
         assertEquals(listOf("按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」"), view.steps)
-        assertEquals("掛好了嗎？打開你的島民證明看看。", view.hung)
+        assertEquals(copy.say("done.hung", "open_proof" to copy.say("done.open_proof")), view.hung)
         assertEquals(false, view.short)
         assertNull(view.stillThere)
         // Step 8.
@@ -146,8 +146,8 @@ class DoneViewTest {
         val view = messages.done(done(expected, listOf(Recorded("test-example", "refresh", "a-b", 1), Recorded("threads", "refresh", "alice", 1))), null)
         assertEquals("島民證明已更新", view.title)
         assertEquals(listOf<Pair<String?, String>>("test-example" to "a-b", "Threads" to "@alice"), view.card)
-        assertEquals("把證明掛上你的個人檔案", view.hangTitle)
-        assertEquals("任何人都能宣告任何帳號。你把同一個連結掛上每個帳號的個人檔案，別人才知道那個帳號承認這張證明。", view.why)
+        assertEquals(copy.say("hang.title"), view.hangTitle)
+        assertEquals(copy.say("done.anyone"), view.why)
         // No page of an account on a platform the app does not know.
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
         assertEquals(emptyList<String>(), view.notes)
@@ -158,12 +158,12 @@ class DoneViewTest {
     fun `every account withdrawn, no card and no hanging, only that the link can be taken down`() {
         val d = done(listOf(row("threads", "withdraw", "alice", current = "alice")), listOf(Recorded("threads", "withdraw", "alice", 0)))
         val view = messages.done(d, "Threads")
-        assertEquals("已全部收回", view.title)
+        assertEquals(copy.say("done.withdraw_all"), view.title)
         assertEquals(true, view.withdrawAll)
-        assertEquals("2026-11-16 已寫入證明紀錄。", view.recordedOn)
+        assertEquals(copy.say("done.recorded_on", "date" to "2026-11-16"), view.recordedOn)
         assertEquals("你可以拿掉 Threads 個人檔案上的證明連結。", view.unlink)
         // With several platforms, the sentence of an account withdrawn.
-        assertEquals("已經收回的帳號，個人檔案上的連結可以拿掉。", messages.done(d, null).unlink)
+        assertEquals(copy.say("done.withdrawn_link"), messages.done(d, null).unlink)
         // That sentence is step 6's only when the list still has an account: there is no step 6 here.
         assertEquals(emptyList<String>(), view.notes)
         assertEquals(emptyList<Pair<String?, String>>(), view.card)
@@ -187,7 +187,7 @@ class DoneViewTest {
         assertEquals("恭喜你完成島民證明", title(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)))
         assertEquals("島民證明已更新", title(done(unchanged, listOf(Recorded("threads", "refresh", "alice", 1)))))
         assertEquals("島民證明換成 @carol.tw 了", title(done(switched, listOf(Recorded("threads", "switch", "carol.tw", 1)))))
-        assertEquals("已全部收回", title(done(listOf(row("threads", "withdraw", "alice", current = "alice")), listOf(Recorded("threads", "withdraw", "alice", 0)))))
+        assertEquals(copy.say("done.withdraw_all"), title(done(listOf(row("threads", "withdraw", "alice", current = "alice")), listOf(Recorded("threads", "withdraw", "alice", 0)))))
         // Declared again after a withdrawal, and a first declaration on a card with records: congratulated like a first one.
         assertEquals("恭喜你完成島民證明", title(done(listOf(row("threads", "refresh", "alice", current = null)), listOf(Recorded("threads", "refresh", "alice", 1)))))
         assertEquals("恭喜你完成島民證明", title(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)))))
@@ -195,9 +195,9 @@ class DoneViewTest {
         assertEquals("島民證明已更新", title(done(switched, listOf(Recorded("threads", "switch", "carol.tw", 1))), single = null))
         // The server recorded a switch where the screen said nothing changes: not "unchanged", and the account it is now.
         assertEquals("島民證明換成 @alice 了", title(done(unchanged, listOf(Recorded("threads", "switch", "alice", 1)), listOf("threads"))))
-        assertEquals("證明紀錄已經記下這次過卡", title(done(unchanged, null)))
+        assertEquals(copy.say("done.recorded_only"), title(done(unchanged, null)))
         // Nothing of the answer told, on a card's first record: still only that it was recorded.
-        assertEquals("證明紀錄已經記下這次過卡", title(done(listOf(row("threads", "first", "alice")), null, firstRecord = true, seq = null)))
+        assertEquals(copy.say("done.recorded_only"), title(done(listOf(row("threads", "first", "alice")), null, firstRecord = true, seq = null)))
     }
 
     @Test
@@ -214,7 +214,7 @@ class DoneViewTest {
         val expected = listOf(row("test-example", "withdraw", "a-b", current = "a-b", known = false), row("threads", "refresh", "alice", current = "alice"))
         val view = messages.done(done(expected, listOf(Recorded("test-example", "withdraw", "a-b", 4), Recorded("threads", "refresh", "alice", 2))), null)
         // An account withdrawn and the list not empty: its link can be taken down. Then the other cards.
-        assertEquals(listOf("已經收回的帳號，個人檔案上的連結可以拿掉。", copy.say("done.other_cards", "account" to "@alice")), view.notes)
+        assertEquals(listOf(copy.say("done.withdrawn_link"), copy.say("done.other_cards", "account" to "@alice")), view.notes)
         assertEquals(copy.say("done.record_list"), view.record)
         // One card, or a number the answer does not have: nothing said.
         for (cards in listOf(1L, 0L, null)) {

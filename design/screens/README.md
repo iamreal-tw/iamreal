@@ -75,7 +75,7 @@
 | `card-proof-web-5-confirm-new-desktop.png` | 第 5 步：確認，新宣告 | 實作版 |
 | `card-proof-web-5-confirm-refresh-desktop.png` | 第 5 步：確認，更新島民證明（再次過卡） | 實作版 |
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
-| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，收回對 @帳號 的宣告 | 實作版 |
+| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，拿掉 @帳號 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
 | `card-proof-web-6-hang-desktop.png` | 第 6 步：掛上去，這張卡片的第一筆紀錄 | 實作版 |
 | `card-proof-web-6-hang-short-desktop.png` | 第 6 步：掛上去，再次過卡的短版 | 實作版 |

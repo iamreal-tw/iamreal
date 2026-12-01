@@ -28,7 +28,7 @@
     "evening": "晚上"
   },
   "reminder": {
-    "title": "提醒我回來過卡",
+    "title": "提醒我更新島民證明",
     "how_often": "多久提醒一次",
     "weeks_4": "一個月（4 週）",
     "weeks_12": "三個月（12 週）",
@@ -50,25 +50,25 @@
     "weeks_26": "六個月"
   },
   "notification": {
-    "title": "該回來過卡了",
+    "title": "該更新島民證明了",
     "body": "拿出自然人憑證，花 3 分鐘更新島民證明。",
     "snooze": "一週後再提醒我",
-    "channel": "過卡提醒"
+    "channel": "更新島民證明的提醒"
   },
   "from_notification": {
-    "note": "這是過卡的提醒。現在不方便的話，可以晚點再做。",
+    "note": "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。",
     "snoozed": "會在 {day}{time} 再提醒你。"
   },
   "settings": {
     "open": "設定",
     "back": "返回",
     "title": "設定",
-    "reminder": "過卡提醒",
-    "switch": "提醒我回來過卡",
+    "reminder": "更新島民證明的提醒",
+    "switch": "提醒我更新島民證明",
     "interval": "多久一次",
     "time": "時刻",
     "next": "下次提醒",
-    "next_none": "下次過卡完成後排",
+    "next_none": "下次更新島民證明後排",
     "about": "關於",
     "version": "版本",
     "version_value": "{app_version}（{app_build}）",
@@ -83,7 +83,7 @@
     "count": "{count} / 4,000",
     "message_note": "最多 4,000 字。請不要寫下 PIN 碼或身分證字號。",
     "request_line": "請求編號：{request_id}",
-    "request_note": "第一行是過卡出錯時畫面上的請求編號。附上這個編號，我們可能查得到那一次過卡送出的島民編號和帳號；不想附上，送出前刪除這一行即可。",
+    "request_note": "第一行是取得或更新島民證明出錯時，畫面上的請求編號。附上這個編號，我們可能查得到那一次送出的島民編號和帳號；不想附上，送出前刪除這一行即可。",
     "email": "Email（選填）",
     "email_note": "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
     "screenshots": "截圖（選填）",

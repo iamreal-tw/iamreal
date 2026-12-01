@@ -170,10 +170,10 @@ final class CardProofTests: XCTestCase {
             // The buttons right under it, the list, all still to do, under them.
             "上一步",
             "感應卡片",
-            "連上島民證明的伺服器",
-            "感應卡片，讀取卡片上的憑證",
-            "檢查憑證",
-            "下載內政部的廢止清冊，確認憑證沒有被廢止",
+            "連線",
+            "讀取卡片",
+            "檢查卡片",
+            "確認這張卡片沒有被停用",
         ])
 
         // Its button stops it, at rest with the card in place, and then plays it again; its three rounds over, as
@@ -193,10 +193,10 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "讀取卡片",
             "可以把卡片拿開了。",
-            "連上島民證明的伺服器", "完成",
-            "感應卡片，讀取卡片上的憑證", "完成",
-            "檢查憑證", "完成",
-            "下載內政部的廢止清冊，確認憑證沒有被廢止", "完成",
+            "連線", "完成",
+            "讀取卡片", "完成",
+            "檢查卡片", "完成",
+            "確認這張卡片沒有被停用", "完成",
             "下一步",
         ])
         XCTAssertEqual(card.taps, [.readCertificates])
@@ -205,33 +205,35 @@ final class CardProofTests: XCTestCase {
 
         try await press("下一步", in: model)
         XCTAssertEqual(model.screen.step, 3)
+        // What stays on the phone: the project owner's words, as the copy has them.
+        let stays = Copy(json: try Repository.data("design/copy/card-proof.json"))("app_pin.stays")
         XCTAssertEqual(model.screen.texts, [
             "輸入 PIN 碼",
             "已讀到卡片", "測試用戶", "（姓名只顯示在這裡，不會送出。）",
             "PIN 碼",
-            "按下確認後，卡片會簽章一次，用來查詢這張卡片目前宣告的 Threads 帳號。",
-            "PIN 碼、姓名和憑證、卡片的簽章不會離開這支手機。",
+            "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
+            stays,
             "上一步",
-            "確認卡片",
+            "感應卡片",
         ])
         await Snapshot.save(model, as: "3-pin")
 
         // Without a PIN there is no tap.
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertTrue(model.screen.texts.contains("請輸入 PIN 碼。"))
         XCTAssertEqual(card.taps, [.readCertificates])
 
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
         XCTAssertEqual(model.pinText, "", "the field no longer holds the PIN")
         XCTAssertEqual(card.taps, [.readCertificates, .sign])
         XCTAssertEqual(model.screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片還沒有宣告過帳號。",
-            "填上你要宣告的 Threads 帳號。",
+            "這張卡片還沒有對應過帳號。",
+            "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。",
+            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。",
             "下一步",
             "取消",
         ])
@@ -256,26 +258,26 @@ final class CardProofTests: XCTestCase {
         let today = CardProofFlow.dateInTaiwan(now)
         XCTAssertEqual(model.screen.texts, [
             "確認",
-            "按下後，證明紀錄會記下新的證明並公開給所有人：",
-            "Threads", "@alice", "新宣告",
-            "日期", today,
-            "島民編號", "\(shortID) 開頭",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
+            "按下後，會公開這一句：",
+            "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人",
+            "\(today)・島民編號 \(shortID) 開頭",
+            "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+            "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+            "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
             "上一步",
-            "宣告這個帳號",
+            "取得島民證明",
             "取消",
         ])
         XCTAssertTrue(model.holdsPIN, "the PIN waits in memory for the third tap")
         await Snapshot.save(model, as: "5-confirm")
 
-        try await press("宣告這個帳號", in: model)
+        try await press("取得島民證明", in: model)
         // Step 6: the link, to hang on the profile.
         XCTAssertEqual(model.screen.step, 6)
         let link = "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)"
         XCTAssertEqual(model.screen.texts, [
-            "\(today) 已寫入證明紀錄。",
-            "把證明掛上你的 Threads 個人檔案",
+            "\(today) 的紀錄已經公開。",
+            "把島民證明放到你的 Threads 個人檔案上",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             link,
             "複製證明連結",
@@ -284,7 +286,7 @@ final class CardProofTests: XCTestCase {
             "再看一次",
             "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
             "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。",
-            "掛好了嗎？打開你的島民證明看看。",
+            "連結放好了嗎？打開你的島民證明看看。",
             "頁面上的個人檔案裡看得到這個連結，就成功了。",
             "下一步",
         ])
@@ -348,7 +350,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         XCTAssertEqual(model.screen.step, 7)
         let offered = [
-            "提醒我回來過卡",
+            "提醒我更新島民證明",
             "建議定期更新島民證明，增加說服力。",
             "這支手機會在 \(When(appCopy: Copy.bundled("app")).day(Day(now).adding(days: 84)))晚上 9:00 提醒你，大約三個月後。",
         ]
@@ -415,13 +417,13 @@ final class CardProofTests: XCTestCase {
         // The account is not typed again: the main button is the card proof again.
         XCTAssertEqual(model.screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片目前宣告：",
+            "這張卡片現在對應：",
             "@alice",
-            "上次過卡是今天",
+            "上次用自然人憑證確認：今天",
             "更新島民證明",
-            "宣告的帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的日期更新成今天。",
             "改成別的帳號",
-            "收回對 @alice 的宣告",
+            "拿掉 @alice",
             "取消",
         ])
         XCTAssertNil(typed(in: model), "no field")
@@ -429,12 +431,12 @@ final class CardProofTests: XCTestCase {
 
         try await press("更新島民證明", in: model)
         XCTAssertEqual(model.screen.step, 5)
-        XCTAssertEqual(rows(on: model.screen), [["Threads", "@alice", "不變"]])
+        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，日期更新成今天")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明"])
         // Back: the screen the button was pressed on.
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.step, 4)
-        XCTAssertTrue(model.screen.texts.contains("這張卡片目前宣告："))
+        XCTAssertTrue(model.screen.texts.contains("這張卡片現在對應："))
         try await press("更新島民證明", in: model)
 
         // The reminder is on, as a cardholder who turned it on the last time has it.
@@ -446,33 +448,33 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 6)
         let shortID = try XCTUnwrap(shortIDInTheLink(on: model.screen))
         XCTAssertEqual(model.screen.texts, [
-            "\(CardProofFlow.dateInTaiwan(now)) 已寫入證明紀錄。",
+            "\(CardProofFlow.dateInTaiwan(now)) 的紀錄已經公開。",
             "你的 Threads 個人檔案上，還有這個連結嗎？",
             "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)",
             "打開你的島民證明看看。",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
-            "重新掛上連結",
+            "重新放上連結",
             "下一步",
         ])
         await Snapshot.save(model, as: "6-hang-short")
-        // "重新掛上連結": the whole step, still step 6.
-        try await press("重新掛上連結", in: model)
+        // "重新放上連結": the whole step, still step 6.
+        try await press("重新放上連結", in: model)
         XCTAssertEqual(model.screen.step, 6)
-        XCTAssertTrue(model.screen.texts.contains("把證明掛上你的 Threads 個人檔案"))
+        XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
         XCTAssertTrue(model.screen.texts.contains("複製證明連結"))
         XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
-        // Its 上一步: the short one again, and 重新掛上連結 the whole one again.
+        // Its 上一步: the short one again, and 重新放上連結 the whole one again.
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.step, 6)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["重新掛上連結", "下一步"])
-        try await press("重新掛上連結", in: model)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["重新放上連結", "下一步"])
+        try await press("重新放上連結", in: model)
         XCTAssertTrue(model.screen.texts.contains("複製證明連結"))
 
         // Step 7: the reminder is on, set again from today as last chosen; no way to say no here.
         try await press("下一步", in: model)
         XCTAssertEqual(model.screen.step, 7)
         XCTAssertEqual(model.screen.texts, [
-            "提醒我回來過卡",
+            "提醒我更新島民證明",
             "建議定期更新島民證明，增加說服力。",
             "這支手機會在 \(When(appCopy: Copy.bundled("app")).day(Day(now).adding(days: 84)))晚上 9:00 提醒你，大約三個月後。",
             "上一步", "下一步",
@@ -505,7 +507,7 @@ final class CardProofTests: XCTestCase {
 
         card.nextTapFinds = other
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 3)
         XCTAssertTrue(model.screen.texts.contains("這不是剛才讀到的那張卡片，PIN 碼沒有送出。請換回剛才那張卡片，再感應一次。"))
         XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
@@ -516,16 +518,16 @@ final class CardProofTests: XCTestCase {
 
         try await press("再感應一次", in: model)
         XCTAssertEqual(model.screen.step, 4)
-        XCTAssertEqual(Array(model.screen.texts.prefix(4)), ["你的 Threads 帳號", "這張卡片目前宣告：", "@alice", "上次過卡是 1 天前"])
+        XCTAssertEqual(Array(model.screen.texts.prefix(4)), ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證確認：1 天前"])
 
         try await press("改成別的帳號", in: model)
         XCTAssertEqual(model.screen.step, 4)
         XCTAssertEqual(model.screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片目前宣告 @alice。",
+            "這張卡片現在對應 @alice。",
             "改成別的帳號",
             "Threads", "預覽",
-            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 4 次。",
+            "改了之後，@alice 不再是這張島民證明現在的帳號。", "一張卡片終身最多只能改 5 次，這次之後還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -539,7 +541,7 @@ final class CardProofTests: XCTestCase {
         // The account it declares now, typed again: the card proof again, as "更新島民證明".
         model.type("@Alice", on: "threads")
         try await press("下一步", in: model)
-        XCTAssertEqual(rows(on: model.screen), [["Threads", "@alice", "不變"]])
+        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，日期更新成今天")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明"])
         try await press("上一步", in: model)
         // 上一步: what the card declares again; then to the field once more.
@@ -549,24 +551,25 @@ final class CardProofTests: XCTestCase {
 
         model.type("carol.tw", on: "threads")
         try await press("下一步", in: model)
-        XCTAssertEqual(rows(on: model.screen), [["Threads", "@carol.tw", "更換，原本是 @alice。", "用掉一次更換，之後還可以更換 4 次。"]])
+        XCTAssertEqual(printed(on: model.screen)?.sentence, "有人用一張自然人憑證，表示 Threads 的 @carol.tw 是台灣人")
+        XCTAssertTrue(model.screen.blocks.contains(.lead("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 4 次。")))
         // Back: the field as it was typed.
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.step, 4)
         XCTAssertEqual(typed(in: model), "carol.tw")
         try await press("下一步", in: model)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "宣告這個帳號"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
 
         card.nextTapFinds = other
-        try await press("宣告這個帳號", in: model)
+        try await press("改成 @carol.tw", in: model)
         XCTAssertEqual(model.screen.step, 5)
         XCTAssertEqual(model.screen.texts, [
             "進行中",
             "請不要關閉 app，也不要切到別的 app。",
-            "連上島民證明的伺服器", "完成",
-            "感應卡片，卡片簽章", "停在這裡",
+            "連線", "完成",
+            "感應卡片，卡片確認", "停在這裡",
             "這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。",
-            "正在這支手機計算，產生零知識證明，大約 5 秒",
+            "正在這支手機上計算，大約 5 秒",
             "送出",
             "再感應一次",
             "取消",
@@ -580,7 +583,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
         // Another account: the whole of step 6, for the new account's profile.
         XCTAssertEqual(model.screen.step, 6)
-        XCTAssertTrue(model.screen.texts.contains("把證明掛上你的 Threads 個人檔案"))
+        XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
         XCTAssertTrue(model.screen.blocks.contains(.sideBySide([
             Button(label: "複製證明連結", action: .copyLink),
             Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
@@ -603,7 +606,7 @@ final class CardProofTests: XCTestCase {
     private func withdraws() async throws {
         let model = makeModel()
         try await toAccounts(model)
-        XCTAssertEqual(Array(model.screen.texts.prefix(4)), ["你的 Threads 帳號", "這張卡片目前宣告：", "@carol.tw", "上次過卡是今天"])
+        XCTAssertEqual(Array(model.screen.texts.prefix(4)), ["你的 Threads 帳號", "這張卡片現在對應：", "@carol.tw", "上次用自然人憑證確認：今天"])
         // The CRL changes after the phone downloaded it (#553): the mirror hands the Worker a newer one, and the cardholder
         // takes 3 minutes more. The Worker takes the root of the second newest only for a challenge issued before it learned
         // of the newest, or at most 2 minutes after; the phone signs the challenge it asked for before the CRL's index.
@@ -612,31 +615,30 @@ final class CardProofTests: XCTestCase {
         try await backend.setClock(now)
         // Changed today, and changing it again today is another switch all the same (rules version 3: no correction).
         try await press("改成別的帳號", in: model)
-        XCTAssertTrue(model.screen.texts.contains("一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。"))
+        XCTAssertTrue(model.screen.texts.contains("一張卡片終身最多只能改 5 次，這次之後還可以改 3 次。"))
         try await press("上一步", in: model)
-        try await press("收回對 @carol.tw 的宣告", in: model)
+        try await press("拿掉 @carol.tw", in: model)
         let shortID = try shortID(on: model.screen)
         XCTAssertEqual(model.screen.texts, [
             "確認",
-            "按下後，證明紀錄會公開記下這張卡片不再宣告任何帳號：",
-            "Threads", "@carol.tw", "收回",
-            "日期", CardProofFlow.dateInTaiwan(now),
-            "島民編號", "\(shortID) 開頭",
-            "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 碼的人，都能查詢或再宣告。",
+            "按下後，這張島民證明不再寫著任何帳號：",
+            "拿掉 Threads 的 @carol.tw",
+            "\(CardProofFlow.dateInTaiwan(now))・島民編號 \(shortID) 開頭",
+            "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
+            "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+            "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
             "上一步",
-            "收回對 @carol.tw 的宣告",
+            "拿掉 @carol.tw",
             "取消",
         ])
         await Snapshot.save(model, as: "5-withdraw")
 
-        try await press("收回對 @carol.tw 的宣告", in: model)
+        try await press("拿掉 @carol.tw", in: model)
         // Everything withdrawn: from step 5 to the last step, with nothing to hang, to be reminded of or to share.
         XCTAssertEqual(model.screen.step, 8)
         XCTAssertEqual(model.screen.texts, [
-            "已全部收回",
-            "\(CardProofFlow.dateInTaiwan(now)) 已寫入證明紀錄。",
+            "已拿掉所有帳號",
+            "\(CardProofFlow.dateInTaiwan(now)) 的紀錄已經公開。",
             "你可以拿掉 Threads 個人檔案上的證明連結。",
             "完成",
         ])
@@ -663,12 +665,12 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "進行中",
             "請不要關閉 app，也不要切到別的 app。",
-            "連上島民證明的伺服器", "停在這裡",
+            "連線", "停在這裡",
             "這支手機的日期和伺服器不一致，請檢查手機的時間。",
             // An error to report (card-proof.md, "後端回錯誤時", app): no request ID, the app found it itself.
             "回報問題",
-            "感應卡片，卡片簽章",
-            "正在這支手機計算，產生零知識證明，大約 5 秒",
+            "感應卡片，卡片確認",
+            "正在這支手機上計算，大約 5 秒",
             "送出",
             "再感應一次卡片",
         ])
@@ -714,7 +716,7 @@ final class CardProofTests: XCTestCase {
         let atIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: 20)
         try await toAccounts(atIt)
-        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。"), "\(atIt.screen.texts)")
+        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。"), "\(atIt.screen.texts)")
 
         let reachedIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: nil)
@@ -723,11 +725,11 @@ final class CardProofTests: XCTestCase {
         asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "3f9c2a7e5b1d4c80", status: 400)]
         try await press(try XCTUnwrap(reachedIt.screen.buttons.last?.label), in: reachedIt)
         XCTAssertEqual(reachedIt.screen.step, 5)
-        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再過卡。"), "\(reachedIt.screen.texts)")
+        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。"), "\(reachedIt.screen.texts)")
     }
 
     /// The card has had its 3 card proofs today (card-proof.md, 今天已經到了一天的上限): step 4 drops the PIN as it comes
-    /// up, and offers the card's page, 重新掛上連結 and 回到開頭. 重新掛上連結 is the whole of step 6 for the account the
+    /// up, and offers the card's page, 重新放上連結 and 回到開頭. 重新放上連結 is the whole of step 6 for the account the
     /// card declares, out of the eight steps, with no record of today; its 上一步 goes back to step 4. Nothing is signed
     /// again or sent.
     func testThreeCardProofsTodayLeadToTheProofAndTheWholeStepSix() async throws {
@@ -748,15 +750,15 @@ final class CardProofTests: XCTestCase {
         }
         try await toAccounts(model)
         XCTAssertFalse(model.holdsPIN, "dropped as the screen came up")
-        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", "打開你的島民證明看看。", "重新掛上連結", "回到開頭"])
+        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。", "打開你的島民證明看看。", "重新放上連結", "回到開頭"])
         try await press("打開你的島民證明", in: model)
         let shortID = try XCTUnwrap(opened.last?.lastPathComponent)
         XCTAssertEqual(opened.last, backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
 
-        try await press("重新掛上連結", in: model)
+        try await press("重新放上連結", in: model)
         XCTAssertFalse(model.screen.inSteps)
-        XCTAssertEqual(model.screen.texts.first, "把證明掛上你的 Threads 個人檔案")
-        XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("已寫入證明紀錄。") })
+        XCTAssertEqual(model.screen.texts.first, "把島民證明放到你的 Threads 個人檔案上")
+        XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("的紀錄已經公開。") })
         let counted = countsSent.count
         try await press("複製證明連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
@@ -771,7 +773,7 @@ final class CardProofTests: XCTestCase {
 
         try await press("上一步", in: model)
         XCTAssertTrue(model.screen.inSteps)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["重新掛上連結", "回到開頭"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["重新放上連結", "回到開頭"])
         try await press("回到開頭", in: model)
         XCTAssertEqual(model.screen.step, 1)
         XCTAssertEqual(card.signatures, 1, "the card signed the scope string only")
@@ -877,14 +879,14 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = "000000"
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。連續輸入錯誤三次，卡片會被鎖住。"))
         // More than five minutes later the cardholder types the right one.
         now = now.addingTimeInterval(6 * 60)
         model.cameBack()
         XCTAssertEqual(model.screen.step, 3, "no PIN was in memory: nothing to drop")
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
         // And that one has five minutes from when it was typed.
         now = now.addingTimeInterval(5 * 60)
@@ -929,7 +931,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         card.nextTapsFail = [.dropped(.accepted), .dropped(.sent)]
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
         try await press("再感應一次", in: model)
         XCTAssertTrue(model.screen.texts.contains("卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"))
@@ -955,7 +957,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 2)
-        XCTAssertEqual(Array(model.screen.texts.dropFirst(4).prefix(3)), ["連上島民證明的伺服器", "停在這裡", "伺服器的回應不正確，現在不能過卡。請稍後再試。（代碼 network）"])
+        XCTAssertEqual(Array(model.screen.texts.dropFirst(4).prefix(3)), ["連線", "停在這裡", "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 network）"])
         XCTAssertEqual(card.taps, [])
         asked.configFails = false
         try await press("再感應一次卡片", in: model)
@@ -987,7 +989,7 @@ final class CardProofTests: XCTestCase {
         while model.screen.warnings.isEmpty { await Task.yield() }
         XCTAssertEqual(model.screen.step, 1)
         XCTAssertEqual(model.screen.warnings, [Notice(
-            text: "這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。",
+            text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。",
             button: Button(label: "到 App Store 更新", action: .openStore))])
         checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         model.perform(.openStore)
@@ -996,7 +998,7 @@ final class CardProofTests: XCTestCase {
         model.openedFromReminder()
         while model.screen.warnings.isEmpty { await Task.yield() }
         XCTAssertNotNil(model.screen.notice)
-        XCTAssertEqual(Array(model.screen.texts.prefix(3)), ["這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。", "到 App Store 更新", "這是過卡的提醒。現在不方便的話，可以晚點再做。"])
+        XCTAssertEqual(Array(model.screen.texts.prefix(3)), ["這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", "到 App Store 更新", "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。"])
         try await toAccounts(model)
     }
 
@@ -1007,11 +1009,11 @@ final class CardProofTests: XCTestCase {
         let model = makeModel(minApp: .stop("2027-03-01"), storePage: store)
         while model.screen.step != 0 { await Task.yield() }
         XCTAssertEqual(model.screen.texts, [
-            "這一版不能過卡了",
-            "從 2027-03-01 起，這一版的島民證明 app 不能過卡。請更新到最新的版本。",
+            "這一版需要更新",
+            "從 2027-03-01 起，這一版的島民證明 app 不能取得或更新島民證明。請更新到最新的版本。",
             "卡片還沒有被讀取，沒有任何東西送出去。",
             "到 App Store 更新",
-            "也可以用電腦和讀卡機，打開 \(try XCTUnwrap(backend.origin.host)) 過卡。",
+            "也可以用電腦和讀卡機，打開 \(try XCTUnwrap(backend.origin.host)) 取得或更新島民證明。",
         ])
         checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         XCTAssertEqual(model.screen.buttons, [])
@@ -1036,7 +1038,7 @@ final class CardProofTests: XCTestCase {
         model.perform(.readCard)
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, 0)
-        XCTAssertTrue(model.screen.texts.contains("這一版不能過卡了"))
+        XCTAssertTrue(model.screen.texts.contains("這一版需要更新"))
         XCTAssertEqual(card.taps, [])
         // A build with no page in the store yet: the sentences without the button.
         XCTAssertFalse(model.screen.texts.contains("到 App Store 更新"))
@@ -1051,7 +1053,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 2)
-        XCTAssertTrue(model.screen.texts.contains("伺服器的回應不正確，現在不能過卡。請稍後再試。（代碼 malformed_response）"))
+        XCTAssertTrue(model.screen.texts.contains("伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 malformed_response）"))
         XCTAssertEqual(card.taps, [])
     }
 
@@ -1061,8 +1063,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 0)
         XCTAssertEqual(model.screen.texts, [
             "這支手機不能感應卡片",
-            "這支手機沒有 NFC，不能用 app 過卡。",
-            "可以用電腦和讀卡機，打開 \(try XCTUnwrap(backend.origin.host)) 過卡。",
+            "這支手機沒有 NFC，不能用 app 取得或更新島民證明。",
+            "可以用電腦和讀卡機，打開 \(try XCTUnwrap(backend.origin.host)) 取得或更新島民證明。",
         ])
         checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         XCTAssertEqual(model.screen.buttons, [])
@@ -1115,14 +1117,14 @@ final class CardProofTests: XCTestCase {
             XCTAssertTrue(model.holdsPIN, "the PIN is kept for the tap to be made again")
             XCTAssertEqual(model.pinText, "", "and not in the field")
         }
-        // The panel closed: no reason, the screen as before the button; "確認卡片" taps again with the PIN kept.
+        // The panel closed: no reason, the screen as before the button; "感應卡片" taps again with the PIN kept.
         card.nextTapsFail = [.cancelled]
         try await press("再感應一次", in: model)
         XCTAssertEqual(model.screen.step, 3)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "確認卡片"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertFalse(model.screen.blocks.contains { if case .message = $0 { return true } else { return false } }, "no reason")
         XCTAssertTrue(model.holdsPIN)
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4, "the same tap again, with the PIN that was in memory")
         XCTAssertEqual(card.pinsReceived, 1, "the PIN went to the card once")
     }
@@ -1137,18 +1139,18 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         card.nextTapsFail = [.dropped(.sent)]
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 3)
         XCTAssertTrue(model.screen.texts.contains("感應在送出 PIN 碼的時候中斷了，不確定卡片有沒有收到。為了不在你不知道的時候多用掉一次 PIN 碼的錯誤次數，app 不會自動重送。請再輸入一次 PIN 碼，再感應一次。"))
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "確認卡片"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertFalse(model.holdsPIN, "the PIN is dropped")
         // Without a PIN typed again, no tap.
         let taps = card.taps.count
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertTrue(model.screen.texts.contains("請輸入 PIN 碼。"))
         XCTAssertEqual(card.taps.count, taps)
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
     }
 
@@ -1163,7 +1165,7 @@ final class CardProofTests: XCTestCase {
         let signatures = card.signatures
         let left = "卡片在感應途中離開了手機。請再感應一次。"
         var button = try XCTUnwrap(model.screen.buttons.last?.label)
-        for (failure, sentence) in [(CardFailure.dropped(.notSent), left), (.dropped(.sent), left), (.dropped(.accepted), left), (.cancelled, "已取消感應，卡片沒有簽章。"), (.noTap, "沒有感應到卡片。請再感應一次，把卡片平貼在手機背面的上方。")] {
+        for (failure, sentence) in [(CardFailure.dropped(.notSent), left), (.dropped(.sent), left), (.dropped(.accepted), left), (.cancelled, "已取消感應，沒有公開任何東西。"), (.noTap, "沒有感應到卡片。請再感應一次，把卡片平貼在手機背面的上方。")] {
             card.nextTapsFail = [failure]
             try await press(button, in: model)
             XCTAssertEqual(model.screen.step, 5)
@@ -1187,15 +1189,15 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = "000000"
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 3)
         XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。連續輸入錯誤三次，卡片會被鎖住。"))
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "確認卡片"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.signatures, 0)
 
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
     }
 
@@ -1209,15 +1211,15 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         card.nextSignFails = .channel
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 3)
-        XCTAssertTrue(model.screen.texts.contains("卡片和這支手機建立不起加密的連線，PIN 碼沒有送出。請改用電腦和讀卡機過卡。"))
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "確認卡片"])
+        XCTAssertTrue(model.screen.texts.contains("卡片和這支手機建立不起加密的連線，PIN 碼沒有送出。請改用電腦和讀卡機。"))
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.pinsReceived, 0)
 
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
     }
 
@@ -1232,7 +1234,7 @@ final class CardProofTests: XCTestCase {
         let button = try XCTUnwrap(model.screen.buttons.last?.label)
         try await press(button, in: model)
         XCTAssertEqual(model.screen.step, 5)
-        XCTAssertTrue(model.screen.texts.contains("卡片和這支手機建立不起加密的連線，PIN 碼沒有送出。請改用電腦和讀卡機過卡。"))
+        XCTAssertTrue(model.screen.texts.contains("卡片和這支手機建立不起加密的連線，PIN 碼沒有送出。請改用電腦和讀卡機。"))
         XCTAssertEqual(model.screen.buttons.map(\.label), ["回到開頭"])
         XCTAssertNil(model.screen.cancel)
         XCTAssertFalse(model.holdsPIN)
@@ -1307,7 +1309,7 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin
-        try await press("確認卡片", in: model)
+        try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 4)
     }
 
@@ -1350,24 +1352,20 @@ final class CardProofTests: XCTestCase {
     }
 
     /// The short ID the confirm screen shows.
+    /// The island ID step 5 shows under the sentence it prints: "{date}・島民編號 {short_id} 開頭".
     private func shortID(on screen: Screen) throws -> String {
-        let pairs = screen.blocks.compactMap { block -> String? in
-            if case .pair("島民編號", let value) = block { return value }
-            return nil
-        }
-        let value = try XCTUnwrap(pairs.first)
+        let dated = try XCTUnwrap(printed(on: screen)?.notes.first)
+        let value = try XCTUnwrap(dated.components(separatedBy: "・島民編號 ").last)
         XCTAssertTrue(value.hasSuffix(" 開頭"))
         let id = String(value.dropLast(" 開頭".count))
         XCTAssertEqual(id.count, 10)
         return id
     }
 
-    /// The rows the screen only shows: platform, account, and the lines under it.
-    private func rows(on screen: Screen) -> [[String]] {
-        screen.blocks.compactMap { block in
-            if case .row(let name, let account, let lines) = block { return [name, account] + lines }
-            return nil
-        }
+    /// The sentence step 5 prints, with one platform, and the small lines under it.
+    private func printed(on screen: Screen) -> (sentence: String, notes: [String])? {
+        for case .printed(let sentence, let notes) in screen.blocks { return (sentence, notes) }
+        return nil
     }
 
     private func title(of screen: Screen) -> String? {
@@ -1509,7 +1507,7 @@ final class CardProofTests: XCTestCase {
         let (taps, signatures) = (card.taps.count, card.signatures)
         model.perform(try XCTUnwrap(model.screen.buttons.first { $0.label == button }).action)
         while let work = model.work { await work.value }
-        stoppedAt("連上島民證明的伺服器", "the challenge turned away")
+        stoppedAt("連線", "the challenge turned away")
         XCTAssertEqual(card.taps.count, taps, "the challenge turned away: no tap")
         XCTAssertTrue(model.holdsPIN, "the challenge turned away: the PIN is kept")
         await Snapshot.save(model, as: "5-busy")
@@ -1585,7 +1583,7 @@ final class CardProofTests: XCTestCase {
         try await backend.setPaused(true)
         let signatures = card.signatures
         try await declare(model)
-        stepFiveStopped(model, at: "連上島民證明的伺服器", "challenges paused")
+        stepFiveStopped(model, at: "連線", "challenges paused")
         XCTAssertEqual(card.signatures, signatures, "challenges paused: the card was not asked to sign")
         XCTAssertFalse(model.holdsPIN)
         try await press("回到開頭", in: model)

@@ -136,7 +136,7 @@ final class ScreensTests: XCTestCase {
         let short = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
         XCTAssertNotEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false, whole: true).page, short.page)
         XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, short.page)
-        // 3 records today: step 4 and the whole step 6 its 重新掛上連結 shows, and back with 上一步.
+        // 3 records today: step 4 and the whole step 6 its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
         XCTAssertEqual(screens.hangFromLimit(limit, copied: true).page, screens.hangFromLimit(limit, copied: false).page)
@@ -193,9 +193,9 @@ final class ScreensTests: XCTestCase {
     /// Step 3 says two things under the field; who holds the card and the PIN is step 5's to say.
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
-            "按下確認後，卡片會簽章一次，用來查詢這張卡片目前宣告的 Threads 帳號。",
-            "PIN 碼、姓名和憑證、卡片的簽章不會離開這支手機。",
-            "上一步", "確認卡片",
+            "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
+            copy("app_pin.stays"),
+            "上一步", "感應卡片",
         ])
     }
 
@@ -205,10 +205,10 @@ final class ScreensTests: XCTestCase {
         let screen = screens.accounts(newCard, typed: ["threads": ""], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片還沒有宣告過帳號。",
-            "填上你要宣告的 Threads 帳號。",
+            "這張卡片還沒有對應過帳號。",
+            "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能更換 5 次。",
+            "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。",
             "下一步",
             "取消",
         ])
@@ -223,11 +223,11 @@ final class ScreensTests: XCTestCase {
         let screen = screens.accounts(withdrawn, typed: ["threads": ""], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片目前沒有宣告任何帳號。",
-            "填上你要宣告的 Threads 帳號。",
+            "這張卡片現在沒有對應任何帳號。",
+            "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "上一次宣告的是 @bob，已經收回。填回 @bob 不算更換。",
-            "更換過 1 次，還可以更換 4 次。",
+            "上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。",
+            "改過 1 次，還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "下一步",
             "取消",
@@ -239,36 +239,36 @@ final class ScreensTests: XCTestCase {
         let screen = screens.accounts(card(), typed: ["threads": "alice"], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片目前宣告：",
+            "這張卡片現在對應：",
             "@alice",
-            "上次過卡是 12 天前",
+            "上次用自然人憑證確認：12 天前",
             "更新島民證明",
-            "宣告的帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的日期更新成今天。",
             "改成別的帳號",
-            "收回對 @alice 的宣告",
+            "拿掉 @alice",
             "取消",
         ])
         // One main button; the other two are links under it.
         XCTAssertEqual(Array(screen.blocks.suffix(4)), [
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
-            .small("宣告的帳號不變，把島民證明上的日期更新成今天。"),
+            .small("帳號不變，把島民證明上的日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
-            .action(Button(label: "收回對 @alice 的宣告", action: .withdraw)),
+            .action(Button(label: "拿掉 @alice", action: .withdraw)),
         ])
         XCTAssertEqual(screen.buttons, [])
         XCTAssertFalse(screen.blocks.contains { if case .account = $0 { return true } else { return false } }, "nothing to type")
         // The same day: "today", not "0 days ago".
-        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次過卡是今天"))
+        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證確認：今天"))
     }
 
     func testStepFourToAnotherAccount() {
         let screen = screens.accounts(card(), mode: .switching, typed: ["threads": "carol.tw"], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
             "你的 Threads 帳號",
-            "這張卡片目前宣告 @alice。",
+            "這張卡片現在對應 @alice。",
             "改成別的帳號",
             "Threads", "預覽",
-            "改了之後，@alice 不再是這張卡片宣告的帳號。", "一張卡片終身最多更換 5 次，這次之後還可以更換 3 次。",
+            "改了之後，@alice 不再是這張島民證明現在的帳號。", "一張卡片終身最多只能改 5 次，這次之後還可以改 3 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -280,10 +280,10 @@ final class ScreensTests: XCTestCase {
             for case .sentences(let sentences) in screens.accounts(status, mode: .switching, typed: [:], errors: [:], message: nil).blocks { return sentences.last }
             return nil
         }
-        XCTAssertEqual(cost(card(used: 4)), "用掉最後一次更換。這次之後，這個平台不能再更換。")
+        XCTAssertEqual(cost(card(used: 4)), "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。")
         // None left: no field, and the only ways are back.
         let usedUp = screens.accounts(card(used: 5), mode: .switching, typed: [:], errors: [:], message: nil)
-        XCTAssertEqual(usedUp.texts, ["你的 Threads 帳號", "這張卡片目前宣告 @alice。", "已經更換 5 次，這個平台不能再更換。", "上一步", "取消"])
+        XCTAssertEqual(usedUp.texts, ["你的 Threads 帳號", "這張卡片現在對應 @alice。", "已經改過 5 次，這個平台不能再改成別的帳號。", "上一步", "取消"])
         for status in [card(used: 4), card(used: 5)] {
             document.check(screens.accounts(status, mode: .switching, typed: [:], errors: [:], message: nil))
         }
@@ -293,7 +293,7 @@ final class ScreensTests: XCTestCase {
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再過卡。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再用自然人憑證確認。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -311,17 +311,17 @@ final class ScreensTests: XCTestCase {
             let screen = screens.accounts(card(days: 0, dailyLimit: true), mode: mode, typed: [:], errors: [:], message: nil)
             XCTAssertEqual(screen.texts, [
                 "你的 Threads 帳號",
-                "這張卡片目前宣告：",
+                "這張卡片現在對應：",
                 "@alice",
-                "上次過卡是今天",
-                "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。",
+                "上次用自然人憑證確認：今天",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。",
                 "打開你的島民證明看看。",
-                "重新掛上連結", "回到開頭",
+                "重新放上連結", "回到開頭",
             ])
             // The card's page, and the two ways out of the card proof, neither the main button: there is no way on
             // (card-proof.md, 今天已經到了一天的上限).
             XCTAssertEqual(screen.blocks.last, .linked("", Button(label: "打開你的島民證明", action: .openProof), "看看。"))
-            XCTAssertEqual(screen.buttons, [Button(label: "重新掛上連結", action: .hangFromLimit), Button(label: "回到開頭", action: .restart)])
+            XCTAssertEqual(screen.buttons, [Button(label: "重新放上連結", action: .hangFromLimit), Button(label: "回到開頭", action: .restart)])
             XCTAssertFalse(screen.mainButton)
             XCTAssertNil(screen.cancel)
             document.check(screen)
@@ -348,14 +348,14 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 重新掛上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
+    /// 重新放上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
     /// with no record of today (no date, no sentence of a new card), 上一步 back and 回到開頭 (card-proof.md, 今天已經到了一天的上限, app).
     func testTheWholeStepSixFromThreeRecordsToday() throws {
         let screen = screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: false)
         XCTAssertEqual(screen.step, 4)
         XCTAssertFalse(screen.inSteps, "no 第 N 步，共 8 步")
         XCTAssertEqual(screen.texts, [
-            "把證明掛上你的 Threads 個人檔案",
+            "把島民證明放到你的 Threads 個人檔案上",
             "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
             "iamreal.tw/p/7K2Q9FM4XD",
             "複製證明連結",
@@ -363,7 +363,7 @@ final class ScreensTests: XCTestCase {
             "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "再看一次",
             "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-            "掛好了嗎？打開你的島民證明看看。",
+            "連結放好了嗎？打開你的島民證明看看。",
             "頁面上的個人檔案裡看得到這個連結，就成功了。",
             "上一步", "回到開頭",
         ])
@@ -387,22 +387,22 @@ final class ScreensTests: XCTestCase {
         let declared = screens.accounts(status, typed: [:], errors: [:], message: nil)
         XCTAssertEqual(declared.texts, [
             "你的帳號",
-            "這張卡片目前宣告：",
+            "這張卡片現在對應：",
             "test-example", "alice-b", "這一頁還不認得這個平台。這個帳號會原樣保留，在這裡不能修改。",
             "Threads", "@alice",
-            "上次過卡是 12 天前",
+            "上次用自然人憑證確認：12 天前",
             "更新島民證明",
-            "宣告的帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的日期更新成今天。",
             "修改帳號清單",
             "取消",
         ])
         let editing = screens.accounts(status, mode: .editing, typed: ["threads": "alice"], errors: [:], message: nil)
         XCTAssertEqual(editing.texts, [
             "你的帳號",
-            "這是這張卡片目前宣告的帳號。",
+            "這是這張卡片現在對應的帳號。",
             "test-example", "alice-b", "這一頁還不認得這個平台。這個帳號會原樣保留，在這裡不能修改。",
-            "Threads", "預覽", "更換過 1 次，還可以更換 4 次。",
-            "填上空白的是新宣告，清空是收回，改成別的帳號是更換。一張卡片在每個平台終身最多只能更換 5 次。",
+            "Threads", "預覽", "改過 1 次，還可以改 4 次。",
+            "空白的欄位可以填上帳號，清空就是拿掉，填上別的帳號就算改一次。一張卡片在每個平台終身最多只能改 5 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "上一步", "下一步",
             "取消",
@@ -413,43 +413,123 @@ final class ScreensTests: XCTestCase {
 
     // Step 5 ---------------------------------------------------------------------
 
-    func testStepFiveOfACardProofAgain() {
-        let screen = screens.confirm(card(), consequence("refresh", "alice"))
-        XCTAssertEqual(screen.texts, [
-            "確認",
-            "按下後，證明紀錄會記下新的證明並公開給所有人：",
-            "Threads", "@alice", "不變",
-            "日期", "2026-11-16",
-            "島民編號", "7K2Q9FM4XD 開頭",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
-            "上一步", "更新島民證明",
-            "取消",
+    /// The three points of step 5 with an account on the list; "公開之後無法刪除" in bold.
+    private let points = Block.points([
+        "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+        "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+        "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+    ], bold: "公開之後無法刪除")
+
+    /// With one platform, the sentence the record makes public is printed as
+    /// it is, the date and the island ID under it; the first time, the button
+    /// says what the cardholder gets (card-proof.md, step 5).
+    func testStepFiveOfAFirstDeclarationPrintsTheSentence() {
+        let screen = screens.confirm(newCard, declaration().0)
+        XCTAssertEqual(screen.blocks, [
+            .title("確認"),
+            .text("按下後，會公開這一句："),
+            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            points,
         ])
-        // "所有紀錄公開後無法刪除" is the part in bold.
-        guard case .points(_, let bold)? = screen.blocks.last else { return XCTFail("no points at the end: \(screen.blocks)") }
-        XCTAssertEqual(bold, "所有紀錄公開後無法刪除")
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "取得島民證明"])
+        XCTAssertNotNil(screen.cancel)
+        document.check(screen)
     }
 
-    func testStepFiveByWhatTheListDoes() {
-        XCTAssertEqual(screens.confirm(newCard, declaration().0).buttons.last?.label, "宣告這個帳號")
-        let switching = screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3))
-        XCTAssertEqual(switching.buttons.last?.label, "宣告這個帳號")
-        XCTAssertTrue(switching.texts.contains("用掉一次更換，之後還可以更換 3 次。"))
-        XCTAssertTrue(switching.texts.contains("按下後，證明紀錄會記下新的證明並公開給所有人："))
-        let withdrawing = screens.confirm(card(), consequence("withdraw", "alice"))
+    func testStepFiveOfACardProofAgain() {
+        let screen = screens.confirm(card(), consequence("refresh", "alice"))
+        XCTAssertEqual(screen.blocks, [
+            .title("確認"),
+            .text("按下後，會公開這一句："),
+            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，日期更新成今天"]),
+            points,
+        ])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "更新島民證明"])
+        document.check(screen)
+        // Withdrawn before and the same account again: no switch, the button of a first time.
+        let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
+        let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], firstRecord: false, today: "2026-11-16"))
+        XCTAssertEqual(back.buttons.map(\.label), ["上一步", "取得島民證明"])
+        XCTAssertFalse(back.texts.contains("帳號不變，日期更新成今天"))
+    }
+
+    /// A switch: the new account's sentence, and above the points what anyone
+    /// can tell afterwards with what it uses up.
+    func testStepFiveOfASwitch() {
+        let screen = screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3))
+        XCTAssertEqual(screen.blocks, [
+            .title("確認"),
+            .text("按下後，會公開這一句："),
+            .printed("有人用一張自然人憑證，表示 Threads 的 @carol.tw 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            .lead("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 3 次。"),
+            points,
+        ])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
+        document.check(screen)
+        let last = screens.confirm(card(used: 4), consequence("switch", "carol.tw", switchesLeft: 0))
+        XCTAssertTrue(last.texts.contains("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。"))
+        // The document writes the last switch's sentence in its table, not after the linked one.
+    }
+
+    /// The list made empty: the record is the withdrawal, and the points are its own.
+    func testStepFiveOfAWithdrawal() {
+        let screen = screens.confirm(card(), consequence("withdraw", "alice"))
+        XCTAssertEqual(screen.blocks, [
+            .title("確認"),
+            .text("按下後，這張島民證明不再寫著任何帳號："),
+            .printed("拿掉 Threads 的 @alice", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            .points([
+                "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
+                "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+                "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+            ], bold: "公開之後無法刪除"),
+        ])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
+        document.check(screen)
+    }
+
+    /// More than one platform: no sentence to print; the whole list, each
+    /// row's consequence, the date and the island ID, then the same points.
+    func testStepFiveOfMoreThanOnePlatformListsTheRows() {
+        let status = Flow.CardStatus(
+            shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
+            rows: [
+                Flow.StatusRow(platform: "test-example", known: false, current: "alice-b", lastDeclared: "alice-b", switchCount: 0, switchesLeft: 5),
+                Flow.StatusRow(platform: "threads", known: true, current: "alice", lastDeclared: "alice", switchCount: 1, switchesLeft: 4),
+            ])
+        let row = { (platform: String, known: Bool, kind: String, username: String, current: String?) in
+            Flow.ConsequenceRow(platform: platform, known: known, kind: kind, username: username, current: current, previous: nil, switchesLeft: nil)
+        }
+        let kept = row("test-example", false, "refresh", "alice-b", "alice-b")
+        let accounts = [Flow.Account(platform: "test-example", username: "alice-b")]
+        let withdrawing = screens.confirm(status, Flow.Consequence(
+            accounts: accounts, rows: [kept, row("threads", true, "withdraw", "alice", "alice")], firstRecord: false, today: "2026-11-16"))
         XCTAssertEqual(withdrawing.texts, [
             "確認",
-            "按下後，證明紀錄會公開記下這張卡片不再宣告任何帳號：",
-            "Threads", "@alice", "收回",
+            "按下後，會公開這張卡片的帳號清單：",
+            "test-example", "alice-b", "不變",
+            "Threads", "@alice", "拿掉",
             "日期", "2026-11-16",
             "島民編號", "7K2Q9FM4XD 開頭",
-            "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
-            "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 碼的人，都能查詢或再宣告。",
-            "上一步", "收回對 @alice 的宣告",
+            "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
+            "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
+            "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+            "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
+            "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+            "上一步", "送出這份帳號清單",
             "取消",
         ])
+        let unchanged = screens.confirm(status, Flow.Consequence(
+            accounts: accounts + [Flow.Account(platform: "threads", username: "alice")], rows: [kept, row("threads", true, "refresh", "alice", "alice")],
+            firstRecord: false, today: "2026-11-16"))
+        XCTAssertEqual(unchanged.buttons.last?.label, "更新島民證明")
+        let empty = screens.confirm(status, Flow.Consequence(
+            accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")],
+            firstRecord: false, today: "2026-11-16"))
+        XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
+        XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
+        XCTAssertTrue(empty.texts.contains("拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。"))
+        XCTAssertEqual(empty.buttons.last?.label, "拿掉所有帳號")
     }
 
     /// The splash screen's words are design/copy/app.md's: the lines of the
@@ -468,7 +548,7 @@ final class ScreensTests: XCTestCase {
         let (reminders, pages) = reminderPages()
         pages.openSchedule()
         XCTAssertEqual(pages.schedule.texts, [
-            "提醒我回來過卡",
+            "提醒我更新島民證明",
             "多久提醒一次", "一個月（4 週）", "三個月（12 週）", "建議", "六個月（26 週）", "選日期",
             "什麼時候提醒，卡片比較容易在手邊", "時刻", "晚上 9:00", "更改",
             "下次提醒：2027-02-08（星期一）晚上 9:00",
@@ -506,7 +586,7 @@ final class ScreensTests: XCTestCase {
     func testTheSettingsSayWhatAppMDWrites() async throws {
         let (reminders, pages) = reminderPages()
         XCTAssertEqual(pages.settings.texts, [
-            "返回", "設定", "過卡提醒", "提醒我回來過卡",
+            "返回", "設定", "更新島民證明的提醒", "提醒我更新島民證明",
             "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
         ])
         await reminders.turnOn(interval: .weeks12, time: .evening)
@@ -516,7 +596,7 @@ final class ScreensTests: XCTestCase {
             SettingsScreen.Row(label: "下次提醒", value: "2027-02-08（星期一）", change: nil),
         ])
         // Its day came: the next is set by the next card proof.
-        XCTAssertEqual(ReminderScreens(appCopy: appCopy).settings(threeMonths, notified: true, version: "dev").rows.last?.value, "下次過卡完成後排")
+        XCTAssertEqual(ReminderScreens(appCopy: appCopy).settings(threeMonths, notified: true, version: "dev").rows.last?.value, "下次更新島民證明後排")
         // Off: the three rows go, and nothing is kept.
         pages.setOn(false)
         XCTAssertEqual(pages.settings.rows, [])
@@ -547,23 +627,23 @@ final class ScreensTests: XCTestCase {
         let soon = inStore.before(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true)
         XCTAssertEqual(soon.step, 1)
         XCTAssertEqual(soon.warnings, [
-            Notice(text: "這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
+            Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
             Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil),
         ])
         XCTAssertEqual(Array(soon.texts.prefix(4)), [
-            "這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。", "到 App Store 更新",
+            "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", "到 App Store 更新",
             "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
-            "這是過卡的提醒。現在不方便的話，可以晚點再做。",
+            "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。",
         ])
         XCTAssertEqual(soon.buttons.map(\.action), [.start], "a card proof goes on as usual")
         let stop = inStore.tooOld(from: "2027-03-01")
         XCTAssertEqual(stop.step, 0, "none of the steps")
         XCTAssertEqual(stop.texts, [
-            "這一版不能過卡了",
-            "從 2027-03-01 起，這一版的島民證明 app 不能過卡。請更新到最新的版本。",
+            "這一版需要更新",
+            "從 2027-03-01 起，這一版的島民證明 app 不能取得或更新島民證明。請更新到最新的版本。",
             "卡片還沒有被讀取，沒有任何東西送出去。",
             "到 App Store 更新",
-            "也可以用電腦和讀卡機，打開 iamreal.tw 過卡。",
+            "也可以用電腦和讀卡機，打開 iamreal.tw 取得或更新島民證明。",
         ])
         XCTAssertEqual(stop.buttons, [])
         XCTAssertNil(stop.cancel)
@@ -577,9 +657,9 @@ final class ScreensTests: XCTestCase {
     func testAPhoneWithoutNFC() {
         let screen = screens.noNFC()
         XCTAssertEqual(screen.step, 0)
-        XCTAssertEqual(screen.texts, ["這支手機不能感應卡片", "這支手機沒有 NFC，不能用 app 過卡。", "可以用電腦和讀卡機，打開 iamreal.tw 過卡。"])
+        XCTAssertEqual(screen.texts, ["這支手機不能感應卡片", "這支手機沒有 NFC，不能用 app 取得或更新島民證明。", "可以用電腦和讀卡機，打開 iamreal.tw 取得或更新島民證明。"])
         // The site's name is the link to it: the one way left.
-        XCTAssertEqual(screen.blocks.last, .linked("可以用電腦和讀卡機，打開 ", Button(label: "iamreal.tw", action: .openSite), " 過卡。"))
+        XCTAssertEqual(screen.blocks.last, .linked("可以用電腦和讀卡機，打開 ", Button(label: "iamreal.tw", action: .openSite), " 取得或更新島民證明。"))
         XCTAssertEqual(screen.buttons, [])
         document.check(screen)
     }
@@ -597,12 +677,12 @@ final class ScreensTests: XCTestCase {
         // The panel closed by the cardholder: said only where the card would have signed the declaration.
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 1), [])
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 2), [])
-        XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，卡片沒有簽章。"])
+        XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，沒有公開任何東西。"])
         // Step 3 with the PIN kept: the same tap again. Step 5: the same tap again, or out.
         let kept = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)[0]))
         XCTAssertEqual(kept.buttons, [Button(label: "再感應一次", action: .confirmCard)])
         let maybe = screens.pin(name: "王小明", state: .waiting(screens.message(.card(.dropped(.sent)), tap: 2).first))
-        XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "確認卡片"])
+        XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "感應卡片"])
         for stop in [left, .card(.cancelled), .card(.noTap), .card(.otherCard)] {
             let progress = screens.progress(reached: 1, stop: stop)
             XCTAssertEqual(progress.buttons, [Button(label: "再感應一次", action: .signAgain)], "\(stop)")
@@ -617,7 +697,7 @@ final class ScreensTests: XCTestCase {
     func testStepOneFromTheNotification() {
         let reminderScreens = ReminderScreens(appCopy: appCopy)
         let asked = screens.before(notice: reminderScreens.fromNotification(snoozed: nil))
-        XCTAssertEqual(asked.notice, Notice(text: "這是過卡的提醒。現在不方便的話，可以晚點再做。", button: Button(label: "一週後再提醒我", action: .snoozeReminder)))
+        XCTAssertEqual(asked.notice, Notice(text: "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。", button: Button(label: "一週後再提醒我", action: .snoozeReminder)))
         XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.before().texts)
         let snoozed = reminderScreens.fromNotification(snoozed: ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 15)))
         XCTAssertEqual(snoozed, Notice(text: "會在 2027-02-15（星期一）晚上 9:00 再提醒你。", button: nil))
@@ -689,7 +769,7 @@ final class ScreensTests: XCTestCase {
         }
         // In the order it is drawn: the list's words after the buttons'.
         let before = screens.read(reached: 0, running: false, stop: nil)
-        XCTAssertEqual(Array(before.texts.suffix(6)), ["上一步", "感應卡片", "連上島民證明的伺服器", "感應卡片，讀取卡片上的憑證", "檢查憑證", "下載內政部的廢止清冊，確認憑證沒有被廢止"])
+        XCTAssertEqual(Array(before.texts.suffix(6)), ["上一步", "感應卡片", "連線", "讀取卡片", "檢查卡片", "確認這張卡片沒有被停用"])
     }
 
     /// Two buttons side by side where each one's words fit on one line in half the width (less the space between),

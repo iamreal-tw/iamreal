@@ -100,6 +100,10 @@ enum Block: Equatable {
     case lead(String)
     /// A note in small words.
     case small(String)
+    /// The sentence a record makes public, printed as the card's page will
+    /// show it, a little larger and in ink; `notes`: the small lines under
+    /// it (step 5 with one platform).
+    case printed(String, notes: [String])
     /// The words above a part of the screen that is not needed.
     case kicker(String)
     /// The small card of the last step: the accounts the card declares now.
@@ -150,6 +154,7 @@ enum Block: Equatable {
             return [text]
         case .proofCard(let card): return card.texts
         case .steps(let lines), .sentences(let lines): return lines
+        case .printed(let sentence, let notes): return [sentence] + notes
         case .linked(let before, let link, let after): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
@@ -305,7 +310,7 @@ enum Action: Equatable {
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
-    /// "收回對 @alice 的宣告" of step 4: the list without its accounts, to step 5.
+    /// "拿掉 @alice" of step 4: the list without its accounts, to step 5.
     case withdraw
     /// "改成別的帳號" of step 4: a field for another account.
     case toSwitch
@@ -343,9 +348,9 @@ enum Action: Equatable {
     /// The page of the account typed on a platform.
     case preview(String)
     case openSettings
-    /// "重新掛上連結": the whole of step 6 in the place of the short one.
+    /// "重新放上連結": the whole of step 6 in the place of the short one.
     case rehang
-    /// "重新掛上連結" of step 4 on a day with 3 records: the whole of step 6
+    /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6
     /// for the accounts the card declares now.
     case hangFromLimit
     /// From step 6 to step 7.
