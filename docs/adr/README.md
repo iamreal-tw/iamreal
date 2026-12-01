@@ -27,6 +27,7 @@
 - 所有公開平台共用一個場合、一個匿名編號；同一張卡片宣告的帳號列在一起；一筆紀錄是整份帳號清單。[ADR-0017](0017-public-platforms-share-one-scope.md)
 - 匿名編號、證明和公開輸入都公開在證明紀錄裡；對外承諾的精確說法在這一份。[ADR-0004](0004-scoped-ids-and-proofs-are-public.md)
 - 匿名編號的算法上線後不動。[ADR-0012](0012-write-circuits-in-noir.md)
+- 卡面票選每個月一個投票場合（`iamreal:faces-2026-12:0`），卡片簽的第二段字是 `V` 開頭的選票碼，不改電路；選票不進證明紀錄，另一份選票紀錄，月份結束後照匿名編號排序公布。[ADR-0042](0042-monthly-vote-scope-and-ballot-log.md)
 
 ## 紀錄規則
 
@@ -51,7 +52,7 @@
 
 ## 持卡人的裝置
 
-- 保護持卡人、對抗伺服器的限制寫死在裝置上；新的限制列進這一份的表。[ADR-0016](0016-device-protections-not-set-by-server.md)
+- 保護持卡人、對抗伺服器的限制寫死在裝置上；新的限制列進這一份的表。app 在手機上記最近過卡的一張島民證明公開的內容，打開 app 不向後端拿，可以忘記。[ADR-0016](0016-device-protections-not-set-by-server.md)
 - 廢止清冊的樹由裝置自己建，每把發證金鑰一棵；裝置用的清冊最多舊 7 天。[ADR-0015](0015-device-builds-revocation-tree.md)
 - 平台表由後端給；顯示名稱和帳號的寫法寫死在裝置上；裝置不認得的平台原樣保留。[ADR-0019](0019-platform-table-from-server-names-on-device.md)
 - Android 和 iOS 共用一份 Rust 核心（`device-core/`）：`spec/` 的算法、裝置上的檢查、算證明，不做 I/O、不碰 PIN；畫面、NFC、流程、讀卡的指令在 Kotlin、Swift；網頁版上線時維持 TypeScript。[ADR-0034](0034-apps-share-a-rust-device-core.md)
@@ -91,6 +92,7 @@
 
 | ADR | 程式現在還是 | 票 |
 |---|---|---|
+| 0016 | 兩個 app 不記島民證明，沒有主畫面：打開就是過卡的第 1 步；`android/README.md`、`ios/README.md` 照舊寫手機上存的東西 | Android [#731](https://github.com/iamreal-tw/iamreal/issues/731)、iOS [#732](https://github.com/iamreal-tw/iamreal/issues/732) |
 | 0025 | 每天的獨立驗證有了（`.github/workflows/reverify.yml`），只跑測試的證明紀錄：正式的那一份寫好了、等正式網站才打開；每次從第 1 筆整份獨立驗證，沒有進度檔，`iamreal-verify` 也還不能接著上次做、指定一段序號；沒通過時沒有東西通知維護者 | [#413](https://github.com/iamreal-tw/iamreal/issues/413)，通知在 [#53](https://github.com/iamreal-tw/iamreal/issues/53) |
 | 0026 | 後端、網頁版和兩個 app 做完了（照 IP 的上限 [#418](https://github.com/iamreal-tw/iamreal/issues/418)；全站的總量上限、Durable Object 撐不住時的 `busy`、網頁版的處理 [#32](https://github.com/iamreal-tw/iamreal/issues/32)；Android [#419](https://github.com/iamreal-tw/iamreal/issues/419)、iOS [#420](https://github.com/iamreal-tw/iamreal/issues/420)）。WAF 的限流規則和挑戰頁在測試網站設好、演練過（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)）；照 IP 的上限擋不住每次開新連線的來源，那種只有 WAF 的規則擋得住（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。訪客的頁面在 Cloudflare 上沒有快取，要不要打開見 [#472](https://github.com/iamreal-tw/iamreal/issues/472) | [#413](https://github.com/iamreal-tw/iamreal/issues/413) |
 | 0027 | 指紋檔沒有另一份；`iamreal-verify` 不用清冊差異檔（鏡像寫了，`crl/patches/`）；`iamreal-verify` 不比對宣告總覽 | [#35](https://github.com/iamreal-tw/iamreal/issues/35)；差異檔 [#546](https://github.com/iamreal-tw/iamreal/issues/546)；宣告總覽 [#666](https://github.com/iamreal-tw/iamreal/issues/666) |
