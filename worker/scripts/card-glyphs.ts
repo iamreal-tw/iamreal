@@ -3,11 +3,12 @@
 // the typefaces the page writes them in (design/DESIGN.md, 字):
 //
 //   display  the headings' typeface, the subset of design/fonts/
-//            (GenRyuMin2TW-B.otf): the card's name and its ordinal.
-//   regular  Noto Sans TC at weight 400, one of the system's sans-serifs
-//            the page names (pages.css, --font-body): the sentence, the
-//            checked facts and their days, the amber line.
-//   heavy    the same at weight 800 (--weight-account): the account.
+//            (GenRyuMin2TW-B.otf): the account.
+//   bold     Noto Sans TC at weight 700, one of the system's sans-serifs
+//            the page names (pages.css, --font-body): the card's name, the
+//            amber line.
+//   medium   the same at weight 500: the ordinal, the day the card was
+//            signed on, the sentence.
 //
 // Each holds the printable ASCII too (U+0020 to U+007E: an account, a date
 // and a number are not in the copy), as the subset of design/fonts/ does.
@@ -64,8 +65,8 @@ async function main(): Promise<void> {
     writeFileSync(notoPath, noto);
     const fonts = [
       { name: "display", path: join(WORKER, "..", "design", "fonts", "GenRyuMin2TW-B.otf"), wght: null, text: GLYPH_TEXT.display + ASCII },
-      { name: "heavy", path: notoPath, wght: 800, text: GLYPH_TEXT.heavy + ASCII },
-      { name: "regular", path: notoPath, wght: 400, text: GLYPH_TEXT.regular + ASCII },
+      { name: "bold", path: notoPath, wght: 700, text: GLYPH_TEXT.bold + ASCII },
+      { name: "medium", path: notoPath, wght: 500, text: GLYPH_TEXT.medium + ASCII },
     ];
     const out = execFileSync("uv", ["run", "--no-project", "--isolated", "--with", "fonttools==4.68.0", "python", join(WORKER, "scripts", "card-glyphs.py")], { input: JSON.stringify({ fonts }), maxBuffer: 64 << 20 });
     const read = JSON.parse(out.toString("utf8")) as Record<string, unknown>;
@@ -83,7 +84,7 @@ export interface Typeface {
   readonly glyphs: Readonly<Record<string, { readonly advance: number; readonly path: string }>>;
 }
 
-export const GLYPHS: { readonly display: Typeface; readonly heavy: Typeface; readonly regular: Typeface } = {
+export const GLYPHS: { readonly display: Typeface; readonly bold: Typeface; readonly medium: Typeface } = {
 ${body}
 };
 `,

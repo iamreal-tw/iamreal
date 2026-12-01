@@ -1,16 +1,16 @@
 // The link preview's image of the page of a card (design/copy/proof-page.md,
 // section 7, 預覽圖; #694): the island proof card as the page shows it at
-// its top (proof-card.ts), with the amber line under it when the last card
-// proof is more than three months old, on a white 1200 by 630 image. It is
-// drawn when it is asked for (visitor.ts), with this repository's own
-// rasterizer (raster.ts) and the outlines of the characters it draws
-// (card-glyphs.ts), so no other code is loaded, on the page or in the Worker.
+// its top (proof-card.ts) and nothing else, but the amber line under it when
+// the last card proof is more than three months old, on a white 1200 by 630
+// image. It is drawn when it is asked for (visitor.ts), with this
+// repository's own rasterizer (raster.ts) and the outlines of the characters
+// it draws (card-glyphs.ts), so no other code is loaded, on the page or in
+// the Worker.
 //
 // The card is laid out as the style sheet lays it out (site/pages.css,
-// .proof-card), in units of its own width, at the size the image gives it:
-// a page shows it at most 600 wide, and every length the style sheet gives
-// in pixels (the frame, the corners, the amber line) is that length on a
-// card 600 wide, scaled.
+// .proof-card), in hundredths of its own width, at the size the image gives
+// it. What the style sheet gives in pixels (the card's two shadows) is that
+// length on a card 600 wide, the widest a page shows it, scaled.
 //
 // The image's address carries a version (`cardImageVersion`): the hash of
 // everything drawn on it. Whatever changes on the image changes the
@@ -18,8 +18,9 @@
 // fetches the new one; nothing changed, the same address.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
-import { CARD_CHECKS, CARD_NAME, CARD_SAY, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, TICK_DRAWING, accountSize, claimSentence, islandDots, ordinalWords } from "./proof-card.ts";
-import { Canvas, type Colour, type Outline, circle, colour, pathOutlines, png, roundLine, roundedRect, roundedRectBorder } from "../raster.ts";
+import { LOGO_DRAWING } from "./layout.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, accountSize, claimSentence, islandDots, islandOutline, ordinalWords, signedWords } from "./proof-card.ts";
+import { Canvas, type Colour, type Outline, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
 export const IMAGE_WIDTH = 1200;
@@ -31,7 +32,7 @@ export const IMAGE_HEIGHT = 630;
  * that changes a pixel (test/card-image.test.ts keeps the pixels of two
  * cards and says so).
  */
-export const DRAWING = 3;
+export const DRAWING = 4;
 
 /**
  * The colours, as design/tokens.json has them (test/card-image.test.ts
@@ -42,17 +43,15 @@ export const TOKENS = {
   "--ink": "#1A1A1A",
   "--proof": "#1D6B78",
   "--proof-soft": "#EEF5F6",
+  "--you": "#BF2150",
   "--stale": "#8A5A00",
-  "--stale-soft": "#FFF1D6",
-  "--stale-line": "#E0A93B",
 } as const;
 
 /**
  * How long ago the last card proof is, as the image says it: not at all,
  * or more than the three months recommended (the page's amber line,
  * proof.ts, RECENT_DAYS). The page counts the days; the image does not, as
- * a platform keeps it for long. The cobweb's other two (six months, a year)
- * are to come with it (design/DESIGN.md, 記號).
+ * a platform keeps it for long.
  */
 export type Over = "none" | "three-months";
 
@@ -70,8 +69,7 @@ export function overLine(checkedOn: Day): string {
 
 /** The image's alt text (og:image:alt; proof-page.md, section 7, 預覽圖): the card's words, the sentence whole, and the amber line if there is one. */
 export function cardImageAlt({ words, over }: CardImage): string {
-  const day = formatDay(words.checkedOn);
-  const lines = [`島民證明卡：${claimSentence(words.account)}`, ...CARD_CHECKS.map((check) => `${day}　${check}`), ordinalWords(words.ordinal)];
+  const lines = [`島民證明卡：${claimSentence(words.account)}`, ordinalWords(words.ordinal), signedWords(words.checkedOn)];
   if (over !== "none") lines.push(overLine(words.checkedOn));
   return `${lines.join("。")}。`;
 }
@@ -99,25 +97,25 @@ export const cardImagePath = (shortId: string, version: string): string => `/p/$
 
 /** What the image draws in each typeface: the script that reads the outlines (scripts/card-glyphs.ts) reads these, and the printable ASCII in each. */
 export const GLYPH_TEXT = {
-  /** The headings' typeface (design/fonts/): the card's name and its ordinal, digits and comma among the ASCII. */
-  display: `${CARD_NAME}${ordinalWords(0)}`,
-  /** The bold of the system's sans-serif: the account, ASCII only. */
-  heavy: "",
-  /** The regular of the system's sans-serif: the sentence, the checked facts with their days, the amber line. */
-  regular: `${CARD_SAY.join("")}${CARD_CHECKS.join("")}　${overLine(0)}`,
+  /** The headings' typeface (design/fonts/): the account, ASCII only. */
+  display: "",
+  /** The bold of the system's sans-serif: the card's name, the amber line. */
+  bold: `${CARD_NAME}${overLine(0)}`,
+  /** The medium of the system's sans-serif: the ordinal, the day it was signed, the sentence. */
+  medium: `${ordinalWords(0)}${CARD_SIGNED}${CARD_SAY.join("")}`,
 } as const;
-
-/** The width of `text` at `size` pixels. */
-function measure(face: Typeface, text: string, size: number): number {
-  let w = 0;
-  for (const ch of text) w += glyph(face, ch).advance;
-  return (w * size) / face.unitsPerEm;
-}
 
 function glyph(face: Typeface, ch: string): { readonly advance: number; readonly path: string } {
   const g = face.glyphs[ch];
   if (g === undefined) throw new Error(`card image: no outline of ${JSON.stringify(ch)}: run scripts/card-glyphs.ts`);
   return g;
+}
+
+/** The width of `text` at `size` pixels, each character followed by `tracking` ems (CSS letter-spacing). */
+function measure(face: Typeface, text: string, size: number, tracking = 0): number {
+  let w = 0;
+  for (const ch of text) w += glyph(face, ch).advance / face.unitsPerEm + tracking;
+  return w * size;
 }
 
 /** Where a line box's baseline is, from its top: the typeface's ascent and descent centred in the line's height, as CSS places them. */
@@ -127,8 +125,8 @@ function baseline(face: Typeface, size: number, lineHeight: number): number {
   return (size * lineHeight - (ascent + descent)) / 2 + ascent;
 }
 
-/** The outlines of `text`, its baseline starting at (x, y). */
-function textOutlines(face: Typeface, text: string, x: number, y: number, size: number): Outline[] {
+/** The outlines of `text`, its baseline starting at (x, y), each character followed by `tracking` ems. */
+function textOutlines(face: Typeface, text: string, x: number, y: number, size: number, tracking = 0): Outline[] {
   const scale = size / face.unitsPerEm;
   const out: Outline[] = [];
   let pen = x;
@@ -136,37 +134,56 @@ function textOutlines(face: Typeface, text: string, x: number, y: number, size: 
     const g = glyph(face, ch);
     const left = pen;
     out.push(...pathOutlines(g.path, (gx, gy) => ({ x: left + gx * scale, y: y - gy * scale })));
-    pen += g.advance * scale;
+    pen += g.advance * scale + tracking * size;
   }
   return out;
 }
-
-/** `text` broken where it would be wider than `width`, between any two characters (overflow-wrap: anywhere). */
-function wrap(face: Typeface, text: string, size: number, width: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const ch of text) {
-    if (line !== "" && measure(face, line + ch, size) > width) {
-      lines.push(line);
-      line = "";
-    }
-    line += ch;
-  }
-  return [...lines, line];
-}
-
-/** The account's size on the card, in hundredths of its width (pages.css, .card-account.size-1 to size-4). */
-const ACCOUNT_SIZE = { "size-1": 12, "size-2": 9, "size-3": 6.6, "size-4": 5 } as const;
 
 /** The top and bottom margin around what is drawn, in pixels. */
 const MARGIN = 36;
 
 /**
- * The amber line's height and the space above it, on a card 600 wide
- * (pages.css, body.proof .stale): 16 above, 10 above and under its one line
- * of 14 with a line height of 1.7.
+ * The card's lengths, in hundredths of its width (pages.css, .proof-card):
+ * its corners; the margin of its words from its sides and from its top and
+ * bottom; the name and the mark before it; the two small lines at the top
+ * right; the sentence; the account's line height and the space above it.
  */
-const OVER_LINE = { gap: 16, padding: 10, left: 16, bar: 4, size: 14, lineHeight: 1.7 } as const;
+const CARD = {
+  radius: 4.2,
+  side: 5.6,
+  edge: 5,
+  name: { size: 3.7, lineHeight: 1.5, tracking: 0.04, logo: 5.4, gap: 1.5 },
+  meta: { size: 2.9, lineHeight: 1.55, tracking: 0.03 },
+  say: { size: 3.7, lineHeight: 1.55 },
+  account: { lineHeight: 1.08, above: 1.4 },
+} as const;
+
+/**
+ * The card's two shadows on a card 600 wide (pages.css, --shadow-card): how
+ * far down, the blur radius, how much smaller than the card on each side,
+ * how dark.
+ */
+const SHADOWS = [
+  { down: 18, blur: 34, inset: 14, opacity: 0.38 },
+  { down: 1, blur: 2, inset: 0, opacity: 0.18 },
+] as const;
+
+/** The amber line under the card, on a card 600 wide: the space above it, its size, its line height. In bold, in the middle of the image. */
+const OVER_LINE = { gap: 16, size: 20, lineHeight: 1.5 } as const;
+
+/** The mark in a box `size` wide at (x, y) (layout.ts, LOGO): the red card with its chip, turned; the island, with a line of the page's white around it. */
+function drawMark(canvas: Canvas, x: number, y: number, size: number, colours: { card: Colour; chip: Colour; island: Colour; around: Colour }): void {
+  const { view, turn, card, chip, island } = LOGO_DRAWING;
+  const u = size / view;
+  const [cos, sin] = [Math.cos((turn.degrees * Math.PI) / 180), Math.sin((turn.degrees * Math.PI) / 180)];
+  const turned = (p: Point): Point => ({ x: x + (turn.x + (p.x - turn.x) * cos - (p.y - turn.y) * sin) * u, y: y + (turn.y + (p.x - turn.x) * sin + (p.y - turn.y) * cos) * u });
+  const rect = (r: { x: number; y: number; width: number; height: number; radius: number }): Outline[] => [outward(roundedRect(r.x * u, r.y * u, r.width * u, r.height * u, r.radius * u).map((p) => turned({ x: p.x / u, y: p.y / u })))];
+  canvas.fill(rect(card), colours.card);
+  canvas.fill(rect(chip), colours.chip);
+  const outline = islandOutline().map((p) => ({ x: x + (island.x + p.x * island.scale) * u, y: y + (island.y + p.y * island.scale) * u }));
+  canvas.fill(roundLine([...outline, outline[0]!], island.stroke * island.scale * u), colours.around);
+  canvas.fill([outward(outline)], colours.island);
+}
 
 /** The image, drawn: the card, and under it the amber line if there is one, in the middle of the image. */
 export function drawCardImage({ words, face, over }: CardImage): Canvas {
@@ -175,82 +192,61 @@ export function drawCardImage({ words, face, over }: CardImage): Canvas {
   const ink = c(face.ink === "dark" ? "--ink" : "--bg");
   const canvas = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
   const ratio = CARD_VIEW.height / CARD_VIEW.width;
-  // Of the card's width: the card, and with the amber line the line and its gap (in units of a card 600 wide).
-  const overHeight = over === "none" ? 0 : (OVER_LINE.gap + 2 * OVER_LINE.padding + OVER_LINE.size * OVER_LINE.lineHeight) / 600;
+  // Of the card's width: the card, and with the amber line the line and the space above it (in units of a card 600 wide).
+  const overHeight = over === "none" ? 0 : (OVER_LINE.gap + OVER_LINE.size * OVER_LINE.lineHeight) / 600;
   const W = (IMAGE_HEIGHT - 2 * MARGIN) / (ratio + overHeight);
   const H = W * ratio;
   const k = W / 600;
+  const s = W / 100;
   const x0 = (IMAGE_WIDTH - W) / 2;
   const y0 = (IMAGE_HEIGHT - W * (ratio + overHeight)) / 2;
+  const radius = CARD.radius * s;
+
+  // The two shadows under the card, the spread one first.
+  for (const { down, blur, inset, opacity } of SHADOWS) {
+    canvas.shadow(x0 + inset * k, y0 + (down + inset) * k, W - 2 * inset * k, H - 2 * inset * k, Math.max(0, radius - inset * k), (blur / 2) * k, opacity);
+  }
 
   // The face (proof-card.ts, ISLAND_FACE): the field in the card's rounded corners, the island's dots.
-  const radius = 14 * k;
   canvas.fill([roundedRect(x0, y0, W, H, radius)], c("--proof-soft"));
   const unit = W / CARD_VIEW.width;
-  canvas.fill(islandDots().map((d) => circle(x0 + d.x * unit, y0 + d.y * unit, 6 * unit)), c("--proof"));
-  // The frame, inside the card's edge (border-box).
-  const border = 1.5 * k;
-  canvas.fill(roundedRectBorder(x0, y0, W, H, radius, border), ink);
+  canvas.fill(islandDots().map((d) => circle(x0 + d.x * unit, y0 + d.y * unit, CARD_VIEW.dot * unit)), c("--proof"));
 
-  // The words, in the content box, in its hundredths (cqw).
-  const s = (W - 2 * border) / 100;
-  const left = x0 + border + 5.6 * s;
-  let y = y0 + border;
-  const write = (typeface: Typeface, text: string, x: number, top: number, size: number, lineHeight: number, colourOf = ink): void => {
-    canvas.fill(textOutlines(typeface, text, x, top + baseline(typeface, size, lineHeight), size), colourOf);
+  const write = (typeface: Typeface, text: string, x: number, top: number, size: number, lineHeight: number, tracking = 0, colourOf = ink): void => {
+    canvas.fill(textOutlines(typeface, text, x, top + baseline(typeface, size, lineHeight), size, tracking), colourOf);
   };
-  y += 5.6 * s;
-  write(GLYPHS.display, CARD_NAME, left, y, 4.8 * s, 1.2);
-  y += 4.8 * s * 1.2 + 3 * s;
-  for (const line of CARD_SAY) {
-    write(GLYPHS.regular, line, left, y, 3.2 * s, 1.5);
-    y += 3.2 * s * 1.5;
-  }
-  y += 1.6 * s;
-  const accountPx = ACCOUNT_SIZE[accountSize(words.account)] * s;
-  for (const line of wrap(GLYPHS.heavy, `@${words.account}`, accountPx, 62 * s)) {
-    write(GLYPHS.heavy, line, left, y, accountPx, 1.1);
-    y += accountPx * 1.1;
-  }
+  const left = x0 + CARD.side * s;
+  const right = x0 + W - CARD.side * s;
+  const top = y0 + CARD.edge * s;
+  const bottom = y0 + H - CARD.edge * s;
 
-  // The two checked facts at the bottom, each after its check mark and day (pages.css, .card-checks, .tick).
-  const checkSize = 2.5 * s;
-  const checkLine = checkSize * 1.6;
-  const bottom = y0 + H - border - 4.6 * s;
-  const day = formatDay(words.checkedOn);
-  CARD_CHECKS.forEach((check, i) => {
-    const top = bottom - (CARD_CHECKS.length - i) * checkLine;
-    const base = top + baseline(GLYPHS.regular, checkSize, 1.6);
-    const box = 1.1 * checkSize;
-    const tickTop = base + 0.2 * checkSize - box;
-    const u = box / TICK_DRAWING.view;
-    const at = (p: { readonly x: number; readonly y: number }) => ({ x: left + p.x * u, y: tickTop + p.y * u });
-    const { x, y: by, size, radius: r } = TICK_DRAWING.box;
-    const stroke = TICK_DRAWING.stroke * u;
-    const half = stroke / 2;
-    // The box's stroke is centred on its edge (SVG): a border just inside the box made larger by half the stroke.
-    canvas.fill(
-      [...roundedRectBorder(left + x * u - half, tickTop + by * u - half, size * u + stroke, size * u + stroke, r * u + half, stroke), ...roundLine(TICK_DRAWING.tick.map(at), stroke)],
-      ink,
-    );
-    const text = `${day}　${check}`;
-    canvas.fill(textOutlines(GLYPHS.regular, text, left + box + 0.4 * checkSize, base, checkSize), ink);
+  // Top left: the mark, then the name, the two centred on one line (pages.css, .card-name).
+  const name = CARD.name;
+  const nameLine = Math.max(name.logo, name.size * name.lineHeight) * s;
+  drawMark(canvas, left, top + (nameLine - name.logo * s) / 2, name.logo * s, { card: c("--you"), chip: c("--bg"), island: c("--ink"), around: c("--bg") });
+  write(GLYPHS.bold, CARD_NAME, left + (name.logo + name.gap) * s, top + (nameLine - name.size * name.lineHeight * s) / 2, name.size * s, name.lineHeight, name.tracking);
+
+  // Top right: the ordinal, and under it the day the card was last signed on, their right ends on one line (pages.css, .card-meta).
+  const meta = CARD.meta;
+  [ordinalWords(words.ordinal), signedWords(words.checkedOn)].forEach((line, i) => {
+    write(GLYPHS.medium, line, right - measure(GLYPHS.medium, line, meta.size * s, meta.tracking), top + i * meta.size * meta.lineHeight * s, meta.size * s, meta.lineHeight, meta.tracking);
   });
 
-  // The ordinal in the bottom right corner (pages.css, .card-ordinal).
-  const ordinalSize = 3.6 * s;
-  const ordinal = ordinalWords(words.ordinal);
-  write(GLYPHS.display, ordinal, x0 + W - border - 5 * s - measure(GLYPHS.display, ordinal, ordinalSize), bottom - ordinalSize * 1.6, ordinalSize, 1.6);
+  // Bottom left, from the bottom up: the account on one line, the sentence's two lines above it (pages.css, .card-claim).
+  const accountPx = ACCOUNT_SIZES[accountSize(words.account)] * s;
+  const account = `@${words.account}`;
+  if (measure(GLYPHS.display, account, accountPx, ACCOUNT_TRACKING) > ACCOUNT_LINE * s) throw new Error(`card image: ${account} is wider than the card's line`);
+  const accountTop = bottom - accountPx * CARD.account.lineHeight;
+  write(GLYPHS.display, account, left, accountTop, accountPx, CARD.account.lineHeight, ACCOUNT_TRACKING);
+  const say = CARD.say;
+  const sayTop = accountTop - CARD.account.above * s - CARD_SAY.length * say.size * say.lineHeight * s;
+  CARD_SAY.forEach((line, i) => write(GLYPHS.medium, line, left, sayTop + i * say.size * say.lineHeight * s, say.size * s, say.lineHeight));
 
   if (over !== "none") {
-    // The amber line right under the card, as wide as it (pages.css, body.proof .stale).
-    const top = y0 + H + OVER_LINE.gap * k;
+    // The amber line right under the card: bold amber words with no field, in the middle of the image.
     const size = OVER_LINE.size * k;
-    const lines = wrap(GLYPHS.regular, overLine(words.checkedOn), size, W - (OVER_LINE.bar + 2 * OVER_LINE.left) * k);
-    const height = 2 * OVER_LINE.padding * k + lines.length * size * OVER_LINE.lineHeight;
-    canvas.fill([roundedRect(x0, top, W, height, 0)], c("--stale-soft"));
-    canvas.fill([roundedRect(x0, top, OVER_LINE.bar * k, height, 0)], c("--stale-line"));
-    lines.forEach((line, i) => write(GLYPHS.regular, line, x0 + (OVER_LINE.bar + OVER_LINE.left) * k, top + OVER_LINE.padding * k + i * size * OVER_LINE.lineHeight, size, OVER_LINE.lineHeight, c("--stale")));
+    const line = overLine(words.checkedOn);
+    write(GLYPHS.bold, line, (IMAGE_WIDTH - measure(GLYPHS.bold, line, size)) / 2, y0 + H + OVER_LINE.gap * k, size, OVER_LINE.lineHeight, 0, c("--stale"));
   }
   return canvas;
 }
