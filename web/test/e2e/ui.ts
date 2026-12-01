@@ -1355,11 +1355,11 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
     blockClick: true,
     screenshots: "first",
   });
-  // 複製證明連結: the whole https:// address of the card's page, to the clipboard.
+  // 複製連結: the whole https:// address of the card's page, to the clipboard.
   await page.clickButton(C.hang.copy);
   await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.done.copied)}) || null`, "已複製", 5_000).catch(() => undefined);
   const clip = await page.eval<string>(`navigator.clipboard.readText()`).catch((e) => `(${e.message})`);
-  check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製證明連結 copied ${clip}`);
+  check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製連結 copied ${clip}`);
   check((await buttons()).some((b) => b.text === C.done.copied), "the button says 已複製");
   // Every link of both screens under the header opens a new tab: leaving the page would end it. The last step's header
   // is the link home, in this tab (checkHeader).

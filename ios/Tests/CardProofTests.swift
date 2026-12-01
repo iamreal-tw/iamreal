@@ -564,7 +564,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 6)
         XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
         XCTAssertTrue(model.screen.blocks.contains(.sideBySide([
-            Button(label: "複製證明連結", action: .copyLink),
+            Button(label: "複製連結", action: .copyLink),
             Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
         ])))
         XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
@@ -739,7 +739,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts.first, "把島民證明放到你的 Threads 個人檔案上")
         XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("的紀錄已經公開。") })
         let counted = countsSent.count
-        try await press("複製證明連結", in: model)
+        try await press("複製連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
         // This card proof was not done: no count of the press (spec/counts.md, `done_copy_link`).
         XCTAssertFalse(countsSent.dropFirst(counted).contains { $0["action"] == "done_copy_link" })

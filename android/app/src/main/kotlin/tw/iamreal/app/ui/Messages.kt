@@ -435,7 +435,7 @@ internal class Messages(private val c: Copy) {
 
     /**
      * A button of step 6 that opens an account's profile: it says the short [label] ("打開 Threads"), so that it fits beside
-     * "複製證明連結"; a screen reader is [told] the whole of it ("打開 @alice 的 Threads 個人檔案"). [address] is the profile's.
+     * "複製連結"; a screen reader is [told] the whole of it ("打開 @alice 的 Threads 個人檔案"). [address] is the profile's.
      */
     data class OpensProfile(val label: String, val told: String, val address: String)
 

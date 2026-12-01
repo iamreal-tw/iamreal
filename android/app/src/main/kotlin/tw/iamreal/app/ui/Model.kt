@@ -984,7 +984,7 @@ internal class Model(
     }
 
     /**
-     * 複製證明連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
+     * 複製連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
      * the attempt ID of the card proof that was done.
      */
     fun copiedLink() {

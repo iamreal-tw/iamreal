@@ -588,7 +588,7 @@ struct ScreenView: View {
 /// and where there are more than two (design/DESIGN.md, the components:
 /// buttons). One button alone is as wide as the screen. `firstOnRight`:
 /// side by side, the first is on the right (a step's way on); otherwise on
-/// the left (step 6's 複製證明連結, as the first screen of its
+/// the left (step 6's 複製連結, as the first screen of its
 /// demonstration draws it). One under the other, the first is on top.
 /// Before iOS 16 the system cannot be asked how wide a button would be:
 /// one under the other.
