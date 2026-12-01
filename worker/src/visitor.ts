@@ -297,8 +297,9 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
  * faces gives it (api.ts, `GET /api/v1/faces`): drawn from the copy the pages
  * show when it is asked for, and never stored. What is at an address never
  * changes, so any cache keeps it for a year, and this data centre's cache (the
- * Cache API) too, so that it is drawn once there. One whose picture is not in
- * the bucket is the 404 page.
+ * Cache API) too, so that a request there after the first takes it from the
+ * cache and it is not drawn again. One whose picture is not in the bucket is
+ * the 404 page.
  */
 async function faceThumbnail(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
   const sha256 = FACE_THUMBNAIL.exec(url.pathname)![1]!;
