@@ -33,7 +33,7 @@ export function studioSettingProblem(value: unknown): string | null {
 /** Whether the setting is in its form (`studioSettingProblem`). */
 export const isStudioSetting = (value: unknown): value is StudioSetting => studioSettingProblem(value) === null;
 
-/** The most mails of a code a day (UTC): to one email, from one network, by the whole studio. */
+/** The most mails of a code a day (Taiwan's): to one email, from one network, by the whole studio. */
 export interface CodeLimits {
   readonly perEmail: number;
   readonly perNetwork: number;

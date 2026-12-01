@@ -13,7 +13,7 @@
 //   new one is asked for.
 // - `sessions`: a login, as the hash of the cookie's token, with its email
 //   and when it runs out (SESSION_MS after the login).
-// - `sends`: how many mails of a code were sent in a day (UTC), to one
+// - `sends`: how many mails of a code were sent in a day (Taiwan's), to one
 //   email, from one network and in all; the email and the network as hashes,
 //   and no day but today's (`#sweep`).
 //
@@ -24,7 +24,8 @@
 // that is all it does (README.md says so).
 //
 // The time is the caller's (`time`, milliseconds), from the Worker's clock:
-// nothing here reads a clock but the alarm, which sweeps once a day.
+// nothing here reads a clock but the alarm, which sweeps at every midnight
+// in Taiwan.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import type { Account, AccountState, Signup } from "./account.ts";
@@ -80,10 +81,14 @@ function newToken(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** The day (UTC) of a time, `YYYY-MM-DD`. */
-const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
-
 const DAY_MS = 24 * 60 * 60 * 1000;
+const TAIWAN_MS = 8 * 60 * 60 * 1000;
+
+/** The first midnight in Taiwan after `time`. */
+const nextMidnight = (time: number): number => (Math.floor((time + TAIWAN_MS) / DAY_MS) + 1) * DAY_MS - TAIWAN_MS;
+
+/** The day of a time in Taiwan (UTC+8, no summer time), `YYYY-MM-DD`: the day the limits of mails count by, so that 明天 on the page is the designer's tomorrow. */
+const dayOf = (time: number): string => new Date(time + TAIWAN_MS).toISOString().slice(0, 10);
 
 export class Accounts extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -106,28 +111,32 @@ export class Accounts extends DurableObject<Env> {
    * account: an account's name is not changed by signing up again.
    */
   async askCode(email: string, network: string | null, signup: Signup | null, time: number, limits: CodeLimits): Promise<CodeAsked> {
-    this.#sweep(time);
     const sql = this.ctx.storage.sql;
     const day = dayOf(time);
+    // Everything that is awaited comes first: from here to the last statement nothing waits, so no other request's
+    // count or code comes in between this one's reading the counts and its adding to them.
     const counted: [string, number][] = [
       [`email:${await sha256(`studio-email\n${email}`)}`, limits.perEmail],
       ...(network === null ? [] : ([[`network:${await sha256(`studio-network\n${day}\n${network}`)}`, limits.perNetwork]] as [string, number][])),
       ["all", limits.all],
     ];
+    const code = newCode();
+    const hash = await codeHash(email, code);
+    await this.#sweepDaily();
+
+    this.#sweep(time);
     for (const [key, most] of counted) {
       const sent = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
       if (sent >= most) return { kind: "limited" };
     }
     for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
-    await this.#sweepDaily();
     const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
     if (!registered && signup === null) {
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       return { kind: "not_registered" };
     }
-    const code = newCode();
     const kept = registered ? null : signup;
-    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, name, link) VALUES (?, ?, ?, 0, ?, ?)", email, await codeHash(email, code), time + CODE_MS, kept?.name ?? null, kept?.link ?? null);
+    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, name, link) VALUES (?, ?, ?, 0, ?, ?)", email, hash, time + CODE_MS, kept?.name ?? null, kept?.link ?? null);
     return { kind: "code", code };
   }
 
@@ -145,11 +154,15 @@ export class Accounts extends DurableObject<Env> {
    * logs nobody in.
    */
   async tryCode(email: string, code: string, time: number): Promise<string | null> {
-    this.#sweep(time);
     const sql = this.ctx.storage.sql;
-    const row = sql.exec<{ hash: string; tries: number; name: string | null; link: string | null }>("SELECT hash, tries, name, link FROM codes WHERE email = ?", email).toArray()[0];
-    // The hash is made for an email without a code too, so that both take as long.
+    // Everything that is awaited comes first, as in `askCode`: two tries sent at once are counted one after the
+    // other, and a code logs in once. The hashes are made for an email without a code too, so that both take as long.
     const tried = await codeHash(email, code);
+    const token = newToken();
+    const session = await tokenHash(token);
+
+    this.#sweep(time);
+    const row = sql.exec<{ hash: string; tries: number; name: string | null; link: string | null }>("SELECT hash, tries, name, link FROM codes WHERE email = ?", email).toArray()[0];
     if (row === undefined) return null;
     if (!sameHash(row.hash, tried)) {
       if (row.tries + 1 >= CODE_TRIES) sql.exec("DELETE FROM codes WHERE email = ?", email);
@@ -162,8 +175,7 @@ export class Accounts extends DurableObject<Env> {
       if (row.name === null || row.link === null) return null;
       sql.exec("INSERT INTO accounts (email, name, link, state, created) VALUES (?, ?, ?, 'pending', ?)", email, row.name, row.link, time);
     } else if (account.state === "disabled") return null;
-    const token = newToken();
-    sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", await tokenHash(token), email, time + SESSION_MS);
+    sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
     return token;
   }
 
@@ -198,17 +210,17 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("DELETE FROM accounts WHERE state = 'pending' AND created <= ?", time - PENDING_MS);
   }
 
-  /** Sets the alarm that sweeps a day from now, unless one is set: what ran out is deleted on a day nobody asks for a code too. */
+  /** Sets the alarm that sweeps at the next midnight in Taiwan, unless one is set: the day's counts are deleted when the day is over, whether anyone asks for a code then or not. */
   async #sweepDaily(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(nextMidnight(Date.now()));
   }
 
-  /** The daily sweep; it goes on daily for as long as there is anything kept. */
+  /** The sweep at Taiwan's midnight; it goes on nightly for as long as there is anything kept. */
   override async alarm(): Promise<void> {
     this.sweep(now().getTime());
     const sql = this.ctx.storage.sql;
     const kept = ["accounts", "codes", "sessions", "sends"].some((table) => sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
-    if (kept) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+    if (kept) await this.ctx.storage.setAlarm(nextMidnight(Date.now()));
   }
 
   /** `#sweep`, for the alarm and for the test build's door to it. */

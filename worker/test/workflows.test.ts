@@ -882,12 +882,12 @@ test("the Gradle wrapper of android/ is the one of the Gradle it names: its jar 
 
 test("no file in the repository changes what the deploy job installs or what wrangler loads", () => {
   // .npmrc: where pnpm and npm fetch from, and pnpm's settings. .pnpmfile.cjs: code pnpm runs
-  // while installing (the deploy job passes --ignore-pnpmfile too). worker/.env*: wrangler loads
+  // while installing (the deploy job passes --ignore-pnpmfile too). worker/.env*, studio/.env*: wrangler loads
   // them unless --env-file names others (scripts/deploy.ts). patches/: pnpm's patches of packages.
   const tracked = execFileSync("git", ["-C", REPO, "ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
   assert.ok(tracked.includes("pnpm-lock.yaml"), "the check read the tracked files");
   assert.deepEqual(
-    tracked.filter((f) => /(^|\/)\.npmrc$|(^|\/)\.pnpmfile\.c?js$|(^|\/)\.pnpmfile\.mjs$|^worker\/(.*\/)?\.env[^/]*$|^patches\//.test(f)),
+    tracked.filter((f) => /(^|\/)\.npmrc$|(^|\/)\.pnpmfile\.c?js$|(^|\/)\.pnpmfile\.mjs$|^(worker|studio)\/(.*\/)?\.env[^/]*$|^patches\//.test(f)),
     [],
   );
 });

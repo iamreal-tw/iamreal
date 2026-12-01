@@ -91,9 +91,9 @@ pnpm typecheck   # 型別檢查
 | `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`、`disabled`）、建立的時間 | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。這一張票只會建出 `pending` 的帳號 |
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的署名和連結 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
-| `sends` | 當天（UTC）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是雜湊 | 只留當天的 |
+| `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是雜湊 | 只留當天的 |
 
-過期的列在每次要驗證碼、試驗證碼時清一次，另外每天一次（物件的 alarm），沒有人來的日子也會清。
+過期的列在每次要驗證碼、試驗證碼時清一次，另外每天台灣時間換日時清一次（物件的 alarm），沒有人來的日子也會清。
 
 **帳號在輸入驗證碼之後才建立。** 註冊表單填的署名和連結先跟著驗證碼存 10 分鐘；驗證碼輸入正確，才寫進 `accounts`。沒有收到信的人建不出帳號，所以待核准的名單裡不會有別人亂填的 email。
 
@@ -135,7 +135,7 @@ Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字�
 | 寄送紀錄（有收件的 email）留多久 | 活動紀錄那一頁沒有寫保存多久，只寫可以篩選 30 分鐘到 30 天或自訂的範圍。數據那一頁寫「Metrics can be queried (and are retained) for the past 31 days.」，它的事件資料裡有收件地址那一欄 | Logs、[Metrics and analytics](https://developers.cloudflare.com/email-service/observability/metrics-analytics/) |
 | 還在 Beta 嗎 | 首頁標「Email Sending Beta」 | [Email Service](https://developers.cloudflare.com/email-service/) |
 
-所以隱私權說明寫「信件的內容保存約 7 天」，寄送紀錄只寫「有收件的電子郵件地址」、不寫天數（`design/copy/privacy.md` 第 16 段）。
+所以隱私權說明寫「信件的內容由 Cloudflare 保存約 7 天」，寄送紀錄只寫「有收件人的電子郵件地址」、不寫天數（`design/copy/privacy.md` 第 16 段）。
 
 **還沒對過的**：儀表板上寄送紀錄實際留多久、這個帳號現在每天的額度是多少。這兩件要登入 Cloudflare 才看得到，留給維護者。
 
@@ -152,7 +152,7 @@ Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字�
 
 IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/src/network.ts`）。超過回請求太多的那一頁。綁定的計數是 Cloudflare 每台機器各算各的，擋的是同一條連線灌進來的請求（`worker/README.md`「限流」量過）。
 
-**寄驗證碼，一天**（UTC，數字存在帳號的 Durable Object 裡，整個後台只有一份）：
+**寄驗證碼，一天**（台灣時間，所以畫面上的「請明天再試」就是設計師的明天；數字存在帳號的 Durable Object 裡，整個後台只有一份）：
 
 | 設定 | 算什麼 | 現在的上限 |
 |---|---|---|

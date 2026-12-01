@@ -143,7 +143,7 @@ describe("signing up and logging in", () => {
 
     const sent = await post("/signup", { email: " Alice@Example.com ", name: " Alice ", link: "@alice" });
     assert.equal(sent.status, 200);
-    assert.match(await sent.text(), /我們寄了一封信到 alice@example\.com。/);
+    assert.match(await sent.text(), /信已寄到 alice@example\.com。/);
     const mails = await studio.mails();
     assert.equal(mails.length, 1);
     const mail = mails[0] as Mail;
@@ -235,7 +235,7 @@ describe("a code", () => {
     const wrong = await post("/login/code", { email: ALICE.email, code: wrongCodeFor(code) });
     assert.equal(wrong.status, 400);
     assert.equal(wrong.headers.get("Set-Cookie"), null);
-    assert.ok((await wrong.text()).includes("驗證碼不正確或已經過期，請重新寄送驗證碼。"));
+    assert.ok((await wrong.text()).includes("驗證碼不正確或已經過期，請按「重新寄送驗證碼」。"));
     assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
   });
 
@@ -277,6 +277,17 @@ describe("a code", () => {
     for (const typed of ["", "12345", "1234567", "abcdef", `${code}x`, `x${code}`]) assert.equal((await post("/login/code", { email: ALICE.email, code: typed })).status, 400, JSON.stringify(typed));
     for (let i = 0; i < 6; i++) assert.equal((await post("/login/code", { email: ALICE.email, code: "12 456" })).status, 400);
     assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+  });
+
+  test("sent at once: a code logs in once, and wrong tries are each counted", async () => {
+    await signUp();
+    const code = await askCode();
+    const both = await Promise.all([0, 1, 2, 3].map(() => post("/login/code", { email: ALICE.email, code })));
+    assert.deepEqual(both.map((r) => r.status).sort(), [303, 400, 400, 400], "the same code sent four times at once");
+    const next = await askCode();
+    const wrong = await Promise.all(Array.from({ length: 8 }, () => post("/login/code", { email: ALICE.email, code: wrongCodeFor(next) })));
+    assert.ok(wrong.every((r) => r.status === 400));
+    assert.equal((await post("/login/code", { email: ALICE.email, code: next })).status, 400, "eight wrong tries at once are more than five");
   });
 
   test("a new code takes the place of the one before", async () => {

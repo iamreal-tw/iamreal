@@ -114,7 +114,7 @@ try {
     const post = browser.requests.slice(before).find((r) => r.method === "POST");
     check(post?.url === `${ORIGIN}/signup`, `${which}: 寄送驗證碼 sends the form to the studio`, JSON.stringify(post));
     must((await page.text("h1")) === "輸入驗證碼", `${which}: the browser's own form is taken, and the page that takes the code opens`, await page.text("body"));
-    check((await page.text("main")).includes(`我們寄了一封信到 ${who.email}。`), `${which}: it says where the mail went`, await page.text("main"));
+    check((await page.text("main")).includes(`信已寄到 ${who.email}。`), `${which}: it says where the mail went`, await page.text("main"));
     check((await sideways()) === 0, `${which}: the page of the code does not scroll sideways`, String(await sideways()));
     await shot(`studio-code-${which}.png`);
 
@@ -126,7 +126,7 @@ try {
     // A wrong code first: the page says so, and no cookie is set.
     await page.type("#code", code === "000000" ? "000001" : "000000");
     await loads(page, () => page.clickButton("登入"));
-    check((await page.text(".problem")) === "驗證碼不正確或已經過期，請重新寄送驗證碼。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
+    check((await page.text(".problem")) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
 

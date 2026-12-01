@@ -23,7 +23,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       };
     case "not_registered":
       return {
-        subject: "這個 Email 還沒有註冊島民證明設計師後台",
+        subject: "這個 Email 還沒有在島民證明設計師後台註冊",
         text: `有人在島民證明設計師後台輸入這個 Email 要登入，但這個 Email 還沒有註冊。\n\n想投稿卡面，請先註冊：${studio}/signup\n\n如果不是你，請忽略這封信。\n`,
       };
   }

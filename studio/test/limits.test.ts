@@ -123,6 +123,13 @@ describe("the day's limits of mails of a code", () => {
     assert.equal((await studio.mails()).length, 5);
   });
 
+  test("asked at once: no more is mailed than the limit", async () => {
+    await studio.setSettings(LIMITS);
+    const asked = await Promise.all(Array.from({ length: 3 }, (_, i) => askCode("alice@example.com", ip(i + 1))));
+    assert.deepEqual(asked.map((r) => r.status).sort(), [200, 200, 429]);
+    assert.equal((await studio.mails()).length, 2);
+  });
+
   test("a mail that could not be sent is counted all the same", async () => {
     await studio.setSettings(LIMITS);
     await studio.failMail(true);
@@ -132,9 +139,10 @@ describe("the day's limits of mails of a code", () => {
     await limited(await askCode("alice@example.com", ip(3)));
   });
 
-  test("the next day (UTC) the counts start again", async () => {
+  test("the next day, by Taiwan's clock, the counts start again", async () => {
     await studio.setSettings(LIMITS);
-    const day = new Date(Date.UTC(time.getUTCFullYear(), time.getUTCMonth(), time.getUTCDate()));
+    // Midnight in Taiwan is 16:00 UTC of the day before.
+    const day = new Date(Date.UTC(time.getUTCFullYear(), time.getUTCMonth(), time.getUTCDate(), 16));
     await studio.setClock(new Date(day.getTime() + DAY - 1));
     assert.equal((await askCode("alice@example.com", ip(1))).status, 200);
     assert.equal((await askCode("alice@example.com", ip(1))).status, 200);
@@ -142,7 +150,7 @@ describe("the day's limits of mails of a code", () => {
     await studio.setClock(new Date(day.getTime() + DAY));
     assert.equal((await askCode("alice@example.com", ip(2))).status, 200);
     const { sends } = await studio.stored();
-    assert.ok(sends.every((s) => s.day === new Date(day.getTime() + DAY).toISOString().slice(0, 10)), "no count of an earlier day is kept");
+    assert.ok(sends.every((s) => s.day === new Date(day.getTime() + DAY + 8 * 3_600_000).toISOString().slice(0, 10)), "no count of an earlier day is kept");
   });
 
   test("the counts are kept under hashes: no email and no address is in them", async () => {

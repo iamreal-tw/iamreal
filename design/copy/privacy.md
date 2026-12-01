@@ -22,7 +22,7 @@
 
 本說明介紹我們透過 iamreal.tw（以下簡稱本網站）和 app 蒐集哪些資料、公開哪些資料、不蒐集哪些資料、保存多久，以及你可以行使的權利。我們蒐集這些資料，是為了維持一份任何人皆可獨立驗證的公開的證明紀錄、讓本網站正常運作、防止濫用，以及了解及回覆你送出的回饋。
 
-本說明也適用於測試網站 test.iamreal.tw 和 test-data.iamreal.tw。
+本說明也適用於測試網站 test.iamreal.tw 和 test-data.iamreal.tw，以及設計師後台 studio.iamreal.tw 和 test-studio.iamreal.tw。
 
 維護者：Opass Chang 與他所信任的維護者
 聯絡信箱：th33ts@gmail.com
@@ -272,10 +272,11 @@
 · 連線紀錄，包括送出沒有成功時記錄的內容：31 天。每一筆使用統計：31 天。
 · 回饋：90 天。我們回覆時往來的信件、維護者電腦上的對話紀錄和讀過的截圖，以及傳送給 Anthropic 的資料，不受 90 天的限制。
 · 使用統計加總成的每天和每月的次數：永久保存，其中沒有 IP 位址，也沒有造訪編號、過卡裝置編號或嘗試編號。每張島民證明只有每個月的總數。
+· 設計師的帳號：沒有核准的帳號，在註冊 30 天後刪除。設計師後台的登入狀態：30 天。用來計算每天寄出幾封驗證碼的 IP 位址雜湊：保存到當天結束。
 · 測試網站的證明紀錄會不定期清空。清空之後，其中的紀錄和島民證明就找不到了；別人已經下載保存的證明紀錄無法收回。
 ```
 
-依據：ADR-0027（公開的檔案除了卡片狀態檔都永久保留）、ADR-0025（卡片狀態檔留 7 天）、ADR-0022、ADR-0032 和 ADR-0039（使用統計）、ADR-0041（回饋）、ADR-0028（測試的證明紀錄不定期清空）。
+依據：ADR-0027（公開的檔案除了卡片狀態檔都永久保留）、ADR-0025（卡片狀態檔留 7 天）、ADR-0022、ADR-0032 和 ADR-0039（使用統計）、ADR-0041（回饋）、ADR-0028（測試的證明紀錄不定期清空）、`studio/README.md`「帳號、驗證碼、登入狀態」（設計師的帳號，見第 16 段）。
 
 ## 15. 你的權利，和本說明的修改
 
@@ -292,18 +293,19 @@
 ## 16. 設計師的帳號
 
 ```
-投稿卡面的設計師，在設計師後台（studio.iamreal.tw）用電子郵件地址註冊。我們蒐集下列資料，用來登入、審查作品和聯絡設計師：
+投稿卡面的設計師，在設計師後台（studio.iamreal.tw）用電子郵件地址註冊，由我們核准。我們蒐集下列資料，用來讓設計師登入、審核註冊和聯絡設計師：
 
 · 電子郵件地址
 · 署名，以及註冊時填寫的 Threads 帳號或作品集的連結
-· 上傳的作品
-· 同意投稿條款的時間
+· 註冊的時間，以及帳號是否已經核准
+· 連線的 IP 位址：伺服器用它限制每個來源的請求次數，以及每天寄出的驗證碼數量。為了計算每天的數量，伺服器把 IP 位址和日期算成雜湊，保存到當天結束（台灣時間）。IPv4 位址的數量有限，取得這份雜湊的人可以推算出原本的位址。
 
-· 這些資料只有我們和帳號本人看得到。
+· 這些資料只有我們和設計師本人看得到。
 · 設計師的帳號和任何島民證明都沒有關聯。
-· 刪除帳號時，電子郵件地址和尚未上架的作品會一併刪除。
-· 設計師後台使用一個 cookie 記住登入狀態，這個 cookie 只在設計師後台的網域上。
-· 設計師後台的信件透過 Cloudflare 寄出。Cloudflare 的寄送紀錄中有收件的電子郵件地址，信件的內容保存約 7 天。
+· 沒有核准的帳號，在註冊 30 天後自動刪除。
+· 設計師後台使用一個 cookie 記住登入狀態，這個 cookie 只在設計師後台的網域上使用，30 天後失效。
+· 設計師後台的信件透過 Cloudflare 寄出。Cloudflare 的寄送紀錄中有收件人的電子郵件地址；信件的內容由 Cloudflare 保存約 7 天。
+· 在註冊頁或登入頁輸入電子郵件地址後，設計師後台會寄一封信到那個地址。在登入頁輸入沒有註冊過的電子郵件地址時，寄出的信說明這個地址還沒有註冊；Cloudflare 的寄送紀錄中同樣有這個地址。
 ```
 
-這一段是維護者定的第一版（[#764](https://github.com/iamreal-tw/iamreal/issues/764)「第一版的字」），照這一份的語體改成一段加條列，事實沒有變。設計師後台是另一個 Worker（`studio/`），帳號存在它自己的儲存裡，後端讀不到；它也讀不到證明紀錄和連線紀錄（`studio/README.md`、`studio/wrangler.jsonc`）。存什麼見 `studio/src/accounts.ts`：驗證碼和登入狀態只存雜湊。cookie 見 `studio/src/headers.ts`。信件透過 Cloudflare 的 Email Service 寄出；「信件的內容保存約 7 天」是它的 Message preview（[Email Service 的 Logs](https://developers.cloudflare.com/email-service/observability/logs/)，2026-12-02 讀的），寄送紀錄保存多久那一頁沒有寫，所以不寫天數（`studio/README.md`「寄信」）。「上傳的作品」「同意投稿條款的時間」和「刪除帳號」是設計師後台之後的功能（#769、#770、#774），現在的後台只有註冊和登入。這一段的頁面上有 `id`：`designers`，`studio.md` 的「隱私權說明」連到 `/privacy#designers`。這一段下面直接接頁尾（`home.md`「頁尾」）。
+維護者 2026-12-02 定的（[#767](https://github.com/iamreal-tw/iamreal/issues/767)）：這一段只寫設計師後台現在有的（註冊、登入、核准、cookie、寄信）；上傳的作品、同意投稿條款的時間、刪除帳號，等那幾項做了再加（#769、#770、#774）。第一版的字在 [#764](https://github.com/iamreal-tw/iamreal/issues/764)「第一版的字」。設計師後台是另一個 Worker（`studio/`），帳號存在它自己的儲存裡，後端讀不到；它也讀不到證明紀錄和連線紀錄（`studio/README.md`、`studio/wrangler.jsonc`）。存什麼、留多久見 `studio/src/accounts.ts` 和 `studio/README.md`「帳號、驗證碼、登入狀態」：帳號在輸入驗證碼之後才建立，沒被核准的 30 天後刪除；驗證碼和登入狀態只存雜湊。IP 那一條照 `studio/README.md`「限流」：照 IP 的一分鐘上限不存任何東西，每天的上限存的是「日期加網路」的 SHA-256（IPv4 照單一位址、IPv6 照 /64），台灣時間換日時刪除；不寫進連線紀錄。cookie 見 `studio/src/headers.ts`。信件透過 Cloudflare 的 Email Service 寄出；「信件的內容保存約 7 天」是它的 Message preview（[Email Service 的 Logs](https://developers.cloudflare.com/email-service/observability/logs/)，2026-12-02 讀的），寄送紀錄保存多久那一頁沒有寫，所以不寫天數（`studio/README.md`「寄信」）。最後一條照 `studio/README.md`「註冊過和沒註冊過的 email」。這一段的頁面上有 `id`：`designers`，`studio.md` 的「隱私權說明」連到 `/privacy#designers`。這一段下面直接接頁尾（`home.md`「頁尾」）。

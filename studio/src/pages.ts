@@ -18,7 +18,7 @@ export const PROBLEMS = {
   link: `請填寫 Threads 帳號或作品集的連結，最多 ${LINK_MOST} 個字。`,
   not_sent: "現在寄不出驗證碼，請稍後再試。",
   limited: "今天寄出的驗證碼已達上限，請明天再試。",
-  code: "驗證碼不正確或已經過期，請重新寄送驗證碼。",
+  code: "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。",
 } as const;
 export type Problem = keyof typeof PROBLEMS;
 
@@ -99,7 +99,7 @@ export function codePage(setting: StudioSetting, email: string, problem: Problem
   return page(
     setting,
     "輸入驗證碼",
-    html`<p>我們寄了一封信到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>
+    html`<p>信已寄到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>
 ${problemOf(problem)}
 <form method="post" action="/login/code">
 <input type="hidden" name="email" value="${email}">
