@@ -187,21 +187,25 @@ export interface FaqQuestion {
   readonly answer: string[];
 }
 
-/** One category of faq.md: its name (the "## " heading), its id on the page and its questions, in order. */
+/**
+ * One category of faq.md: its name (the "## " heading), its id on the page and its questions, in order. The
+ * group at the top, 最多人問的 (這一組, not 這一類), is one too, `mostAsked`: its answers open, not in the list of the categories.
+ */
 export interface FaqCategory {
   readonly name: string;
   readonly id: string;
+  readonly mostAsked: boolean;
   readonly questions: FaqQuestion[];
 }
 
-/** Every category of faq.md, in order, each with its questions in order. */
+/** Every category of faq.md, in order, each with its questions in order; the group 最多人問的 first. */
 export function faqCategories(): FaqCategory[] {
   const out: FaqCategory[] = [];
-  // The parts after the last category ("連結被貼出去時的預覽", "還沒定的") have no id and no questions.
+  // The parts after the last category ("最後一題下面", "連結被貼出去時的預覽", "還沒定的") have no id and no questions.
   for (const part of readCopy("faq.md").split("\n## ").slice(1)) {
     const name = part.slice(0, part.indexOf("\n"));
     const [head, ...rest] = part.split("\n### ");
-    const ids = [...head!.matchAll(/這一類在頁面上的 `id`：`([a-z0-9-]+)`/g)];
+    const ids = [...head!.matchAll(/這一(類|組)在頁面上的 `id`：`([a-z0-9-]+)`/g)];
     if (ids.length === 0 && rest.length === 0) continue;
     assert.equal(ids.length, 1, `faq.md category ${JSON.stringify(name)} has one id`);
     const questions = rest.map((q) => {
@@ -213,7 +217,7 @@ export function faqCategories(): FaqCategory[] {
       return { category: name, question, id: qids[0]![1]!, answer: blocks[0]! };
     });
     assert.ok(questions.length > 0, `faq.md category ${JSON.stringify(name)} has questions`);
-    out.push({ name, id: ids[0]![1]!, questions });
+    out.push({ name, id: ids[0]![2]!, mostAsked: ids[0]![1] === "組", questions });
   }
   assert.ok(out.length > 0, "faq.md has categories");
   return out;
