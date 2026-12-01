@@ -1575,7 +1575,7 @@ final class CardProofTests: XCTestCase {
 
     /// The maintainer stops taking card proofs, and takes them again
     /// (app-backend.ts, PUT /__app-test/paused; #394, #402): the app opened
-    /// while they are stopped says so at step 1, in place of 下一步, and
+    /// while they are stopped says so at step 1, in place of 取得我的島民證明, and
     /// asks again as it comes back; stopped after step 1, `challenges`, then
     /// `records`, answer `paused`: step 5 says stops.paused, and offers only
     /// 回到開頭, after which step 1 says they are stopped. No record is made.
@@ -1639,7 +1639,7 @@ final class CardProofTests: XCTestCase {
         // Stopped once the challenge was issued: records answers paused, after the card signed and the proof was computed.
         try await backend.setPaused(false)
         model.cameBack()
-        try await until("card proofs taken again: 下一步") { model.screen.buttons.map(\.label) == ["下一步"] }
+        try await until("card proofs taken again: 取得我的島民證明") { model.screen.buttons.map(\.label) == ["取得我的島民證明"] }
         try await toAccounts(model)
         try await typeBob(in: model)
         asked.beforeSubmit = { [backend] in try await backend!.setPaused(true) }
