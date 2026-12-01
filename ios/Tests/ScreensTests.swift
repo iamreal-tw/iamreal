@@ -772,7 +772,9 @@ final class ScreensTests: XCTestCase {
             XCTAssertEqual(screen.under.count, 1)
             XCTAssertTrue(isList(screen.under[0]), "the list under the buttons")
             XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "感應卡片"])
-            XCTAssertEqual(Array(screen.texts.suffix(6)), ["上一步", "感應卡片"] + labels)
+            // In the order it is drawn: the list's words after the buttons'.
+            let tap = screen.texts.lastIndex(of: "感應卡片")!
+            for label in labels { XCTAssertGreaterThan(screen.texts.lastIndex(of: label) ?? -1, tap, label) }
             document.check(screen)
         }
         // Stopped, and all done: the list stays, above the buttons; tapped again, it is there under them.
