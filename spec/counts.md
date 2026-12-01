@@ -162,6 +162,7 @@ card proof, sent with the card proof's own IDs.
 | `privacy` | `/privacy` |
 | `developers` | `/developers` |
 | `why` | `/why` |
+| `how` | `/how` |
 | `hang` | `/hang` and everything under it |
 
 ### Steps
