@@ -51,20 +51,33 @@ export function needs(): string {
   return b[0]!;
 }
 
+/** home.md's 〈兩行介紹〉: its two lines, each a paragraph. */
+export function intro(): string[] {
+  const b = block("home.md", "兩行介紹");
+  assert.equal(b.length, 2);
+  return b;
+}
+
 /**
  * The lines a page must show, from a code block: the example values
  * replaced (pairs of old and new, applied in the order given, so the longer
  * of two overlapping values comes first), placeholders dropped (a line that
- * is all in （）), a link's [ ](網址) and bold's ** **, a button's [ ] and a
- * list item's · taken off, 〈需要什麼〉 put in.
+ * is all in （）), a link's [ ](網址) and bold's ** **, a button's [ ], a
+ * list item's · and a check mark's ☑ taken off, 〈需要什麼〉 put in, and a
+ * line of 〈兩行介紹〉 its two lines.
  */
 export function copyLines(lines: readonly string[], ...replace: string[]): string[] {
   const out: string[] = [];
   for (let l of lines) {
     l = l.trim();
     if (l === "" || l === "……" || /^（[^）]*）$/.test(l)) continue;
+    if (l === "〈兩行介紹〉") {
+      out.push(...intro().map((i) => replaceEach(i, replace)));
+      continue;
+    }
     l = l
       .replace(/^· /, "")
+      .replace(/^☑ /, "")
       .replace(LINK, "$1")
       .replace(BOLD, "$1")
       .replace(/\[\s*([^\]]*?)\s*\]/g, "$1")

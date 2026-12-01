@@ -31,6 +31,10 @@
 |---|---|---|
 | `home-desktop.png`、`home-phone.png` | `/` | 實作版 |
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
+| `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證確認超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
+| `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，全部拿掉之後（`proof-page.md` 第 5 段） | 實作版 |
+| `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
+| `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
 | `account-desktop.png`、`account-phone.png` | `/threads/@alice`（查詢頁，有卡片宣告這個帳號） | 實作版 |
 | `account-none-desktop.png`、`account-none-phone.png` | `/threads/@alice`（查詢頁，沒有卡片宣告這個帳號） | 實作版 |
 | `hang-proof-desktop.png`、`hang-proof-phone.png` | `/hang/7K2Q9FM4XD`（掛上去，從一張島民證明來）：示範停在最後一格 | 實作版 |
