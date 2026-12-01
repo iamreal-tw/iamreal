@@ -15,7 +15,7 @@ import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
 import { type RateBinding, type TestWorker, startWorker, withRateLimits } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard, publishG3, sub } from "./records.ts";
 
-const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3 };
+const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_BALLOTS: 2, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3 };
 
 let worker: TestWorker;
 before(async () => {
@@ -54,6 +54,8 @@ const REQUESTS: Readonly<Record<string, { binding: RateBinding; send: (ip: strin
   "card-state": { binding: "RATE_CARD_STATE", send: (ip) => ask("/api/v1/card-state", ip, { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: newCard() }) }), ok: 200 },
   // Not a submission: it is counted all the same, before it is read.
   records: { binding: "RATE_RECORDS", send: (ip) => ask("/api/v1/records", ip, { method: "POST", body: "{" }), ok: 400 },
+  // Not a ballot: it is counted all the same, before it is read (ADR-0042).
+  ballots: { binding: "RATE_BALLOTS", send: (ip) => ask("/api/v1/ballots", ip, { method: "POST", body: "{" }), ok: 400 },
   config: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/config", ip), ok: 200 },
   fingerprint: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/fingerprint", ip), ok: 200 },
   rebuild: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/rebuild", ip), ok: 200 },
@@ -200,7 +202,7 @@ describe("a request that is turned away leaves nothing", () => {
 });
 
 describe("the limits are settings", () => {
-  test("the Worker above runs with the numbers it was started with, not wrangler.jsonc's; the repository's file has the seven, each once", () => {
+  test("the Worker above runs with the numbers it was started with, not wrangler.jsonc's; the repository's file has the eight, each once", () => {
     const config = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
     const limitOf = (text: string, name: string): number => Number(new RegExp(`"name": "${name}", "namespace_id": "[0-9]+", "simple": \\{ "limit": ([0-9]+), "period": 60 \\}`).exec(text)?.[1]);
     const changed = withRateLimits(config, LIMITS);
@@ -213,7 +215,7 @@ describe("the limits are settings", () => {
     assert.throws(() => withRateLimits(config.replace("RATE_PAGES", "RATE_OTHER"), { RATE_PAGES: 1 }));
     // Each counter is its own: no two bindings share a namespace.
     const namespaces = [...config.matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]);
-    assert.deepEqual([namespaces.length, new Set(namespaces).size], [7, 7]);
+    assert.deepEqual([namespaces.length, new Set(namespaces).size], [8, 8]);
   });
 
   test("another Worker, started with another number for one class, stops that class at that number", async () => {
