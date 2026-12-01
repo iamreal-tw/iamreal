@@ -59,7 +59,7 @@ ${thing(
     `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來，下面寫著「連結在這裡才算」。`,
     profile({ name: null, account: "@alice", link: { address: link, found: "連結在這裡才算", marked: true } }),
   ),
-  "連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
+  "任何一張卡片都能替任何帳號取得島民證明。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
 )}
 ${thing(
   2,
@@ -85,13 +85,13 @@ ${thing(
 ${domainRow(html`${site.host}<mark>.abc.com</mark>`, "後面多了字")}
 ${domainRow(html`ia<mark>rn</mark>real.tw`, "rn 看起來像 m")}`,
   ),
-  `畫面最上方要是 ${site.host}。多一個字、像一個字，都不是。`,
+  `畫面最上方的網域要是 ${site.host}。多一個字，或有一個字只是長得像，都不是。`,
 )}
 </ol>
 <section class="date">
 <h2>再看一眼日期</h2>
 ${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證確認是 12 天前。", html`<p class="date-line">上次用自然人憑證確認：<mark>12 天前</mark></p>`)}
-<p>隔得越久，越不知道那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證確認一次。</p>
+<p>離上次用自然人憑證確認越久，越難確定持卡人的卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證確認一次。</p>
 </section>
 <section class="limits">
 <h2>島民證明看不出來的事</h2>
