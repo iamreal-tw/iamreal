@@ -180,6 +180,14 @@ export interface TestWorker {
   ringCounts(): Promise<void>;
   /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), or none (false). */
   failConnectionLog(fails: boolean | "images"): Promise<void>;
+  /**
+   * From now on the stand-in for the `send_email` binding of the mail of new
+   * feedback throws on every mail (true), or takes each (false), as it does
+   * when the Worker starts (test build, `PUT /__test/feedback-mail`).
+   */
+  failFeedbackMail(fails: boolean): Promise<void>;
+  /** The mails that stand-in took since this was last asked, as the Worker gave them (test build, `GET /__test/feedback-mail`). */
+  feedbackMails(): Promise<Record<string, unknown>[]>;
   /** From now on every call to the proof log's object is turned away as overloaded, or, with false, none is. */
   overloadProofLog(overloaded: boolean): Promise<void>;
   /** From now on every call to the object of the admin's switch that stops taking card proofs is turned away as overloaded, or, with false, none is. */
@@ -709,6 +717,15 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     async failConnectionLog(fails) {
       const res = await server.fetch("/__test/connection-log-fault", { method: "PUT", body: String(fails) });
       if (res.status !== 204) throw new Error(`setting the connection log's fault: HTTP ${res.status}`);
+    },
+    async failFeedbackMail(fails) {
+      const res = await server.fetch("/__test/feedback-mail", { method: "PUT", body: String(fails) });
+      if (res.status !== 204) throw new Error(`setting the mail binding's fault: HTTP ${res.status}`);
+    },
+    async feedbackMails() {
+      const res = await server.fetch("/__test/feedback-mail");
+      if (res.status !== 200) throw new Error(`reading the mails taken: HTTP ${res.status}`);
+      return (await res.json()) as Record<string, unknown>[];
     },
     async overloadProofLog(overloaded) {
       const res = await server.fetch("/__test/proof-log-overloaded", { method: "PUT", body: String(overloaded) });

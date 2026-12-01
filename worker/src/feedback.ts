@@ -38,8 +38,8 @@ export { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_MOST_BYTES };
 /**
  * Under this prefix, and under no other, the bucket's lifecycle rule
  * deletes after 90 days. None of the bucket's other prefixes
- * (`connection/`, `count-events/`, `count-totals/`) begins with it, nor it
- * with one of them.
+ * (`connection/`, `count-events/`, `count-totals/`, `notices/`) begins with
+ * it, nor it with one of them.
  */
 export const FEEDBACK_PREFIX = "feedback/";
 

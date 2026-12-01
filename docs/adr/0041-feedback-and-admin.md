@@ -89,7 +89,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 
 **有新的回饋時**
 
-每小時的排程有新回饋才寄一封信給維護者，用 Worker 的 `send_email` 綁定，只寄給驗證過的維護者信箱（[Email Service](https://developers.cloudflare.com/email-service/)，2026-11-29 讀的：「On the Workers Free plan, Email Sending sends only to verified destination addresses in your account」）。綁定沒有 API 權杖，Worker 被入侵也只寄得到那個信箱，和「Worker 不握通知的金鑰」相容。信裡只寫哪個網站有幾份新回饋和後台的連結，不放內容：內容一進 Gmail 就不受 90 天的限制。寄件用一個子網域，`iamreal.tw` 本身的 MX 和 DMARC 不動。寄不出去只是晚一點知道，後台照樣列得出來。
+每小時的排程有新回饋才寄一封信給維護者，用 Worker 的 `send_email` 綁定。收件人固定在綁定的 `destination_address`（[Email Service](https://developers.cloudflare.com/email-service/)，2026-12-01 讀的：「The binding can only send to the single destination address configured here」）；部署前的檢查核對它和設定裡的維護者信箱相同，而且只有這一個 `send_email` 綁定（`worker/README.md`「回饋」）。綁定沒有 API 權杖，Worker 被入侵也只寄得到那個信箱，和「Worker 不握通知的金鑰」相容。Workers 免費方案另外只寄給帳號裡驗證過的收件地址（同一份文件，2026-11-29 讀的），這個帳號是付費方案，不靠這一項；維護者的 Gmail 在帳號裡是驗證過的（2026-12-01 在儀表板看的）。（2026-12-01 改；原本寫的是「只寄給驗證過的維護者信箱」，理由是免費方案的這一項限制。）信裡只寫哪個網站有幾份新回饋和後台的連結，不放內容：內容一進 Gmail 就不受 90 天的限制。寄件用一個子網域，`iamreal.tw` 本身的 MX 和 DMARC 不動。寄不出去只是晚一點知道，後台照樣列得出來。
 
 ## 濫用
 
@@ -118,5 +118,5 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 
 - **隱私權說明和送出回饋的程式在同一個 PR 改**（`design/copy/privacy.md` 的規則）：回饋收什麼、留 90 天、維護者處理時可能把文字和截圖交給 AI 工具（寫明是哪一家）、維護者回覆時往來的信留在 Gmail；「維護者不知道持卡人是誰……都不會離開你的裝置」補上「除非你自己附在回饋裡」；維護者寫成「Opass Chang 與他所信任的維護者」。
 - **加一位維護者，就是讓他看得到所有回饋**，包括 email 和截圖。
-- **施工前要在 Cloudflare 上確認的**：Zero Trust 免費方案收幾個人、包不包含 Access 和一次性密碼（2026-11-29 讀的文件都沒寫）；service token 進來時 JWT 用哪個欄位分辨（文件沒寫）；登記寄件的子網域時，加的 DNS 紀錄和 `iamreal.tw` 現在的 null MX、DMARC `p=reject` 會不會衝突，在測試網站先試。
+- **施工前要在 Cloudflare 上確認的**：Zero Trust 免費方案收幾個人、包不包含 Access 和一次性密碼（2026-11-29 讀的文件都沒寫）；service token 進來時 JWT 用哪個欄位分辨（文件沒寫）；登記寄件的子網域時，加的 DNS 紀錄和 `iamreal.tw` 現在的 null MX、DMARC `p=reject` 會不會衝突，在測試網站先試（2026-12-01 在測試網站登記了 `notify.iamreal.tw`，沒有衝突，`worker/README.md`「寄件的子網域」）。
 - **頁尾的「意見回饋」先拿掉，再關掉 GitHub Discussions**；表單上線時加回頁尾，連到表單。
