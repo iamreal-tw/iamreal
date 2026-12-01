@@ -28,7 +28,7 @@ macro_rules! for_tests {
 }
 for_tests!(artifacts, hashes, proof, quiet, session, tree, witness);
 
-use iamreal_device_checks::ballot::{ballot_code, check_ballot};
+use iamreal_device_checks::ballot::device_ballot_code;
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
 use iamreal_device_checks::date::Date;
@@ -261,10 +261,9 @@ pub unsafe extern "C" fn idc_ballot_code(
                 input(challenge, challenge_len)?,
             )
         };
-        check_ballot(proof_log, scope, face, challenge).map_err(|_| IDC_ERR_INPUT)?;
-        ballot_code(scope, face, challenge, &mut hashes::Sha2)
-            .map(|code| code.to_vec())
-            .ok_or(IDC_ERR_INPUT)
+        device_ballot_code(proof_log, scope, face, challenge, &mut hashes::Sha2)
+            .map(|(_, code)| code.to_vec())
+            .map_err(|_| IDC_ERR_INPUT)
     })
 }
 

@@ -3,7 +3,7 @@
 //! and TypeScript tests read. The proof of a ballot is in prover/tests/.
 
 use iamreal_device_checks::ballot::{
-    BallotProblem, ballot_code, ballot_preimage, check_ballot, is_face_id,
+    BallotProblem, ballot_code, ballot_preimage, check_ballot, device_ballot_code, is_face_id,
 };
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
@@ -14,38 +14,11 @@ use iamreal_device_checks::scope::{
 };
 use serde_json::Value;
 
-fn vectors(name: &str) -> Value {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../spec/vectors")
-        .join(name);
-    serde_json::from_slice(&std::fs::read(path).expect("the vectors file")).expect("JSON")
-}
+mod common;
+use common::{TestSha256, hex, list, text, vectors};
 
 fn cases<'a>(v: &'a Value, key: &str) -> &'a Vec<Value> {
-    let list = v[key]
-        .as_array()
-        .unwrap_or_else(|| panic!("{key} is a list"));
-    assert!(!list.is_empty(), "{key} has cases");
-    list
-}
-
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v[key]
-        .as_str()
-        .unwrap_or_else(|| panic!("{key} is a string"))
-}
-
-struct TestSha256;
-
-impl Sha256 for TestSha256 {
-    fn sha256(&mut self, data: &[u8]) -> [u8; 32] {
-        use sha2::Digest;
-        sha2::Sha256::digest(data).into()
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    list(&v[key], key)
 }
 
 /// The ballot logs of a site are those of its proof log: an app is built
@@ -229,6 +202,30 @@ fn the_device_makes_only_a_ballot_that_can_be_valid() {
     assert_eq!(
         check(ProofLog::Test, &test, b"blue-magpie", challenge),
         Ok(Date::parse(b"2026-12-10").unwrap())
+    );
+    // With the code: the example of spec/ballot.md.
+    assert_eq!(
+        device_ballot_code(
+            ProofLog::Production,
+            &production,
+            b"blue-magpie",
+            challenge,
+            &mut TestSha256
+        ),
+        Ok((
+            Date::parse(b"2026-12-10").unwrap(),
+            *b"V8DY50X5ZP9HE0EHDA5945P0V4FGHY4"
+        ))
+    );
+    assert_eq!(
+        device_ballot_code(
+            ProofLog::Production,
+            &test,
+            b"blue-magpie",
+            challenge,
+            &mut TestSha256
+        ),
+        Err(BallotProblem::ScopeString)
     );
     // A vote scope string of the other site, or no vote scope string.
     assert_eq!(

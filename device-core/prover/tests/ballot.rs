@@ -16,9 +16,10 @@ use std::process::Command;
 
 use base64::Engine;
 use common::{cases, hex, repo_file, text, unhex, vectors};
+use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::field::pack31;
 use iamreal_device_checks::issuers::IssuerName;
-use iamreal_device_checks::scope::ProofLog;
+use iamreal_device_checks::scope::{ProofLog, vote_scope_month};
 use iamreal_device_checks::scoped_id::scoped_id_text;
 use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
@@ -27,7 +28,8 @@ use iamreal_device_core::{
     IDC_PROOF_LOG_TEST, IdcBuf, idc_ballot_code, idc_buf_free, idc_session_add_certificate,
     idc_session_ballot_request, idc_session_build_tree, idc_session_check_artifacts,
     idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_choose_crl, idc_session_close, idc_vote_scope_string, proof,
+    idc_session_choose_crl, idc_session_close, idc_session_records_request, idc_vote_scope_string,
+    proof,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -405,9 +407,19 @@ fn the_ballot_code_is_the_one_of_the_vectors() {
             IDC_PROOF_LOG_PRODUCTION
         };
         let code = ballot_code(log, scope, text(c, "face"), text(c, "challenge"));
-        if c["label"] == "another month" {
-            // A challenge of 2026-12 in the vote scope of 2027-01: a ballot
-            // that check 3 makes invalid is not made.
+        let month = vote_scope_month(
+            if log == IDC_PROOF_LOG_TEST {
+                ProofLog::Test
+            } else {
+                ProofLog::Production
+            },
+            scope.as_bytes(),
+        )
+        .unwrap();
+        let date = parse_challenge(text(c, "challenge").as_bytes()).unwrap();
+        if !month.contains(date) {
+            // A challenge dated outside the month of the vote scope
+            // string: a ballot that check 3 makes invalid is not made.
             assert_eq!(code, Err(IDC_ERR_INPUT));
         } else {
             assert_eq!(
@@ -582,6 +594,33 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
             session.check_challenge(card.now, &card.challenge),
             Err(IDC_ERR_REFUSED)
         );
+        // Nor a declaration's: the challenge is spent whatever the proof
+        // was for (tests/proof.rs has the other way round).
+        let accounts = "[]";
+        let mut out = empty();
+        let code = unsafe {
+            idc_session_records_request(
+                session.0,
+                card.files.circuit.as_ptr(),
+                card.files.circuit.len(),
+                card.files.verification_key.as_ptr(),
+                card.files.verification_key.len(),
+                card.files.crs_g1.as_ptr(),
+                card.files.crs_g1.len(),
+                card.files.crs_g2.as_ptr(),
+                card.files.crs_g2.len(),
+                accounts.as_ptr(),
+                accounts.len(),
+                card.challenge.as_ptr(),
+                card.challenge.len(),
+                card.scope_signature.as_ptr(),
+                card.scope_signature.len(),
+                card.ballot_code_signature.as_ptr(),
+                card.ballot_code_signature.len(),
+                &mut out,
+            )
+        };
+        assert_eq!(finish(code, out), Err(IDC_ERR_REFUSED));
     }
     if bb.is_none() {
         println!("IAMREAL_BB is not set: bb verify was not run");

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
-use iamreal_device_checks::ballot::{ballot_code, check_ballot};
+use iamreal_device_checks::ballot::device_ballot_code;
 use iamreal_device_checks::certificate::{
     CardCertificate, Selection, is_card_signature, select_certificate,
 };
@@ -1001,7 +1001,7 @@ pub fn records_request(
 /// compared, no signature is kept, the card's signatures get one proof,
 /// and the same `IDC_ERR_REFUSED`. `IDC_ERR_INPUT` as there, and when the
 /// vote scope string, the face or the challenge make no ballot that can be
-/// valid ([`check_ballot`]): this is checked before the signatures.
+/// valid (`device_ballot_code`): this is checked before the signatures.
 pub fn ballot_request(
     handle: u64,
     files: &Files<'_>,
@@ -1019,12 +1019,14 @@ pub fn ballot_request(
             scope_signature,
             ballot_code_signature,
             |proof_log, date| {
-                if check_ballot(proof_log, vote_scope_string, face, challenge) != Ok(date) {
-                    return Err(IDC_ERR_INPUT);
+                let (ballot_date, code) =
+                    device_ballot_code(proof_log, vote_scope_string, face, challenge, &mut Sha2)
+                        .map_err(|_| IDC_ERR_INPUT)?;
+                // Both are the challenge's date.
+                if ballot_date != date {
+                    return Err(IDC_ERR_INTERNAL);
                 }
                 let scope = vote_scope_string.try_into().map_err(|_| IDC_ERR_INPUT)?;
-                let code = ballot_code(vote_scope_string, face, challenge, &mut Sha2)
-                    .ok_or(IDC_ERR_INPUT)?;
                 Ok(Messages { scope, code })
             },
         )?;

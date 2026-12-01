@@ -110,9 +110,11 @@ int32_t idc_vote_scope_string(uint32_t proof_log, int64_t now, idc_buf *out);
  * challenge: the challenge as the server issued it.
  * IDC_ERR_INPUT when they are not that, or the challenge is not dated in
  * the month of the vote scope string: such a ballot is not valid
- * (spec/ballot.md, check 3), so the card is not asked to sign it. That
- * happens when the month changed after the vote scope string was taken;
- * the app starts the ballot again. */
+ * (spec/ballot.md, check 3), so the card is not asked to sign it. With a
+ * face ID from the server's list and the string idc_vote_scope_string
+ * gave, IDC_ERR_INPUT means only the last: the month changed after the
+ * vote scope string was taken, and the app starts the ballot again with
+ * the new month's. */
 int32_t idc_ballot_code(uint32_t proof_log,
                         const uint8_t *vote_scope_string, size_t vote_scope_string_len,
                         const uint8_t *face, size_t face_len,
@@ -519,10 +521,10 @@ int32_t idc_session_records_request(idc_session session,
                                     size_t declaration_code_signature_len,
                                     idc_buf *out);
 
-/* A ballot (spec/ballot.md, "Fields") in *out, as JSON with its eight
- * fields: {"scope_string":"...","scoped_id":"...","face":"...",
- * "challenge":"...","issuer":"...","smt_root":"...","circuit":"...",
- * "proof":"..."}. The proof is made here from the session's certificate
+/* A ballot (spec/ballot.md, "Fields") in *out: a JSON object with its
+ * eight fields, scope_string, scoped_id, face, challenge, issuer, smt_root,
+ * circuit and proof, and no other. The keys are not in the order of the
+ * ballot's line; the server writes the line from the template. The proof is made here from the session's certificate
  * and path, with the circuit and the verification key of a card proof
  * (ADR-0042): the card's first message is the vote scope string, its
  * second the ballot code. The scoped ID is the card's in the vote scope,
