@@ -55,7 +55,7 @@ class DoneViewTest {
         assertEquals("把連結貼到個人檔案，大家就看得到。", view.why)
         assertEquals("到 Threads 貼上", view.pasteTitle)
         assertEquals(listOf(Messages.OpensProfile("打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice")), view.profiles)
-        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了。"), view.demoLines)
+        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了"), view.demoLines)
         // Step 8.
         assertEquals("恭喜你完成島民證明", view.title)
         assertEquals(listOf<Pair<String?, String>>(null to "@alice"), view.card)
@@ -72,7 +72,7 @@ class DoneViewTest {
         val view = messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1))), "Threads")
         val first = messages.done(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true), "Threads")
         assertEquals(listOf(first.hangTitle, first.why, first.pasteTitle), listOf(view.hangTitle, view.why, view.pasteTitle))
-        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了。"), view.demoLines)
+        assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了"), view.demoLines)
         assertEquals("島民證明已更新", view.title)
         assertEquals(emptyList<String>(), view.notes)
     }

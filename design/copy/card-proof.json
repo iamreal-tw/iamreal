@@ -240,7 +240,7 @@
     "part_paste": "到 {platform} 貼上",
     "paste_steps": "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。",
     "demo_buttons": "按「複製連結」，再按「打開 {platform}」",
-    "demo_result": "個人檔案上多了一行連結，就放好了。",
+    "demo_result": "個人檔案上多了一行連結，就放好了",
     "look": "{open_proof}看看。",
     "rehang": "重新放上連結",
     "open_threads": "打開 {platform}",
