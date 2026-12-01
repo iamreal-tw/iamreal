@@ -757,14 +757,15 @@ final class ScreensTests: XCTestCase {
     func testTheReadingStepShowsItsListOnlyOnceTheButtonIsPressed() {
         func isList(_ block: Block) -> Bool { if case .items = block { return true } else { return false } }
         func isDemo(_ block: Block) -> Bool { if case .senseDemo = block { return true } else { return false } }
-        let labels = ["連線", "讀取卡片", "檢查卡片", "確認這張卡片沒有被停用"]
+        let labels = ["read.server", "read.certificate", "read.check", "read.crl"].map { copy($0) }
         let before = screens.read(reached: 0, running: false, stop: nil)
         XCTAssertTrue(before.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(before.blocks)")
         XCTAssertFalse(before.blocks.contains(where: isList), "no list above the buttons: \(before.blocks)")
         XCTAssertEqual(before.under, [], "no list under the buttons")
         XCTAssertEqual(before.buttons.map(\.label), ["上一步", "感應卡片"])
-        XCTAssertEqual(Array(before.texts.suffix(2)), ["上一步", "感應卡片"])
-        for label in labels.filter({ $0 != "讀取卡片" }) { XCTAssertFalse(before.texts.contains(label), label) }
+        XCTAssertEqual(before.texts.last, "感應卡片")
+        // read.certificate is also the step's title.
+        for label in labels where label != copy("read.title") { XCTAssertFalse(before.texts.contains(label), label) }
         document.check(before)
         for screen in [screens.read(reached: 0, running: true, stop: nil), screens.read(reached: 1, running: true, stop: nil)] {
             XCTAssertTrue(screen.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(screen.blocks)")

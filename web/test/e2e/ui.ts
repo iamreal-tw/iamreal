@@ -796,7 +796,10 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   // samePage: step 1 is on the screen already (after 取消, 回到開頭 or the wait); no new page load.
   if (!o.samePage) await open();
   await toRead(o);
-  if (o.blockClicks) await blockedClick(C.read.read_card, "blocked window, reading the card");
+  if (o.blockClicks) {
+    await blockedClick(C.read.read_card, "blocked window, reading the card");
+    check(!(await readListShown()), "blocked window, reading the card: nothing was read, so no list");
+  }
   const signsBefore = componentCount("MakeSignature");
   const cardStates = cardStateCount();
   const r = await readCard();

@@ -453,6 +453,7 @@ export function startApp(o: AppOptions): void {
           // A blocked window: nothing reached the card; the same button again.
           message.show(stopMessage(e.stop));
           list.render(itemStates(READ_ITEMS, new Set(), { running: false, stoppedAt: null }));
+          list.node.hidden = true;
           idle(c.read_card);
           return;
         }

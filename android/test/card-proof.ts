@@ -712,8 +712,10 @@ async function cardProof(p: Proof): Promise<string> {
     }
     const s = wholeScreen();
     shows(s, "step 2", [say("read.title"), say("app_read.how_android"), say("app_demo.replay"), say("common.back"), say("app_read.tap_card")]);
-    // The list comes once 感應卡片 is pressed (#738); 讀取卡片 is also the step's title.
-    check(!READ_ITEMS.filter((x) => x !== say("read.title")).some((x) => s.includes(x)) && s.filter((t) => t === say("read.title")).length === 1, "step 2: before 感應卡片 is pressed, no list");
+    // The list comes once 感應卡片 is pressed (#738). Its item read.certificate is also the step's title: on the screen once.
+    const items = READ_ITEMS.filter((x) => x !== say("read.title"));
+    check(!items.some((x) => s.includes(x)), "step 2: before 感應卡片 is pressed, none of the list's items");
+    check(s.filter((t) => t === say("read.title")).length === 1, "step 2: before 感應卡片 is pressed, 讀取卡片 only as the title");
     check(![say("read.component"), say("read.reader")].some((x) => s.includes(x)), "step 2's list has no item of MOICA's component or a card reader");
     // Where on its back differs from one Android phone to another: nothing here says the middle, or not to move the card.
     check(!s.some((t) => t.includes(say("app_read.spot_iphone")) || t === say("app_read.how", { spot: say("app_read.spot_iphone") })), "step 2 does not say where on the phone's back, nor the iPhone's sentence that says not to move the card");

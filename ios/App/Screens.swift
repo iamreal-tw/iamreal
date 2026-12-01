@@ -172,7 +172,7 @@ struct Screens {
         return Screen(
             step: 2, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back, enabled: !running), Button(label: copy("app_read.tap_card"), action: .readCard, enabled: !running)],
-            under: running || reached > 0 ? [list] : [])
+            under: running ? [list] : [])
     }
 
     // Step 3: the PIN ------------------------------------------------------------------
