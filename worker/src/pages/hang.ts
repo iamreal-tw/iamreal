@@ -192,7 +192,7 @@ export function hangWithout(site: Site): Document {
 ${demo(site, EXAMPLE_ACCOUNT, EXAMPLE_SHORT)}
 ${steps(site, EXAMPLE_ACCOUNT, EXAMPLE_SHORT, "你的島民證明的連結")}
 </div>
-<p class="none-yet">還沒有島民證明？ <a class="button" href="/proof" data-count="start_card_proof">我要換島民證明</a></p>
+<p class="none-yet">還沒有島民證明？ <a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a></p>
 </section>`;
   return { title: TITLE, kind: "hang", demo: true, content };
 }

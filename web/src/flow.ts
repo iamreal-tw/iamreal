@@ -359,6 +359,13 @@ export interface Done {
    */
   ordinal: number | null;
   /**
+   * The version of the card page's link preview, as the server answered
+   * (Accepted.cardImageVersion), for the link suggested for sharing; null
+   * when the answer had none that could be read, or the record was found in
+   * the card's state.
+   */
+  cardImageVersion: string | null;
+  /**
    * What the server says the record is on each platform (`kinds`); null when
    * the record was found in the card's state, or the answer's `kinds` could
    * not be read. The record is in the proof log either way.
@@ -1158,7 +1165,7 @@ export class CardProofFlow {
     try {
       const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null));
       this.live();
-      return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, kinds: accepted.kinds });
+      return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, cardImageVersion: accepted.cardImageVersion, kinds: accepted.kinds });
     } catch (e) {
       this.live();
       // Transient: no answer, rate limited, or a server failure. `crl_stale`
@@ -1187,7 +1194,7 @@ export class CardProofFlow {
    * example a `last_declared` that made a switch look like a refresh, shows
    * here).
    */
-  private done(s: Submission, r: Pick<Done, "seq" | "recordHash" | "ordinal" | "kinds">): Done {
+  private done(s: Submission, r: Pick<Done, "seq" | "recordHash" | "ordinal" | "cardImageVersion" | "kinds">): Done {
     this.phaseValue = "done";
     this.reached("done");
     this.submission = null;
@@ -1232,7 +1239,7 @@ export class CardProofFlow {
     const recordDay = parseDay(s.challenge.slice(0, 10));
     const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (slot.current === null ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
     if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(used));
-    // Not the answer's: what the server recorded on each platform, and the card's ordinal, are not known here.
+    // Not the answer's: what the server recorded on each platform, the card's ordinal and its preview's version are not known here.
     return this.done(s, NOTHING_TOLD);
   }
 

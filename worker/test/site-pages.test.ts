@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, firstMatch, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
@@ -47,7 +47,7 @@ describe("the FAQ", () => {
     const categories = faqCategories();
     assert.deepEqual(categories.map((c) => c.name), ["關於隱私", "它能證明什麼", "怎麼用", "誰在做"], "faq.md's four categories, in order");
     const questions = faqQuestions();
-    assert.equal(questions.length, 23, "faq.md has the 23 questions the page writes");
+    assert.equal(questions.length, 24, "faq.md has the 24 questions the page writes");
     // The title, the categories' names (the list of them), then each category: its name, its questions and their answers.
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
     // A test log's site: the limit of a day is wrangler.jsonc's, 20 (test-site.md).
@@ -118,20 +118,20 @@ describe("the FAQ", () => {
   });
 
   test("the sentence of the limit of a day: the test site's says its setting, 20 or the 1 the maintainer sets; the production site's is faq.md's own, 3", async () => {
-    const answer = faqByQuestion("換錯帳號、想改、想拿掉怎麼辦？").answer;
-    const production = "一張卡片一天最多過卡 3 次。";
+    const answer = faqByQuestion("帳號填錯、想改、想拿掉怎麼辦？").answer;
+    const production = "同一張自然人憑證，一天最多只能取得或更新島民證明 3 次。";
     assert.equal(answer.filter((l) => l === production).length, 1, "faq.md writes the production site's sentence once");
     const sentence = async (): Promise<string[]> => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/faq");
       assert.equal(res.status, 200);
       const shown = /<details class="question" id="change-or-remove"><summary>[^<]*<\/summary>\n(.*?)<\/details>/s.exec(await res.text());
-      return [...shown![1]!.matchAll(/<p>(一張卡片一天[^<]*)<\/p>/g)].map((m) => m[1]!);
+      return [...shown![1]!.matchAll(/<p>(同一張自然人憑證，一天[^<]*)<\/p>/g)].map((m) => m[1]!);
     };
     await pagesWorld(worker, "2026-11-18", []);
-    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 20 次。"]);
+    assert.deepEqual(await sentence(), ["同一張自然人憑證，一天最多只能取得或更新島民證明 20 次。"]);
     await pagesWorld(worker, "2026-11-18", [], { dailyLimit: "1" });
-    assert.deepEqual(await sentence(), ["一張卡片一天最多過卡 1 次。"]);
+    assert.deepEqual(await sentence(), ["同一張自然人憑證，一天最多只能取得或更新島民證明 1 次。"]);
     for (const set of ["20", "1"]) {
       await pagesWorld(worker, "2026-11-18", [], { kind: "production", dailyLimit: set });
       assert.deepEqual(await sentence(), [production], set);
@@ -353,7 +353,7 @@ describe("hanging a proof on a profile", () => {
     assert.deepEqual(whole.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/demo.js"']);
     // The pictures write hang.md's examples, in the site's own domain.
     wantHangPage(page, copyLines(block("hang.md", "2. ", 1)), false, "iamreal.tw/p/", "test.iamreal.tw/p/");
-    for (const want of ['<a class="button quiet" href="https://www.threads.com/" target="_blank" rel="noopener noreferrer">打開 Threads</a>', '<a class="button" href="/proof" data-count="start_card_proof">我要換島民證明</a>']) {
+    for (const want of ['<a class="button quiet" href="https://www.threads.com/" target="_blank" rel="noopener noreferrer">打開 Threads</a>', '<a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']) {
       assert.ok(page.includes(want), `the page has ${want}`);
     }
     // No 複製連結, not the two lines of part 3.
@@ -655,7 +655,7 @@ describe("how to check a proof", () => {
 });
 
 describe("for developers", () => {
-  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its two links, to how to verify and to the developer document; the preview; counted", async () => {
+  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its four links, to the two files of the specification, to how to verify and to the developer document; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/developers");
     const page = await res.text();
@@ -673,9 +673,11 @@ describe("for developers", () => {
       assert.ok(page.includes(`<dt>${name}</dt>`), `the name ${name}`);
       assert.ok(page.includes(`<code>${address}</code>`), `the address ${address} in code`);
     }
-    // The page's two links, where developers.md says they go; and nothing else in <main> is a link.
+    // The page's four links, where developers.md says they go; and nothing else in <main> is a link.
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
     const linked: [string, string, string][] = [
+      ["2. ", "spec/record.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md"],
+      ["2. ", "spec/proof-verification.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md"],
       ["3. ", "如何驗證證明紀錄", "/verify"],
       ["4. ", "docs/developers.md", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md"],
     ];
@@ -684,6 +686,9 @@ describe("for developers", () => {
     }
     assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), linked.map(([, words, href]) => `<a href="${href}">${words}</a>`));
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
+    for (const path of ["spec/record.md", "spec/proof-verification.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
+    // The field's name, in the monospace of a field (#711).
+    assert.equal([...main.matchAll(/<code>circuit<\/code>/g)].length, 3, "circuit in code, three times");
     const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.equal(summary, "");
@@ -711,10 +716,44 @@ describe("for developers", () => {
     assert.equal(await head.text(), "");
     const post = await worker.fetch("/llms.txt", { method: "POST" });
     assert.equal(post.status, 405);
-    // Its three links: the page of this site, and the two raw Markdown files, which are in this repository.
+    // Its five links: the two raw Markdown files of the specification a record's circuit is in (#711), the page of this site, and two more raw Markdown files; all of them in this repository.
+    const raw = "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/";
     const links = [...want.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
-    assert.deepEqual(links, ["https://iamreal.tw/developers", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md"]);
-    for (const path of ["docs/developers.md", "spec/README.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
+    assert.deepEqual(links, [`${raw}spec/record.md`, `${raw}spec/proof-verification.md`, "https://iamreal.tw/developers", `${raw}docs/developers.md`, `${raw}spec/README.md`]);
+    for (const link of links.filter((link) => link.startsWith(raw))) assert.ok(existsSync(join(REPO_DIR, link.slice(raw.length))), link);
+  });
+});
+
+describe("why a proof", () => {
+  test("every sentence of why.md, in order, then the foot; the two posts and the three layers in their order, the dots of a post hidden from a screen reader; no link in it; the preview; counted", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    const res = await worker.fetch("/why");
+    const page = await res.text();
+    assert.equal(res.status, 200);
+    checkVisitorHeaders("/why", res, { cache: "public, max-age=60", script: true });
+    const want = ["1. ", "2. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
+    const foot = copyLines(block("home.md", "頁尾"));
+    wantLines(page, [...want, ...foot]);
+    assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    // The page's name is its <h1>, the first line of section 1; the second section's is an <h2>.
+    assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("why.md", "1. ")[0]);
+    assert.equal(firstMatch(/<h2[^>]*>([^<]*)<\/h2>/, main), block("why.md", "2. ")[0]);
+    // Two posts, each its rows of dots hidden; three layers, the first the ground, the other two dashed (still to come).
+    assert.equal(main.split('<li class="case">').length - 1, 2);
+    assert.equal(main.split('<span class="strip rings').length - 1, 2);
+    for (const strip of main.match(/<span class="strip[^>]*>/g)!) assert.match(strip, /aria-hidden="true"/);
+    const layers = [...main.matchAll(/<div class="layer (ground|up)"><p class="when">(?:<i><\/i>)?([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(layers, [["ground", "現在"], ["up", "之後"], ["up", "願景"]]);
+    assert.doesNotMatch(main, /<a\s/, "nothing in the page is a link");
+    // No word the outward words leave out (GLOSSARY.md, 對外).
+    notOnPage(main, "過卡", "證明紀錄", "宣告");
+    const { title, site, summary } = previewOf("why.md", "連結被貼出去時的預覽");
+    wantPreview(page, title, site);
+    assert.ok(copySection("why.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "why.md gives the <title>");
+    assert.equal(summary, "");
+    assert.doesNotMatch(page, OG_DESCRIPTION);
+    assert.ok(page.includes(countScript("/why")), "the page is counted as why");
   });
 });
 
@@ -722,13 +761,13 @@ describe("the links", () => {
   test("every link to this site on the home page, the page of a card, the navigation bar, the foot and the pages of this file and of test/lookup-pages.test.ts is 200, with no redirect", async () => {
     const recs = Array.from({ length: 51 }, (_, i) => r("2026-11-01", newCard(), `threads:a${String(i).padStart(2, "0")}`));
     await pagesWorld(worker, "2026-11-18", [...recs, r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
-    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/hang", `/hang/${CARD_A}`, "/nothing"];
+    const pages = ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/proof-log?q=a-b", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/hang", `/hang/${CARD_A}`, "/nothing"];
     const links = new Set<string>();
     for (const path of pages) {
       const { page } = await getPage(worker, path);
       for (const m of page.matchAll(/\s(?:href|src|action)="(\/(?!\/)[^"]*)"/g)) links.add(unescapeHtml(m[1]!).replace(/#.*/, ""));
     }
-    for (const want of ["/", "/proof", "/prepare", "/privacy", "/developers", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
+    for (const want of ["/", "/proof", "/prepare", "/privacy", "/developers", "/why", "/verify", "/proof-log", "/faq", "/hang", `/p/${CARD_A}`, "/pages.css", "/copy.js"]) assert.ok(links.has(want), `a page links to ${want}`);
     assert.ok([...links].some((l) => l.startsWith("/proof-log?after=")), "更多 is among them");
     const failing: string[] = [];
     for (const link of links) {

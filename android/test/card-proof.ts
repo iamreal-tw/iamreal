@@ -2186,10 +2186,15 @@ try {
   const html = await page.text();
   check(page.status === 200 && html.includes("@alice"), `the Worker's page of the card, /p/${shortId}, lists @alice`);
   // The card's ordinal as its page writes it: the proof log's, which the answer to the submission gave the app.
-  check(/<p class="ordinal">第 ([0-9,]+) 張島民證明<\/p>/.exec(html)?.[1] === ordinal, `the card's page writes the same ordinal, 第 ${ordinal} 張`);
+  // On the card (第 N 張): design/copy/proof-page.md section 1.
+  check(/<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] === ordinal, `the card's page writes the same ordinal, 第 ${ordinal} 張`);
   // Threads's composer, the sentence and, on the line under it, the address of the card's page filled in: its web intent, opened
   // outside the app (the emulator has no Threads, so the browser).
-  const text = `${say("done.share_text", { ordinal })}\nhttp://${SITE}/p/${shortId}`;
+  // The address carries the version of the card page's preview, as the answer gave it: the page's own (card-proof.md, step 8).
+  const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
+  check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
+  // The sentence names the account the card declares on Threads, as the card writes it.
+  const text = `${say("done.share_text", { ordinal, platform: THREADS, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   press(say("done.share", { platform: THREADS }));
   await sleep(2_000);
   check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`), "step 8: 分享到 Threads opens Threads's composer with the text filled in");
@@ -2198,7 +2203,7 @@ try {
   emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
   const shared = await waitText(text, "the share sheet with the sentence and the card's address", 20_000);
   check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "step 8: the share symbol opens the system's share sheet");
-  check(textsOf(visible()).filter((t) => t.includes(SITE)).length === 1 && shared.text === text, "step 8: what is shared is the sentence with the card's ordinal and the card's address");
+  check(textsOf(visible()).filter((t) => t.includes(SITE)).length === 1 && shared.text === text, "step 8: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
   emulator.shell("input keyevent KEYCODE_BACK");
   await backToApp(8);
   // The system's back from step 8 to 7 to 6, and from 6 out of the app. The process goes on and the app opens again at step 6,

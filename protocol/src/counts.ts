@@ -28,7 +28,7 @@ export const EVENTS = ["page", "step", "stop", "retry", "action", "duration"] as
 export type CountEvent = (typeof EVENTS)[number];
 
 /** The kinds of visitors' pages (worker/src/visitor.ts names them the same). `card` is a proof page, and carries its short ID. */
-export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "hang"] as const;
+export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "hang"] as const;
 
 /**
  * The steps of a card proof, in the order a card proof reaches them (the

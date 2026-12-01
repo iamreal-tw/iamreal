@@ -14,6 +14,7 @@ import { CONNECTION_LOG_PREFIX, OLDEST_KEY, isOverdue, oldestDay, oldestFile } f
 import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countTotals } from "./count-totals.ts";
 import { COUNT_EVENTS_OLDEST_KEY, COUNT_EVENTS_PREFIX } from "./counts.ts";
 import { FEEDBACK_OLDEST_KEY, FEEDBACK_OVERDUE_DAYS, FEEDBACK_PREFIX } from "./feedback.ts";
+import { noticeNewFeedback } from "./feedback-notice.ts";
 import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -52,7 +53,8 @@ export default {
    * date of the oldest file of counts (counts.ts), that of the earliest
    * day of the counts' totals (count-totals.ts), and that of the oldest
    * feedback (feedback.ts), after what is left of feedback that was deleted
-   * (admin/feedback-store.ts), each by itself; then one
+   * (admin/feedback-store.ts), each by itself; the mail of new feedback
+   * (feedback-notice.ts), by itself; then one
    * round of the CRL mirror, and then the counts' totals.
    */
   async scheduled(_controller, env): Promise<void> {
@@ -99,6 +101,12 @@ export default {
       console.error(JSON.stringify({ event: "feedback_left_over_not_cleared", error: e instanceof Error ? e.name : "unknown" }));
     }
     await publishOldest(FEEDBACK_PREFIX, FEEDBACK_OLDEST_KEY, "feedback", true, FEEDBACK_OVERDUE_DAYS);
+    // The mail of new feedback (feedback-notice.ts), by itself: a mail that is not sent is one line, and not tried again.
+    try {
+      await inTime(noticeNewFeedback(env, time));
+    } catch (e) {
+      console.error(JSON.stringify({ event: "feedback_notice_not_sent", error: e instanceof Error ? e.name : "unknown" }));
+    }
 
     // The mirror's trouble does not keep the totals from being made: it is thrown after them.
     let mirrorFailed: { error: unknown } | null = null;

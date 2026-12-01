@@ -12,8 +12,10 @@
  * The values of :root are design/tokens.json's, each the one of the same
  * name (test/style-sheet.test.ts): what each colour means, and where it is
  * not to be used, is design/DESIGN.md's. Nothing here means a conclusion
- * (docs/design/principles.md, principle 4): no green, no check mark, no
- * lock or shield, nothing that looks like a platform's verified badge. The
+ * (docs/design/principles.md, principle 4): no green, no lock or shield,
+ * nothing that looks like a platform's verified badge; the one check mark
+ * is the island proof card's, on the facts checked, each with its day
+ * (design/DESIGN.md, 記號), never beside an account. The
  * raspberry red is for links, buttons and "you".
  *
  * Headings are in GenRyuMin2 TW, the subset of design/fonts/, which the
@@ -42,6 +44,9 @@
   --proof-track: #D3E4E7;
   --you: #BF2150;
   --you-hover: #A51A44;
+  --stale: #8A4B00;
+  --stale-soft: #FFF1D6;
+  --stale-line: #E0A93B;
   --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -82,11 +87,11 @@
   --button-height: 56px;
   --radius: 4px;
   --radius-panel: 12px;
+  --radius-card: 14px;
+  --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
   --dot-pitch: 18px;
-  --pulse-duration: 2400ms;
-  --pulse-count: 3;
 }
 
 * {
@@ -638,10 +643,6 @@ body.proof_log .rows .what {
   overflow-wrap: anywhere;
 }
 
-body.proof_log .rows .what b {
-  color: var(--ink);
-}
-
 body.proof_log .none {
   margin: 0;
   padding: 24px 0;
@@ -781,10 +782,12 @@ body.home main ol {
   list-style: none;
 }
 
-/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows. */
+/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows;
+   the island proof card's whole sentence (src/pages/proof-card.ts). */
 body.home .sr,
 body.check .sr,
-body.hang .sr {
+body.hang .sr,
+.proof-card .sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -801,8 +804,16 @@ body.home .kicker {
   color: var(--mute);
 }
 
-/* The kicker above the headline says what 島民證明 is, read before the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
-body.home .kicker.what {
+/* /why (why.md): its name, and its second section's, are headings in the look of a kicker. */
+body.why-page h1.kicker,
+body.why-page h2.kicker {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: var(--weight-body);
+}
+
+/* The brand line above the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
+body.home .kicker.brand {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: var(--size-h3);
@@ -847,14 +858,6 @@ body.home .heading + .lede {
 
 body.home .lede + .lede {
   margin-top: 10px;
-}
-
-body.home .stress {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: var(--leading-h3);
-  color: var(--ink);
 }
 
 body.home .button.big {
@@ -913,52 +916,30 @@ body.home .dot-field .you-label {
   font-size: 16px;
 }
 
-/* The one thing that moves: the first screen's 你, three times, then still (design/DESIGN.md, 動態). */
-body.home .hero-field .pulse {
-  animation: pulse var(--pulse-duration) ease-out var(--pulse-count);
-}
-
-@keyframes pulse {
-  0% {
-    transform: scale(0.6);
-    opacity: 1;
-  }
-
-  80%,
-  100% {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body.home .hero-field .pulse {
-    animation: none;
-  }
-}
-
-/* 第一屏. Below the copy, 88px and the room of the line #335 took out from above the buttons (a line of --size-lead and
-   the 16px under it), less the room the kicker above the headline took when it grew from a kicker to a 小標題, so the
-   dots and their legend keep the height of the final design on a wide screen: 691px, the 38 rows of dots
-   src/pages/home.ts draws down to (HERO_ROWS). */
+/* 第一屏: the words on the left, the drawing on the right (home.md, 第一屏; design/DESIGN.md, 島民證明卡). */
 body.home .hero {
-  position: relative;
   padding-top: 64px;
-  padding-bottom: calc(88px + var(--size-lead) * var(--leading-h3) + 16px - (var(--size-h3) * var(--leading-h3) - var(--size-kicker) * var(--leading-kicker)));
+  padding-bottom: 88px;
+}
+
+body.home .hero .in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--column-gap);
+  align-items: center;
 }
 
 body.home .hero .copy {
-  position: relative;
-  z-index: 1;
   max-width: 600px;
+}
+
+/* The headline's longer line, seven characters, stays one line where the column is too narrow for it at the headline's size. */
+body.home .hero .headline {
+  font-size: min(var(--size-h1), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 7.3));
 }
 
 body.home .hero .lede {
   margin-top: 30px;
-}
-
-body.home .hero .lede p + p {
-  margin-top: 6px;
 }
 
 body.home .hero .actions {
@@ -976,64 +957,77 @@ body.home .needs {
   margin-top: 6px;
 }
 
-body.home .hero-field {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(50% + 72px);
-  right: 0;
-  overflow: hidden;
+/* The drawing: an example profile, the link under its bio framed in ink, a thin ink line from the link down to an
+   island proof card. Nothing of Threads' own look, nothing beside the account. */
+body.home .hero-figure .drawing {
+  max-width: 520px;
+  margin-left: auto;
 }
 
-body.home .hero-field .rings {
-  position: absolute;
-  inset: 0;
-}
-
-body.home .fade {
-  mask-image: linear-gradient(90deg, transparent 0, var(--ink) 30%), linear-gradient(0deg, transparent 0, var(--ink) 18%);
-  mask-composite: intersect;
-}
-
-body.home .legend {
-  position: absolute;
-  right: var(--gutter);
-  bottom: 28px;
-  display: grid;
-  gap: 4px;
-  padding: 10px 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 1.6;
+body.home .drawing-title {
+  margin-bottom: 10px;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
   color: var(--mute);
 }
 
-body.home .key {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+body.home .hero-figure .profile {
+  width: 70%;
 }
 
-body.home .key i {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+/* From the lower edge of the link's frame, through the profile's own, to the card's upper edge. */
+body.home .hero-figure .join {
+  position: relative;
+  display: block;
+  width: 0;
+  height: 49px;
+  margin: -21px 0 0 140px;
+  border-left: 1.5px solid var(--ink);
 }
 
-body.home .key .ring {
-  border: 1.5px solid var(--dot);
+body.home .hero-figure .proof-card {
+  width: 86%;
+  margin-left: 14%;
 }
 
-body.home .key .filled {
-  background: var(--proof);
+/* 如何取得: the four steps in a row, each under its number. */
+body.home .get .steps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 32px;
+  margin-top: 40px;
 }
 
-/* 為什麼 */
-body.home .why .head {
+body.home .get .steps li {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  padding: 18px 0 0;
+  border-bottom: 0;
+}
+
+body.home .get .after {
+  margin-top: 40px;
+}
+
+/* 為什麼: on the home page a heading and a paragraph; on /why the two example posts beside them. Each of the heading's
+   two lines stays one line (design/DESIGN.md, 字): the left column is wide enough for twelve characters of the
+   heading's size on a window as wide as the site (500 of the 1056 the two columns share), and the heading gets
+   smaller where the column is narrower than that. */
+body.home .why .split {
+  grid-template-columns: minmax(0, 500fr) minmax(0, 556fr);
+}
+
+body.home .why .head .heading {
+  font-size: min(var(--size-h2), calc((100vw - 4 * var(--gutter) - var(--column-gap)) * 500 / 1056 / 12.3));
+}
+
+body.why-page .why .head {
   position: sticky;
   top: 32px;
+}
+
+body.home .more-why {
+  margin-top: 20px;
+  font-size: 16px;
 }
 
 body.home .cases > li {
@@ -1120,6 +1114,12 @@ body.home .conclusion {
 }
 
 /* 不必公開你是誰 */
+
+/* The sentence of the mechanism: its opening bracket hangs left of the first line only. */
+body.home .claim .line + .line {
+  text-indent: 0;
+}
+
 body.home .how .split {
   gap: 24px var(--column-gap);
 }
@@ -1314,54 +1314,13 @@ body.home .sent .label {
 
 body.home .sent .caption {
   position: relative;
-  max-width: 240px;
+  max-width: 356px;
 }
 
-/* The proof card (design/DESIGN.md, 元件): white, an ink frame, the account the largest; no red. */
-body.home .proof-card {
+/* The island proof card (src/pages/proof-card.ts), over the dashed line. */
+body.home .sent-card {
   position: relative;
-  width: 240px;
-  padding: 14px 18px 12px;
-  background: var(--bg);
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius-panel);
-  color: var(--ink);
-}
-
-body.home .card-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-body.home .card-top .logo {
-  width: 20px;
-  height: 20px;
-}
-
-body.home .card-top .platform {
-  margin-left: auto;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 400;
-}
-
-body.home .proof-card .account {
-  margin-top: 18px;
-  font-weight: var(--weight-account);
-  font-size: 28px;
-  line-height: 1.1;
-}
-
-body.home .proof-card .short-id {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text);
+  width: min(356px, 100%);
 }
 
 body.home .log-mock {
@@ -1393,16 +1352,18 @@ body.home .log-mock .row:last-child {
   border-bottom: 0;
 }
 
+/* The first row, as a row of 所有島民證明: the day, then the beginning of the scoped ID; no account. */
 body.home .log-mock .first {
-  font-weight: 700;
-  color: var(--ink);
+  gap: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--text);
 }
 
-body.home .log-mock .first > span {
-  margin-left: auto;
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--text);
+body.home .log-mock .first time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
 body.home .log-mock .row i {
@@ -1517,17 +1478,16 @@ body.home .limit {
   margin-top: 72px;
 }
 
-/* As wide as the final design's: the second line wraps between 帳號 and 背書. */
-body.home .limit .heading {
-  max-width: 13.6em;
-}
-
 body.home .limit p + p {
   margin-top: 1.85em;
 }
 
-/* 一起能改變什麼 */
+/* 一起能改變什麼: on the home page it ends with the crowd; on /why with its closing sentence, which has the room under it. */
 body.home .together {
+  padding-bottom: 56px;
+}
+
+body.why-page .together {
   padding-bottom: 0;
 }
 
@@ -1653,6 +1613,11 @@ body.home .stack {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px 32px;
   margin-top: 80px;
+}
+
+/* /why: the three layers right under their kicker, with no figure between (why.md, 2). */
+body.why-page .kicker + .stack {
+  margin-top: 32px;
 }
 
 body.home .layer {
@@ -1795,20 +1760,13 @@ body.home .end .lede {
   margin-top: 24px;
 }
 
-body.home .ask .button {
+body.home .ask {
   margin-top: 32px;
 }
 
-body.home .steps-title {
-  margin: 0;
-  font-weight: 700;
-  font-size: 16px;
-  line-height: var(--leading-body);
-}
-
+/* The steps of 如何取得. */
 body.home .steps {
   gap: 0;
-  margin-top: 10px;
   border-top: 1px solid var(--ink);
 }
 
@@ -1868,11 +1826,10 @@ body.home .after {
     font-size: var(--size-kicker-phone);
   }
 
-  body.home .kicker.what {
+  body.home .kicker.brand {
     font-size: var(--size-h3-phone);
   }
 
-  body.home .stress,
   body.home .claim,
   body.home .tenets dt {
     font-size: var(--size-lead-phone);
@@ -1896,6 +1853,8 @@ body.home .after {
   body.home .hero .in {
     display: flex;
     flex-direction: column;
+    gap: 0;
+    align-items: stretch;
   }
 
   body.home .hero .copy {
@@ -1908,14 +1867,26 @@ body.home .after {
 
   body.home .hero .headline {
     order: 2;
+    font-size: calc((100vw - 2 * var(--gutter-phone)) / 9.3);
   }
 
-  body.home .hero-field {
+  body.home .hero-figure {
     order: 3;
-    position: relative;
-    inset: auto;
-    height: 236px;
-    margin: 22px calc(-1 * var(--gutter-phone)) 0;
+    margin-top: 28px;
+  }
+
+  body.home .hero-figure .drawing {
+    margin-left: 0;
+  }
+
+  /* As wide as the screen: a test site's longer address stays on one line. */
+  body.home .hero-figure .profile {
+    width: 100%;
+  }
+
+  body.home .hero-figure .proof-card {
+    width: 100%;
+    margin-left: 0;
   }
 
   body.home .hero .lede {
@@ -1935,15 +1906,6 @@ body.home .after {
     order: 7;
   }
 
-  body.home .legend {
-    top: 8px;
-    right: var(--gutter-phone);
-    bottom: auto;
-    gap: 2px;
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-
   body.home .split,
   body.home .qa .split,
   body.home .limit,
@@ -1953,8 +1915,36 @@ body.home .after {
     gap: 40px;
   }
 
-  body.home .why .head {
+  body.why-page .why .head {
     position: static;
+  }
+
+  body.home .why .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Twelve characters a line, and the fourteen of /why's conclusion, on a screen too narrow for them at the heading's size. */
+  body.home .why .head .heading {
+    font-size: min(var(--size-h2-phone), calc((100vw - 2 * var(--gutter-phone)) / 12.3));
+  }
+
+  body.home .why .conclusion {
+    font-size: min(var(--size-h2-phone), calc((100vw - 2 * var(--gutter-phone)) / 14.3));
+  }
+
+  body.home .get .steps {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 28px;
+  }
+
+  body.home .get .steps li {
+    grid-template-columns: 36px minmax(0, 1fr);
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  body.home .get .after {
+    margin-top: 18px;
   }
 
   body.home .strip {
@@ -2002,13 +1992,14 @@ body.home .after {
   }
 
   body.home .sent .label,
-  body.home .sent .proof-card,
   body.home .sent .caption {
     margin-left: 52px;
   }
 
-  body.home .sent .proof-card {
-    width: min(240px, calc(100% - 52px));
+  /* As wide as the screen, so that each checked fact is one line; the dashed line goes behind it. */
+  body.home .sent .sent-card {
+    width: 100%;
+    margin: 14px 0;
   }
 
   body.home .tenets {
@@ -2400,6 +2391,7 @@ body.hang .sketch.result {
   margin-top: 24px;
 }
 
+body.home .profile .blank,
 body.hang .sketch .blank {
   display: block;
   height: 8px;
@@ -2407,6 +2399,7 @@ body.hang .sketch .blank {
   background: var(--line);
 }
 
+body.home .profile .name.blank,
 body.hang .profile .name.blank {
   width: 112px;
   height: 12px;
@@ -3595,8 +3588,9 @@ body.hang .sketch .sketch-note {
   line-height: var(--leading-small);
 }
 
-/* The example profile (hang.md, pictures 1 and the result): a white card with a thin frame, nothing of Threads' own look. */
-body.hang .profile {
+/* The example profile (hang.md, pictures 1 and the result; home.md, 第一屏): a white card with a thin frame, nothing of Threads' own look. */
+body.hang .profile,
+body.home .profile {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 16px;
@@ -3607,19 +3601,22 @@ body.hang .profile {
   line-height: 1.5;
 }
 
-body.hang .profile .name {
+body.hang .profile .name,
+body.home .profile .name {
   display: block;
   font-size: 18px;
   color: var(--ink);
 }
 
-body.hang .profile .handle {
+body.hang .profile .handle,
+body.home .profile .handle {
   display: block;
   font-size: 15px;
   color: var(--text);
 }
 
-body.hang .profile .avatar {
+body.hang .profile .avatar,
+body.home .profile .avatar {
   grid-column: 2;
   grid-row: 1;
   width: 56px;
@@ -3628,7 +3625,8 @@ body.hang .profile .avatar {
   background: var(--line);
 }
 
-body.hang .profile .bio {
+body.hang .profile .bio,
+body.home .profile .bio {
   grid-column: 1 / -1;
   width: 88%;
   height: 10px;
@@ -3637,12 +3635,14 @@ body.hang .profile .bio {
   background: var(--line);
 }
 
-body.hang .profile .bio.short {
+body.hang .profile .bio.short,
+body.home .profile .bio.short {
   width: 56%;
   margin-top: 8px;
 }
 
-body.hang .profile .link-row {
+body.hang .profile .link-row,
+body.home .profile .link-row {
   grid-column: 1 / -1;
   justify-self: start;
   display: flex;
@@ -3658,14 +3658,16 @@ body.hang .profile .link-row {
   overflow-wrap: anywhere;
 }
 
-body.hang .profile .link-row.boxed {
+body.hang .profile .link-row.boxed,
+body.home .profile .link-row.boxed {
   padding-left: 10px;
   border-color: var(--ink);
   border-radius: var(--radius);
 }
 
 /* A link's mark: a link of a chain, drawn with a border. */
-body.hang .profile .link-icon {
+body.hang .profile .link-icon,
+body.home .profile .link-icon {
   flex: none;
   width: 16px;
   height: 8px;
@@ -3674,7 +3676,8 @@ body.hang .profile .link-icon {
   transform: rotate(-45deg);
 }
 
-body.hang .profile .tag {
+body.hang .profile .tag,
+body.home .profile .tag {
   grid-column: 1 / -1;
   justify-self: start;
   margin-top: 8px;
@@ -3686,7 +3689,8 @@ body.hang .profile .tag {
   font-weight: 700;
 }
 
-body.hang .profile .followers {
+body.hang .profile .followers,
+body.home .profile .followers {
   grid-column: 1 / -1;
   margin-top: 12px;
   font-size: var(--size-small);
@@ -3733,8 +3737,7 @@ body.account .title {
   margin: 0;
 }
 
-/* The account: the largest words of the first screen (design/DESIGN.md, 字), on both pages. */
-body.proof .title .account,
+/* The account: the largest words of the first screen (design/DESIGN.md, 字). The page of a card has it on the card. */
 body.account .title .account {
   display: block;
   margin-top: 20px;
@@ -3746,12 +3749,11 @@ body.account .title .account {
 }
 
 /* An account longer than 12 characters (src/pages/proof.ts, LONG_ACCOUNT): one size smaller, and broken anywhere only when even that does not fit. */
-body.proof .title .account.long,
 body.account .title .account.long {
   font-size: var(--size-h2);
 }
 
-/* The ordinal (proof-page.md, section 1): a small line in the secondary colour right above the title, never beside the account. */
+/* The ordinal of a withdrawn card (proof-page.md, section 5): a small line in the secondary colour right above the title. */
 body.proof .ordinal {
   margin: 0 0 12px;
   font-size: var(--size-kicker);
@@ -3770,6 +3772,7 @@ body.proof .last .when {
 
 body.proof .last .when .date {
   margin-left: 8px;
+  white-space: nowrap;
   font-family: var(--font-body);
   font-weight: var(--weight-body);
   font-size: var(--size-body);
@@ -3798,6 +3801,10 @@ body.proof .last .advice {
 
 body.proof .last .yours {
   margin: 4px 0 0;
+}
+
+body.proof .last .yours a {
+  white-space: nowrap;
 }
 
 /* The heading above the profile, on both pages: one line when it fits; otherwise broken at its comma or a space, never
@@ -3872,7 +3879,8 @@ body.proof .one-of-many .first {
   margin-top: 24px;
 }
 
-/* Getting one's own (proof-page.md, section 4): under a line across the page, no box; no single character left on the last line. */
+/* What this is, and getting one's own (proof-page.md, section 4): under a line across the page, no box; no single
+   character left on the last line. 這是什麼？ in bold, as the start of the sentence. */
 body.proof .mine {
   margin-top: 64px;
   padding-top: 64px;
@@ -3882,6 +3890,169 @@ body.proof .mine {
 body.proof .mine p:first-child {
   max-width: var(--measure);
   text-wrap: pretty;
+}
+
+body.proof .mine p:first-child b {
+  color: var(--ink);
+}
+
+body.proof .mine p:first-child a {
+  white-space: nowrap;
+}
+
+/* The island proof card on the page: as wide as the left column, at most 600 (proof-page.md, section 1). */
+body.proof .claim .proof-card {
+  max-width: 600px;
+}
+
+/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 記號): right under
+   the card, amber words on a light amber field with a thick amber line at the left, as wide as the card. */
+body.proof .stale {
+  max-width: 600px;
+  margin: 16px 0 0;
+  padding: 10px 16px;
+  border-left: 4px solid var(--stale-line);
+  background: var(--stale-soft);
+  color: var(--stale);
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  text-wrap: pretty;
+}
+
+/* The island proof card (design/DESIGN.md, 島民證明卡 and 記號; src/pages/proof-card.ts) ---------------------------
+
+   The proportions of a citizen digital certificate, a thin ink frame, the face under the words, which lie on it with
+   no white field. Every length inside is in units of the card's own width (cqw), so that it is the same card at any
+   size: the words in the left two thirds, the face's subject in the right third, the ordinal in the bottom right
+   corner. The words, the check marks and the frame are in the face's colour of words (ink-dark or ink-light). */
+/* The words are a column from the top, the checked facts pushed to the bottom. The card keeps its proportions; only an
+   account too long for them on a small card makes it taller rather than run into the checked facts (overflow: clip,
+   unlike hidden, lets the proportions give way to the content). */
+.proof-card {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  overflow: clip;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+}
+
+.proof-card.ink-light {
+  color: var(--bg);
+}
+
+.proof-card .face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.proof-card p,
+.proof-card ul {
+  position: relative;
+  margin: 0;
+  max-width: 62cqw;
+}
+
+.proof-card .card-name {
+  margin: 5.6cqw 0 0 5.6cqw;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: 4.8cqw;
+  line-height: 1.2;
+}
+
+/* The sentence: two lines, broken after the comma, never so small it cannot be read. */
+.proof-card .card-say {
+  margin: 3cqw 0 0 5.6cqw;
+  font-size: max(12px, 3.2cqw);
+  line-height: 1.5;
+}
+
+/* The account: the card's largest words, smaller the longer it is (proof-card.ts, accountSize); nothing beside it.
+   Never under 22px, so that on a phone it stays the largest words of the page, above the last card proof's 21. */
+.proof-card .card-account {
+  margin: 1.6cqw 0 0 5.6cqw;
+  font-family: var(--font-body);
+  font-weight: var(--weight-account);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.proof-card .card-account.size-1 {
+  font-size: 12cqw;
+}
+
+.proof-card .card-account.size-2 {
+  font-size: 9cqw;
+}
+
+.proof-card .card-account.size-3 {
+  font-size: max(22px, 6.6cqw);
+}
+
+.proof-card .card-account.size-4 {
+  font-size: max(22px, 5cqw);
+}
+
+/* The two checked facts at the bottom of the words, each with its day. They may reach 70% of the card's width
+   (design/DESIGN.md, 島民證明卡, 卡面的規格), so that each is one line on a phone; a line too long for a smaller card
+   wraps under its words, not under the mark. The second selector outweighs the home page's own lists' (body.home main ul). */
+.proof-card .card-checks,
+body.home main .proof-card .card-checks {
+  margin: auto 0 4.6cqw 5.6cqw;
+  padding: 2cqw 0 0;
+  max-width: 64.4cqw;
+  list-style: none;
+  font-size: max(10.5px, 2.5cqw);
+  line-height: 1.6;
+}
+
+.proof-card .card-checks li {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+  text-wrap: pretty;
+}
+
+.proof-card .card-checks time {
+  font-variant-numeric: tabular-nums;
+}
+
+.proof-card .tick {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.4em;
+  vertical-align: -0.2em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.proof-card .card-ordinal {
+  position: absolute;
+  right: 5cqw;
+  bottom: 4.6cqw;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: 3.6cqw;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */
+.proof-card.face-island .face-field {
+  fill: var(--proof-soft);
+}
+
+.proof-card.face-island .dot {
+  fill: var(--proof);
 }
 
 /* The page of an account: the count not enlarged; each card a row, the link right after its beginning of the scoped ID. */
@@ -4339,13 +4510,11 @@ body.account-not-a-name .title {
     font-size: var(--size-h3-phone);
   }
 
-  body.proof .title .account,
   body.account .title .account {
     margin-top: 12px;
     font-size: var(--size-account-phone);
   }
 
-  body.proof .title .account.long,
   body.account .title .account.long {
     font-size: var(--size-h2-phone);
   }

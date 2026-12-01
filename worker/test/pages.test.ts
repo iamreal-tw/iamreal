@@ -11,11 +11,15 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
 import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
+import { cardImagePng } from "../src/pages/card-image.ts";
+import { ISLAND_FACE, proofCard } from "../src/pages/proof-card.ts";
+import { parseDay } from "iamreal-protocol/date.ts";
 import { WORKER_DIR } from "./build.ts";
-import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
+import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
-import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
+import { readPng } from "./png.ts";
+import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -66,6 +70,24 @@ function recordRow(kind: string, date: string, ...accounts: string[]): string {
   return words.replace(/\d{4}-\d{2}-\d{2}/, date).replace(/@[a-z0-9._]+/g, () => `@${accounts[i++]}`);
 }
 
+/** proof-page.md section 1: the card (block 0), the heading a screen reader reads (block 1), the line under a card not confirmed for more than 90 days (block 2). */
+const cardBlock = (): string[] => block("proof-page.md", "1. ", 0);
+/** Code block `n` of proof-page.md section 1, which is one line. */
+function sectionOneLine(n: number): string {
+  const b = block("proof-page.md", "1. ", n);
+  assert.equal(b.length, 1, `proof-page.md section 1's code block ${n} is one line`);
+  return b[0]!;
+}
+const headingLine = (): string => sectionOneLine(1);
+const amberLine = (): string => sectionOneLine(2);
+
+/** The island proof card of a page: from its opening tag to the line under it, or the end of the claim. */
+function cardOf(page: string, from = 0): string {
+  const at = page.indexOf('<div class="proof-card', from);
+  assert.ok(at >= 0, "the page has an island proof card");
+  return page.slice(at, page.indexOf("</section>", at));
+}
+
 /**
  * The page of a card (proof-page.md): how to check a proof is on the
  * navigation bar and in the foot, not a section of the page's own content;
@@ -84,12 +106,25 @@ describe("the page of a card", () => {
     await exampleCards(true);
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, ["1. ", "2. ", "3. ", "4. "].flatMap((s) => copyLines(block("proof-page.md", s), ...ordinal(1))));
-    // The ordinal above the title, in the secondary colour's small line; not beside the account (proof-page.md section 1).
-    assert.ok(page.includes('<p class="ordinal">第 1 張島民證明</p>\n<h1 class="title">'), "the ordinal, right above the title");
-    assert.equal(page.split("第 1 張島民證明").length - 1, 1, "the ordinal once, nowhere else");
+    wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...["2. ", "3. ", "4. "].flatMap((s) => copyLines(block("proof-page.md", s), ...ordinal(1)))]);
+    // The heading a screen reader reads is the whole sentence, the same as the tab's title (proof-page.md sections 1 and 7).
+    assert.ok(page.includes(`<h1 class="sr">${headingLine()}</h1>`), "the whole sentence is the page's heading");
+    // 12 days: no line under the card (section 1).
+    notOnPage(page, "超過建議的三個月");
+    const card = cardOf(page);
+    // The card's words (DESIGN.md, 島民證明卡): the sentence whole in one element, the account alone in its own with nothing
+    // after it, the check marks on lines of their own, the ordinal last; 是台灣人 only in that sentence.
+    const [beforeComma, afterComma] = cardBlock()[1]!.split("，");
+    assert.ok(card.includes(`<p class="card-say" aria-hidden="true">${beforeComma}，<br>${afterComma}</p>`), "the sentence in one element, broken after its comma");
+    assert.match(card, /<p class="card-account[^"]*" aria-hidden="true">@alice<\/p>/);
+    assert.equal(card.replace(/<h1 class="sr">[^<]*<\/h1>/, "").split("是台灣人").length - 1, 1, "是台灣人 once on what the card shows, in the sentence");
+    const checks = card.slice(card.indexOf('<ul class="card-checks">'));
+    assert.equal(checks.split('<svg class="tick"').length - 1, 2, "two check marks, under the account");
+    assert.equal(card.slice(0, card.indexOf('<ul class="card-checks">')).split('<svg class="tick"').length - 1, 0, "no check mark on the account's line or above it");
+    assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>'), "the ordinal at the bottom right of the card");
+    assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
-    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">過卡更新這張證明</a>', `<a href="/hang/${CARD_A}">把它掛到個人檔案上</a>`, '<a class="button" href="/proof" data-count="start_card_proof">我也要換島民證明</a>']) {
+    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a href="/">認識島民證明</a>', '<a class="button" href="/proof" data-count="start_card_proof">我也要一張</a>']) {
       assert.ok(page.includes(link), `the page has ${link}`);
     }
     noCheckSection("one card", page);
@@ -108,15 +143,121 @@ describe("the page of a card", () => {
     assert.ok(!page.slice(page.indexOf("<main>"), page.indexOf("</main>")).includes("<details"), "no record is folded");
     const { title, site } = previewOf("proof-page.md", "7. ");
     wantPreview(page, title, site);
-    assert.ok(page.includes('<span class="account">@alice</span>'), "@alice is at the full size");
   });
 
-  test("an account longer than 12 characters is written one size smaller, on the page of a card and that of the account", async () => {
+  test("more than 90 days since the last card proof, by Taiwan's date: the line under the card; 90 days or fewer, none", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-20", c, "threads:alice")]);
+    let { page } = await getPage(worker, `/p/${CARD_A}`);
+    notOnPage(page, "超過建議的三個月");
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
+    ({ page } = await getPage(worker, `/p/${CARD_A}`));
+    wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), copyLines(recordBlock().slice(0, 1), "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!]);
+    // Right under the card, in the claim, not in the record.
+    assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
+  });
+
+  test("one card with an account: the link preview's image is the card, at its address with its version; the image is a PNG kept for a year", async () => {
+    await exampleCards(false);
+    const version = cardVersion("alice", "2026-11-06", 1);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    assert.ok(page.includes(cardImageMeta("test.iamreal.tw", CARD_A, version, cardImageAltCopy().replace("第 128 張", "第 1 張"))), "the card's image and its alt text");
+    const path = `/p/${CARD_A}/card.png?v=${version}`;
+    for (const method of ["GET", "HEAD"]) {
+      const res = await worker.fetch(path, { method });
+      assert.equal(res.status, 200, `${method} ${path}`);
+      assert.equal(res.headers.get("content-type"), "image/png");
+      checkVisitorHeaders(`${method} ${path}`, res, { cache: "public, max-age=31536000, immutable" });
+      const body = new Uint8Array(await res.arrayBuffer());
+      if (method === "HEAD") {
+        assert.equal(body.length, 0, "HEAD: no body");
+        continue;
+      }
+      // The same pixels as the card drawn here: what the page shows at its top, on 2026-11-18.
+      const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, face: ISLAND_FACE, over: "none" }));
+      const got = readPng(body);
+      assert.deepEqual([got.width, got.height], [1200, 630]);
+      assert.ok(got.rgb.equals(want.rgb), "the card's image");
+    }
+    // Asked again, it is the same: kept by this data centre's cache or drawn again.
+    assert.equal((await worker.fetch(path)).status, 200);
+    // Withdrawn from every account: the same address is the 404 page, though a cache holds the image.
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", c, "threads:alice"), r("2026-11-10", c)]);
+    assert.equal((await worker.fetch(path)).status, 404, "withdrawn: no image of the card, cached or not");
+  });
+
+  test("the link the cardholder shares, the card's page with ?v=: the same page, 200 and no redirect, whatever the version; the address it prints has none", async () => {
+    await exampleCards(false);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const version = cardVersion("alice", "2026-11-06", 1);
+    for (const v of [version, "000000000000", ""]) {
+      const shared = await getPage(worker, `/p/${CARD_A}?v=${v}`);
+      assert.equal(shared.status, 200, `?v=${v}`);
+      assert.equal(shared.page, page, `?v=${v}: the same page`);
+    }
+    // The address printed for the visitor to compare with the profile's link, and the page's own address: no version.
+    assert.ok(page.includes(`>test.iamreal.tw/p/${CARD_A}<`), "the address printed");
+    assert.doesNotMatch(page, new RegExp(`/p/${CARD_A}\\?v=`), "no address of the page with a version");
+  });
+
+  test("the image's address changes with what is drawn on it: an old version or none is redirected (302) to the one now", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice")]);
+    const before = cardVersion("alice", "2026-11-01", 1);
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${before}"`));
+    // The same card the next day: the same address.
+    await worker.setClock(tw("2026-11-19", "12:00:00"));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${before}"`), "nothing drawn changed: the same address");
+    // Another account, checked again on another day: another address.
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-10", c, "threads:bob")]);
+    const after = cardVersion("bob", "2026-11-10", 1);
+    assert.notEqual(after, before);
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`/p/${CARD_A}/card.png?v=${after}"`));
+    // The version before the change too: an address that was the card's once, which a cache may hold.
+    for (const old of [`?v=${before}`, `?v=${"0".repeat(12)}`, "", "?v="]) {
+      const res = await worker.fetch(`/p/${CARD_A}/card.png${old}`, { redirect: "manual" });
+      assert.equal(res.status, 302, `card.png${old}`);
+      assert.equal(res.headers.get("location"), `/p/${CARD_A}/card.png?v=${after}`);
+      checkVisitorHeaders(`card.png${old}`, res, { cache: "public, max-age=60", more: ["location"] });
+    }
+  });
+
+  test("more than 90 days since the last card proof: the image has the amber line, and its alt text says so", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-08-19", c, "threads:alice")]);
+    const version = cardVersion("alice", "2026-08-19", 1, "three-months");
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const alt = `${cardImageAltCopy().replaceAll("2026-11-06", "2026-08-19").replace("第 128 張", "第 1 張")}${cardImageOverLine().replace("2026-08-01", "2026-08-19")}。`;
+    assert.ok(page.includes(cardImageMeta("test.iamreal.tw", CARD_A, version, alt)));
+    const got = readPng(new Uint8Array(await (await worker.fetch(`/p/${CARD_A}/card.png?v=${version}`)).arrayBuffer()));
+    const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-08-19")!, ordinal: 1 }, face: ISLAND_FACE, over: "three-months" }));
+    assert.ok(got.rgb.equals(want.rgb), "the card with the amber line");
+  });
+
+  test("withdrawn, a short ID of two cards, none, or not in its spelling: the page has the image of every page, and the address of a card's image is the 404 page", async () => {
+    const c = cardStarting(CARD_A);
+    const m1 = cardStarting(CARD_B + "3A");
+    const m2 = cardStarting(CARD_B + "3B");
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c, "threads:alice"), r("2026-11-05", c), r("2026-11-06", m1, "threads:alice"), r("2026-11-06", m2, "threads:bob")]);
+    // getPage holds the page of a withdrawn card and of two cards to the image of every page.
+    for (const short of [CARD_A, CARD_B]) {
+      const { status, page } = await getPage(worker, `/p/${short}`);
+      assert.equal(status, 200);
+      assert.ok(!page.includes("card.png"), `/p/${short}: no image of a card`);
+    }
+    for (const path of [`/p/${CARD_A}/card.png`, `/p/${CARD_B}/card.png?v=${cardVersion("alice", "2026-11-06", 2)}`, "/p/7K2Q9FM4XE/card.png", `/p/${CARD_A.toLowerCase()}/card.png`, "/p/7K2Q9FM4X/card.png"]) {
+      const { status } = await getPage(worker, path);
+      assert.equal(status, 404, path);
+    }
+  });
+
+  test("the card writes an account smaller the longer it is; the page of an account one size smaller when longer than 12 characters", async () => {
     const c12 = cardStarting(CARD_A);
     const c13 = cardStarting(CARD_B);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-01", c12, `threads:${"a".repeat(12)}`), r("2026-11-01", c13, `threads:${"a".repeat(13)}`)]);
-    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
-    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));
+    assert.ok((await getPage(worker, `/p/${CARD_A}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(12)}</p>`));
+    assert.ok((await getPage(worker, `/p/${CARD_B}`)).page.includes(`<p class="card-account size-3" aria-hidden="true">@${"a".repeat(13)}</p>`));
     // The page of an account writes it at the same size (account-page.md).
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(12)}`)).page.includes(`<span class="account">@${"a".repeat(12)}</span>`));
     assert.ok((await getPage(worker, `/threads/@${"a".repeat(13)}`)).page.includes(`<span class="account long">@${"a".repeat(13)}</span>`));
@@ -183,10 +324,10 @@ describe("the page of a card", () => {
       ...copyLines(block("proof-page.md", "4. ")),
     ]);
     // No account of section 1, no section 2, no small lines at the end of section 3.
-    const one = block("proof-page.md", "1. ");
     const two = block("proof-page.md", "2. ");
-    notOnPage(page, one[2]!, one[3]!, two[0]!, ...copyLines(recordBlock().slice(-2)), "過卡更新這張證明");
+    notOnPage(page, cardBlock()[1]!, two[0]!, ...copyLines(recordBlock().slice(-2)), "更新島民證明", "超過建議的三個月");
     assert.ok(!page.includes("<iframe"), "no profile on the page of a withdrawn card");
+    assert.ok(!page.includes('class="proof-card'), "no card on the page of a withdrawn card");
     noCheckSection("withdrawn", page);
     wantPreview(page, specialTitles()[0]!, "島民證明 iamreal.tw");
   });
@@ -201,7 +342,8 @@ describe("the page of a card", () => {
     wantLines(page, [
       ...copyLines(block("proof-page.md", "6. ", 0)),
       ...copyLines(each, "7K2Q9FM4XD3A", "7K2Q9FM4XD3A"),
-      ...copyLines(block("proof-page.md", "1. "), ...ordinal(2)),
+      headingLine(),
+      ...copyLines(cardBlock(), ...ordinal(2)),
       ...copyLines(block("proof-page.md", "2. ")),
       ...copyLines(recordBlock().slice(0, 3)),
       recordRow("新宣告", "2026-11-06", "alice"),
@@ -216,6 +358,8 @@ describe("the page of a card", () => {
     assert.equal(text.split(squash(longest(copyLines(block("proof-page.md", "4. "))))).length - 1, 1, "section 4 once");
     wantPreview(page, specialTitles()[1]!, "島民證明 iamreal.tw");
     noCheckSection("two cards", page);
+    // Each card's heading is under the page's: h2.
+    assert.ok(page.includes(`<h2 class="sr">${headingLine()}</h2>`) && !page.includes('<h1 class="sr">'), "a card's heading under the page's");
   });
 
   test("a short ID that resolves to no card, or does not read: 404 with section 8, what was typed written back; one that does not read is answered without the proof log's object", async () => {
@@ -277,20 +421,20 @@ describe("the page of a card", () => {
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     let { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, ["@alice", "上次過卡：今天（2026-11-20）", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["@alice", "上次用自然人憑證確認：今天（2026-11-20）", "2026-11-20　表示 @alice 是台灣人"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:bob"), "threads switch");
     ({ status, page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, ["@bob", "2026-11-20　更換：@alice 改成 @bob", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["@bob", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     // An account on another platform of the test log is not shown: the pages list Threads only.
     await mustSubmit(worker, await sub(worker, card, root, "test-example:a-b", "threads:bob"), "test-example first, threads refresh");
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, ["2026-11-20　再次過卡", "2026-11-20　更換：@alice 改成 @bob", "2026-11-20　新宣告：@alice"]);
+    wantLines(page, ["2026-11-20　用自然人憑證再次確認，帳號沒有改", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     notOnPage(page, "a-b");
   });
 });
 
 /** The sections of home.md the home page shows, in its order: the navigation bar and the foot are every page's. */
-const HOME_SECTIONS = ["導覽列", "第一屏", "為什麼", "不必公開你是誰", "一起能改變什麼", "常見問題", "結尾", "頁尾"];
+const HOME_SECTIONS = ["導覽列", "第一屏", "如何取得", "不必公開你是誰", "為什麼", "一起能改變什麼", "常見問題", "結尾", "頁尾"];
 
 /** The question of faq.md with this id and its answer, as lines of the page. */
 function homeQuestion(faq: ReturnType<typeof faqQuestions>, id: string): string[] {
@@ -350,18 +494,22 @@ describe("the home page", () => {
       "你今天換的這張證明，不只是給自己看的。",
       "怎麼換",
     );
+    // What #693 took out: the line under the old headline, the legend of the dots, what moved to /why only, and the
+    // sentence of the mechanism that said whose account it is.
+    notOnPage(page, "你每天看到的討論、動態，背後有多少是真正的台灣人？", "一則留言的帳號", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "持有者", "如何換");
 
     for (const [href, words] of [
       ["/proof-log", "看其他人的島民證明"],
       ["/proof", "更新我的島民證明"],
       ["/proof-log", "看一張島民證明的樣子"],
+      ["/why", "看完整的說明"],
       ["/faq", "更多常見問題"],
-      ["/hang", "用你的帳號承認這張證明"],
+      ["/hang", "放到 Threads 個人檔案上"],
     ]) {
       assert.match(page, new RegExp(`<a (class="[^"]*" )?href="${href}"( data-count="start_card_proof")?>${words}</a>`), `the page links ${words} to ${href}`);
     }
     // The one main action, on the first screen and at the end.
-    assert.equal(page.split('<a class="button big" href="/proof" data-count="start_card_proof">我要換島民證明</a>').length - 1, 2);
+    assert.equal(page.split('<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>').length - 1, 2);
     // The eight questions fold, each its own <details>, in home.md's order.
     const ids = codeBlocks(copySection("home.md", "常見問題"))[1]!;
     const summaries = [...page.matchAll(/<details><summary>([^<]*)<\/summary>/g)].map((m) => m[1]);
@@ -372,22 +520,56 @@ describe("the home page", () => {
     assert.equal(squash(visibleText(page)).split(squash(needs())).length - 1, 1);
     assert.ok(block("home.md", "第一屏").includes("〈需要什麼〉"));
 
-    // Each figure: one sentence for a screen reader, its dots hidden from it.
+    // Each figure: one sentence for a screen reader, what is drawn hidden from it.
     for (const [section, n] of [["第一屏", 1], ["不必公開你是誰", 1], ["一起能改變什麼", 2]] as const) {
       const said = block("home.md", section, n);
       assert.equal(said.length, 1, `home.md ${section}: a figure's one sentence`);
       assert.ok(page.includes(`<figcaption class="sr">${said[0]}</figcaption>`), `${section}: the figure says ${said[0]}`);
     }
-    const svgs = [...page.slice(page.indexOf("<main>")).matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
-    assert.ok(svgs.length >= 3, "the dots are drawn");
-    for (const svg of svgs) assert.match(svg, /aria-hidden="true"/, "a screen reader does not read the dots");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    const svgs = [...main.matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
+    assert.ok(svgs.length >= 3, "the card's faces and the dots are drawn");
+    for (const svg of svgs) assert.match(svg, /aria-hidden="true"/, "a screen reader does not read the drawings");
 
     const { title, site, summary } = previewOf("home.md", "連結被貼出去時的預覽");
     assert.equal(firstMatch(TITLE_TAG, page), "島民證明｜iamreal.tw");
     assert.ok(copySection("home.md", "連結被貼出去時的預覽").includes("`島民證明｜iamreal.tw`"), "home.md gives the <title>");
     assert.deepEqual([firstMatch(OG_TITLE, page), firstMatch(OG_SITE, page), firstMatch(OG_DESCRIPTION, page)], [title, site, summary]);
     const first = copyLines(block("home.md", "第一屏"));
-    assert.equal(summary, first[1]! + first[2]! + first[3]!, "the summary is the headline and the first line under it");
+    assert.equal(summary, `${first[1]!}${first[2]!}。${first[3]!.slice(0, first[3]!.indexOf("。") + 1)}`, "the summary is the headline and the first sentence under it");
+  });
+
+  test("the first screen: the brand line above the headline; a profile on Threads with nothing beside its account, its link joined to the island proof card of the page of a card", async () => {
+    await homeWorld();
+    const { page } = await getPage(worker, "/");
+    const first = copyLines(block("home.md", "第一屏"));
+    const hero = /<section class="hero">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    assert.ok(hero.includes(`<p class="kicker brand">${first[0]}</p>\n<h1 class="headline"><span class="line">${first[1]}</span><span class="line">${first[2]}</span></h1>`), "the brand line, then the headline in its two lines");
+    // The card is the component of the page of a card (src/pages/proof-card.ts), with home.md's fixed example.
+    const [, , , account, checked, , ordinalLine] = copyLines(block("home.md", "第一屏", 3));
+    const card = proofCard({ account: account!.slice(1), checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: Number(/\d+/.exec(ordinalLine!)![0]) }).text;
+    assert.deepEqual([account, checked!.slice(0, 10), ordinalLine], ["@alice", "2026-11-06", "第 128 張"]);
+    assert.ok(hero.includes(card), "the first screen draws the card with proofCard");
+    // The profile: the account alone on its line, no mark in the profile; the link is this site's address of the example card.
+    const profile = /<div class="profile">([\s\S]*?)<\/div>\n<span class="join">/.exec(hero)?.[1] ?? "";
+    assert.ok(profile.includes('<span class="handle">@alice</span>'), "the account, with nothing after it");
+    assert.ok(!/<svg|tick|✓|✔|☑/.test(profile), "no mark in the profile");
+    assert.ok(profile.includes(`${testSiteCardAddress("7K2Q9FM4XD")}</p>`), "the link under the bio is the card's address on this site");
+    // The whole drawing is hidden from a screen reader, which is told the figure's one sentence instead.
+    assert.match(hero, /<figure class="hero-figure">\n<figcaption class="sr">[^<]*<\/figcaption>\n<div class="drawing" aria-hidden="true">/);
+    // Nothing of the first screen moves, and it has no dots of its own any more.
+    assert.ok(!hero.includes("pulse") && !hero.includes("dot-field") && !hero.includes("legend"));
+  });
+
+  test("outside 常見問題, the home page has none of the words GLOSSARY.md keeps off it", async () => {
+    await homeWorld();
+    const { page } = await getPage(worker, "/");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    const qa = /<section class="qa">[\s\S]*?<\/section>/.exec(main)?.[0] ?? "";
+    assert.ok(qa.length > 0);
+    // 監護宣告 is the law's word for a guardianship order, not the project's 宣告.
+    const text = squash(visibleText(main.replace(qa, ""))).replaceAll("未受監護宣告", "");
+    for (const word of ["換", "宣告", "宣稱", "過卡", "掛上", "掛到", "零知識證明", "證明紀錄", "名額", "收回", "更換", "卡片只能"]) assert.ok(!text.includes(word), `the home page does not write ${word}`);
   });
 
   test("the two numbers follow the proof log: a declaration, a withdrawal, and a last card proof 90 and 91 days ago", async () => {
@@ -398,9 +580,9 @@ describe("the home page", () => {
       const text = visibleText(page).replace(/\s+/g, " ");
       // The ratio bar: as long as the first number, its filled part the second (home.md, 一起能改變什麼).
       const filled = /<svg class="ratio"[^>]*>.*?<rect class="part" width="([^"]*)"/s.exec(page)?.[1] ?? "";
-      return [/現在有 ([\d,]+) 張島民證明/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內過卡/.exec(text)?.[1] ?? "", filled];
+      return [/現在有 ([\d,]+) 張寫著 Threads 帳號的島民證明/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內用自然人憑證確認過/.exec(text)?.[1] ?? "", filled];
     };
-    wantLines((await getPage(worker, "/")).page, ["現在有 0 張島民證明", "其中 0 張在過去三個月內過卡"]);
+    wantLines((await getPage(worker, "/")).page, ["現在有 0 張寫著 Threads 帳號的島民證明", "其中 0 張在過去三個月內用自然人憑證確認過"]);
     // No card yet: the bar is all track.
     assert.deepEqual(await numbers(), ["0", "0", "0%"]);
     const a = newCard();
@@ -419,30 +601,6 @@ describe("the home page", () => {
     assert.deepEqual(await numbers(), ["1", "0", "0%"]);
   });
 
-  test("the first screen's dots: the 15 placed by hand and 你 where they were; from column 32 to 119, teal dots in every 8 columns, at most one in each block of 8 by 7", async () => {
-    // #335, 首頁: the dots of the final design stay; a wide window shows teal dots at its right too.
-    await homeWorld();
-    const placed = [[9, 4], [21, 6], [30, 9], [11, 13], [26, 2], [17, 17], [31, 19], [8, 23], [23, 24], [28, 29], [11, 31], [19, 34], [30, 35], [4, 8], [20, 12]];
-    /** The column and row of each dot of the first screen (design/tokens.json, --dot-pitch: 18px, the first at 9). */
-    const heroDots = async (): Promise<{ proof: number[][]; you: number[][] }> => {
-      const { page } = await getPage(worker, "/");
-      const svg = /<figure class="hero-field">[\s\S]*?<svg[^>]*>([\s\S]*?)<\/svg>/.exec(page)?.[1] ?? "";
-      const cells = (cls: string): number[][] =>
-        [...svg.matchAll(new RegExp(`<circle class="${cls}" cx="(\\d+)" cy="(\\d+)"`, "g"))].map((m) => [(Number(m[1]) - 9) / 18, (Number(m[2]) - 9) / 18]);
-      return { proof: cells("proof"), you: cells("you") };
-    };
-    const { proof, you } = await heroDots();
-    assert.deepEqual(you, [[14, 11]], "你");
-    const byHand = proof.filter(([c]) => c! < 32);
-    assert.deepEqual(byHand, placed, "the dots placed by hand");
-    const added = proof.filter(([c]) => c! >= 32);
-    // A wide first screen is 691px high (design/screens/home-desktop.png): rows 0 to 37 show whole, none is cut by its lower edge.
-    for (const [c, r] of added) assert.ok(Number.isInteger(c) && Number.isInteger(r) && c! <= 119 && r! >= 0 && r! <= 37, `a dot on the grid, from column 32 to 119, row 0 to 37: ${c}, ${r}`);
-    for (let band = 32; band < 120; band += 8) assert.ok(added.some(([c]) => c! >= band && c! < band + 8), `a teal dot in columns ${band} to ${band + 7}`);
-    const blocks = added.map(([c, r]) => `${Math.floor((c! - 32) / 8)},${Math.floor(r! / 7)}`);
-    assert.equal(new Set(blocks).size, blocks.length, "at most one dot in each block of 8 columns by 7 rows");
-  });
-
   test("a number above 999 is written with a comma", async () => {
     // What the page does with a number is the page's, whatever the proof log has: a proof log of a thousand cards is not built here.
     const { thousands } = await import("../src/pages/html.ts");
@@ -454,12 +612,12 @@ describe("the home page", () => {
 describe("every page", () => {
   test("the production log: no mark of a test log and no noindex; the pages are otherwise the same", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")], { kind: "production" });
-    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/hang", `/hang/${CARD_A}`]) {
+    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/hang", `/hang/${CARD_A}`]) {
       const { page } = await getPage(worker, path, { test: false });
       assert.ok(!page.includes("noindex") && !page.includes("上次清空"), path);
     }
     const card = (await getPage(worker, `/p/${CARD_A}`, { test: false })).page;
-    wantLines(card, copyLines(block("proof-page.md", "1. "), ...ordinal(1)));
+    wantLines(card, copyLines(cardBlock(), ...ordinal(1)));
     // The production site's domain, as proof-page.md writes it, in both places that write the page's address.
     assert.ok(card.includes('<p class="backlink">iamreal.tw/p/7K2Q9FM4XD</p>') && !card.includes("test.iamreal.tw"));
     const missing = (await getPage(worker, "/p/7K2Q9FM4XE", { test: false })).page;
@@ -509,7 +667,7 @@ describe("every page", () => {
 
   test("the pages, the style sheet, the script, the typeface, the link preview's image and the icon take GET and HEAD only; HEAD has the headers of GET", async () => {
     await exampleCards(false);
-    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/nothing", "/pages.css", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/hang", `/hang/${CARD_A}`, "/copy.js", "/count.js", FONT_PATH, OG_IMAGE_FILE_PATH, FAVICON_PATH]) {
+    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/nothing", "/pages.css", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/hang", `/hang/${CARD_A}`, "/copy.js", "/count.js", FONT_PATH, OG_IMAGE_FILE_PATH, FAVICON_PATH]) {
       // The style sheet, the scripts, the typeface, the image and the icon are files of Static Assets.
       const file = path === "/pages.css" || path === "/copy.js" || path === "/count.js" || path === FONT_PATH || path === OG_IMAGE_FILE_PATH || path === FAVICON_PATH;
       const cache = file ? "no-cache" : "public, max-age=60";

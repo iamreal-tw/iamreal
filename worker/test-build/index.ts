@@ -107,12 +107,33 @@ const overloadedNamespace = (real: DurableObjectNamespace): DurableObjectNamespa
     },
   });
 
+/**
+ * The stand-in for the `send_email` binding of the mail of new feedback
+ * (src/feedback-notice.ts): it keeps every mail it is given, for the test to
+ * read (`GET /__test/feedback-mail`), or, as the test chose
+ * (`PUT /__test/feedback-mail`), throws as Email Service does on a mail it
+ * does not send: an Error with a `code`
+ * (https://developers.cloudflare.com/email-service/api/send-emails/workers-api/,
+ * read 2026-12-01). The local workerd's own simulation of the binding is
+ * never used: it sends nothing, but writes each mail to a file.
+ */
+let feedbackMailFails = false;
+const feedbackMailsTaken: unknown[] = [];
+const feedbackMail = {
+  async send(message: unknown): Promise<{ messageId: string }> {
+    if (feedbackMailFails) throw Object.assign(new Error("the test makes this mail fail"), { code: "E_DELIVERY_FAILED" });
+    feedbackMailsTaken.push(message);
+    return { messageId: `test-${feedbackMailsTaken.length}` };
+  },
+} as unknown as Env["FEEDBACK_MAIL"];
+
 const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
+  FEEDBACK_MAIL: feedbackMail,
   ...(cardProofsSwitchOverloaded && { CARD_PROOFS_SWITCH: overloadedNamespace(env.CARD_PROOFS_SWITCH) as Env["CARD_PROOFS_SWITCH"] }),
 });
 
@@ -713,6 +734,10 @@ export default {
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
    *   with `before`, `after` or `false`: from now on its writes to the data
    *   bucket fail without being done, fail after they are done, or none does.
+   * - `PUT /__test/feedback-mail` with `true` or `false`: from now on the
+   *   stand-in for the binding of the mail of new feedback throws on every
+   *   mail, or takes each. `GET` answers the mails it took since it was
+   *   last asked.
    * - `POST /__test/counts/alarm` rings the alarm of the counts' object: a
    *   minute that is over by the test's clock is written.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -756,6 +781,11 @@ export default {
       connectionLogFails = fails === "true" ? "all" : fails === "images" ? "images" : false;
       return done();
     }
+    if (route === "PUT /__test/feedback-mail") {
+      feedbackMailFails = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "GET /__test/feedback-mail") return json(feedbackMailsTaken.splice(0));
     if (route === "PUT /__test/proof-log-overloaded") {
       proofLogOverloaded = (await request.text()) === "true";
       return done();

@@ -161,6 +161,7 @@ card proof, sent with the card proof's own IDs.
 | `prepare` | `/prepare` |
 | `privacy` | `/privacy` |
 | `developers` | `/developers` |
+| `why` | `/why` |
 | `hang` | `/hang` and everything under it |
 
 ### Steps

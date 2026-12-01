@@ -757,7 +757,7 @@ export interface DoneView {
   proofPath: string;
   /** done.open_profile and the profile it opens, for each account of the card whose platform has a public page. */
   profiles: { text: Sentence; url: string }[];
-  /** done.share and the page it opens, with the text suggested (`shareText`) and the card's link, for each platform of the build with a page to share from. */
+  /** done.share and the page it opens, with the text suggested (`shareText`) and the link shared (`sharedLink`), for each platform of the build with a page to share from on which the card declares an account. */
   shares: { platform: string; button: Sentence; url: string }[];
   /** The card's first record: the sentence about a new card. */
   newCard: boolean;
@@ -807,11 +807,25 @@ export function doneTitle(d: Done, single: string | null = null): Sentence {
 /**
  * The text suggested for sharing the card's page, on the line above its link: with the
  * card's ordinal, written as the card's page writes it (a comma every three
- * digits), or without a number when the answer had none
- * (design/copy/card-proof.md, step 6).
+ * digits), or without a number when the answer had none; `platform`, the name
+ * of the platform shared to, and `account`, the account the card declares
+ * there, as the card writes it (design/copy/card-proof.md, step 8).
  */
-export function shareText(ordinal: number | null): string {
-  return ordinal === null ? COPY.done.share_text_unnumbered : fill(COPY.done.share_text, { ordinal: thousands(ordinal) });
+export function shareText(ordinal: number | null, platform: string, account: string): string {
+  return ordinal === null ? fill(COPY.done.share_text_unnumbered, { platform, account }) : fill(COPY.done.share_text, { ordinal: thousands(ordinal), platform, account });
+}
+
+/**
+ * The link on the line under the text suggested for sharing: the card's
+ * page with the version of its link preview (`?v=`): an address that
+ * changes whenever anything drawn on the card does, so that a platform
+ * which keeps previews by address shows the card as it is now; the card's
+ * page alone when the answer had no version
+ * (spec/records-response.md). Only this link carries it: the one for the
+ * profiles is the card's page as that page writes it.
+ */
+export function sharedLink(url: string, version: string | null): string {
+  return version === null ? url : `${url}?v=${version}`;
 }
 
 /** A whole number with a comma between groups of three digits. */
@@ -860,10 +874,13 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   }
   const withdrawAll = d.accounts.length === 0;
   const withdrew = (d.kinds ?? d.expected).some((k) => k.kind === "withdraw");
-  const text = `${shareText(d.ordinal)}\nhttps://${link}`;
+  // Shared on a platform: the account the card declares there, so a card with none there has nothing to share on it.
   const shares = [...KNOWN_PLATFORMS].flatMap((id) => {
     const p = presentationOf(id)!;
-    return p.shareUrl ? [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }] : [];
+    const account = d.accounts.find((a) => a.platform === id);
+    if (!p.shareUrl || account === undefined) return [];
+    const text = `${shareText(d.ordinal, p.name, accountOf(id, account.username))}\n${sharedLink(`https://${link}`, d.cardImageVersion)}`;
+    return [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }];
   });
   const h = COPY.hang;
   const short = single !== null && !withdrawAll && !d.firstRecord && d.mismatches.length === 0 && recordedUnchanged(d);

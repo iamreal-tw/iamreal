@@ -37,10 +37,10 @@ export const DEMO_JS_PATH = "/demo.js";
 export const FEEDBACK_JS_PATH = "/feedback.js";
 
 /**
- * The alt text of the image of every page's link preview
- * (design/copy/proof-page.md, section 7, 預覽圖). The image is
- * site/og-image.png, sent by Static Assets at /og-image.png, the same on
- * every page, with nothing of the page on it.
+ * The alt text of the image of every page's link preview but the page of a
+ * card that has its own (design/copy/proof-page.md, section 7, 預覽圖). The
+ * image is site/og-image.png, sent by Static Assets at /og-image.png, the
+ * same on every page, with nothing of the page on it.
  */
 export const OG_IMAGE_ALT = "島民證明：在 Threads 上證明你是台灣人。iamreal.tw";
 
@@ -74,6 +74,12 @@ export interface Document {
   readonly demo?: boolean;
   /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
   readonly feedback?: boolean;
+  /**
+   * The link preview's image, for the page of a card that has its own
+   * (card-image.ts): its path and alt text. Without it, the image of every
+   * page (`OG_IMAGE_PATH`, `OG_IMAGE_ALT`).
+   */
+  readonly image?: { readonly path: string; readonly alt: string };
   /** og:description, for the one page that has one. */
   readonly description?: string;
   /**
@@ -88,9 +94,17 @@ export interface Document {
   readonly content: Html;
 }
 
+/**
+ * The island of the mark (web/src/ui/logo.ts), in its own coordinates: about
+ * 29 wide and 58 high. The island proof card's default face draws the same
+ * outline in dots (proof-card.ts).
+ */
+export const ISLAND_PATH =
+  "M14.84 45.97 L13.85 48.00 L13.07 50.14 L12.75 52.17 L12.77 54.25 L12.55 56.14 L12.16 58.00 L10.62 57.46 L9.79 56.13 L9.59 53.94 L8.48 51.29 L8.06 50.54 L6.45 49.06 L4.99 48.32 L3.86 47.23 L4.01 47.32 L3.18 45.85 L2.54 44.28 L1.23 39.83 L0.78 38.76 L0.17 37.78 L0.00 36.81 L0.21 35.73 L0.77 34.12 L1.12 32.49 L0.84 30.29 L0.95 28.10 L1.37 27.13 L8.83 13.81 L10.85 10.98 L12.10 9.59 L13.14 8.02 L14.13 6.04 L15.34 4.22 L16.21 3.67 L20.49 2.04 L21.82 0.48 L22.89 0.00 L24.10 0.03 L24.89 0.77 L25.58 1.65 L26.31 2.12 L28.21 2.98 L29.04 3.81 L29.42 5.25 L28.26 6.60 L27.69 7.83 L27.58 9.18 L27.79 11.01 L27.82 12.85 L26.37 17.16 L24.83 19.84 L24.41 21.18 L23.94 24.50 L23.03 27.84 L22.26 32.06 L20.99 36.41 L20.28 38.23 L19.38 39.98 L17.25 43.27 Z";
+
 /** The mark, as web/src/ui/logo.ts draws it; its colours are classes of the style sheet. The home page draws it on the proof card of a figure too. */
 export const LOGO = new Html(
-  '<svg class="logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g class="logo-card"><g transform="rotate(-9 27 39)"><rect x="3" y="24" width="46" height="30" rx="5.5" class="logo-card-body"></rect><rect x="9.5" y="31" width="10" height="8" rx="2" class="logo-chip"></rect></g></g><g class="logo-island"><path d="M14.84 45.97 L13.85 48.00 L13.07 50.14 L12.75 52.17 L12.77 54.25 L12.55 56.14 L12.16 58.00 L10.62 57.46 L9.79 56.13 L9.59 53.94 L8.48 51.29 L8.06 50.54 L6.45 49.06 L4.99 48.32 L3.86 47.23 L4.01 47.32 L3.18 45.85 L2.54 44.28 L1.23 39.83 L0.78 38.76 L0.17 37.78 L0.00 36.81 L0.21 35.73 L0.77 34.12 L1.12 32.49 L0.84 30.29 L0.95 28.10 L1.37 27.13 L8.83 13.81 L10.85 10.98 L12.10 9.59 L13.14 8.02 L14.13 6.04 L15.34 4.22 L16.21 3.67 L20.49 2.04 L21.82 0.48 L22.89 0.00 L24.10 0.03 L24.89 0.77 L25.58 1.65 L26.31 2.12 L28.21 2.98 L29.04 3.81 L29.42 5.25 L28.26 6.60 L27.69 7.83 L27.58 9.18 L27.79 11.01 L27.82 12.85 L26.37 17.16 L24.83 19.84 L24.41 21.18 L23.94 24.50 L23.03 27.84 L22.26 32.06 L20.99 36.41 L20.28 38.23 L19.38 39.98 L17.25 43.27 Z" transform="translate(31.5 3) scale(0.97)" class="logo-island-body" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"></path></g></svg>',
+  `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g class="logo-card"><g transform="rotate(-9 27 39)"><rect x="3" y="24" width="46" height="30" rx="5.5" class="logo-card-body"></rect><rect x="9.5" y="31" width="10" height="8" rx="2" class="logo-chip"></rect></g></g><g class="logo-island"><path d="${ISLAND_PATH}" transform="translate(31.5 3) scale(0.97)" class="logo-island-body" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"></path></g></svg>`,
 );
 
 /** home.md's 〈需要什麼〉: the one place it is written. The home page shows it once (第一屏). */
@@ -98,10 +112,10 @@ export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；�
 
 /** The four links of the navigation bar (home.md, 導覽列), and its one button. */
 const NAV_LINKS = html`<a href="/check">如何檢查島民證明</a>
-<a href="/proof-log">證明紀錄</a>
+<a href="/proof-log">所有島民證明</a>
 <a href="/faq">常見問題</a>
 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>`;
-const NAV_BUTTON = html`<a class="button nav-button" href="/proof" data-count="start_card_proof">我要換島民證明</a>`;
+const NAV_BUTTON = html`<a class="button nav-button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 
 /**
  * The navigation bar (home.md, 導覽列; design/DESIGN.md, 元件). On a wide
@@ -136,8 +150,9 @@ ${NAV_BUTTON}
 const FOOT = html`<footer class="foot">
 <div class="bar">
 <span class="site"><b>島民證明</b><span>iamreal.tw</span></span>
+<a href="/why">為什麼需要島民證明</a>
 <a href="/check">如何檢查島民證明</a>
-<a href="/proof-log">證明紀錄</a>
+<a href="/proof-log">所有島民證明</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
 <a href="/prepare">過卡需要什麼</a>
@@ -156,6 +171,7 @@ export function testProofLogMark(clearedOn: string): Html {
 /** The whole document of a page. */
 export function layout(site: Site, d: Document): string {
   const test = site.testProofLogClearedOn;
+  const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -164,11 +180,11 @@ export function layout(site: Site, d: Document): string {
 ${test === null ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
 ${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
 <meta property="og:site_name" content="島民證明 iamreal.tw">
-<meta property="og:image" content="https://${site.host}${OG_IMAGE_PATH}">
+<meta property="og:image" content="https://${site.host}${image.path}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${OG_IMAGE_ALT}">
+<meta property="og:image:alt" content="${image.alt}">
 `}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
 `}<link rel="stylesheet" href="${CSS_PATH}">
 <link rel="icon" href="${FAVICON_PATH}">

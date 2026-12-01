@@ -6,26 +6,15 @@ import { formatDay } from "iamreal-protocol/date.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
+import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { type Document, type Site } from "./layout.ts";
-import { ON_A_CARD, recordWords } from "./record-words.ts";
+import { type CardImage } from "./card-image.ts";
+import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
+import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
 export const PLATFORM = "threads";
-
-/**
- * The longest account, in characters, written at the full size on the first
- * screen of the page of a card and of an account (design/DESIGN.md, 字: 76
- * and 48 pixels, about as many characters as fill the column on a desktop
- * and the width of a phone); a longer one is written one size smaller, so
- * that it stays on one line where it can.
- */
-const LONG_ACCOUNT = 12;
-
-/** The account as the first screen of the page of a card and of an account writes it: the largest words, one size smaller when it is long. */
-export function accountName(account: string): Html {
-  return html`<span class="${account.length > LONG_ACCOUNT ? "account long" : "account"}">@${account}</span>`;
-}
 
 /**
  * Whether `username` is a Threads username in its one spelling, by the
@@ -79,14 +68,27 @@ export function daysAgo(day: number, today: number): string {
 
 const currentOf = (card: PageCard): string | null => card.slots.find((s) => s.platform === PLATFORM)?.current ?? null;
 
-/** The card's ordinal as the page writes it, above the title (proof-page.md, section 1). */
+/** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */
 const ordinalOf = (card: PageCard): string => `第 ${thousands(card.ordinal)} 張島民證明`;
 
 /** The title of the link preview (proof-page.md, section 7). */
 function titleOf(cards: readonly PageCard[]): string {
   if (cards.length > 1) return `這個網址對到 ${cards.length} 張自然人憑證`;
   const account = currentOf(cards[0]!);
-  return account === null ? "這張自然人憑證現在沒有替任何帳號背書" : `有一張自然人憑證替 Threads 的 @${account} 背書`;
+  return account === null ? "這張島民證明現在沒有任何帳號" : claimSentence(account);
+}
+
+/** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
+const overThreeMonths = (card: PageCard, today: number): boolean => today - card.lastCardProof > RECENT_DAYS;
+
+/**
+ * The line right under the card when the last card proof is more than
+ * RECENT_DAYS before today, by Taiwan's date: the days the home page's count
+ * of recent cards looks back too (proof-page.md, section 1). None otherwise.
+ */
+function staleLine(card: PageCard, today: number): Html {
+  const days = today - card.lastCardProof;
+  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
 /**
@@ -102,14 +104,14 @@ function lastCardProofAndRecord(card: PageCard, shortId: string, today: number):
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
-<p class="when">上次過卡：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${withdrawn === null ? new Html("") : html`
-<p class="small">那一天收回了 Threads 的 @${withdrawn}。</p>`}
-<h2 class="records">這張自然人憑證的證明紀錄</h2>
+<p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${withdrawn === null ? new Html("") : html`
+<p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`}
+<h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
-${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, ON_A_CARD)}</span></li>`)}
+${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
-<p class="small advice">建議持卡人每三個月過卡一次</p>
-<p class="small yours">這是你的證明？<a href="/proof" data-count="start_card_proof">過卡更新這張證明</a>・<a href="/hang/${shortId}">把它掛到個人檔案上</a></p>` : new Html("")}
+<p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>
+<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>` : new Html("")}
 </section>`;
 }
 
@@ -117,27 +119,25 @@ ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordW
  * Sections 1 to 3 of one card, or section 5 for one that gives its place
  * to no account: in this order on a phone; on a desktop sections 1 and 2 in
  * the left column and section 3 in the right (pages.css). `nested` is one
- * of several cards: its title is not the page's.
+ * of several cards: its heading is not the page's.
  */
 function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean): Html {
   const account = currentOf(card);
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
-  // The title, with the ordinal right above it: a small line in the secondary colour, never beside the account.
-  const titled = (inside: Html): Html => html`<p class="ordinal">${ordinalOf(card)}</p>
-${nested ? html`<h2 class="title">${inside}</h2>` : html`<h1 class="title">${inside}</h1>`}`;
   if (account === null) {
+    // The ordinal right above the title: a small line in the secondary colour.
+    const title = html`這張島民證明現在沒有任何帳號`;
     return html`<div class="first">
 <section class="claim withdrawn">
-${titled(html`這張自然人憑證現在沒有替任何帳號背書`)}
+<p class="ordinal">${ordinalOf(card)}</p>
+${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
 </section>
 ${lastCardProofAndRecord(card, shortId, today)}
 </div>`;
   }
   return html`<div class="first">
 <section class="claim">
-${titled(html`<span class="line">一張台灣國民的自然人憑證</span>
-<span class="line">宣告了 Threads 的</span>
-${accountName(account)}`)}
+${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1" })}${staleLine(card, today)}
 </section>
 <section class="owner">
 <h2 class="ask">${profileLink(account)}上有這個連結，才代表 @${account} 承認本證明。</h2>
@@ -148,19 +148,36 @@ ${lastCardProofAndRecord(card, shortId, today)}
 </div>`;
 }
 
-/** proof-page.md, section 4: once on the page, after the last card. */
+/** proof-page.md, section 4: once on the page, after the last card. 認識島民證明 goes to the home page. */
 const MINE = html`<section class="mine">
-<p>一張自然人憑證只能換一張島民證明，上面只能宣告一個 Threads 帳號。</p>
-<p><a class="button" href="/proof" data-count="start_card_proof">我也要換島民證明</a></p>
+<p><b>這是什麼？</b>持有本國國民的自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。　<a href="/">認識島民證明</a></p>
+<p><a class="button" href="/proof" data-count="start_card_proof">我也要一張</a></p>
 </section>`;
+
+/**
+ * What the link preview's image of the page of a short ID draws
+ * (proof-page.md, section 7, 預覽圖): the card at the top of the page, for a
+ * short ID that resolves to one card that gives its place on Threads to an
+ * account now, with the amber line when the page has it under the card.
+ * None for the others, whose page has the image of every page.
+ */
+export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null {
+  if (cards.length !== 1) return null;
+  const card = cards[0]!;
+  const account = currentOf(card);
+  if (account === null) return null;
+  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
+}
 
 /**
  * The page of the short ID `shortId` (in its one spelling) for the cards it
  * resolves to: one or more, in ascending order of scoped ID. A short ID
  * that resolves to no card has the page of `proofMissing`. The page's own
- * address is written with the site's domain (`site.host`).
+ * address is written with the site's domain (`site.host`). `image` is the
+ * link preview's image of the card when it has one (`cardImageOf`): its
+ * path with its version, and its alt text.
  */
-export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId): Document {
+export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"]): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   let content: Html;
   if (cards.length === 1) {
@@ -178,7 +195,7 @@ ${cardSections(site, card, shortId, today, true)}
 </article>`,
 )}`;
   }
-  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}` };
+  return { title: titleOf(cards), kind: "proof", content: html`${content}\n${MINE}`, ...(image === undefined ? {} : { image }) };
 }
 
 /**

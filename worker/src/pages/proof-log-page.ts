@@ -1,6 +1,7 @@
-// The proof log page: design/copy/proof-log-page.md. Every valid record on
-// Threads, by its place in the proof log, the latest first, 50 at a time; the
-// link 更多 carries the `seq` of the last one listed. Below the numbers,
+// The page 所有島民證明 (/proof-log): design/copy/proof-log-page.md. Every
+// valid record on Threads, by its place in the proof log, the latest first,
+// 50 at a time, each row without its accounts; the link 更多 carries the `seq`
+// of the last one listed. Below the numbers,
 // before the list (proof-log-page.md, 下載), 下載全部的證明紀錄 goes to the
 // part of iamreal-verify's README about downloading: the proof log is on the
 // data domain (ADR-0027), not under /proof-log/. This file only turns data into HTML; the Worker
@@ -10,15 +11,13 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { Counts, LogRow } from "../page-data.ts";
 import { Html, html, thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { onTheProofLog, recordWords } from "./record-words.ts";
+import { listWords } from "./record-words.ts";
 
 /** How many records the proof log page lists at a time (proof-log-page.md, 清單). */
 export const PAGE_SIZE = 50;
 
 /** Where 下載全部的證明紀錄 goes: the section 下載 of iamreal-verify's README. */
 const DOWNLOAD = "https://github.com/iamreal-tw/iamreal/blob/main/cmd/iamreal-verify/README.md#下載";
-
-const ON_THREADS = onTheProofLog("Threads");
 
 /**
  * Reads `?after=`: the `seq` of the last record of the page before, written
@@ -49,13 +48,13 @@ export function proofLogPage(v: ProofLogView): Document {
   const last = v.rows[v.rows.length - 1];
   const list = empty
     ? html`
-<p class="none">證明紀錄裡還沒有島民證明。</p>`
+<p class="none">還沒有任何島民證明。</p>`
     : html`
 <ol class="rows">${
         v.rows.length === 0
           ? new Html("")
           : html`
-${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${formatDay(row.date)}</time> <span class="id-line">島民編號 <span class="id">${shortId(row.scopedId)}</span> 開頭</span> <span class="what">${recordWords(row, ON_THREADS)}</span></a></li>`)}`
+${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${formatDay(row.date)}</time> <span class="id-line">島民編號 <span class="id">${shortId(row.scopedId)}</span> 開頭</span> <span class="what">${listWords(row)}</span></a></li>`)}`
       }
 </ol>${
         v.more && last !== undefined
@@ -64,7 +63,7 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
           : new Html("")
       }`;
   const content = html`<div class="head">
-<h1 class="title">證明紀錄</h1>
+<h1 class="title">所有島民證明</h1>
 <section class="query">
 <form method="get" action="/proof-log">
 <p><label for="q">查一個 Threads 帳號</label></p>
@@ -77,16 +76,16 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
 </form>
 </section>
 <section class="numbers">
-<p>現在有 ${thousands(v.counts.declared)} 張島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內過卡。</p>${
+<p>現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證確認過。</p>${
     empty
       ? new Html("")
       : html`
-<p class="small">每一列是一張自然人憑證的一次過卡：新宣告、更換、收回或再次過卡。每張自然人憑證只有一個島民編號。帳號主人是否承認那一張島民證明，請點進去查看。</p>`
+<p class="small">每一列是一張島民證明的一筆紀錄。每張自然人憑證只有一個島民編號。點進一列，可以在那張島民證明的頁面上看到帳號名稱；全部的紀錄最晚隔天可以下載。</p>`
   }
 <p class="download"><a href="${DOWNLOAD}">下載全部的證明紀錄</a> <a href="/verify">如何驗證證明紀錄</a></p>
 </section>
 </div>
 <section class="log">${list}
 </section>`;
-  return { title: "證明紀錄", kind: "proof_log", content };
+  return { title: "所有島民證明", kind: "proof_log", content };
 }

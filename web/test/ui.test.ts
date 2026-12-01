@@ -622,6 +622,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       seq: 2,
       recordHash: "0".repeat(64),
       ordinal: 128,
+      cardImageVersion: "5e3d92c8bbb9",
       kinds,
       expected,
       mismatches: [],
@@ -720,8 +721,8 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(v.proofPath, "/p/7K2Q9FM4XD");
     // test-example has no public page.
     assert.deepEqual(v.profiles.map((p) => [t(p.text), p.url]), [["打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
-    // The sentence with the card's ordinal, and on the line under it the card's page.
-    const text = encodeURIComponent("我換到了第 128 張島民證明，宣告本帳號背後是一名台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD");
+    // The sentence with the card's ordinal and its Threads account, and on the line under it the card's page with its preview's version.
+    const text = encodeURIComponent("我取得了第 128 張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
     assert.deepEqual(
       v.shares.map((sh) => [t(sh.button), sh.url]),
       [["分享到 Threads", `https://www.threads.com/intent/post?text=${text}`]],
@@ -729,20 +730,35 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(v.showRecord, false);
   });
 
-  test("the text suggested for sharing: the card's ordinal, with a comma every three digits; without an ordinal, the sentence without a number", () => {
+  test("the text suggested for sharing: the card's ordinal, with a comma every three digits; without an ordinal, the sentence without a number; the account the card declares on Threads", () => {
     const expected = [crow({ kind: "first", username: "alice" })];
-    const shared = (ordinal: number | null): string => {
-      const url = new URL(doneView(done(expected, [k("threads", "first", "alice")], { ordinal })).shares[0]!.url);
+    const shared = (ordinal: number | null, rows: ConsequenceRow[] = expected): string => {
+      const url = new URL(doneView(done(rows, [], { ordinal })).shares[0]!.url);
       assert.deepEqual([...url.searchParams.keys()], ["text"]);
       const [sentence, link] = url.searchParams.get("text")!.split("\n");
-      assert.equal(link, "https://iamreal.tw/p/7K2Q9FM4XD");
+      assert.equal(link, "https://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
       return sentence!;
     };
-    assert.equal(shared(1), "我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(999), "我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(1284), "我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(1234567), "我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。");
-    assert.equal(shared(null), "我換到了一張島民證明，宣告本帳號背後是一名台灣人。");
+    assert.equal(shared(1), "我取得了第 1 張島民證明，表示 Threads 的 @alice 是台灣人。");
+    assert.equal(shared(999), "我取得了第 999 張島民證明，表示 Threads 的 @alice 是台灣人。");
+    assert.equal(shared(1284), "我取得了第 1,284 張島民證明，表示 Threads 的 @alice 是台灣人。");
+    assert.equal(shared(1234567), "我取得了第 1,234,567 張島民證明，表示 Threads 的 @alice 是台灣人。");
+    assert.equal(shared(null), "我取得了一張島民證明，表示 Threads 的 @alice 是台灣人。");
+    // The account this submission declares on Threads, as the card writes it: after a switch, the new one.
+    assert.equal(shared(128, [crow({ kind: "switch", username: "carol.tw" })]), "我取得了第 128 張島民證明，表示 Threads 的 @carol.tw 是台灣人。");
+    assert.equal(shared(128, [crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }), crow({ kind: "refresh", username: "alice" })]), "我取得了第 128 張島民證明，表示 Threads 的 @alice 是台灣人。");
+    // A card with no account on Threads has nothing to share there.
+    assert.deepEqual(doneView(done([crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" })], [])).shares, []);
+  });
+
+  test("the link shared carries the version of the card page's preview; the link for the profiles never does", () => {
+    const expected = [crow({ kind: "first", username: "alice" })];
+    const sharedLink = (o: Partial<Done>): string => new URL(doneView(done(expected, [k("threads", "first", "alice")], o)).shares[0]!.url).searchParams.get("text")!.split("\n")[1]!;
+    assert.equal(sharedLink({ cardImageVersion: "0a1b2c3d4e5f" }), "https://iamreal.tw/p/7K2Q9FM4XD?v=0a1b2c3d4e5f");
+    // No version in the answer (the page has no image of its own, or the answer was lost): the card's page alone.
+    assert.equal(sharedLink({ cardImageVersion: null }), "https://iamreal.tw/p/7K2Q9FM4XD");
+    const v = doneView(done(expected, [k("threads", "first", "alice")]));
+    assert.deepEqual([v.link, v.url, v.proofPath], ["iamreal.tw/p/7K2Q9FM4XD", "https://iamreal.tw/p/7K2Q9FM4XD", "/p/7K2Q9FM4XD"]);
   });
 
   test("the record's line: the list, or with one platform the account", () => {
