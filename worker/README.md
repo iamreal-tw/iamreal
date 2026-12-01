@@ -2681,6 +2681,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `scripts/deploy.ts` | 部署的三段：過卡頁面的建置和檢查 `buildSite`、打包唯一的入口 `bundleWorker` 和 `buildDeploy`、上傳的參數 `uploadArgs`；怎麼讀權杖、給 wrangler 的環境 |
 | `scripts/deploy-build-checks.ts` | 部署那一包上傳之前的檢查 |
 | `scripts/site-files.ts` | 寫出 `site/_headers`（從 `src/headers.ts`，照證明紀錄的種類）和 `site/_redirects`；部署前的檢查和測試拿它核對版控裡的那兩個檔 |
+| `scripts/face-template.ts`、`scripts/psd.ts` | 寫出給畫卡面的人的樣板 `design/face-template/`（分層的 PSD、SVG、四張透明底的 PNG 疊圖，2022 × 1276 像素），字和記號照連結預覽圖的排法（`src/pages/card-image.ts` 的 `layCardWords`）；卡上的字和位置改了時手動跑，部署和建置都不跑；`test/face-template.test.ts` 核對版控裡的檔案 |
 | `scripts/favicon.ts` | 把頁首的記號畫成 `site/favicon.ico`（16、32、48 像素，用這台電腦的 Chrome）；記號改了時手動跑，部署和建置都不跑 |
 | `scripts/proof-page.ts` | 過卡的頁面：核對通用參數、建置 `web/` 的測試網站模式、上傳之前檢查那份建置（[Static Assets](#static-assets)） |
 | `scripts/issuers-in-spec.ts` | 從 `spec/vectors/issuers.json` 讀內政部的兩把發證金鑰，給部署前的兩種檢查比對 |

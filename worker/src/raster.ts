@@ -1,6 +1,7 @@
 // Draws filled shapes and blurred shadows into an RGB image and writes it as a PNG: what the
 // link preview of a card (pages/card-image.ts) is drawn with, with no
-// library. A shape is one or more closed outlines; a pixel is covered by
+// library. A layer with transparency (`Layer`) is drawn the same way, for
+// the template for a face's artist (scripts/face-template.ts). A shape is one or more closed outlines; a pixel is covered by
 // the part of its area inside the shape (the signed-area accumulation of
 // font-rs, https://github.com/raphlinus/font-rs, src/raster.rs), and the
 // colour is laid over what is under it by that fraction, in sRGB values as
@@ -206,7 +207,7 @@ export class Layer {
     this.px = new Float64Array(width * height * 4);
   }
 
-  /** Lays `colour` at `opacity` over the pixel at index `at`, by `amount`. */
+  /** Lays `colour` at `opacity` (from 0 to 1) over the pixel at index `at`. */
   private over(at: number, c: Colour, opacity: number): void {
     const i = at * 4;
     const keep = 1 - opacity;
@@ -418,7 +419,10 @@ async function encodePng(width: number, height: number, pixels: Uint8Array, kind
     new DataView(phys.buffer).setUint32(0, perMetre);
     new DataView(phys.buffer).setUint32(4, perMetre);
     phys[8] = 1;
-    extra.push(chunk("sRGB", new Uint8Array([0])), chunk("pHYs", phys));
+    // gAMA with sRGB's gamma (1/2.2, in hundred-thousandths), for readers that do not know sRGB.
+    const gama = new Uint8Array(4);
+    new DataView(gama.buffer).setUint32(0, 45455);
+    extra.push(chunk("sRGB", new Uint8Array([0])), chunk("gAMA", gama), chunk("pHYs", phys));
   }
   const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), ...extra, chunk("IDAT", compressed), chunk("IEND", new Uint8Array(0))];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

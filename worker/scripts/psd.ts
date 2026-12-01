@@ -90,7 +90,6 @@ export function packBits(row: Uint8Array): Uint8Array {
     }
     const start = i;
     while (i < row.length && i - start < 128 && !(i + 1 < row.length && row[i + 1] === row[i])) i++;
-    if (i === start) i++;
     out.push(i - start - 1, ...row.subarray(start, i));
   }
   return new Uint8Array(out);
@@ -186,7 +185,8 @@ export function psd(doc: PsdDocument): Uint8Array {
             u.u32(name.length);
             for (let i = 0; i < name.length; i++) u.u16(name.charCodeAt(i));
           });
-          if (r.kind === "group") extra(x, "lsct", (g) => g.u32(r.group.visible ? 1 : 2));
+          // An open folder (1): the group's layers are listed when the file is opened. Whether it is shown is its flags'.
+          if (r.kind === "group") extra(x, "lsct", (g) => g.u32(1));
           if (r.kind === "group-end") extra(x, "lsct", (g) => g.u32(3));
         });
       }

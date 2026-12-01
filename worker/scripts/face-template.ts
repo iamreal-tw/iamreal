@@ -15,7 +15,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { type CardWordsLayout, type MarkColours, TOKENS, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
+import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
 import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
 import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
@@ -31,13 +31,13 @@ export const DPI = 600;
 export const WIDTH = Math.round((PHYSICAL.width / 25.4) * DPI);
 export const HEIGHT = Math.round((WIDTH * CARD_VIEW.height) / CARD_VIEW.width);
 /** The card's corners, in hundredths of its width (pages.css, --radius-card). */
-export const RADIUS = 4.2;
+const RADIUS = CARD.radius;
 
 /** The two accounts the words are shown with: a short one, and one of 30 characters, the longest Threads allows. */
 export const ACCOUNTS = { short: "alice", long: "carol.tw_with_thirty_letters__" } as const;
 /** The rest of the card's words, as an example. */
-const ORDINAL = 1284;
-const CHECKED_ON = parseDay("2026-12-01")!;
+export const ORDINAL = 1284;
+export const CHECKED_ON = parseDay("2026-12-01")!;
 
 type Ink = "ink" | "white";
 
@@ -50,7 +50,7 @@ const INKS: Record<Ink, { words: Colour; mark: MarkColours; gradient: { colour: 
   },
   white: {
     words: colour(TOKENS["--bg"]),
-    mark: { card: colour("#D94A72"), chip: colour("#1B1B1F"), island: colour("#F4F1EA"), around: colour("#1B1B1F") },
+    mark: { card: colour(REVERSED_MARK.card), chip: colour(REVERSED_MARK.chip), island: colour(REVERSED_MARK.island), around: colour(REVERSED_MARK.around) },
     gradient: { colour: [12, 10, 28], radial: [0.86, 0.62], top: 0.55 },
   },
 };
@@ -106,7 +106,7 @@ const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
 /** The layers' names, as the artist's tool lists them. */
 export const NAMES = {
   guide: "示意（交稿前關掉）",
-  corners: "圓角切掉的範圍",
+  corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL.radius} mm）`,
   words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
   gradient: { ink: "字後面的漸層（墨色字）", white: "字後面的漸層（白色字）" },
   draw: "畫在這裡",
@@ -135,6 +135,8 @@ function guides(): Guide[] {
 
 /** A number in the SVG: at most three places. */
 const n = (v: number): string => String(Math.round(v * 1000) / 1000);
+/** A glyph's scale in the SVG: six places, as it multiplies a font's units (a thousand an em) into pixels. */
+const n6 = (v: number): string => String(Math.round(v * 1e6) / 1e6);
 const hex = (c: Colour): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
 const escape = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
@@ -157,8 +159,8 @@ function svgWords(ink: Ink, account: string): string {
       let pen = l.x;
       const glyphs: string[] = [];
       for (const ch of l.text) {
-        const g = l.typeface.glyphs[ch]!;
-        if (g.path !== "") glyphs.push(`<path transform="matrix(${n(scale)} 0 0 ${n(-scale)} ${n(pen)} ${n(l.baseline)})" d="${g.path}"/>`);
+        const g = glyph(l.typeface, ch);
+        if (g.path !== "") glyphs.push(`<path transform="matrix(${n6(scale)} 0 0 ${n6(-scale)} ${n(pen)} ${n(l.baseline)})" d="${g.path}"/>`);
         pen += g.advance * scale + l.tracking * l.size;
       }
       return glyphs.join("");
@@ -199,7 +201,7 @@ function drawn(...draws: Draw[]): Layer {
 }
 
 /** What the layers are flattened onto: a grey (--dot), on which the corners and both gradients show. */
-const UNDER: Colour = colour("#CDD2D6");
+const UNDER: Colour = colour(TOKENS["--dot"]);
 
 /** The layers flattened onto UNDER: what a tool that does not read the PSD's layers shows. */
 function flatten(layer: Layer): Uint8Array {

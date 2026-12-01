@@ -7,10 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { parseDay } from "iamreal-protocol/date.ts";
-import { type CardImage, TOKENS, cardBox, drawCardImage } from "../src/pages/card-image.ts";
-import { ISLAND_FACE } from "../src/pages/proof-card.ts";
-import { ACCOUNTS, DPI, HEIGHT, NAMES, OVERLAYS, PHYSICAL, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
+import { type CardImage, TOKENS, cardBox, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
+import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
+import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, PHYSICAL, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
 import { packBits } from "../scripts/psd.ts";
 
 const files = await faceTemplateFiles();
@@ -40,7 +39,7 @@ function readRgbaPng(png: Uint8Array): { width: number; height: number; perMetre
     if (type === "IDAT") idat.push(data);
     at += 12 + length;
   }
-  assert.deepEqual(types, ["IHDR", "sRGB", "pHYs", "IDAT", "IEND"]);
+  assert.deepEqual(types, ["IHDR", "sRGB", "gAMA", "pHYs", "IDAT", "IEND"]);
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * 4;
   const rgba = Buffer.alloc(stride * height);
@@ -183,27 +182,53 @@ function inkBox(width: number, region: { x0: number; y0: number; x1: number; y1:
   return box;
 }
 
-test("the words are where the link preview draws them: each block of words in the same place, the card's width the unit", () => {
-  // Blocks of the card, in fractions of its width and height: the name at the top left, the ordinal and the day at the top right, the sentence and the account at the bottom left.
-  const blocks = { name: { x0: 0.13, y0: 0.05, x1: 0.4, y1: 0.2 }, meta: { x0: 0.55, y0: 0.03, x1: 0.97, y1: 0.25 }, claim: { x0: 0.03, y0: 0.45, x1: 0.97, y1: 0.97 } };
-  for (const account of Object.values(ACCOUNTS)) {
-    const image: CardImage = { words: { account, checkedOn: parseDay("2026-12-01")!, ordinal: 1284 }, face: ISLAND_FACE, over: "none" };
+test("the words and the mark are where the link preview draws them: each block in the same place, the card's width the unit, in both colours of words", () => {
+  // Blocks of the card, in fractions of its width and height: the mark and the name at the top left, the ordinal and the day at the top right, the sentence and the account at the bottom left.
+  const blocks = {
+    mark: { x0: 0.03, y0: 0.03, x1: 0.13, y1: 0.2 },
+    name: { x0: 0.13, y0: 0.05, x1: 0.4, y1: 0.2 },
+    meta: { x0: 0.55, y0: 0.03, x1: 0.97, y1: 0.25 },
+    claim: { x0: 0.03, y0: 0.45, x1: 0.97, y1: 0.97 },
+  };
+  const near = (rgb: Uint8Array | Buffer, at: number, stride: number, hex: string, by: number): boolean => {
+    const want = Buffer.from(hex.slice(1), "hex");
+    return [0, 1, 2].every((k) => Math.abs(rgb[at * stride + k]! - want[k]!) < by);
+  };
+  for (const length of ["short", "long"] as const) {
+    const account = ACCOUNTS[length];
+    const image: CardImage = { words: { account, checkedOn: CHECKED_ON, ordinal: ORDINAL }, face: ISLAND_FACE, over: "none" };
     const preview = drawCardImage(image);
     const { x0, y0, W } = cardBox("none");
-    const H = (W * 540) / 856;
-    const ink = Buffer.from(TOKENS["--ink"].slice(1), "hex");
-    // In the preview, the ink: a pixel nearer the ink than the face's field.
-    const previewInked = (at: number): boolean => [0, 1, 2].every((k) => Math.abs(preview.rgb[at * 3 + k]! - ink[k]!) < 64);
-    const file = account === ACCOUNTS.short ? "face-template-ink-short.png" : "face-template-ink-long.png";
-    const overlay = readRgbaPng(files[file]!);
-    // In the template, the words: dark and mostly opaque (the gradient is white).
-    const templateInked = (at: number): boolean => overlay.rgba[at * 4 + 3]! > 160 && overlay.rgba[at * 4]! < 90;
-    for (const [what, b] of Object.entries(blocks)) {
-      const p = inkBox(preview.width, { x0: x0 + b.x0 * W, y0: y0 + b.y0 * H, x1: x0 + b.x1 * W, y1: y0 + b.y1 * H }, previewInked);
-      const t = inkBox(WIDTH, { x0: b.x0 * WIDTH, y0: b.y0 * HEIGHT, x1: b.x1 * WIDTH, y1: b.y1 * HEIGHT }, templateInked);
-      // Each edge within a pixel and a half of the preview's, which draws the card about a quarter as wide.
-      for (const edge of ["left", "right"] as const) assert.ok(Math.abs((p[edge] - x0) / W - t[edge] / WIDTH) < 1.5 / W, `@${account}, ${what}, ${edge}: ${(p[edge] - x0) / W} and ${t[edge] / WIDTH}`);
-      for (const edge of ["top", "bottom"] as const) assert.ok(Math.abs((p[edge] - y0) / W - t[edge] / WIDTH) < 1.5 / W, `@${account}, ${what}, ${edge}: ${(p[edge] - y0) / W} and ${t[edge] / WIDTH}`);
+    const H = (W * CARD_VIEW.height) / CARD_VIEW.width;
+    for (const ink of ["ink", "white"] as const) {
+      const overlay = readRgbaPng(files[`face-template-${ink}-${length}.png`]!);
+      const opaque = (at: number): boolean => overlay.rgba[at * 4 + 3]! > 160;
+      for (const [what, b] of Object.entries(blocks)) {
+        // The mark by its red card; the words by their colour (the preview's words are ink; the template's white words are on a dark gradient, its ink words on a white one).
+        const previewInked = (at: number): boolean => (what === "mark" ? near(preview.rgb, at, 3, TOKENS["--you"], 48) : near(preview.rgb, at, 3, TOKENS["--ink"], 64));
+        const templateInked =
+          what === "mark"
+            ? (at: number): boolean => opaque(at) && near(overlay.rgba, at, 4, ink === "ink" ? TOKENS["--you"] : "#D94A72", 48)
+            : (at: number): boolean => opaque(at) && (ink === "ink" ? overlay.rgba[at * 4]! < 90 : overlay.rgba[at * 4]! > 200);
+        const p = inkBox(preview.width, { x0: x0 + b.x0 * W, y0: y0 + b.y0 * H, x1: x0 + b.x1 * W, y1: y0 + b.y1 * H }, previewInked);
+        const t = inkBox(WIDTH, { x0: b.x0 * WIDTH, y0: b.y0 * HEIGHT, x1: b.x1 * WIDTH, y1: b.y1 * HEIGHT }, templateInked);
+        // Each edge within a pixel and a half of the preview's, which draws the card about a quarter as wide.
+        for (const edge of ["left", "right"] as const) assert.ok(Math.abs((p[edge] - x0) / W - t[edge] / WIDTH) < 1.5 / W, `${ink} @${account}, ${what}, ${edge}: ${(p[edge] - x0) / W} and ${t[edge] / WIDTH}`);
+        for (const edge of ["top", "bottom"] as const) assert.ok(Math.abs((p[edge] - y0) / W - t[edge] / WIDTH) < 1.5 / W, `${ink} @${account}, ${what}, ${edge}: ${(p[edge] - y0) / W} and ${t[edge] / WIDTH}`);
+      }
+    }
+  }
+});
+
+test("the SVG's words start where the layout puts them: each line's first character at its pen and baseline, in each set of words", () => {
+  const svg = new TextDecoder().decode(files["face-template.svg"]);
+  for (const ink of ["ink", "white"] as const) {
+    for (const length of ["short", "long"] as const) {
+      const group = new RegExp(`<g id="words-${ink}-${length}"[^>]*>(.*?)</g></g>`).exec(svg);
+      assert.ok(group !== null, `words-${ink}-${length}`);
+      const starts = [...group[1]!.matchAll(/<path transform="matrix\(([-\d.]+) 0 0 [-\d.]+ ([-\d.]+) ([-\d.]+)\)"/g)].map((m) => ({ x: Number(m[2]), y: Number(m[3]) }));
+      const { lines } = layCardWords({ account: ACCOUNTS[length], checkedOn: CHECKED_ON, ordinal: ORDINAL }, 0, 0, WIDTH);
+      for (const line of lines) assert.ok(starts.some((p) => Math.abs(p.x - line.x) < 0.01 && Math.abs(p.y - line.baseline) < 0.01), `${ink} ${length}: ${line.text} at ${line.x}, ${line.baseline}`);
     }
   }
 });

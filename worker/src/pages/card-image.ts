@@ -44,6 +44,7 @@ export const TOKENS = {
   "--proof": "#1D6B78",
   "--proof-soft": "#EEF5F6",
   "--you": "#BF2150",
+  "--dot": "#CDD2D6",
   "--stale": "#8A5A00",
 } as const;
 
@@ -105,7 +106,7 @@ export const GLYPH_TEXT = {
   medium: `${ordinalWords(0)}${CARD_SIGNED}${CARD_SAY.join("")}`,
 } as const;
 
-function glyph(face: Typeface, ch: string): { readonly advance: number; readonly path: string } {
+export function glyph(face: Typeface, ch: string): { readonly advance: number; readonly path: string } {
   const g = face.glyphs[ch];
   if (g === undefined) throw new Error(`card image: no outline of ${JSON.stringify(ch)}: run scripts/card-glyphs.ts`);
   return g;
@@ -148,7 +149,7 @@ const MARGIN = 36;
  * bottom; the name and the mark before it; the two small lines at the top
  * right; the sentence; the account's line height and the space above it.
  */
-const CARD = {
+export const CARD = {
   radius: 4.2,
   side: 5.6,
   edge: 5,
@@ -170,6 +171,13 @@ const SHADOWS = [
 
 /** The amber line under the card, on a card 600 wide: the space above it, its size, its line height. In bold, in the middle of the image. */
 const OVER_LINE = { gap: 16, size: 20, lineHeight: 1.5 } as const;
+
+/**
+ * The mark's colours on a face with white words (#687, 定了的, 14; design/DESIGN.md,
+ * 島民證明卡): a lighter card, a dark chip, a light solid island; the line
+ * around the island is the chip's colour, as the design's drawing has it.
+ */
+export const REVERSED_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
 
 /** The colours of the mark (layout.ts, LOGO): its red card and the chip on it, the island and the line around it. */
 export interface MarkColours {
