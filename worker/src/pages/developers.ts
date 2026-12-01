@@ -5,6 +5,9 @@
 // developer document on GitHub, which this page links to and does not
 // repeat (#663).
 //
+// Section 2 ends with what a record checked: its `circuit` field, linked to
+// the two files of the specification that say so (#711).
+//
 // The text of /llms.txt is in the same copy file and here too (`LLMS_TXT`):
 // the same on every site, the production site's addresses in it.
 import { html } from "./html.ts";
@@ -12,6 +15,9 @@ import type { Document } from "./layout.ts";
 
 /** Where the developer document is: the one place the commitments to developers are written (docs/developers.md). */
 const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
+
+/** Where the specification is on GitHub: a record's `circuit` field (spec/record.md) and what each circuit checks (spec/proof-verification.md), #711. */
+const SPEC = "https://github.com/iamreal-tw/iamreal/blob/main/spec";
 
 export function developersPage(): Document {
   const content = html`<section class="intro">
@@ -29,6 +35,7 @@ export function developersPage(): Document {
 </dl>
 <p>資料網域 <code>data.iamreal.tw</code> 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。</p>
 <p class="limit">證明紀錄和宣告總覽記錄的是一張卡片（以匿名編號區分）在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。</p>
+<p>證明紀錄裡的每一筆紀錄，不一定由同一份電路檢查。一筆紀錄檢查了什麼，以它的 <code>circuit</code> 欄位為準：這個欄位是驗證金鑰的 SHA-256，格式在 <a href="${SPEC}/record.md">spec/record.md</a>；每一份電路檢查的事，列在 <a href="${SPEC}/proof-verification.md">spec/proof-verification.md</a>。讀取資料或重新驗證的程式，只接受認得的 <code>circuit</code>；不認得的，不要當成已經檢查過的紀錄。</p>
 </section>
 <section class="uses">
 <h2>可以做什麼</h2>
@@ -56,6 +63,8 @@ export function developersPage(): Document {
 export const LLMS_TXT = `# 島民證明 iamreal.tw
 
 > 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載這些檔案，自己重算每張卡片的現況。
+
+證明紀錄裡的每一筆紀錄，不一定由同一份電路檢查。一筆紀錄檢查了什麼，以它的 \`circuit\` 欄位為準：這個欄位是驗證金鑰的 SHA-256，格式在 [spec/record.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/record.md)；每一份電路檢查的事，列在 [spec/proof-verification.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md)。讀取資料或重新驗證的程式，只接受認得的 \`circuit\`；不認得的，不要當成已經檢查過的紀錄。
 
 ## 給開發者
 

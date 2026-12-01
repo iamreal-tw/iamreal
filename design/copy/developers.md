@@ -52,10 +52,16 @@ data.iamreal.tw/summary/
 資料網域 data.iamreal.tw 的檔案，任何網站的頁面都可以在瀏覽器裡直接讀取。
 
 證明紀錄和宣告總覽記錄的是一張卡片（以匿名編號區分）在哪一天宣告了哪一個帳號，不說明誰控制那個帳號。
+
+證明紀錄裡的每一筆紀錄，不一定由同一份電路檢查。一筆紀錄檢查了什麼，以它的 circuit 欄位為準：這個欄位是驗證金鑰的 SHA-256，格式在 spec/record.md；每一份電路檢查的事，列在 spec/proof-verification.md。讀取資料或重新驗證的程式，只接受認得的 circuit；不認得的，不要當成已經檢查過的紀錄。
 ```
 
 - 每一項三行：名稱、網址、內容。網址用等寬字，不是連結（`/p/` 和 `/threads/` 是例子，資料網域的是目錄）
-- 最後一句是開發者最容易誤會的事（原則 2），放在這一段：外掛顯示的東西不能說得比它多。完整的說法在開發者文件的「限制」
+- 倒數第二段是開發者最容易誤會的事（原則 2），放在這一段：外掛顯示的東西不能說得比它多。完整的說法在開發者文件的「限制」
+- 最後一段也是寫死了就會算錯的事：拿公開資料做東西的程式容易假設每一筆紀錄都是同一種檢查。出處：`spec/record.md`「Fields」「Accepted circuits」、`spec/proof-verification.md`「Circuits and proving system」「What a proof guarantees」。只講現在的規則，不寫之後會加哪一種電路（#711）
+- 「circuit」是欄位名稱，用等寬字
+- 「spec/record.md」是連結，連到 `https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md`
+- 「spec/proof-verification.md」是連結，連到 `https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md`
 
 ## 3. 可以做什麼
 
@@ -104,6 +110,8 @@ data.iamreal.tw/summary/
 
 > 島民證明讓自然人憑證的持卡人，把一張卡片在 Threads 的名額公開宣告給一個帳號，並用零知識證明保護持卡人的身分。證明紀錄、廢止清冊的存檔和每天的宣告總覽都公開在 data.iamreal.tw，任何人都可以下載這些檔案，自己重算每張卡片的現況。
 
+證明紀錄裡的每一筆紀錄，不一定由同一份電路檢查。一筆紀錄檢查了什麼，以它的 `circuit` 欄位為準：這個欄位是驗證金鑰的 SHA-256，格式在 [spec/record.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/record.md)；每一份電路檢查的事，列在 [spec/proof-verification.md](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md)。讀取資料或重新驗證的程式，只接受認得的 `circuit`；不認得的，不要當成已經檢查過的紀錄。
+
 ## 給開發者
 
 - [給開發者](https://iamreal.tw/developers)：網站上的介紹，公開了什麼、可以做什麼
@@ -111,5 +119,6 @@ data.iamreal.tw/summary/
 - [規格](https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md)：紀錄的格式、紀錄規則、宣告總覽的唯一寫法（英文，Markdown）
 ```
 
-- 兩份 GitHub 上的文件連到原始的 Markdown（`raw.githubusercontent.com`），AI 程式助理不用解析 HTML
+- 開頭的摘要後面一段講 `circuit` 欄位，和頁面第 2 段最後一段同一件事：讀這個檔寫程式的 AI 程式助理，最容易寫死每一筆紀錄都是同一種檢查
+- GitHub 上的文件連到原始的 Markdown（`raw.githubusercontent.com`），AI 程式助理不用解析 HTML
 - 不做 OpenAPI、JSON Schema，介紹頁也不做 Markdown 版（#663）

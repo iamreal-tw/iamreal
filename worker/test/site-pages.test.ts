@@ -655,7 +655,7 @@ describe("how to check a proof", () => {
 });
 
 describe("for developers", () => {
-  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its two links, to how to verify and to the developer document; the preview; counted", async () => {
+  test("every sentence of developers.md, in order, then the foot; the addresses in the monospace of an address, none of them a link; its four links, to the two files of the specification, to how to verify and to the developer document; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/developers");
     const page = await res.text();
@@ -676,6 +676,8 @@ describe("for developers", () => {
     // The page's two links, where developers.md says they go; and nothing else in <main> is a link.
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
     const linked: [string, string, string][] = [
+      ["2. ", "spec/record.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md"],
+      ["2. ", "spec/proof-verification.md", "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md"],
       ["3. ", "如何驗證證明紀錄", "/verify"],
       ["4. ", "docs/developers.md", "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md"],
     ];
@@ -684,6 +686,9 @@ describe("for developers", () => {
     }
     assert.deepEqual([...main.matchAll(/<a\s[^>]*>[^<]*<\/a>/g)].map((m) => m[0]), linked.map(([, words, href]) => `<a href="${href}">${words}</a>`));
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
+    for (const path of ["spec/record.md", "spec/proof-verification.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
+    // The field's name, in the monospace of a field (#711).
+    assert.equal([...main.matchAll(/<code>circuit<\/code>/g)].length, 2, "circuit in code, twice");
     const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.equal(summary, "");
@@ -711,10 +716,11 @@ describe("for developers", () => {
     assert.equal(await head.text(), "");
     const post = await worker.fetch("/llms.txt", { method: "POST" });
     assert.equal(post.status, 405);
-    // Its three links: the page of this site, and the two raw Markdown files, which are in this repository.
+    // Its five links: the two raw Markdown files of the specification a record's circuit is in (#711), the page of this site, and two more raw Markdown files; all of them in this repository.
+    const raw = "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/";
     const links = [...want.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
-    assert.deepEqual(links, ["https://iamreal.tw/developers", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/docs/developers.md", "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/README.md"]);
-    for (const path of ["docs/developers.md", "spec/README.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
+    assert.deepEqual(links, [`${raw}spec/record.md`, `${raw}spec/proof-verification.md`, "https://iamreal.tw/developers", `${raw}docs/developers.md`, `${raw}spec/README.md`]);
+    for (const link of links.filter((link) => link.startsWith(raw))) assert.ok(existsSync(join(REPO_DIR, link.slice(raw.length))), link);
   });
 });
 
