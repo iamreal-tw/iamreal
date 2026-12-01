@@ -195,6 +195,15 @@
     "back": "回到上一步",
     "retry": "再試一次"
   },
+  "faces": {
+    "title": "你的島民證明",
+    "pick": "選一張卡面",
+    "all": "看全部",
+    "page_title": "卡面",
+    "use": "用這一張",
+    "unavailable": "現在拿不到卡面的清單。",
+    "expired": "要換卡面，請再用自然人憑證確認一次。"
+  },
   "done": {
     "refresh": "島民證明已更新",
     "changed": "島民證明已更新",
@@ -344,6 +353,12 @@
     "keep_open": "請不要關閉 app，也不要切到別的 app。",
     "sign": "感應卡片，卡片確認",
     "compute": "正在這支手機上計算，大約 {seconds} 秒"
+  },
+  "app_faces": {
+    "confirm_first": "換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。",
+    "use_after_check": "用自然人憑證確認後換上",
+    "not_changed": "沒有換成你挑的卡面，可以再選一次。",
+    "daily_limit": "這張自然人憑證今天已經確認 {count} 次，明天才能換卡面。"
   },
   "app_done": {
     "reminder_title": "提醒我更新島民證明",

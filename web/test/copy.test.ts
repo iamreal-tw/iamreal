@@ -71,6 +71,8 @@ const EXAMPLES: Record<string, string> = {
   time: "晚上 9:00",
   interval: "三個月",
   valid_until: "2027-01-15",
+  // app_faces.daily_limit: the card's records today, at the server's limit.
+  count: "3",
 };
 /** Entries whose example in the Markdown differs from EXAMPLES. */
 const OVERRIDES: Record<string, Record<string, string>> = {
@@ -109,6 +111,13 @@ const VALUES = new Set([
   "X",
   presentationOf("threads")!.prefix,
 ]);
+/**
+ * A face's name and credit, and a category's name, shown as the list of
+ * faces the server gives has them (docs/api/card-proof.md, faces): taken out
+ * of a line before the entries, as one of them may hold an entry's words
+ * (the credit 島民證明提供).
+ */
+const FACE_VALUES = ["海棠花玻璃・白", "島民證明提供", "台灣藍鵲", "海棠花玻璃", "台灣的動物"];
 /** Entries that are not in card-proof.md on purpose. */
 const NOT_IN_MD = new Set<string>();
 
@@ -175,9 +184,11 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     .map(([key, text]) => example(key, text))
     .sort((a, b) => b.length - a.length);
   for (const line of screenText()) {
-    // Notes of the document, not text of the screen: where the QR code goes, a cell that points at another table.
+    // Notes of the document, not text of the screen: where the QR code goes, a cell that points at another table,
     // The link first: the site's name in the header (common.site_name) is the start of it.
-    let rest = line.replace(/（QR code）|第 2 步那張表裡同一種情況的句子/g, "").split(LINK).join(" ");
+    // The pictures of the faces' screens: the card, the row of faces, the grid.
+    let rest = line.replace(/（QR code）|第 2 步那張表裡同一種情況的句子|（卡(，固定在上面)?）|（一排卡面）|（格狀的清單）/g, "").split(LINK).join(" ");
+    for (const v of FACE_VALUES) rest = rest.split(v).join(" ");
     for (const r of rendered) rest = rest.split(r).join(" ");
     // What may remain: bullets, the input boxes, the buttons' brackets, the arrows of
     // buttons and questions, the circles of list items, the numbers of numbered steps;
