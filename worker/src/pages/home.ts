@@ -39,7 +39,7 @@ const SIGNED = dayOf(2026, 11, 6);
 
 /** The three cards of 現在有幾張, from left to right; the middle one in front (home.md). */
 const FAN = [
-  { account: "alice", ordinal: 128, at: "left" },
+  { account: EXAMPLE.account, ordinal: EXAMPLE.ordinal, at: "left" },
   { account: "bob", ordinal: 127, at: "front" },
   { account: "carol.tw", ordinal: 126, at: "right" },
 ] as const;
@@ -116,7 +116,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 <section class="get">
 <div class="in">
 <h2 class="heading"><span class="phone-line">只要 3 分鐘，</span><span class="phone-line">就可以取得島民證明</span></h2>
-<ol class="steps">
+<ol class="three-steps">
 <li>
 <figure class="pic"><figcaption class="sr">示意：一張紅色的自然人憑證，旁邊是一支畫著感應弧線的手機。</figcaption>
 <div class="draw card-phone" aria-hidden="true"><span class="id-card"></span><span class="phone"><i></i><i></i></span></div></figure>
@@ -132,7 +132,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 <p>輸入 Threads 帳號，會取得島民證明的連結。</p></div>
 </li>
 <li>
-<figure class="pic"><figcaption class="sr">示意：一個大頭貼和 @alice，下面是用紅框框起來的連結 iamreal.tw。</figcaption>
+<figure class="pic"><figcaption class="sr">示意：一張大頭貼和 @alice，下面是用紅框框起來的連結 iamreal.tw。</figcaption>
 <div class="draw holder" aria-hidden="true"><span class="avatar"></span><b>@alice</b><span class="link">iamreal.tw</span></div></figure>
 <p class="n">3</p>
 <div><h3>放到 Threads 個人檔案上</h3>
@@ -164,7 +164,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 <p class="more"><a href="/why">為什麼需要島民證明？</a></p>
 </div>
 <figure class="thread">
-<figcaption class="sr">示意：一則「真心推薦」的貼文，下面九則留言，其中三則留言旁邊有一張島民證明卡。</figcaption>
+<figcaption class="sr">示意：一則「真心推薦」的貼文，下面有九則留言，其中三則留言旁邊有一張島民證明卡。</figcaption>
 <div class="post" aria-hidden="true">
 <div class="op"><span class="avatar"></span><div>
 <p class="kind">一則「真心推薦」（示意）</p>

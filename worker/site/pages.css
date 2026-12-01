@@ -758,10 +758,6 @@ body.proof_log .download a + a {
   font-size: 18px;
 }
 
-.steps .small {
-  display: block;
-}
-
 /* The home page (home.md; design/DESIGN.md; design/screens/home-desktop.png, home-phone.png) ---------- */
 
 /* As wide as the site: each section runs edge to edge, its content within the navigation bar's edges (.top .bar). */
@@ -815,7 +811,7 @@ body.hang .sr,
   white-space: nowrap;
 }
 
-/* The words: a kicker above each heading, headings broken by hand after a comma (design/DESIGN.md, 字). */
+/* The words: /why's kickers; headings broken by hand after a comma (design/DESIGN.md, 字). */
 body.home .kicker {
   font-size: var(--size-kicker);
   line-height: var(--leading-kicker);
@@ -829,16 +825,6 @@ body.why-page h2.kicker {
   margin: 0;
   font-family: var(--font-body);
   font-weight: var(--weight-body);
-}
-
-/* The brand line above the headline: the size of a 小標題, in ink (design/DESIGN.md, 字). */
-body.home .kicker.brand {
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-  letter-spacing: 0;
-  color: var(--ink);
 }
 
 body.home .line {
@@ -892,13 +878,13 @@ body.home .split {
   align-items: start;
 }
 
-/* Dots: one an account, until the home page is laid out again (design/DESIGN.md, 插圖: no dots; #717), in ink and grey. The grey rings are a pattern on --dot-pitch; the others are SVG, on the same grid. */
+/* /why's dots, until it is laid out again (design/DESIGN.md, 插圖: no dots; #721): grey rings, a pattern on --dot-pitch. */
 body.home .rings {
   background-image: radial-gradient(circle at calc(var(--dot-pitch) / 2) calc(var(--dot-pitch) / 2), transparent 0 3.1px, var(--dot) 3.3px 4.4px, transparent 4.7px);
   background-size: var(--dot-pitch) var(--dot-pitch);
 }
 
-/* 為什麼: on the home page a heading and a paragraph; on /why the two example posts beside them. Each of the heading's
+/* /why's 為什麼: the heading and the paragraphs, the two example posts beside them. Each of the heading's
    two lines stays one line (design/DESIGN.md, 字): the left column is wide enough for twelve characters of the
    heading's size on a window as wide as the site (500 of the 1056 the two columns share), and the heading gets
    smaller where the column is narrower than that. */
@@ -913,11 +899,6 @@ body.home .why .head .heading {
 body.why-page .why .head {
   position: sticky;
   top: 32px;
-}
-
-body.home .more-why {
-  margin-top: 20px;
-  font-size: 16px;
 }
 
 body.home .cases > li {
@@ -1003,11 +984,7 @@ body.home .conclusion {
   margin-top: 80px;
 }
 
-/* 一起能改變什麼: on the home page it ends with the crowd; on /why with its closing sentence, which has the room under it. */
-body.home .together {
-  padding-bottom: 56px;
-}
-
+/* /why's 一起能改變什麼 ends with its closing sentence, which has the room under it. */
 body.why-page .together {
   padding-bottom: 0;
 }
@@ -1288,19 +1265,18 @@ body.home .fan .example {
 }
 
 /* 三個步驟: three in a row, each its small picture above its number and title. */
-body.home .get .steps {
+body.home .three-steps {
+  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 var(--column-gap);
   margin-top: 40px;
 }
 
-body.home .get .steps > li {
+body.home .three-steps > li {
+  display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0 12px;
   align-content: start;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
 }
 
 body.home .get .pic {
@@ -1308,7 +1284,10 @@ body.home .get .pic {
   margin-bottom: 20px;
 }
 
-body.home .get .steps .n {
+body.home .get .n {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  color: var(--ink);
   font-size: 17px;
   line-height: 1.6;
 }
@@ -1326,14 +1305,9 @@ body.home .get h3 + * {
   line-height: 1.75;
 }
 
-/* The two things of the first step: a list in the step, not steps of their own (.steps li). */
 body.home .get .needs li {
   position: relative;
-  display: block;
-  padding: 0 0 0 16px;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  padding-left: 16px;
 }
 
 body.home .get .needs li::before {
@@ -1690,12 +1664,12 @@ body.home .end .row .proof-card {
     font-size: var(--size-h3-phone);
   }
 
-  body.home .get .steps {
+  body.home .three-steps {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
 
-  body.home .get .steps > li {
+  body.home .three-steps > li {
     grid-template-columns: 112px auto minmax(0, 1fr);
   }
 
@@ -1805,10 +1779,6 @@ body.faq .question[open] summary::after {
 
   body.home .kicker {
     font-size: var(--size-kicker-phone);
-  }
-
-  body.home .kicker.brand {
-    font-size: var(--size-h3-phone);
   }
 
   body.home .closing {

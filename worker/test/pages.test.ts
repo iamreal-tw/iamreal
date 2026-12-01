@@ -500,6 +500,8 @@ describe("the home page", () => {
         const [title, ...steps] = copyLines(blocks[0]!);
         const starts = steps.flatMap((l, i) => (/^\d　/.test(l) ? [i] : []));
         assert.equal(starts.length, 3, "home.md 三個步驟 has three steps");
+        // Code blocks 1 to 3: a sentence each; 4 and 5: the words of the second and the third picture (the first has none).
+        assert.deepEqual([blocks.length, ...blocks.slice(1, 4).map((b) => b.length)], [6, 1, 1, 1], "home.md 三個步驟: the steps, three sentences, two pictures' words");
         const words = [[], blocks[4]!, blocks[5]!];
         want.push(title!);
         starts.forEach((at, n) => want.push(...copyLines(blocks[1 + n]!), ...copyLines(words[n]!), ...steps.slice(at, starts[n + 1])));
@@ -650,8 +652,7 @@ describe("the home page", () => {
     await homeWorld();
     const { page } = await getPage(worker, "/");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    const qa = /<section class="qa">[\s\S]*?<\/section>/.exec(main)?.[0] ?? "";
-    assert.ok(qa.length > 0);
+    const qa = homeSection(main, "qa");
     const text = squash(visibleText(main.replace(qa, "")));
     for (const word of ["換", "宣告", "宣稱", "過卡", "掛上", "掛到", "零知識證明", "證明紀錄", "名額", "收回", "更換", "卡片只能"]) assert.ok(!text.includes(word), `the home page does not write ${word}`);
   });
