@@ -44,11 +44,11 @@ export function block(file: string, heading: string, n = 0): string[] {
   return blocks[n]!;
 }
 
-/** home.md's 〈需要什麼〉. */
-export function needs(): string {
-  const b = block("home.md", "需要什麼");
-  assert.equal(b.length, 1);
-  return b[0]!;
+/** home.md's 〈兩行介紹〉: its two lines. */
+export function intro(): readonly string[] {
+  const b = block("home.md", "兩行介紹");
+  assert.equal(b.length, 2);
+  return b;
 }
 
 /**
@@ -56,7 +56,7 @@ export function needs(): string {
  * replaced (pairs of old and new, applied in the order given, so the longer
  * of two overlapping values comes first), placeholders dropped (a line that
  * is all in （）), a link's [ ](網址) and bold's ** **, a button's [ ] and a
- * list item's · taken off, 〈需要什麼〉 put in.
+ * list item's · taken off, 〈兩行介紹〉 put in (its two lines as one).
  */
 export function copyLines(lines: readonly string[], ...replace: string[]): string[] {
   const out: string[] = [];
@@ -68,7 +68,7 @@ export function copyLines(lines: readonly string[], ...replace: string[]): strin
       .replace(LINK, "$1")
       .replace(BOLD, "$1")
       .replace(/\[\s*([^\]]*?)\s*\]/g, "$1")
-      .replaceAll("〈需要什麼〉", needs());
+      .replaceAll("〈兩行介紹〉", intro().join(""));
     out.push(replaceEach(l, replace));
   }
   return out;
