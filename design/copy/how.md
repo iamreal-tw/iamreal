@@ -30,9 +30,10 @@
 - 連線紀錄、使用統計：ADR-0022、ADR-0032、`privacy.md`
 - 證明紀錄只增不改、每天公布指紋：ADR-0005、ADR-0021、`spec/record.md`「Record hash and the proof log fingerprint」
 - 證明紀錄公開在資料網域：ADR-0027
-- 任何人都能重算；每天由分開寫成的第二份實作從第 1 筆重算：ADR-0025、ADR-0030
+- 任何人都能重算；分開寫成的第二份實作：ADR-0025、ADR-0030。驗證證明本身的那一段兩份實作共用 Barretenberg（ADR-0030），第 6 段最後一句還沒寫出這一層（PR 說明「待專案擁有者確認」）
+- 每天從第 1 筆重算：`.github/workflows/reverify.yml`（沒有進度檔，每次從第 1 筆開始）。ADR-0025 原本的設計是每天只重算新增的紀錄；之後加了進度檔，要先改第 6 段最後一句
 - 一個 Threads 帳號、最多改 5 次：ADR-0017、ADR-0018
-- 無法保證的事：ADR-0003（帳號是誰的）、ADR-0004（拿得到卡片的人、永久的匿名）、`spec/proof-verification.md`「What a proof guarantees」、`faq.md`
+- 無法保證的事：ADR-0003（帳號是誰的）、ADR-0004（拿得到卡片的人、永久的匿名）、ADR-0015（清冊比實際的廢止晚）、`spec/proof-verification.md`「What a proof guarantees」、`faq.md`
 
 ## 1. 開頭
 
