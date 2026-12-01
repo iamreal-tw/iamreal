@@ -293,7 +293,7 @@ try {
 
   await visitor.goto(`${ORIGIN}/`);
   const home = squash(await visitor.text("body"));
-  check(home.includes(squash("現在有 1 張寫著 Threads 帳號的島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")), "the home page counts the card");
+  check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")) && home.includes(squash("現在有 1 張島民證明。")), "the home page counts the card (design/copy/home.md, 現在有幾張 and 結尾)");
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
@@ -504,7 +504,7 @@ try {
     "/hang without the player: the four pictures, no demonstration and no button of it",
   );
 
-  // The page without a proof (/hang, from the home page) plays the same demonstration, with hang.md's examples.
+  // The page without a proof (/hang) plays the same demonstration, with hang.md's examples.
   const entry = await browser.newPage();
   await entry.send("Page.enable");
   await entry.send("Runtime.enable");
