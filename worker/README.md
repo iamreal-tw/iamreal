@@ -512,6 +512,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/feedback` | 意見回饋（`design/copy/feedback.md`，[回饋](#回饋)）；每一頁的頁尾連到這裡。不送使用統計，只載入表單的程式 `/feedback.js` | Worker 產生，不問證明紀錄 |
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
 | `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格（首頁只留「為什麼」的標題和第一段，連到這裡）；每一頁的頁尾也連到這裡 | Worker 產生，不問證明紀錄 |
+| `/how` | 島民證明如何運作（`design/copy/how.md`）：卡片簽署了什麼、裝置上算了什麼、寫進證明紀錄的有哪些、任何人能驗證哪兩件事、島民證明無法保證的事；每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
 | `/llms.txt` | 給 AI 程式助理的索引（`design/copy/developers.md`「llms.txt」，格式照 <https://llmstxt.org/>）：純文字（`text/plain; charset=utf-8`），每個網站都是同一份，寫正式網站的網址；不是頁面，不送使用統計。由 Worker 送、不放 Static Assets，所以 WAF 的限流規則照樣算它，不用加排除 | Worker 產生，不問證明紀錄 |
 | `/hang` | 掛上去，從首頁點進來時（`design/copy/hang.md`） | Worker 產生，不問證明紀錄 |
 | `/hang/<短編號>` | 掛上去，帶著一張島民證明（`design/copy/hang.md`） | Worker 產生，短編號讀得成才問證明紀錄 |
@@ -538,7 +539,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 **`/copy.js` 是檔案，和樣式表一樣由 Static Assets 送**：`site/copy.js` 是從舊後端逐位元組搬過來的，之後加了常見問題展開網址指到的那一題的幾行（[#343](https://github.com/iamreal-tw/iamreal/issues/343)），帶訪客頁面的標頭、`Cache-Control: no-cache` 和 `ETag`，帶著 `If-None-Match` 再要一次時回 `304`。和舊後端不同的地方：`ETag` 的值是 Static Assets 給的（舊後端是 SHA-256 的前 8 個位元組）；其他方法的 `405` 沒有 `Allow`；設定讀不出來時照常送。`Content-Type` 本機是 `text/javascript; charset=utf-8`，和舊後端相同；Cloudflare 上是 `text/javascript`，不帶 `charset`（樣式表線上也是 `text/css`，不帶；見 [Static Assets](#static-assets)「Cloudflare 上看過的」）。這對 `copy.js` 沒有影響：檔裡 ASCII 以外的字只在開頭的註解（兩行，`LC_ALL=C grep -n '[^ -~]' site/copy.js`），程式本身全是 ASCII，照哪一種編碼讀都一樣。之後要在這個檔的程式裡寫 ASCII 以外的字時再看：沒有 `charset` 時瀏覽器用載入它的頁面的編碼來讀（HTML 標準的 [fetch a classic script](https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script) 把頁面的編碼當成後備），而這裡的頁面都是 `text/html; charset=utf-8`。
 
-- **樣板和複製按鈕的程式是舊後端的，樣式表照新的設計。** `src/pages/` 的 HTML 照舊後端的樣板逐段搬過來，`site/copy.js` 是舊後端的那一支（後來多了常見問題的幾行）；舊後端刪掉之前，測試核對過 `copy.js` 和當時的 `site/pages.css` 和舊後端的逐位元組相同。之後導覽列、頁尾和整站的外觀換成 `design/DESIGN.md` 的（[#283](https://github.com/iamreal-tw/iamreal/issues/283)）：`site/pages.css` 的 `:root` 每一個值和 `design/tokens.json` 同名的相同，顏色只從那裡來，`760px` 以下換成手機的排法，`1100px` 以下導覽列的連結收進「選單」（`test/style-sheet.test.ts`）；各頁自己的排法等各頁的票：首頁、島民證明頁、查詢頁、用電腦和讀卡機要準備什麼（`/prepare`）、常見問題（`/faq`）、如何驗證證明紀錄（`/verify`）、如何檢查島民證明（`/check`）、掛上去（`/hang`）、給開發者（`/developers`）、為什麼需要島民證明（`/why`）已經照 `design/DESIGN.md` 排，其他頁現在仍是一欄。畫面上的每一句寫在樣板裡，逐字照 `design/copy/`；測試（[`test/pages.test.ts`](test/pages.test.ts)、[`test/copy.ts`](test/copy.ts)）直接讀 `design/copy/` 的每一段，確認那一種情況的每一句都在頁面上、順序相同。
+- **樣板和複製按鈕的程式是舊後端的，樣式表照新的設計。** `src/pages/` 的 HTML 照舊後端的樣板逐段搬過來，`site/copy.js` 是舊後端的那一支（後來多了常見問題的幾行）；舊後端刪掉之前，測試核對過 `copy.js` 和當時的 `site/pages.css` 和舊後端的逐位元組相同。之後導覽列、頁尾和整站的外觀換成 `design/DESIGN.md` 的（[#283](https://github.com/iamreal-tw/iamreal/issues/283)）：`site/pages.css` 的 `:root` 每一個值和 `design/tokens.json` 同名的相同，顏色只從那裡來，`760px` 以下換成手機的排法，`1100px` 以下導覽列的連結收進「選單」（`test/style-sheet.test.ts`）；各頁自己的排法等各頁的票：首頁、島民證明頁、查詢頁、用電腦和讀卡機要準備什麼（`/prepare`）、常見問題（`/faq`）、如何驗證證明紀錄（`/verify`）、如何檢查島民證明（`/check`）、掛上去（`/hang`）、給開發者（`/developers`）、為什麼需要島民證明（`/why`）、島民證明如何運作（`/how`）已經照 `design/DESIGN.md` 排，其他頁現在仍是一欄。畫面上的每一句寫在樣板裡，逐字照 `design/copy/`；測試（[`test/pages.test.ts`](test/pages.test.ts)、[`test/copy.ts`](test/copy.ts)）直接讀 `design/copy/` 的每一段，確認那一種情況的每一句都在頁面上、順序相同。
 - **放進 HTML 的值一律跳脫。** 樣板是 `src/pages/html.ts` 的 `html` 標籤：放進去的字串全部跳脫，只有這個標籤自己產生的片段不跳脫。訪客打的網址、證明紀錄裡的帳號都走這一條。
 - **頁面只有自己網域的程式**：沒有行內的程式、沒有行內樣式、沒有事件屬性，不設 cookie。回 `200` 的每一頁載入使用統計的程式 `/count.js`（下一點），意見回饋 `/feedback` 除外，它只載入表單的程式 `/feedback.js`（[回饋](#回饋)）；常見問題、如何驗證證明紀錄和帶著島民證明的掛上去另外載入 `/copy.js`（`<script src="/copy.js" defer>`），掛上去的兩頁（`/hang`、`/hang/<短編號>`）載入示範的播放程式 `/demo.js`（再下一點）。這些頁的 CSP 多 `script-src 'self'` 和 `connect-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。「找不到」的 `404`、人太多的 `429`、轉址、`405`、`500` 沒有程式。程式只讓「複製」的按鈕出現、按了複製；沒有程式時按鈕藏著，要複製的字照樣在頁面上選得起來。常見問題上，程式只做一件事：網址指到某一題（`/faq#<id>`）時，打開那一題的 `<details>`（頁面打開時，和 `#` 後面改變時）。每一題本身是 `<details>`，瀏覽器捲到它但不會打開它（瀏覽器只打開包著目標的 `<details>`）；沒有程式時題目照樣點得開，連到某一題時捲到那一題的題目，只是不自動展開。只收 `GET` 和 `HEAD`，其他方法回 `405`。產生頁面時只讀請求的方法和路徑，「所有島民證明」頁另外讀網址的查詢（`q`、`after`）。
 - **訪客頁面送使用統計**（ADR-0032、ADR-0039，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：回 `200` 的每一頁在 `<head>` 載入 `<script src="/count.js" defer data-page="…">`，`data-page` 是 `spec/counts.md`「Pages」的代碼；島民證明那一頁多一個 `data-short-id`，是網址裡那張證明的短編號（標準寫法）。HTML 是頁面的種類和網址決定的，每個人看到的仍然相同，快取不受影響（ADR-0023）。程式做的事：
@@ -565,7 +566,7 @@ ordinal <第幾張，十進位>
 over <none 或 three-months：上次用自然人憑證確認超過 90 天（台灣日期）是 three-months>
 ```
 
-圖上畫的每一樣東西都在這六行裡，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變（`test/pages.test.ts` 檢查換了帳號和日期的網址不同、隔一天沒變的相同）。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著兩張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。持卡人在完成的畫面分享的連結帶同一個版本號：`POST /api/v1/records` 的 `201` 回 `card_image_version`，是用和島民證明頁同一份的 `cardImageOf`、`cardImageVersion`，從寫入這筆紀錄之後的檢視表算的（`src/api.ts`），裝置把它接在島民證明的網址後面（`?v=`，`spec/records-response.md`）；島民證明頁收到帶 `?v=` 的網址照常顯示同一頁。之後有了蜘蛛網和別的卡面，`over` 的值和 `face` 跟著加。
+圖上畫的每一樣東西都在這六行裡，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變（`test/pages.test.ts` 檢查換了帳號和日期的網址不同、隔一天沒變的相同）。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著三張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。持卡人在完成的畫面分享的連結帶同一個版本號：`POST /api/v1/records` 的 `201` 回 `card_image_version`，是用和島民證明頁同一份的 `cardImageOf`、`cardImageVersion`，從寫入這筆紀錄之後的檢視表算的（`src/api.ts`），裝置把它接在島民證明的網址後面（`?v=`，`spec/records-response.md`）；島民證明頁收到帶 `?v=` 的網址照常顯示同一頁。之後有了別的卡面，`face` 跟著加。
 
 **送圖。** `GET`、`HEAD` `/p/<短編號>/card.png`：
 
@@ -578,10 +579,10 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 
 **怎麼畫。** 收到請求時在 Worker 裡畫，不引用別的套件：
 
-- [`src/raster.ts`](src/raster.ts) 把填滿的形狀畫進 RGB 的畫布，每個像素照形狀蓋住它的面積塗色，再寫成 PNG。算面積的 `line` 是 [font-rs](https://github.com/raphlinus/font-rs)（Raph Levien，Copyright 2015 Google Inc.，Apache License 2.0）`src/raster.rs` 的 `draw_line` 改寫成 TypeScript；每一行用 Sub 濾波，用執行環境的 `CompressionStream("deflate")` 壓縮
-- [`src/pages/card-image.ts`](src/pages/card-image.ts) 照樣式表（`site/pages.css` 的 `.proof-card`）排卡上的字、勾、號碼和卡面，用卡寬的百分比；1200 × 630 的白底，卡在中間，上下留 36 像素；超過三個月時卡下面多琥珀色那一行，卡跟著縮小。字和勾和頁面上的卡用同一份（`src/pages/proof-card.ts` 的 `CARD_NAME`、`CARD_SAY`、`CARD_CHECKS`、`TICK_DRAWING`）
-- 字的外框在 [`src/pages/card-glyphs.ts`](src/pages/card-glyphs.ts)，由 [`scripts/card-glyphs.ts`](scripts/card-glyphs.ts) 寫出（改了圖上的字時手動跑，部署和建置都不跑）：「島民證明」和號碼是 `design/fonts/` 的源流明體子集，其餘是 Noto Sans TC（頁面的黑體寫的是系統的字型，Worker 裡沒有，用頁面列的其中一個）的 400 和 800（帳號名稱）。腳本從 Google Fonts 的程式庫釘 commit 下載 Noto Sans TC、先核對 SHA-256 才讀，用釘版本的 fonttools（`uv run --with`）讀出外框；每一種字都收整段可列印的 ASCII。授權是 SIL OFL 1.1，附在 [`scripts/card-glyphs-OFL.txt`](scripts/card-glyphs-OFL.txt)
-- 和頁面上的卡的差別：不做字距調整。數字和頁面相同：日期用 Noto Sans TC 的等寬數字（`tnum`），號碼用源流明體子集本來的寬度（子集沒有等寬數字，頁面上也一樣）
+- [`src/raster.ts`](src/raster.ts) 把填滿的形狀畫進 RGB 的畫布，每個像素照形狀蓋住它的面積塗色，再寫成 PNG。卡的影子是圓角矩形模糊之後的樣子：每個像素照它離矩形邊緣的距離算深淺（和瀏覽器畫的差在四個角，那裡會深一點）。算面積的 `line` 是 [font-rs](https://github.com/raphlinus/font-rs)（Raph Levien，Copyright 2015 Google Inc.，Apache License 2.0）`src/raster.rs` 的 `draw_line` 改寫成 TypeScript；每一行用 Sub 濾波，用執行環境的 `CompressionStream("deflate")` 壓縮
+- [`src/pages/card-image.ts`](src/pages/card-image.ts) 照樣式表（`site/pages.css` 的 `.proof-card`）排卡面、記號和卡上的字，用卡寬的百分比；卡的兩層影子照卡寬 600 時的像素等比例放大；1200 × 630 的白底，只有卡，在中間，上下留 36 像素；超過三個月時卡下面多琥珀色、粗體的那一行，在圖的中間，卡跟著縮小。字、記號、帳號的字級和頁面上的卡用同一份（`src/pages/proof-card.ts` 的 `CARD_NAME`、`CARD_SAY`、`CARD_SIGNED`、`accountSize`，`src/pages/layout.ts` 的 `LOGO_DRAWING`）。帳號在它的字級放不進卡時不畫，丟出錯誤：`accountSize` 照同一份外框的寬度選字級，`test/proof-card.test.ts` 檢查 30 個最寬的字母也放得下
+- 字的外框在 [`src/pages/card-glyphs.ts`](src/pages/card-glyphs.ts)，由 [`scripts/card-glyphs.ts`](scripts/card-glyphs.ts) 寫出（改了圖上的字時手動跑，部署和建置都不跑）：帳號名稱是 `design/fonts/` 的源流明體子集，其餘是 Noto Sans TC（頁面的黑體寫的是系統的字型，Worker 裡沒有，用頁面列的其中一個）的 700（「島民證明」、琥珀色那一行）和 500（第幾張、日期、那一句）。腳本從 Google Fonts 的程式庫釘 commit 下載 Noto Sans TC、先核對 SHA-256 才讀，用釘版本的 fonttools（`uv run --with`）讀出外框；每一種字都收整段可列印的 ASCII。授權是 SIL OFL 1.1，附在 [`scripts/card-glyphs-OFL.txt`](scripts/card-glyphs-OFL.txt)
+- 和頁面上的卡的差別：不做字距調整（kerning）；字和字之間加的間距（`letter-spacing`）和頁面相同。數字和頁面相同：第幾張和日期用 Noto Sans TC 的等寬數字（`tnum`）
 
 **量到的**（2026-12-01，Apple Silicon）：
 
@@ -593,7 +594,7 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 | 本機的 workerd，再要同一張（問證明紀錄，快取有，不重畫） | 8 ms |
 | 本機的 workerd，島民證明頁（多算一次版本號） | 9 ms |
 
-本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心的快取還留著時不重畫（同時進來的第一批請求各畫一次，快取也可能提早清掉）；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。
+這張表是 #715 之前量的；之後畫一張多了卡的兩層影子和記號，還沒有重量（同一台電腦忙的時候量到畫一張和寫成 PNG 差不多久）。本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心的快取還留著時不重畫（同時進來的第一批請求各畫一次，快取也可能提早清掉）；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。
 
 ### 讀證明紀錄經過一個介面
 
@@ -622,7 +623,7 @@ over <none 或 three-months：上次用自然人憑證確認超過 90 天（台�
 | `view_cards` | 一張有過有效紀錄的卡片：短編號、第一次過卡日、上次過卡日、過卡幾次 |
 | `view_slots` | 一張卡片在一個平台的名額：現在的帳號、從哪一天哪一筆開始、更換過幾次、上次過卡日 |
 | `view_history` | 一筆有效紀錄在一個平台做了什麼：種類、是不是收回之後、之前和之後的帳號 |
-| `view_ordinals` | 一張有過有效紀錄的卡片的順序號碼（`spec/record-rules.md`「The ordinal」）：卡片第一筆有效紀錄寫入時給下一個號碼，之後不變（`view_ordinals_card` 是一張卡片一列的唯一索引）。`test/views.test.ts` 拿標準答案的 `ordinals` 逐案比對。不分場合字串，整份證明紀錄一起數；每個網站照自己的證明紀錄數，測試網站的號碼和正式網站的無關。島民證明頁卡片右下角的「第 N 張」和送出一筆的 `201` 回應的 `ordinal`（分享的預填文字用，[#300](https://github.com/iamreal-tw/iamreal/issues/300)）讀它 |
+| `view_ordinals` | 一張有過有效紀錄的卡片的順序號碼（`spec/record-rules.md`「The ordinal」）：卡片第一筆有效紀錄寫入時給下一個號碼，之後不變（`view_ordinals_card` 是一張卡片一列的唯一索引）。`test/views.test.ts` 拿標準答案的 `ordinals` 逐案比對。不分場合字串，整份證明紀錄一起數；每個網站照自己的證明紀錄數，測試網站的號碼和正式網站的無關。島民證明頁卡片右上角的「第 N 張」和送出一筆的 `201` 回應的 `ordinal`（分享的預填文字用，[#300](https://github.com/iamreal-tw/iamreal/issues/300)）讀它 |
 
 - **和紀錄在同一個交易寫**（[寫入是一個交易](#寫入是一個交易)）。寫進去的是紀錄規則算出來的種類和前後的狀態，這裡不判斷任何一筆是哪一種。
 - **可以整份重建。** 物件啟動時，衍生表反映到的筆數和證明紀錄的筆數不同就清掉重寫（`src/proof-log.ts` 的 `#fillViews`；上一次重建失敗、等的時間還沒到時例外，見下面「重建失敗會自己再試」）：照序號讀每一行，用 `protocol/` 的 `applyList`（紀錄規則的檢查 5、6 和之後的狀態）從空的狀態一筆一筆重算。紀錄都是寫入時過了檢查 1 到 4 的，所以只重算後半。重建會發生在三種時候：物件是這幾張表出現之前建的（表的版本沒有變，`CREATE TABLE IF NOT EXISTS` 補上空表），衍生表被清掉，或衍生表是 `view_ordinals` 出現之前填好的：`view_cards` 有卡片、`view_ordinals` 是空的（`ordinalsOwed`），反映到的筆數雖然對，物件啟動時也整份重建；`paused` 時不重建，其他頁面照常，只有島民證明回 `500`（它要寫號碼）。順序號碼只在衍生表裡，不在卡片狀態表、不進卡片狀態檔：它不影響任何一筆紀錄有效或無效，重算得出來；`test/sequence.test.ts`、`test/proof-log-files.test.ts` 確認和 Go 算的相同。測試確認重建的結果逐列和一筆一筆寫的相同，頁面也相同。重建讀紀錄的地方有兩個，做法因此分兩種：

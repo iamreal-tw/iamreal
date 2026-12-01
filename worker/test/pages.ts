@@ -92,7 +92,7 @@ export function withScript(path: string): boolean {
  */
 export function countScript(path: string): string {
   const p = path.split("?")[0]!;
-  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/hang": "hang" };
+  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/how": "how", "/hang": "hang" };
   const kind = page[p] ?? (p.startsWith("/p/") ? "card" : p.startsWith("/threads/") ? "account" : p.startsWith("/hang/") ? "hang" : null);
   assert.ok(kind !== null, `${path} is a page the table has`);
   return `<script src="/count.js" defer data-page="${kind}"${kind === "card" ? ` data-short-id="${p.slice("/p/".length)}"` : ""}></script>`;
@@ -141,6 +141,7 @@ const LINK_HREFS: Readonly<Record<string, string>> = {
   意見回饋: "/feedback",
   用島民證明開發服務: "/developers",
   為什麼需要島民證明: "/why",
+  島民證明如何運作: "/how",
   "GitHub 原始碼": "https://github.com/iamreal-tw/iamreal",
 };
 

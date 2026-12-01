@@ -259,7 +259,7 @@ try {
   /**
    * The lines of the first code block of a section of proof-page.md, the example account kept (this card proof
    * declared @alice too), the example ordinal (第 128 張) replaced: this card is the first of a proof log that was empty;
-   * the example day of the card's two checked facts (2026-11-06) replaced by today, the day of this card proof.
+   * the example day the card was signed on (2026-11-06) replaced by today, the day of this card proof.
    */
   const section = (heading: string): string[] => {
     const text = proofCopy.slice(proofCopy.indexOf(`\n## ${heading}`));
@@ -597,6 +597,7 @@ try {
     ["/privacy", "privacy"],
     ["/developers", "developers"],
     ["/why", "why"],
+    ["/how", "how"],
     ["/hang", "hang"],
   ];
   for (const [path] of kinds) {

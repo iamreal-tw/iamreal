@@ -88,7 +88,8 @@
   --button-height: 56px;
   --radius: 4px;
   --radius-panel: 12px;
-  --radius-card: 14px;
+  --radius-card: 4.2% / 6.66%;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -3101,6 +3102,7 @@ body.verify main,
 body.check main,
 body.privacy main,
 body.developers main,
+body.how main,
 body.feedback main,
 body.proof main,
 body.account main,
@@ -3114,6 +3116,7 @@ body.prepare .title,
 body.verify .title,
 body.check .title,
 body.developers .title,
+body.how .title,
 body.feedback .title {
   font-size: var(--size-heading);
   line-height: 1.3;
@@ -3124,6 +3127,7 @@ body.prepare .intro p,
 body.verify .intro p,
 body.check .intro p,
 body.developers .intro p,
+body.how .intro p,
 body.feedback .intro p {
   max-width: var(--measure);
 }
@@ -3316,6 +3320,141 @@ body.developers .document p {
 
 body.developers .document a {
   font-family: var(--font-mono);
+}
+
+/* How it works (/how) -------------------------------------------------------- */
+
+/* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): seven sections, a thin line between
+   each two, each laid out its own way: the card's two texts side by side; what the proof says in the size of a
+   lead; the fields of a record as rows; the two things anyone can verify side by side, each under its number; the eight things a
+   proof cannot guarantee in two columns, each led by its first sentence in bold; the three ways on in a row. */
+body.how .part {
+  margin-top: var(--section);
+  padding-top: var(--section);
+  border-top: 1px solid var(--line);
+}
+
+body.how .part h2 {
+  margin: 0 0 24px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
+  letter-spacing: normal;
+}
+
+body.how .part p,
+body.how .fields {
+  max-width: var(--measure);
+}
+
+body.how strong {
+  color: var(--ink);
+}
+
+body.how .texts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--column-gap);
+  margin: 28px 0;
+}
+
+body.how .texts p {
+  margin: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--ink);
+}
+
+body.how .public .texts {
+  margin-bottom: 0;
+}
+
+body.how .says {
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+}
+
+body.how .fields {
+  margin: 20px 0 28px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ink);
+}
+
+body.how .fields li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+body.how .two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--column-gap);
+  margin: 32px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: two;
+}
+
+body.how .two li {
+  counter-increment: two;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.how .two li::before {
+  content: counter(two);
+  display: block;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
+}
+
+body.how .eight {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--column-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body.how .eight li {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+
+body.how .eight strong {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+}
+
+body.how .ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body.how .ways a {
+  display: inline-block;
+  min-height: var(--min-target);
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
 }
 
 /* The privacy statement (/privacy) ------------------------------------------- */
@@ -3967,7 +4106,7 @@ body.proof .claim .proof-card {
   max-width: 600px;
 }
 
-/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 記號): right under
+/* More than three months since the last card proof (proof-page.md, section 1; design/DESIGN.md, 島民證明卡): right under
    the card, amber words on a light amber field with a thick amber line at the left, as wide as the card. */
 body.proof .stale {
   max-width: 600px;
@@ -3981,26 +4120,25 @@ body.proof .stale {
   text-wrap: pretty;
 }
 
-/* The island proof card (design/DESIGN.md, 島民證明卡 and 記號; src/pages/proof-card.ts) ---------------------------
+/* The island proof card (design/DESIGN.md, 島民證明卡; src/pages/proof-card.ts) -----------------------------------
 
-   The proportions of a citizen digital certificate, a thin ink frame, the face under the words, which lie on it with
-   no white field. Every length inside is in units of the card's own width (cqw), so that it is the same card at any
-   size: the words in the left two thirds, the face's subject in the right third, the ordinal in the bottom right
-   corner. The words, the check marks and the frame are in the face's colour of words (ink-dark or ink-light). */
-/* The words are a column from the top, the checked facts pushed to the bottom. The card keeps its proportions; only an
-   account too long for them on a small card makes it taller rather than run into the checked facts (overflow: clip,
-   unlike hidden, lets the proportions give way to the content). */
+   The proportions of a citizen digital certificate, its corners rounded by 4.2% of its own width, two shadows under
+   it (one close to it, one spread below) and no frame. The face covers the card; the words lie on it with no field
+   under them, in the face's colour of words (ink-dark or ink-light), in three places: the mark and the name at the top
+   left, the ordinal and the day at the top right, the sentence and the account at the bottom left. Every length inside
+   is in units of the card's own width (cqw), so that it is the same card at any size; src/pages/card-image.ts draws
+   the link preview with the same numbers. */
 .proof-card {
   position: relative;
   container-type: inline-size;
-  display: flex;
-  flex-direction: column;
   width: 100%;
   aspect-ratio: var(--card-ratio);
-  overflow: clip;
-  border: 1.5px solid var(--ink);
+  overflow: hidden;
   border-radius: var(--radius-card);
+  background: var(--bg);
+  box-shadow: var(--shadow-card);
   color: var(--ink);
+  font-family: var(--font-body);
 }
 
 .proof-card.ink-light {
@@ -4014,98 +4152,93 @@ body.proof .stale {
   height: 100%;
 }
 
-.proof-card p,
-.proof-card ul {
-  position: relative;
+.proof-card p {
   margin: 0;
-  max-width: 62cqw;
 }
 
+/* The mark, then the name. The mark keeps its own colours on any face: the red card is the mark's, the one red on
+   the card (design/DESIGN.md, 元件). */
 .proof-card .card-name {
-  margin: 5.6cqw 0 0 5.6cqw;
+  position: absolute;
+  top: 5cqw;
+  left: 5.6cqw;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  font-size: 3.7cqw;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+}
+
+.proof-card .card-name .logo {
+  flex: none;
+  width: 5.4cqw;
+  height: 5.4cqw;
+  margin-right: 1.5cqw;
+}
+
+/* The ordinal, and under it the day the card was last signed on: two small lines, their right ends on one line. */
+.proof-card .card-meta {
+  position: absolute;
+  top: 5cqw;
+  right: 5.6cqw;
+  text-align: right;
+  font-weight: 500;
+  font-size: 2.9cqw;
+  line-height: 1.55;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sentence and the account, from the bottom up. */
+.proof-card .card-claim {
+  position: absolute;
+  right: 5.6cqw;
+  bottom: 5cqw;
+  left: 5.6cqw;
+}
+
+/* The sentence: two lines, broken after the comma; 3.7% of the card's width, about 13px on a phone. */
+.proof-card .card-say {
+  font-weight: 500;
+  font-size: 3.7cqw;
+  line-height: 1.55;
+}
+
+/* The account: the card's largest words, in the headings' typeface, on one line; smaller the longer it is
+   (proof-card.ts, accountSize, ACCOUNT_SIZES: the same numbers); nothing beside it. */
+.proof-card .card-account {
+  margin-top: 1.4cqw;
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
-  font-size: 4.8cqw;
-  line-height: 1.2;
-}
-
-/* The sentence: two lines, broken after the comma, never so small it cannot be read. */
-.proof-card .card-say {
-  margin: 3cqw 0 0 5.6cqw;
-  font-size: max(12px, 3.2cqw);
-  line-height: 1.5;
-}
-
-/* The account: the card's largest words, smaller the longer it is (proof-card.ts, accountSize); nothing beside it.
-   Never under 22px, so that on a phone it stays the largest words of the page, above the last card proof's 21. */
-.proof-card .card-account {
-  margin: 1.6cqw 0 0 5.6cqw;
-  font-family: var(--font-body);
-  font-weight: var(--weight-account);
-  line-height: 1.1;
-  overflow-wrap: anywhere;
+  line-height: 1.08;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
 }
 
 .proof-card .card-account.size-1 {
-  font-size: 12cqw;
+  font-size: 10.6cqw;
 }
 
 .proof-card .card-account.size-2 {
-  font-size: 9cqw;
+  font-size: 8cqw;
 }
 
 .proof-card .card-account.size-3 {
-  font-size: max(22px, 6.6cqw);
+  font-size: 6.1cqw;
 }
 
 .proof-card .card-account.size-4 {
-  font-size: max(22px, 5cqw);
+  font-size: 4.5cqw;
 }
 
-/* The two checked facts at the bottom of the words, each with its day. They may reach 70% of the card's width
-   (design/DESIGN.md, 島民證明卡, 卡面的規格), so that each is one line on a phone; a line too long for a smaller card
-   wraps under its words, not under the mark. The second selector outweighs the home page's own lists' (body.home main ul). */
-.proof-card .card-checks,
-body.home main .proof-card .card-checks {
-  margin: auto 0 4.6cqw 5.6cqw;
-  padding: 2cqw 0 0;
-  max-width: 64.4cqw;
-  list-style: none;
-  font-size: max(10.5px, 2.5cqw);
-  line-height: 1.6;
-}
-
-.proof-card .card-checks li {
-  padding-left: 1.5em;
-  text-indent: -1.5em;
-  text-wrap: pretty;
-}
-
-.proof-card .card-checks time {
-  font-variant-numeric: tabular-nums;
-}
-
-.proof-card .tick {
-  width: 1.1em;
-  height: 1.1em;
-  margin-right: 0.4em;
-  vertical-align: -0.2em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.proof-card .card-ordinal {
-  position: absolute;
-  right: 5cqw;
-  bottom: 4.6cqw;
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
+/* Only an account of the widest letters (thirty of m) comes to these two. */
+.proof-card .card-account.size-5 {
   font-size: 3.6cqw;
-  line-height: 1.6;
-  font-variant-numeric: tabular-nums;
+}
+
+.proof-card .card-account.size-6 {
+  font-size: 2.8cqw;
 }
 
 /* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */
@@ -4272,6 +4405,7 @@ body.account-not-a-name .title {
   body.check main,
   body.privacy main,
   body.developers main,
+  body.how main,
   body.feedback main,
   body.proof main,
   body.account main,
@@ -4322,6 +4456,7 @@ body.account-not-a-name .title {
   body.verify .title,
   body.check .title,
   body.developers .title,
+  body.how .title,
   body.feedback .title {
     font-size: var(--size-heading-phone);
     margin-top: 28px;
@@ -4373,6 +4508,38 @@ body.account-not-a-name .title {
 
   body.developers .document {
     margin-top: 56px;
+  }
+
+  /* How it works: everything side by side one under another. */
+  body.how .part {
+    margin-top: var(--section-phone);
+    padding-top: var(--section-phone);
+  }
+
+  body.how .part h2 {
+    font-size: var(--size-heading-phone);
+  }
+
+  body.how .texts,
+  body.how .two,
+  body.how .eight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.how .texts p + p,
+  body.how .two li + li {
+    margin-top: 24px;
+  }
+
+  body.how .says,
+  body.how .eight strong,
+  body.how .ways a {
+    font-size: var(--size-lead-phone);
+  }
+
+  body.how .ways {
+    flex-direction: column;
+    gap: 4px;
   }
 
   /* How to check a proof: everything one column; the three things one under another. */
