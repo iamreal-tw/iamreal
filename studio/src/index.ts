@@ -103,14 +103,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const email = emailOf(form.get("email"));
     if (email === null) return text(400, "bad request\n");
     const code = (form.get("code") ?? "").trim();
+    // What the sign-up form said, which the page carries: for its button that asks for another code, and for the
+    // account, which is made only of what the page it is made from carried (accounts.ts, `tryCode`).
+    const name = lineOf(form.get("name"), NAME_MOST);
+    const link = lineOf(form.get("link"), LINK_MOST);
+    const signup = name === null || link === null ? null : { name, link };
     // A code that is not six digits is no try: it is refused here, and the email's code keeps its tries.
-    const token = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, now().getTime()) : null;
-    if (token === null) {
-      // What the sign-up form said, which the page carries for its button that asks for another code.
-      const name = lineOf(form.get("name"), NAME_MOST);
-      const link = lineOf(form.get("link"), LINK_MOST);
-      return page(400, codePage(setting, email, name === null || link === null ? null : { name, link }, "code"));
-    }
+    const token = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, signup, now().getTime()) : null;
+    if (token === null) return page(400, codePage(setting, email, signup, "code"));
     return seeOther("/", { "Set-Cookie": sessionCookie(token, SESSION_MS / 1000) });
   },
   "POST /logout": async ({ request, env }) => {

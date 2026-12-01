@@ -100,7 +100,7 @@ describe("while a designer signs up, logs in and logs out", () => {
     assert.equal((await post("/signup", { email: "alice@example.com", name: "Alice", link: "@alice" })).status, 200);
     const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
     assert.equal((await post("/login/code", { email: "alice@example.com", code: code === "000000" ? "000001" : "000000" })).status, 400);
-    const login = await post("/login/code", { email: "alice@example.com", code });
+    const login = await post("/login/code", { email: "alice@example.com", name: "Alice", link: "@alice", code });
     assert.equal(login.status, 303);
     const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
     assert.equal((await studio.fetch("/", { headers: { Cookie: cookie } })).status, 200);

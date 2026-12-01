@@ -87,7 +87,7 @@ function tokenOf(res: Response): string {
 /** Signs up `who` and logs in with the mailed code; the session's token. */
 async function signUp(who = ALICE): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
-  const res = await post("/login/code", { email: who.email, code: await mailedCode() });
+  const res = await post("/login/code", { ...who, code: await mailedCode() });
   assert.equal(res.status, 303, await res.text());
   return tokenOf(res);
 }
@@ -156,7 +156,7 @@ describe("signing up and logging in", () => {
     // No account before the code is entered.
     assert.deepEqual((await studio.stored()).accounts, []);
 
-    const login = await post("/login/code", { email: "alice@example.com", code });
+    const login = await post("/login/code", { ...ALICE, code });
     assert.equal(login.status, 303);
     assert.equal(login.headers.get("Location"), "/");
     const token = tokenOf(login);
@@ -334,7 +334,7 @@ describe("a code", () => {
     const withCode = JSON.stringify(await studio.stored());
     assert.ok(!withCode.includes(code), "the code is not in what is stored");
     assert.match(String((await studio.stored()).codes[0]!.hash), /^[0-9a-f]{64}$/);
-    const token = tokenOf(await post("/login/code", { email: ALICE.email, code }));
+    const token = tokenOf(await post("/login/code", { ...ALICE, code }));
     const stored = await studio.stored();
     assert.ok(!JSON.stringify(stored).includes(token), "the token is not in what is stored");
     assert.equal(stored.sessions.length, 1);
@@ -366,7 +366,7 @@ describe("an email with an account and one without", () => {
 
   test("signing up answers the same, byte for byte", async () => {
     const fresh = await seen(await post("/signup", ALICE));
-    await post("/login/code", { email: ALICE.email, code: await mailedCode() });
+    assert.equal((await post("/login/code", { ...ALICE, code: await mailedCode() })).status, 303);
     const again = await seen(await post("/signup", ALICE));
     assert.equal(again, fresh);
     assert.equal((await studio.mails()).length, 1);
@@ -404,7 +404,7 @@ describe("an email with an account and one without", () => {
     assert.equal((await post("/signup", ALICE)).status, 200);
     const next = await mailedCode();
     if (code !== next) assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400, "the earlier code is no good");
-    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: next }));
+    const token = tokenOf(await post("/login/code", { ...ALICE, code: next }));
     assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
   });
 
@@ -414,6 +414,21 @@ describe("an email with an account and one without", () => {
     const wrong = await post("/login/code", { ...ALICE, code: wrongCodeFor(code) });
     assert.equal(wrong.status, 400);
     assert.match(await wrong.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="name" value="Alice">/);
+  });
+
+  test("a code of a sign-up another sent, typed on the page that came of the login form, makes no account", async () => {
+    // The owner of the email asks to log in first, and has that page open; then another signs up with the email.
+    assert.equal((await post("/login", { email: ALICE.email })).status, 200);
+    await studio.mails();
+    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    const res = await post("/login/code", { email: ALICE.email, code: await mailedCode() });
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get("Set-Cookie"), null);
+    assert.deepEqual((await studio.stored()).accounts, []);
+    // Nor from a page of another sign-up form: the account is of the form its page came of.
+    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    assert.equal((await post("/login/code", { ...ALICE, code: await mailedCode() })).status, 400);
+    assert.deepEqual((await studio.stored()).accounts, []);
   });
 
   test("a sign-up another sent with this email is gone when its owner asks to log in: nobody is signed up under what another typed", async () => {

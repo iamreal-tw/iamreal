@@ -173,7 +173,7 @@ describe("what is kept, and for how long", () => {
   const signUp = async (email: string): Promise<string> => {
     assert.equal((await post("/signup", { email, name: "Alice", link: "@alice" }, null)).status, 200);
     const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
-    const res = await post("/login/code", { email, code }, null);
+    const res = await post("/login/code", { email, name: "Alice", link: "@alice", code }, null);
     assert.equal(res.status, 303);
     return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
   };
