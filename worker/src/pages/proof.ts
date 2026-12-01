@@ -109,13 +109,15 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
 <p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
-    withdrawn === null
+    giving
       ? html`
 <p class="checked">那一天檢查過：</p>
 <ul class="checks">
 ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 </ul>`
-      : html`
+      : withdrawn === null
+        ? new Html("")
+        : html`
 <p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`
   }
 <h2 class="records">這張島民證明的紀錄</h2>

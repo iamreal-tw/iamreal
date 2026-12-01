@@ -374,6 +374,15 @@ describe("the page of a card", () => {
     wantPreview(page, specialTitles()[0]!, "島民證明 iamreal.tw");
   });
 
+  test("a card of the test log with no Threads account ever: no checked facts, no line of a withdrawal", async () => {
+    const c = cardStarting(CARD_A);
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", c, "test-example:a-b")]);
+    const { status, page } = await getPage(worker, `/p/${CARD_A}`);
+    assert.equal(status, 200);
+    wantLines(page, [...copyLines([lastLine()]), recordHeading(), ...copyLines(otherCasesLine())]);
+    notOnPage(page, ...copyLines(checkedLines()), "持卡人在那一天拿掉了");
+  });
+
   test("a short ID of two cards: section 6, both in the order of their scoped IDs, each under as many characters as tell them apart; the line of the three other cases once", async () => {
     const m1 = cardStarting("7K2Q9FM4XD3A");
     const m2 = cardStarting("7K2Q9FM4XD3B");
