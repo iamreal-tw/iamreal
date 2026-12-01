@@ -10,6 +10,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import type { FaceFields } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -40,6 +41,8 @@ export interface DrawnFace extends FaceOfAnyKind {
 
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
+  /** Its name, who made it and where that leads, as listed: never changed (src/faces.ts). The page of a card writes them under it (face-credit.ts). */
+  readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
   /** Whether the shade is laid between the picture and the words (SHADES). */

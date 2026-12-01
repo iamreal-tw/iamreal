@@ -141,7 +141,7 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
 }
 
 /** An https address, in the one spelling `URL` gives it, with no credentials in it. */
-function isCreditUrl(v: unknown): v is string {
+export function isCreditUrl(v: unknown): v is string {
   if (typeof v !== "string" || new TextEncoder().encode(v).length > CREDIT_URL_MOST) return false;
   try {
     const url = new URL(v);
