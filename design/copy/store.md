@@ -44,26 +44,26 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 需要準備
 · 本國國民的實體自然人憑證。行動自然人憑證、第一代的自然人憑證都不能使用
-· 卡片的 PIN
+· 卡片的 PIN 碼
 · 有 NFC 功能的手機
 過卡大約需要 3 分鐘。
 
 過卡的步驟
 1. 感應卡片：app 讀取卡片上的自然人憑證，確認它是內政部簽發給本國國民的卡片、仍在效期內，而且沒有被廢止
-2. 輸入 PIN：卡片簽章一次，用來查詢這張卡片目前替哪個帳號背書
+2. 輸入 PIN 碼：卡片簽章一次，用來查詢這張卡片目前替哪個帳號背書
 3. 填寫帳號：輸入你的 Threads 帳號，或沿用這張卡片目前背書的帳號
 4. 確認：畫面會列出將要公開的內容。按下後，卡片再簽章一次，手機產生零知識證明並送出；伺服器驗證證明之後，寫入公開的證明紀錄
 5. 放上個人檔案：把島民證明的連結加到你的 Threads 個人檔案
 
 手機上的資料和送出的資料
-· 自然人憑證、PIN、姓名和卡片的簽章都不會離開這支手機。PIN 只在記憶體中停留到傳送給卡片為止
+· 自然人憑證、PIN 碼、姓名和卡片的簽章都不會離開這支手機。PIN 碼只在記憶體中停留到傳送給卡片為止
 · 手機送出的是一份零知識證明，和一個由你的卡片算出的島民編號。維護者算不出這個編號，也無法從證明紀錄查出持卡人是誰
 · app 不在手機上保存卡片的任何資料，因此家人可以用同一支手機，各自用自己的卡片過卡
 
 會公開的內容
 · 這張卡片背書的帳號、過卡的日期、島民編號，以及卡片是由內政部哪一代的發證金鑰簽發，都會公開寫入證明紀錄。任何人都看得到，也可以下載整份證明紀錄，自行獨立驗證
 · 紀錄無法刪除。不想再替某個帳號背書時，可以收回背書，但原本的紀錄仍然保留
-· 取得你的卡片和 PIN 的人，查得出這張卡片背書過的帳號
+· 取得你的卡片和 PIN 碼的人，查得出這張卡片背書過的帳號
 
 不用註冊，沒有廣告
 · 本 app 不需要建立帳號：不用註冊、不用登入，也不用登入 Threads
@@ -88,7 +88,7 @@ Google Play 的「完整說明」、App Store 的「描述」。
 - 「需要準備」：本國國民的自然人憑證、行動自然人憑證不能用，和 `prepare.md` 第 2 段相同；第一代的卡片 app 不能用（`card-proof.md` 第 2 步的 app 停止原因）。「大約 3 分鐘」和過卡提醒的通知（`app.md`）相同
 - 「過卡的步驟」是 app 八步裡要持卡人做事的五步，做的事照 `card-proof.md` 第 2 到 6 步。編號不對到 app 的第幾步，冒號前的小標也不是畫面的名稱：商店頁不是過卡的畫面。app 的畫面和按鈕寫「宣告」，這裡寫「背書」，是有意的（見開頭）。「伺服器驗證證明之後，寫入」照 `docs/api/card-proof.md` 送出那一步：驗證不過的不寫入證明紀錄
 - 「手機上的資料和送出的資料」前兩條和 `privacy.md` 第 2、3 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy.md` 第 2、3 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的三樣（廢止清冊的版本號、提醒、過卡裝置編號）都不是卡片的資料（`privacy.md` 第 3 段）；廢止清冊的版本號按發證金鑰的代別存，看得出用過的卡片是哪一代發證金鑰簽發的，這一項在「會公開的內容」本來就公開
-- 「會公開的內容」：公開的內容照 `privacy.md` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 的人……」是 `privacy.md` 第 4 段「要知道的事」的第一條，app 在第 5 步確認時才講（`card-proof.md`）。商店頁也寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy.md` 第 10 段：只寫「可以收回」，會被讀成收回就是刪除
+- 「會公開的內容」：公開的內容照 `privacy.md` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 碼的人……」是 `privacy.md` 第 4 段「要知道的事」的第一條，app 在第 5 步確認時才講（`card-proof.md`）。商店頁也寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy.md` 第 10 段：只寫「可以收回」，會被讀成收回就是刪除
 - 「不用註冊，沒有廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy.md` 第 13 段）
 - 「我們收到的資料」：IP 位址那一條和 `privacy.md`「重點摘要」的第四條相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy.md` 第 7 段；過卡裝置編號照同一段。同一支手機連得起來那一句和 `privacy.md` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
 - 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy.md` 一起改
@@ -127,7 +127,7 @@ Without a card, you can see:
 With a card, the steps are:
 1. 開始之前 (Before you start).
 2. 讀取卡片 (Read card): the app reads the certificate from the card over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity, not on the Ministry's revocation list (the app downloads the list).
-3. 輸入 PIN (Enter PIN): the name on the certificate is shown on this screen only, so the cardholder can tell it is their card. After the PIN, the card signs once, and the app asks the server which Threads account this card has declared.
+3. 輸入 PIN 碼 (Enter PIN): the name on the certificate is shown on this screen only, so the cardholder can tell it is their card. After the PIN, the card signs once, and the app asks the server which Threads account this card has declared.
 4. 你的帳號 (Your account): the cardholder enters a Threads username, or keeps, changes or withdraws the one already declared.
 5. 確認 (Confirm): the screen lists what will be published. On confirming, the card signs a second time, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
 6. 掛上去 (Add to profile): the link of the card's page, a button to copy it, a button to open the account's Threads profile, and how to add the link to it.

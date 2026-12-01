@@ -126,7 +126,7 @@ ${EXAMPLE_CARD}
 <li><span class="n">1</span><div><b>準備自然人憑證</b><span class="small">實體的卡片，和支援 NFC 的手機（iPhone 或 Android 都可以）。用讀卡機和電腦也可以。</span></div></li>
 <li><span class="n">2</span><div><b>填上你的 Threads 帳號</b><span class="small">輸入你的 Threads 帳號名稱，用自然人憑證在你的裝置上算出一份證明。</span></div></li>
 <li><span class="n">3</span><div><b>取得島民證明</b><span class="small">完成後，你會取得島民證明的連結。任何人打開連結，都能看到島民證明上寫著：「有人用一張自然人憑證，表示這個 Threads 帳號是台灣人」。</span></div></li>
-<li><span class="n">4</span><div><b><a href="/hang">放到 Threads 個人檔案上</a></b><span class="small">把島民證明的連結放到 Threads 個人檔案上，別人才看得出這個帳號承認這張島民證明：任何持卡人都可以填上任何帳號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</span></div></li>
+<li><span class="n">4</span><div><b><a href="/hang">放到 Threads 個人檔案上</a></b><span class="small">把島民證明的連結放到 Threads 個人檔案上，別人才看得出這個帳號承認這張島民證明：任何持卡人都可以填上任何帳號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。</span></div></li>
 </ol>
 <div class="after">
 <p class="small">還沒有自然人憑證？滿 18 歲，未受監護宣告，本人帶身分證到戶政事務所，250 元，當天拿到。任何一間戶政事務所都可以辦，不限戶籍地。</p>
@@ -144,18 +144,18 @@ ${EXAMPLE_CARD}
 </div>
 <div>
 <p class="lede">島民證明用台灣自然人憑證，在你自己的裝置上算出一份證明，內容是<span class="claim"><span class="line">「有人用一張有效的台灣自然人憑證，</span><span class="line">表示某個 Threads 帳號是台灣人」</span></span></p>
-<p class="lede">這份證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每一份證明都會公開在網站上，任何人都能驗證兩件事：每一份證明都來自一張當時有效的自然人憑證；一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。</p>
+<p class="lede">這份證明不會透露你的姓名、身分證字號，也看不出是哪一張卡片。每一份證明都會公開在網站上，任何人都能驗證兩件事：每一份證明都來自一張當時有效的自然人憑證；一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。</p>
 </div>
 </div>
 <figure class="flow">
-<figcaption class="sr">自然人憑證、姓名、身分證字號和 PIN 留在你的電腦或手機上；只有一份證明送出去，公開在網站上；任何人都能驗證。</figcaption>
+<figcaption class="sr">自然人憑證、姓名、身分證字號和 PIN 碼留在你的電腦或手機上；只有一份證明送出去，公開在網站上；任何人都能驗證。</figcaption>
 <div class="at-home">
 <div class="laptop" aria-hidden="true">
-<div class="screen"><p class="s-brand">島民證明</p><p class="s-label">PIN</p><p class="s-pin">••••••</p><p class="s-run"><i></i>在這台電腦上算證明</p></div>
+<div class="screen"><p class="s-brand">島民證明</p><p class="s-label">PIN 碼</p><p class="s-pin">••••••</p><p class="s-run"><i></i>在這台電腦上算證明</p></div>
 <div class="base"></div>
 <div class="reader"><div class="id-card"><span class="chip"></span><span class="stripe"></span><span class="stripe short"></span></div></div>
 </div>
-<p class="caption"><b>個資不離開你的裝置</b>自然人憑證、姓名、身分證字號和 PIN，只會留在你的電腦或手機上。</p>
+<p class="caption"><b>個資不離開你的裝置</b>自然人憑證、姓名、身分證字號和 PIN 碼，只會留在你的電腦或手機上。</p>
 </div>
 <div class="sent">
 <p class="label">只送出這一份證明</p>
@@ -167,7 +167,7 @@ ${EXAMPLE_CARD}
 <div class="public">
 <div class="log-mock" aria-hidden="true"><p class="log-title">所有島民證明</p><p class="row first"><time>${formatDay(EXAMPLE.checkedOn)}</time>　<span>島民編號 <span class="id">${EXAMPLE.shortId}</span> 開頭</span></p><p class="row"><i></i><i class="end"></i></p><p class="row"><i class="mid"></i><i class="end"></i></p><p class="row"><i class="long"></i><i class="end"></i></p></div>
 <div class="viewers" aria-hidden="true"><span class="phone"></span><span class="laptop-icon"></span><span class="window"></span></div>
-<div class="caption"><b>不需要信任我們，任何人都能自己驗證</b><ol class="checks"><li>1. 每一份證明都來自一張當時有效的自然人憑證</li><li>2. 一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次</li></ol></div>
+<div class="caption"><b>不需要信任我們，任何人都能自己驗證</b><ol class="checks"><li>1. 每一份證明都來自一張當時有效的自然人憑證</li><li>2. 一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次</li></ol></div>
 </div>
 </figure>
 <p class="see"><a href="/proof-log">看一張島民證明的樣子</a></p>

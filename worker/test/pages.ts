@@ -137,11 +137,11 @@ const LINK_HREFS: Readonly<Record<string, string>> = {
   常見問題: "/faq",
   GitHub: "https://github.com/iamreal-tw/iamreal",
   取得我的島民證明: "/proof",
-  過卡需要什麼: "/prepare",
   隱私權說明: "/privacy",
   意見回饋: "/feedback",
-  開發者: "/developers",
+  用島民證明開發服務: "/developers",
   為什麼需要島民證明: "/why",
+  "GitHub 原始碼": "https://github.com/iamreal-tw/iamreal",
 };
 
 /** The items of a one-line code block of home.md, apart where two or more ideographic spaces are; a button's [ ] taken off. */
@@ -167,19 +167,22 @@ function piece(what: string, page: string, start: string, end: string): string {
 
 /**
  * Checks the navigation bar and the foot of a page against home.md (導覽列
- * and 頁尾): their words and links in order; on a narrow screen the
- * links and the button in a <details> that opens without a script and from
- * the keyboard; the bar first in the body (after the mark of a test log), the
- * page's own content in <main>, the foot after it.
+ * and 頁尾): their words and links in order; below 1100px the links in a
+ * <details> that opens without a script and from the keyboard, the button
+ * still outside it; on a phone the button in it too (the style sheet shows
+ * which: test/style-sheet.test.ts); the bar first in the body (after the
+ * mark of a test log), the page's own content in <main>, the foot after it.
  */
 export function checkNavAndFoot(what: string, page: string): void {
   const [brand, ...desktop] = items("home.md", "導覽列", 0);
-  const phone = items("home.md", "導覽列", 1);
+  const narrow = items("home.md", "導覽列", 1);
+  const phone = items("home.md", "導覽列", 2);
   assert.deepEqual([brand, phone.length, phone[0]], ["島民證明\u3000iamreal.tw", 2, brand], "home.md 導覽列: the name, then the links and the button; on a phone the name and the menu");
+  assert.deepEqual(narrow, [brand, desktop[desktop.length - 1], phone[1]], "home.md 導覽列: on a narrow desktop the name, the button and the menu");
   const button = desktop[desktop.length - 1]!;
   const navLinks = desktop.slice(0, -1).map((words): [string, string] => [LINK_HREFS[words]!, words]);
   const buttonLink: [string, string] = [LINK_HREFS[button]!, button];
-  assert.equal(navLinks.length, 4, "home.md 導覽列 has four links and the button");
+  assert.equal(navLinks.length, 5, "home.md 導覽列 has five links and the button");
 
   const bar = piece(what, page, '<header class="top">', "</header>");
   // The mark, the name and the domain: one link, to the home page.
@@ -191,7 +194,9 @@ export function checkNavAndFoot(what: string, page: string): void {
   assert.ok(bar.includes(`<a class="button nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`), `${what}: the bar's button, counted when it is pressed`);
   const menu = piece(what, bar, '<details class="menu">', "</details>");
   assert.ok(menu.startsWith(`<details class="menu"><summary>${phone[1]}</summary>`), `${what}: the menu is a <details> whose <summary> says ${phone[1]}`);
-  assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the four links and the button`);
+  assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the five links and the button`);
+  // The button outside the menu, which a narrow desktop keeps (the one in the menu is for a phone).
+  assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(`class="button nav-button"`), `${what}: the bar's button is outside the menu`);
   // How to verify the proof log is in the foot, not in the bar (#335).
   assert.ok(!links(bar).some(([href]) => href.split(/[?#]/)[0] === "/verify"), `${what}: no link of the bar goes to /verify`);
   // Nothing takes the menu, or anything of the bar, away from the keyboard.
@@ -200,7 +205,7 @@ export function checkNavAndFoot(what: string, page: string): void {
   const [footName, ...footWords] = items("home.md", "頁尾", 0);
   const foot = piece(what, page, '<footer class="foot">', "</footer>");
   assert.ok(squash(visibleText(foot)).startsWith(squash(footName!)), `${what}: the foot starts with ${footName}`);
-  assert.deepEqual(links(foot), footWords.map((words) => [LINK_HREFS[words], words]), `${what}: the foot's links`);
+  assert.deepEqual(links(foot), footWords.map((words) => [LINK_HREFS[words], squash(words)]), `${what}: the foot's links`);
 
   const body = page.indexOf("<body");
   assert.ok(body < page.indexOf(bar) && page.indexOf(bar) < page.indexOf("<main>") && page.indexOf("</main>") < page.indexOf(foot), `${what}: the bar, then <main>, then the foot`);

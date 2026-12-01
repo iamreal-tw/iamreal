@@ -46,7 +46,7 @@ export function feedbackPage(): Document {
 <label for="feedback-message">想告訴我們的事</label>
 <textarea id="feedback-message" name="message" rows="10" aria-describedby="feedback-message-note"></textarea>
 <p class="small count" hidden><span data-count>0</span> / ${MESSAGE_MOST_WRITTEN}</p>
-<p class="small" id="feedback-message-note">最多 ${MESSAGE_MOST_WRITTEN} 字。請不要寫下 PIN 或身分證字號。</p>
+<p class="small" id="feedback-message-note">最多 ${MESSAGE_MOST_WRITTEN} 字。請不要寫下 PIN 碼或身分證字號。</p>
 <p class="small" id="feedback-request-note" data-request-note hidden>第一行是過卡出錯時畫面上的請求編號。附上這個編號，我們可能查得到那一次過卡送出的島民編號和帳號；不想附上，送出前刪除這一行即可。</p>
 <label for="feedback-email">Email（選填）</label>
 <input type="email" id="feedback-email" name="email" maxlength="254" autocomplete="email" aria-describedby="feedback-email-note">

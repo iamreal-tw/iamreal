@@ -139,7 +139,7 @@ test("/proof/ and /proof/index.html are redirected (301) to /proof, the one addr
   assert.deepEqual(await worker.seen(), []);
   // Where the apps' links to the help page land (design/copy/card-proof.md, app 改版之前還在用的句子): the Worker's page, with the query.
   const prepare = await worker.fetch("/prepare?topic=more");
-  assert.deepEqual([prepare.status, (await prepare.text()).includes(">過卡需要什麼</h1>")], [200, true]);
+  assert.deepEqual([prepare.status, (await prepare.text()).includes(">用電腦和讀卡機要準備什麼</h1>")], [200, true]);
 });
 
 test("what is not a file of the build is 404, a directory too, without the Worker; nothing outside the build is served under /proof", async () => {

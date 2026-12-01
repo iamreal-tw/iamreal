@@ -730,7 +730,7 @@ async function cardProof(p: Proof): Promise<string> {
   {
     const s = wholeScreen();
     check(!s.some((t) => t.includes(PIN)), "step 3: the PIN typed is not on the screen");
-    check(!s.includes(say("app_pin.need_pin")) && !s.includes(say("app_pin.pin_format")), "step 3: with a PIN typed, no 請輸入 PIN。 and no sentence of the PIN's form");
+    check(!s.includes(say("app_pin.need_pin")) && !s.includes(say("app_pin.pin_format")), "step 3: with a PIN typed, no 請輸入 PIN 碼。 and no sentence of the PIN's form");
   }
   if (p.turnedAway) away("POST /api/v1/card-state", 503, "busy");
   press(say("pin.confirm_card"));
@@ -1101,7 +1101,7 @@ async function anotherCardThenCancel(): Promise<void> {
 }
 
 /**
- * Before any record: a card the secure channel cannot be made with, at each tap that would hand over the PIN (design/copy/card-proof.md, "3. 輸入 PIN" and
+ * Before any record: a card the secure channel cannot be made with, at each tap that would hand over the PIN (design/copy/card-proof.md, "3. 輸入 PIN 碼" and
  * "5. 確認", app; issue #365). The sentence sends the cardholder to a card reader, so the tap is not offered again with the PIN kept: at step 3 the PIN is gone
  * and is typed again; at step 5 everything is dropped, and the only button goes back to step 1.
  */

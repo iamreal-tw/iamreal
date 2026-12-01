@@ -150,8 +150,8 @@ ${lastCardProofAndRecord(card, shortId, today)}
 
 /** proof-page.md, section 4: once on the page, after the last card. 認識島民證明 goes to the home page. */
 const MINE = html`<section class="mine">
-<p><b>這是什麼？</b>持有本國國民的自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證在 Threads 只能對應一個帳號，最多可以改 5 次。　<a href="/">認識島民證明</a></p>
-<p><a class="button" href="/proof" data-count="start_card_proof">我也要一張</a></p>
+<p><b>這是什麼？</b>持有本國國民的自然人憑證的人，可以用它表示一個 Threads 帳號是台灣人，不必公開姓名和身分證字號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。　<a href="/">認識島民證明</a></p>
+<p><a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a></p>
 </section>`;
 
 /**

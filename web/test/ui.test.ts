@@ -123,13 +123,13 @@ describe("stops", () => {
     [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
     [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再更換，整份清單都沒有記下，證明紀錄沒有變動。請再讀一次卡片。", 4],
     [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有宣告任何帳號，沒有可以收回的，證明紀錄沒有變動。請再讀一次卡片。", 4],
-    [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN。請先到內政部憑證管理中心的網站變更 PIN。", 2],
+    [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。", 2],
     [{ code: "card", card: "card_error", detail: "no_pin" }, "讀卡時發生錯誤（代碼 no_pin）。請重新插卡再試一次。", 2],
     [{ code: "username", platform: "threads" }, "帳號只能用英文小寫、數字、句點和底線，最多 30 個字。", null],
     // No hint in the copy for a platform the page has nothing of its own for: the code.
     [{ code: "username", platform: "test-example" }, "帳號的格式不對。請照平台上顯示的帳號填。", null],
     [{ code: "state" }, "[state]", null],
-    [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
+    [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
     [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
     [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再過卡。", null],
     [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再過卡。", null],
@@ -539,7 +539,7 @@ describe("confirm (step 5)", () => {
     // Each platform of the screens named, where one platform would be.
     assert.deepEqual(pointsOf(v), [
       "證明紀錄不包含姓名、生日、身分證字號和卡號。Example、Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Example、Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
+      "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Example、Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
     ]);
     assert.equal(v.button, "宣告這份清單");
     assert.equal(v.date, TODAY);
@@ -588,7 +588,7 @@ describe("confirm (step 5)", () => {
     assert.equal(one.intro, "按下後，證明紀錄會記下新的證明並公開給所有人：");
     assert.deepEqual(pointsOf(one), [
       "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
+      "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
     ]);
     assert.equal(one.button, "宣告這個帳號");
     // A switch or declared again: 宣告這個帳號.
@@ -604,7 +604,7 @@ describe("confirm (step 5)", () => {
     assert.deepEqual(pointsOf(one), [
       "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
       "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-      "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
+      "任何持有這張卡片和 PIN 碼的人，都能查詢或再宣告。",
     ]);
     assert.equal(one.button, "收回對 @alice 的宣告");
     // More than one platform: the same points, 收回所有帳號.

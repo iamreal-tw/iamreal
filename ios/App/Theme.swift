@@ -11,12 +11,12 @@ import UIKit
 enum Theme {
     // Colors (design/DESIGN.md, the colors): each means one thing.
     static let bg = RGB("--bg", 0xFFFFFF)
-    static let ink = RGB("--ink", 0x141414)
-    static let text = RGB("--text", 0x2E3135)
-    static let mute = RGB("--mute", 0x5A5F64)
-    static let line = RGB("--line", 0xE3E5E7)
+    static let ink = RGB("--ink", 0x1A1A1A)
+    static let text = RGB("--text", 0x1A1A1A)
+    static let mute = RGB("--mute", 0x6B6B6B)
+    static let line = RGB("--line", 0xE2E2E2)
     static let soft = RGB("--soft", 0xF6F7F7)
-    /// The cardholder, the buttons and links, the cardholder's card.
+    /// The buttons and links, and the cardholder's card where a picture draws it.
     static let you = RGB("--you", 0xBF2150)
     /// A main button while it is pressed.
     static let youHover = RGB("--you-hover", 0xA51A44)

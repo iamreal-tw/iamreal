@@ -1,6 +1,7 @@
-// What a card proof needs: design/copy/prepare.md. Every page's foot links
-// here, and so does step 2 of the card proof on the web when the component
-// cannot be reached. Two lists side by side on a wide screen (what to have,
+// What to have to use a computer and a card reader: design/copy/prepare.md.
+// Step 2 of the card proof on the web links here when the component cannot be
+// reached (the foot does not), and the old help page /proof/help.html is
+// redirected here. Two lists side by side on a wide screen (what to have,
 // the four steps), then the usual troubles, one heading each. The two links
 // out go to MOICA's site, whose addresses prepare.md gives with their
 // sources.
@@ -15,7 +16,7 @@ const MOICA_SITE = "https://moica.nat.gov.tw/";
 
 export function preparePage(): Document {
   const content = html`<section class="intro">
-<h1 class="title">過卡需要什麼</h1>
+<h1 class="title">用電腦和讀卡機要準備什麼</h1>
 <p>用電腦過卡要先準備好讀卡機和內政部的元件。用手機過卡只要手機和卡片，不用看這一頁。</p>
 </section>
 <div class="columns">
@@ -26,7 +27,7 @@ export function preparePage(): Document {
 <div><dt>晶片讀卡機</dt><dd>插得進自然人憑證的 USB 讀卡機。</dd></div>
 <div><dt>Windows 10 以上或 macOS 的電腦</dt><dd>和一般的瀏覽器。</dd></div>
 <div><dt>內政部的「跨平台網頁元件」</dt><dd>讓網頁能透過讀卡機和卡片溝通，裝在你的電腦上。</dd></div>
-<div><dt>卡片的 PIN</dt><dd>自然人憑證的密碼。</dd></div>
+<div><dt>卡片的 PIN 碼</dt><dd>自然人憑證的密碼。</dd></div>
 </dl>
 </section>
 <section class="how">
@@ -47,10 +48,10 @@ export function preparePage(): Document {
 <p>請確認讀卡機已經接上電腦。換一個 USB 孔，或拔掉再接一次。</p></section>
 <section class="situation"><h3>瀏覽器擋下了內政部元件的視窗</h3>
 <p>請按網址列右邊的「已封鎖彈出式視窗」，選「一律允許」這個網站，再按一次。</p></section>
-<section class="situation"><h3>卡片被鎖住、忘了 PIN</h3>
-<p>PIN 連續輸入錯誤三次，卡片會被鎖住。請到<a href="${MOICA_SITE}">內政部憑證管理中心的網站</a>解鎖或重設 PIN。我們不知道你的 PIN，也沒辦法替你解鎖。</p></section>
+<section class="situation"><h3>卡片被鎖住、忘了 PIN 碼</h3>
+<p>PIN 碼連續輸入錯誤三次，卡片會被鎖住。請到<a href="${MOICA_SITE}">內政部憑證管理中心的網站</a>解鎖或重設 PIN 碼。我們不知道你的 PIN 碼，也沒辦法替你解鎖。</p></section>
 <section class="situation"><h3>沒有讀卡機</h3>
 <p>可以改用手機：下載「島民證明」app，用手機感應卡片，不需要讀卡機和元件。</p></section>
 </section>`;
-  return { title: "過卡需要什麼", kind: "prepare", content };
+  return { title: "用電腦和讀卡機要準備什麼", kind: "prepare", content };
 }

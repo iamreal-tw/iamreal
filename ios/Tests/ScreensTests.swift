@@ -194,7 +194,7 @@ final class ScreensTests: XCTestCase {
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
             "按下確認後，卡片會簽章一次，用來查詢這張卡片目前宣告的 Threads 帳號。",
-            "PIN、姓名和憑證、卡片的簽章不會離開這支手機。",
+            "PIN 碼、姓名和憑證、卡片的簽章不會離開這支手機。",
             "上一步", "確認卡片",
         ])
     }
@@ -422,7 +422,7 @@ final class ScreensTests: XCTestCase {
             "日期", "2026-11-16",
             "島民編號", "7K2Q9FM4XD 開頭",
             "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
+            "任何持有這張卡片和 PIN 碼的人，都能查詢、更新、收回或更換這張證明宣告的 Threads 帳號。所有紀錄公開後無法刪除，這樣任何人才能驗證。",
             "上一步", "更新島民證明",
             "取消",
         ])
@@ -446,7 +446,7 @@ final class ScreensTests: XCTestCase {
             "島民編號", "7K2Q9FM4XD 開頭",
             "過去的證明紀錄無法刪除，仍然看得出這張卡片宣告過哪些帳號。",
             "證明紀錄不包含姓名、生日、身分證字號和卡號。Threads、政府、我們都無法從證明紀錄查出這是誰的卡片。",
-            "任何持有這張卡片和 PIN 的人，都能查詢或再宣告。",
+            "任何持有這張卡片和 PIN 碼的人，都能查詢或再宣告。",
             "上一步", "收回對 @alice 的宣告",
             "取消",
         ])
@@ -548,11 +548,11 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(soon.step, 1)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
-            Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil),
+            Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil),
         ])
         XCTAssertEqual(Array(soon.texts.prefix(4)), [
             "這一版的 app 從 2027-03-01 起不能過卡。請在那之前到 App Store 更新。", "到 App Store 更新",
-            "超過 5 分鐘沒有完成，為了不讓 PIN 留在手機上太久，已經回到開頭。請再感應一次卡片。",
+            "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
             "這是過卡的提醒。現在不方便的話，可以晚點再做。",
         ])
         XCTAssertEqual(soon.buttons.map(\.action), [.start], "a card proof goes on as usual")
@@ -588,8 +588,8 @@ final class ScreensTests: XCTestCase {
     func testWhatATapThatEndedSaysByWhichTapItWas() {
         let left = Flow.Stop.card(.dropped(.notSent))
         XCTAssertEqual(screens.message(left, tap: 1), ["卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。"])
-        XCTAssertEqual(screens.message(left, tap: 2), ["卡片在感應途中離開了手機。PIN 還在，不用再輸入，請再感應一次。"])
-        XCTAssertEqual(screens.message(.card(.dropped(.accepted)), tap: 2), ["卡片在感應途中離開了手機。PIN 還在，不用再輸入，請再感應一次。"])
+        XCTAssertEqual(screens.message(left, tap: 2), ["卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"])
+        XCTAssertEqual(screens.message(.card(.dropped(.accepted)), tap: 2), ["卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"])
         XCTAssertEqual(screens.message(.card(.dropped(.sent)), tap: 2), [copy("app_stops.pin_maybe_received")])
         for pin in [PINFate.notSent, .sent, .accepted] {
             XCTAssertEqual(screens.message(.card(.dropped(pin)), tap: 3), ["卡片在感應途中離開了手機。請再感應一次。"])
