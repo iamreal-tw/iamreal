@@ -688,7 +688,7 @@ describe("for developers", () => {
     assert.ok(existsSync(join(REPO_DIR, "docs", "developers.md")));
     for (const path of ["spec/record.md", "spec/proof-verification.md"]) assert.ok(existsSync(join(REPO_DIR, path)), path);
     // The field's name, in the monospace of a field (#711).
-    assert.equal([...main.matchAll(/<code>circuit<\/code>/g)].length, 2, "circuit in code, twice");
+    assert.equal([...main.matchAll(/<code>circuit<\/code>/g)].length, 3, "circuit in code, three times");
     const { title, site, summary } = previewOf("developers.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.equal(summary, "");
