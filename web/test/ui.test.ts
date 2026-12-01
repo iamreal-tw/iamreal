@@ -721,8 +721,8 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(v.proofPath, "/p/7K2Q9FM4XD");
     // test-example has no public page.
     assert.deepEqual(v.profiles.map((p) => [t(p.text), p.url]), [["打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
-    // The sentence with the card's ordinal, and on the line under it the card's page with its preview's version.
-    const text = encodeURIComponent("我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
+    // The sentence with the card's ordinal and its Threads account, and on the line under it the card's page with its preview's version.
+    const text = encodeURIComponent("我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
     assert.deepEqual(
       v.shares.map((sh) => [t(sh.button), sh.url]),
       [["分享到 Threads", `https://www.threads.com/intent/post?text=${text}`]],
@@ -730,20 +730,25 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(v.showRecord, false);
   });
 
-  test("the text suggested for sharing: the card's ordinal, with a comma every three digits; without an ordinal, the sentence without a number", () => {
+  test("the text suggested for sharing: the card's ordinal, with a comma every three digits; without an ordinal, the sentence without a number; the account the card declares on Threads", () => {
     const expected = [crow({ kind: "first", username: "alice" })];
-    const shared = (ordinal: number | null): string => {
-      const url = new URL(doneView(done(expected, [k("threads", "first", "alice")], { ordinal })).shares[0]!.url);
+    const shared = (ordinal: number | null, rows: ConsequenceRow[] = expected): string => {
+      const url = new URL(doneView(done(rows, [], { ordinal })).shares[0]!.url);
       assert.deepEqual([...url.searchParams.keys()], ["text"]);
       const [sentence, link] = url.searchParams.get("text")!.split("\n");
       assert.equal(link, "https://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
       return sentence!;
     };
-    assert.equal(shared(1), "我取得了第 1 張島民證明，表示這個帳號是台灣人。");
-    assert.equal(shared(999), "我取得了第 999 張島民證明，表示這個帳號是台灣人。");
-    assert.equal(shared(1284), "我取得了第 1,284 張島民證明，表示這個帳號是台灣人。");
-    assert.equal(shared(1234567), "我取得了第 1,234,567 張島民證明，表示這個帳號是台灣人。");
-    assert.equal(shared(null), "我取得了一張島民證明，表示這個帳號是台灣人。");
+    assert.equal(shared(1), "我取得了第 1 張島民證明，表示這個帳號 @alice 是台灣人。");
+    assert.equal(shared(999), "我取得了第 999 張島民證明，表示這個帳號 @alice 是台灣人。");
+    assert.equal(shared(1284), "我取得了第 1,284 張島民證明，表示這個帳號 @alice 是台灣人。");
+    assert.equal(shared(1234567), "我取得了第 1,234,567 張島民證明，表示這個帳號 @alice 是台灣人。");
+    assert.equal(shared(null), "我取得了一張島民證明，表示這個帳號 @alice 是台灣人。");
+    // The account this submission declares on Threads, as the card writes it: after a switch, the new one.
+    assert.equal(shared(128, [crow({ kind: "switch", username: "carol.tw" })]), "我取得了第 128 張島民證明，表示這個帳號 @carol.tw 是台灣人。");
+    assert.equal(shared(128, [crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }), crow({ kind: "refresh", username: "alice" })]), "我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。");
+    // A card with no account on Threads has nothing to share there.
+    assert.deepEqual(doneView(done([crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" })], [])).shares, []);
   });
 
   test("the link shared carries the version of the card page's preview; the link for the profiles never does", () => {

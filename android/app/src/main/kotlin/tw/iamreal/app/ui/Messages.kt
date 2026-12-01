@@ -391,12 +391,16 @@ internal class Messages(private val c: Copy) {
     )
 
     /**
+     * A button of step 8 that opens [platform]'s composer with the text to share: [text], the sentence with the card's
+     * ordinal (or without a number when the answer had none) and the account the card declares on [platform], as the
+     * card writes it; the card's address goes on the line under it ([DoneView.shared]).
+     */
+    data class Share(val label: String, val platform: Presentation, val text: String)
+
+    /**
      * A button of step 6 that opens an account's profile: it says the short [label] ("打開 Threads"), so that it fits beside
      * "複製證明連結"; a screen reader is [told] the whole of it ("打開 @alice 的 Threads 個人檔案"). [address] is the profile's.
      */
-    /** A button of step 8 that opens [platform]'s composer with the text to share. */
-    data class Share(val label: String, val platform: Presentation)
-
     data class OpensProfile(val label: String, val told: String, val address: String)
 
     /** The button that opens the profile of an account on a platform the app knows; null for one it does not. */
@@ -476,13 +480,11 @@ internal class Messages(private val c: Copy) {
          * the invitation (card-proof.md, step 8).
          */
         val invite: String,
-        /** "分享到 Threads": one per platform the app knows. Each opens that platform's composer. */
-        val shares: List<Share>,
         /**
-         * What the share sheet gets before the card's address, on the line above it: the sentence with the card's
-         * ordinal, or without a number when the answer had none.
+         * "分享到 Threads": one per platform the app knows on which the card declares an account. Each opens that
+         * platform's composer; the share sheet beside them gets the first one's text.
          */
-        val shareText: String,
+        val shares: List<Share>,
         /** The version of the card page's link preview, from the answer; null when it had none. */
         val cardImageVersion: String?,
         /** done.mismatch, above everything: what the server recorded differs from what step 5 said. */
@@ -499,13 +501,13 @@ internal class Messages(private val c: Copy) {
         val rows: List<DoneRow>,
     ) {
         /**
-         * What sharing posts, to the platform's composer and to the share sheet alike: [shareText], and on the line
+         * What sharing posts, to the platform's composer and to the share sheet alike: [share]'s text, and on the line
          * under it the card's page [url] with the version of its link preview (`?v=`): an address that changes
          * whenever anything drawn on the card does, so that a platform which keeps previews by address shows the
          * card as it is now; [url] alone when the answer had no version (spec/records-response.md). Only this link
          * carries it: the one for the profiles is [url].
          */
-        fun shared(url: String): String = "$shareText\n" + if (cardImageVersion == null) url else "$url?v=$cardImageVersion"
+        fun shared(share: Share, url: String): String = "${share.text}\n" + if (cardImageVersion == null) url else "$url?v=$cardImageVersion"
     }
 
     fun done(d: CardProof.Done, single: String?): DoneView {
@@ -561,8 +563,13 @@ internal class Messages(private val c: Copy) {
             hung = c.say("done.hung", "open_proof" to openProof),
             invite = (d.answer.ordinal?.let { c.say("finish.ordinal", "ordinal" to thousands(it)) } ?: c.say("finish.thanks")) + c.say("finish.invite"),
             // The button names the platform, as the web's, and opens its composer (card-proof.md, "8. 完成和分享", app).
-            shares = Platforms.known.map { Share(c.say("done.share", "platform" to it.name), it) },
-            shareText = d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it)) } ?: c.say("done.share_text_unnumbered"),
+            shares = Platforms.known.mapNotNull { p ->
+                // The account the card declares on the platform: a card with none there has nothing to share on it.
+                d.accounts.firstOrNull { it.first == p.platform }?.let { (platform, username) ->
+                    val named = "account" to account(platform, username)
+                    Share(c.say("done.share", "platform" to p.name), p, d.answer.ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), named) } ?: c.say("done.share_text_unnumbered", named))
+                }
+            },
             cardImageVersion = d.answer.cardImageVersion,
             mismatch = if (mismatched) c.say("done.mismatch") else null,
             showRecord = mismatched,

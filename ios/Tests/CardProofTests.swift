@@ -379,9 +379,9 @@ final class CardProofTests: XCTestCase {
             "分享到 Threads", "用其他 app 分享", "上一步", "完成",
         ])
         await Snapshot.save(model, as: "8-done")
-        // Threads's composer, then the share sheet: the sentence and the card's page with its preview's version.
+        // Threads's composer, then the share sheet: the sentence, with the card's Threads account, and the card's page with its preview's version.
         let words = Copy(json: try Repository.data("design/copy/card-proof.json"))
-        let text = "\(words("done.share_text", ["ordinal": ordinal]))\n\(address.absoluteString)?v=\(version)"
+        let text = "\(words("done.share_text", ["ordinal": ordinal, "account": "@alice"]))\n\(address.absoluteString)?v=\(version)"
         try await press("分享到 Threads", in: model)
         let intent = try XCTUnwrap(opened.last.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
         XCTAssertEqual("\(intent.scheme ?? "")://\(intent.host ?? "")\(intent.path)", "https://www.threads.com/intent/post")

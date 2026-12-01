@@ -381,16 +381,25 @@ final class DoneScreenTests: XCTestCase {
             "https://www.threads.com/intent/post?text=%E6%88%91%E5%89%9B%E5%89%9B%E6%8F%9B%E4%BA%86%E7%AC%AC%201%2C284%20%E5%BC%B5%E5%B3%B6%E6%B0%91%E8%AD%89%E6%98%8E%E3%80%82%0Ahttps%3A%2F%2Fiamreal.tw%2Fp%2F7K2Q9FM4XD%20(!)")
     }
 
-    func testTheTextSuggestedForSharingTheOrdinalWithACommaEveryThreeDigitsOrTheSentenceWithoutANumber() {
+    func testTheTextSuggestedForSharingTheOrdinalWithACommaEveryThreeDigitsOrTheSentenceWithoutANumberAndTheThreadsAccount() {
         let expected = [row("threads", "refresh", "alice", current: "alice")]
-        let text = { (ordinal: Int?) in self.screens.shareText(self.done(expected, [self.recorded("threads", "refresh", "alice")], ordinal: ordinal)) }
-        XCTAssertEqual(text(1), "我取得了第 1 張島民證明，表示這個帳號是台灣人。")
-        XCTAssertEqual(text(999), "我取得了第 999 張島民證明，表示這個帳號是台灣人。")
-        XCTAssertEqual(text(1284), "我取得了第 1,284 張島民證明，表示這個帳號是台灣人。")
-        XCTAssertEqual(text(1_234_567), "我取得了第 1,234,567 張島民證明，表示這個帳號是台灣人。")
-        XCTAssertEqual(text(nil), "我取得了一張島民證明，表示這個帳號是台灣人。")
+        let text = { (ordinal: Int?) in self.screens.shareText(self.done(expected, [self.recorded("threads", "refresh", "alice")], ordinal: ordinal), on: "threads") }
+        XCTAssertEqual(text(1), "我取得了第 1 張島民證明，表示這個帳號 @alice 是台灣人。")
+        XCTAssertEqual(text(999), "我取得了第 999 張島民證明，表示這個帳號 @alice 是台灣人。")
+        XCTAssertEqual(text(1284), "我取得了第 1,284 張島民證明，表示這個帳號 @alice 是台灣人。")
+        XCTAssertEqual(text(1_234_567), "我取得了第 1,234,567 張島民證明，表示這個帳號 @alice 是台灣人。")
+        XCTAssertEqual(text(nil), "我取得了一張島民證明，表示這個帳號 @alice 是台灣人。")
         // Nothing of the answer told: no ordinal either.
-        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil)), "我取得了一張島民證明，表示這個帳號是台灣人。")
+        XCTAssertEqual(screens.shareText(done(expected, nil, seq: nil), on: "threads"), "我取得了一張島民證明，表示這個帳號 @alice 是台灣人。")
+        // The account this submission declares on Threads, as the card writes it: after a switch, the new one.
+        let switched = [row("threads", "switch", "carol.tw", current: "alice", previous: "alice")]
+        XCTAssertEqual(screens.shareText(done(switched, [recorded("threads", "switch", "carol.tw")]), on: "threads"), "我取得了第 128 張島民證明，表示這個帳號 @carol.tw 是台灣人。")
+        // A card with no account on Threads has nothing to share there, and step 8 no button to share.
+        let other = done([row("test-example", "refresh", "a-b", current: "a-b", known: false)], nil)
+        XCTAssertNil(screens.shareText(other, on: "threads"))
+        let screen = screens.finish(other, single: nil)
+        XCTAssertNil(screen.top)
+        XCTAssertNil(screen.beside)
     }
 
     /// The link shared carries the version of the card page's preview; the
@@ -398,12 +407,12 @@ final class DoneScreenTests: XCTestCase {
     func testTheLinkSharedCarriesTheVersionOfTheCardPagesPreview() throws {
         let expected = [row("threads", "refresh", "alice", current: "alice")]
         let page = try XCTUnwrap(URL(string: "https://iamreal.tw/p/7K2Q9FM4XD"))
-        let shared = { (version: String?, seq: Int?) in self.screens.shared(self.done(expected, [self.recorded("threads", "refresh", "alice")], seq: seq, version: version), page: page) }
-        XCTAssertEqual(shared("0a1b2c3d4e5f", 138), "我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=0a1b2c3d4e5f")
+        let shared = { (version: String?, seq: Int?) in self.screens.shared(self.done(expected, [self.recorded("threads", "refresh", "alice")], seq: seq, version: version), on: "threads", page: page) }
+        XCTAssertEqual(shared("0a1b2c3d4e5f", 138), "我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=0a1b2c3d4e5f")
         // The card's page has no image of its own, or the answer had no version: the card's page alone.
-        XCTAssertEqual(shared(nil, 138), "我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
+        XCTAssertEqual(shared(nil, 138), "我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
         // Nothing of the answer told.
-        XCTAssertEqual(shared(nil, nil), "我取得了一張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
+        XCTAssertEqual(shared(nil, nil), "我取得了一張島民證明，表示這個帳號 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD")
     }
 
     /// The titles of the last step, by what this card proof did (card-proof.md, step 8, the table).

@@ -64,7 +64,7 @@ class DoneViewTest {
         assertEquals("這是第 128 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。", view.invite)
         assertEquals(listOf("分享到 Threads"), view.shares.map { it.label })
         assertEquals(listOf("threads"), view.shares.map { it.platform.platform })
-        assertEquals("我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9", view.shared("https://iamreal.tw/p/7K2Q9FM4XD"))
+        assertEquals("我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9", view.shared(view.shares[0], "https://iamreal.tw/p/7K2Q9FM4XD"))
         assertEquals(listOf(false, false), listOf(view.withdrawAll, view.showRecord))
     }
 
@@ -107,23 +107,32 @@ class DoneViewTest {
     }
 
     @Test
-    fun `the text suggested for sharing, the card's ordinal with a comma every three digits, or the sentence without a number`() {
+    fun `the text suggested for sharing, the card's ordinal with a comma every three digits, or the sentence without a number, and the account the card declares on Threads`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
-        val text = { ordinal: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = ordinal), "Threads").shareText }
-        assertEquals("我取得了第 1 張島民證明，表示這個帳號是台灣人。", text(1))
-        assertEquals("我取得了第 999 張島民證明，表示這個帳號是台灣人。", text(999))
-        assertEquals("我取得了第 1,284 張島民證明，表示這個帳號是台灣人。", text(1284))
-        assertEquals("我取得了第 1,234,567 張島民證明，表示這個帳號是台灣人。", text(1234567))
-        assertEquals("我取得了一張島民證明，表示這個帳號是台灣人。", text(null))
+        val text = { ordinal: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = ordinal), "Threads").shares.single().text }
+        assertEquals("我取得了第 1 張島民證明，表示這個帳號 @alice 是台灣人。", text(1))
+        assertEquals("我取得了第 999 張島民證明，表示這個帳號 @alice 是台灣人。", text(999))
+        assertEquals("我取得了第 1,284 張島民證明，表示這個帳號 @alice 是台灣人。", text(1284))
+        assertEquals("我取得了第 1,234,567 張島民證明，表示這個帳號 @alice 是台灣人。", text(1234567))
+        assertEquals("我取得了一張島民證明，表示這個帳號 @alice 是台灣人。", text(null))
         // Nothing of the answer told: no ordinal either.
-        assertEquals("我取得了一張島民證明，表示這個帳號是台灣人。", messages.done(done(expected, null, seq = null), "Threads").shareText)
+        assertEquals("我取得了一張島民證明，表示這個帳號 @alice 是台灣人。", messages.done(done(expected, null, seq = null), "Threads").shares.single().text)
+        // The account this submission declares on Threads, as the card writes it: after a switch, the new one.
+        val switched = listOf(row("threads", "switch", "carol.tw", current = "alice", previous = "alice", switchesLeft = 4))
+        assertEquals("我取得了第 128 張島民證明，表示這個帳號 @carol.tw 是台灣人。", messages.done(done(switched, listOf(Recorded("threads", "switch", "carol.tw", 1))), "Threads").shares.single().text)
+        // With an account on a platform the app does not know too, the Threads one.
+        val two = listOf(row("test-example", "refresh", "a-b", current = "a-b", known = false), row("threads", "refresh", "alice", current = "alice"))
+        assertEquals("我取得了第 128 張島民證明，表示這個帳號 @alice 是台灣人。", messages.done(done(two, null), null).shares.single().text)
+        // A card with no account on Threads has nothing to share there.
+        val other = listOf(row("test-example", "refresh", "a-b", current = "a-b", known = false))
+        assertEquals(emptyList<Messages.Share>(), messages.done(done(other, null), null).shares)
     }
 
     @Test
     fun `the link shared carries the version of the card page's preview, and none when the answer had none`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
         val page = "https://iamreal.tw/p/7K2Q9FM4XD"
-        val shared = { version: String?, seq: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), seq = seq, version = version), "Threads").shared(page).lines()[1] }
+        val shared = { version: String?, seq: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), seq = seq, version = version), "Threads").let { it.shared(it.shares[0], page) }.lines()[1] }
         assertEquals("$page?v=0a1b2c3d4e5f", shared("0a1b2c3d4e5f", 138))
         // The card's page has no image of its own, or the answer had no version: the card's page alone.
         assertEquals(page, shared(null, 138))
