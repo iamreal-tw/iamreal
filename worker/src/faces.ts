@@ -32,7 +32,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -41,7 +41,7 @@ import { Canvas, type Pixels, png } from "./raster.ts";
 export const FACES_OBJECT = "faces";
 
 /** A face as a card is drawn with it (pages/proof-card.ts). */
-const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
+export const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
 
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
@@ -148,6 +148,12 @@ export class Faces extends DurableObject<Env> {
       if (face !== null && face.unlistedAt === null) return pictureFaceOf(face);
     }
     return null;
+  }
+
+  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). */
+  listed(code: string): PictureFace | null {
+    const face = this.#face(code);
+    return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
   }
 
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
@@ -315,6 +321,13 @@ async function putOnce(bucket: R2Bucket, key: string, body: Uint8Array): Promise
 export async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
   const canvas = new Canvas(PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT, [255, 255, 255]);
   canvas.picture(picture, 0, 0, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  return png(canvas);
+}
+
+/** The thumbnail of a face's picture, as the list of faces gives it (api.ts, `GET /api/v1/faces`): THUMBNAIL_WIDTH wide, a PNG, made from the copy the pages show. */
+export async function thumbnailOf(pageCopy: Pixels): Promise<Uint8Array> {
+  const canvas = new Canvas(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, [255, 255, 255]);
+  canvas.picture(pageCopy, 0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
   return png(canvas);
 }
 

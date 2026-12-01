@@ -6,7 +6,8 @@
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
 //   /faces/….png      the picture of a card's face, as the page of a card
-//                     shows it (faces.ts; README.md, "卡面的清單")
+//                     shows it (faces.ts; README.md, "卡面的清單"), and
+//                     its thumbnail, as the list of faces gives it (api.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
@@ -62,8 +63,9 @@ import { type Document, type Site, layout } from "./pages/layout.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
-import type { CardFaces } from "./card-faces.ts";
-import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "./face-list.ts";
+import { type CardFaces, withPicture } from "./card-faces.ts";
+import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, faceThumbnailPath } from "./face-list.ts";
+import { thumbnailOf } from "./faces.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
@@ -116,18 +118,13 @@ async function facesOfCards(parts: VisitorParts, cards: readonly { readonly scop
   }
 }
 
-/** `image` with its face's picture read, if the face is one (pages/card-image.ts, `CardImage`): the copy the pages show. */
-async function withPicture(parts: VisitorParts, image: CardImage): Promise<CardImage> {
-  if (!isPicture(image.face)) return image;
-  const { sha256 } = image.face;
-  let copy;
+/** `image` with its face's picture read (card-faces.ts, `withPicture`); a failure is `faces`. */
+async function picturedImage(parts: VisitorParts, image: CardImage): Promise<CardImage> {
   try {
-    copy = await parts.faces.pageCopy(sha256);
+    return await withPicture(parts.faces, image);
   } catch (e) {
     throw new Internal("faces", e);
   }
-  if (copy === null) throw new Internal("faces", new Error("a listed face's picture is not in the bucket"));
-  return { ...image, picture: await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT) };
 }
 
 /**
@@ -140,7 +137,7 @@ type Kind = "home" | "card" | "card_image" | "face_picture" | "account" | "proof
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
   if (CARD_IMAGE.test(pathname)) return "card_image";
-  if (FACE_PICTURE.test(pathname)) return "face_picture";
+  if (FACE_PICTURE.test(pathname) || FACE_THUMBNAIL.test(pathname)) return "face_picture";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -163,6 +160,9 @@ const CARD_IMAGE = /^\/p\/([^/]+)\/card\.png$/;
 
 /** The path of a face's picture as the page of a card shows it (pages/proof-card.ts, `facePicturePath`): /faces/<SHA-256>.png. */
 const FACE_PICTURE = /^\/faces\/([0-9a-f]{64})\.png$/;
+
+/** The path of a face's thumbnail, as the list of faces gives it (face-list.ts, `faceThumbnailPath`): /faces/<SHA-256>.360.png. */
+const FACE_THUMBNAIL = new RegExp(`^/faces/([0-9a-f]{64})\\.${THUMBNAIL_WIDTH}\\.png$`);
 
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
@@ -269,7 +269,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
     const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
     const hit = cache === null ? undefined : await cache.match(kept);
     if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
-    const png = await cardImagePng(await withPicture(parts, image));
+    const png = await cardImagePng(await picturedImage(parts, image));
     if (cache !== null) await cache.put(kept, new Response(png, { headers }));
     return { status: 200, headers, body: png };
   } catch (e) {
@@ -295,6 +295,38 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
   }
   if (copy === null) return page(site, 404, notFoundPage());
   return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, body: copy };
+}
+
+/**
+ * `GET /faces/<SHA-256>.360.png`: the thumbnail of a face, as the list of
+ * faces gives it (api.ts, `GET /api/v1/faces`): drawn from the copy the pages
+ * show when it is asked for, and never stored. What is at an address never
+ * changes, so any cache keeps it for a year, and this data centre's cache (the
+ * Cache API) too, so that it is drawn once there. One whose picture is not in
+ * the bucket is the 404 page.
+ */
+async function faceThumbnail(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
+  const sha256 = FACE_THUMBNAIL.exec(url.pathname)![1]!;
+  const headers = { "Content-Type": "image/png", "Cache-Control": FACE_CACHE };
+  const kept = new Request(`${url.origin}${faceThumbnailPath(sha256)}`);
+  const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
+  const hit = cache === null ? undefined : await cache.match(kept);
+  if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
+  let copy;
+  try {
+    copy = await parts.faces.pageCopy(sha256);
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+  if (copy === null) return page(site, 404, notFoundPage());
+  let png: Uint8Array;
+  try {
+    png = await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+  } catch (e) {
+    throw new Internal("render", e);
+  }
+  if (cache !== null) await cache.put(kept, new Response(png, { headers }));
+  return { status: 200, headers, body: png };
 }
 
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */
@@ -397,7 +429,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     } else if (kind === "home") answer = await home(site, parts);
     else if (kind === "card") answer = await card(site, parts, pathname);
     else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
-    else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
+    else if (kind === "face_picture") answer = FACE_THUMBNAIL.test(pathname) ? await faceThumbnail(site, parts, new URL(request.url)) : await facePicture(site, parts, pathname);
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);

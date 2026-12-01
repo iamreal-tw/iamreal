@@ -23,6 +23,17 @@ export const FACE_MOST_BYTES = 12 * 1024 * 1024;
 export const PAGE_COPY_WIDTH = 1200;
 export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
+/**
+ * The width of a face's thumbnail in the list of faces (api.ts, `GET
+ * /api/v1/faces`): a client shows three or four in a row on a phone, so
+ * about 120 points wide, at three pixels to a point.
+ */
+export const THUMBNAIL_WIDTH = 360;
+export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
+
+/** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
+export const faceThumbnailPath = (sha256: string): string => `/faces/${sha256}.${THUMBNAIL_WIDTH}.png`;
+
 /** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
 /** The key of the copy of it PAGE_COPY_WIDTH wide, which this object's code makes from it. */
