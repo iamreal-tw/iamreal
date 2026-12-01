@@ -16,8 +16,9 @@ import type { Document } from "./layout.ts";
 /** Where the developer document is: the one place the commitments to developers are written (docs/developers.md). */
 const DEVELOPER_DOCUMENT = "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md";
 
-/** Where the specification says what a record's `circuit` field is (spec/record.md) and what each circuit checks (spec/proof-verification.md), #711. */
+/** Where the specification says what a record's `circuit` field is (#711). */
 const SPEC_RECORD = "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md";
+/** Where the specification says what each circuit checks (#711). */
 const SPEC_PROOF_VERIFICATION = "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md";
 
 export function developersPage(): Document {
