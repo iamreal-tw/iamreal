@@ -12,7 +12,7 @@ import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
 import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
 import { DRAWING, cardImagePng } from "../src/pages/card-image.ts";
-import { ISLAND_FACE } from "../src/pages/proof-card.ts";
+import { ISLAND_FACE, proofCard } from "../src/pages/proof-card.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { createHash } from "node:crypto";
 import { WORKER_DIR } from "./build.ts";
@@ -426,7 +426,7 @@ describe("the page of a card", () => {
 });
 
 /** The sections of home.md the home page shows, in its order: the navigation bar and the foot are every page's. */
-const HOME_SECTIONS = ["導覽列", "第一屏", "為什麼", "不必公開你是誰", "一起能改變什麼", "常見問題", "結尾", "頁尾"];
+const HOME_SECTIONS = ["導覽列", "第一屏", "如何取得", "不必公開你是誰", "為什麼", "一起能改變什麼", "常見問題", "結尾", "頁尾"];
 
 /** The question of faq.md with this id and its answer, as lines of the page. */
 function homeQuestion(faq: ReturnType<typeof faqQuestions>, id: string): string[] {
@@ -486,18 +486,22 @@ describe("the home page", () => {
       "你今天換的這張證明，不只是給自己看的。",
       "怎麼換",
     );
+    // What #693 took out: the line under the old headline, the legend of the dots, what moved to /why only, and the
+    // sentence of the mechanism that said whose account it is.
+    notOnPage(page, "你每天看到的討論、動態，背後有多少是真正的台灣人？", "一則留言的帳號", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "持有者", "如何換");
 
     for (const [href, words] of [
       ["/proof-log", "看其他人的島民證明"],
       ["/proof", "更新我的島民證明"],
       ["/proof-log", "看一張島民證明的樣子"],
+      ["/why", "看完整的說明"],
       ["/faq", "更多常見問題"],
-      ["/hang", "用你的帳號承認這張證明"],
+      ["/hang", "放到 Threads 個人檔案上"],
     ]) {
       assert.match(page, new RegExp(`<a (class="[^"]*" )?href="${href}"( data-count="start_card_proof")?>${words}</a>`), `the page links ${words} to ${href}`);
     }
     // The one main action, on the first screen and at the end.
-    assert.equal(page.split('<a class="button big" href="/proof" data-count="start_card_proof">我要換島民證明</a>').length - 1, 2);
+    assert.equal(page.split('<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>').length - 1, 2);
     // The eight questions fold, each its own <details>, in home.md's order.
     const ids = codeBlocks(copySection("home.md", "常見問題"))[1]!;
     const summaries = [...page.matchAll(/<details><summary>([^<]*)<\/summary>/g)].map((m) => m[1]);
@@ -508,22 +512,56 @@ describe("the home page", () => {
     assert.equal(squash(visibleText(page)).split(squash(needs())).length - 1, 1);
     assert.ok(block("home.md", "第一屏").includes("〈需要什麼〉"));
 
-    // Each figure: one sentence for a screen reader, its dots hidden from it.
+    // Each figure: one sentence for a screen reader, what is drawn hidden from it.
     for (const [section, n] of [["第一屏", 1], ["不必公開你是誰", 1], ["一起能改變什麼", 2]] as const) {
       const said = block("home.md", section, n);
       assert.equal(said.length, 1, `home.md ${section}: a figure's one sentence`);
       assert.ok(page.includes(`<figcaption class="sr">${said[0]}</figcaption>`), `${section}: the figure says ${said[0]}`);
     }
-    const svgs = [...page.slice(page.indexOf("<main>")).matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
-    assert.ok(svgs.length >= 3, "the dots are drawn");
-    for (const svg of svgs) assert.match(svg, /aria-hidden="true"/, "a screen reader does not read the dots");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    const svgs = [...main.matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
+    assert.ok(svgs.length >= 3, "the card's faces and the dots are drawn");
+    for (const svg of svgs) assert.match(svg, /aria-hidden="true"/, "a screen reader does not read the drawings");
 
     const { title, site, summary } = previewOf("home.md", "連結被貼出去時的預覽");
     assert.equal(firstMatch(TITLE_TAG, page), "島民證明｜iamreal.tw");
     assert.ok(copySection("home.md", "連結被貼出去時的預覽").includes("`島民證明｜iamreal.tw`"), "home.md gives the <title>");
     assert.deepEqual([firstMatch(OG_TITLE, page), firstMatch(OG_SITE, page), firstMatch(OG_DESCRIPTION, page)], [title, site, summary]);
     const first = copyLines(block("home.md", "第一屏"));
-    assert.equal(summary, first[1]! + first[2]! + first[3]!, "the summary is the headline and the first line under it");
+    assert.equal(summary, `${first[1]!}${first[2]!}。${first[3]!.slice(0, first[3]!.indexOf("。") + 1)}`, "the summary is the headline and the first sentence under it");
+  });
+
+  test("the first screen: the brand line above the headline; a profile on Threads with nothing beside its account, its link joined to the island proof card of the page of a card", async () => {
+    await homeWorld();
+    const { page } = await getPage(worker, "/");
+    const first = copyLines(block("home.md", "第一屏"));
+    const hero = /<section class="hero">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    assert.ok(hero.includes(`<p class="kicker brand">${first[0]}</p>\n<h1 class="headline"><span class="line">${first[1]}</span><span class="line">${first[2]}</span></h1>`), "the brand line, then the headline in its two lines");
+    // The card is the component of the page of a card (src/pages/proof-card.ts), with home.md's fixed example.
+    const [, , , account, checked, , ordinalLine] = copyLines(block("home.md", "第一屏", 3));
+    const card = proofCard({ account: account!.slice(1), checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: Number(/\d+/.exec(ordinalLine!)![0]) }).text;
+    assert.deepEqual([account, checked!.slice(0, 10), ordinalLine], ["@alice", "2026-11-06", "第 128 張"]);
+    assert.ok(hero.includes(card), "the first screen draws the card with proofCard");
+    // The profile: the account alone on its line, no mark in the profile; the link is this site's address of the example card.
+    const profile = /<div class="profile">([\s\S]*?)<\/div>\n<span class="join">/.exec(hero)?.[1] ?? "";
+    assert.ok(profile.includes('<span class="handle">@alice</span>'), "the account, with nothing after it");
+    assert.ok(!/<svg|tick|✓|✔|☑/.test(profile), "no mark in the profile");
+    assert.ok(profile.includes(`${testSiteCardAddress("7K2Q9FM4XD")}</p>`), "the link under the bio is the card's address on this site");
+    // The whole drawing is hidden from a screen reader, which is told the figure's one sentence instead.
+    assert.match(hero, /<figure class="hero-figure">\n<figcaption class="sr">[^<]*<\/figcaption>\n<div class="drawing" aria-hidden="true">/);
+    // Nothing of the first screen moves, and it has no dots of its own any more.
+    assert.ok(!hero.includes("pulse") && !hero.includes("dot-field") && !hero.includes("legend"));
+  });
+
+  test("outside 常見問題, the home page has none of the words GLOSSARY.md keeps off it", async () => {
+    await homeWorld();
+    const { page } = await getPage(worker, "/");
+    const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
+    const qa = /<section class="qa">[\s\S]*?<\/section>/.exec(main)?.[0] ?? "";
+    assert.ok(qa.length > 0);
+    // 監護宣告 is the law's word for a guardianship order, not the project's 宣告.
+    const text = squash(visibleText(main.replace(qa, ""))).replaceAll("未受監護宣告", "");
+    for (const word of ["換一張", "要換", "換給", "換過", "宣告", "宣稱", "過卡", "掛上", "掛到", "零知識證明", "證明紀錄", "名額", "收回", "更換", "卡片只能"]) assert.ok(!text.includes(word), `the home page does not write ${word}`);
   });
 
   test("the two numbers follow the proof log: a declaration, a withdrawal, and a last card proof 90 and 91 days ago", async () => {
@@ -534,9 +572,9 @@ describe("the home page", () => {
       const text = visibleText(page).replace(/\s+/g, " ");
       // The ratio bar: as long as the first number, its filled part the second (home.md, 一起能改變什麼).
       const filled = /<svg class="ratio"[^>]*>.*?<rect class="part" width="([^"]*)"/s.exec(page)?.[1] ?? "";
-      return [/現在有 ([\d,]+) 張島民證明/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內過卡/.exec(text)?.[1] ?? "", filled];
+      return [/現在有 ([\d,]+) 張島民證明寫著 Threads 帳號/.exec(text)?.[1] ?? "", /其中 ([\d,]+) 張在過去三個月內用自然人憑證確認過/.exec(text)?.[1] ?? "", filled];
     };
-    wantLines((await getPage(worker, "/")).page, ["現在有 0 張島民證明", "其中 0 張在過去三個月內過卡"]);
+    wantLines((await getPage(worker, "/")).page, ["現在有 0 張島民證明寫著 Threads 帳號", "其中 0 張在過去三個月內用自然人憑證確認過"]);
     // No card yet: the bar is all track.
     assert.deepEqual(await numbers(), ["0", "0", "0%"]);
     const a = newCard();
@@ -553,30 +591,6 @@ describe("the home page", () => {
     assert.deepEqual(await numbers(), ["1", "1", "100%"]);
     await worker.setClock(new Date(START.getTime() + 90 * DAY_MS + 12 * 3600 * 1000));
     assert.deepEqual(await numbers(), ["1", "0", "0%"]);
-  });
-
-  test("the first screen's dots: the 15 placed by hand and 你 where they were; from column 32 to 119, teal dots in every 8 columns, at most one in each block of 8 by 7", async () => {
-    // #335, 首頁: the dots of the final design stay; a wide window shows teal dots at its right too.
-    await homeWorld();
-    const placed = [[9, 4], [21, 6], [30, 9], [11, 13], [26, 2], [17, 17], [31, 19], [8, 23], [23, 24], [28, 29], [11, 31], [19, 34], [30, 35], [4, 8], [20, 12]];
-    /** The column and row of each dot of the first screen (design/tokens.json, --dot-pitch: 18px, the first at 9). */
-    const heroDots = async (): Promise<{ proof: number[][]; you: number[][] }> => {
-      const { page } = await getPage(worker, "/");
-      const svg = /<figure class="hero-field">[\s\S]*?<svg[^>]*>([\s\S]*?)<\/svg>/.exec(page)?.[1] ?? "";
-      const cells = (cls: string): number[][] =>
-        [...svg.matchAll(new RegExp(`<circle class="${cls}" cx="(\\d+)" cy="(\\d+)"`, "g"))].map((m) => [(Number(m[1]) - 9) / 18, (Number(m[2]) - 9) / 18]);
-      return { proof: cells("proof"), you: cells("you") };
-    };
-    const { proof, you } = await heroDots();
-    assert.deepEqual(you, [[14, 11]], "你");
-    const byHand = proof.filter(([c]) => c! < 32);
-    assert.deepEqual(byHand, placed, "the dots placed by hand");
-    const added = proof.filter(([c]) => c! >= 32);
-    // A wide first screen is 691px high (design/screens/home-desktop.png): rows 0 to 37 show whole, none is cut by its lower edge.
-    for (const [c, r] of added) assert.ok(Number.isInteger(c) && Number.isInteger(r) && c! <= 119 && r! >= 0 && r! <= 37, `a dot on the grid, from column 32 to 119, row 0 to 37: ${c}, ${r}`);
-    for (let band = 32; band < 120; band += 8) assert.ok(added.some(([c]) => c! >= band && c! < band + 8), `a teal dot in columns ${band} to ${band + 7}`);
-    const blocks = added.map(([c, r]) => `${Math.floor((c! - 32) / 8)},${Math.floor(r! / 7)}`);
-    assert.equal(new Set(blocks).size, blocks.length, "at most one dot in each block of 8 columns by 7 rows");
   });
 
   test("a number above 999 is written with a comma", async () => {

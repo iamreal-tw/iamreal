@@ -155,7 +155,7 @@ function page(site: Site, status: number, document: Document, counted?: Document
 async function home(site: Site, parts: VisitorParts): Promise<Answer> {
   const numbers = await ask(() => parts.pageData.counts(PLATFORM));
   try {
-    return page(site, 200, homePage(numbers), { page: "home" });
+    return page(site, 200, homePage(site, numbers), { page: "home" });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
