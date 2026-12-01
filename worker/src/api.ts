@@ -38,7 +38,7 @@ import { type CountedSubmission, ballotEntryOf, entryOf, writeEntry } from "./co
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
-import { readStrings } from "./json.ts";
+import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { ballotVerifies, recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
@@ -613,33 +613,93 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
+ * The cards a short ID resolves to that have an account on Threads, in
+ * ascending order of scoped ID, each as the link preview of a page of that
+ * card alone draws it (pages/proof.ts, `cardImageOf`), with the face it is
+ * drawn with now; and the date of today. A card withdrawn from every
+ * account is left out: there is no card to draw.
+ */
+async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; today: Day }> {
+  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
+  const cards: { image: CardImage; scopedId: string }[] = [];
+  for (const card of found.cards) {
+    const face = await askFaces(async () => (await faces.shown(await faces.chosen(card.scopedId))) ?? ISLAND_FACE);
+    const image = cardImageOf({ ...found, cards: [card] }, new Map([[card.scopedId, face]]));
+    if (image !== null) cards.push({ image, scopedId: card.scopedId });
+  }
+  return { cards, today: found.today };
+}
+
+/**
  * `POST /api/v1/card-page`: what the card page of a short ID says now, as an
- * app keeps it (#736, 定了的, 6): the account on Threads, the ordinal, the
- * last card proof, the face it is drawn with (null for the one the server
- * draws itself) and the version of its link preview; and the card's records
- * of today out of the daily limit, which the page of faces says before a
- * card is read (#736, 定了的, 23). The short ID is in the body and never in
- * the address, as for a preview.
+ * app keeps it (#736, 定了的, 6): of each card it lists with an account on
+ * Threads, the account, the ordinal, the last card proof, the face it is
+ * drawn with (null for the one the server draws itself), the version of its
+ * image (`card-image`) and the card's records of today; and the daily
+ * limit, which the page of faces says before a card is read (#736, 定了的,
+ * 23). Every card: a short ID is not certain to be one card's (GLOSSARY.md,
+ * 短編號), and the app keeps the one of its ordinal (#732). The short ID is
+ * in the body and never in the address, as for a preview.
  */
 async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const { kind, dailyLimit } = settings(env);
   const fields = await readShortIdBody(request, ["short_id"]);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const card = await cardPageOf(env, faces, fields.short_id);
-  if (card === null) return fail(404, "proof_unknown");
-  const { words, face } = card.image;
-  const listed = isPicture(face) ? (await askFaces(() => faces.now())).faces.find((f) => f.code === face.name) : undefined;
-  const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
-  return ok({
-    account: words.account,
-    ordinal: words.ordinal,
-    last_card_proof: formatDay(words.checkedOn),
-    face: listed === undefined ? null : faceJson(listed),
-    card_image_version: await cardImageVersion(card.image),
-    proofs_today: words.checkedOn === card.today ? proofsOnLastDate : 0,
-    daily_limit: dailyLimit,
-  });
+  const { cards, today } = await drawnCardsOf(env, faces, fields.short_id);
+  if (cards.length === 0) return fail(404, "proof_unknown");
+  const list = cards.some((c) => isPicture(c.image.face)) ? (await askFaces(() => faces.now())).faces : [];
+  const out = [];
+  for (const { image, scopedId } of cards) {
+    const { words, face } = image;
+    const listed = isPicture(face) ? list.find((f) => f.code === face.name) : undefined;
+    const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), scopedId));
+    out.push({
+      account: words.account,
+      ordinal: words.ordinal,
+      last_card_proof: formatDay(words.checkedOn),
+      face: listed === undefined ? null : faceJson(listed),
+      card_image_version: await cardImageVersion(image),
+      proofs_today: words.checkedOn === today ? proofsOnLastDate : 0,
+    });
+  }
+  return ok({ cards: out, daily_limit: dailyLimit });
+}
+
+/**
+ * The body of `card-image`: exactly `short_id`, a short ID in its one
+ * spelling, and `ordinal`, a whole number from 1. Null for anything else,
+ * which is `malformed`.
+ */
+async function readCardImageBody(request: Request): Promise<{ short_id: string; ordinal: number } | null> {
+  const text = await readBody(request);
+  const v = text === null ? undefined : parseJson(text);
+  if (!(v instanceof Map) || v.size !== 2) return null;
+  const short = v.get("short_id");
+  const ordinal = v.get("ordinal");
+  if (typeof short !== "string" || readShortIdInUrl(short) !== short) return null;
+  if (typeof ordinal !== "number" || !Number.isSafeInteger(ordinal) || ordinal < 1) return null;
+  return { short_id: short, ordinal };
+}
+
+/**
+ * `POST /api/v1/card-image`: the image of one card of a short ID as it is
+ * drawn now, the card of that ordinal: the image the card page's link
+ * preview is when the short ID is that card's alone, which an app keeps on
+ * the phone to show the card (#736, 定了的, 6; ADR-0016). The short ID is in
+ * the body and never in the address, as for a preview. Nothing is written
+ * and nothing is kept.
+ */
+async function postCardImage(request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  const fields = await readCardImageBody(request);
+  if (fields === null) return MALFORMED;
+  const faces = cardFacesOf(env);
+  const { cards } = await drawnCardsOf(env, faces, fields.short_id);
+  const card = cards.find((c) => c.image.words.ordinal === fields.ordinal);
+  if (card === undefined) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, card.image));
+  return { status: 200, body: undefined, image: await cardImagePng(image) };
 }
 
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
@@ -661,7 +721,8 @@ interface Endpoint {
    * (ADR-0032): a page sends several for one card proof. Feedback is one
    * too (ADR-0041): each is stored, and for 90 days. A face's preview and a
    * card page each have their own (#687, ADR-0026's third layer): a preview
-   * draws an image, and neither is to slow a card proof down.
+   * draws an image, and neither is to slow a card proof down. A card's image
+   * (`card-image`) draws one too, and is counted with the previews.
    */
   readonly rate: RateClass;
   readonly handle: (request: Request, env: Env, parts: ApiParts, notes: Notes) => Promise<Reply>;
@@ -680,6 +741,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
   ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
   ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],
+  ["/api/v1/card-image", { method: "POST", rate: "face_previews", handle: postCardImage }],
 ]);
 
 /** Whether the API answers for this path: everything under /api/. */
