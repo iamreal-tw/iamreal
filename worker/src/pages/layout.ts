@@ -125,8 +125,15 @@ export const LOGO = (() => {
   );
 })();
 
-/** home.md's 〈需要什麼〉: the one place it is written. The home page shows it once (第一屏). */
-export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；或讀卡機和電腦。";
+/**
+ * home.md's 〈兩行介紹〉, what an island proof is, in its two lines: the one
+ * place they are written. The home page shows them under the first screen's
+ * drawing; the page of a card is to show them in its 這是什麼？ (#716).
+ */
+export const INTRO = [
+  "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人。不是 Threads 或政府發的認證。",
+  "一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。",
+] as const;
 
 /** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page, and its one button. */
 const NAV_LINKS = html`<a href="/why">為什麼需要島民證明</a>
