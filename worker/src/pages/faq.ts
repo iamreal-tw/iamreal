@@ -1,6 +1,6 @@
 // The questions and answers of design/copy/faq.md, each written once: the
 // FAQ page (/faq) has every one, in 最多人問的 or under its category, the home
-// page some (design/copy/home.md, 常見問題). The markup is the Go backend's
+// page the ones design/copy/home.md (常見問題) lists. The markup is the Go backend's
 // (e159ab9:server/pages/templates/faq.html, faq-answers.html). A blank line in
 // faq.md is a new paragraph; its lines that start with · are a list.
 import { Html, html } from "./html.ts";
@@ -14,7 +14,7 @@ export interface Question {
 }
 
 /**
- * One question as CATEGORIES writes it: its answer, or for an answer that says
+ * One question as MOST_ASKED and CATEGORIES write it: its answer, or for an answer that says
  * something of the site it is on, how it is written with that.
  */
 interface Entry {

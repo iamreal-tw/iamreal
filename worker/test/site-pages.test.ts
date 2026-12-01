@@ -63,7 +63,7 @@ describe("the FAQ", () => {
     wantLines(page, [...want, ...button, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + button.map(squash).join("") + foot.map(squash).join("")), "nothing between the last answer and the button, the button and the foot");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.ok(main.includes('<p class="ask"><a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a></p>\n</div>'), "the button, to a card proof as the bar's is, after the last question");
+    assert.ok(main.includes(`<p class="ask"><a class="button big" href="/proof" data-count="start_card_proof">${button[0]}</a></p>\n</div>`), "the button, to a card proof as the bar's is, after the last question");
 
     // Each question a <details> with its id, the question its <summary>, which opens and closes it without a script and
     // from the keyboard. 最多人問的 open when the page opens; every other question folded, as the home page's are (faq.md, at the
