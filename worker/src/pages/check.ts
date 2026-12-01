@@ -90,7 +90,7 @@ ${domainRow(html`ia<mark>rn</mark>real.tw`, "rn 看起來像 m")}`,
 </ol>
 <section class="date">
 <h2>再看一眼日期</h2>
-${sketch("confirmed", "島民證明頁上的日期（示意）", "島民證明頁上的一行：上次用自然人憑證確認是 12 天前。", html`<p class="date-line">上次用自然人憑證確認：<mark>12 天前</mark></p>`)}
+${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證確認是 12 天前。", html`<p class="date-line">上次用自然人憑證確認：<mark>12 天前</mark></p>`)}
 <p>隔得越久，越不知道那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證確認一次。</p>
 </section>
 <section class="limits">
