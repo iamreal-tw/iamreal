@@ -18,8 +18,8 @@
 // unreadable; a character half of which is on something as light as itself
 // comes out near the middle and fails.
 import { parseDay } from "iamreal-protocol/date.ts";
-import { TOKENS, type WordBlock, drawCardImage } from "./pages/card-image.ts";
-import { LIGHT_MARK, type PictureFace } from "./pages/proof-card.ts";
+import { REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "./pages/card-image.ts";
+import type { PictureFace } from "./pages/proof-card.ts";
 import { type Outline, type Pixels, colour } from "./raster.ts";
 
 /** The least contrast between the words and the face: WCAG's for text. */
@@ -58,7 +58,7 @@ const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.
  */
 export function faceContrast(face: PictureFace, picture: Pixels): BlockContrast[] {
   const ink = colour(face.ink === "dark" ? TOKENS["--ink"] : TOKENS["--bg"]);
-  const island = face.ink === "dark" ? ink : colour(LIGHT_MARK.island);
+  const island = face.ink === "dark" ? ink : colour(REVERSED_MARK.island);
   const least = new Map<WordBlock, BlockContrast>();
   for (const account of CHECK_ACCOUNTS) {
     const shapes: { block: WordBlock; outlines: readonly Outline[] }[] = [];

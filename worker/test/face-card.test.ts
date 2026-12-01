@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } from "../src/face-check.ts";
-import { type CardImage, DRAWING, TOKENS, type WordBlock, drawCardImage } from "../src/pages/card-image.ts";
-import { ISLAND_FACE, LIGHT_MARK, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
+import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "../src/pages/card-image.ts";
+import { ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -84,10 +84,10 @@ test("the link preview of a picture: the picture in the card's rounded corners, 
   const light = picture(LIGHT_FIELD);
   const lit = drawCardImage(image(face("dark", true), light), { words: false });
   assert.ok(luma(lit, left + 30, bottom - 30) > luma(drawCardImage(image(face("dark", false), light), { words: false }), left + 30, bottom - 30), "lighter at the bottom left");
-  // The words: white on a face of white words, with the mark of LIGHT_MARK; ink on one of ink words, with the page's mark.
+  // The words: white on a face of white words, with the mark of REVERSED_MARK; ink on one of ink words, with the page's mark.
   const written = drawCardImage(image(face("light", true), dark));
   assert.ok(count(written, TOKENS["--bg"]) - count(shaded, TOKENS["--bg"]) > 1000, "white words");
-  assert.ok(count(written, LIGHT_MARK.card) > 100 && count(written, LIGHT_MARK.island) > 20, "the mark of a face of white words");
+  assert.ok(count(written, REVERSED_MARK.card) > 100 && count(written, REVERSED_MARK.island) > 20, "the mark of a face of white words");
   assert.equal(count(written, TOKENS["--you"]), 0);
   const inked = drawCardImage(image(face("dark", true), light));
   assert.ok(count(inked, TOKENS["--ink"]) > 1000 && count(inked, TOKENS["--you"]) > 100, "ink words and the page's mark");
@@ -139,8 +139,8 @@ test("the shade and the mark of a face of white words are design/tokens.json's, 
     const { colour, low, top } = SHADES[ink];
     assert.equal(tokens[`--card-shade-${ink}`], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
   }
-  assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [LIGHT_MARK.card, LIGHT_MARK.chip, LIGHT_MARK.island]);
-  assert.equal(LIGHT_MARK.around, LIGHT_MARK.chip, "the line around the island is the chip's colour");
+  assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [REVERSED_MARK.card, REVERSED_MARK.chip, REVERSED_MARK.island]);
+  assert.equal(REVERSED_MARK.around, REVERSED_MARK.chip, "the line around the island is the chip's colour");
   const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
   for (const rule of [
     ".proof-card.ink-light .shade { background: var(--card-shade-light); }",

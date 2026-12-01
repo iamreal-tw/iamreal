@@ -4267,7 +4267,7 @@ body.proof .stale {
   background: var(--card-shade-dark);
 }
 
-/* The mark on a face of white words (proof-card.ts, LIGHT_MARK): a light island, a lighter red card, a near-black chip
+/* The mark on a face of white words (src/pages/card-image.ts, REVERSED_MARK): a light island, a lighter red card, a near-black chip
    and line around the island. */
 .proof-card.ink-light .logo-card-body {
   fill: var(--mark-light-card);

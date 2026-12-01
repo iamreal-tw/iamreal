@@ -25,6 +25,8 @@ Apache License 2.0，見 `LICENSE`。
 
 `design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
 
+卡面的圖檔不在這個程式庫裡。由作者投稿的卡面適用給作者的條款（`design/face-terms.md`），不適用這個授權；公開的卡面清單檔會標明每一張卡面適用哪一種授權。第一批的十張卡面以 AI 繪製，適用這個授權。
+
 ## 致謝
 
 - 標題用的字型是[源流明體 TW](https://github.com/ButTaiwan/genryu-font)（GenRyuMin2 TW），柯志杰（ButTaiwan）製作，以 SIL Open Font License 1.1 授權。這裡用的是粗（B）一個字重的子集，授權和來源寫在 `design/fonts/`。

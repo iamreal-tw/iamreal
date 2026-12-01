@@ -76,14 +76,6 @@ export const SHADES = {
 /** Where the low shade's ellipse ends and its two stops are, and where the top one ends: the numbers of the gradients above. */
 export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], topEnds: 0.3 } as const;
 
-/**
- * The mark's colours on a face of white words (#687, 定了的, 14): the island
- * a light solid, the card a lighter red, the chip and the line around the
- * island near black (design/tokens.json, --mark-light-*). On a face of ink
- * words they are the page's (layout.ts, LOGO; pages.css, .logo-*).
- */
-export const LIGHT_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
-
 /** The island's outline, in its own coordinates: the corners of ISLAND_PATH (moves and lines only). */
 export function islandOutline(): { x: number; y: number }[] {
   return [...ISLAND_PATH.matchAll(/[ML]\s*([\d.]+)\s+([\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
