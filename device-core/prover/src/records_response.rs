@@ -28,12 +28,23 @@ pub struct Answer {
     pub record_hash: String,
     /// The card's ordinal; `None` when it is not a count of at least 1.
     pub ordinal: Option<u64>,
+    /// The version of the card page's link preview, for the link the app
+    /// suggests for sharing; `None` when it is not 1 to 64 of `0-9a-f`.
+    pub card_image_version: Option<String>,
     /// `None`: the kinds are unknown.
     pub kinds: Option<Vec<PlatformKind>>,
 }
 
+fn is_lower_hex(s: &str) -> bool {
+    s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn is_record_hash(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+    s.len() == 64 && is_lower_hex(s)
+}
+
+fn is_card_image_version(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && is_lower_hex(s)
 }
 
 /// A list with one entry per platform: every element has a platform ID, a
@@ -77,6 +88,11 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         .get("ordinal")
         .and_then(Json::as_count)
         .filter(|ordinal| *ordinal >= 1);
+    let card_image_version = body
+        .get("card_image_version")
+        .and_then(Json::as_str)
+        .filter(|version| is_card_image_version(version))
+        .map(str::to_owned);
     let kinds = body
         .get("kinds")
         .and_then(Json::as_array)
@@ -86,6 +102,7 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         seq,
         record_hash: record_hash.to_owned(),
         ordinal,
+        card_image_version,
         kinds,
     })
 }

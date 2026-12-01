@@ -39,6 +39,7 @@ import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declara
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
@@ -314,6 +315,13 @@ export interface Accepted {
   readonly ordinal: number;
   /** In ascending order of platform; at least one. */
   readonly kinds: readonly AcceptedKind[];
+  /**
+   * What the page of the card's short ID is drawn from once the record is
+   * applied (page-data.ts, `pageCards`), for the version of its link
+   * preview (api.ts); null when the record is not in the scope the pages
+   * show.
+   */
+  readonly page: CardsOfShortId | null;
 }
 
 /** What `accept` answers: the record that was written, or why none was. */
@@ -885,6 +893,8 @@ export class ProofLog extends DurableObject<Env> {
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
         kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
+        // As pageCards reads it, in the views the record leaves.
+        page: record.scopeString === scopeOf(this.settings.kind) ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
       };
     });
     return { outcome: "written", record: written };
@@ -931,7 +941,12 @@ export class ProofLog extends DurableObject<Env> {
   /** The cards of a short ID in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
   pageCards(shortId: string): CardsOfShortId {
     this.#checkViews();
-    return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), shortId) };
+    return this.#cardsOfShortId(shortId);
+  }
+
+  /** What `pageCards` answers, read from the views as they are: the page of a card, and the version of its preview in a record's answer (api.ts). */
+  #cardsOfShortId(short: string): CardsOfShortId {
+    return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), short) };
   }
 
   /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */

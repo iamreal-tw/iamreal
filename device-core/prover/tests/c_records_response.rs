@@ -41,7 +41,7 @@ fn first() -> String {
 }
 
 fn nothing() -> Value {
-    json!({"seq": null, "record_hash": null, "ordinal": null, "kinds": null, "mismatches": []})
+    json!({"seq": null, "record_hash": null, "ordinal": null, "card_image_version": null, "kinds": null, "mismatches": []})
 }
 
 /// Every case of spec/vectors/records-response.json.
@@ -50,7 +50,8 @@ fn every_case_of_the_vectors() {
     let v = vectors("records-response.json");
     let cases = v["cases"].as_array().unwrap();
     assert!(cases.len() >= 91);
-    let (mut nothing_told, mut kinds_unknown, mut differ, mut no_ordinal) = (0, 0, 0, 0);
+    let (mut nothing_told, mut kinds_unknown, mut differ, mut no_ordinal, mut no_version) =
+        (0, 0, 0, 0, 0);
     for c in cases {
         let name = text(c, "name");
         let got = response(text(c, "body").as_bytes(), c["rows"].to_string().as_bytes());
@@ -63,6 +64,9 @@ fn every_case_of_the_vectors() {
         if result["ordinal"].is_null() {
             no_ordinal += 1;
         }
+        if result["card_image_version"].is_null() {
+            no_version += 1;
+        }
         if result["kinds"].is_null() {
             kinds_unknown += 1;
         } else if !result["mismatches"].as_array().unwrap().is_empty() {
@@ -70,8 +74,12 @@ fn every_case_of_the_vectors() {
         }
     }
     assert!(
-        nothing_told >= 20 && kinds_unknown >= 20 && differ >= 8 && no_ordinal >= 10,
-        "{nothing_told} with nothing told, {kinds_unknown} with the kinds unknown, {differ} that differ, {no_ordinal} without an ordinal"
+        nothing_told >= 20
+            && kinds_unknown >= 20
+            && differ >= 8
+            && no_ordinal >= 10
+            && no_version >= 8,
+        "{nothing_told} with nothing told, {kinds_unknown} with the kinds unknown, {differ} that differ, {no_ordinal} without an ordinal, {no_version} without a version"
     );
 }
 

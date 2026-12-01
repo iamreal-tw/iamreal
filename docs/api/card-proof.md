@@ -288,7 +288,7 @@ Submits one card proof: the card's whole list of accounts.
 - Response `201`:
 
   ```
-  {"seq":138,"record_hash":"…","ordinal":42,"kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}
+  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}
   ```
 
   `ordinal` is the card's ordinal once the record is applied: the place of
@@ -297,6 +297,14 @@ Submits one card proof: the card's whole list of accounts.
   ordinal"). It is the same for every record of the card: this record gives
   it only when it is the card's first. Anyone computes it again from the
   proof log.
+
+  `card_image_version` is the version in the address of the image the
+  page of the card's short ID has as its link preview, once the record is
+  applied (`/p/<short ID>/card.png?v=…`; `worker/README.md`,
+  "每一張島民證明的預覽圖"): the page asked right after this answer has
+  the same. It is null when that page has no image of its own: the card
+  declares no Threads account, or the short ID resolves to more than one
+  card.
 
   `kinds` has one entry for every platform on which the record has a kind
   ([`spec/record-rules.md`](../../spec/record-rules.md)), in ascending order
@@ -308,16 +316,23 @@ Submits one card proof: the card's whole list of accounts.
   applied (after a withdrawal, the cards that still declare it). The same
   `username` on another platform is another account and is not counted.
 
-  The link the device suggests is the page of the card, by its short ID
+  The link the device asks the cardholder to put on a profile is the page
+  of the card, by its short ID
   ([`spec/scoped-id.md`](../../spec/scoped-id.md)); it does not depend on
   this response. The device uses `kinds` to tell the cardholder what was
   recorded, `account_cards` only to say whether other cards declare the
-  same account, and `ordinal` only in the text it suggests for sharing the
-  link. A wrong number cannot identify the cardholder. A device
+  same account, `ordinal` only in the text it suggests for sharing the
+  link, and `card_image_version` only in the link it suggests for sharing,
+  as `?v=` after the card's page: the address changes whenever anything
+  drawn on the card does, so a platform that keeps previews by address
+  fetches the preview again then; when nothing drawn changed, the address
+  is the one shared before, and the preview it kept draws the same card. A wrong number or
+  version cannot identify the cardholder. A device
   that cannot read `kinds` or `account_cards`, or gets a `kind` it does not
   know, treats them as unknown and says only that the list was recorded:
   the record is in the proof log by then. A device that cannot read
-  `ordinal` suggests the text without a number.
+  `ordinal` suggests the text without a number; one that cannot read
+  `card_image_version` suggests the card's page without `?v=`.
   [`spec/records-response.md`](../../spec/records-response.md) defines how
   the device reads this response and how it compares `kinds` with what its
   confirmation screen said, so that every client tells the same.
