@@ -19,7 +19,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
     case "code":
       return {
         subject: "島民證明設計師後台的驗證碼",
-        text: `你的驗證碼是 ${mail.code}，10 分鐘內有效。\n\n請在設計師後台輸入驗證碼的那一頁輸入這組驗證碼。如果那一頁已經關掉，請到 ${studio}/login 重新寄送驗證碼。\n\n如果你沒有要註冊或登入，請忽略這封信。沒有這組驗證碼，別人無法登入。\n`,
+        text: `你的驗證碼是 ${mail.code}，10 分鐘內有效。\n\n請在設計師後台輸入驗證碼的那一頁輸入這組驗證碼。如果那一頁已經關掉，請到 ${studio}/ 重新開始。\n\n如果你沒有要註冊或登入，請忽略這封信。沒有這組驗證碼，別人無法登入。\n`,
       };
     case "not_registered":
       return {

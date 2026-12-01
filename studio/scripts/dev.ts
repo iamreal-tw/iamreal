@@ -1,6 +1,6 @@
 // `pnpm dev`: the studio on this computer, in the local workerd, with no
 // Cloudflare account. It is the test build (test/harness.ts), told that its
-// domain is `localhost`, so a browser opens it there; no mail is sent: each
+// domain is `127.0.0.1`, so a browser opens it there; no mail is sent: each
 // mail the studio would send is printed here, the code in it too. What it
 // keeps starts empty each time.
 //
@@ -8,8 +8,8 @@
 import { VARS, startStudio } from "../test/harness.ts";
 
 const studio = await startStudio();
-await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "localhost" } });
-console.log(`The studio (test build): http://localhost:${studio.url.port}/`);
+await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "127.0.0.1" } });
+console.log(`The studio (test build): http://127.0.0.1:${studio.url.port}/`);
 console.log("No mail is sent: each one is printed here. Ctrl-C: stop.");
 
 const timer = setInterval(async () => {

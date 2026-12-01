@@ -53,3 +53,6 @@ export function networkOf(ip: string): string | null {
     .map((g) => g.toString(16))
     .join(":")}::/64`;
 }
+
+/** Whether a network (`networkOf`) is this computer's own: 127.0.0.0/8, or the /64 of `::1`. */
+export const isLoopback = (network: string): boolean => network.startsWith("127.") || network === "0:0:0:0::/64";

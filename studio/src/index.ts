@@ -25,6 +25,7 @@
 import { now } from "#target";
 import type { Signup } from "./account.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
+import { emailOf, formOf, lineOf } from "./forms.ts";
 import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
@@ -34,9 +35,6 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } fr
 import { STUDIO_CSS } from "./style.ts";
 
 export { Accounts } from "./accounts.ts";
-
-/** The largest form read, in bytes: three fields, the link the longest. */
-const MAX_FORM_BYTES = 4096;
 
 interface Asked {
   readonly request: Request;
@@ -51,31 +49,6 @@ const page = (status: number, body: string): Response => answer(status, { "Conte
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
 const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Type": "text/html; charset=utf-8", "Retry-After": String(RETRY_AFTER_SECONDS) }, tooManyRequestsPage(setting));
 
-/** The form a page sent, or null if it is too large or not a form. */
-async function formOf(request: Request): Promise<URLSearchParams | null> {
-  if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")) return null;
-  const declared = request.headers.get("Content-Length");
-  if (declared !== null && !(Number(declared) <= MAX_FORM_BYTES)) return null;
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_FORM_BYTES) return null;
-  return new URLSearchParams(body);
-}
-
-/** An email as the studio takes one: a name, an @ and a domain of two labels or more, 254 characters at most, nothing a header or a line of a mail could be broken with. */
-const EMAIL = /^[a-z0-9._%+-]{1,64}@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
-
-/** The one spelling of an email a form sent (trimmed, lowercase), or null if it is not one: an account, a code and a day's count are each the email's in this spelling. */
-export function emailOf(typed: string | null): string | null {
-  const email = (typed ?? "").trim().toLowerCase();
-  return email.length <= 254 && EMAIL.test(email) ? email : null;
-}
-
-/** A line a designer typed, trimmed, or null if it is empty, longer than `most` characters, or holds a control character or a line break. */
-function lineOf(typed: string | null, most: number): string | null {
-  const line = (typed ?? "").trim();
-  return line !== "" && [...line].length <= most && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(line) ? line : null;
-}
-
 /**
  * Asks for a code for `email` and mails what came of it (accounts.ts,
  * `askCode`): the page that takes the code, or the form again (`again`) with
@@ -84,13 +57,13 @@ function lineOf(typed: string | null, most: number): string | null {
  */
 async function mailCode({ request, env, setting, limits }: Asked, email: string, signup: Signup | null, again: (problem: "limited" | "not_sent") => string): Promise<Response> {
   const accounts = accountsOf(env);
-  const asked = await accounts.askCode(email, networkOfRequest(request), signup, now().getTime(), limits);
-  if (asked.kind === "limited") return page(429, again("limited"));
-  if (!(await sendMail(env, setting, email, asked))) {
-    await accounts.dropCode(email);
+  const came = await accounts.askCode(email, networkOfRequest(request), signup, now().getTime(), limits);
+  if (came.kind === "limited") return page(429, again("limited"));
+  if (!(await sendMail(env, setting, email, came))) {
+    if (came.kind === "code") await accounts.dropCode(email, came.code);
     return page(503, again("not_sent"));
   }
-  return page(200, codePage(setting, email));
+  return page(200, codePage(setting, email, signup));
 }
 
 /** What each route of STUDIO_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -132,7 +105,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const code = (form.get("code") ?? "").trim();
     // A code that is not six digits is no try: it is refused here, and the email's code keeps its tries.
     const token = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, now().getTime()) : null;
-    if (token === null) return page(400, codePage(setting, email, "code"));
+    if (token === null) {
+      // What the sign-up form said, which the page carries for its button that asks for another code.
+      const name = lineOf(form.get("name"), NAME_MOST);
+      const link = lineOf(form.get("link"), LINK_MOST);
+      return page(400, codePage(setting, email, name === null || link === null ? null : { name, link }, "code"));
+    }
     return seeOther("/", { "Set-Cookie": sessionCookie(token, SESSION_MS / 1000) });
   },
   "POST /logout": async ({ request, env }) => {

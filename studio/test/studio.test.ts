@@ -291,6 +291,26 @@ describe("a code", () => {
     assert.equal((await post("/login/code", { email: ALICE.email, code: next })).status, 400, "eight wrong tries at once are more than five");
   });
 
+  test("the codes are not one code: six asked for are not all the same", async () => {
+    await signUp();
+    const codes: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      codes.push(await askCode());
+      await later(24 * 3_600_000);
+    }
+    assert.ok(codes.every((c) => /^[0-9]{6}$/.test(c)));
+    assert.ok(new Set(codes).size > 1, codes.join(" "));
+  });
+
+  test("a mail that fails does not take away a code asked for since, whose mail went", async () => {
+    await signUp();
+    const code = await askCode();
+    await studio.failMail(true);
+    assert.equal((await post("/login", { email: "bob@example.com" })).status, 503, "another email's mail fails");
+    await studio.failMail(false);
+    assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 303);
+  });
+
   test("a new code takes the place of the one before", async () => {
     await signUp();
     const first = await askCode();
@@ -375,16 +395,35 @@ describe("an email with an account and one without", () => {
     assert.equal(await seen(await post("/login", { email: ALICE.email })), a);
   });
 
-  test("a sign-up that waits for its code gets a new code by the login form, and keeps what its form said", async () => {
+  test("重新寄送驗證碼 after the sign-up form sends the form again: a new code, and the account is what the form said", async () => {
+    const first = await post("/signup", ALICE);
+    assert.match(await first.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="name" value="Alice">\n<input type="hidden" name="link" value="@alice">/);
+    const code = await mailedCode();
     assert.equal((await post("/signup", ALICE)).status, 200);
-    const first = await mailedCode();
-    // 重新寄送驗證碼 on the page of the code leads to the login form.
-    const second = await askCode();
-    if (first !== second) assert.equal((await post("/login/code", { email: ALICE.email, code: first })).status, 400, "the earlier code is no good");
-    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: second }));
-    const page = await (await get("/", { cookie: token })).text();
-    assert.match(page, /<dd>Alice<\/dd>/);
-    assert.match(page, /<dd>@alice<\/dd>/);
+    const next = await mailedCode();
+    if (code !== next) assert.equal((await post("/login/code", { email: ALICE.email, code })).status, 400, "the earlier code is no good");
+    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: next }));
+    assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
+  });
+
+  test("a wrong code after the sign-up form: the page still carries the form for 重新寄送驗證碼", async () => {
+    await post("/signup", ALICE);
+    const code = await mailedCode();
+    const wrong = await post("/login/code", { ...ALICE, code: wrongCodeFor(code) });
+    assert.equal(wrong.status, 400);
+    assert.match(await wrong.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="name" value="Alice">/);
+  });
+
+  test("a sign-up another sent with this email is gone when its owner asks to log in: nobody is signed up under what another typed", async () => {
+    assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    const mallorys = await mailedCode();
+    assert.equal((await post("/login", { email: ALICE.email })).status, 200);
+    const [mail] = await studio.mails();
+    assert.match(mail!.text, /還沒有註冊/);
+    assert.equal((await post("/login/code", { email: ALICE.email, code: mallorys })).status, 400);
+    const stored = await studio.stored();
+    assert.deepEqual(stored.accounts, []);
+    assert.ok(!JSON.stringify(stored).includes("Mallory"));
   });
 
   test("after its 10 minutes a sign-up that waited is gone: the login form mails that the email is not registered", async () => {
@@ -413,7 +452,7 @@ describe("a mail that cannot be sent", () => {
     assert.ok(page.includes('<p class="problem" role="alert">現在寄不出驗證碼，請稍後再試。</p>'));
     assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
     assert.deepEqual((await studio.stored()).codes, []);
-    const line = studio.logLines().find((l) => l.includes("mail_not_sent"));
+    const line = studio.logLines().filter((l) => l.includes("mail_not_sent")).at(-1);
     assert.equal(line, JSON.stringify({ event: "mail_not_sent", mail: "code", error: "E_DELIVERY_FAILED" }));
   });
 });

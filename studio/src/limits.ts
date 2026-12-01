@@ -6,11 +6,11 @@
 // holder's, nor the other way round.
 //
 // What a request is counted as is the back end's own reading of an address
-// (worker/src/network.ts, `networkOf`): an IPv4 address by itself, an
+// (worker/src/network.ts, `networkOf`, `isLoopback`): an IPv4 address by itself, an
 // IPv6 address by its /64. A request without an address, or from this
 // computer itself, is not counted. Nothing is written for a request that is
 // turned away, and nothing here keeps an address.
-import { networkOf } from "../../worker/src/network.ts";
+import { isLoopback, networkOf } from "../../worker/src/network.ts";
 
 /** The classes of request that are counted apart. */
 export type RateClass = "studio" | "codes";
@@ -24,7 +24,7 @@ export const RETRY_AFTER_SECONDS = 60;
 export function networkOfRequest(request: Request): string | null {
   const ip = request.headers.get("CF-Connecting-IP");
   const network = ip === null ? null : networkOf(ip);
-  return network === null || network.startsWith("127.") || network === "0:0:0:0::/64" ? null : network;
+  return network === null || isLoopback(network) ? null : network;
 }
 
 /**

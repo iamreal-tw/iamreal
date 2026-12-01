@@ -111,6 +111,9 @@ button {
 button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 button.quiet { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 button.quiet:hover { background: var(--soft); border-color: var(--ink); }
+/* The button that asks for another code: in a sentence, drawn as a link. */
+button.link { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--you); font-weight: inherit; text-decoration: underline; }
+button.link:hover { background: none; color: var(--you-hover); }
 
 /* The account as it was signed up: a name of a field, then its value, set apart by lines. */
 dl { margin: 24px 0 0; border-top: 1px solid var(--line); }

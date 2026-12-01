@@ -1,6 +1,6 @@
 // The checks of the studio's deploy build (deploy.ts, `buildDeploy`): run
 // on the directory wrangler bundled, before anything is uploaded, and by
-// test/config.test.ts and test/bundle.test.ts on every pull request. A build
+// test/config.test.ts on every pull request. A build
 // that fails one is not uploaded.
 //
 // What they hold:
@@ -25,6 +25,9 @@ import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig } from "wrangler";
 import { type BuildContents, bindingsIn, readBuild, urlsIn } from "../../worker/scripts/deploy-build-checks.ts";
 import { CODE_LIMIT_SETTINGS, codeLimitsOf, studioSettingProblem } from "../src/setting.ts";
+
+/** The period of the per-IP limits, in seconds: src/limits.ts has the same number, which it cannot be read from here (that file is the Worker's runtime's). test/config.test.ts holds the two to each other. */
+export const RETRY_AFTER_SECONDS = 60;
 
 const STUDIO_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WRANGLER_CONFIG = join(STUDIO_DIR, "wrangler.jsonc");
@@ -95,6 +98,9 @@ export function configurationProblems(config: Readonly<Record<string, unknown>>)
     const limits = env.ratelimits;
     const names = Array.isArray(limits) ? limits.map((l) => (l as { name?: unknown }).name) : [];
     if (names.join() !== "RATE_STUDIO,RATE_STUDIO_CODES") p("ratelimits is not RATE_STUDIO and RATE_STUDIO_CODES");
+    // The period is what `Retry-After` and the page of too many requests say (src/limits.ts, RETRY_AFTER_SECONDS).
+    const simple = Array.isArray(limits) ? limits.map((l) => (l as { simple?: { limit?: unknown; period?: unknown } }).simple) : [];
+    if (!simple.every((s) => s !== undefined && s.period === RETRY_AFTER_SECONDS && Number.isInteger(s.limit) && (s.limit as number) > 0)) p(`a per-IP limit is not a whole number of requests in ${RETRY_AFTER_SECONDS} seconds`);
   }
   return out;
 }

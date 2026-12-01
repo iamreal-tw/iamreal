@@ -7,7 +7,7 @@
 //   `#target` (package.json, "imports") is test-build/target.ts in place of
 //   src/target.ts.
 //
-// test/bundle.test.ts checks that the deploy build holds nothing of the
+// test/config.test.ts checks that the deploy build holds nothing of the
 // test build.
 import { STUDIO_DIR, bundleStudio } from "../scripts/deploy.ts";
 

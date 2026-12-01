@@ -22,7 +22,7 @@ function textOf(page: string): string {
 /** The lines of a code block as a page shows them: a button's [ ] and a link's [ ](網址) taken off, the lines joined. */
 const shown = (lines: readonly string[]): string =>
   lines
-    .map((l) => l.trim().replace(/^\[ (.*) \]$/, "$1").replace(/\[([^\]]*)\]\(網址\)/g, "$1"))
+    .map((l) => l.trim().replace(/\[ ([^\]]*) \]/g, "$1").replace(/\[([^\]]*)\]\(網址\)/g, "$1"))
     .filter((l) => l !== "")
     .join("");
 
@@ -45,6 +45,26 @@ test("the page of an account that waits is the copy file's", () => {
   assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" })), bar() + shown(block(COPY, "等待核准")));
 });
 
+test("the page of an account that is approved is the copy file's", () => {
+  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved" })), bar() + shown(block(COPY, "核准之後")));
+});
+
+test("the page that takes a code after the sign-up form says the same, and carries the form for its button", () => {
+  const page = codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" });
+  assert.equal(textOf(page), bar() + shown(block(COPY, "輸入驗證碼")));
+  assert.ok(page.includes('<form method="post" action="/signup" class="again">'));
+  assert.ok(codePage(SETTING, "alice@example.com").includes('<form method="post" action="/login" class="again">'));
+});
+
+test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
+  const account = { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" } as const;
+  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" }, "code"), accountPage(SETTING, account), tooManyRequestsPage(SETTING)]) {
+    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
+    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
+    assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);
+  }
+});
+
 test("the page of too many requests is the copy file's, which is the site's", () => {
   assert.equal(textOf(tooManyRequestsPage(SETTING)), bar() + shown(block(COPY, "請求太多")));
   assert.deepEqual(block(COPY, "請求太多"), block("too-many-requests.md", "頁面"));
@@ -58,6 +78,7 @@ test("each page's title is its heading and the studio's name", () => {
 test("what a form says is wrong is the copy file's list, each line once", () => {
   assert.deepEqual(Object.values(PROBLEMS), block(COPY, "錯誤訊息"));
   assert.ok(textOf(loginPage(SETTING, "", "not_sent")).includes(PROBLEMS.not_sent));
+  assert.ok(textOf(codePage(SETTING, "alice@example.com", null, "code")).includes(PROBLEMS.code));
 });
 
 test("the mails are the copy file's, subject and text", () => {

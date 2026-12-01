@@ -23,7 +23,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `name`, `link`; mails a code and answers the page that takes it" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
-  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code`; sets the session's cookie and goes to the designer's page (303), or answers the page again" },
+  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `name`, `link` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },
 ] as const satisfies readonly StudioRoute[];

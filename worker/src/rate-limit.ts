@@ -32,7 +32,7 @@
 // Nothing is written for a request that is turned away, here or in the
 // connection log (ADR-0022).
 
-import { networkOf } from "./network.ts";
+import { isLoopback, networkOf } from "./network.ts";
 
 export { networkOf };
 
@@ -53,8 +53,6 @@ const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE"
 /** The period of every binding, in seconds, and so what `Retry-After` says. */
 export const RETRY_AFTER_SECONDS = 60;
 
-/** Whether a network (`networkOf`) is this computer's own: 127.0.0.0/8, or the /64 of `::1`. */
-const isLoopback = (network: string): boolean => network.startsWith("127.") || network === "0:0:0:0::/64";
 
 /**
  * The key a request is counted under: its class and its network; null for

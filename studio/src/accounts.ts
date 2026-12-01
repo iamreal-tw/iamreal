@@ -14,7 +14,8 @@
 // - `sessions`: a login, as the hash of the cookie's token, with its email
 //   and when it runs out (SESSION_MS after the login).
 // - `sends`: how many mails of a code were sent in a day (Taiwan's), to one
-//   email, from one network and in all; the email and the network as hashes,
+//   email, from one network and in all; the email and the network as hashes
+//   made with the day,
 //   and no day but today's (`#sweep`).
 //
 // Only hashes of codes and tokens are kept. A token is 32 random bytes: its
@@ -23,9 +24,9 @@
 // lasts; the hash keeps a code out of what a listing of the table shows, and
 // that is all it does (README.md says so).
 //
-// The time is the caller's (`time`, milliseconds), from the Worker's clock:
-// nothing here reads a clock but the alarm, which sweeps at every midnight
-// in Taiwan.
+// The time is the caller's (`time`, milliseconds), from the Worker's clock.
+// Only the alarm goes by the object's own: it is set for the next midnight
+// in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import type { Account, AccountState, Signup } from "./account.ts";
@@ -43,8 +44,8 @@ export const PENDING_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * What came of asking for a code: over one of the day's limits, and nothing
  * is to be sent; a code, to be mailed; or, for an email with no account that
- * did not come from the sign-up form and has no sign-up waiting for its
- * code, the mail that says it is not registered. A mail goes out either way, so that the answer and the time
+ * did not come from the sign-up form, the mail that says it is not
+ * registered. A mail goes out either way, so that the answer and the time
  * it takes say nothing of whether the email has an account.
  */
 export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" };
@@ -116,7 +117,7 @@ export class Accounts extends DurableObject<Env> {
     // Everything that is awaited comes first: from here to the last statement nothing waits, so no other request's
     // count or code comes in between this one's reading the counts and its adding to them.
     const counted: [string, number][] = [
-      [`email:${await sha256(`studio-email\n${email}`)}`, limits.perEmail],
+      [`email:${await sha256(`studio-email\n${day}\n${email}`)}`, limits.perEmail],
       ...(network === null ? [] : ([[`network:${await sha256(`studio-network\n${day}\n${network}`)}`, limits.perNetwork]] as [string, number][])),
       ["all", limits.all],
     ];
@@ -131,22 +132,19 @@ export class Accounts extends DurableObject<Env> {
     }
     for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
     const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
-    // The login form, for an email whose sign-up waits for its code (the page of the code sends there for a new one):
-    // what the sign-up form said is kept on, with the new code.
-    const waiting = registered || signup !== null ? undefined : sql.exec<{ name: string | null; link: string | null }>("SELECT name, link FROM codes WHERE email = ?", email).toArray()[0];
-    const again: Signup | null = waiting !== undefined && waiting.name !== null && waiting.link !== null ? { name: waiting.name, link: waiting.link } : null;
-    if (!registered && signup === null && again === null) {
+    if (!registered && signup === null) {
+      // What a sign-up form said of this email goes with its code: whoever asks to log in is not held to what another typed.
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       return { kind: "not_registered" };
     }
-    const kept = registered ? null : (signup ?? again);
+    const kept = registered ? null : signup;
     sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, name, link) VALUES (?, ?, ?, 0, ?, ?)", email, hash, time + CODE_MS, kept?.name ?? null, kept?.link ?? null);
     return { kind: "code", code };
   }
 
-  /** Forgets the code of `email`: its mail could not be sent. The mail stays counted. */
-  dropCode(email: string): void {
-    this.ctx.storage.sql.exec("DELETE FROM codes WHERE email = ?", email);
+  /** Forgets `code` of `email`: its mail could not be sent. The mail stays counted. Only that code: one asked for since, whose mail went, stays. */
+  async dropCode(email: string, code: string): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM codes WHERE email = ? AND hash = ?", email, await codeHash(email, code));
   }
 
   /**

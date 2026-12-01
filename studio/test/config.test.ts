@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 import { bindingsIn, readBuild } from "../../worker/scripts/deploy-build-checks.ts";
-import { BINDINGS, MAIL_FROM, NOT_DEPLOYED, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { BINDINGS, MAIL_FROM, NOT_DEPLOYED, RETRY_AFTER_SECONDS, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
@@ -64,6 +64,12 @@ describe("the studio's configuration", () => {
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.PROOF_LOG_KIND = "test"))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.CODES_PER_DAY = "many"))), []);
     assert.notDeepEqual(configurationProblems(changed((_, top) => (top.env.production = structuredClone(top.env.test)))), [], "an environment this file does not know");
+  });
+
+  test("a per-IP limit of another period than the page says, or of none, is a problem", () => {
+    assert.notDeepEqual(configurationProblems(changed((t) => (t.ratelimits[0].simple.period = 10))), []);
+    assert.notDeepEqual(configurationProblems(changed((t) => (t.ratelimits[1].simple.limit = 0))), []);
+    assert.match(readFileSync(join(STUDIO_DIR, "src", "limits.ts"), "utf8"), new RegExp(`export const RETRY_AFTER_SECONDS = ${RETRY_AFTER_SECONDS};`));
   });
 
   test("its counters of the per-IP limits are none of the back end's", () => {

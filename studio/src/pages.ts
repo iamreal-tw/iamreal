@@ -3,7 +3,7 @@
 // (worker/src/pages/html.ts), which escapes it. No page has a script or an
 // inline style (headers.ts).
 import { Html, html } from "../../worker/src/pages/html.ts";
-import type { Account } from "./account.ts";
+import type { Account, Signup } from "./account.ts";
 import type { StudioSetting } from "./setting.ts";
 
 /** The most characters of a name works are signed with. */
@@ -94,8 +94,15 @@ export function loginPage(setting: StudioSetting, email = "", problem: Problem |
   );
 }
 
-/** The page that takes the code mailed to `email`. */
-export function codePage(setting: StudioSetting, email: string, problem: Problem | null = null): string {
+/**
+ * The page that takes the code mailed to `email`. Under the form, the button
+ * that asks for another code: it sends what the form before this page sent
+ * again, the sign-up form's three fields (`signup`) or the login form's
+ * email, so nothing is typed twice and nothing of a sign-up is kept for it.
+ */
+export function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null): string {
+  const carried = signup === null ? NOTHING : html`<input type="hidden" name="name" value="${signup.name}">
+<input type="hidden" name="link" value="${signup.link}">`;
   return page(
     setting,
     "輸入驗證碼",
@@ -103,15 +110,20 @@ export function codePage(setting: StudioSetting, email: string, problem: Problem
 ${problemOf(problem)}
 <form method="post" action="/login/code">
 <input type="hidden" name="email" value="${email}">
+${carried}
 <label for="code">驗證碼</label>
 <input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
 <button type="submit">登入</button>
 </form>
-<p>沒收到信？<a href="/login">重新寄送驗證碼</a></p>`,
+<form method="post" action="${signup === null ? "/login" : "/signup"}" class="again">
+<input type="hidden" name="email" value="${email}">
+${carried}
+<p>沒收到信？<button type="submit" class="link">重新寄送驗證碼</button></p>
+</form>`,
   );
 }
 
-/** The designer's own page (`/`): the account as it was signed up, and for a pending one that it waits. */
+/** The designer's own page (`/`): the account as it was signed up, and for a pending one that it waits (design/copy/studio.md, "等待核准", "核准之後"). */
 export function accountPage(setting: StudioSetting, account: Account): string {
   return page(
     setting,

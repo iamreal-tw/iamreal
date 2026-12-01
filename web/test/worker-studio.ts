@@ -15,14 +15,13 @@
 // The studio answers on its own domain only (studio/wrangler.jsonc,
 // `env.test.vars.STUDIO.host`), over HTTPS. Here it is plain http on this
 // computer, and a browser keeps a `Secure` cookie, and one whose name starts
-// with `__Host-`, from an http address only when the host is localhost: so
-// the test build is told its domain is `localhost` (a setting laid over the
-// environment's, studio/test-build/index.ts), and the browser opens it there,
-// at the Worker's port. The browser resolves localhost to 127.0.0.1 and no
-// other name at all (--host-resolver-rules). On localhost it sends
-// `Sec-Fetch-Site` and keeps the cookie as it does on the deployed site.
-// The mails are read from the test build's stand-in for the mail binding:
-// none is sent.
+// with `__Host-`, from an http address only when it is this computer's own:
+// so the test build is told its domain is `127.0.0.1` (a setting laid over
+// the environment's, studio/test-build/index.ts), and the browser opens it
+// there, at the Worker's port, and resolves no name at all
+// (--host-resolver-rules). There it sends `Sec-Fetch-Site` and keeps the
+// cookie as it does on the deployed site. The mails are read from the test
+// build's stand-in for the mail binding: none is sent.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,11 +62,11 @@ async function loads(page: Page, act: () => Promise<void>): Promise<void> {
 const studio = await startStudio();
 let browser: Browser | undefined;
 try {
-  const HOST = "localhost";
+  const HOST = "127.0.0.1";
   await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST } });
   // The studio, at the Worker's port.
   const ORIGIN = `http://${HOST}:${studio.url.port}`;
-  browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+  browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
   const page = await browser.newPage();
 
   const screens = join(out, "screens");

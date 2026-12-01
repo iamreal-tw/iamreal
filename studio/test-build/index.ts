@@ -1,11 +1,11 @@
 // The entry point of the test build (test/build.ts): the Worker of
 // src/index.ts, and in front of it the switches the tests need that the
 // deployed Worker must not have. Never in the deployed build
-// (test/bundle.test.ts).
+// (test/config.test.ts).
 //
 // - `PUT /__test/clock` with milliseconds: the clock.
 // - `PUT /__test/settings` with JSON: settings laid over the environment's
-//   (the limits of codes; `STUDIO`, for a browser that asks 127.0.0.1).
+//   (the limits of codes; `STUDIO`, for a browser on this computer, which asks 127.0.0.1).
 //   wrangler.jsonc is not touched.
 // - The stand-in for the `send_email` binding MAIL: it keeps every mail it
 //   is given (`GET /__test/mail` answers and forgets them) or, as the test

@@ -1,5 +1,5 @@
 // src/target.ts of the test build (test/build.ts): a clock the test sets
-// (test-build/index.ts). Never in the deployed build (test/bundle.test.ts).
+// (test-build/index.ts). Never in the deployed build (test/config.test.ts).
 
 let testClock: number | undefined;
 
