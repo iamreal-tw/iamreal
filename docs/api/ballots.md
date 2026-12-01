@@ -195,4 +195,5 @@ Not part of this endpoint. The ballots of a month are published once, after
 the month has ended, with a result anyone can compute again
 ([`spec/ballot.md`](../../spec/ballot.md), "The published ballot log"); the
 counts shown during the month are the server's, computed once a day
-(ADR-0042).
+(ADR-0042), and given with the list of faces (`card-proof.md`, `GET
+/api/v1/faces`): a ballot kept today is in the counts from tomorrow on.
