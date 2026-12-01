@@ -28,7 +28,7 @@ export const EVENTS = ["page", "step", "stop", "retry", "action", "duration"] as
 export type CountEvent = (typeof EVENTS)[number];
 
 /** The kinds of visitors' pages (worker/src/visitor.ts names them the same). `card` is a proof page, and carries its short ID. */
-export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "hang"] as const;
+export const PAGES = ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "hang"] as const;
 
 /**
  * The steps of a card proof, in the order a card proof reaches them (the
@@ -132,12 +132,20 @@ export const REASONS = {
 } as const satisfies Codes;
 export type Reason = keyof typeof REASONS;
 
-/** The actions of a card proof. `tap_dropped` carries which tap it was (`tap`). */
+/**
+ * The actions of a card proof. `tap_dropped` carries which tap it was
+ * (`tap`). The two `done_` are pressed after the card proof was done, on the
+ * steps that follow it, and carry its attempt ID.
+ */
 export const CARD_PROOF_ACTIONS = {
   tap_dropped: APPS,
   resubmit: ALL,
+  done_copy_link: WEB,
+  done_share_threads: WEB,
 } as const satisfies Codes;
 export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
+/** The actions of a card proof pressed after it was done: sent with its attempt ID, and the only counts after `done`. */
+export const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
 
 /** The actions of a visitor on a page. */
 export const VISITOR_ACTIONS = {

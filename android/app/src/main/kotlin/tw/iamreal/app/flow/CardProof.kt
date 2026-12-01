@@ -194,6 +194,11 @@ class CardProof(
         val recordHash: String?,
         /** The card's ordinal, for the text suggested for sharing; null when it cannot be read, or nothing of the answer is told. */
         val ordinal: Long?,
+        /**
+         * The version of the card page's link preview, for the link suggested for sharing (`?v=`); null when it
+         * cannot be read, or nothing of the answer is told.
+         */
+        val cardImageVersion: String?,
         /** What the server says the record is on each platform, in ascending order; null when it cannot be read. */
         val kinds: List<Recorded>?,
         /** The platforms on which [kinds] differs from the confirmation screen's rows, in ascending order; empty when [kinds] is null. */
@@ -201,7 +206,7 @@ class CardProof(
     ) {
         companion object {
             /** An answer of which nothing is told. */
-            val NOTHING = Answer(null, null, null, null, emptyList())
+            val NOTHING = Answer(null, null, null, null, null, emptyList())
 
             /**
              * Reads [response], the body of the `201`, against [rowsJson], the rows the confirmation screen
@@ -226,6 +231,7 @@ class CardProof(
                     if (read.isNull("seq")) null else read.getLong("seq"),
                     if (read.isNull("record_hash")) null else read.getString("record_hash"),
                     if (read.isNull("ordinal")) null else read.getLong("ordinal"),
+                    if (read.isNull("card_image_version")) null else read.getString("card_image_version"),
                     kinds?.let {
                         (0 until it.length()).map { i ->
                             val k = it.getJSONObject(i)

@@ -113,6 +113,21 @@ describe("the maintainer's page of a fixed set of files", () => {
     );
   });
 
+  test("the actions: each code's sum over the days, most first, none that did not happen; the two after a card proof was done among them", () => {
+    const days = fixtureDays();
+    const sums = (client: string) => {
+      const out = new Map<string, number>();
+      for (const d of days) for (const [k, v] of Object.entries(d.actions[client]!)) out.set(k, (out.get(k) ?? 0) + v);
+      return [...out].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, v]) => [k, String(v)]);
+    };
+    const web = rowsOf(clientPart(html, "actions", "web"), "次數");
+    assert.deepEqual(web, sums("web"));
+    // Written out by hand: 9 + 10 + … + 15, and 4 + 6 + … + 16.
+    assert.deepEqual(web.find((r) => r[0] === "done_copy_link"), ["done_copy_link", "84"]);
+    assert.deepEqual(web.find((r) => r[0] === "done_share_threads"), ["done_share_threads", "70"]);
+    assert.deepEqual(rowsOf(clientPart(html, "actions", "android"), "次數"), [["tap_dropped", "42"]]);
+  });
+
   test("the months' cells: each value's attempts and done, most attempts first; then the attempts without the value, and other", () => {
     assert.deepEqual(rowsOf(html, "2026-11　web　讀卡機").map((r) => r.slice(0, 3)), [
       ["ACS ACR39U ICC Reader 0", "130", "98"],
@@ -252,6 +267,10 @@ describe("the totals the Worker writes are read as the page reads the fixed ones
     const counts = [
       ...steps.map((step) => count(a, { event: "step", step })),
       count(a, { event: "duration", step: "proved", took: "10s_30s" }),
+      // Pressed after it was done, with its attempt ID.
+      count(a, { event: "action", action: "done_copy_link" }),
+      count(a, { event: "action", action: "done_share_threads" }),
+      count(a, { event: "action", action: "done_share_threads" }),
       count(b, { event: "step", step: "open" }),
       count(b, { event: "step", step: "read" }),
       count(b, { event: "stop", reason: "component_unreachable" }),
@@ -277,5 +296,8 @@ describe("the totals the Worker writes are read as the page reads the fixed ones
     assert.equal(day.durations.web.proved["10s_30s"], 1);
     assert.match(clientPart(html, "durations", "web"), /<td>proved<\/td>(<td>.*?<\/td>){3}<td><span class="n" data-n="1">1<\/span><\/td>/);
     assert.deepEqual(rowsOf(html, "2026-11　web　讀卡機")[0]!.slice(0, 3), ["ACS ACR39U ICC Reader 0", "2", "1"]);
+    // The actions after done: in the day's file and on the page; the attempt they carry is still the one done, not another begun.
+    assert.deepEqual([day.actions.web.done_copy_link, day.actions.web.done_share_threads], [1, 2]);
+    assert.deepEqual(rowsOf(clientPart(html, "actions", "web"), "次數"), [["done_share_threads", "2"], ["done_copy_link", "1"]]);
   });
 });

@@ -765,7 +765,7 @@ private fun Finish(m: Model, outside: Outside) {
     Body(view.invite, Modifier.padding(top = 8.dp))
     if (view.shares.isNotEmpty()) {
         // The platform's composer, the text filled in; beside it the system's share sheet with the same text (card-proof.md, step 8, app).
-        val text = "${view.shareText}\n$url"
+        val text = view.shared(url)
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // One main button a screen (design/DESIGN.md): the first platform's, were there more than one.
             for ((n, share) in view.shares.withIndex()) {

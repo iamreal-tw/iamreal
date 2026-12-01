@@ -29,6 +29,7 @@ class AnswerTest {
             assertEquals(name, if (expected.isNull("seq")) null else expected.getLong("seq"), answer.seq)
             assertEquals(name, if (expected.isNull("record_hash")) null else expected.getString("record_hash"), answer.recordHash)
             assertEquals(name, if (expected.isNull("ordinal")) null else expected.getLong("ordinal"), answer.ordinal)
+            assertEquals(name, if (expected.isNull("card_image_version")) null else expected.getString("card_image_version"), answer.cardImageVersion)
             assertEquals(name, strings(expected.getJSONArray("mismatches")), answer.mismatches)
             if (expected.isNull("kinds")) {
                 assertNull(name, answer.kinds)
@@ -46,6 +47,6 @@ class AnswerTest {
     fun `rows the core does not take are an answer with nothing told, not a failure`() {
         val body = cases.first { !it.getJSONObject("result").isNull("kinds") }.getString("body").toByteArray()
         val answer = CardProof.Answer.of(body, "not rows".toByteArray())
-        assertEquals(listOf(null, null, null, null, emptyList<String>()), listOf(answer.seq, answer.recordHash, answer.ordinal, answer.kinds, answer.mismatches))
+        assertEquals(listOf(null, null, null, null, null, emptyList<String>()), listOf(answer.seq, answer.recordHash, answer.ordinal, answer.cardImageVersion, answer.kinds, answer.mismatches))
     }
 }

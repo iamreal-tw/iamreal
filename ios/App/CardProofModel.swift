@@ -613,9 +613,9 @@ final class CardProofModel: ObservableObject {
         deps.site.appendingPathComponent("p").appendingPathComponent(shortID)
     }
 
-    /// What step 8 shares: the sentence, and on the line under it the card's page (design/copy/card-proof.md, step 8).
+    /// What step 8 shares: the sentence, and on the line under it the card's page with its preview's version (design/copy/card-proof.md, step 8).
     private func shared(_ done: CardProofFlow.Done) -> String {
-        "\(screens.shareText(done))\n\(proofAddress(done.shortID).absoluteString)"
+        screens.shared(done, page: proofAddress(done.shortID))
     }
 
     /// The card whose page the screen links to: the record's, or on step 4 the card's whose state was read.

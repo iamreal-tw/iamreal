@@ -1,7 +1,7 @@
 // What the code of the pages (src/pages/) refuses to write, called directly in
 // Node with the data a page is given: an account that is not a Threads
 // username, a row of the history the page has no words for (on the page of
-// a card, and in the proof log page's list), the page of a short ID with no
+// a card, and in the list of 所有島民證明), the page of a short ID with no
 // card. Each stops the page with an error rather than put
 // the account in a link or an embed, leave a row blank, or write a page of
 // nothing; the Worker answers 500 (README.md, 頁面和檔案). The Worker
@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
+import { copySection } from "./copy.ts";
 
 // The files of the pages are loaded by a path the type check of the tests
 // does not follow: their types import src/page-data.ts, and through it the
@@ -95,7 +96,7 @@ describe("the page of a card", () => {
   test("is written for a card whose account is a Threads username, with a row the page has words for", () => {
     const page = proofPage(site, SHORT, { today, cards: [cardOf("alice")] }).content.toString();
     assert.ok(page.includes('src="https://www.threads.com/@alice/embed/"'));
-    assert.ok(page.includes("新宣告：@alice"));
+    assert.ok(page.includes("表示 @alice 是台灣人"));
   });
 
   for (const name of NOT_NAMES) {
@@ -132,21 +133,16 @@ describe("the proof log page", () => {
     proofLogPage({ counts: { declared: 1, recent: 1 }, rows: rows.map((row, i) => ({ ...row, seq: rows.length - i, scopedId: SCOPED_ID })), more: false, after: false, badQuery: null });
   const first: HistoryRow = { date: today, platform: "threads", kind: "first", afterWithdrawal: false, before: null, after: "alice" };
 
-  test("is written with rows the page has words for", () => {
-    assert.ok(logOf(first).content.toString().includes("新宣告：Threads 的 <b>@alice</b>"));
+  test("is written with rows the page has words for, no account named", () => {
+    const page = logOf(first).content.toString();
+    // proof-log-page.md, 清單: the row the table writes for 新宣告.
+    const words = /^\| 新宣告 \| (.*?) \|$/m.exec(copySection("proof-log-page.md", "清單"))?.[1];
+    assert.ok(words !== undefined && page.includes(words) && !page.includes("alice"));
   });
 
-  /** Rows the list has no words for: those of the page of a card, and a card proof again with no account, which the list names. */
-  const NO_WORDS: [string, HistoryRow][] = [
-    ["a kind it does not know", { ...first, kind: "something new" }],
-    ["a first declaration of no account", { ...first, after: null }],
-    ["a switch from no account", { ...first, kind: "switch" }],
-    ["a withdrawal of no account", { ...first, kind: "withdraw", after: null }],
-    ["a card proof again with no account", { ...first, kind: "refresh", before: "alice", after: null }],
-  ];
-  for (const [what, row] of NO_WORDS) {
-    test(`is not written with a row that is ${what}`, () => {
-      assert.throws(() => logOf(row, first), /^Error: pages: no words for a row of the history$/);
-    });
-  }
+  // The list names no account (proof-log-page.md, 清單), so a known kind is
+  // written whatever its accounts; only a kind it does not know has no words.
+  test("is not written with a row that is a kind it does not know", () => {
+    assert.throws(() => logOf({ ...first, kind: "something new" }, first), /^Error: pages: no words for a row of the list$/);
+  });
 });

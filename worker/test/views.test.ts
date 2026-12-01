@@ -67,7 +67,7 @@ describe("the views and the record are one transaction", () => {
       assert.deepEqual((await submit(worker, change)).body.kinds, [{ platform: "threads", kind: "switch", username: "bob", account_cards: 1 }]);
       assert.deepEqual((await submit(worker, other)).body.kinds, [{ platform: "threads", kind: "first", username: "carol", account_cards: 1 }]);
       assert.equal((await checkProofLog(worker)).length, 3);
-      assert.match((await pageOf(`/p/${CARD_A}`))[1], /<span class="account">@bob<\/span>/);
+      assert.match((await pageOf(`/p/${CARD_A}`))[1], /<p class="card-account [^"]*"[^>]*>@bob<\/p>/);
       assert.equal((await pageOf(`/p/${CARD_B}`))[0], 200);
     });
   }
@@ -297,7 +297,7 @@ describe("the number of cards that declare an account", () => {
       assert.deepEqual(worker.logLines().slice(logged).map((l) => JSON.parse(l)), [{ event: "internal_error", id: res.headers.get("X-Request-Id"), endpoint: "/api/v1/records", where: "proof_log", error: "Error" }]);
       assert.equal((await checkProofLog(worker)).length, 2);
       // Its page is still the one its records left: the pages do not read the rules' state.
-      assert.match((await pageOf(`/p/${CARD_A}`))[1], /<span class="account">@alice<\/span>/);
+      assert.match((await pageOf(`/p/${CARD_A}`))[1], /<p class="card-account [^"]*"[^>]*>@alice<\/p>/);
 
       await worker.proofLog.mendCard(broken);
       // Mended, the same submission is written: its challenge was not marked.

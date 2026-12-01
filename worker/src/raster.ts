@@ -1,0 +1,321 @@
+// Draws filled shapes into an RGB image and writes it as a PNG: what the
+// link preview of a card (pages/card-image.ts) is drawn with, with no
+// library. A shape is one or more closed outlines; a pixel is covered by
+// the part of its area inside the shape (the signed-area accumulation of
+// font-rs, https://github.com/raphlinus/font-rs, src/raster.rs), and the
+// colour is laid over what is under it by that fraction, in sRGB values as
+// a browser does.
+//
+// Inside a shape, outlines that go round the same way add up and are
+// counted once (a stroke made of pieces, a glyph whose contours overlap);
+// one that goes round the other way takes away (the hole of a ring, of a
+// glyph). So a shape made of pieces gives each the same direction
+// (`outward`), and a hole the other (`reversed`).
+
+/** A point, in pixels: x to the right, y down. */
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A closed outline: the last point joins the first. */
+export type Outline = readonly Point[];
+
+/** An sRGB colour: three bytes. */
+export type Colour = readonly [number, number, number];
+
+/** `#RRGGBB` as a colour. */
+export function colour(hex: string): Colour {
+  const m = /^#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$/.exec(hex);
+  if (m === null) throw new Error(`raster: ${hex} is not #RRGGBB`);
+  return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
+}
+
+/** Twice the signed area of an outline: positive when it goes round clockwise on the screen (y down). */
+function area2(o: Outline): number {
+  let a = 0;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) a += (o[j]!.x - o[i]!.x) * (o[j]!.y + o[i]!.y);
+  return -a;
+}
+
+/** The outline going round clockwise on the screen. */
+export function outward(o: Outline): Outline {
+  return area2(o) < 0 ? [...o].reverse() : o;
+}
+
+/** The outline going round anticlockwise on the screen: a hole in an `outward` one. */
+export function reversed(o: Outline): Outline {
+  return area2(o) > 0 ? [...o].reverse() : o;
+}
+
+/** How many straight pieces an arc or a curve of this length in pixels is drawn with: none longer than a pixel and a half. */
+const pieces = (length: number): number => Math.max(4, Math.ceil(length / 1.5));
+
+/** A circle, clockwise. */
+export function circle(cx: number, cy: number, r: number): Outline {
+  const n = Math.max(12, pieces(2 * Math.PI * r));
+  return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((2 * Math.PI * i) / n), y: cy + r * Math.sin((2 * Math.PI * i) / n) }));
+}
+
+/** A rectangle with corners of radius `r`, clockwise. */
+export function roundedRect(x: number, y: number, w: number, h: number, r: number): Outline {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (rr === 0) return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  const out: Point[] = [];
+  const n = pieces((Math.PI / 2) * rr);
+  const corners: [number, number, number][] = [
+    [x + w - rr, y + rr, -Math.PI / 2],
+    [x + w - rr, y + h - rr, 0],
+    [x + rr, y + h - rr, Math.PI / 2],
+    [x + rr, y + rr, Math.PI],
+  ];
+  for (const [cx, cy, from] of corners) {
+    for (let i = 0; i <= n; i++) {
+      const t = from + ((Math.PI / 2) * i) / n;
+      out.push({ x: cx + rr * Math.cos(t), y: cy + rr * Math.sin(t) });
+    }
+  }
+  return out;
+}
+
+/** A border `width` wide just inside a rectangle with corners of radius `r`: its outer edge clockwise and its inner edge the other way (two outlines of one shape). */
+export function roundedRectBorder(x: number, y: number, w: number, h: number, r: number, width: number): Outline[] {
+  return [outward(roundedRect(x, y, w, h, r)), reversed(roundedRect(x + width, y + width, w - 2 * width, h - 2 * width, Math.max(0, r - width)))];
+}
+
+/** A line through `points`, `width` wide, with round ends and joins: a piece for each segment and a circle at each point, all clockwise. */
+export function roundLine(points: readonly Point[], width: number): Outline[] {
+  const half = width / 2;
+  const out: Outline[] = points.map((p) => circle(p.x, p.y, half));
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len === 0) continue;
+    const nx = (-(b.y - a.y) / len) * half;
+    const ny = ((b.x - a.x) / len) * half;
+    out.push(outward([{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }]));
+  }
+  return out;
+}
+
+/**
+ * The outlines of a path written as glyphs' are (scripts/card-glyphs.py):
+ * `M x y`, `L x y`, `Q x1 y1 x y`, `C x1 y1 x2 y2 x y` and `Z`, separated
+ * by spaces, in units with y up; each point is put through `at` to make it
+ * a pixel.
+ */
+export function pathOutlines(path: string, at: (x: number, y: number) => Point): Outline[] {
+  const t = path.split(" ").filter((s) => s !== "");
+  const out: Outline[] = [];
+  let current: Point[] = [];
+  let i = 0;
+  const n = (): number => {
+    const v = Number(t[i++]);
+    if (!Number.isFinite(v)) throw new Error("raster: a path with a number missing");
+    return v;
+  };
+  let last = { x: 0, y: 0 };
+  const close = (): void => {
+    if (current.length > 2) out.push(current);
+    current = [];
+  };
+  while (i < t.length) {
+    const op = t[i++];
+    if (op === "M") {
+      close();
+      last = { x: n(), y: n() };
+      current.push(at(last.x, last.y));
+    } else if (op === "L") {
+      last = { x: n(), y: n() };
+      current.push(at(last.x, last.y));
+    } else if (op === "Q") {
+      const c = { x: n(), y: n() };
+      const e = { x: n(), y: n() };
+      const [p0, p1, p2] = [at(last.x, last.y), at(c.x, c.y), at(e.x, e.y)];
+      const k = pieces(Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      for (let j = 1; j <= k; j++) {
+        const s = j / k;
+        const u = 1 - s;
+        current.push({ x: u * u * p0.x + 2 * u * s * p1.x + s * s * p2.x, y: u * u * p0.y + 2 * u * s * p1.y + s * s * p2.y });
+      }
+      last = e;
+    } else if (op === "C") {
+      const c1 = { x: n(), y: n() };
+      const c2 = { x: n(), y: n() };
+      const e = { x: n(), y: n() };
+      const [p0, p1, p2, p3] = [at(last.x, last.y), at(c1.x, c1.y), at(c2.x, c2.y), at(e.x, e.y)];
+      const k = pieces(Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y) + Math.hypot(p3.x - p2.x, p3.y - p2.y));
+      for (let j = 1; j <= k; j++) {
+        const s = j / k;
+        const u = 1 - s;
+        current.push({
+          x: u * u * u * p0.x + 3 * u * u * s * p1.x + 3 * u * s * s * p2.x + s * s * s * p3.x,
+          y: u * u * u * p0.y + 3 * u * u * s * p1.y + 3 * u * s * s * p2.y + s * s * s * p3.y,
+        });
+      }
+      last = e;
+    } else if (op === "Z") close();
+    else throw new Error(`raster: ${op} is not a command of a path`);
+  }
+  close();
+  return out;
+}
+
+/** An RGB image, every pixel `background` to begin with. */
+export class Canvas {
+  readonly width: number;
+  readonly height: number;
+  /** Three bytes a pixel, row after row from the top. */
+  readonly rgb: Uint8Array;
+
+  constructor(width: number, height: number, background: Colour) {
+    this.width = width;
+    this.height = height;
+    this.rgb = new Uint8Array(width * height * 3);
+    // One pixel, then the filled part copied after itself until the whole is.
+    this.rgb.set(background, 0);
+    for (let filled = 3; filled < this.rgb.length; filled *= 2) this.rgb.copyWithin(filled, 0, Math.min(filled, this.rgb.length - filled));
+  }
+
+  /** Lays `colour` over every pixel by how much of it the shape's outlines cover. */
+  fill(outlines: readonly Outline[], c: Colour): void {
+    const points = outlines.flat();
+    if (points.length === 0) return;
+    const left = Math.floor(Math.min(...points.map((p) => p.x)));
+    const right = Math.ceil(Math.max(...points.map((p) => p.x)));
+    // Rows above the canvas are not kept: `line` starts its area at row 0.
+    const top = Math.max(0, Math.floor(Math.min(...points.map((p) => p.y))));
+    const bottom = Math.min(this.height, Math.ceil(Math.max(...points.map((p) => p.y))));
+    if (right <= 0 || left >= this.width || bottom <= top) return;
+    // Two columns more on the left and three on the right than the shape's: an edge's area can go one column past it.
+    const ox = left - 2;
+    const w = right - left + 5;
+    const h = bottom - top;
+    const acc = new Float32Array(w * h);
+    for (const o of outlines) {
+      for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+        line(acc, w, h, o[j]!.x - ox, o[j]!.y - top, o[i]!.x - ox, o[i]!.y - top);
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      let sum = 0;
+      for (let x = 0; x < w; x++) {
+        sum += acc[y * w + x]!;
+        const cover = Math.min(1, Math.abs(sum));
+        const px = x + ox;
+        if (cover < 1 / 512 || px < 0 || px >= this.width) continue;
+        const at = ((y + top) * this.width + px) * 3;
+        for (let k = 0; k < 3; k++) this.rgb[at + k] = Math.round(this.rgb[at + k]! * (1 - cover) + c[k]! * cover);
+      }
+    }
+  }
+}
+
+/**
+ * Adds the area a line from (x0, y0) to (x1, y1) leaves to its right, row by
+ * row, into `acc`. Adapted into TypeScript from font-rs's `draw_line`
+ * (src/raster.rs, "Copyright 2015 Google Inc. All rights reserved.",
+ * Apache License, Version 2.0, the licence of this repository too): the
+ * same arithmetic, with the column offset of the shape's box and no clamp
+ * at the left edge, which `Canvas.fill` keeps every point clear of.
+ */
+function line(acc: Float32Array, w: number, h: number, x0: number, y0: number, x1: number, y1: number): void {
+  if (y0 === y1) return;
+  let dir = 1;
+  if (y0 > y1) {
+    dir = -1;
+    [x0, y0, x1, y1] = [x1, y1, x0, y0];
+  }
+  const dxdy = (x1 - x0) / (y1 - y0);
+  let x = x0;
+  if (y0 < 0) x -= y0 * dxdy;
+  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(h, Math.ceil(y1)); y++) {
+    const row = y * w;
+    const dy = Math.min(y + 1, y1) - Math.max(y, y0);
+    const xnext = x + dxdy * dy;
+    const d = dy * dir;
+    const [a, b] = x < xnext ? [x, xnext] : [xnext, x];
+    const af = Math.floor(a);
+    const bc = Math.ceil(b);
+    if (bc <= af + 1) {
+      const xm = 0.5 * (x + xnext) - af;
+      acc[row + af] = acc[row + af]! + d - d * xm;
+      acc[row + af + 1] = acc[row + af + 1]! + d * xm;
+    } else {
+      const s = 1 / (b - a);
+      const a0f = a - af;
+      const a0 = 0.5 * s * (1 - a0f) * (1 - a0f);
+      const b1f = b - bc + 1;
+      const am = 0.5 * s * b1f * b1f;
+      acc[row + af] = acc[row + af]! + d * a0;
+      if (bc === af + 2) acc[row + af + 1] = acc[row + af + 1]! + d * (1 - a0 - am);
+      else {
+        const a1 = s * (1.5 - a0f);
+        acc[row + af + 1] = acc[row + af + 1]! + d * (a1 - a0);
+        for (let xi = af + 2; xi < bc - 1; xi++) acc[row + xi] = acc[row + xi]! + d * s;
+        const a2 = a1 + (bc - af - 3) * s;
+        acc[row + bc - 1] = acc[row + bc - 1]! + d * (1 - a2 - am);
+      }
+      acc[row + bc] = acc[row + bc]! + d * am;
+    }
+    x = xnext;
+  }
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(parts: readonly Uint8Array[]): number {
+  let c = 0xffffffff;
+  for (const p of parts) for (const b of p) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  const name = new TextEncoder().encode(type);
+  out.set(name, 4);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32([name, data]));
+  return out;
+}
+
+/**
+ * The canvas as a PNG: 8-bit RGB, not interlaced, each row with the filter
+ * Sub (its bytes less the pixel's to the left), compressed with zlib by the
+ * runtime's CompressionStream.
+ */
+export async function png(canvas: Canvas): Promise<Uint8Array> {
+  const { width, height, rgb } = canvas;
+  const stride = width * 3;
+  const raw = new Uint8Array((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const at = y * (stride + 1);
+    raw[at] = 1;
+    for (let i = 0; i < stride; i++) raw[at + 1 + i] = (rgb[y * stride + i]! - (i >= 3 ? rgb[y * stride + i - 3]! : 0)) & 0xff;
+  }
+  const compressed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header.set([8, 2, 0, 0, 0], 8);
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", compressed), chunk("IEND", new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}

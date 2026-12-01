@@ -991,6 +991,8 @@ interface DoneSeen {
   sid: string;
   /** The card's ordinal as its page on the server writes it (the number of 第 N 張島民證明); "" when no card is named. */
   pageOrdinal: string;
+  /** The version in the address of the card page's link preview, as the page on the server writes it; "" when it has no image of its own. */
+  pageVersion: string;
 }
 
 const recordRows = `[...document.querySelectorAll('dt[data-done-row]')].map((dt) => {
@@ -1078,14 +1080,21 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
   }
   const link = hang?.link ?? "";
   const sid = /^(?:test\.)?iamreal\.tw\/p\/([0-9A-Z]{10})$/.exec(link)?.[1] ?? (/島民編號開頭是 ([0-9A-Z]{10})。/.exec(hang?.main ?? finish.main)?.[1] ?? "");
-  return { hang, finish, backToHang, backToShort, sid, pageOrdinal: await pageOrdinal(sid) };
+  return { hang, finish, backToHang, backToShort, sid, ...(await cardPage(sid)) };
 }
 
-/** The ordinal the card's page on the server writes: the proof log's, not the answer's. */
-async function pageOrdinal(sid: string): Promise<string> {
-  if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return "";
+/**
+ * What the card's page on the server writes: the proof log's, not the
+ * answer's. The ordinal, and the version of its link preview's image.
+ */
+async function cardPage(sid: string): Promise<{ pageOrdinal: string; pageVersion: string }> {
+  if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return { pageOrdinal: "", pageVersion: "" };
   const html = await (await worker.fetch(`/${cardPath(sid)}`)).text();
-  return /<p class="ordinal">第 ([0-9,]+) 張島民證明<\/p>/.exec(html)?.[1] ?? "";
+  return {
+    // On the card (第 N 張), or above the title of a card with no account (第 N 張島民證明): design/copy/proof-page.md sections 1 and 5.
+    pageOrdinal: /<p class="(?:card-ordinal">第 ([0-9,]+) 張|ordinal">第 ([0-9,]+) 張島民證明)<\/p>/.exec(html)?.slice(1).find((n) => n !== undefined) ?? "",
+    pageVersion: new RegExp(`<meta property="og:image" content="[^"]*/${sid}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1] ?? "",
+  };
 }
 
 interface DoneExpected {
@@ -1185,7 +1194,11 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   const invite = [(o.unnumbered ? C.finish.thanks : fill(C.finish.ordinal, { ordinal: d!.pageOrdinal })) + C.finish.invite];
   check(JSON.stringify(fin.invite) === JSON.stringify(invite), `${o.label}: the call to share ${JSON.stringify(fin.invite)}`);
   const sentence = o.unnumbered ? C.done.share_text_unnumbered : fill(C.done.share_text, { ordinal: d!.pageOrdinal });
-  const text = `${sentence}\nhttps://${SITE_DOMAIN}/${cardPath(sid)}`;
+  // The card's page with the version of its preview, as the answer gave it: the page's own (card-proof.md, step 8). An
+  // answer that is not read (unnumbered) has none either.
+  const version = o.unnumbered ? "" : d!.pageVersion;
+  if (!o.unnumbered && (o.single || o.card.some(([name]) => name === THREADS_NAME))) check(version !== "", `${o.label}: the card's page has an image of its own, whose version the link shared carries`);
+  const text = `${sentence}\nhttps://${SITE_DOMAIN}/${cardPath(sid)}${version === "" ? "" : `?v=${version}`}`;
   const shares = [[fill(C.done.share, { platform: THREADS_NAME }), `https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`]];
   check(JSON.stringify(fin.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads, the text${o.unnumbered ? " without a number" : " with the card's ordinal"} and the card's page ${JSON.stringify(fin.shares)}`);
   check(fin.comeBack && fin.main.includes(C.done.return_title) && fin.main.includes(C.done.return_note), `${o.label}: the last step, when to come back`);

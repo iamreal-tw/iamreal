@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { FONT_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
+import { DRAWING } from "../src/pages/card-image.ts";
 import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
 import type { TestWorker } from "./harness.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
@@ -91,7 +92,7 @@ export function withScript(path: string): boolean {
  */
 export function countScript(path: string): string {
   const p = path.split("?")[0]!;
-  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/hang": "hang" };
+  const page: Readonly<Record<string, string>> = { "/": "home", "/proof-log": "proof_log", "/faq": "faq", "/verify": "verify", "/check": "check", "/prepare": "prepare", "/privacy": "privacy", "/developers": "developers", "/why": "why", "/hang": "hang" };
   const kind = page[p] ?? (p.startsWith("/p/") ? "card" : p.startsWith("/threads/") ? "account" : p.startsWith("/hang/") ? "hang" : null);
   assert.ok(kind !== null, `${path} is a page the table has`);
   return `<script src="/count.js" defer data-page="${kind}"${kind === "card" ? ` data-short-id="${p.slice("/p/".length)}"` : ""}></script>`;
@@ -131,15 +132,16 @@ export function checkVisitorHeaders(what: string, res: Response, expect: { cache
 /** Where each link of the navigation bar and the foot goes, by its words in home.md (導覽列, 頁尾), as home.md says. */
 const LINK_HREFS: Readonly<Record<string, string>> = {
   如何檢查島民證明: "/check",
-  證明紀錄: "/proof-log",
+  所有島民證明: "/proof-log",
   如何驗證證明紀錄: "/verify",
   常見問題: "/faq",
   GitHub: "https://github.com/iamreal-tw/iamreal",
-  我要換島民證明: "/proof",
+  取得我的島民證明: "/proof",
   過卡需要什麼: "/prepare",
   隱私權說明: "/privacy",
   意見回饋: "/feedback",
   開發者: "/developers",
+  為什麼需要島民證明: "/why",
 };
 
 /** The items of a one-line code block of home.md, apart where two or more ideographic spaces are; a button's [ ] taken off. */
@@ -226,6 +228,11 @@ export const OG_IMAGE_PATH = `${OG_IMAGE_FILE_PATH}?v=${createHash("sha256").upd
 /** Where the site's icon is: a file of Static Assets (scripts/favicon.ts), at the address a browser or a link preview asks for by itself. */
 export const FAVICON_PATH = "/favicon.ico";
 
+/** The version of a card's image, as worker/README.md gives it (每一張島民證明的預覽圖): the first 12 hex digits of the SHA-256 of its lines. */
+export function cardVersion(account: string, checked: string, ordinal: number, over = "none"): string {
+  return createHash("sha256").update(`iamreal card image ${DRAWING}\nface island\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover ${over}\n`).digest("hex").slice(0, 12);
+}
+
 /** The icon as every page writes it: the same file at /favicon.ico, so a page and a request for the address by itself get one image (#356). */
 export const FAVICON_LINK = `<link rel="icon" href="${FAVICON_PATH}">`;
 
@@ -242,6 +249,20 @@ export const previewImageMeta = (host: string): string =>
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',
     `<meta property="og:image:alt" content="${previewImageAlt()}">`,
+  ].join("\n");
+
+/**
+ * The link preview's image of the page of a card that has its own
+ * (proof-page.md, section 7, 預覽圖): the card's image at the site's own
+ * domain with its version, its size, and its alt text.
+ */
+export const cardImageMeta = (host: string, shortId: string, version: string, alt: string): string =>
+  [
+    `<meta property="og:image" content="https://${host}/p/${shortId}/card.png?v=${version}">`,
+    '<meta property="og:image:type" content="image/png">',
+    '<meta property="og:image:width" content="1200">',
+    '<meta property="og:image:height" content="630">',
+    `<meta property="og:image:alt" content="${alt}">`,
   ].join("\n");
 
 /** The copy buttons' script, as the page writes it, after the counts'. */
@@ -297,9 +318,14 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   assert.doesNotMatch(page, /\son[a-z]+\s*=/i, `${path}: no event attribute`);
   assert.doesNotMatch(page, /\sstyle\s*=|<\s*style/i, `${path}: no inline style`);
   assert.doesNotMatch(page, path.split("?")[0] === "/" ? /name="description"/i : /name="description"|og:description/i, `${path}: no description`);
-  // Every page with a link preview has the same image, at its own site's address; a page with no link preview has none.
+  // Every page with a link preview has the same image, at its own site's address, but the page of a card that has its
+  // own (cardImageMeta; which pages do is tested by each); a page with no link preview has none.
   const preview = page.includes('<meta property="og:title" ');
-  assert.equal(page.includes(previewImageMeta(test ? "test.iamreal.tw" : "iamreal.tw")), preview, `${path}: the link preview's image`);
+  const host = test ? "test.iamreal.tw" : "iamreal.tw";
+  const own = new RegExp(`<meta property="og:image" content="https://${host.replaceAll(".", "\\.")}/p/([^/"]+)/card\\.png\\?v=[0-9a-f]{12}">`).exec(page);
+  // The page of a card, or the link a cardholder shares of it: the same path with ?v= (card-proof.md, step 8).
+  if (own !== null) assert.ok(res.status === 200 && path.split("?")[0] === `/p/${own[1]}`, `${path}: the image of a card, on the page of that card`);
+  assert.equal(own !== null || page.includes(previewImageMeta(host)), preview, `${path}: the link preview's image`);
   assert.equal(page.split("og:image").length - 1, preview ? 5 : 0, `${path}: the image once, and no other`);
   assert.ok(page.includes('<link rel="stylesheet" href="/pages.css">'), `${path}: the page has the style sheet`);
   assert.equal(page.split('rel="icon"').length - 1, 1, `${path}: one icon`);

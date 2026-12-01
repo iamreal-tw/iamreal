@@ -21,10 +21,10 @@ class DoneViewTest {
     private fun row(platform: String, kind: String, username: String, current: String? = null, previous: String? = null, switchesLeft: Int? = null, known: Boolean = true) =
         Row(platform, known, kind, username, current, previous, switchesLeft)
 
-    private fun done(expected: List<Row>, kinds: List<Recorded>?, mismatches: List<String> = emptyList(), firstRecord: Boolean = false, seq: Long? = 138, ordinal: Long? = if (seq == null) null else 128): CardProof.Done =
+    private fun done(expected: List<Row>, kinds: List<Recorded>?, mismatches: List<String> = emptyList(), firstRecord: Boolean = false, seq: Long? = 138, ordinal: Long? = if (seq == null) null else 128, version: String? = if (seq == null) null else "5e3d92c8bbb9"): CardProof.Done =
         CardProof.Done(
             expected,
-            CardProof.Answer(seq, if (seq == null) null else "3f".repeat(32), ordinal, kinds, mismatches),
+            CardProof.Answer(seq, if (seq == null) null else "3f".repeat(32), ordinal, version, kinds, mismatches),
             firstRecord, "2026-11-16", "7K2Q9FM4XD",
             expected.filter { it.kind != "withdraw" }.map { it.platform to it.username },
             java.time.LocalDate.parse("2031-05-01"),
@@ -64,7 +64,7 @@ class DoneViewTest {
         assertEquals("這是第 128 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。", view.invite)
         assertEquals(listOf("分享到 Threads"), view.shares.map { it.label })
         assertEquals(listOf("threads"), view.shares.map { it.platform.platform })
-        assertEquals("我換到了第 128 張島民證明，宣告本帳號背後是一名台灣人。", view.shareText)
+        assertEquals("我取得了第 128 張島民證明，表示這個帳號是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9", view.shared("https://iamreal.tw/p/7K2Q9FM4XD"))
         assertEquals(listOf(false, false), listOf(view.withdrawAll, view.showRecord))
     }
 
@@ -110,13 +110,25 @@ class DoneViewTest {
     fun `the text suggested for sharing, the card's ordinal with a comma every three digits, or the sentence without a number`() {
         val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
         val text = { ordinal: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), ordinal = ordinal), "Threads").shareText }
-        assertEquals("我換到了第 1 張島民證明，宣告本帳號背後是一名台灣人。", text(1))
-        assertEquals("我換到了第 999 張島民證明，宣告本帳號背後是一名台灣人。", text(999))
-        assertEquals("我換到了第 1,284 張島民證明，宣告本帳號背後是一名台灣人。", text(1284))
-        assertEquals("我換到了第 1,234,567 張島民證明，宣告本帳號背後是一名台灣人。", text(1234567))
-        assertEquals("我換到了一張島民證明，宣告本帳號背後是一名台灣人。", text(null))
+        assertEquals("我取得了第 1 張島民證明，表示這個帳號是台灣人。", text(1))
+        assertEquals("我取得了第 999 張島民證明，表示這個帳號是台灣人。", text(999))
+        assertEquals("我取得了第 1,284 張島民證明，表示這個帳號是台灣人。", text(1284))
+        assertEquals("我取得了第 1,234,567 張島民證明，表示這個帳號是台灣人。", text(1234567))
+        assertEquals("我取得了一張島民證明，表示這個帳號是台灣人。", text(null))
         // Nothing of the answer told: no ordinal either.
-        assertEquals("我換到了一張島民證明，宣告本帳號背後是一名台灣人。", messages.done(done(expected, null, seq = null), "Threads").shareText)
+        assertEquals("我取得了一張島民證明，表示這個帳號是台灣人。", messages.done(done(expected, null, seq = null), "Threads").shareText)
+    }
+
+    @Test
+    fun `the link shared carries the version of the card page's preview, and none when the answer had none`() {
+        val expected = listOf(row("threads", "refresh", "alice", current = "alice"))
+        val page = "https://iamreal.tw/p/7K2Q9FM4XD"
+        val shared = { version: String?, seq: Long? -> messages.done(done(expected, listOf(Recorded("threads", "refresh", "alice", 1)), seq = seq, version = version), "Threads").shared(page).lines()[1] }
+        assertEquals("$page?v=0a1b2c3d4e5f", shared("0a1b2c3d4e5f", 138))
+        // The card's page has no image of its own, or the answer had no version: the card's page alone.
+        assertEquals(page, shared(null, 138))
+        // Nothing of the answer told.
+        assertEquals(page, shared(null, null))
     }
 
     @Test

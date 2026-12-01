@@ -151,10 +151,11 @@ export function engineFiles(): Record<string, string> {
  *     allows a frame from (src/headers.ts);
  *   - the page of a card on this site, as 複製連結 of /hang/<short ID>
  *     copies it (hang.md, part 2), in the site's own domain;
- *   - the image of every page's link preview, site/og-image.png, in the
- *     site's own domain, at the path with the image's hash that
- *     src/pages/og-image-path.ts holds (proof-page.md, section 7, 預覽圖;
- *     `checkOgImagePath`);
+ *   - the image of a page's link preview, in the site's own domain: the
+ *     image of every page, site/og-image.png, at the path with the image's
+ *     hash that src/pages/og-image-path.ts holds (`checkOgImagePath`), or
+ *     the image of a card, at its path with its version
+ *     (src/pages/card-image.ts) (proof-page.md, section 7, 預覽圖);
  *   - MOICA's site, which /prepare links to: its download page of the
  *     component and its home page (design/copy/prepare.md, sections 3 and
  *     4). Links only: the CRLs, the one thing fetched from MOICA, are on
@@ -186,7 +187,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://www.threads.com/@${account}/embed/",
   "https://www.threads.com;",
   "https://${site.host}/p/${short}",
-  "https://${site.host}${OG_IMAGE_PATH}",
+  "https://${site.host}${image.path}",
   "https://moica.nat.gov.tw/",
   "https://moica.nat.gov.tw/rac_plugin.html",
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy.md",

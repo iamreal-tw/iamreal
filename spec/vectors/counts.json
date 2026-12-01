@@ -28,6 +28,7 @@
       "prepare",
       "privacy",
       "developers",
+      "why",
       "hang"
     ],
     "steps": {
@@ -433,6 +434,12 @@
         "web",
         "android",
         "ios"
+      ],
+      "done_copy_link": [
+        "web"
+      ],
+      "done_share_threads": [
+        "web"
       ]
     },
     "visitor_actions": {
@@ -696,6 +703,34 @@
         "os": "windows",
         "event": "action",
         "action": "resubmit"
+      },
+      "taken": true
+    },
+    {
+      "name": "web, after the card proof was done: the proof page's link copied",
+      "count": {
+        "client": "web",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "browser": "chrome",
+        "os": "windows",
+        "event": "action",
+        "action": "done_copy_link"
+      },
+      "taken": true
+    },
+    {
+      "name": "web, after the card proof was done: share to Threads pressed",
+      "count": {
+        "client": "web",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "browser": "chrome",
+        "os": "windows",
+        "event": "action",
+        "action": "done_share_threads",
+        "browser_version": "131",
+        "reader": "Generic Smart Card Reader 0"
       },
       "taken": true
     },
@@ -1263,6 +1298,55 @@
         "event": "action",
         "action": "resubmit",
         "tap": "1"
+      },
+      "taken": false
+    },
+    {
+      "name": "the web page's action after done from an app",
+      "count": {
+        "client": "android",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "event": "action",
+        "action": "done_share_threads"
+      },
+      "taken": false
+    },
+    {
+      "name": "an action after done as a visitor's",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "action",
+        "action": "done_copy_link"
+      },
+      "taken": false
+    },
+    {
+      "name": "an action after done with the proof page's short ID",
+      "count": {
+        "client": "web",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "attempt_id": "fedcba9876543210fedcba9876543210",
+        "browser": "chrome",
+        "os": "windows",
+        "event": "action",
+        "action": "done_copy_link",
+        "short_id": "7K2Q9FM4XD"
+      },
+      "taken": false
+    },
+    {
+      "name": "an action after done without the attempt ID",
+      "count": {
+        "client": "web",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "browser": "chrome",
+        "os": "windows",
+        "event": "action",
+        "action": "done_copy_link"
       },
       "taken": false
     },

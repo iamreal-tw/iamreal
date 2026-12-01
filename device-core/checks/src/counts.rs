@@ -36,6 +36,7 @@ pub const PAGES: &[&str] = &[
     "prepare",
     "privacy",
     "developers",
+    "why",
     "hang",
 ];
 
@@ -133,7 +134,12 @@ pub const REASONS: &[Code] = &[
 ];
 
 /// The actions of a card proof.
-pub const CARD_PROOF_ACTIONS: &[Code] = &[("tap_dropped", APPS), ("resubmit", ALL)];
+pub const CARD_PROOF_ACTIONS: &[Code] = &[
+    ("tap_dropped", APPS),
+    ("resubmit", ALL),
+    ("done_copy_link", WEB),
+    ("done_share_threads", WEB),
+];
 
 /// The actions of a visitor.
 pub const VISITOR_ACTIONS: &[Code] = &[

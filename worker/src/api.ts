@@ -31,6 +31,8 @@ import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { cardImageVersion } from "./pages/card-image.ts";
+import { cardImageOf } from "./pages/proof.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
@@ -257,10 +259,14 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The type is named: left to itself it is inferred from the first member of the union alone.
   const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   if (answer.outcome === "refused") return refuse(answer.code);
-  const { seq, recordHash, ordinal, kinds } = answer.record;
+  const { seq, recordHash, ordinal, kinds, page } = answer.record;
+  // The version in the address of the card page's link preview, as the page computes it (visitor.ts), for the link
+  // the device suggests for sharing (spec/records-response.md); none when the page has no image of its own.
+  const image = page === null ? null : cardImageOf(page);
+  const version = image === null ? null : await cardImageVersion(image);
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
   };
 }
 

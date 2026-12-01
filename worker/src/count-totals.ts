@@ -30,7 +30,7 @@
 // - A source domain and the values of the monthly cells (a version, a card
 //   reader's name) are strings anyone can make up: each day keeps the 100
 //   that came most often of each, and the rest together as `other`.
-import { BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
+import { AFTER_DONE, BROWSERS, CARD_PROOF_ACTIONS, type CardProofAction, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
 import { COUNT_EVENTS_PREFIX } from "./counts.ts";
 
 export const COUNT_TOTALS_PREFIX = "count-totals/";
@@ -403,6 +403,9 @@ class DayReader {
       a = undefined;
     }
     if (a === undefined) {
+      // An action pressed after done, with no attempt still open to join (its last count an hour or more before, or before the
+      // hour read ahead of the day): counted as an action of the day, and no attempt of its own (spec/counts.md, "Actions of a card proof").
+      if (c["event"] === "action" && AFTER_DONE.has(c["action"] as CardProofAction)) return;
       a = { client: c["client"] as Client, ofDay: inDay, last: minute, steps: new Set(), values: {}, stops: [], retries: [] };
       this.#attempts.set(id, a);
     }

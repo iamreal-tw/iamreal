@@ -17,7 +17,8 @@
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
 // 5. Clicks through the seven steps like a cardholder (real mouse events,
-//    cdp.ts), declaring @alice on Threads.
+//    cdp.ts), declaring @alice on Threads; presses 複製證明連結 on step 6 and
+//    分享到 Threads on step 7 (its new tab not opened).
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
 //    Takes screenshots of both at a desktop's and a phone's width. Opens
@@ -48,7 +49,8 @@
 //    the card proof page takes the visit ID away, so the page after it has a
 //    new one; the visitors' counts carry no card proof device ID, and the
 //    card proof's no visit ID; without the script (/count.js, blocked) the
-//    page is the same.
+//    page is the same. The two buttons pressed after the card proof was done
+//    are a count each, with its attempt ID.
 // 10. Opens the feedback page (/feedback, design/copy/feedback.md): it shows
 //    what it will send of the device, as the card proof page's counts read
 //    it; over 4,000 characters it says so and 送出 is disabled; a feedback
@@ -232,9 +234,14 @@ try {
   const hang = await page.text();
   const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
   check(short !== "", `step 6 gives the card's link: iamreal.tw/p/${short}`);
+  // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
+  await page.clickButton(C.hang.copy);
   await page.clickButton(C.common.next);
   await waitStep("done", "step 7");
   check((await where()).includes(stepLine(7)) && (await page.text()).includes(C.finish.first), "step 7 (完成和分享): 恭喜你完成島民證明");
+  // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
+  await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
+  await page.click("main a[data-share]");
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
   check(records === 2, `the card signed twice (${records})`);
 
@@ -251,13 +258,14 @@ try {
   const proofCopy = readFileSync(join(repo, "design", "copy", "proof-page.md"), "utf8");
   /**
    * The lines of the first code block of a section of proof-page.md, the example account kept (this card proof
-   * declared @alice too), the example ordinal (第 128 張) replaced: this card is the first of a proof log that was empty.
+   * declared @alice too), the example ordinal (第 128 張) replaced: this card is the first of a proof log that was empty;
+   * the example day of the card's two checked facts (2026-11-06) replaced by today, the day of this card proof.
    */
   const section = (heading: string): string[] => {
     const text = proofCopy.slice(proofCopy.indexOf(`\n## ${heading}`));
     return /```\n([\s\S]*?)\n```/.exec(text)![1]!
       .split("\n")
-      .map((l) => l.trim().replace("第 128 張", "第 1 張"))
+      .map((l) => l.trim().replace("第 128 張", "第 1 張").replace("2026-11-06", today))
       .filter((l) => l !== "" && !/^（[^）]*）$/.test(l));
   };
   const squash = (s: string): string => s.replace(/\s/gu, "");
@@ -275,7 +283,7 @@ try {
   // Section 2's heading and the address to look for; section 3: the last card proof today, its heading, the one record of
   // the first card proof and the two small lines after it.
   const record = section("3. ");
-  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次過卡：今天（${today}）`, record[1]!, `${today}　新宣告：@alice`, ...record.slice(-2)]) {
+  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次用自然人憑證確認：今天（${today}）`, record[1]!, `${today}　表示 @alice 是台灣人`, ...record.slice(-2)]) {
     check(card.includes(squash(line)), `the page of the card says "${line}"`);
   }
   // The mark of a test log (design/copy/test-site.md), with the date of the Worker's setting in place of the example's.
@@ -561,7 +569,7 @@ try {
   const THREADS_LINK = "http://l.threads.com/?u=https%3A%2F%2Fiamreal.tw%2Fp%2Fsecret-in-query&e=AT0secret";
   await openFrom(`${ORIGIN}/p/${short}?utm_campaign=secret-in-query#also-secret`, THREADS_LINK);
   const before = await counted.waitFor<string>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`, "the page of the card to make a visit ID", 5_000);
-  // 複製連結 on the page of hanging this card's proof, then back; then 我也要換島民證明 on the page of the card: the card proof page opens.
+  // 複製連結 on the page of hanging this card's proof, then back; then 我也要一張 on the page of the card: the card proof page opens.
   await counted.goto(`${ORIGIN}/hang/${short}`);
   await counted.eval(`document.querySelector('[data-count="copy_proof_link"]').click()`);
   await counted.goto(`${ORIGIN}/p/${short}`);
@@ -569,7 +577,7 @@ try {
   const ended = await counted
     .waitFor<boolean>(`location.pathname === "/proof" && document.querySelector('[data-step="before"]') !== null && sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)}) === null`, "the card proof page to open and take the visit ID away", 30_000)
     .catch(() => false);
-  check(ended === true, "the card proof page opened from 我也要換島民證明, and the tab's visit ID is gone");
+  check(ended === true, "the card proof page opened from 我也要一張, and the tab's visit ID is gone");
   // Every kind of visitor's page after it: one visit, a new one; nothing of the addresses' queries counted.
   const kinds: [string, string][] = [
     ["/", "home"],
@@ -582,6 +590,7 @@ try {
     ["/prepare", "prepare"],
     ["/privacy", "privacy"],
     ["/developers", "developers"],
+    ["/why", "why"],
     ["/hang", "hang"],
   ];
   for (const [path] of kinds) {
@@ -616,6 +625,15 @@ try {
   );
   check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.event === "step" && c.device_id !== undefined) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID, and the card proof's no visit ID");
   check(!JSON.stringify(all).includes("secret"), "nothing of an address's query or of the Referer's path is in a count");
+  // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
+  const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
+  const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
+  const members = ["client", "event", "action", "device_id", "attempt_id", "browser", "os", "browser_version", "os_version", "reader"];
+  check(
+    JSON.stringify(afterDone.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+      afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
+    `複製證明連結 on step 6 and 分享到 Threads on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+  );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);
   check(
@@ -624,7 +642,7 @@ try {
   );
   check(first.some((c) => c.event === "page" && c.page === "hang" && c.short_id === undefined && c.source === undefined), "/hang/<short ID> is the page hang, without the short ID, and no source when opened from this site");
   check(first.some((c) => c.event === "action" && c.action === "copy_proof_link" && c.short_id === undefined), "複製連結 on /hang/<short ID>: copy_proof_link");
-  check(first.some((c) => c.event === "action" && c.action === "start_card_proof" && c.short_id === short), "我也要換島民證明 on the page of the card: start_card_proof, with the card's short ID");
+  check(first.some((c) => c.event === "action" && c.action === "start_card_proof" && c.short_id === short), "我也要一張 on the page of the card: start_card_proof, with the card's short ID");
   const second = ofVisit(after).filter((c) => c.event === "page");
   check(JSON.stringify(second.map((c) => c.page)) === JSON.stringify(kinds.map(([, kind]) => kind)), `after the card proof page, one count for each page opened, of its kind: ${second.map((c) => c.page).join(", ")}`);
   check(second.every((c) => (c.page === "card") === (c.short_id === short)), "the page of the card has its short ID, and no other page has one");
