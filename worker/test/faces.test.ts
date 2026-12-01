@@ -1,0 +1,311 @@
+// The list of faces (src/faces.ts; README.md, "卡面的清單"), through the
+// Worker: listing a face and what is refused, the picture and the public
+// list file in the data bucket, the page of a card and its link preview
+// drawn with a face, unlisting and listing again, the default face, and that
+// the list is no part of the proof log. The pictures are the tests' own
+// (test/face-pictures.ts). The card and its drawing by themselves are
+// test/face-card.test.ts; the admin's page of faces is test/admin.test.ts.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { after, before, describe, test } from "node:test";
+import { CHECK_ACCOUNTS } from "../src/face-check.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { DRAWING } from "../src/pages/card-image.ts";
+import { readPng as readFace } from "../src/png-read.ts";
+import { DARK, darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pages.ts";
+import { block, copyLines, notOnPage, wantLines } from "./copy.ts";
+import { readPng } from "./png.ts";
+import { freshProofLog } from "./records.ts";
+
+let worker: TestWorker;
+let dark: Uint8Array;
+let light: Uint8Array;
+before(async () => {
+  worker = await startWorker();
+  await worker.setVerifier("stand-in");
+  [dark, light] = [await darkPicture(), await lightPicture()];
+  assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
+  assert.equal(await worker.faces.setCategory("plants", "植物", 2, []), "done");
+});
+after(() => worker.close());
+
+const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, ...more });
+const faceFiles = async (): Promise<string[]> => (await worker.files("faces/")).map((f) => f.key);
+const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+/** The version of the link preview of a card drawn with the face `face`. */
+const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
+
+describe("listing a face", () => {
+  test("a face that passes is listed: its picture in the data bucket under its SHA-256, byte for byte, the copy the pages show beside it, a line in the public list file, and the list the lines come to is the list", async () => {
+    await worker.setClock(new Date("2026-12-02T03:04:05.678Z"));
+    const listing = await worker.faces.list(fields("black-bear", { name: "台灣黑熊", creditUrl: "https://example.com/bear" }), ["animals"], dark);
+    const sha = sha256(dark);
+    assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", political: false, sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
+    const files = await worker.files("faces/");
+    assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), FACES_KEY].sort());
+    const original = files.find((f) => f.key === faceKey(sha))!;
+    assert.equal(faceKey(sha), `faces/${sha}.png`);
+    assert.ok(Buffer.from(original.bytes).equals(Buffer.from(dark)), "the picture as it was uploaded");
+    assert.deepEqual([original.cacheControl, original.contentType], [FACE_CACHE, "image/png"]);
+    const copy = files.find((f) => f.key === facePageCopyKey(sha))!;
+    const read = await readFace(copy.bytes, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+    assert.deepEqual([read.width, read.height], [1200, 757]);
+    assert.deepEqual([...read.rgb.subarray(0, 3)], [...DARK.field], "the copy is the picture, smaller");
+    const file = files.find((f) => f.key === FACES_KEY)!;
+    assert.deepEqual([file.cacheControl, file.contentType], [FACES_CACHE, FACES_TYPE]);
+    assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", ink: "light", shade: true, sha256: sha, licence: "repository", political: false })}\n`);
+    const now = await worker.faces.now();
+    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    assert.deepEqual(now.categories, [{ code: "animals", name: "動物", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", position: 2, faces: [] }]);
+  });
+
+  test("what does not pass is not listed, and the answer says which check: the fields, the code, the categories, the picture", async () => {
+    const [filesBefore, linesBefore, facesBefore] = [await faceFiles(), await listFile(), (await worker.faces.now()).faces];
+    const refused = async (f: Record<string, unknown>, categories: string[], picture: Uint8Array): Promise<string> => {
+      const listing = await worker.faces.list(f, categories, picture);
+      assert.equal(listing.listed, false);
+      return listing.listed ? "" : listing.why;
+    };
+    const without = (key: string): Record<string, unknown> => Object.fromEntries(Object.entries(fields("fresh")).filter(([k]) => k !== key));
+    // The fields: each must be there, in its form.
+    for (const code of ["", "Bear", "a b", "-a", "a-", "x".repeat(41), "island"]) assert.equal(await refused(fields(code), ["animals"], dark), "code", JSON.stringify(code));
+    assert.equal(await refused(fields("fresh", { name: "" }), ["animals"], dark), "name");
+    assert.equal(await refused(fields("fresh", { name: "字".repeat(41) }), ["animals"], dark), "name");
+    assert.equal(await refused(fields("fresh", { name: "兩\n行" }), ["animals"], dark), "name");
+    assert.equal(await refused(fields("fresh", { credit: " " }), ["animals"], dark), "credit");
+    for (const url of ["http://example.com/", "https://user:pass@example.com/", "javascript:alert(1)", "example.com"]) assert.equal(await refused(fields("fresh", { creditUrl: url }), ["animals"], dark), "credit_url", url);
+    assert.equal(await refused(fields("fresh", { ink: "white" }), ["animals"], dark), "ink");
+    assert.equal(await refused(fields("fresh", { shade: "yes" }), ["animals"], dark), "shade");
+    assert.equal(await refused(without("licence"), ["animals"], dark), "licence", "no licence");
+    assert.equal(await refused(fields("fresh", { licence: "cc0" }), ["animals"], dark), "licence");
+    assert.equal(await refused(without("political"), ["animals"], dark), "political", "no word on whether it is political");
+    // The code and the categories.
+    assert.equal(await refused(fields("black-bear"), ["animals"], light), "code_taken");
+    assert.equal(await refused(fields("fresh"), [], dark), "categories", "in no category");
+    assert.equal(await refused(fields("fresh"), ["animals", "nowhere"], dark), "categories", "a category that is not there");
+    // The picture.
+    assert.equal(await refused(fields("fresh"), ["animals"], new Uint8Array(FACE_MOST_BYTES + 1)), "too_large");
+    assert.equal(await refused(fields("fresh"), ["animals"], new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(64)])), "not_png");
+    assert.equal(await refused(fields("fresh"), ["animals"], await smallPicture()), "size", "1712 by 1080");
+    assert.deepEqual([FACE_WIDTH, FACE_HEIGHT], [2022, 1276]);
+    // The words' contrast: white words on a light picture with no shade, and what was measured.
+    const faint = await worker.faces.list(fields("fresh", { shade: false }), ["animals"], light);
+    assert.ok(!faint.listed && faint.why === "contrast");
+    assert.deepEqual(faint.contrasts!.map((c) => c.block), ["mark", "name", "ordinal", "signed", "say", "account"]);
+    assert.ok(faint.contrasts!.every((c) => c.contrast < 4.5 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)));
+    assert.deepEqual([await faceFiles(), await listFile(), (await worker.faces.now()).faces], [filesBefore, linesBefore, facesBefore], "nothing was stored, written or listed");
+  });
+
+  test("ink words on a light picture; a second face of a picture that is there already keeps the file as it was", async () => {
+    const uploaded = (await worker.files(faceKey(sha256(dark))))[0]!.uploaded;
+    assert.equal((await worker.faces.list(fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), ["animals", "plants"], light)).listed, true);
+    assert.equal((await worker.faces.list(fields("black-bear-2"), ["plants"], dark)).listed, true);
+    assert.deepEqual((await worker.files(faceKey(sha256(dark))))[0]!.uploaded, uploaded, "the file of a picture is written once");
+    const now = await worker.faces.now();
+    assert.deepEqual(now.categories.map((c) => [c.code, c.faces]), [["animals", ["black-bear", "sika-deer"]], ["plants", ["sika-deer", "black-bear-2"]]]);
+    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
+  });
+
+  test("the line is written first: a face whose line cannot be written is not listed; one whose line was written although the write failed is", async () => {
+    const before = await listFile();
+    await worker.faces.failWrites("before");
+    try {
+      assert.deepEqual(await worker.faces.list(fields("not-written"), ["animals"], dark), { listed: false, why: "not_written" });
+      assert.equal(await worker.faces.unlist("black-bear-2"), "not_written");
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    assert.equal(await listFile(), before);
+    assert.equal((await worker.faces.now()).faces.find((f) => f.code === "black-bear-2")!.unlistedAt, null);
+    await worker.faces.failWrites("after");
+    try {
+      assert.equal((await worker.faces.list(fields("written-all-the-same"), ["animals"], dark)).listed, true);
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+  });
+
+  test("a line that is in the file although its face is not in the list holds its code: the same face lists it, another is refused", async () => {
+    const phantom = { time: "2026-12-02T03:00:00Z", action: "list", code: "phantom", name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: true, sha256: sha256(dark), licence: "repository", political: false };
+    await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
+    assert.deepEqual(await worker.faces.list(fields("phantom", { name: "另一個名稱" }), ["animals"], dark), { listed: false, why: "code_taken" });
+    assert.deepEqual(await worker.faces.list(fields("phantom", { ink: "dark", shade: false }), ["animals"], light), { listed: false, why: "code_taken" });
+    assert.equal((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed, true);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+  });
+
+  test("the settings beside the list: every face stays in a category, and a setting names only faces of the list", async () => {
+    assert.equal(await worker.faces.removeCategory("animals"), "face_without_category", "black-bear is in no other");
+    assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["sika-deer"]), "face_without_category");
+    assert.equal(await worker.faces.removeCategory("nowhere"), "unknown_category");
+    assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["nobody"]), "unknown_face");
+    assert.equal(await worker.faces.setCategory("Animals", "動物", 1, []), "code");
+    assert.equal(await worker.faces.setCategory("birds", "", 3, []), "name");
+    assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
+    assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");
+    assert.equal(await worker.faces.setRow(["sika-deer", "black-bear"]), "done");
+    assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]), "done");
+    const now = await worker.faces.now();
+    assert.deepEqual(now.row, ["sika-deer", "black-bear"]);
+    assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-bear-2"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]]]);
+    assert.deepEqual(facesOfLines(await listFile()), now.faces, "no setting is a line, and none changed a face");
+  });
+});
+
+describe("a card drawn with a face", () => {
+  const SCOPED = cardStarting(CARD_A);
+  const OTHER = cardStarting("3M8T1RZ6WA");
+  let proofLogFiles: unknown;
+  before(async () => {
+    await pagesWorld(worker, "2026-11-20", [r("2026-11-06", SCOPED, "threads:alice"), r("2026-11-07", OTHER, "threads:bob")]);
+    proofLogFiles = (await worker.files("proof-log/")).map((f) => [f.key, sha256(f.bytes)]);
+  });
+  const cardOf = (page: string): string => /<div class="proof-card.*?\n<\/div>\n<\/div>/s.exec(page)![0];
+  /** The line under the card that names its face and credits it (proof-page.md, section 1, 署名), or null for none. */
+  const creditOf = (page: string): string | null => /\n(<p class="face-credit">.*?<\/p>)\n<\/section>/.exec(page)?.[1] ?? null;
+  /** proof-page.md section 1, 署名: the one line, with the name and the credit of a face in place of the example's. */
+  const creditLine = (name: string, credit: string): string[] => {
+    const b = block("proof-page.md", "1. ", 3);
+    assert.equal(b.length, 1, "署名 is one line");
+    assert.match(b[0]!, /^卡面：台灣黑熊　繪：島民證明提供$/, "the example values the test replaces");
+    return copyLines(b, "台灣黑熊", name, "島民證明提供", credit);
+  };
+
+  test("clearing the proof log left the list as it was", async () => {
+    assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-bear-2", "phantom", "sika-deer", "written-all-the-same"]);
+  });
+
+  test("a card that chose a face: its page shows the card with the picture, from this site, and the words of the default card; its link preview is drawn with the picture, at another version", async () => {
+    const usual = await getPage(worker, `/p/${CARD_A}`);
+    assert.match(cardOf(usual.page), /^<div class="proof-card face-island ink-dark">/);
+    assert.equal(creditOf(usual.page), null, "the face the Worker draws has no name and no credit: no line, and no room for it");
+    notOnPage(usual.page, "卡面：");
+    assert.ok(usual.page.includes(`card.png?v=${cardVersion("alice", "2026-11-06", 1)}`));
+    await worker.faces.choose(SCOPED, "black-bear");
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const sha = sha256(dark);
+    const card = cardOf(page);
+    assert.ok(card.startsWith(`<div class="proof-card face-picture ink-light">\n<img class="face" src="/faces/${sha}.png" alt="">\n<div class="shade"></div>\n`), card.slice(0, 200));
+    const words = (c: string): string => c.slice(c.indexOf("<h1"));
+    assert.equal(words(card), words(cardOf(usual.page)), "the words, the mark and their order are the default card's");
+    // The picture, from this site: the copy the pages show, kept by any cache for a year.
+    const picture = await worker.fetch(`/faces/${sha}.png`);
+    assert.deepEqual([picture.status, picture.headers.get("Content-Type"), picture.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(sha)))[0]!.bytes)));
+    assert.equal((await worker.fetch(`/faces/${"0".repeat(64)}.png`)).status, 404, "a picture that is not there");
+    assert.equal((await worker.fetch(`/faces/${sha.toUpperCase()}.png`)).status, 404);
+    // The link preview: the version has the face's code, and the image has the picture and white words.
+    const version = versionOf("black-bear", "alice", "2026-11-06", 1);
+    assert.ok(page.includes(`<meta property="og:image" content="https://test.iamreal.tw/p/${CARD_A}/card.png?v=${version}">`));
+    const old = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`, { redirect: "manual" });
+    assert.deepEqual([old.status, old.headers.get("Location")], [302, `/p/${CARD_A}/card.png?v=${version}`], "the default card's address leads to the card as it is now");
+    const res = await worker.fetch(`/p/${CARD_A}/card.png?v=${version}`);
+    assert.equal(res.status, 200);
+    const image = readPng(new Uint8Array(await res.arrayBuffer()));
+    const at = (x: number, y: number): number[] => [...image.rgb.subarray((y * image.width + x) * 3, (y * image.width + x) * 3 + 3)];
+    assert.deepEqual(at(865, 343), [...DARK.spots], "the picture's largest spot, at the right of the card");
+    assert.deepEqual(at(1000, 520), [...DARK.field], "the picture's field, where there is no shade");
+    assert.deepEqual(at(5, 5), [255, 255, 255]);
+    // The whole image, of a picture that went the way a listed one does (uploaded, made smaller, read back, drawn): its pixels are the ones they were.
+    assert.equal(sha256(image.rgb), "207ba8b38e056d69c2b8142f16ff76949c90baa1765ff1abd55505f758b857f3", "the drawing changed: raise DRAWING in src/pages/card-image.ts, then write this here");
+    // The other card is as it was.
+    assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
+  });
+
+  test("the line under the card names the face and credits who made it: the credit a link to the list's address, in a new tab, with no referrer; a face with no address, the credit as words; another face, another line", async () => {
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    // black-bear: 台灣黑熊, by 島民證明提供, who leads to https://example.com/bear (the first listing above).
+    assert.equal(creditOf(page), '<p class="face-credit">卡面：台灣黑熊　繪：<a href="https://example.com/bear" target="_blank" rel="noopener noreferrer">島民證明提供</a></p>');
+    wantLines(page, creditLine("台灣黑熊", "島民證明提供"));
+    assert.equal([...page.matchAll(/https:\/\/example\.com\/bear/g)].length, 1, "the address is in the page once: the credit's link");
+    // Another face: its line. sika-deer has no address.
+    await worker.faces.choose(SCOPED, "sika-deer");
+    const other = await getPage(worker, `/p/${CARD_A}`);
+    assert.equal(creditOf(other.page), '<p class="face-credit">卡面：測試的卡面　繪：島民證明提供</p>');
+    wantLines(other.page, creditLine("測試的卡面", "島民證明提供"));
+    notOnPage(other.page, "台灣黑熊");
+    await worker.faces.choose(SCOPED, "black-bear");
+    assert.equal(creditOf((await getPage(worker, `/p/${CARD_A}`)).page), creditOf(page));
+    // A card that chose none, with the default the Worker draws: no line.
+    assert.equal(creditOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), null);
+  });
+
+  test("unlisted, the card shows the default face; listed again, the face it chose", async () => {
+    await worker.setClock(new Date("2026-12-03T00:00:00Z"));
+    assert.equal(await worker.faces.unlist("black-bear"), "done");
+    assert.equal(await worker.faces.unlist("black-bear"), "unchanged");
+    assert.equal(await worker.faces.unlist("nobody"), "unknown");
+    const off = await getPage(worker, `/p/${CARD_A}`);
+    assert.match(cardOf(off.page), /^<div class="proof-card face-island ink-dark">/);
+    assert.equal(creditOf(off.page), null, "the line goes with the face");
+    assert.ok(off.page.includes(`card.png?v=${cardVersion("alice", "2026-11-06", 1)}`));
+    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.png`)).status, 200, "the picture stays where it is");
+    const unlisted = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
+    assert.deepEqual([unlisted.listedAt, unlisted.unlistedAt], ["2026-12-02T03:04:05Z", "2026-12-03T00:00:00Z"]);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    // A code that was listed is not another face's, unlisted or not.
+    assert.deepEqual(await worker.faces.list(fields("black-bear"), ["animals"], light), { listed: false, why: "code_taken" });
+    await worker.setClock(new Date("2026-12-04T00:00:00Z"));
+    assert.equal(await worker.faces.relist("black-bear"), "done");
+    assert.equal(await worker.faces.relist("black-bear"), "unchanged");
+    assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/);
+    const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
+    assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.equal((await listFile()).trim().split("\n").length, 8, "six lines of listing (one twice, see above), an unlisting and a listing again");
+    // Of two unlistings in a row (the first a line whose change did not happen), the later is when it was unlisted.
+    const twice = facesOfLines(`${await listFile()}${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "black-bear" })}\n${JSON.stringify({ time: "2026-12-06T00:00:00Z", action: "unlist", code: "black-bear" })}\n`);
+    assert.equal(twice.find((f) => f.code === "black-bear")!.unlistedAt, "2026-12-06T00:00:00Z");
+    assert.throws(() => facesOfLines(`${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "never" })}\n`), /never listed/);
+    const first = (await listFile()).split("\n")[0]!;
+    assert.throws(() => facesOfLines(`${first}\n${first.replace("台灣黑熊", "另一個名稱")}\n`), /other fields/);
+  });
+
+  test("the default face: a card that chose none shows it while it is listed, and the one the Worker draws while it is not", async () => {
+    assert.equal(await worker.faces.setDefault("sika-deer"), "done");
+    assert.equal((await worker.faces.now()).defaultFace, "sika-deer");
+    const bob = await getPage(worker, "/p/3M8T1RZ6WA");
+    assert.ok(cardOf(bob.page).startsWith(`<div class="proof-card face-picture ink-dark">\n<img class="face" src="/faces/${sha256(light)}.png" alt="">\n<h1`), "ink words, no shade");
+    assert.ok(bob.page.includes(`card.png?v=${versionOf("sika-deer", "bob", "2026-11-07", 2)}`));
+    assert.equal(creditOf(bob.page), '<p class="face-credit">卡面：測試的卡面　繪：島民證明提供</p>', "a default face of the list is credited as any face of it");
+    assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/, "a card that chose a face keeps it");
+    // A card whose face is unlisted shows the default one, which is this one now.
+    assert.equal(await worker.faces.unlist("black-bear"), "done");
+    assert.ok(cardOf((await getPage(worker, `/p/${CARD_A}`)).page).includes(`/faces/${sha256(light)}.png`));
+    assert.equal(await worker.faces.relist("black-bear"), "done");
+    assert.equal(await worker.faces.unlist("sika-deer"), "done");
+    assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
+    assert.equal(await worker.faces.relist("sika-deer"), "done");
+    assert.equal(await worker.faces.setDefault(null), "done");
+    assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
+  });
+
+  test("nothing of the proof log changed with any of it", async () => {
+    assert.deepEqual((await worker.files("proof-log/")).map((f) => [f.key, sha256(f.bytes)]), proofLogFiles);
+  });
+
+  test("a rebuild from the proof log leaves the list, and the card the face it chose", async () => {
+    const before = await worker.faces.now();
+    await worker.proofLog.holdAlarm(true);
+    assert.equal(await worker.proofLog.beginRebuild("with-faces"), true);
+    for (let steps = 0; (await worker.proofLog.rebuildStatus())!.status === "running"; steps++) {
+      assert.ok(steps < 20, "the rebuild ends");
+      await worker.proofLog.runAlarm();
+    }
+    assert.equal((await worker.proofLog.rebuildStatus())!.status, "swapped");
+    await worker.proofLog.holdAlarm(false);
+    assert.deepEqual(await worker.faces.now(), before);
+    assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/);
+  });
+
+  test("clearing the proof log again leaves the list and the pictures", async () => {
+    const [faces, files] = [await worker.faces.now(), await faceFiles()];
+    await freshProofLog(worker);
+    assert.deepEqual([await worker.faces.now(), await faceFiles()], [faces, files]);
+  });
+});

@@ -21,7 +21,11 @@
     { "tag": "v4", "new_sqlite_classes": ["Starts"] },
     // v5 makes the class of the object that keeps the admin's switch that stops taking card proofs
     // (src/card-proofs-switch.ts): whether it is stopped, which a deploy does not change.
-    { "tag": "v5", "new_sqlite_classes": ["CardProofsSwitch"] }
+    { "tag": "v5", "new_sqlite_classes": ["CardProofsSwitch"] },
+    // v6 makes the class of the object that keeps the list of faces (src/faces.ts): the faces a card can have,
+    // and the settings beside them. Another object than the proof log's, so that clearing the test log, which
+    // gives that one a new name, leaves the list.
+    { "tag": "v6", "new_sqlite_classes": ["Faces"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -70,13 +74,15 @@
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
       // being overloaded stops card proofs from starting through it. CARD_PROOFS_SWITCH: the object that keeps
       // the admin's switch that stops taking card proofs (ADR-0041; src/card-proofs-switch.ts), which a deploy
-      // does not change, as it does CARD_PROOFS_PAUSED below.
+      // does not change, as it does CARD_PROOFS_PAUSED below. FACES: the object that keeps the list of faces
+      // (#687; src/faces.ts), which neither a rebuild from the proof log nor clearing the test log changes.
       "durable_objects": {
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
-          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" }
+          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
+          { "name": "FACES", "class_name": "Faces" }
         ]
       },
       // The public files, downloaded from test-data.iamreal.tw (ADR-0027).
@@ -114,10 +120,14 @@
         { "name": "RATE_CHALLENGES", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_CARD_STATE", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_RECORDS", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_BALLOTS", "namespace_id": "1008", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_FACE", "namespace_id": "1011", "simple": { "limit": 30, "period": 60 } },
         { "name": "RATE_PUBLIC_READS", "namespace_id": "1004", "simple": { "limit": 180, "period": 60 } },
         { "name": "RATE_PAGES", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } },
         { "name": "RATE_COUNTS", "namespace_id": "1006", "simple": { "limit": 120, "period": 60 } },
-        { "name": "RATE_FEEDBACK", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } }
+        { "name": "RATE_FEEDBACK", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "1009", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_PAGES", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
       ],
       "vars": {
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
@@ -149,6 +159,10 @@
         // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day
         // is full, and back; the next deploy writes this file's value over the dashboard's.
         "TEST_DAILY_LIMIT": "20",
+        // The most ballots of one card the back end keeps with one date (ADR-0042; README.md, "收票"): a whole number,
+        // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
+        // setting. Changed on Cloudflare's dashboard like the one above; the next deploy writes this file's value over it.
+        "TEST_BALLOT_DAILY_LIMIT": "20",
         // How many counts one minute's file holds at most (ADR-0032; src/counts.ts): plain digits, 0 to
         // 100000. More than that in a minute are not kept; the file says how many there were.
         "COUNT_EVENTS_PER_MINUTE": "600",

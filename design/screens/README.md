@@ -31,6 +31,11 @@
 |---|---|---|
 | `home-desktop.png`、`home-phone.png` | `/` | 實作版 |
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
+| `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證確認超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
+| `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
+| `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，全部拿掉之後（`proof-page.md` 第 5 段） | 實作版 |
+| `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
+| `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
 | `account-desktop.png`、`account-phone.png` | `/threads/@alice`（查詢頁，有卡片宣告這個帳號） | 實作版 |
 | `account-none-desktop.png`、`account-none-phone.png` | `/threads/@alice`（查詢頁，沒有卡片宣告這個帳號） | 實作版 |
 | `hang-proof-desktop.png`、`hang-proof-phone.png` | `/hang/7K2Q9FM4XD`（掛上去，從一張島民證明來）：示範停在最後一格 | 實作版 |
@@ -40,7 +45,7 @@
 | `proof-log-desktop.png`、`proof-log-phone.png` | `/proof-log` | 實作版 |
 | `verify-desktop.png`、`verify-phone.png` | `/verify` | 實作版 |
 | `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明） | 實作版 |
-| `faq-desktop.png`、`faq-phone.png` | `/faq`（每一題都收著） | 實作版 |
+| `faq-desktop.png`、`faq-phone.png` | `/faq`（「最多人問的」五題展開，其他題收著；最後是「取得我的島民證明」） | 實作版 |
 | `faq-question-desktop.png`、`faq-question-phone.png` | `/faq#threads-knows`（連到某一題：那一題展開） | 實作版 |
 | `maintainer-page-desktop.png` | 維護者在自己電腦上看數字的那一頁（`worker/scripts/maintainer-page.ts`），用固定的假資料（`worker/test/maintainer-page-browser.ts` 產生）；只有維護者看，不是網站的頁面 | 實作版 |
 | `busy-desktop.png`、`busy-phone.png` | 要讀證明紀錄的頁面，證明紀錄撐不住時（`503`，「現在人太多」；這裡是 `/p/7K2Q9FM4XD`） | 實作版 |
@@ -71,7 +76,7 @@
 | `card-proof-web-5-confirm-new-desktop.png` | 第 5 步：確認，新宣告 | 實作版 |
 | `card-proof-web-5-confirm-refresh-desktop.png` | 第 5 步：確認，更新島民證明（再次過卡） | 實作版 |
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
-| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，收回對 @帳號 的宣告 | 實作版 |
+| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，拿掉 @帳號 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
 | `card-proof-web-6-hang-desktop.png` | 第 6 步：掛上去，這張卡片的第一筆紀錄 | 實作版 |
 | `card-proof-web-6-hang-short-desktop.png` | 第 6 步：掛上去，再次過卡的短版 | 實作版 |

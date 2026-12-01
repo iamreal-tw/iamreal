@@ -19,8 +19,8 @@
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
 import { LOGO_DRAWING } from "./layout.ts";
-import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, accountSize, claimSentence, islandDots, islandOutline, ordinalWords, signedWords } from "./proof-card.ts";
-import { Canvas, type Colour, type Outline, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, SHADES, SHADE_SHAPE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, signedWords } from "./proof-card.ts";
+import { Canvas, type Colour, type Outline, type Pixels, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
 export const IMAGE_WIDTH = 1200;
@@ -44,6 +44,7 @@ export const TOKENS = {
   "--proof": "#1D6B78",
   "--proof-soft": "#EEF5F6",
   "--you": "#BF2150",
+  "--dot": "#CDD2D6",
   "--stale": "#8A5A00",
 } as const;
 
@@ -60,6 +61,13 @@ export interface CardImage {
   readonly words: CardWords;
   readonly face: CardFace;
   readonly over: Over;
+  /**
+   * The picture of a face that is one (proof-card.ts, `isPicture`), in the
+   * card's proportions at any size: whoever draws the image reads it
+   * (src/visitor.ts). Not part of the version: the face's name is, and the
+   * picture of a face of the list never changes (src/faces.ts).
+   */
+  readonly picture?: Pixels;
 }
 
 /** The amber line under the card on the image (proof-page.md, section 7, 預覽圖): a time gone by since the day, not how many days ago nor the last one, so that it stays true however long a platform keeps it, a later card proof too. */
@@ -105,7 +113,7 @@ export const GLYPH_TEXT = {
   medium: `${ordinalWords(0)}${CARD_SIGNED}${CARD_SAY.join("")}`,
 } as const;
 
-function glyph(face: Typeface, ch: string): { readonly advance: number; readonly path: string } {
+export function glyph(face: Typeface, ch: string): { readonly advance: number; readonly path: string } {
   const g = face.glyphs[ch];
   if (g === undefined) throw new Error(`card image: no outline of ${JSON.stringify(ch)}: run scripts/card-glyphs.ts`);
   return g;
@@ -148,7 +156,7 @@ const MARGIN = 36;
  * bottom; the name and the mark before it; the two small lines at the top
  * right; the sentence; the account's line height and the space above it.
  */
-const CARD = {
+export const CARD = {
   radius: 4.2,
   side: 5.6,
   edge: 5,
@@ -171,49 +179,74 @@ const SHADOWS = [
 /** The amber line under the card, on a card 600 wide: the space above it, its size, its line height. In bold, in the middle of the image. */
 const OVER_LINE = { gap: 16, size: 20, lineHeight: 1.5 } as const;
 
-/** The mark in a box `size` wide at (x, y) (layout.ts, LOGO): the red card with its chip, turned; the island, with a line of the page's white around it. */
-function drawMark(canvas: Canvas, x: number, y: number, size: number, colours: { card: Colour; chip: Colour; island: Colour; around: Colour }): void {
+/**
+ * The mark's colours on a face with white words (#687, 定了的, 14; design/DESIGN.md,
+ * 島民證明卡): a lighter card, a dark chip, a light solid island; the line
+ * around the island is the chip's colour, as the design's drawing has it.
+ */
+export const REVERSED_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
+
+/** The colours of the mark (layout.ts, LOGO): its red card and the chip on it, the island and the line around it. */
+export interface MarkColours {
+  readonly card: Colour;
+  readonly chip: Colour;
+  readonly island: Colour;
+  readonly around: Colour;
+}
+
+/** The shapes of the mark in a box `size` wide at (x, y) (layout.ts, LOGO), in the order they are laid on: the red card with its chip, turned; the island, with a line around it. */
+export function markShapes(x: number, y: number, size: number, colours: MarkColours): { outlines: Outline[]; colour: Colour }[] {
   const { view, turn, card, chip, island } = LOGO_DRAWING;
   const u = size / view;
   const [cos, sin] = [Math.cos((turn.degrees * Math.PI) / 180), Math.sin((turn.degrees * Math.PI) / 180)];
   const turned = (p: Point): Point => ({ x: x + (turn.x + (p.x - turn.x) * cos - (p.y - turn.y) * sin) * u, y: y + (turn.y + (p.x - turn.x) * sin + (p.y - turn.y) * cos) * u });
   const rect = (r: { x: number; y: number; width: number; height: number; radius: number }): Outline[] => [outward(roundedRect(r.x * u, r.y * u, r.width * u, r.height * u, r.radius * u).map((p) => turned({ x: p.x / u, y: p.y / u })))];
-  canvas.fill(rect(card), colours.card);
-  canvas.fill(rect(chip), colours.chip);
   const outline = islandOutline().map((p) => ({ x: x + (island.x + p.x * island.scale) * u, y: y + (island.y + p.y * island.scale) * u }));
-  canvas.fill(roundLine([...outline, outline[0]!], island.stroke * island.scale * u), colours.around);
-  canvas.fill([outward(outline)], colours.island);
+  return [
+    { outlines: rect(card), colour: colours.card },
+    { outlines: rect(chip), colour: colours.chip },
+    { outlines: roundLine([...outline, outline[0]!], island.stroke * island.scale * u), colour: colours.around },
+    { outlines: [outward(outline)], colour: colours.island },
+  ];
 }
 
-/** The image, drawn: the card, and under it the amber line if there is one, in the middle of the image. */
-export function drawCardImage({ words, face, over }: CardImage): Canvas {
-  if (face !== ISLAND_FACE) throw new Error(`card image: the face ${face.name} is not drawn yet`);
-  const c = (name: keyof typeof TOKENS): Colour => colour(TOKENS[name]);
-  const ink = c(face.ink === "dark" ? "--ink" : "--bg");
-  const canvas = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
-  const ratio = CARD_VIEW.height / CARD_VIEW.width;
-  // Of the card's width: the card, and with the amber line the line and the space above it (in units of a card 600 wide).
-  const overHeight = over === "none" ? 0 : (OVER_LINE.gap + OVER_LINE.size * OVER_LINE.lineHeight) / 600;
-  const W = (IMAGE_HEIGHT - 2 * MARGIN) / (ratio + overHeight);
-  const H = W * ratio;
-  const k = W / 600;
+/**
+ * What is drawn in one block of the card's words: for whoever measures the
+ * words against the face (src/face-check.ts). `mark` is the island of the
+ * mark; the others are the lines of the name, of the two lines at the top
+ * right, of the sentence and of the account.
+ */
+export type WordBlock = "mark" | "name" | "ordinal" | "signed" | "say" | "account";
+
+/** A line of the card's words, placed: which block it is of, its typeface, its baseline's start, its size in pixels, the space after each character in ems. */
+export interface PlacedLine {
+  readonly block: Exclude<WordBlock, "mark">;
+  readonly typeface: Typeface;
+  readonly text: string;
+  readonly x: number;
+  readonly baseline: number;
+  readonly size: number;
+  readonly tracking: number;
+}
+
+/** Where the card's mark and words are on a card `W` pixels wide with its top left at (x0, y0): the box of the mark, and each line of words. */
+export interface CardWordsLayout {
+  readonly mark: { readonly x: number; readonly y: number; readonly size: number };
+  readonly lines: readonly PlacedLine[];
+}
+
+/**
+ * Lays the card's words out as the style sheet does (pages.css,
+ * .proof-card), in hundredths of the card's width: what the link preview
+ * draws, and what the template for a face's artist marks
+ * (scripts/face-template.ts).
+ */
+export function layCardWords(words: CardWords, x0: number, y0: number, W: number): CardWordsLayout {
   const s = W / 100;
-  const x0 = (IMAGE_WIDTH - W) / 2;
-  const y0 = (IMAGE_HEIGHT - W * (ratio + overHeight)) / 2;
-  const radius = CARD.radius * s;
-
-  // The two shadows under the card, the spread one first.
-  for (const { down, blur, inset, opacity } of SHADOWS) {
-    canvas.shadow(x0 + inset * k, y0 + (down + inset) * k, W - 2 * inset * k, H - 2 * inset * k, Math.max(0, radius - inset * k), (blur / 2) * k, opacity);
-  }
-
-  // The face (proof-card.ts, ISLAND_FACE): the field in the card's rounded corners, the island's dots.
-  canvas.fill([roundedRect(x0, y0, W, H, radius)], c("--proof-soft"));
-  const unit = W / CARD_VIEW.width;
-  canvas.fill(islandDots().map((d) => circle(x0 + d.x * unit, y0 + d.y * unit, CARD_VIEW.dot * unit)), c("--proof"));
-
-  const write = (typeface: Typeface, text: string, x: number, top: number, size: number, lineHeight: number, tracking = 0, colourOf = ink): void => {
-    canvas.fill(textOutlines(typeface, text, x, top + baseline(typeface, size, lineHeight), size, tracking), colourOf);
+  const H = W * (CARD_VIEW.height / CARD_VIEW.width);
+  const lines: PlacedLine[] = [];
+  const place = (block: PlacedLine["block"], typeface: Typeface, text: string, x: number, top: number, size: number, lineHeight: number, tracking = 0): void => {
+    lines.push({ block, typeface, text, x, baseline: top + baseline(typeface, size, lineHeight), size, tracking });
   };
   const left = x0 + CARD.side * s;
   const right = x0 + W - CARD.side * s;
@@ -223,13 +256,13 @@ export function drawCardImage({ words, face, over }: CardImage): Canvas {
   // Top left: the mark, then the name, the two centred on one line (pages.css, .card-name).
   const name = CARD.name;
   const nameLine = Math.max(name.logo, name.size * name.lineHeight) * s;
-  drawMark(canvas, left, top + (nameLine - name.logo * s) / 2, name.logo * s, { card: c("--you"), chip: c("--bg"), island: c("--ink"), around: c("--bg") });
-  write(GLYPHS.bold, CARD_NAME, left + (name.logo + name.gap) * s, top + (nameLine - name.size * name.lineHeight * s) / 2, name.size * s, name.lineHeight, name.tracking);
+  const mark = { x: left, y: top + (nameLine - name.logo * s) / 2, size: name.logo * s };
+  place("name", GLYPHS.bold, CARD_NAME, left + (name.logo + name.gap) * s, top + (nameLine - name.size * name.lineHeight * s) / 2, name.size * s, name.lineHeight, name.tracking);
 
   // Top right: the ordinal, and under it the day the card was last signed on, their right ends on one line (pages.css, .card-meta).
   const meta = CARD.meta;
   [ordinalWords(words.ordinal), signedWords(words.checkedOn)].forEach((line, i) => {
-    write(GLYPHS.medium, line, right - measure(GLYPHS.medium, line, meta.size * s, meta.tracking), top + i * meta.size * meta.lineHeight * s, meta.size * s, meta.lineHeight, meta.tracking);
+    place(i === 0 ? "ordinal" : "signed", GLYPHS.medium, line, right - measure(GLYPHS.medium, line, meta.size * s, meta.tracking), top + i * meta.size * meta.lineHeight * s, meta.size * s, meta.lineHeight, meta.tracking);
   });
 
   // Bottom left, from the bottom up: the account on one line, the sentence's two lines above it (pages.css, .card-claim).
@@ -237,16 +270,102 @@ export function drawCardImage({ words, face, over }: CardImage): Canvas {
   const account = `@${words.account}`;
   if (measure(GLYPHS.display, account, accountPx, ACCOUNT_TRACKING) > ACCOUNT_LINE * s) throw new Error(`card image: ${account} is wider than the card's line`);
   const accountTop = bottom - accountPx * CARD.account.lineHeight;
-  write(GLYPHS.display, account, left, accountTop, accountPx, CARD.account.lineHeight, ACCOUNT_TRACKING);
+  place("account", GLYPHS.display, account, left, accountTop, accountPx, CARD.account.lineHeight, ACCOUNT_TRACKING);
   const say = CARD.say;
   const sayTop = accountTop - CARD.account.above * s - CARD_SAY.length * say.size * say.lineHeight * s;
-  CARD_SAY.forEach((line, i) => write(GLYPHS.medium, line, left, sayTop + i * say.size * say.lineHeight * s, say.size * s, say.lineHeight));
+  CARD_SAY.forEach((line, i) => place("say", GLYPHS.medium, line, left, sayTop + i * say.size * say.lineHeight * s, say.size * s, say.lineHeight));
+  return { mark, lines };
+}
 
-  if (over !== "none") {
+/** The outlines of a placed line of words. */
+export const lineOutlines = (l: PlacedLine): Outline[] => textOutlines(l.typeface, l.text, l.x, l.baseline, l.size, l.tracking);
+
+/** The outlines of a placed line, a character at a time, each where the line writes it. */
+function characterOutlines(l: PlacedLine): Outline[][] {
+  const out: Outline[][] = [];
+  let pen = l.x;
+  for (const ch of l.text) {
+    out.push(textOutlines(l.typeface, ch, pen, l.baseline, l.size, l.tracking));
+    pen += measure(l.typeface, ch, l.size, l.tracking);
+  }
+  return out;
+}
+
+/** Where the card is on the image: its top left corner and its width, in pixels; smaller with the amber line under it. */
+export function cardBox(over: Over): { x0: number; y0: number; W: number } {
+  const ratio = CARD_VIEW.height / CARD_VIEW.width;
+  // Of the card's width: the card, and with the amber line the line and the space above it (in units of a card 600 wide).
+  const overHeight = over === "none" ? 0 : (OVER_LINE.gap + OVER_LINE.size * OVER_LINE.lineHeight) / 600;
+  const W = (IMAGE_HEIGHT - 2 * MARGIN) / (ratio + overHeight);
+  return { x0: (IMAGE_WIDTH - W) / 2, y0: (IMAGE_HEIGHT - W * (ratio + overHeight)) / 2, W };
+}
+
+/**
+ * The image, drawn: the card, and under it the amber line if there is one,
+ * in the middle of the image. With `words` false the card has its face (and
+ * the face's shade) and nothing on it; `drawn`, if it is given, is told the
+ * shape of the island of the mark and of every character that would be
+ * written, block by block, whether it is written or not: how the words are
+ * measured against a face (src/face-check.ts).
+ */
+export function drawCardImage({ words, face, over, picture }: CardImage, { words: written = true, drawn }: { words?: boolean; drawn?: (block: WordBlock, outlines: readonly Outline[]) => void } = {}): Canvas {
+  const c = (name: keyof typeof TOKENS): Colour => colour(TOKENS[name]);
+  const ink = c(face.ink === "dark" ? "--ink" : "--bg");
+  const canvas = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
+  const { x0, y0, W } = cardBox(over);
+  const H = W * (CARD_VIEW.height / CARD_VIEW.width);
+  const k = W / 600;
+  const s = W / 100;
+  const radius = CARD.radius * s;
+
+  // The two shadows under the card, the spread one first.
+  for (const { down, blur, inset, opacity } of SHADOWS) {
+    canvas.shadow(x0 + inset * k, y0 + (down + inset) * k, W - 2 * inset * k, H - 2 * inset * k, Math.max(0, radius - inset * k), (blur / 2) * k, opacity);
+  }
+
+  if (isPicture(face)) {
+    // A picture (proof-card.ts, PictureFace): drawn with its shade on a canvas of its own, then laid through the card's rounded corners.
+    if (picture === undefined) throw new Error(`card image: the picture of the face ${face.name} was not read`);
+    const layer = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
+    layer.picture(picture, x0, y0, W, H);
+    if (face.shade) {
+      const { colour: hex, low, top } = SHADES[face.ink];
+      const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
+      // The ellipse about the card's bottom left corner: the first stop at its centre, the second part of the way out, none from the third on.
+      layer.shade(x0, y0, W, H, colour(hex), (across, down) => {
+        const t = Math.hypot(across / radiusX, (1 - down) / radiusY);
+        return t < stops[0] ? low[0] + ((low[1] - low[0]) * t) / stops[0] : t < stops[1] ? (low[1] * (stops[1] - t)) / (stops[1] - stops[0]) : 0;
+      });
+      // From the card's top edge down.
+      layer.shade(x0, y0, W, H, colour(hex), (_, down) => (down < topEnds ? top * (1 - down / topEnds) : 0));
+    }
+    canvas.fillFrom([roundedRect(x0, y0, W, H, radius)], layer);
+  } else {
+    // The default face (proof-card.ts, ISLAND_FACE): the field in the card's rounded corners, the island's dots.
+    if (face !== ISLAND_FACE) throw new Error(`card image: the face ${face.name} is not drawn here`);
+    canvas.fill([roundedRect(x0, y0, W, H, radius)], c("--proof-soft"));
+    const unit = W / CARD_VIEW.width;
+    canvas.fill(islandDots().map((d) => circle(x0 + d.x * unit, y0 + d.y * unit, CARD_VIEW.dot * unit)), c("--proof"));
+  }
+
+  // The mark and the words (layCardWords): the page's mark on a face of ink words, the reversed one on a face of white words.
+  const layout = layCardWords(words, x0, y0, W);
+  const markColours = face.ink === "dark" ? { card: c("--you"), chip: c("--bg"), island: c("--ink"), around: c("--bg") } : { card: colour(REVERSED_MARK.card), chip: colour(REVERSED_MARK.chip), island: colour(REVERSED_MARK.island), around: colour(REVERSED_MARK.around) };
+  const mark = markShapes(layout.mark.x, layout.mark.y, layout.mark.size, markColours);
+  // The island is the last of the mark's shapes.
+  drawn?.("mark", mark[mark.length - 1]!.outlines);
+  if (written) for (const shape of mark) canvas.fill(shape.outlines, shape.colour);
+  for (const line of layout.lines) {
+    if (written) canvas.fill(lineOutlines(line), ink);
+    if (drawn !== undefined) for (const character of characterOutlines(line)) drawn(line.block, character);
+  }
+
+  if (over !== "none" && written) {
     // The amber line right under the card: bold amber words with no field, in the middle of the image.
     const size = OVER_LINE.size * k;
     const line = overLine(words.checkedOn);
-    write(GLYPHS.bold, line, (IMAGE_WIDTH - measure(GLYPHS.bold, line, size)) / 2, y0 + H + OVER_LINE.gap * k, size, OVER_LINE.lineHeight, 0, c("--stale"));
+    const typeface = GLYPHS.bold;
+    canvas.fill(textOutlines(typeface, line, (IMAGE_WIDTH - measure(typeface, line, size)) / 2, y0 + H + OVER_LINE.gap * k + baseline(typeface, size, OVER_LINE.lineHeight), size), c("--stale"));
   }
   return canvas;
 }

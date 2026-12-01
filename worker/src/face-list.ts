@@ -1,0 +1,197 @@
+// The list of faces as plain values (#687, 定了的, 6 to 9): what a face is,
+// what its fields may be, where its picture and the public list file are in
+// the data bucket, and what the lines of that file come to. Nothing here is
+// of the Worker's runtime: the object that keeps the list and the action
+// that lists a face are faces.ts, and the tests read this file without it.
+import type { BlockContrast } from "./face-check.ts";
+import type { PngRefusal } from "./png-read.ts";
+
+/** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
+export const FACE_WIDTH = 2022;
+export const FACE_HEIGHT = 1276;
+
+/**
+ * The largest picture taken, in bytes: 12 MiB. The first ten, drawn at 1712
+ * by 1080, are 2.7 to 3.3 MB each; at 2022 by 1276 a picture of the same
+ * kind is about 1.4 times that, and one with more grain more again. Far
+ * under what one request to the Worker may carry (100 MB) and what a call to
+ * the object may (32 MiB).
+ */
+export const FACE_MOST_BYTES = 12 * 1024 * 1024;
+
+/** The width of the copy the pages show and the link preview is drawn from: twice the widest a page shows the card (600). */
+export const PAGE_COPY_WIDTH = 1200;
+export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
+
+/**
+ * The width of a face's thumbnail in the list of faces (api.ts, `GET
+ * /api/v1/faces`): a client shows three or four in a row on a phone, so
+ * about 120 points wide, at three pixels to a point.
+ */
+export const THUMBNAIL_WIDTH = 360;
+export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
+
+/** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
+export const faceThumbnailPath = (sha256: string): string => `/faces/${sha256}.${THUMBNAIL_WIDTH}.png`;
+
+/** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */
+export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
+/** The key of the copy of it PAGE_COPY_WIDTH wide, which this object's code makes from it. */
+export const facePageCopyKey = (sha256: string): string => `faces/${sha256}.${PAGE_COPY_WIDTH}.png`;
+/** A picture is kept for as long as a cache will: what is at its key never changes. */
+export const FACE_CACHE = "public, max-age=31536000, immutable";
+
+/** The public file the lines go in. */
+export const FACES_KEY = "faces/index.jsonl";
+/** Its `Cache-Control` and `Content-Type`, as the other files of lines the Worker adds to (card-proofs-switch.ts). */
+export const FACES_CACHE = "public, max-age=60";
+export const FACES_TYPE = "application/x-ndjson";
+
+/** A face's code, and a category's: 1 to 40 lowercase letters, digits and hyphens, a letter or a digit at both ends. */
+const CODE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+/** The code no face of the list has: the name of the face the Worker draws (pages/proof-card.ts, ISLAND_FACE), which the version of a link preview tells faces apart by. */
+const KEPT_CODES: readonly string[] = ["island"];
+export const isCode = (code: unknown): code is string => typeof code === "string" && CODE.test(code);
+
+/** The most characters (Unicode code points) of a face's name, of its credit, of a category's name; the most bytes of a credit's link. */
+export const NAME_MOST = 40;
+export const CREDIT_MOST = 60;
+export const CREDIT_URL_MOST = 200;
+export const CATEGORY_NAME_MOST = 20;
+
+/** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
+export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
+
+/** Which licence a face's picture is under: the repository's, or the terms for its author (design/face-terms.md, #748). */
+export const LICENCES = ["repository", "face-terms"] as const;
+export type Licence = (typeof LICENCES)[number];
+
+/** The colour of the words on a face: `dark` is ink, `light` is white (pages/proof-card.ts). */
+export type Ink = "dark" | "light";
+
+/** The fields of a face as they come from outside, before `wrongField` has looked at them. */
+export type TypedFields = { readonly [K in keyof FaceFields]?: unknown };
+
+/** What a maintainer says of a face when listing it. None of it changes afterwards. */
+export interface FaceFields {
+  readonly code: string;
+  readonly name: string;
+  /** Who made it, as the page of a card writes it. */
+  readonly credit: string;
+  /** Where the credit leads: an https address, or "" for none. */
+  readonly creditUrl: string;
+  /** The colour of the words on it: ink on a light face, white on a dark one. */
+  readonly ink: Ink;
+  /** Whether the shade is laid between it and the words (pages/proof-card.ts, SHADES). */
+  readonly shade: boolean;
+  readonly licence: Licence;
+  /** Whether it is a political one. No rule reads it yet (#748): it is recorded. */
+  readonly political: boolean;
+}
+
+/** A face of the list. */
+export interface Face extends FaceFields {
+  /** The SHA-256 of its picture as it was uploaded, in lowercase hex. */
+  readonly sha256: string;
+  /** When it was last listed (UTC, to the second). */
+  readonly listedAt: string;
+  /** When it was unlisted, or null while it is listed. */
+  readonly unlistedAt: string | null;
+}
+
+/** A category: its faces in the order they are shown. */
+export interface Category {
+  readonly code: string;
+  readonly name: string;
+  /** Its place among the categories: they are shown by this number, the least first, then by code. */
+  readonly position: number;
+  readonly faces: readonly string[];
+}
+
+/** Everything the object keeps. */
+export interface FacesNow {
+  /** Every face that was ever listed, by code. */
+  readonly faces: readonly Face[];
+  /** The categories, in the order they are shown. */
+  readonly categories: readonly Category[];
+  /** The faces of the row under "你的島民證明", in order. */
+  readonly row: readonly string[];
+  /** The default face's code, or null: then the default is the one the Worker draws (pages/proof-card.ts, ISLAND_FACE). */
+  readonly defaultFace: string | null;
+}
+
+/**
+ * Why a face is not listed. Of the fields: `code` (not a code, or one that
+ * is kept), `code_taken`, `name`, `credit`, `credit_url`, `ink`, `shade`,
+ * `licence`, `political`, `categories` (none, or one that is not there). Of
+ * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
+ * the bucket did not take the picture or the line, and nothing was listed.
+ */
+export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
+
+/** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
+export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
+
+/** What unlisting or listing again came to: done, `unknown` code, `unchanged` (it was that way already), `not_written` (the line was not, and nothing changed). */
+export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
+
+/** What changing a setting came to: done, or what is wrong with it. */
+export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_category" | "face_without_category";
+
+/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence or no word on whether it is political is not listed. */
+export function wrongField(fields: TypedFields): ListRefusal | null {
+  if (!isCode(fields.code) || KEPT_CODES.includes(fields.code)) return "code";
+  if (!isWords(fields.name, NAME_MOST)) return "name";
+  if (!isWords(fields.credit, CREDIT_MOST)) return "credit";
+  if (fields.creditUrl !== "" && !isCreditUrl(fields.creditUrl)) return "credit_url";
+  if (fields.ink !== "dark" && fields.ink !== "light") return "ink";
+  if (typeof fields.shade !== "boolean") return "shade";
+  if (!LICENCES.includes(fields.licence as Licence)) return "licence";
+  if (typeof fields.political !== "boolean") return "political";
+  return null;
+}
+
+/** An https address, in the one spelling `URL` gives it, with no credentials in it. */
+export function isCreditUrl(v: unknown): v is string {
+  if (typeof v !== "string" || new TextEncoder().encode(v).length > CREDIT_URL_MOST) return false;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" && url.username === "" && url.password === "" && url.href === v;
+  } catch {
+    return false;
+  }
+}
+
+/** A line of the public file: a listing with the face's public fields, or an unlisting. */
+export type FaceLine =
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean }
+  | { time: string; action: "unlist"; code: string };
+
+export const listLine = (time: string, f: Face): FaceLine => ({ time, action: "list", code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl, ink: f.ink, shade: f.shade, sha256: f.sha256, licence: f.licence, political: f.political });
+
+/**
+ * The list the public file comes to (docs/api/card-proof.md, "Public
+ * files"), its lines read from the first: `list` lists the face of that
+ * code with the fields the line gives, at the line's time; `unlist` unlists
+ * it, at the line's time (the later, of two in a row). A `list` of a code that was listed before gives
+ * the same fields again: a face is never changed, so one whose fields
+ * differ is an error, as is an `unlist` of a code never listed. By code.
+ */
+export function facesOfLines(text: string): Face[] {
+  const faces = new Map<string, Face>();
+  for (const [i, raw] of text.split("\n").entries()) {
+    if (raw === "") continue;
+    const line = JSON.parse(raw) as FaceLine;
+    const before = faces.get(line.code);
+    if (line.action === "unlist") {
+      if (before === undefined) throw new Error(`faces: line ${i + 1} unlists a face never listed`);
+      // Of two unlistings in a row, the later is when it was (append-line.ts: the earlier is a line whose change did not happen).
+      faces.set(line.code, { ...before, unlistedAt: line.time });
+    } else if (line.action === "list") {
+      const face: Face = { code: line.code, name: line.name, credit: line.credit, creditUrl: line.credit_url, ink: line.ink, shade: line.shade, licence: line.licence, political: line.political, sha256: line.sha256, listedAt: line.time, unlistedAt: null };
+      if (before !== undefined && JSON.stringify({ ...before, listedAt: "", unlistedAt: null }) !== JSON.stringify({ ...face, listedAt: "" })) throw new Error(`faces: line ${i + 1} lists a face with other fields than before`);
+      faces.set(line.code, face);
+    } else throw new Error(`faces: line ${i + 1} is neither a listing nor an unlisting`);
+  }
+  return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
+}

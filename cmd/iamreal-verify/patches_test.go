@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
-	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -191,7 +190,7 @@ func newPatchArchiveT(t *testing.T) *patchArchive {
 func (a *patchArchive) run(t *testing.T, source string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	mk := func(verifier.Config) (prooflog.ProofVerifier, error) { return allVerify{}, nil }
+	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
 	code := run([]string{"-bb", "bb", "-crs", "crs", "-json", "-data", source}, &out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return a.keys, nil })})
 	return code, out.String(), errOut.String()
 }

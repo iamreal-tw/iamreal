@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 
 	"github.com/iamreal-tw/iamreal/crl"
-	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -48,7 +47,7 @@ func init() {
 				keys = append(keys, crl.NamedKey{Name: name, Key: rk})
 				moduli[name] = rk.N
 			}
-			d.verifier = func(cfg verifier.Config) (prooflog.ProofVerifier, error) { return verifier.NewWithIssuers(cfg, moduli) }
+			d.verifier = func(cfg verifier.Config) (proofVerifier, error) { return verifier.NewWithIssuers(cfg, moduli) }
 			d.archive = openArchive(func() ([]crl.NamedKey, error) { return keys, nil })
 			return nil
 		}

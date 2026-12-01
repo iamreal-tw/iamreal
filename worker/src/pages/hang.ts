@@ -8,7 +8,7 @@
 // 和島民證明頁面上的寫法相同), so on a test log's site in its own domain
 // (design/copy/test-site.md); the copy buttons' script (/copy.js) shows the
 // button that copies it whole, with https://, hidden without the script.
-// Without one (/hang): part 2 as it is 從首頁點進來時, with no copy button
+// Without one (/hang): part 2 as it is 沒有帶著島民證明時, with no copy button
 // and so without that script.
 //
 // Each of the four steps has its picture under its words, and the page of a

@@ -102,12 +102,15 @@ let proofLogs = 0;
 /**
  * From now on the Worker serves a proof log without a record and an archive
  * without a CRL, at noon of 2026-11-20 in Taiwan: a proof log's object with a
- * new name, and an empty bucket. Returns the object's name. The object of
- * the proof log before is replaced as a deploy replaces it
- * (`switchProofLog`), as is every object the settings named before, before
- * the bucket is emptied: none of them writes there afterwards.
+ * new name, and a bucket with nothing but the faces' files (`faces/`): the
+ * list of faces is no part of the proof log, its object is not replaced, and
+ * clearing a proof log leaves it and its pictures (src/faces.ts). Returns
+ * the object's name. The object of the proof log before is replaced as a
+ * deploy replaces it (`switchProofLog`), as is every object the settings
+ * named before, before the bucket is emptied: none of them writes there
+ * afterwards.
  */
-export async function freshProofLog(worker: TestWorker, settings: { kind?: "test" | "production"; clearedOn?: string; dailyLimit?: string } = {}): Promise<string> {
+export async function freshProofLog(worker: TestWorker, settings: { kind?: "test" | "production"; clearedOn?: string; dailyLimit?: string; ballotDailyLimit?: string } = {}): Promise<string> {
   proofLogs++;
   const name = settings.kind === "production" ? `proof-log-${proofLogs}` : `test-records-${proofLogs}`;
   await worker.switchProofLog({
@@ -115,8 +118,9 @@ export async function freshProofLog(worker: TestWorker, settings: { kind?: "test
     PROOF_LOG_OBJECT_NAME: name,
     ...(settings.clearedOn !== undefined && { TEST_PROOF_LOG_CLEARED_ON: settings.clearedOn }),
     ...(settings.dailyLimit !== undefined && { TEST_DAILY_LIMIT: settings.dailyLimit }),
+    ...(settings.ballotDailyLimit !== undefined && { TEST_BALLOT_DAILY_LIMIT: settings.ballotDailyLimit }),
   });
-  for (const file of await worker.files()) await worker.deleteFile(file.key);
+  for (const file of await worker.files()) if (!file.key.startsWith("faces/")) await worker.deleteFile(file.key);
   await worker.setClock(START);
   return name;
 }

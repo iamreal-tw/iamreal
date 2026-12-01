@@ -235,13 +235,12 @@ private fun Read(m: Model, outside: Outside) {
         }
     }
     val list = @Composable {
-        TaskList(c, listOf(c.say("read.server"), c.say("app_read.certificate"), c.say("read.check"), c.say("read.crl")), m.readItems, m.readMessage, "read-list")
+        TaskList(c, listOf(c.say("read.server"), c.say("read.certificate"), c.say("read.check"), c.say("read.crl")), m.readItems, m.readMessage, "read-list")
         m.readStop?.let { StopNotes(m, it) }
     }
-    // Before the card is read, "感應卡片" right under the demonstration, where it is seen without scrolling, and the list, all
-    // still to do, under it. Once the list has something to say (where it stopped, why; all done), the list and then the buttons.
-    val tapFirst = m.readButton == ReadButton.TAP
-    if (!tapFirst) list()
+    // "感應卡片" right under the demonstration, where it is seen without scrolling; the list only once it is pressed.
+    val place = readListPlace(m.readButton, m.readBusy)
+    if (place == ReadList.ABOVE) list()
     Actions {
         val wide = Modifier.fillMaxWidth()
         when (m.readButton) {
@@ -261,7 +260,7 @@ private fun Read(m: Model, outside: Outside) {
             }
         }
     }
-    if (tapFirst) list()
+    if (place == ReadList.UNDER) list()
 }
 
 @Composable
@@ -299,7 +298,7 @@ private fun Pin(m: Model) {
             Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
             Button(c.say("common.back"), wide, enabled = !busy) { m.backToRead() }
         } else {
-            Button(c.say("pin.confirm_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
+            Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
             Button(c.say("common.back"), wide, enabled = !busy) { m.backToRead() }
         }
     }
@@ -320,7 +319,7 @@ private fun Accounts(m: Model, outside: Outside) {
 }
 
 /**
- * 3 records of the card today (the PIN already dropped, [Model]): the sentence, a link to the card's page, 重新掛上連結 where the
+ * 3 records of the card today (the PIN already dropped, [Model]): the sentence, a link to the card's page, 重新放上連結 where the
  * card declares an account the app can hang, and 回到開頭.
  */
 @Composable
@@ -340,7 +339,7 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
 }
 
 /**
- * The whole of step 6 for the accounts the card declares now, from step 4's 今天已經到了一天的上限 by 重新掛上連結: no new record,
+ * The whole of step 6 for the accounts the card declares now, from step 4's 今天已經到了一天的上限 by 重新放上連結: no new record,
  * so no date and no step of the 8; 上一步 back to step 4, 回到開頭 to step 1 (design/copy/card-proof.md, "今天已經到了一天的上限").
  */
 @Composable
@@ -508,15 +507,28 @@ private fun Confirm(m: Model) {
     val view = m.messages.confirmView(q, status)
     Title(c.say("confirm.title"))
     Body(view.intro)
-    Summary {
-        for (row in q.rows) {
-            SummaryRow(rowName(row.platform, row.known), { SummaryValue(rowAccount(row.platform, row.known, row.username), strong = true) }, listOf(m.messages.rowSentences(row)), "confirm-${row.platform}")
+    val printed = view.printed
+    if (printed != null) {
+        // One platform: the sentence the card's page will show, larger and in ink; the date and short ID under it in small.
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("confirm-printed"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Rule(colour = Colours.ink, thickness = 1.5.dp)
+            BasicText(printed.sentence, Modifier.padding(top = 10.dp).testTag("confirm-sentence"), style = TextStyle(color = Colours.ink, fontFamily = Type.display, fontSize = Type.sizeH3, lineHeight = 1.45.em, fontWeight = Type.weightHeading))
+            ShortId(printed.dated, status.shortId, size = Type.sizeSmall, colour = Colours.mute)
+            printed.unchanged?.let { Small(it) }
         }
-        SummaryRow(c.say("confirm.date"), { SummaryValue(q.today) })
-        SummaryRow(c.say("confirm.short_id_label"), { ShortId(c.say("confirm.short_id", "short_id" to status.shortId), status.shortId) })
+    } else {
+        Summary {
+            for (row in q.rows) {
+                SummaryRow(rowName(row.platform, row.known), { SummaryValue(rowAccount(row.platform, row.known, row.username), strong = true) }, listOf(m.messages.rowSentences(row)), "confirm-${row.platform}")
+            }
+            SummaryRow(c.say("confirm.date"), { SummaryValue(q.today) })
+            SummaryRow(c.say("confirm.short_id_label"), { ShortId(c.say("confirm.short_id", "short_id" to status.shortId), status.shortId) })
+        }
     }
+    // One platform, a switch: what anyone can see after it, as plain to see as the sentence, apart from the points.
+    view.linked?.let { Stress(it, Modifier.padding(top = 12.dp)) }
     view.withdrawStays?.let { Body(it) }
-    // Several platforms: as plain to see as the list, apart from the points. With one, the first sentence says the account is made public.
+    // Several platforms: as plain to see as the list, apart from the points. With one, the sentence printed says what is made public.
     view.listedTogether?.let { Stress(it, Modifier.padding(top = 12.dp)) }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         for (point in view.points) Point(point.text, point.strong)
@@ -634,7 +646,7 @@ private fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 
 /**
  * Step 6: hang the link on the profile, and nothing else (design/copy/card-proof.md, "6. 掛上去", app). Someone back for a card proof
- * again is asked only whether the link is still there, until "重新掛上連結", and the whole step then has 上一步 back to the short
+ * again is asked only whether the link is still there, until "重新放上連結", and the whole step then has 上一步 back to the short
  * one. No way back to step 5: it has submitted.
  */
 @Composable
@@ -671,7 +683,7 @@ private fun Hang(m: Model, outside: Outside) {
     Recorded(c, d, view)
     Actions {
         Button(c.say("common.next"), wide) { m.toRemind() }
-        // Reached from the short one by "重新掛上連結": back to it (design/copy/card-proof.md, step 6, "回來更新的人：短版").
+        // Reached from the short one by "重新放上連結": back to it (design/copy/card-proof.md, step 6, "回來更新的人：短版").
         if (stillThere != null) Button(c.say("common.back"), wide) { m.hangShort() }
     }
 }

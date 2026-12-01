@@ -25,12 +25,13 @@
 //    how to check a proof (/check, design/copy/check.md): on a phone's
 //    390×700, sections 1 and 2 are on the first screen, and item 2 of the
 //    list breaks after its comma. Screenshots of it too.
-// 7. Opens the FAQ (/faq, design/copy/faq.md): every question folded; a
-//    click, or Enter, opens one and closes it again; a link to a category
-//    opens none; a link to a question, on the page or from another, opens
-//    that one, on the screen; without the script (/copy.js, blocked) a
-//    question is still opened by a click. Screenshots of the page folded
-//    and with one question opened by its address.
+// 7. Opens the FAQ (/faq, design/copy/faq.md): the five of 最多人問的 open,
+//    every other question folded; a click, or Enter, opens one and closes
+//    it again; a link to a category opens none; a link to a question, on
+//    the page or from another, opens that one, on the screen; without the
+//    script (/copy.js, blocked) a question is still opened by a click.
+//    Screenshots of the page as it opens and with one question opened by
+//    its address.
 // 8. Opens the card's page of hanging its proof (/hang/<short ID>,
 //    design/copy/hang.md, 示範): the demonstration plays in place of the five
 //    pictures, to its last frame; its one button stops it there and plays it
@@ -280,10 +281,11 @@ try {
   await shot(visitor, "card-phone.png", 390);
   const card = squash(await visitor.text("body"));
   for (const line of section("1. ")) check(card.includes(squash(line)), `the page of the card says "${line}"`);
-  // Section 2's heading and the address to look for; section 3: the last card proof today, its heading, the one record of
-  // the first card proof and the two small lines after it.
+  // Section 2's heading and the address to look for; section 3: the last card proof today, what was checked that day, the
+  // record's heading, the one record of the first card proof and the advice after it; section 4's small link to /check.
   const record = section("3. ");
-  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次用自然人憑證確認：今天（${today}）`, record[1]!, `${today}　表示 @alice 是台灣人`, ...record.slice(-2)]) {
+  const checked = record.filter((l) => l.startsWith("那一天") || l.startsWith("☑")).map((l) => l.replace(/^☑ /, ""));
+  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次用自然人憑證確認：今天（${today}）`, ...checked, record.find((l) => l.startsWith("這張島民證明的紀錄"))!, `${today}　表示 @alice 是台灣人`, record.at(-1)!, "完整的檢查方法"]) {
     check(card.includes(squash(line)), `the page of the card says "${line}"`);
   }
   // The mark of a test log (design/copy/test-site.md), with the date of the Worker's setting in place of the example's.
@@ -293,7 +295,7 @@ try {
 
   await visitor.goto(`${ORIGIN}/`);
   const home = squash(await visitor.text("body"));
-  check(home.includes(squash("現在有 1 張寫著 Threads 帳號的島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")), "the home page counts the card");
+  check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")) && home.includes(squash("現在有 1 張島民證明。")), "the home page counts the card (design/copy/home.md, 現在有幾張 and 結尾)");
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
@@ -317,9 +319,9 @@ try {
   await shot(visitor, "check-phone.png", 390);
   await shot(visitor, "check-desktop.png", 1100);
 
-  // 7. The FAQ: every question folded; a link to one opens it (design/copy/faq.md, at the top) --------------
-  /** The ids of the questions that are open. */
-  const openIds = (p: Page): Promise<string[]> => p.eval<string[]>(`[...document.querySelectorAll("details.question[open]")].map((d) => d.id)`);
+  // 7. The FAQ: 最多人問的 open, every other question folded; a link to one opens it (design/copy/faq.md, at the top) ----
+  /** The ids of the questions that are open, other than the five of 最多人問的, which the page opens with. */
+  const openIds = (p: Page): Promise<string[]> => p.eval<string[]>(`[...document.querySelectorAll(".category:not(.most-asked) details.question[open]")].map((d) => d.id)`);
   /** Whether the top of the element with this id is on the screen. */
   const onScreen = (p: Page, id: string): Promise<boolean> =>
     p.eval<boolean>(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()`);
@@ -328,18 +330,20 @@ try {
   await desktop(visitor);
   await visitor.goto(`${ORIGIN}/faq`);
   const questions = await visitor.eval<number>(`document.querySelectorAll("details.question").length`);
-  check(questions > 20 && (await openIds(visitor)).length === 0, `/faq: all ${questions} questions folded`);
+  const mostAsked = await visitor.eval<string[]>(`[...document.querySelectorAll(".most-asked details.question[open]")].map((d) => d.id)`);
+  check(mostAsked.join() === "personal-data,government,free,not-a-troll,no-card-yet", `/faq: the five of 最多人問的 open (${mostAsked.join()})`);
+  check(questions > 20 && (await openIds(visitor)).length === 0, `/faq: the other ${questions - mostAsked.length} questions folded`);
   await shot(visitor, "faq-desktop.png", 1100);
   await shot(visitor, "faq-phone.png", 390);
   await desktop(visitor);
   // A click on a question opens it, another closes it; from the keyboard too.
-  await visitor.click("#personal-data > summary");
-  check((await openIds(visitor)).join() === "personal-data", "/faq: a click on a question opens it");
-  await visitor.click("#personal-data > summary");
+  await visitor.click("#account-public > summary");
+  check((await openIds(visitor)).join() === "account-public", "/faq: a click on a question opens it");
+  await visitor.click("#account-public > summary");
   check((await openIds(visitor)).length === 0, "/faq: a second click closes it");
-  await visitor.eval(`document.querySelector("#government > summary").focus()`);
+  await visitor.eval(`document.querySelector("#what-we-see > summary").focus()`);
   for (const type of ["keyDown", "keyUp"]) await visitor.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
-  check((await visitor.waitFor<string>(`document.querySelector("#government").open ? "open" : null`, "the question to open from the keyboard", 5_000).catch(() => "")) === "open", "/faq: Enter on a question opens it");
+  check((await visitor.waitFor<string>(`document.querySelector("#what-we-see").open ? "open" : null`, "the question to open from the keyboard", 5_000).catch(() => "")) === "open", "/faq: Enter on a question opens it");
   // A link to a category scrolls to it and opens nothing.
   await visitor.goto(`${ORIGIN}/faq`);
   await visitor.click('.categories a[href="#cat-use"]');
@@ -504,7 +508,7 @@ try {
     "/hang without the player: the four pictures, no demonstration and no button of it",
   );
 
-  // The page without a proof (/hang, from the home page) plays the same demonstration, with hang.md's examples.
+  // The page without a proof (/hang) plays the same demonstration, with hang.md's examples.
   const entry = await browser.newPage();
   await entry.send("Page.enable");
   await entry.send("Runtime.enable");
@@ -575,15 +579,15 @@ try {
   const THREADS_LINK = "http://l.threads.com/?u=https%3A%2F%2Fiamreal.tw%2Fp%2Fsecret-in-query&e=AT0secret";
   await openFrom(`${ORIGIN}/p/${short}?utm_campaign=secret-in-query#also-secret`, THREADS_LINK);
   const before = await counted.waitFor<string>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`, "the page of the card to make a visit ID", 5_000);
-  // 複製連結 on the page of hanging this card's proof, then back; then 我也要一張島民證明 on the page of the card: the card proof page opens.
+  // 複製連結 on the page of hanging this card's proof, then back; then 更新島民證明 on the page of the card: the card proof page opens.
   await counted.goto(`${ORIGIN}/hang/${short}`);
   await counted.eval(`document.querySelector('[data-count="copy_proof_link"]').click()`);
   await counted.goto(`${ORIGIN}/p/${short}`);
-  await counted.click('main a.button[href="/proof"]');
+  await counted.click('main a[href="/proof"]');
   const ended = await counted
     .waitFor<boolean>(`location.pathname === "/proof" && document.querySelector('[data-step="before"]') !== null && sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)}) === null`, "the card proof page to open and take the visit ID away", 30_000)
     .catch(() => false);
-  check(ended === true, "the card proof page opened from 我也要一張島民證明, and the tab's visit ID is gone");
+  check(ended === true, "the card proof page opened from 更新島民證明, and the tab's visit ID is gone");
   // Every kind of visitor's page after it: one visit, a new one; nothing of the addresses' queries counted.
   const kinds: [string, string][] = [
     ["/", "home"],
@@ -649,7 +653,7 @@ try {
   );
   check(first.some((c) => c.event === "page" && c.page === "hang" && c.short_id === undefined && c.source === undefined), "/hang/<short ID> is the page hang, without the short ID, and no source when opened from this site");
   check(first.some((c) => c.event === "action" && c.action === "copy_proof_link" && c.short_id === undefined), "複製連結 on /hang/<short ID>: copy_proof_link");
-  check(first.some((c) => c.event === "action" && c.action === "start_card_proof" && c.short_id === short), "我也要一張島民證明 on the page of the card: start_card_proof, with the card's short ID");
+  check(first.some((c) => c.event === "action" && c.action === "start_card_proof" && c.short_id === short), "更新島民證明 on the page of the card: start_card_proof, with the card's short ID");
   const second = ofVisit(after).filter((c) => c.event === "page");
   check(JSON.stringify(second.map((c) => c.page)) === JSON.stringify(kinds.map(([, kind]) => kind)), `after the card proof page, one count for each page opened, of its kind: ${second.map((c) => c.page).join(", ")}`);
   check(second.every((c) => (c.page === "card") === (c.short_id === short)), "the page of the card has its short ID, and no other page has one");
