@@ -15,7 +15,7 @@
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文）；被算了一次的送票也各記一個，只有前六項，沒收下的加錯誤代碼，不記內文；留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
 | 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。有新的回饋時，排程每小時最多寄一封通知信給維護者，信裡只寫是哪個網站、有幾份新的回饋，以及管理後台的連結（[回饋](#回饋)「通知信」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)） | 兩個 app 的表單（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；部署後確認 Gmail 收到第一封通知信（[回饋](#回饋)「通知信」）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
 | 收票（[收票](#收票)，ADR-0042，[#754](https://github.com/iamreal-tw/iamreal/issues/754)）：`POST /api/v1/ballots` 收卡面票選的一張選票，不必有島民證明；同一張卡片同一個月再送是改票。選票存在證明紀錄的 Durable Object 裡另一張表，不寫進證明紀錄，表裡沒有時間，也沒有不同卡片之間的先後；連線紀錄對送票只記請求編號、時間、結果、錯誤代碼、IP、國家代碼、網路業者的編號；照 IP 的上限另算一類；一張卡片一天最多收 3 張（測試網站照設定） | 每天的票數、取卡面清單的介面帶票數和「熱門」、計票頁、月份結束後公布全部選票和結果（#747 的其他子票）；兩個 app 的投票 |
-| API 的十二個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/ballots`（[收票](#收票)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）、`GET /api/v1/faces`、`POST /api/v1/face-preview`、`POST /api/v1/card-page`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `ballots` 回 `paused` | 限流見上面那一列 |
+| API 的十三個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/ballots`（[收票](#收票)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）、`GET /api/v1/faces`、`POST /api/v1/face-preview`、`POST /api/v1/card-page`、`POST /api/v1/card-image`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `ballots` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
 | 驗證證明和 Poseidon2 的雜湊（[驗證證明](#驗證證明)），在本機的 workerd 裡逐案和原生的 `bb verify` 比對過；送出一筆時用它驗證 | |
@@ -1572,7 +1572,7 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 | 公開的讀取 | `RATE_PUBLIC_READS` | `GET /api/v1/config`、`fingerprint`、`rebuild`、`faces`，四個合起來 | 180 |
 | 使用統計 | `RATE_COUNTS` | `POST /api/v1/counts`（[使用統計](#使用統計)） | 120 |
 | 回饋 | `RATE_FEEDBACK` | `POST /api/v1/feedback`（[回饋](#回饋)） | 10 |
-| 預覽卡面 | `RATE_FACE_PREVIEWS` | `POST /api/v1/face-preview`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)） | 30 |
+| 預覽卡面 | `RATE_FACE_PREVIEWS` | `POST /api/v1/face-preview`、`POST /api/v1/card-image`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)） | 30 |
 | 島民證明的現況 | `RATE_CARD_PAGES` | `POST /api/v1/card-page`（同上） | 30 |
 | 頁面 | `RATE_PAGES` | 每一個跑到 Worker 的頁面請求（`GET`、`HEAD`），找不到的網址也算 | 300 |
 
@@ -2163,16 +2163,17 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 ### 給客戶端的清單、預覽和現況
 
-選卡面的畫面和 app 主畫面往下拉重新整理（#736「定了的」第 6、19 到 23、25 點）用三個介面，格式在 [`docs/api/card-proof.md`](../docs/api/card-proof.md)，程式在 [`src/api.ts`](src/api.ts)：
+選卡面的畫面和 app 主畫面往下拉重新整理（#736「定了的」第 6、19 到 23、25 點）用四個介面，格式在 [`docs/api/card-proof.md`](../docs/api/card-proof.md)，程式在 [`src/api.ts`](src/api.ts)：
 
 - **`GET /api/v1/faces`**：回現在上架的每一張卡面（代號、名稱、署名、署名的連結、縮圖的路徑）、分類（照順序，各有哪些卡面）和「你的島民證明」那一排。下架的卡面不出現在回應的任何地方；沒有上架中卡面的分類不列出。每個人收到的回應都相同，`Cache-Control: public, max-age=300`。算在照 IP 的「公開的讀取」那一類
 - **縮圖**：本網站的 `/faces/<SHA-256>.360.png`，寬 360 像素，沒有字，Worker 從寬 1200 像素的那一份縮的。有請求時才畫，不存進儲存桶；收到請求的資料中心在自己的快取（Cache API）存一份，之後同一個資料中心的請求從快取拿，不重畫，`Cache-Control` 和頁面上的圖相同（快取一年）。算在照 IP 的「頁面」那一類
 - **`POST /api/v1/face-preview`**：給短編號和卡面的代號，回那張島民證明換成這張卡面之後的預覽圖（1200 × 630 的 PNG）。和島民證明的預覽圖用相同的畫法：持卡人選了那張卡面之後，島民證明的預覽圖和這個介面回的圖逐像素相同（`test/face-api.test.ts`）。不需要許可，畫進圖裡的都是公開的內容；不寫入任何資料，圖也不保存
-- **`POST /api/v1/card-page`**：給短編號，回 app 存在手機上的那一組欄位（帳號、第幾張、上次用自然人憑證確認的日期、卡面、預覽圖的版本號），以及這張卡片今天的筆數和一天的上限
+- **`POST /api/v1/card-page`**：給短編號，回這個短編號對到、有 Threads 帳號的每一張卡片（短編號不保證唯一，`GLOSSARY.md`「短編號」），每張是 app 存在手機上的那一組欄位（帳號、第幾張、上次用自然人憑證確認的日期、卡面、卡的圖的版本號）和這張卡片今天的筆數；以及一天的上限。app 留第幾張和它存的相同的那一張（#732）
+- **`POST /api/v1/card-image`**：給短編號和第幾張，回那一張卡片現在的圖（1200 × 630 的 PNG），app 存在手機上顯示它的島民證明。和島民證明的預覽圖用相同的畫法，短編號只對到這一張時逐像素相同（`test/face-api.test.ts`）；短編號對到兩張以上時，島民證明頁沒有自己的預覽圖，這個介面照樣畫得出每一張。不寫入任何資料，圖也不保存
 - **短編號放在請求的內容裡，不放在網址上**：Cloudflare 的文件列出它自己那一份連線資料的欄位，裡面有 IP、路徑和查詢字串，沒有請求的內容；記錄請求內容的 payload logging 只有 Enterprise 方案有，這個網站沒有用。文件沒有寫明不保存請求的內容，所以這一點的依據是文件列出的欄位（ADR-0039「不動的線」）。程式也只認內容裡的短編號，而且只收它唯一的寫法，不像網址那樣把小寫、`O`、`I`、`L` 讀成別的字
-- **不記錄**：`face-preview` 和 `card-page` 這兩個介面的請求不寫入連線紀錄（[連線紀錄](#連線紀錄)），即時的紀錄裡也沒有短編號；出錯時，即時紀錄裡的那一行和其他介面一樣，只有請求編號、介面、出錯的地方和例外的類別名稱（[`/api/` 底下每個回應](#api-底下每個回應)），沒有請求的任何內容
-- **找不到時**：短編號對不到「有自己預覽圖的島民證明」時（沒有這張、對到兩張以上、所有帳號都拿掉了），回 `404` `proof_unknown`；卡面的代號對到的不是現在上架中的卡面時，回 `404` `face_unknown`
-- **限流**：預覽卡面、島民證明的現況各自一類（[限流](#限流)），上限先訂每分鐘 30，和過卡的三個介面分開算
+- **不記錄**：`face-preview`、`card-page`、`card-image` 這三個介面的請求不寫入連線紀錄（[連線紀錄](#連線紀錄)），即時的紀錄裡也沒有短編號；出錯時，即時紀錄裡的那一行和其他介面一樣，只有請求編號、介面、出錯的地方和例外的類別名稱（[`/api/` 底下每個回應](#api-底下每個回應)），沒有請求的任何內容
+- **找不到時**：`face-preview` 的短編號對不到「有自己預覽圖的島民證明」時（沒有這張、對到兩張以上、所有帳號都拿掉了）、`card-page` 的短編號沒有對到任何有帳號的卡片時、`card-image` 對不到那一張時，回 `404` `proof_unknown`；卡面的代號對到的不是現在上架中的卡面時，回 `404` `face_unknown`
+- **限流**：預覽卡面（含卡的圖）、島民證明的現況各自一類（[限流](#限流)），上限先訂每分鐘 30，和過卡的三個介面分開算
 
 ### 圖檔的卡面量到的
 
