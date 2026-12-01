@@ -67,10 +67,10 @@ ${problemOf(problem)}
 <input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="${fields.email}" aria-describedby="email-note">
 <p class="note" id="email-note">驗證碼會寄到這個信箱。</p>
 <label for="name">署名</label>
-<input id="name" name="name" type="text" required maxlength="${NAME_MOST}" autocomplete="off" value="${fields.name}" aria-describedby="name-note">
+<input id="name" name="name" type="text" required autocomplete="off" value="${fields.name}" aria-describedby="name-note">
 <p class="note" id="name-note">作品上架時顯示的名字，最多 ${NAME_MOST} 個字。</p>
 <label for="link">Threads 帳號或作品集的連結</label>
-<input id="link" name="link" type="text" required maxlength="${LINK_MOST}" autocomplete="off" value="${fields.link}" aria-describedby="link-note">
+<input id="link" name="link" type="text" required autocomplete="off" value="${fields.link}" aria-describedby="link-note">
 <p class="note" id="link-note">讓我們知道你是誰、畫過哪些作品，最多 ${LINK_MOST} 個字。</p>
 <button type="submit">寄送驗證碼</button>
 </form>

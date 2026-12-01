@@ -188,6 +188,7 @@ describe("signing up and logging in", () => {
   test("signing up again with a registered email changes nothing of the account, and logs in to it", async () => {
     await signUp();
     assert.equal((await post("/signup", { email: ALICE.email, name: "Mallory", link: "https://example.com/mallory" })).status, 200);
+    assert.ok(!JSON.stringify(await studio.stored()).includes("Mallory"), "what the form said is not kept, not even with the code");
     const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await mailedCode() }));
     const page = await (await get("/", { cookie: token })).text();
     assert.match(page, /<dd>Alice<\/dd>/);
@@ -372,6 +373,28 @@ describe("an email with an account and one without", () => {
     await studio.empty();
     await studio.failMail(true);
     assert.equal(await seen(await post("/login", { email: ALICE.email })), a);
+  });
+
+  test("a sign-up that waits for its code gets a new code by the login form, and keeps what its form said", async () => {
+    assert.equal((await post("/signup", ALICE)).status, 200);
+    const first = await mailedCode();
+    // 重新寄送驗證碼 on the page of the code leads to the login form.
+    const second = await askCode();
+    if (first !== second) assert.equal((await post("/login/code", { email: ALICE.email, code: first })).status, 400, "the earlier code is no good");
+    const token = tokenOf(await post("/login/code", { email: ALICE.email, code: second }));
+    const page = await (await get("/", { cookie: token })).text();
+    assert.match(page, /<dd>Alice<\/dd>/);
+    assert.match(page, /<dd>@alice<\/dd>/);
+  });
+
+  test("after its 10 minutes a sign-up that waited is gone: the login form mails that the email is not registered", async () => {
+    assert.equal((await post("/signup", ALICE)).status, 200);
+    await studio.mails();
+    await later(10 * 60_000);
+    assert.equal((await post("/login", { email: ALICE.email })).status, 200);
+    const [mail] = await studio.mails();
+    assert.match(mail!.text, /還沒有註冊/);
+    assert.ok(!JSON.stringify(await studio.stored()).includes("Alice"), "nothing of the form is kept");
   });
 
   test("the code of an email with no account logs nobody in: no account is made by the login form", async () => {

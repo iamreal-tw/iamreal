@@ -43,8 +43,8 @@ export const PENDING_MS = 30 * 24 * 60 * 60 * 1000;
 /**
  * What came of asking for a code: over one of the day's limits, and nothing
  * is to be sent; a code, to be mailed; or, for an email with no account that
- * did not come from the sign-up form, the mail that says it is not
- * registered. A mail goes out either way, so that the answer and the time
+ * did not come from the sign-up form and has no sign-up waiting for its
+ * code, the mail that says it is not registered. A mail goes out either way, so that the answer and the time
  * it takes say nothing of whether the email has an account.
  */
 export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" };
@@ -131,11 +131,15 @@ export class Accounts extends DurableObject<Env> {
     }
     for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
     const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
-    if (!registered && signup === null) {
+    // The login form, for an email whose sign-up waits for its code (the page of the code sends there for a new one):
+    // what the sign-up form said is kept on, with the new code.
+    const waiting = registered || signup !== null ? undefined : sql.exec<{ name: string | null; link: string | null }>("SELECT name, link FROM codes WHERE email = ?", email).toArray()[0];
+    const again: Signup | null = waiting !== undefined && waiting.name !== null && waiting.link !== null ? { name: waiting.name, link: waiting.link } : null;
+    if (!registered && signup === null && again === null) {
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       return { kind: "not_registered" };
     }
-    const kept = registered ? null : signup;
+    const kept = registered ? null : (signup ?? again);
     sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, name, link) VALUES (?, ?, ?, 0, ?, ?)", email, hash, time + CODE_MS, kept?.name ?? null, kept?.link ?? null);
     return { kind: "code", code };
   }
