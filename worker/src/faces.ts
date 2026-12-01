@@ -150,7 +150,7 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
-  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). */
+  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A ballot may name only a face this gives (api.ts, `postBallot`). */
   listed(code: string): PictureFace | null {
     const face = this.#face(code);
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
