@@ -1,12 +1,13 @@
-// The privacy statement: design/copy/privacy.md, its fifteen sections in
+// The privacy statement: design/copy/privacy.md, its sixteen sections in
 // its order. Section 1's first line is the page's title; each of the others
 // has its heading as the page's heading and its code block as the text (a
 // blank line a new paragraph, a line that starts with · an item of a list,
 // the lines of one paragraph on lines of their own). What privacy.md says
 // under the blocks is done here: the first sentence of each point of section
 // 2, and of section 4's 要知道的事 and its points, in bold; the links of
-// sections 6, 8, 13 and 15; the id of section 12, which the feedback page
-// links to. Every page's foot links here (home.md, 頁尾), and
+// sections 6, 8, 13 and 15; the ids of section 12, which the feedback page
+// links to, and of section 16, which the designers' studio links to
+// (design/copy/studio.md). Every page's foot links here (home.md, 頁尾), and
 // so do the apps' settings (design/copy/app.md).
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -14,7 +15,7 @@ import type { Document } from "./layout.ts";
 /** One section of privacy.md after the first: its heading and the paragraphs of its code block. */
 interface Section {
   readonly heading: string;
-  /** The section's id on the page, for the one a page links to (privacy.md, section 12: feedback.md links to it). */
+  /** The section's id on the page, for the ones a page links to (privacy.md, section 12: feedback.md links to it; section 16: studio.md does). */
   readonly id?: string;
   readonly paragraphs: readonly string[];
 }
@@ -22,7 +23,7 @@ interface Section {
 /** Section 1: the title, then its paragraphs. */
 const OPENING: readonly string[] = [
   "隱私權說明",
-  "最後修改：2026-12-01",
+  "最後修改：2026-12-02",
   "本說明介紹我們透過 iamreal.tw（以下簡稱本網站）和 app 蒐集哪些資料、公開哪些資料、不蒐集哪些資料、保存多久，以及你可以行使的權利。我們蒐集這些資料，是為了維持一份任何人皆可獨立驗證的公開的證明紀錄、讓本網站正常運作、防止濫用，以及了解及回覆你送出的回饋。",
   "本說明也適用於測試網站 test.iamreal.tw 和 test-data.iamreal.tw。",
   "維護者：Opass Chang 與他所信任的維護者\n聯絡信箱：th33ts@gmail.com",
@@ -162,6 +163,15 @@ const SECTIONS: readonly Section[] = [
       "依《個人資料保護法》，你可以就你的個人資料行使下列權利：查詢或請求閱覽、請求製給複製本、請求補充或更正、請求停止蒐集、處理或利用，以及請求刪除。證明紀錄的內容本來就公開；不提供刪除的理由見上方「為什麼無法刪除宣告」。如果你認為自己依法有權要求刪除或停止處理，想查詢連線紀錄中和你有關的部分，或想提早刪除你送出的回饋，請寫信到 th33ts@gmail.com，我們會個別處理。",
       "過卡時送出的證明（見上方「持卡人：送出並公開的資料」）和連線的 IP 位址，是完成過卡所必需的；不提供，就無法過卡。過卡裝置編號和使用統計不提供退出的選項（見上方「Cookie 和使用統計」）。回饋的電子郵件地址是選填的；不填，我們就無法回覆你。",
       "本說明存放在公開的程式庫中，每一次修改都有紀錄，任何人都看得到修改了什麼、在什麼時候修改。　修改紀錄",
+    ],
+  },
+  {
+    heading: "設計師的帳號",
+    id: "designers",
+    paragraphs: [
+      "投稿卡面的設計師，在設計師後台（studio.iamreal.tw）用電子郵件地址註冊。我們蒐集下列資料，用來登入、審查作品和聯絡設計師：",
+      "· 電子郵件地址\n· 署名，以及註冊時填寫的 Threads 帳號或作品集的連結\n· 上傳的作品\n· 同意投稿條款的時間",
+      "· 這些資料只有我們和帳號本人看得到。\n· 設計師的帳號和任何島民證明都沒有關聯。\n· 刪除帳號時，電子郵件地址和尚未上架的作品會一併刪除。\n· 設計師後台使用一個 cookie 記住登入狀態，這個 cookie 只在設計師後台的網域上。\n· 設計師後台的信件透過 Cloudflare 寄出。Cloudflare 的寄送紀錄中有收件的電子郵件地址，信件的內容保存約 7 天。",
     ],
   },
 ];
