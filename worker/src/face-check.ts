@@ -1,0 +1,84 @@
+// Whether the card's words can be read on a face that is a picture
+// (design/DESIGN.md, 島民證明卡, 卡面的規格; #687, 定了的, 7): the check a face
+// passes before it is listed (faces.ts).
+//
+// The card is drawn as the link preview draws it (pages/card-image.ts), the
+// face with its shade and no words, once for a short account and once for
+// one of 30 characters, the longest Threads has: a long account is written
+// smaller and goes across the card's lower edge. Then, for every character
+// that would be written and for the island of the mark, the contrast
+// between the colour it is written in and what is under it: the WCAG
+// contrast ratio (https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio) of the
+// colour and the mean of what the character's own shape covers, each pixel
+// by how much of it is covered, as relative luminance. The least of a
+// block's characters is the block's; every block must come to CONTRAST_LEAST.
+//
+// The mean under one character, not the darkest or lightest pixel under it:
+// a picture has grain, and one pixel in a stroke does not make a character
+// unreadable; a character half of which is on something as light as itself
+// comes out near the middle and fails.
+import { parseDay } from "iamreal-protocol/date.ts";
+import { TOKENS, type WordBlock, drawCardImage } from "./pages/card-image.ts";
+import { LIGHT_MARK, type PictureFace } from "./pages/proof-card.ts";
+import { type Outline, type Pixels, colour } from "./raster.ts";
+
+/** The least contrast between the words and the face: WCAG's for text. */
+export const CONTRAST_LEAST = 4.5;
+
+/** The two accounts the words are measured with: the examples' short one, and one of 30 characters. */
+export const CHECK_ACCOUNTS = ["alice", "the.longest_threads.username30"] as const;
+
+/** The ordinal and the day they are measured with: an ordinal of seven digits, wider at the top right than any the proof log will have for long. */
+const CHECK_ORDINAL = 1_234_567;
+const CHECK_DAY = parseDay("2026-12-02")!;
+
+/** The blocks, in the order they are reported. */
+export const WORD_BLOCKS: readonly WordBlock[] = ["mark", "name", "ordinal", "signed", "say", "account"];
+
+/** The least contrast found in one block, and with which of the accounts. */
+export interface BlockContrast {
+  readonly block: WordBlock;
+  readonly account: string;
+  /** The contrast ratio, 1 to 21. */
+  readonly contrast: number;
+}
+
+/** The relative luminance of an sRGB colour (WCAG). */
+function luminance(r: number, g: number, b: number): number {
+  const linear = (v: number): number => (v <= 0.04045 * 255 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** The contrast ratio of two relative luminances. */
+const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/**
+ * The least contrast of each block of the card's words on `face`, whose
+ * picture is `picture`: one entry a block, in the order of WORD_BLOCKS.
+ */
+export function faceContrast(face: PictureFace, picture: Pixels): BlockContrast[] {
+  const ink = colour(face.ink === "dark" ? TOKENS["--ink"] : TOKENS["--bg"]);
+  const island = face.ink === "dark" ? ink : colour(LIGHT_MARK.island);
+  const least = new Map<WordBlock, BlockContrast>();
+  for (const account of CHECK_ACCOUNTS) {
+    const shapes: { block: WordBlock; outlines: readonly Outline[] }[] = [];
+    const canvas = drawCardImage({ words: { account, checkedOn: CHECK_DAY, ordinal: CHECK_ORDINAL }, face, over: "none", picture }, { words: false, drawn: (block, outlines) => shapes.push({ block, outlines }) });
+    for (const { block, outlines } of shapes) {
+      let [sum, covered] = [0, 0];
+      canvas.under(outlines, (r, g, b, cover) => {
+        sum += luminance(r, g, b) * cover;
+        covered += cover;
+      });
+      // A shape that covers nothing (a space) has nothing to be read.
+      if (covered === 0) continue;
+      const written = block === "mark" ? island : ink;
+      const contrast = ratio(luminance(written[0], written[1], written[2]), sum / covered);
+      const before = least.get(block);
+      if (before === undefined || contrast < before.contrast) least.set(block, { block, account, contrast });
+    }
+  }
+  return WORD_BLOCKS.map((block) => least.get(block)!);
+}
+
+/** The blocks of `contrasts` that do not come to CONTRAST_LEAST. */
+export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => c.contrast < CONTRAST_LEAST);

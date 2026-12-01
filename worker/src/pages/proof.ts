@@ -10,7 +10,7 @@ import { RECENT_DAYS } from "../views.ts";
 import { Html, html, thousands } from "./html.ts";
 import { type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
-import { ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
+import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
@@ -119,9 +119,10 @@ ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordW
  * Sections 1 to 3 of one card, or section 5 for one that gives its place
  * to no account: in this order on a phone; on a desktop sections 1 and 2 in
  * the left column and section 3 in the right (pages.css). `nested` is one
- * of several cards: its heading is not the page's.
+ * of several cards: its heading is not the page's. `faces` has the face
+ * the card is drawn with.
  */
-function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean): Html {
+function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean, faces: Faces): Html {
   const account = currentOf(card);
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
   if (account === null) {
@@ -137,7 +138,7 @@ ${lastCardProofAndRecord(card, shortId, today)}
   }
   return html`<div class="first">
 <section class="claim">
-${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1" })}${staleLine(card, today)}
+${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face: faces.get(card.scopedId) ?? ISLAND_FACE })}${staleLine(card, today)}
 </section>
 <section class="owner">
 <h2 class="ask">${profileLink(account)}上有這個連結，才代表 @${account} 承認本證明。</h2>
@@ -154,6 +155,10 @@ const MINE = html`<section class="mine">
 <p><a class="button" href="/proof" data-count="start_card_proof">我也要一張島民證明</a></p>
 </section>`;
 
+/** The face each card is drawn with, by scoped ID (src/visitor.ts asks for them, card-faces.ts); a card that is not there has the default one this code draws. */
+export type Faces = ReadonlyMap<string, CardFace>;
+const NO_FACES: Faces = new Map();
+
 /**
  * What the link preview's image of the page of a short ID draws
  * (proof-page.md, section 7, 預覽圖): the card at the top of the page, for a
@@ -161,12 +166,12 @@ const MINE = html`<section class="mine">
  * account now, with the amber line when the page has it under the card.
  * None for the others, whose page has the image of every page.
  */
-export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null {
+export function cardImageOf({ today, cards }: CardsOfShortId, faces: Faces = NO_FACES): CardImage | null {
   if (cards.length !== 1) return null;
   const card = cards[0]!;
   const account = currentOf(card);
   if (account === null) return null;
-  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
+  return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: faces.get(card.scopedId) ?? ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
 }
 
 /**
@@ -175,13 +180,14 @@ export function cardImageOf({ today, cards }: CardsOfShortId): CardImage | null 
  * that resolves to no card has the page of `proofMissing`. The page's own
  * address is written with the site's domain (`site.host`). `image` is the
  * link preview's image of the card when it has one (`cardImageOf`): its
- * path with its version, and its alt text.
+ * path with its version, and its alt text. `faces` has the face each card
+ * is drawn with (`Faces`).
  */
-export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"]): Document {
+export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"], faces: Faces = NO_FACES): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   let content: Html;
   if (cards.length === 1) {
-    content = cardSections(site, cards[0]!, shortId, today, false);
+    content = cardSections(site, cards[0]!, shortId, today, false, faces);
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     content = html`<section class="many">
@@ -191,7 +197,7 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
 ${cards.map(
   (card, i) => html`<article class="one-of-many">
 <p class="prefix">島民編號 <span class="id">${starts[i]!}</span> 開頭</p>
-${cardSections(site, card, shortId, today, true)}
+${cardSections(site, card, shortId, today, true, faces)}
 </article>`,
 )}`;
   }

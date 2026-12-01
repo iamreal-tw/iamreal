@@ -4103,6 +4103,44 @@ body.proof .stale {
   font-size: 2.8cqw;
 }
 
+/* A face that is a picture (src/pages/proof-card.ts, PictureFace): the picture covers the card. Over it and under the
+   words, if the face has it, the shade: two gradients of one colour, the opposite of the words' (proof-card.ts, SHADES,
+   has the same numbers, and src/pages/card-image.ts draws them on the link preview). */
+.proof-card img.face {
+  object-fit: cover;
+}
+
+.proof-card .shade {
+  position: absolute;
+  inset: 0;
+}
+
+.proof-card.ink-light .shade {
+  background:
+    radial-gradient(130% 105% at 0% 100%, rgba(12, 10, 28, 0.86), rgba(12, 10, 28, 0.62) 40%, rgba(12, 10, 28, 0) 74%),
+    linear-gradient(180deg, rgba(12, 10, 28, 0.55), rgba(12, 10, 28, 0) 30%);
+}
+
+.proof-card.ink-dark .shade {
+  background:
+    radial-gradient(130% 105% at 0% 100%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.66) 40%, rgba(255, 255, 255, 0) 74%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 30%);
+}
+
+/* The mark on a face of white words (proof-card.ts, LIGHT_MARK): a light island, a lighter red card, a near-black chip. */
+.proof-card.ink-light .logo-card-body {
+  fill: #d94a72;
+}
+
+.proof-card.ink-light .logo-chip {
+  fill: #1b1b1f;
+}
+
+.proof-card.ink-light .logo-island-body {
+  fill: #f4f1ea;
+  stroke: #1b1b1f;
+}
+
 /* The default face: a light teal field, the island in teal dots (design/DESIGN.md, 島民證明卡). */
 .proof-card.face-island .face-field {
   fill: var(--proof-soft);

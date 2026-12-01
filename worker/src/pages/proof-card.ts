@@ -2,9 +2,9 @@
 // section 1): four things, always in the same places, over a face that
 // covers the whole card: at the top left the mark and the card's name, at
 // the top right its ordinal and the day it was signed, at the bottom left
-// the sentence and under it the account. The face is a parameter: the first
-// version has the default one, the island in dots (ISLAND_FACE); choosing
-// another is #687. The page of a card shows it at the top, the home page
+// the sentence and under it the account. The face is a parameter: the island
+// in dots (ISLAND_FACE), which this file draws, or a picture of the list of
+// faces (src/faces.ts); choosing one is #687. The page of a card shows it at the top, the home page
 // draws it, and each card's link preview is the same card (card-image.ts).
 //
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
@@ -21,18 +21,68 @@ import { ISLAND_PATH, LOGO } from "./layout.ts";
  */
 export const CARD_VIEW = { width: 856, height: 540, pitch: 16, dot: 5.4 } as const;
 
-/** A face of the card (design/DESIGN.md, 島民證明卡, 卡面的規格). */
-export interface CardFace {
-  /** Its name, in the class `face-<name>`: letters, digits and hyphens. */
+/** What every face of the card says of itself (design/DESIGN.md, 島民證明卡, 卡面的規格). */
+interface FaceOfAnyKind {
+  /** Its name, in the class `face-<name>`: letters, digits and hyphens. A face of the list has its code here (src/faces.ts). */
   readonly name: string;
   /** The colour of every word on it: ink on a light face, white on a dark one. */
   readonly ink: "dark" | "light";
+}
+
+/** A face this file draws: the default one, until a face of the list is made the default. */
+export interface DrawnFace extends FaceOfAnyKind {
   /**
    * What covers the card, drawn in CARD_VIEW: SVG elements, made with `html`
    * (html.ts), never from a visitor's or the proof log's value.
    */
   readonly art: Html;
 }
+
+/** A face that is a picture: one of the list of faces (src/faces.ts). */
+export interface PictureFace extends FaceOfAnyKind {
+  /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
+  readonly sha256: string;
+  /** Whether the shade is laid between the picture and the words (SHADES). */
+  readonly shade: boolean;
+}
+
+/** A face of the card. */
+export type CardFace = DrawnFace | PictureFace;
+
+/** Whether a face is a picture. */
+export const isPicture = (face: CardFace): face is PictureFace => "sha256" in face;
+
+/** The path, on this site, of the copy of a face's picture the page of a card shows (src/visitor.ts): the picture's SHA-256 is its name, so what is at a path never changes. */
+export const facePicturePath = (sha256: string): string => `/faces/${sha256}.png`;
+
+/**
+ * The shade between a face's picture and the words, for a face that has it
+ * (#687, 定了的, 13): the colour of the words' opposite, most of it under the
+ * sentence and the account at the bottom left and under the two lines at the
+ * top, none at the right of the middle. Two CSS gradients, of one colour
+ * each (site/pages.css, .proof-card .shade, has the same numbers; the link
+ * preview draws them, card-image.ts):
+ *
+ *   radial-gradient(130% 105% at 0% 100%, <colour, low[0]>, <colour, low[1]> 40%, <colour, 0> 74%)
+ *   linear-gradient(180deg, <colour, top>, <colour, 0> 30%)
+ *
+ * `light` is under white words, `dark` under ink ones.
+ */
+export const SHADES = {
+  light: { colour: "#0C0A1C", low: [0.86, 0.62], top: 0.55 },
+  dark: { colour: "#FFFFFF", low: [0.9, 0.66], top: 0.62 },
+} as const;
+
+/** Where the low shade's ellipse ends and its two stops are, and where the top one ends: the numbers of the gradients above. */
+export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], topEnds: 0.3 } as const;
+
+/**
+ * The mark's colours on a face of white words (#687, 定了的, 14): the island
+ * a light solid, the card a lighter red, the chip and the line around the
+ * island near black. On a face of ink words they are the page's (layout.ts,
+ * LOGO; pages.css, .logo-*).
+ */
+export const LIGHT_MARK = { card: "#D94A72", chip: "#1B1B1F", island: "#F4F1EA", around: "#1B1B1F" } as const;
 
 /** The island's outline, in its own coordinates: the corners of ISLAND_PATH (moves and lines only). */
 export function islandOutline(): { x: number; y: number }[] {
@@ -75,7 +125,7 @@ export function islandDots(): { x: number; y: number }[] {
 }
 
 /** The default face (design/DESIGN.md, 島民證明卡): a light teal field, the island in teal dots on the right, dark words. */
-export const ISLAND_FACE: CardFace = {
+export const ISLAND_FACE: DrawnFace = {
   name: "island",
   ink: "dark",
   art: html`<rect class="face-field" width="${CARD_VIEW.width}" height="${CARD_VIEW.height}"></rect>${islandDots().map((d) => html`<circle class="dot" cx="${d.x}" cy="${d.y}" r="${CARD_VIEW.dot}"></circle>`)}`,
@@ -155,9 +205,14 @@ export function claimSentence(account: string): string {
   return `有人用一張自然人憑證，表示 Threads 的 @${account} 是台灣人`;
 }
 
-/** The face, as the card's lowest layer. */
+/** The face, as the card's lowest layer: a drawing, or a picture and over it its shade. A picture says nothing a screen reader is to read (`alt=""`). */
 const faceLayer = (face: CardFace): Html =>
-  html`<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
+  isPicture(face)
+    ? html`<img class="face" src="${facePicturePath(face.sha256)}" alt="">${face.shade ? html`\n<div class="shade"></div>` : new Html("")}`
+    : html`<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
+
+/** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
+const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;
 
 /**
  * The card. With `heading`, the whole sentence (`claimSentence`) is a
@@ -169,7 +224,7 @@ export function proofCard(words: CardWords, { face = ISLAND_FACE, heading }: { f
   const { account, checkedOn, ordinal } = words;
   const hidden = heading === undefined ? new Html("") : new Html(' aria-hidden="true"');
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
-  return html`<div class="proof-card face-${face.name} ink-${face.ink}">
+  return html`<div class="proof-card ${faceClasses(face)}">
 ${faceLayer(face)}
 ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 <div class="card-meta">
@@ -190,7 +245,7 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  * reader passes it.
  */
 export function cardFace(face: CardFace = ISLAND_FACE): Html {
-  return html`<div class="proof-card face-${face.name} ink-${face.ink} face-only" aria-hidden="true">
+  return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
 ${faceLayer(face)}
 </div>`;
 }
