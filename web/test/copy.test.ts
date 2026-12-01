@@ -224,14 +224,18 @@ const OLD_APP_BUTTONS = ["確認卡片"];
 /**
  * Where a word means something else, and the screen keeps it (card-proof.md's opening notes):
  * the legal term of who can apply for a card, how a card and a mobile certificate sign, and
- * that a mobile certificate's keys are replaced every year; and iOS's reason for reading NFC,
- * a setting of the build left for the project owner to decide (app.md).
+ * that a mobile certificate's keys are replaced every year; iOS's reason for reading NFC,
+ * a setting of the build left for the project owner to decide (app.md); and the PIN screen's
+ * line of what never leaves the device, which names the card's signature on purpose (the project
+ * owner, 2026-12-01: card-proof.md, step 3).
  */
 const OTHER_MEANINGS: Record<string, string[]> = {
   "before.how_to_get_counter": ["宣告"],
   "before.why_physical_card": ["簽章"],
   "before.why_physical_mobile": ["簽章", "更換"],
   "nfc.usage": ["簽章"],
+  "pin.stays": ["簽章"],
+  "app_pin.stays": ["簽章"],
 };
 
 test("the old words of the flow are on no screen of getting and updating an island proof, nor in the apps", () => {
