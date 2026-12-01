@@ -118,13 +118,14 @@ struct IntroPictureView: View {
 
 /// The kept card on the home screen: the image the server drew of it
 /// (KeptProof.cardImage), as the card page's link preview is. Pressed, the
-/// card's page opens in the browser. Until the image came, the card's
-/// sentence and account drawn plainly on a field of its shape (app.md,
+/// card's page opens in the browser. Until the image came, a card of its
+/// shape with only the mark, the service's name and the account (app.md,
 /// 主畫面). For VoiceOver, the card's sentence, and an action that does
 /// what pulling down does.
 struct KeptCardView: View {
     let image: Data?
     let card: Button
+    var name: String
     var refreshName: String
     var perform: (Action) -> Void
     var refresh: (() async -> Void)?
@@ -150,9 +151,11 @@ struct KeptCardView: View {
 
     private var drawn: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Mark().frame(width: 26, height: 26)
+                Text(name).font(Theme.display(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+            }
             Spacer(minLength: 0)
-            Text(card.spoken ?? "").font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
             // The account in the system's typeface: the headings' is a subset of the copy's words.
             Text(card.label).font(Theme.body(Theme.sizeHeading, Theme.weightAccount)).foregroundColor(Theme.ink.color)
                 .lineLimit(1).minimumScaleFactor(0.5)

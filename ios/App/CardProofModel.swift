@@ -109,7 +109,7 @@ final class CardProofModel: ObservableObject {
     private var rehanging = false
     /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6 is up, for the accounts the card declares now.
     private var hangingFromLimit = false
-    /// "放到 Threads 個人檔案" of the home screen: the whole of step 6 is up, for the island proof kept.
+    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 is up, for the island proof kept.
     private var hangingKept = false
     /// The demonstration of step 6 is playing; it has played in this card proof.
     private var demoPlaying = false
@@ -345,13 +345,12 @@ final class CardProofModel: ObservableObject {
         case .snoozed(let settings): notice = reminderScreens.fromNotification(snoozed: settings)
         }
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
+        // On, and its day passed with no next one yet: nothing written (app.md, 主畫面).
         var reminder: String?
-        if let settings = deps.reminders.settings {
-            reminder = deps.reminders.notified ? deps.appCopy("settings.next_none") : reminderScreens.when.day(settings.next)
-        }
+        if let settings = deps.reminders.settings, !deps.reminders.notified { reminder = reminderScreens.when.day(settings.next) }
         let state = Screens.HomeState(
             notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, busy: startTurnedAway, starting: starting,
-            reminder: reminder, today: Self.taiwanDay(deps.flow.clock()))
+            reminderOn: deps.reminders.settings != nil, reminder: reminder, today: Self.taiwanDay(deps.flow.clock()))
         return screens.home(deps.kept?.proof, state)
     }
 

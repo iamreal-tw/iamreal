@@ -123,7 +123,7 @@ struct ScreenView: View {
             } else {
                 warningsAndNotice
                 if case .kept(let kept) = screen.home {
-                    KeptCardView(image: kept.image, card: kept.card, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
                     Text(kept.checked)
                         .font(Theme.body(Theme.sizeBody, kept.stale ? Theme.weightHeading : Theme.weightBody))
                         .foregroundColor(kept.stale ? Theme.stale.color : Theme.text.color)

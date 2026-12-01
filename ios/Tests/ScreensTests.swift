@@ -626,7 +626,7 @@ final class ScreensTests: XCTestCase {
 
     /// The home screen's state: nothing to say above it, unless given.
     static func homeState(notice: Notice? = nil, updateFrom: String? = nil, idle: Bool = false, today: Day = Day(2026, 11, 16), reminder: String? = nil) -> Screens.HomeState {
-        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminder: reminder, today: today)
+        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminderOn: reminder != nil, reminder: reminder, today: today)
     }
 
     /// @alice's island proof as the phone keeps it, with the example card as its image.

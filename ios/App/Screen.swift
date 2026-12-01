@@ -140,6 +140,8 @@ struct HomeKept: Equatable {
     /// More than the three months recommended: the line is amber.
     var stale: Bool
     var rows: [HomeRow]
+    /// The service's name, which the card drawn until the image came has under the mark.
+    var name: String
     /// The name of the action that does what pulling down does, for VoiceOver: one cannot pull down with it.
     var refresh: String
 }
@@ -419,7 +421,7 @@ enum Action: Equatable {
     case openProfile(String)
     /// The platform's composer, the sentence and the card's page filled in.
     case shareOn(String)
-    /// "放到 Threads 個人檔案" of the home screen: the whole of step 6 for the island proof kept.
+    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept.
     case hangKept
     /// The system's share sheet, with the sentence and the card's page.
     case share

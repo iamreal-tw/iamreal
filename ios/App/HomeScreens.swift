@@ -25,7 +25,8 @@ extension Screens {
         var busy = false
         /// The button was pressed and the server has not answered yet.
         var starting = false
-        /// The reminder's next day as the row writes it; nil when it is off.
+        /// The reminder is on; and its next day as the row writes it, none when that day has passed with no next one yet.
+        var reminderOn = false
         var reminder: String?
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
@@ -113,8 +114,8 @@ extension Screens {
         // More than three months: updating is the main button, sharing one of the rows (#736, 定了的, 4).
         if stale { rows.append(HomeRow(button: share)) } else if !state.paused { rows.append(HomeRow(button: update)) }
         rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
-        rows.append(HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: state.reminder ?? appCopy("home.remind_off")))
-        let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, refresh: appCopy("home.refresh"))
+        rows.append(HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: state.reminderOn ? state.reminder : appCopy("home.remind_off")))
+        let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: 1, inSteps: false, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
@@ -133,7 +134,7 @@ extension Screens {
         return "\(text)\n\(link)"
     }
 
-    /// "放到 Threads 個人檔案" of the home screen: the whole of step 6 for
+    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for
     /// the island proof kept, as from step 4 on a day with 3 records
     /// (hangFromLimit), out of the steps; 上一步 back to the home screen.
     func hangKept(_ kept: KeptProof, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
