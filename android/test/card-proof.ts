@@ -664,7 +664,12 @@ async function cardProof(p: Proof): Promise<string> {
   // Step 1
   await atHome("step 1");
   if (p.thorough) {
-    // The introduction (design/copy/app.md, "還沒有島民證明時"): 取得我的島民證明 on the first screen, before any scrolling.
+    // The introduction (design/copy/app.md, "還沒有島民證明時"): 取得我的島民證明 on the first screen, before any scrolling. The app
+    // opened afresh: the sections before scrolled this home screen, which stayed.
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await atHome("the app opened again", 20_000);
+    await sleep(1_000);
     check(textsOf(visible()).includes(HOME_GET), "the home screen: 取得我的島民證明 is on the first screen");
     shot("home");
     await designShot("app-home-phone.png");
