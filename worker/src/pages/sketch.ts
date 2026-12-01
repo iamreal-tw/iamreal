@@ -1,6 +1,6 @@
 // The pictures of the pages that teach (design/copy/hang.md, 示意圖;
 // design/copy/check.md, 示意圖; the profile is the home page's first screen's
-// too, design/copy/home.md): a rounded panel on the soft grey, its title
+// too, design/copy/home.md, and how to check a proof's first thing's): a rounded panel on the soft grey, its title
 // a small line, its pieces drawn with the style sheet's classes and hidden
 // from a screen reader, which is told the picture in words instead. No
 // image, no inline style.
@@ -29,8 +29,8 @@ export interface Profile {
   name: string | null;
   /** The account, with its @. */
   account: string;
-  /** The link under the bio, written without https://; the label of the frame around it if it has one; `framed` for the frame with no label (home.md, 第一屏). */
-  link?: { address: string; found?: string; framed?: boolean };
+  /** The link under the bio, written without https://; the label of the frame around it if it has one; `framed` for the frame with no label (home.md, 第一屏); `marked` for the address on the highlighter yellow (check.md, 示意圖). */
+  link?: { address: string; found?: string; framed?: boolean; marked?: boolean };
   /** The number of followers as words, null for a grey bar in its place, or none of the two for a profile that ends at its link. */
   followers?: string | null;
   /** The two buttons under the profile, the left one 編輯個人檔案 marked as where to press with this label (hang.md, 圖 1). */
@@ -39,7 +39,7 @@ export interface Profile {
 
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {
-  const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}"><span class="link-icon"></span>${p.link.address}</p>
+  const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}"><span class="link-icon"></span>${p.link.marked === true ? html`<mark>${p.link.address}</mark>` : p.link.address}</p>
 ${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
 `}`;
   return html`<div class="profile">
