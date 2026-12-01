@@ -201,6 +201,10 @@ final class CardProofFlow {
         /// The card's ordinal, for the text suggested for sharing; nil
         /// when it cannot be read, or nothing of the answer is told.
         let ordinal: Int?
+        /// The version of the card page's link preview, for the link
+        /// suggested for sharing (`?v=`); nil when it cannot be read, or
+        /// nothing of the answer is told.
+        let cardImageVersion: String?
         /// What the server says the record is on each platform, in
         /// ascending order; nil when it cannot be read.
         let kinds: [Recorded]?
@@ -209,7 +213,7 @@ final class CardProofFlow {
         let mismatches: [String]
 
         /// An answer of which nothing is told.
-        static let nothing = Answer(seq: nil, recordHash: nil, ordinal: nil, kinds: nil, mismatches: [])
+        static let nothing = Answer(seq: nil, recordHash: nil, ordinal: nil, cardImageVersion: nil, kinds: nil, mismatches: [])
 
         /// Reads `response`, the body of the 201, against `rows`, the
         /// rows the confirmation screen showed as the core takes them.
@@ -230,6 +234,7 @@ final class CardProofFlow {
                 seq: read["seq"] as? Int,
                 recordHash: read["record_hash"] as? String,
                 ordinal: read["ordinal"] as? Int,
+                cardImageVersion: read["card_image_version"] as? String,
                 kinds: kinds,
                 mismatches: read["mismatches"] as? [String] ?? [])
         }

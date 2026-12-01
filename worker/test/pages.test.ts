@@ -11,14 +11,13 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
 import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
-import { DRAWING, cardImagePng } from "../src/pages/card-image.ts";
+import { cardImagePng } from "../src/pages/card-image.ts";
 import { ISLAND_FACE } from "../src/pages/proof-card.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { createHash } from "node:crypto";
 import { WORKER_DIR } from "./build.ts";
 import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, needs, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
 import { readPng } from "./png.ts";
 import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
@@ -39,11 +38,6 @@ async function exampleCards(withB: boolean): Promise<void> {
   const b = cardStarting(CARD_B);
   const recs = [r("2026-03-02", a, "threads:bob"), r("2026-05-10", a, "threads:bob"), r("2026-08-01", a, "threads:alice"), r("2026-09-01", b, "threads:alice"), r("2026-11-06", a, "threads:alice"), r("2026-11-15", b, "threads:alice")];
   await pagesWorld(worker, "2026-11-18", withB ? recs : recs.filter((x) => x.card === a));
-}
-
-/** The version of a card's image, as worker/README.md gives it (每一張島民證明的預覽圖): the first 12 hex digits of the SHA-256 of its lines. */
-function cardVersion(account: string, checked: string, ordinal: number, over = "none"): string {
-  return createHash("sha256").update(`iamreal card image ${DRAWING}\nface island\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover ${over}\n`).digest("hex").slice(0, 12);
 }
 
 /** The replacements of the example ordinal of proof-page.md (128) by `n`. */
@@ -191,6 +185,20 @@ describe("the page of a card", () => {
     const c = cardStarting(CARD_A);
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", c, "threads:alice"), r("2026-11-10", c)]);
     assert.equal((await worker.fetch(path)).status, 404, "withdrawn: no image of the card, cached or not");
+  });
+
+  test("the link the cardholder shares, the card's page with ?v=: the same page, 200 and no redirect, whatever the version; the address it prints has none", async () => {
+    await exampleCards(false);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const version = cardVersion("alice", "2026-11-06", 1);
+    for (const v of [version, "000000000000", ""]) {
+      const shared = await getPage(worker, `/p/${CARD_A}?v=${v}`);
+      assert.equal(shared.status, 200, `?v=${v}`);
+      assert.equal(shared.page, page, `?v=${v}: the same page`);
+    }
+    // The address printed for the visitor to compare with the profile's link, and the page's own address: no version.
+    assert.ok(page.includes(`>test.iamreal.tw/p/${CARD_A}<`), "the address printed");
+    assert.doesNotMatch(page, new RegExp(`/p/${CARD_A}\\?v=`), "no address of the page with a version");
   });
 
   test("the image's address changes with what is drawn on it: an old version or none is redirected (302) to the one now", async () => {

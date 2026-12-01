@@ -63,7 +63,7 @@ final class ScreensTests: XCTestCase {
         let shown = consequence(kind, username, switchesLeft: kind == "switch" ? 3 : nil)
         return Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: shown.accounts, expected: shown.rows,
-            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []),
+            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []),
             firstRecord: false)
     }
 
@@ -73,7 +73,7 @@ final class ScreensTests: XCTestCase {
         let consequence = Flow.Consequence(accounts: accounts, rows: [row], firstRecord: true, today: "2026-11-16")
         let done = Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: accounts, expected: [row],
-            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []),
+            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []),
             firstRecord: true)
         return (consequence, done)
     }

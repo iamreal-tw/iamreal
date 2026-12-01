@@ -757,7 +757,7 @@ export interface DoneView {
   proofPath: string;
   /** done.open_profile and the profile it opens, for each account of the card whose platform has a public page. */
   profiles: { text: Sentence; url: string }[];
-  /** done.share and the page it opens, with the text suggested (`shareText`) and the card's link, for each platform of the build with a page to share from. */
+  /** done.share and the page it opens, with the text suggested (`shareText`) and the link shared (`sharedLink`), for each platform of the build with a page to share from. */
   shares: { platform: string; button: Sentence; url: string }[];
   /** The card's first record: the sentence about a new card. */
   newCard: boolean;
@@ -814,6 +814,19 @@ export function shareText(ordinal: number | null): string {
   return ordinal === null ? COPY.done.share_text_unnumbered : fill(COPY.done.share_text, { ordinal: thousands(ordinal) });
 }
 
+/**
+ * The link on the line under the text suggested for sharing: the card's
+ * page with the version of its link preview (`?v=`): an address that
+ * changes whenever anything drawn on the card does, so that a platform
+ * which keeps previews by address shows the card as it is now; the card's
+ * page alone when the answer had no version
+ * (spec/records-response.md). Only this link carries it: the one for the
+ * profiles is the card's page as that page writes it.
+ */
+export function sharedLink(url: string, version: string | null): string {
+  return version === null ? url : `${url}?v=${version}`;
+}
+
 /** A whole number with a comma between groups of three digits. */
 const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
@@ -860,7 +873,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   }
   const withdrawAll = d.accounts.length === 0;
   const withdrew = (d.kinds ?? d.expected).some((k) => k.kind === "withdraw");
-  const text = `${shareText(d.ordinal)}\nhttps://${link}`;
+  const text = `${shareText(d.ordinal)}\n${sharedLink(`https://${link}`, d.cardImageVersion)}`;
   const shares = [...KNOWN_PLATFORMS].flatMap((id) => {
     const p = presentationOf(id)!;
     return p.shareUrl ? [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }] : [];

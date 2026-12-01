@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { FONT_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
+import { DRAWING } from "../src/pages/card-image.ts";
 import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
 import type { TestWorker } from "./harness.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
@@ -227,6 +228,11 @@ export const OG_IMAGE_PATH = `${OG_IMAGE_FILE_PATH}?v=${createHash("sha256").upd
 /** Where the site's icon is: a file of Static Assets (scripts/favicon.ts), at the address a browser or a link preview asks for by itself. */
 export const FAVICON_PATH = "/favicon.ico";
 
+/** The version of a card's image, as worker/README.md gives it (每一張島民證明的預覽圖): the first 12 hex digits of the SHA-256 of its lines. */
+export function cardVersion(account: string, checked: string, ordinal: number, over = "none"): string {
+  return createHash("sha256").update(`iamreal card image ${DRAWING}\nface island\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover ${over}\n`).digest("hex").slice(0, 12);
+}
+
 /** The icon as every page writes it: the same file at /favicon.ico, so a page and a request for the address by itself get one image (#356). */
 export const FAVICON_LINK = `<link rel="icon" href="${FAVICON_PATH}">`;
 
@@ -317,7 +323,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   const preview = page.includes('<meta property="og:title" ');
   const host = test ? "test.iamreal.tw" : "iamreal.tw";
   const own = new RegExp(`<meta property="og:image" content="https://${host.replaceAll(".", "\\.")}/p/([^/"]+)/card\\.png\\?v=[0-9a-f]{12}">`).exec(page);
-  if (own !== null) assert.ok(res.status === 200 && path === `/p/${own[1]}`, `${path}: the image of a card, on the page of that card`);
+  // The page of a card, or the link a cardholder shares of it: the same path with ?v= (card-proof.md, step 8).
+  if (own !== null) assert.ok(res.status === 200 && path.split("?")[0] === `/p/${own[1]}`, `${path}: the image of a card, on the page of that card`);
   assert.equal(own !== null || page.includes(previewImageMeta(host)), preview, `${path}: the link preview's image`);
   assert.equal(page.split("og:image").length - 1, preview ? 5 : 0, `${path}: the image once, and no other`);
   assert.ok(page.includes('<link rel="stylesheet" href="/pages.css">'), `${path}: the page has the style sheet`);

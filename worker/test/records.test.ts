@@ -10,8 +10,10 @@ import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { MemoryRules } from "iamreal-protocol/rules-memory.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { cardVersion } from "./pages.ts";
 import {
   BAD_PROOF,
   CRL_TIME,
@@ -470,7 +472,7 @@ describe("the record rules", () => {
     assert.equal((await state(card)).last_card_proof, "2026-11-26");
   });
 
-  test("what a 201 says: the fields in the document's order, the hash of the record, the card's ordinal, each platform's kind, account and how many cards declare it", async () => {
+  test("what a 201 says: the fields in the document's order, the hash of the record, the card's ordinal, the version of its page's preview, each platform's kind, account and how many cards declare it", async () => {
     await fresh();
     const root = await publishG3(worker);
     const [a, b, c] = [newCard(), newCard(), newCard()];
@@ -497,12 +499,21 @@ describe("the record rules", () => {
       // The record hash, computed here from the preimage as spec/record.md writes it.
       const accountsText = `[${s.accounts.map((x) => `{"platform":"${x.platform}","username":"${x.username}"}`).join(",")}]`;
       const preimage = ["iamreal-record-v1", i + 1, s.scope_string, s.scoped_id, accountsText, s.challenge, s.issuer, s.smt_root, s.circuit, s.proof].join("\n");
+      // The version of the card's preview (worker/README.md, 每一張島民證明的預覽圖), from its lines: the Threads
+      // account the card has now, the record's date and the ordinal; none when the card has no Threads account.
+      const threads = accounts.find((x) => x.startsWith("threads:"))?.slice("threads:".length) ?? null;
+      const version = threads === null ? null : cardVersion(threads, s.challenge.slice(0, 10), ordinal);
       assert.deepEqual(answer.body, {
         seq: i + 1,
         record_hash: createHash("sha256").update(preimage).digest("hex"),
         ordinal,
+        card_image_version: version,
         kinds: want.map(([platform, kind, username, account_cards]) => ({ platform, kind, username, account_cards })),
       });
+      // The same version as the card's page has in its preview's address.
+      const page = await (await worker.fetch(`/p/${shortId(s.scoped_id)}`)).text();
+      if (version === null) assert.doesNotMatch(page, /card\.png/, `step ${i + 1}`);
+      else assert.ok(page.includes(`/card.png?v=${version}"`), `step ${i + 1}`);
       ordinals.push(answer.body.ordinal as number);
     }
     // The same ordinals computed from the proof log by protocol/'s rules, which test/sequence.test.ts compares with Go's
@@ -519,7 +530,7 @@ describe("the record rules", () => {
     const refused = await submit(worker, await sub(worker, newCard(), root));
     assert.deepEqual(refused, { status: 400, body: { error: "empty" } });
     const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(await sub(worker, a, root, "test-example:alice", "threads:alice")) });
-    assert.match(await res.text(), /^\{"seq":10,"record_hash":"[0-9a-f]{64}","ordinal":1,"kinds":\[\{"platform":"test-example","kind":"refresh","username":"alice","account_cards":1\},\{"platform":"threads","kind":"refresh","username":"alice","account_cards":1\}\]\}$/);
+    assert.match(await res.text(), /^\{"seq":10,"record_hash":"[0-9a-f]{64}","ordinal":1,"card_image_version":"[0-9a-f]{12}","kinds":\[\{"platform":"test-example","kind":"refresh","username":"alice","account_cards":1\},\{"platform":"threads","kind":"refresh","username":"alice","account_cards":1\}\]\}$/);
   });
 
   test("empty and switch_limit: the whole list is refused, nothing is recorded for any platform, and the state does not change", async () => {
