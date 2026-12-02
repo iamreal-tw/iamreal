@@ -78,10 +78,10 @@ const ACTS = html`<span class="acts"><svg viewBox="0 0 16 16" aria-hidden="true"
 /** The picture of step 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate behind it, a chip card with its yellow chip, the arcs of the reading beside them. Its colours are the style sheet's. */
 const CARD_PHONE = html`<svg viewBox="0 0 120 96" aria-hidden="true" focusable="false"><g transform="rotate(32 84 62)"><rect class="id-card" x="66" y="40" width="34" height="50" rx="5"/><rect class="chip" x="84" y="50" width="11" height="14" rx="2.2"/><path class="on-chip" d="M84 57h3.5M91.5 57h3.5M89.5 50v14"/></g><g transform="rotate(-14 56 48)"><rect class="phone" x="38" y="8" width="38" height="76" rx="8"/><path d="M38 19h38M38 71h38M51 77.5h12"/><path class="letters" d="M43.5 36V25.5l7 10.5V25.5M55.5 36V25.5h6M55.5 30.75h4.8M71.5 27.4a5.3 5.3 0 1 0 0 6.7"/></g><path class="hand" d="M20 95C20 82 20.5 71 22 64.5C23.5 57.5 29 54.5 37.6 50.6C37.6 56 39 61.5 42.4 61L50.2 47.2A5 5 0 0 1 59 52L49 70.5C51 80 48.5 88.5 40 95"/><path transform="rotate(8 87 28)" d="M87 21a7 7 0 0 1 7 7M87 13a15 15 0 0 1 15 15M87 5a23 23 0 0 1 23 23"/></svg>`;
 
-/** How many cards the row under 結尾 has: more than the widest window shows, so that both ends run off it. */
+/** How many cards the row under 結尾 has when none of its faces is listed, each then the default face (example-faces.ts, `ROW_FACES`): more than the widest window shows, so that both ends run off it. */
 const ROW_CARDS = 13;
 
-/** The main action, and the link for a holder who has a proof already: on the first screen and at the end. */
+/** The main action, and the link for a holder who has a proof already: on the first screen and at the end. `NEXT_BUTTON` is the same action on the deck's empty card, of the usual size. */
 const BUTTON = html`<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 const NEXT_BUTTON = html`<a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 const AGAIN = html`<p class="again">已經有島民證明了？<a href="/proof" data-count="start_card_proof">更新我的島民證明</a></p>`;
