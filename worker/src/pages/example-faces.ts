@@ -11,7 +11,7 @@ import type { FacesNow } from "../face-list.ts";
 import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
 
 /** The three cards of 現在有幾張: far apart in colour (blue, beige, black), and the one in front is not the default face's lily. */
-export const FAN_FACES = { left: "lily-night", front: "bear-side", right: "island-gold" } as const;
+export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "island-gold" } as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
 export const COMMENT_FACES = ["island-ink", "bear-v", "deer"] as const;
