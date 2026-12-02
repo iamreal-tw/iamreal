@@ -5,7 +5,7 @@
 //   /p/…              the page of a card (design/copy/proof-page.md)
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
-//   /faces/….png      the picture of a card's face, as the page of a card
+//   /face-img/….png   the picture of a card's face, as the page of a card
 //                     shows it (faces.ts; README.md, "卡面的清單"), and
 //                     its thumbnail, as the list of faces gives it (api.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
@@ -64,7 +64,7 @@ import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
-import { FACE_CACHE, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, faceThumbnailPath } from "./face-list.ts";
+import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, faceThumbnailPath } from "./face-list.ts";
 import { thumbnailOf } from "./faces.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
@@ -157,11 +157,11 @@ function kindOf(pathname: string): Kind {
 /** The path of a card's link preview image: /p/<short ID>/card.png. */
 const CARD_IMAGE = /^\/p\/([^/]+)\/card\.png$/;
 
-/** The path of a face's picture as the page of a card shows it (pages/proof-card.ts, `facePicturePath`): /faces/<SHA-256>.png. */
-const FACE_PICTURE = /^\/faces\/([0-9a-f]{64})\.png$/;
+/** The path of a face's picture as the page of a card shows it (pages/proof-card.ts, `facePicturePath`): /face-img/<SHA-256>.png. */
+const FACE_PICTURE = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.png$`);
 
-/** The path of a face's thumbnail, as the list of faces gives it (face-list.ts, `faceThumbnailPath`): /faces/<SHA-256>.360.png. */
-const FACE_THUMBNAIL = new RegExp(`^/faces/([0-9a-f]{64})\\.${THUMBNAIL_WIDTH}\\.png$`);
+/** The path of a face's thumbnail, as the list of faces gives it (face-list.ts, `faceThumbnailPath`): /face-img/<SHA-256>.360.png. */
+const FACE_THUMBNAIL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.${THUMBNAIL_WIDTH}\\.png$`);
 
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
@@ -271,7 +271,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
 }
 
 /**
- * `GET /faces/<SHA-256>.png`: the picture of a face as the page of a card
+ * `GET /face-img/<SHA-256>.png`: the picture of a face as the page of a card
  * shows it, from this site and not from the data domain, so that the pages'
  * policy stays at images of this origin (headers.ts, VISITOR_HEADERS). It is
  * the copy the Worker made when the face was listed (faces.ts,
@@ -291,7 +291,7 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
 }
 
 /**
- * `GET /faces/<SHA-256>.360.png`: the thumbnail of a face, as the list of
+ * `GET /face-img/<SHA-256>.360.png`: the thumbnail of a face, as the list of
  * faces gives it (api.ts, `GET /api/v1/faces`): drawn from the copy the pages
  * show when it is asked for, and never stored. What is at an address never
  * changes, so any cache keeps it for a year, and this data centre's cache (the

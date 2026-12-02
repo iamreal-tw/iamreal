@@ -435,7 +435,7 @@ internal class Messages(private val c: Copy) {
 
     /**
      * A button of step 6 that opens an account's profile: it says the short [label] ("打開 Threads"), so that it fits beside
-     * "複製證明連結"; a screen reader is [told] the whole of it ("打開 @alice 的 Threads 個人檔案"). [address] is the profile's.
+     * "複製連結"; a screen reader is [told] the whole of it ("打開 @alice 的 Threads 個人檔案"). [address] is the profile's.
      */
     data class OpensProfile(val label: String, val told: String, val address: String)
 
@@ -449,14 +449,27 @@ internal class Messages(private val c: Copy) {
 
     private fun hangWhy(single: String?): String = if (single != null) c.say("hang.why_single") else c.say("done.anyone")
 
-    /** The four steps of hanging the link, in words. */
-    private fun hangSteps(): List<String> = listOf(c.say("done.step_edit"), c.say("done.step_link"), c.say("done.step_add"), c.say("done.step_paste"))
+    /** The heading of step 6's second thing: pasting the link on the platform (hang.part_paste). */
+    private fun pasteTitle(single: String?): String = c.say("hang.part_paste", "platform" to (single ?: Platforms.THREADS.name))
+
+    /**
+     * The line under the demonstration, for each of its parts (design/motion/README.md, the `step` events): the two buttons,
+     * the four steps, the result (card-proof.md, "6. 掛上去", app). The demonstration is of Threads.
+     */
+    private fun demoLines(): List<String> {
+        val threads = Platforms.THREADS.name
+        return listOf(
+            c.say("hang.demo_buttons", "platform" to threads),
+            c.say("done.step_edit"), c.say("done.step_link"), c.say("done.step_add"), c.say("done.step_paste"),
+            c.say("hang.demo_result"),
+        )
+    }
 
     /**
      * The whole of step 6 for the accounts the card declares now, from step 4 where the card has had its 3 card proofs today
      * (design/copy/card-proof.md, "今天已經到了一天的上限"): no record this time, so no date and no notes of one.
      */
-    class HangFromLimitView(val title: String, val why: String, val profiles: List<OpensProfile>, val steps: List<String>, val hung: String, val account: String?)
+    class HangFromLimitView(val title: String, val why: String, val pasteTitle: String, val profiles: List<OpensProfile>, val demoLines: List<String>, val account: String?)
 
     /**
      * Whether step 4's 今天已經到了一天的上限 offers 重新放上連結: the card declares an account on a platform the app knows. Not when
@@ -467,13 +480,12 @@ internal class Messages(private val c: Copy) {
 
     fun hangFromLimit(status: CardProof.Status, single: String?): HangFromLimitView {
         val declared = status.slots.mapNotNull { s -> s.current?.let { Triple(s.platform, it, s.known) } }
-        val openProof = c.say("done.open_proof")
         return HangFromLimitView(
             title = hangTitle(single),
             why = hangWhy(single),
+            pasteTitle = pasteTitle(single),
             profiles = declared.mapNotNull { (platform, username, known) -> opensProfile(platform, username, known) },
-            steps = hangSteps(),
-            hung = c.say("done.hung", "open_proof" to openProof),
+            demoLines = demoLines(),
             account = declared.firstOrNull { (platform, _, known) -> known && Platforms.of(platform) != null }?.let { (platform, username) -> Platforms.handle(platform, username) },
         )
     }
@@ -491,26 +503,20 @@ internal class Messages(private val c: Copy) {
         val unlink: String,
         /** The small card's accounts, as they are after this card proof: each with its platform's name, or none where the screens speak of one platform. */
         val card: List<Pair<String?, String>>,
-        /** The date the proof log recorded it: the first line of step 6, and of the last step when everything was withdrawn. */
+        /** The date the proof log recorded it: on the last step when everything was withdrawn (step 6 does not say it). */
         val recordedOn: String,
         /** hang.title, or with one platform hang.title_single. */
         val hangTitle: String,
         /** Why to hang it: done.anyone, or with one platform hang.why_single. */
         val why: String,
-        /** Step 6 asks only whether the link is still there: a card proof again (every row unchanged), with one platform, recorded as step 5 said. */
-        val short: Boolean,
-        /** The short step 6's question (hang.still_there_single); null when step 6 is the whole one. */
-        val stillThere: String?,
-        /** "打開你的島民證明看看。", the short step 6's line that opens the card's page. */
-        val look: String,
+        /** The heading of step 6's second thing (hang.part_paste). */
+        val pasteTitle: String,
         /** The buttons that open a profile: one per account on a platform the app knows. */
         val profiles: List<OpensProfile>,
-        /** The four steps on the platform, until the demonstration takes their place (card-proof.md, "示範"). */
-        val steps: List<String>,
-        /** Under the steps: a new card's new link (the card's first record), a withdrawn account's link (the list not empty), the other cards that declare an account. */
+        /** The line under the demonstration, for each of its parts: the two buttons, the four steps, the result. */
+        val demoLines: List<String>,
+        /** Under the two things, the rare cases: a withdrawn account's link (the list not empty), the other cards that declare an account. */
         val notes: List<String>,
-        /** "掛好了嗎？打開你的島民證明看看。", the line that opens the card's page. */
-        val hung: String,
         /**
          * The paragraph of step 8: finish.ordinal, which thanks too, or finish.thanks alone when the answer had no ordinal; then
          * the invitation (card-proof.md, step 8).
@@ -577,8 +583,6 @@ internal class Messages(private val c: Copy) {
             rows.sortBy { it.platform }
         }
         val withdrew = kinds?.any { it.kind == "withdraw" } ?: d.expected.any { it.kind == "withdraw" }
-        val short = single != null && !withdrawAll && !d.firstRecord && !mismatched && recordedUnchanged(d)
-        val openProof = c.say("done.open_proof")
         return DoneView(
             title = doneTitle(d, single),
             withdrawAll = withdrawAll,
@@ -587,16 +591,12 @@ internal class Messages(private val c: Copy) {
             recordedOn = c.say("done.recorded_on", "date" to d.date),
             hangTitle = hangTitle(single),
             why = hangWhy(single),
-            short = short,
-            stillThere = if (short) c.say("hang.still_there_single", "platform" to single!!) else null,
-            look = c.say("hang.look", "open_proof" to openProof),
+            pasteTitle = pasteTitle(single),
             profiles = d.accounts.mapNotNull { (platform, username) -> opensProfile(platform, username, knownOf(platform)) },
-            steps = hangSteps(),
+            demoLines = demoLines(),
             notes = listOfNotNull(
-                if (d.firstRecord && !withdrawAll) c.say("hang.new_card") else null,
                 if (withdrew && !withdrawAll) c.say("done.withdrawn_link") else null,
             ) + (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) },
-            hung = c.say("done.hung", "open_proof" to openProof),
             invite = (d.answer.ordinal?.let { c.say("finish.ordinal", "ordinal" to thousands(it)) } ?: c.say("finish.thanks")) + c.say("finish.invite"),
             // The button names the platform, as the web's, and opens its composer (card-proof.md, "8. 完成和分享", app).
             shares = Platforms.known.mapNotNull { p ->

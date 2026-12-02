@@ -194,15 +194,17 @@ describe("a card drawn with a face", () => {
     const { page } = await getPage(worker, `/p/${CARD_A}`);
     const sha = sha256(dark);
     const card = cardOf(page);
-    assert.ok(card.startsWith(`<div class="proof-card face-picture ink-light">\n<img class="face" src="/faces/${sha}.png" alt="">\n<div class="shade"></div>\n`), card.slice(0, 200));
+    assert.ok(card.startsWith(`<div class="proof-card face-picture ink-light">\n<img class="face" src="/face-img/${sha}.png" alt="">\n<div class="shade"></div>\n`), card.slice(0, 200));
     const words = (c: string): string => c.slice(c.indexOf("<h1"));
     assert.equal(words(card), words(cardOf(usual.page)), "the words, the mark and their order are the default card's");
     // The picture, from this site: the copy the pages show, kept by any cache for a year.
-    const picture = await worker.fetch(`/faces/${sha}.png`);
+    const picture = await worker.fetch(`/face-img/${sha}.png`);
     assert.deepEqual([picture.status, picture.headers.get("Content-Type"), picture.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(sha)))[0]!.bytes)));
-    assert.equal((await worker.fetch(`/faces/${"0".repeat(64)}.png`)).status, 404, "a picture that is not there");
-    assert.equal((await worker.fetch(`/faces/${sha.toUpperCase()}.png`)).status, 404);
+    assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.png`)).status, 404, "a picture that is not there");
+    assert.equal((await worker.fetch(`/face-img/${sha.toUpperCase()}.png`)).status, 404);
+    // Not under the data domain's directory of the same name: the rate limit of the whole zone leaves `/faces/` out (README.md, "維護者的說明").
+    assert.equal((await worker.fetch(`/faces/${sha}.png`)).status, 404, "the old address on this site");
     // The link preview: the version has the face's code, and the image has the picture and white words.
     const version = versionOf("black-bear", "alice", "2026-11-06", 1);
     assert.ok(page.includes(`<meta property="og:image" content="https://test.iamreal.tw/p/${CARD_A}/card.png?v=${version}">`));
@@ -248,7 +250,7 @@ describe("a card drawn with a face", () => {
     assert.match(cardOf(off.page), /^<div class="proof-card face-island ink-dark">/);
     assert.equal(creditOf(off.page), null, "the line goes with the face");
     assert.ok(off.page.includes(`card.png?v=${cardVersion("alice", "2026-11-06", 1)}`));
-    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.png`)).status, 200, "the picture stays where it is");
+    assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.png`)).status, 200, "the picture stays where it is");
     const unlisted = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([unlisted.listedAt, unlisted.unlistedAt], ["2026-12-02T03:04:05Z", "2026-12-03T00:00:00Z"]);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
@@ -274,13 +276,13 @@ describe("a card drawn with a face", () => {
     assert.equal(await worker.faces.setDefault("sika-deer"), "done");
     assert.equal((await worker.faces.now()).defaultFace, "sika-deer");
     const bob = await getPage(worker, "/p/3M8T1RZ6WA");
-    assert.ok(cardOf(bob.page).startsWith(`<div class="proof-card face-picture ink-dark">\n<img class="face" src="/faces/${sha256(light)}.png" alt="">\n<h1`), "ink words, no shade");
+    assert.ok(cardOf(bob.page).startsWith(`<div class="proof-card face-picture ink-dark">\n<img class="face" src="/face-img/${sha256(light)}.png" alt="">\n<h1`), "ink words, no shade");
     assert.ok(bob.page.includes(`card.png?v=${versionOf("sika-deer", "bob", "2026-11-07", 2)}`));
     assert.equal(creditOf(bob.page), '<p class="face-credit">卡面：測試的卡面　繪：島民證明提供</p>', "a default face of the list is credited as any face of it");
     assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/, "a card that chose a face keeps it");
     // A card whose face is unlisted shows the default one, which is this one now.
     assert.equal(await worker.faces.unlist("black-bear"), "done");
-    assert.ok(cardOf((await getPage(worker, `/p/${CARD_A}`)).page).includes(`/faces/${sha256(light)}.png`));
+    assert.ok(cardOf((await getPage(worker, `/p/${CARD_A}`)).page).includes(`/face-img/${sha256(light)}.png`));
     assert.equal(await worker.faces.relist("black-bear"), "done");
     assert.equal(await worker.faces.unlist("sika-deer"), "done");
     assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);

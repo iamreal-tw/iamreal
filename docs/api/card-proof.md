@@ -703,7 +703,7 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png"}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png"}],
    "categories":[{"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
    "row":["black-bear"]}
   ```

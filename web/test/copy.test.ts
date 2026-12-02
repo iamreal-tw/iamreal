@@ -46,7 +46,7 @@ const EXAMPLES: Record<string, string> = {
   today: "2026-11-16",
   // done.recorded_on: the date of the record.
   date: "2026-11-16",
-  // done.hung: the link in the sentence.
+  // hang.look: the link in the sentence.
   open_proof: "打開你的島民證明",
   // confirm.stays, confirm.stays_withdraw: the words in bold.
   cannot_delete: "公開之後無法刪除",
@@ -175,9 +175,9 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     .map(([key, text]) => example(key, text))
     .sort((a, b) => b.length - a.length);
   for (const line of screenText()) {
-    // Notes of the document, not text of the screen: where the QR code goes, a cell that points at another table.
+    // Notes of the document, not text of the screen: where the QR code or the demonstration goes, a cell that points at another table.
     // The link first: the site's name in the header (common.site_name) is the start of it.
-    let rest = line.replace(/（QR code）|第 2 步那張表裡同一種情況的句子/g, "").split(LINK).join(" ");
+    let rest = line.replace(/（QR code）|（示範）|第 2 步那張表裡同一種情況的句子/g, "").split(LINK).join(" ");
     for (const r of rendered) rest = rest.split(r).join(" ");
     // What may remain: bullets, the input boxes, the buttons' brackets, the arrows of
     // buttons and questions, the circles of list items, the numbers of numbered steps;
