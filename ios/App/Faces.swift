@@ -7,7 +7,7 @@ import Foundation
 /// say; the app shows them as given and decides nothing with them.
 struct FaceList: Equatable {
     struct Face: Equatable {
-        /// 1 to 40 of `a-z0-9-`: what `face-preview` and `card-face` take.
+        /// A face ID (spec/scope.md, "Face ID"): what `face-preview` and `card-face` take.
         var code: String
         var name: String
         var credit: String
@@ -34,7 +34,8 @@ struct FaceList: Equatable {
         faces.first { $0.code == code }
     }
 
-    /// A face's code as the server writes one: 1 to 40 of `a-z`, `0-9`, `-`.
+    /// Only the characters of a face ID and a length no code is over: which
+    /// codes there are is the server's to say (spec/scope.md, "Face ID").
     static func isCode(_ code: String) -> Bool {
         (1...40).contains(code.utf8.count) && code.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
     }
