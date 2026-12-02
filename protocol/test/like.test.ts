@@ -7,7 +7,7 @@ import { parseChallenge } from "../src/challenge.ts";
 import { formatDay, parseDay } from "../src/date.ts";
 import { declarationCode } from "../src/declaration-code.ts";
 import { pack31 } from "../src/field.ts";
-import { type FaceLikes, LIKE_COUNTS_FILE_NAME, LIKE_VERSION, type Like, RECENT_DAYS, countLikes, inLikeLogOrder, likeCode, likeCountsFile, likeFieldsProblem, likeLine, likeLogFileName, likeLogFiles, likePreimage, likeProblem, readLikeLine, readLikeLogFile } from "../src/like.ts";
+import { type FaceLikes, LIKE_COUNTS_FILE_NAME, LIKE_VERSION, type Like, RECENT_DAYS, countLikes, inLikeLogOrder, isLikeLogDirectory, likeCode, likeCountsFile, likeFieldsProblem, likeLine, likeLogFileName, likeLogFiles, likePreimage, likeProblem, readLikeLine, readLikeLogFile } from "../src/like.ts";
 import { MAX_FACE_ID_LENGTH, isFaceId, likeScopeFace, likeScopeOf } from "../src/like-scope.ts";
 import { lookupScope } from "../src/scope.ts";
 import { repoFile, vectors } from "./vectors.ts";
@@ -248,6 +248,22 @@ describe("like.json", () => {
       assert.ok(c.content.endsWith("]}\n") && JSON.parse(c.content).days === RECENT_DAYS);
     });
   }
+
+  for (const c of v.directories) {
+    test(`directory: ${c.name}`, () => assert.equal(isLikeLogDirectory(c.files), c.valid));
+  }
+  test("the like counts files have two like logs whose order by scope string is not the order of their face IDs", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const faces = v.like_counts_files.map((c: any) => (JSON.parse(c.content).faces as { scope_string: string }[]).map((f) => likeScopeFace(c.like_log, f.scope_string)!));
+    assert.ok(faces.some((ids: string[]) => ids.some((id, i) => i > 0 && ids[i - 1]! > id)));
+  });
+  test("a line is of no like log whose scope string is not a like scope string", () => {
+    const record = vectors("record.json").well_formed_lines[0];
+    const like = likeOf(v.verification[0].like);
+    assert.equal(likeFieldsProblem("iamreal:public:0_______________", { ...like, scopeString: "iamreal:public:0_______________" }), "scope_string");
+    assert.equal(readLikeLine("iamreal:public:0_______________", likeLine({ ...like, scopeString: "iamreal:public:0_______________" })), null);
+    assert.equal(readLikeLogFile("iamreal:public:0_______________", utf8(filled(record.line))).valid, false);
+  });
 
   for (const c of v.files) {
     test(`file: ${c.name}`, () => {

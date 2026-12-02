@@ -1,6 +1,7 @@
 package prooflog_test
 
-// Tests against spec/vectors/ballot.json: verifying a ballot, the ballot
+// Tests against verifier/testdata/retired/ballot.json (the vectors of the
+// monthly vote, no longer in spec/vectors/): verifying a ballot, the ballot
 // log files, sorting, counting, the published files and the result file.
 
 import (

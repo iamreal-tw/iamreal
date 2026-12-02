@@ -173,8 +173,8 @@ that line (counting from 1) with that code:
 | 2 | Its `scoped_id` is not less than the `scoped_id` of the line before | `order` |
 
 Bytes after the last `LF`, an empty line and a byte order mark fail check 1.
-A like log is valid or broken; only in a valid one can a single like be
-valid or invalid, and a broken one has no numbers.
+A like log is valid or broken. The likes of a broken one are not verified,
+and it has no numbers.
 
 ### The published like logs
 
@@ -273,7 +273,7 @@ FILE  = {"name":"NAME","sha256":"SHA256"}
 |---|---|
 | `date` | The date of the count, `YYYY-MM-DD`, written like the date of a challenge ([`challenge.md`](challenge.md)) |
 | `days` | `DAYS` is 30: how many dates, ending with `date`, the recent cards cover ("Counting") |
-| `faces` | Every like log that has at least one line, in ascending order of `SCOPE_STRING` by byte values, each once. A like log with no likes is not listed |
+| `faces` | Every like log that has at least one line, in ascending order of `SCOPE_STRING` by byte values, each once. This is not always the order of the face IDs: `iamreal:like-cat-2:0…` comes before `iamreal:like-cat:0…`, because `-` is less than `:`. A like log with no likes is not listed |
 | `scope_string` | The like scope string of the like log; its range gives the face ID, which is also the name of the like log's directory |
 | `likes` | The number of lines of the like log, valid and invalid: a decimal integer from `1`, without leading zeros, at most `9007199254740991` |
 | `cards` | The cards of the like log: `0`, or a decimal integer without leading zeros, at most `likes` |
@@ -318,7 +318,10 @@ The file is written again every day, with that day's `date`.
   with the files of its directory, its two numbers on a date and the like
   counts file of that date;
 - `like_counts_files`: like counts files of several of the `like_logs`
-  together on a date, among them one that lists no like log;
+  together on a date, among them one that lists no like log and one whose
+  order is not the order of the face IDs;
+- `directories`: the files of the directory of one published like log,
+  each with its number of lines, that are valid or broken;
 - `files`: like log files that are valid or broken, with the line and the
   code.
 

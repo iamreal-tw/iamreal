@@ -16,7 +16,7 @@ import { parseChallenge } from "../../src/challenge.ts";
 import { formatDay, parseDay } from "../../src/date.ts";
 import { declarationCode } from "../../src/declaration-code.ts";
 import { pack31 } from "../../src/field.ts";
-import { type FaceLikes, LIKE_VERSION, type Like, RECENT_DAYS, countLikes, inLikeLogOrder, likeCode, likeCountsFile, likeLine, likeLogFiles, likePreimage, likeProblem, readLikeLine, readLikeLogFile } from "../../src/like.ts";
+import { type FaceLikes, LIKE_VERSION, type Like, RECENT_DAYS, countLikes, inLikeLogOrder, isLikeLogDirectory, likeCode, likeCountsFile, likeLine, likeLogFiles, likePreimage, likeProblem, readLikeLine, readLikeLogFile } from "../../src/like.ts";
 import { type LikeLog, isFaceId, likeScopeFace, likeScopeOf } from "../../src/like-scope.ts";
 import { lookupScope } from "../../src/scope.ts";
 import { parseScopedId } from "../../src/scoped-id.ts";
@@ -38,6 +38,8 @@ const PROD = "iamreal:like-blue-magpie:0_____";
 const PROD_CAT = "iamreal:like-leopard-cat:0_____";
 const PROD_BEAR = "iamreal:like-black-bear:0______";
 const PROD_A = "iamreal:like-a:0_______________";
+const PROD_CAT1 = "iamreal:like-cat:0_____________";
+const PROD_CAT2 = "iamreal:like-cat-2:0___________";
 const TEST = "iamreal-test:like-blue-magpie:0";
 const PUBLIC = "iamreal:public:0_______________";
 const ROOT = "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32";
@@ -329,6 +331,8 @@ const likeLogs = [
     [1, 2],
     [["2027-02-01", 0, 0]],
   ),
+  await likeLog("the face `cat`, one like", PROD_CAT1, [await checked(51, PROD_CAT1, "A", "2027-01-30", true, crl("2027-01-30"), valid)], [1], [["2027-02-01", 1, 1]]),
+  await likeLog("the face `cat-2`, one like", PROD_CAT2, [await checked(52, PROD_CAT2, "B", "2026-12-01", true, crl("2026-12-01"), valid)], [1], [["2027-02-01", 1, 0]]),
 ];
 // The boundary of "recent", in the main log: on 2027-01-08 the likes of 2026-12-10 are in the 30 dates, on 2027-01-09 they are not.
 assert.equal(parseDay("2027-01-08")! - parseDay("2026-12-10")!, RECENT_DAYS - 1);
@@ -385,7 +389,28 @@ const countsFiles = [
   await countsFile("the same like logs a day later: only the date and `recent` change", "production", "2027-02-02", [PROD_BEAR, PROD, PROD_CAT], [PROD_A]),
   await countsFile("a test like log", "test", "2026-12-10", [TEST]),
   await countsFile("no like log has a line", "production", "2026-12-01", [], [PROD_A]),
+  await countsFile("the order is the one of the scope strings, not of the face IDs: `cat-2` comes before `cat`, because `-` is less than `:`", "production", "2027-02-01", [PROD_CAT2, PROD_CAT1]),
 ];
+assert.ok(PROD_CAT2 < PROD_CAT1 && "cat" < "cat-2");
+
+// ---- Directories of a published like log ----
+
+const jsonl = (before: number, lines: number) => ({ name: `${String(before).padStart(16, "0")}.jsonl`, lines });
+const directories: Json[] = [
+  { name: "one file of one line", files: [jsonl(0, 1)], valid: true },
+  { name: "one file of 1,000 lines", files: [jsonl(0, 1000)], valid: true },
+  { name: "three files, the last of one line", files: [jsonl(0, 1000), jsonl(1000, 1000), jsonl(2000, 1)], valid: true },
+  { name: "no file: a like log with no likes has no directory", files: [], valid: false },
+  { name: "an empty file", files: [jsonl(0, 0)], valid: false },
+  { name: "a file of 1,001 lines", files: [jsonl(0, 1001)], valid: false },
+  { name: "a first file of 999 lines followed by another", files: [jsonl(0, 999), jsonl(999, 1)], valid: false },
+  { name: "the middle file is missing", files: [jsonl(0, 1000), jsonl(2000, 1)], valid: false },
+  { name: "the first file is missing", files: [jsonl(1000, 5)], valid: false },
+  { name: "a file not named by the number of likes before it", files: [jsonl(0, 1000), jsonl(1001, 1)], valid: false },
+  { name: "an empty last file", files: [jsonl(0, 1000), jsonl(1000, 0)], valid: false },
+  { name: "a name of 15 digits", files: [{ name: "000000000000000.jsonl", lines: 1 }], valid: false },
+];
+for (const d of directories) assert.equal(isLikeLogDirectory(d.files), d.valid, d.name);
 assert.equal(countsFiles[3]!.content, '{"date":"2026-12-01","days":30,"faces":[]}\n');
 assert.ok(countsFiles[0]!.content.includes(`{"scope_string":"${PROD}","likes":8,"cards":4,"recent":2,"files":[{"name":"0000000000000000.jsonl","sha256":"`));
 assert.ok(countsFiles[0]!.content.includes(`{"scope_string":"${PROD_BEAR}","likes":2,"cards":0,"recent":0,`));
@@ -433,7 +458,7 @@ const vectors = {
   version: LIKE_VERSION,
   status: "draft",
   recent_days: RECENT_DAYS,
-  note: "Proofs are placeholder bytes, not real proofs. Replace every token listed in `tokens` by its value before testing. `like_log` says whose like scope strings apply (spec/scope.md, \"Like scopes\"; face IDs and like scope strings themselves are in scope.json, `faces` and `like_scopes`); `scope_string` of a line, a file or a like log is the like scope string of the like log it is read for. `declaration_codes`: for the scope string and the challenge of the first case of `codes`, the declaration codes of the given lists (spec/declaration-code.md); none is that case's like code. In `verification` and `received`, `verifies` says whether the like passes check 1, `crl_dates` are the CRL dates of the usable CRLs whose tree has the like's root (empty means none), and `date` repeats the date in `challenge`. In `like_logs`, `received` are the likes in the order the server received them; `order` gives the lines of the file as numbers into `received`, from 1; `content` is the like log file; `files` are the files of its directory; `counts` gives, for each `date`, the two numbers of the like log counted on that date. In `generated_like_log`, line n (from 1 to `count`) is `line_template` with `@SCOPED_ID@` replaced by n written as 4 base32 digits, most significant first, followed by 48 `0`, and `@CHALLENGE@` by `challenges[(n − 1) mod 2]`; every like is valid; `count_of_likes` are its two numbers on `date`, and `like_counts_file` the like counts file of that date with this like log alone. In `like_counts_files`, `content` is the like counts file of `date` for the like logs of `like_logs` whose scope strings are listed under the case's `like_logs`. In `files`, a broken file gives the first line that fails, from 1, and its code.",
+  note: "Proofs are placeholder bytes, not real proofs. Replace every token listed in `tokens` by its value before testing. `like_log` says whose like scope strings apply (spec/scope.md, \"Like scopes\"; face IDs and like scope strings themselves are in scope.json, `faces` and `like_scopes`); `scope_string` of a line, a file or a like log is the like scope string of the like log it is read for. `declaration_codes`: for the scope string and the challenge of the first case of `codes`, the declaration codes of the given lists (spec/declaration-code.md); none is that case's like code. In `verification` and `received`, `verifies` says whether the like passes check 1, `crl_dates` are the CRL dates of the usable CRLs whose tree has the like's root (empty means none), and `date` repeats the date in `challenge`. In `like_logs`, `received` are the likes in the order the server received them; `order` gives the lines of the file as numbers into `received`, from 1; `content` is the like log file; `files` are the files of its directory; `counts` gives, for each `date`, the two numbers of the like log counted on that date. In `generated_like_log`, line n (from 1 to `count`) is `line_template` with `@SCOPED_ID@` replaced by n written as 4 base32 digits, most significant first, followed by 48 `0`, and `@CHALLENGE@` by `challenges[(n − 1) mod 2]`; every like is valid; `count_of_likes` are its two numbers on `date`, and `like_counts_file` the like counts file of that date with this like log alone. In `like_counts_files`, `content` is the like counts file of `date` for the like logs of `like_logs` whose scope strings are listed under the case's `like_logs`. In `directories`, `files` are the `.jsonl` files of the directory of one published like log in name order, each with its number of lines; a directory that is not valid is broken with the code `directory`. In `files`, a broken file gives the first line that fails, from 1, and its code.",
   tokens,
   codes,
   declaration_codes: declarationCodes,
@@ -443,17 +468,18 @@ const vectors = {
   like_logs: likeLogs,
   generated_like_log: generatedLikeLog,
   like_counts_files: countsFiles,
+  directories,
   files,
 };
 writeFileSync(file("like.json"), `${JSON.stringify(vectors, null, 2)}\n`);
 
 const scope = read("scope.json");
 const before = readFileSync(file("scope.json"), "utf8");
-const isLikeOrVote = (s: Json) => /:(faces|like)-/.test(s.scope_string);
-scope.scopes = [...scope.scopes.filter((s: Json) => !isLikeOrVote(s)), ...notProofLogScopes];
+const isLike = (s: Json) => /:like-/.test(s.scope_string);
+scope.scopes = [...scope.scopes.filter((s: Json) => !isLike(s)), ...notProofLogScopes];
 const NOTE = "`platforms`: the platform IDs each proof log accepts, each with its display name and its `username` format as the table writes them, and IDs it does not. `usernames`: each against the format of its platform (spec/scope.md, \"The `username` format\"); test-example is a platform of test logs only. `faces`: face IDs in the format and not (spec/scope.md, \"Face ID\"). `like_scopes`: like scope strings each kind of like log accepts, with the face ID, and strings it does not (spec/scope.md, \"Like scopes\"); no proof log accepts one.";
 const { spec, status, scopes, platforms, usernames } = scope;
 const rewritten = { spec, status, note: NOTE, scopes, faces, like_scopes: likeScopes, platforms, usernames };
-assert.deepEqual(Object.keys(scope).filter((k) => !["note", "vote_scopes", "faces", "like_scopes"].includes(k)).sort(), ["platforms", "scopes", "spec", "status", "usernames"]);
+assert.deepEqual(Object.keys(scope).sort(), ["faces", "like_scopes", "note", "platforms", "scopes", "spec", "status", "usernames"]);
 writeFileSync(file("scope.json"), `${JSON.stringify(rewritten, null, 2)}\n`);
-console.log(`wrote like.json (${codes.length} codes, ${wellFormed.length + malformed.length} lines, ${verification.length} likes, ${likeLogs.length} like logs, ${countsFiles.length} like counts files, ${files.length} files); scope.json ${before === readFileSync(file("scope.json"), "utf8") ? "unchanged" : "changed"}`);
+console.log(`wrote like.json (${codes.length} codes, ${wellFormed.length + malformed.length} lines, ${verification.length} likes, ${likeLogs.length} like logs, ${countsFiles.length} like counts files, ${directories.length} directories, ${files.length} files); scope.json ${before === readFileSync(file("scope.json"), "utf8") ? "unchanged" : "changed"}`);

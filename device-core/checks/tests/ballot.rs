@@ -1,6 +1,6 @@
 //! Vote scope strings and the ballot code (spec/scope.md, "Vote scopes";
-//! spec/ballot.md; ADR-0042) against spec/vectors/, the same files the Go
-//! and TypeScript tests read. The proof of a ballot is in prover/tests/.
+//! spec/ballot.md, both retired; ADR-0042) against device-core/retired-vectors/,
+//! copies of the vectors the Go tests also keep. The proof of a ballot is in prover/tests/.
 
 use iamreal_device_checks::ballot::{
     BallotProblem, ballot_code, ballot_preimage, check_ballot, device_ballot_code, is_face_id,

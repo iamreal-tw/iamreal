@@ -205,7 +205,7 @@ func TestBallotsChanged(t *testing.T) {
 	}
 }
 
-// The generated ballot log of spec/vectors/ballot.json, cut in three files,
+// The generated ballot log of verifier/testdata/retired/ballot.json, cut in three files,
 // with the result file of the vectors.
 func generatedBallotLog(t *testing.T) (files map[string][]byte, result []byte) {
 	t.Helper()

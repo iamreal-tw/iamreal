@@ -1,7 +1,7 @@
 package verifier_test
 
-// Tests against spec/vectors/ballot.json (face IDs, ballot codes, lines) and
-// the vote scopes of spec/vectors/scope.json.
+// Tests against testdata/retired/ballot.json, no longer in spec/vectors/, (face IDs, ballot codes, lines) and
+// the vote scopes of testdata/retired/vote-scopes.json.
 
 import (
 	"crypto/sha256"

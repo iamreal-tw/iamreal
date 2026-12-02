@@ -49,12 +49,13 @@ const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
  * The first field of `like` that is not in its format for the like log of
  * `scopeString` (spec/like.md, "Fields"), by its name in the line, or null
  * if every one is. `scopeString` is the like log's like scope string; a like
- * with any other is not one of its likes. `circuit` is only checked to be 64
+ * with any other is not one of its likes, and nothing is a like of a log
+ * whose scope string is not a like scope string. `circuit` is only checked to be 64
  * lowercase hex digits: whether it is an accepted circuit is part of
  * verifying the like.
  */
 export function likeFieldsProblem(scopeString: string, like: Like): string | null {
-  if (like.scopeString !== scopeString) return "scope_string";
+  if (like.scopeString !== scopeString || (likeScopeFace("production", scopeString) === null && likeScopeFace("test", scopeString) === null)) return "scope_string";
   if (parseScopedId(like.scopedId) === null) return "scoped_id";
   if (parseChallenge(like.challenge) === null) return "challenge";
   if (like.issuer !== "G2" && like.issuer !== "G3") return "issuer";
@@ -226,6 +227,18 @@ export async function likeLogFiles(lines: readonly string[]): Promise<(LikeLogFi
     files.push({ name: likeLogFileName(before), content, sha256: await sha256Hex(new TextEncoder().encode(content)) });
   }
   return files;
+}
+
+/**
+ * Whether `files`, the `.jsonl` files of the directory of a published like
+ * log in name order, each with its number of lines, are the files of a like
+ * log (spec/like.md, "The published like logs"): each named by the number of
+ * likes before it, each of exactly 1,000 lines but the last, which has 1 to
+ * 1,000. A like log with no likes has no directory, so no files is false.
+ */
+export function isLikeLogDirectory(files: readonly { readonly name: string; readonly lines: number }[]): boolean {
+  if (files.length === 0) return false;
+  return files.every((f, i) => f.name === likeLogFileName(i * LINES_PER_FILE) && (i < files.length - 1 ? f.lines === LINES_PER_FILE : f.lines >= 1 && f.lines <= LINES_PER_FILE));
 }
 
 /** What the like counts file says of one like log. */
