@@ -31,7 +31,7 @@ function comment(ids: string, listing = 0): { status: number | null; writes: str
   }
 }
 
-const BODY = "body=<!-- screens-web --> Screens: [screens-web](https://example.com/1#artifacts)";
+const BODY = "body=Screens: [screens-web](https://example.com/1#artifacts) <!-- screens-web -->";
 
 test("with no comment of this job on the pull request, one is added", () => {
   assert.deepEqual(comment(""), { status: 0, writes: [["api", "--silent", "repos/iamreal-tw/iamreal/issues/7/comments", "--raw-field", BODY]] });

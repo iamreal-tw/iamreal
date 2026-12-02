@@ -459,9 +459,12 @@ const screensOn = (paths: readonly string[]): Yaml => ({ pull_request: { paths: 
  * The values it is given are GitHub's own (a number, a commit, a run's ID),
  * in its env, never in the command. On a pull request from a fork the token
  * could not write whatever the file says, and the job does not run.
+ *
+ * The mark is after the text: a line that starts with an HTML comment is
+ * HTML to the end in GitHub's Markdown, and its link is not a link.
  */
 export const SCREENS_COMMENT_RUN =
-  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$MARK $BODY"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$MARK $BODY"; fi';
+  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
   if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
