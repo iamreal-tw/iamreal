@@ -52,9 +52,7 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit, thumbnail and count; the categories in order with their faces, 熱門 first; the row; the month of the counts; nothing unlisted; kept by a cache", async () => {
-    // The proof log's daily work makes the counts (test/ballot-counts.test.ts has the counts themselves): run, so that the date they were made on is known.
-    await worker.proofLog.runAlarm();
+  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; no number of likes; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
@@ -62,18 +60,15 @@ describe("the list of faces", () => {
     const [d, l] = [sha256(dark), sha256(light)];
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, votes: 0 },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, votes: 0 },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, votes: 0 },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png` },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png` },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png` },
       ],
       categories: [
-        // No ballot in either month, and all listed in the same second: by code.
-        { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],
       row: ["black-bear", "glass-white"],
-      vote: { month: "2026-11", counted_on: TODAY },
     });
   });
 
