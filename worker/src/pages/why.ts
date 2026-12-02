@@ -1,7 +1,6 @@
 // Why a proof (/why): design/copy/why.md, laid out after design/DESIGN.md and
-// design/screens/why-desktop.png, why-phone.png. Three sections: why, with one
-// example post and the question under it; the one sentence of what we need;
-// what we can change together, with the same thread of comments drawn three
+// design/screens/why-desktop.png, why-phone.png. Two sections: why, with one
+// example post and the question under it; what we can change together, with the same thread of comments drawn three
 // times, the three boxes and the button.
 //
 // The page is of the home page's layer (docs/design/principles.md, 首頁和事實頁)
