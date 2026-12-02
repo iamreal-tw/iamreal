@@ -1,0 +1,48 @@
+# Fails a pull request whose description names no ticket (#826). A merged pull
+# request closes its ticket only when the description says `Closes #N`
+# (or Fixes, Resolves); `Refs #N` names a ticket the change only touches. A
+# description with none of the four leaves the ticket open to be closed by
+# hand, as #716 was after #776.
+#
+# It reads the description and nothing else: no checkout, no code of the pull
+# request runs. The description is given to the command through env, never
+# written into the command, so what it says cannot become a command. It runs
+# when the description is opened, edited or reopened, and on each push, so
+# that every head commit has the result. Not in the merge queue, and not one
+# of the checks main requires (the ruleset is the maintainer's).
+#
+# No secret, a token that can only read, no cache. worker/test/workflows.ts
+# holds this file's job, exactly, and worker/test/workflows.test.ts checks this
+# file against it.
+name: pr-description
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+
+permissions:
+  contents: read
+
+# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
+# cache-mode; .github/README.md).
+cache-mode: none
+
+# A new edit or push cancels the run before it, in the group of the pull request's number.
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ticket:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: The description names a ticket
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          MESSAGE: 'The pull request description names no ticket. Add a line "Closes #N" for the ticket this pull request closes, or "Refs #N" for one it only relates to (Fixes and Resolves also close).'
+        run: printf '%s' "$PR_BODY" | grep -Eiq '(^|[^[:alnum:]])(closes|fixes|resolves|refs):? +[#][0-9]+' || { echo "::error::$MESSAGE"; exit 1; }

@@ -12,7 +12,7 @@ export type { Who };
 /** One route. */
 export interface AdminRoute {
   readonly method: "GET" | "POST";
-  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST), `{code}` for a face's code (face-list.ts, `isCode`). */
+  /** The path, `{name}` for a feedback's name (feedback-store.ts, NAME), `{n}` for the number of one of its screenshots, 1 to 3 (feedback-limits.ts, SCREENSHOTS_MOST), `{code}` for a face's code (face-list.ts, `isCode`: the form of a code, looser than a face ID, so that the path of any face of the list is read). */
   readonly path: string;
   /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
@@ -36,7 +36,7 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/card-proofs/resume", changes: true, who: ["maintainer"], what: "takes card proofs again, with `reason`, a line of the public file first; 303 to the switch's page" },
   { method: "GET", path: "/admin/faces", changes: false, who: ["maintainer"], what: "the list of faces (src/faces.ts): every face that was listed, the form that lists one, and the settings beside the list; the maintainer's only, as everything about the faces is" },
   { method: "GET", path: "/admin/faces/{code}/picture", changes: false, who: ["maintainer"], what: "the picture of one face, the copy the pages show: `image/png`" },
-  { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "lists a face (`multipart/form-data`): `picture`, `code`, `name`, `credit`, `credit_url`, `ink` (light, dark), `shade` (yes, no), `licence` (repository, face-terms), `political` (yes, no), `category` (one or more); checked, the picture stored in the data bucket, a line of the public list file first; 303 to the list, or a page that says which check it did not pass" },
+  { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "lists a face (`multipart/form-data`): `picture`, `code` (empty for one the server makes), `name`, `credit`, `credit_url`, `ink` (light, dark), `shade` (yes, no), `licence` (repository, face-terms), `political` (yes, no), `category` (one or more); checked, the picture stored in the data bucket, a line of the public list file first; 303 to the list, or a page that says which check it did not pass" },
   { method: "POST", path: "/admin/faces/{code}/unlist", changes: true, who: ["maintainer"], what: "unlists a face, a line of the public list file first; 303 to the list" },
   { method: "POST", path: "/admin/faces/{code}/relist", changes: true, who: ["maintainer"], what: "lists again a face that was unlisted, as it was, a line of the public list file first; 303 to the list" },
   { method: "POST", path: "/admin/face-settings/category", changes: true, who: ["maintainer"], what: "makes or changes a category: `code`, `name`, `position`, `faces` (codes in order, separated by spaces); 303 to the list" },

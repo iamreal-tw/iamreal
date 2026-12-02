@@ -51,7 +51,10 @@ export class Accounts extends DeployedAccounts {
 const done = (): Response => new Response(null, { status: 204 });
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(incoming, env): Promise<Response> {
+    // The whole body is read before the studio gets the request, as in worker/test-build/index.ts (`withWholeBody`):
+    // one left unread makes the local workerd close its connection to wrangler's proxy, and a request fails.
+    const request = incoming.body === null ? incoming : new Request(incoming, { body: await incoming.arrayBuffer() });
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     const laid = { ...env, ...testSettings, MAIL: mail } as unknown as Env;

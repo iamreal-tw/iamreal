@@ -156,15 +156,15 @@ test("proof-log/ emptied only after the next midnight: nothing is published unti
 });
 
 test("the tests' own new proof log (freshProofLog) replaces the one before as a deploy does: its alarm, about to publish, is gone, and it writes nothing into the bucket the new one uses", async () => {
-  // A proof log whose publication is due: a record, then the next day; the challenge of a submission sets the alarm,
-  // which is then a second ahead.
+  // A proof log about to publish: a record, then a minute before the next day; the object's alarm is that minute ahead.
+  // (Not after midnight, when it is a second ahead: it may ring before the test has looked.)
   const before = await freshProofLog(worker);
   const root = await publishG3(worker);
   await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
-  await worker.setClock(tw("2026-11-21", "12:00:00"));
+  await worker.setClock(tw("2026-11-20", "23:59:00"));
   await worker.issueChallenge();
   const alarm = await worker.proofLog.alarmInMs();
-  assert.ok(alarm !== null && alarm <= 1000, `the alarm is ${alarm} ms ahead`);
+  assert.ok(alarm !== null && alarm <= 60_000, `the alarm is ${alarm} ms ahead`);
 
   const since = worker.logLines().length;
   await freshProofLog(worker);

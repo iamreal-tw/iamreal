@@ -45,12 +45,20 @@ export class Emulator {
     this.serial = serial;
   }
 
-  /** The serial of the one emulator that is running; IAMREAL_EMULATOR names it when there are several. */
+  /**
+   * The emulator ANDROID_SERIAL (adb's own variable) or IAMREAL_EMULATOR names, which must be one that is running;
+   * named by neither, the one emulator that is running. Two tests at once each name their own.
+   */
   static find(adb: string): Emulator {
-    const named = process.env.IAMREAL_EMULATOR;
-    if (named !== undefined) return new Emulator(adb, named);
+    const { ANDROID_SERIAL: serial, IAMREAL_EMULATOR: emulator } = process.env;
+    if (serial !== undefined && emulator !== undefined && serial !== emulator) throw new Error(`ANDROID_SERIAL is ${serial} and IAMREAL_EMULATOR is ${emulator}: name one emulator`);
+    const named = serial ?? emulator;
     const running = execFileSync(adb, ["devices"], { encoding: "utf8" }).split("\n").map((l) => l.split("\t")).filter(([serial, state]) => /^emulator-\d+$/.test(serial ?? "") && state === "device").map(([serial]) => serial!);
-    if (running.length !== 1) throw new Error(`${running.length} emulators are running: start one (android/README.md), or name one with IAMREAL_EMULATOR`);
+    if (named !== undefined) {
+      if (!running.includes(named)) throw new Error(`${named} is not an emulator that is running (adb devices: ${running.join(", ") || "none"})`);
+      return new Emulator(adb, named);
+    }
+    if (running.length !== 1) throw new Error(`${running.length} emulators are running: start one (android/README.md), or name one with ANDROID_SERIAL`);
     return new Emulator(adb, running[0]!);
   }
 

@@ -13,7 +13,11 @@
 // 1. Makes throwaway issuer keys (G2, G3), a card with a signing and an
 //    encryption certificate, and a CRL of each issuer (test/fixtures/).
 // 2. Starts the Worker's test build (worker/test/harness.ts) with those
-//    keys, and has its schedule mirror the two CRLs.
+//    keys, and has its schedule mirror the two CRLs. Lists two faces of
+//    cards (worker/test/face-pictures.ts, drawn by the tests): `test-dark`
+//    (測試卡面甲) in the category `first` (第一類) and `test-light`
+//    (測試卡面乙) in `second` (第二類), both in the row under 你的島民證明,
+//    for the tests of choosing a face (#727 to #729).
 // 3. Puts a small server in front of it (e2e/worker-site.ts, the one the
 //    browser tests use), in the place of both hosts an app talks to: the
 //    site and the data domain. It also
@@ -63,6 +67,7 @@ import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certi
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -190,6 +195,12 @@ try {
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
   check(round.outcome === "ok", `the Worker's schedule mirrored the two CRLs (${round.outcome})`);
+  const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false });
+  check((await worker.faces.setCategory("first", "第一類", 1, [])) === "done", "the category first");
+  check((await worker.faces.setCategory("second", "第二類", 2, [])) === "done", "the category second");
+  check((await worker.faces.list(face("test-dark", "測試卡面甲", "light"), ["first"], await darkPicture())).listed, "the face test-dark listed");
+  check((await worker.faces.list(face("test-light", "測試卡面乙", "dark"), ["second"], await lightPicture())).listed, "the face test-light listed");
+  check((await worker.faces.setRow(["test-dark", "test-light"])) === "done", "the row under 你的島民證明");
 
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(

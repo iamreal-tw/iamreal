@@ -709,20 +709,30 @@ describe("the page of faces", () => {
   before(() => readyFaces("GET /admin/faces"));
 
   test("a maintainer lists a face with the form: it is on the page with its picture, its name and credit as text, and in the public list file", async () => {
-    const res = await list({ code: "from-the-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", political: "yes", licence: "face-terms" });
+    const res = await list({ code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", political: "yes", licence: "face-terms" });
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
     const page = await facePage();
-    assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-the-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
+    assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
     assert.ok(page.includes("給作者的條款") && page.includes("政治類"));
-    const face = (await worker.faces.now()).faces.find((f) => f.code === "from-the-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-the-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, sha256: "", listedAt: "", unlistedAt: null });
-    const picture = await ask("/admin/faces/from-the-form/picture");
+    const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, sha256: "", listedAt: "", unlistedAt: null });
+    const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
     assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
     assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+  });
+
+  test("a face listed with no code gets the one the server made, and the page shows it", async () => {
+    assert.match(await facePage(), /<input type="text" name="code" maxlength="11" autocomplete="off">/, "the code may be left empty, and is 11 characters at the most");
+    const res = await list({ code: "", name: "沒有填代號的卡面" });
+    assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
+    const face = (await worker.faces.now()).faces.find((f) => f.name === "沒有填代號的卡面")!;
+    assert.match(face.code, /^d-[a-z0-9]{8}$/);
+    assert.ok((await facePage()).includes(`<strong>沒有填代號的卡面</strong> <code>${face.code}</code>`));
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
   });
 
   test("a face that does not pass is not listed, and the page says which check it was", async () => {
@@ -740,6 +750,7 @@ describe("the page of faces", () => {
     await refused(await list({ shade: "no" }, light), 400, "帳號名稱 1.");
     await refused(await list({ code: FACE }), 409, "這個代號已經有卡面用了");
     await refused(await list({ code: "Not A Code" }), 400, "代號只能是小寫英文");
+    await refused(await list({ code: "x".repeat(12) }), 400, "1 到 11 個字元");
     await refused(await list({ political: undefined }), 400, "沒有選是不是政治類。");
     await refused(await list({ licence: undefined }), 400, "沒有選授權。");
     await refused(await list({ ink: undefined }), 400, "沒有選字的顏色。");
@@ -789,15 +800,15 @@ describe("the page of faces", () => {
 
   test("the settings beside the list: the categories, the row and the default face are set with their forms, and what is wrong is said", async () => {
     assert.equal((await post("/admin/face-settings/category", "code=birds&name=%E9%B3%A5&position=0&faces=")).status, 303);
-    assert.equal((await post("/admin/face-settings/category", `code=birds&name=%E9%B3%A5%E9%A1%9E&position=0&faces=${FACE}+from-the-form`)).status, 303);
-    assert.equal((await post("/admin/face-settings/row", `faces=from-the-form,${FACE}`)).status, 303);
+    assert.equal((await post("/admin/face-settings/category", `code=birds&name=%E9%B3%A5%E9%A1%9E&position=0&faces=${FACE}+from-form`)).status, 303);
+    assert.equal((await post("/admin/face-settings/row", `faces=from-form,${FACE}`)).status, 303);
     assert.equal((await post("/admin/face-settings/default", `face=${FACE}`)).status, 303);
     const now = await worker.faces.now();
-    assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", position: 0, faces: [FACE, "from-the-form"] });
-    assert.deepEqual([now.row, now.defaultFace], [["from-the-form", FACE], FACE]);
+    assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", position: 0, faces: [FACE, "from-form"] });
+    assert.deepEqual([now.row, now.defaultFace], [["from-form", FACE], FACE]);
     const page = await facePage();
     assert.ok(page.includes(`<code>${FACE}</code> <span class="state">上架中</span> <span class="state state-done">預設</span>`));
-    assert.ok(page.includes(`name="faces" value="${FACE} from-the-form"`) && page.includes(`name="faces" value="from-the-form ${FACE}"`) && page.includes(`name="face" value="${FACE}"`));
+    assert.ok(page.includes(`name="faces" value="${FACE} from-form"`) && page.includes(`name="faces" value="from-form ${FACE}"`) && page.includes(`name="face" value="${FACE}"`));
     assert.ok(page.includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
     assert.ok(page.includes('name="position" value="0" required'), "a category's form has the position it is kept at");
     const refused = async (path: string, body: string, says: string): Promise<void> => {
