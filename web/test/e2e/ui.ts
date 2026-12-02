@@ -1175,6 +1175,9 @@ interface DoneOptions {
   later?: boolean;
 }
 
+/** The card's page the last card proof ended on. */
+let lastLanded = "";
+
 /**
  * After the submission, through every screen there is, to the card's page,
  * which the page goes to in the same tab: your island proof and, with an
@@ -1221,6 +1224,7 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
   }
   const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState !== "loading" && location.pathname + location.search) || null`, "the card's page", 30_000);
   const sid = /^\/p\/([0-9A-Z]{10})$/.exec(landed)?.[1] ?? "";
+  lastLanded = landed;
   // Its count would say it was opened from the card proof page (ADR-0039: not joined to a card proof).
   check((await page.eval<string>("document.referrer")) === "", "the card's page was opened without a Referer");
   return { yourCard, nextRequests, hang, record, storage, landed, sid, ...(await cardPage(sid)) };
@@ -1909,9 +1913,15 @@ await tryStep("everything withdrawn", async () => {
   await typeRows({ [THREADS]: "" });
   checkConfirm("withdraw all", await waitConfirm(), [[THREADS, THREADS_NAME, at("bob"), [K.withdraw]]], C.confirm.button_withdraw_all);
   await screenshot("withdraw-all-5-confirm");
+  // The cardholder looks at their page just before: the browser keeps it for 60 seconds, as it was.
+  const before = await browser.newPage();
+  await before.send("Page.enable");
+  await before.goto(PAGE_ORIGIN + lastLanded);
+  check((await before.text("h1")).includes(at("bob")), `the card's page before everything is withdrawn: "${await before.text("h1")}"`);
+  await browser.send("Target.closeTarget", { targetId: before.targetId });
   await finish({ label: "withdraw all", button: C.confirm.button_withdraw_all, card: [], record: [[THREADS_NAME, at("bob"), [K.withdraw]]], screenshots: "withdraw-all" });
   // The page the cardholder is on, in this tab.
-  check((await page.text("h1")) === NO_ACCOUNT, `everything withdrawn: the card's page, "${await page.text("h1")}"`);
+  check((await page.text("h1")) === NO_ACCOUNT, `everything withdrawn: the card's page as it is now, not as the browser kept it, "${await page.text("h1")}"`);
 });
 
 await tryStep("no account now: an empty list is refused; both declared again (not switches)", async () => {
@@ -3200,10 +3210,11 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
     .filter((p) => p !== "/favicon.ico");
   // The faces' thumbnails too, at the paths the list of faces gives (your island proof).
   const thumbnails = new Set(((await (await worker.fetch("/api/v1/faces")).json()) as { faces: { thumbnail: string }[] }).faces.map((f) => f.thumbnail));
-  const elsewhere = own.filter((p) => p !== "/proof" && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !thumbnails.has(p));
+  // And the card's page, asked for again before it is opened (renewPage).
+  const elsewhere = own.filter((p) => p !== "/proof" && !/^\/p\/[0-9A-Z]{10}$/.test(p) && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !thumbnails.has(p));
   check(
     own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/circuits/")) && own.some((p) => p.startsWith("/proof/crs/")) && own.some((p) => p.startsWith("/proof/bb/")) && elsewhere.length === 0,
-    `the page's own requests: /proof and its files under /proof/, the API, the CRLs and the faces' thumbnails only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
+    `the page's own requests: /proof and its files under /proof/, the API, the CRLs, the faces' thumbnails and the card's page only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
   check(
