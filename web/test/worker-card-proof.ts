@@ -103,9 +103,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
 const repo = join(web, "..");
 const out = join(web, "test-output", "worker");
-/** The test build's component address (a port other than the real component's 61161). */
-const COMPONENT_PORT = 61171;
-const COMPONENT = `http://localhost:${COMPONENT_PORT}`;
 const PIN = "834271";
 const C = COPY;
 /** A code block of design/copy/feedback.md, its lines. */
@@ -150,6 +147,10 @@ const crls = {
 
 // 2. The page and the Worker -------------------------------------------------------
 
+// The fake component, started first: its address, on a port the system gives (not the real component's 61161), goes into the page's build.
+const component = new FakeComponent();
+const COMPONENT = `http://localhost:${await component.start()}`;
+
 console.log("building the page (mode test)");
 const dist = join(out, "dist");
 await build({
@@ -168,7 +169,6 @@ await build({
 console.log("starting the Worker (test build) with that page");
 const site = await startWorkerSite({ proofFiles: dist, issuers });
 const { worker } = site;
-const component = new FakeComponent();
 let browser: Browser | undefined;
 
 try {
@@ -181,7 +181,6 @@ try {
 
   // 4. In the place of the data domain: the server in front of the Worker.
   const ORIGIN = site.origin;
-  await component.start(COMPONENT_PORT);
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
   // 5. The seven steps --------------------------------------------------------------

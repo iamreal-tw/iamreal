@@ -14,8 +14,9 @@
 //    (vite.config.ts) as the files of its card proof page (Static Assets).
 //    A small server in front of it stands in the place of the data domain:
 //    it sends the CRL archive from the Worker's bucket, read-only.
-// 3. Runs a fake component (fake-component.ts) on localhost:61171, the
-//    test build's component address.
+// 3. Runs a fake component (fake-component.ts) on localhost, on a port the
+//    system gives, before the page is built: the test build's component
+//    address. Two runs at once, each in its own worktree, share no port.
 // 4. Clicks through the seven steps like a cardholder (real mouse events,
 //    cdp.ts; design/copy/card-proof.md): one card proof handles the card's
 //    whole list of accounts (ADR-0017). With one card: a first declaration
@@ -99,9 +100,6 @@ const repo = join(web, "..");
 const out = join(web, "test-output", "ui");
 const BB = process.env.IAMREAL_BB;
 if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
-/** The test build's component address (a port other than the real component's 61161). */
-const COMPONENT_PORT = 61171;
-const COMPONENT = `http://localhost:${COMPONENT_PORT}`;
 const PIN = "834271";
 /** The test log's scope string: the first signature signs it (protocol/src/scope.ts). */
 const SCOPE = scopeOf("test");
@@ -226,6 +224,10 @@ point[31] = 1;
 point[63] = 2;
 writeFileSync(join(crsDir, "bn254_g1.dat"), point);
 
+// The fake component (step 3 above), started first: its address, on a port the system gives (not the real component's 61161), goes into the page's build.
+const component = new FakeComponent();
+const COMPONENT = `http://localhost:${await component.start()}`;
+
 console.log("building the page (mode test)");
 const dist = join(out, "dist");
 await build({
@@ -260,11 +262,6 @@ await mirror();
 const PAGE_ORIGIN = site.origin;
 // The card proof page is at /proof, its files under /proof/ (vite.config.ts `base`, worker/README.md).
 const PAGE = `${PAGE_ORIGIN}/proof`;
-
-// 3. The component -------------------------------------------------------------
-
-const component = new FakeComponent();
-await component.start(COMPONENT_PORT);
 
 // 4. The screens -------------------------------------------------------------
 

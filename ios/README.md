@@ -211,6 +211,15 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
 ```
 
+兩份要同時跑時（各在自己的工作樹，例如兩個人在不同的分支上），各用一台模擬器：`name=iPhone 17` 兩份會拿到同一台，互相把對方的 app 換掉。另外建一台，用它的識別碼指定：
+
+```
+xcrun simctl create iamreal-iPhone17-2 "iPhone 17"     # 印出識別碼；建一次就好
+xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
+```
+
+上面的指令把 `-destination` 換成 `"id=<識別碼>"`。後端的埠由系統給，`backend.json` 和 `-derivedDataPath` 都在各自的工作樹裡，兩份不共用任何東西。上面沒有後端的 `xcodebuild test` 也一樣用 `id=` 指定。
+
 那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那四種。
 
 測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：

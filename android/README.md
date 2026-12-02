@@ -422,7 +422,7 @@ IAMREAL_BB=<bb 6.0.0 的路徑> node --experimental-strip-types test/app-backend
   first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts
 ```
 
-需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時用 `IAMREAL_EMULATOR=emulator-5554` 指定。拉取請求的檢查不跑這一個（那裡沒有模擬器）。
+需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用），指定的不是開著的模擬器時測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見下面「模擬器」）。測試會改模擬器的網路、時鐘和螢幕密度，所以同一台模擬器一次只給一份測試用。拉取請求的檢查不跑這一個（那裡沒有模擬器）。
 
 它不測的：會讓過卡停下來的每一種情況（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），和真卡片的指令（維護者用真卡片照「真卡片的測試清單」測）。
 
@@ -455,5 +455,17 @@ $ANDROID_HOME/emulator/emulator -avd iamreal-api29 -skin 1080x2280
 模擬器的時區要是 `Asia/Taipei`（不是的話在模擬器的設定裡改）：過卡測試把模擬器的時鐘撥到提醒的晚上 9:00，用的是台灣的時間，時區不對時測試一開始就停。
 
 `-skin 1080x2280` 不能省。`avdmanager` 建的 AVD 預設螢幕是 320x640、密度 160；`test/card-proof.ts` 把密度設成手機常見的 420 之後，第 2 步的畫面只放得下標題和一段說明，「感應卡片」在畫面外，捲也捲不到，測試就停在那裡。`adb shell wm size` 只能放大到實體螢幕的兩倍，補不回來，所以要在啟動時給螢幕的大小。
+
+要同時跑兩份過卡測試時，開第二台。一個 AVD 同時只能開一台，所以另外建一個 AVD，複製第一台的設定檔 `config.ini`，資料從頭開始（不複製第一台的磁碟，它開著時複製到的可能是寫到一半的）：
+
+```
+A=~/.android/avd
+mkdir $A/iamreal-api29-2.avd
+cp $A/iamreal-api29.avd/config.ini $A/iamreal-api29-2.avd/
+printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/iamreal-api29-2.avd\ntarget=android-29\n' "$A/iamreal-api29-2.avd" > $A/iamreal-api29-2.ini
+$ANDROID_HOME/emulator/emulator -avd iamreal-api29-2 -port 5556 -skin 1080x2280 -timezone Asia/Taipei -no-window &
+```
+
+它的序號是 `emulator-5556`（`-port` 給的埠），跑測試時設 `ANDROID_SERIAL=emulator-5556`。`-timezone Asia/Taipei` 讓它開機就是台灣的時區，不用到設定裡改。開著兩台時，沒有指定模擬器的測試會停下來，不會自己挑一台。
 
 之後和手機相同，`adb -s emulator-5554 install …`。要在模擬器上看 release 的建置，先用一把隨便產生的金鑰簽它（`apksigner sign`），沒有簽章的安裝檔裝不上去。
