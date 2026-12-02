@@ -1,4 +1,5 @@
 import CryptoKit
+import UIKit
 import XCTest
 @testable import IamrealApp
 
@@ -223,15 +224,18 @@ final class BuildTests: XCTestCase {
     /// system would offer to save what is typed. What is kept: the highest
     /// CRL number of each issuer, in App/CRLNumbers.swift, and the four
     /// settings of the reminder, in App/Reminder.swift (ADR-0016), and the
-    /// card proof device ID, in App/Counts.swift (ADR-0039).
+    /// card proof device ID, in App/Counts.swift (ADR-0039), and the last
+    /// island proof's card page, in App/KeptProof.swift, a file left out of
+    /// backups (ADR-0016; Tests/HomeTests.swift checks what it holds).
     func testNothingOfACardProofIsWrittenToDisk() throws {
         let forbidden = try NSRegularExpression(pattern: #"SceneStorage|AppStorage|NSUserActivity|restorationIdentifier|encodeRestorableState|UserDefaults|FileManager|NSKeyedArchiver|\.write\(|Keychain|SecItem|NSUbiquitous|CoreData|UIPasteboard|textContentType"#)
         var allowed = 0
         for (name, source) in try appSources() {
             for match in forbidden.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
                 let word = String(source[try XCTUnwrap(Range(match.range, in: source))])
-                // The CRL numbers, and the link the cardholder asks to copy.
-                if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard") {
+                // The CRL numbers, the reminder, the device ID; the link the cardholder asks to copy; the kept island proof's file.
+                if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard")
+                    || (name == "KeptProof.swift" && ["FileManager", ".write("].contains(word)) {
                     allowed += 1
                     continue
                 }
@@ -239,6 +243,30 @@ final class BuildTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(allowed, 0)
+    }
+
+    /// The home screen's picture carries the example card as the server
+    /// draws it (design/screens/proof-og-image.png, checked by
+    /// worker/test/card-image.test.ts), the same pixels: Xcode recompresses
+    /// a PNG it bundles, so the bytes are not the same.
+    func testTheIntroductionsCardIsTheServersExample() throws {
+        let bundled = try XCTUnwrap(IntroPictureView.card)
+        let source = try XCTUnwrap(UIImage(data: try Repository.data("design/screens/proof-og-image.png")))
+        XCTAssertEqual(bundled.size, IntroPictureView.image)
+        XCTAssertEqual(try Self.pixels(bundled), try Self.pixels(source))
+    }
+
+    /// An image's pixels, 8-bit RGBA.
+    private static func pixels(_ image: UIImage) throws -> Data {
+        let cg = try XCTUnwrap(image.cgImage)
+        var bytes = Data(count: cg.width * cg.height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        return bytes
     }
 
     /// The Swift sources of the app, by file name.

@@ -32,10 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
@@ -68,13 +68,12 @@ internal class Outside(
 )
 
 /**
- * The eight steps (design/copy/card-proof.md), one screen each, laid out
- * after design/screens/card-proof-app-*, and the panel of a tap over them.
- * Every sentence is the copy's; which one is [Messages]'s and [Model]'s to
- * say. No screen links to a page of the site but steps 6 and 8, whose links
- * are the card's own page and the platform's; step 1's two links are for someone
- * without a card yet, who gets no further, and step 4's link to the card's page
- * for a card that cannot go on today (docs/design/principles.md, 1).
+ * The home screen in place of step 1 (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
+ * (design/copy/card-proof.md), one screen each, laid out after design/screens/card-proof-app-*, and the panel of a tap
+ * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
+ * the site but steps 6 and 8, whose links are the card's own page and the platform's, and the home screen's card, which
+ * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
+ * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -82,27 +81,31 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
-            // The settings from the first and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
-            val settings = m.step == Step.BEFORE || m.step == Step.DONE
+            // The settings from the home screen and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
+            val settings = (m.step == Step.BEFORE && !m.hangFromHome) || m.step == Step.DONE
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
-            // Each step starts at its top, and so does the whole step 6 shown from step 4.
-            key(m.step, m.hangFromLimit) {
+            val home = m.step == Step.BEFORE && m.gate == null && !m.hangFromHome
+            // What stands above the home screen, as it stood above step 1.
+            val top = @Composable {
+                // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
+                m.notice?.let { Problem(it) }
+                // The minimum version's sentence is above everything, the reminder's too (design/screens/app-update-soon-phone.png).
+                (m.minApp as? MinApp.Until)?.let { UpdateSoon(m, it.from, outside) }
+                // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
+                FromReminder(r)
+            }
+            // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
+            if (home) key(m.kept == null) { Home(m, r, outside, top) }
+            // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
+            if (!home) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = 28.dp, bottom = 48.dp).testTag("step-${m.step.name.lowercase()}"),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // What stands in the place of step 1 has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
+                    // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.BEFORE) m.gate else null
-                    if (m.step == Step.BEFORE && gate == null) {
-                        // Why the card proof came back to step 1: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
-                        m.notice?.let { Problem(it) }
-                        // The minimum version's sentence is above everything of step 1, the reminder's too (design/screens/app-update-soon-phone.png).
-                        (m.minApp as? MinApp.Until)?.let { UpdateSoon(m, it.from, outside) }
-                        // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
-                        FromReminder(r)
-                    }
-                    // Out of the 8 steps: the whole of step 6 from step 4's daily limit.
-                    if (gate == null && !m.hangFromLimit) {
+                    // Out of the 8 steps: the whole of step 6 from step 4's daily limit, or from the home screen.
+                    if (m.step != Step.BEFORE && !m.hangFromLimit) {
                         StepBar(m.copy, m.step.number)
                         Spacer(Modifier.height(6.dp))
                     }
@@ -110,7 +113,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.BEFORE -> when (gate) {
                             Gate.NO_NFC -> NoNfc(m, outside)
                             Gate.TOO_OLD -> TooOld(m, (m.minApp as MinApp.TooOld).from, outside)
-                            null -> Before(m, outside)
+                            null -> HangFromHome(m, outside)
                         }
                         Step.READ -> Read(m, outside)
                         Step.PIN -> Pin(m)
@@ -139,7 +142,7 @@ internal const val FIND_OFFICE_MAP = "geo:0,0?q=$FIND_OFFICE_QUERY"
 internal const val FIND_OFFICE_SITE = "https://www.google.com/maps/search/?api=1&query=$FIND_OFFICE_QUERY"
 
 /** before.how_to_get_moica: the certificate authority's page on applying (design/copy/card-proof.md, "1. 開始之前"). */
-private const val MOICA = "https://moica.nat.gov.tw/rac.html"
+internal const val MOICA = "https://moica.nat.gov.tw/rac.html"
 
 /** The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: on Android, Google Play). */
 private const val STORE = "Google Play"
@@ -186,35 +189,25 @@ private fun NoNfc(m: Model, outside: Outside) {
     LinkInSentence(c.say("app_before.no_nfc_reader", "domain" to m.domain), m.domain, "open-site") { outside.open(m.site) }
 }
 
+/**
+ * Two of the home screen's questions, which were step 1's (design/copy/card-proof.md, "1. 開始之前"): why the card has to be
+ * the physical one, and how to get one. Its two links are the one way out of the screen: someone without a card yet gets no
+ * further, and has to know where to get one.
+ */
 @Composable
-private fun Before(m: Model, outside: Outside) {
+internal fun BeforeQuestions(m: Model, outside: Outside) {
     val c = m.copy
-    Title(c.say("before.title"))
-    Body(c.say("before.prepare_card"), strong = true)
-    Body(c.say("before.citizens_only"))
-    // With one platform nothing more: what the proof says, and that it is public, is step 5's to say.
-    for (line in m.messages.beforeSeveral()) Body(line)
-    // The maintainer stopped taking card proofs: said here, before a card is read, in place of common.next (card-proof.md, step 1).
-    if (m.paused) {
-        Problem(c.say("before.paused"))
-    } else {
-        // Too many people now: above common.next, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
-        if (m.startTurnedAway) Problem(c.say("before.busy"))
-        Actions { Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true, enabled = !m.starting) { m.start() } }
+    Question(c.say("before.why_physical")) {
+        Answer(c.say("before.why_physical_card"))
+        Answer(c.say("before.why_physical_mobile"))
     }
-    Questions {
-        Question(c.say("before.why_physical")) {
-            Answer(c.say("before.why_physical_card"))
-            Answer(c.say("before.why_physical_mobile"))
+    Question(c.say("before.how_to_get")) {
+        Answer(c.say("before.how_to_get_counter"))
+        // Nothing of a card proof goes with either: there is none yet.
+        Button(c.say("before.find_office"), Modifier.fillMaxWidth().testTag("find-office"), height = 46.dp) {
+            if (!outside.open(FIND_OFFICE_MAP)) outside.open(FIND_OFFICE_SITE)
         }
-        Question(c.say("before.how_to_get")) {
-            Answer(c.say("before.how_to_get_counter"))
-            // Nothing of a card proof goes with either: there is none yet.
-            Button(c.say("before.find_office"), Modifier.fillMaxWidth().testTag("find-office"), height = 46.dp) {
-                if (!outside.open(FIND_OFFICE_MAP)) outside.open(FIND_OFFICE_SITE)
-            }
-            Link(c.say("before.how_to_get_moica"), Modifier.padding(top = 4.dp, bottom = 8.dp), size = 15.sp) { outside.open(MOICA) }
-        }
+        Link(c.say("before.how_to_get_moica"), Modifier.padding(top = 4.dp, bottom = 8.dp), size = 15.sp) { outside.open(MOICA) }
     }
 }
 
@@ -348,11 +341,24 @@ private fun HangFromLimit(m: Model, outside: Outside) {
     val status = m.status ?: return
     val view = m.messages.hangFromLimit(status, m.single)
     val wide = Modifier.fillMaxWidth()
-    HangWhole(m, outside, view.title, view.why, view.profiles, view.steps, view.hung, view.account, emptyList(), status.shortId)
+    HangWhole(m, outside, view.title, view.why, view.pasteTitle, view.profiles, view.demoLines, view.account, emptyList(), status.shortId)
     Actions {
         Button(c.say("accounts.restart"), wide) { m.cancel() }
         Button(c.say("common.back"), wide) { m.backFromHangFromLimit() }
     }
+}
+
+/**
+ * Step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案上" (design/copy/app.md,
+ * "主畫面"): no new record, so no date and no step of the 8; 上一步 back to the home screen.
+ */
+@Composable
+private fun HangFromHome(m: Model, outside: Outside) {
+    val c = m.copy
+    val kept = m.kept ?: return
+    val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
+    HangWhole(m, outside, view.title, view.why, view.pasteTitle, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    Actions { Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backFromHangFromHome() } }
 }
 
 /** The card declares accounts: what it declares and when it last did, "更新島民證明", and the other things to do. */
@@ -645,108 +651,85 @@ private fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 }
 
 /**
- * Step 6: hang the link on the profile, and nothing else (design/copy/card-proof.md, "6. 掛上去", app). Someone back for a card proof
- * again is asked only whether the link is still there, until "重新放上連結", and the whole step then has 上一步 back to the short
- * one. No way back to step 5: it has submitted.
+ * Step 6: put the link on the profile, two things (design/copy/card-proof.md, "6. 掛上去", app): copy the link, and paste it on
+ * Threads. The same screen for every card proof that leaves an account: no short one for a card proof again (#739). No way back
+ * to step 5: it has submitted. Nothing checks that the link is on the profile (ADR-0003): 我放好了 and 之後再放 both go on.
  */
 @Composable
 private fun Hang(m: Model, outside: Outside) {
     val c = m.copy
     val d = m.done ?: return
-    val url = m.proofUrl(d.shortId)
-    val link = "${m.domain}/p/${d.shortId}"
     val view = m.messages.done(d, m.single)
-    val openProof = c.say("done.open_proof")
-    val wide = Modifier.fillMaxWidth()
 
-    // What the proof log recorded is not what step 5 said: first of all, above the date.
+    // What the proof log recorded is not what step 5 said: first of all, above the title.
     view.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
-    Small(view.recordedOn, colour = Colours.text)
     view.kindsUnreadable?.let { Body(it) }
-
-    val stillThere = view.stillThere
-    if (stillThere != null && !m.hangWhole) {
-        Title(stillThere)
-        ProofLink(link)
-        LinkInSentence(view.look, openProof, "open-proof") { outside.open(url) }
-        Body(view.why)
-        // The way on on the right, the way to the whole step on the left (Actions).
-        Actions {
-            Button(c.say("common.next"), wide, primary = true) { m.toRemind() }
-            Button(c.say("hang.rehang"), wide) { m.hangAgain() }
-        }
-        return
-    }
-
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
-    HangWhole(m, outside, view.hangTitle, view.why, view.profiles, view.steps, view.hung, account, view.notes, d.shortId)
+    HangWhole(m, outside, view.hangTitle, view.why, view.pasteTitle, view.profiles, view.demoLines, account, view.notes, d.shortId)
     Recorded(c, d, view)
-    Actions {
-        Button(c.say("common.next"), wide) { m.toRemind() }
-        // Reached from the short one by "重新放上連結": back to it (design/copy/card-proof.md, step 6, "回來更新的人：短版").
-        if (stillThere != null) Button(c.say("common.back"), wide) { m.hangShort() }
-    }
+    // One main button a screen (design/DESIGN.md): 我放好了; 之後再放 a quiet line under it.
+    Actions { Button(c.say("hang.hung"), Modifier.fillMaxWidth().testTag("hang-hung"), primary = true) { m.toRemind() } }
+    TextButton(c.say("hang.later"), Modifier.testTag("hang-later")) { m.toRemind() }
 }
 
 /**
- * The whole of step 6 under its date (design/copy/card-proof.md, "6. 掛上去", app): the link, 複製證明連結 and the profile's button,
- * the demonstration and its four steps, the notes, and how to look. `account`: the account the demonstration draws.
+ * Step 6 from its title to its second thing (design/copy/card-proof.md, "6. 掛上去", app): 1 the link and 複製連結; 2 the
+ * demonstration, the line under it that follows it, and the profile's button; then the rare cases. Step 6's, and 重新放上連結's
+ * of step 4 on a day with 3 records. `account`: the account the demonstration draws.
  */
 @Composable
-private fun HangWhole(m: Model, outside: Outside, title: String, why: String, profiles: List<Messages.OpensProfile>, steps: List<String>, hung: String, account: String?, notes: List<String>, shortId: String) {
+private fun HangWhole(
+    m: Model,
+    outside: Outside,
+    title: String,
+    why: String,
+    pasteTitle: String,
+    profiles: List<Messages.OpensProfile>,
+    demoLines: List<String>,
+    account: String?,
+    notes: List<String>,
+    shortId: String,
+) {
     val c = m.copy
     val url = m.proofUrl(shortId)
     val link = "${m.domain}/p/$shortId"
-    val openProof = c.say("done.open_proof")
     val wide = Modifier.fillMaxWidth()
     var copied by remember { mutableStateOf(false) }
     Title(title)
     Body(why)
+    HangPart(1, c.say("hang.copy"))
     ProofLink(link)
-    // One main button a screen (design/DESIGN.md): copying the link is what this step is for. The two side by side, above the
-    // demonstration, as its first screen draws them; one over the other where they do not fit so (card-proof.md, "示範").
-    val profile = profiles.firstOrNull()
-    SideBySide(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-        Button(if (copied) c.say("done.copied") else c.say("hang.copy"), primary = true) {
-            m.copiedLink()
-            outside.copy(url)
-            copied = true
-        }
-        if (profile != null) Button(profile.label, told = profile.told) { outside.open(profile.address) }
+    Button(if (copied) c.say("done.copied") else c.say("hang.copy"), wide.padding(top = 4.dp).testTag("hang-copy")) {
+        m.copiedLink()
+        outside.copy(url)
+        copied = true
     }
-    for (other in profiles.drop(1)) Button(other.label, wide.padding(top = 12.dp), told = other.told) { outside.open(other.address) }
-    // The demonstration, with the account and the link of this card proof; then its four steps in words, the one it is showing marked.
+    HangPart(2, pasteTitle)
+    // The demonstration, with the account and the link of this card proof; under it the line of the part it is at, hidden from a
+    // screen reader (it keeps changing): the demonstration reads as the whole sentence (card-proof.md, "示範").
     val demo = m.hangDemo
+    val profile = profiles.firstOrNull()
     if (demo != null && profile != null) {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val words = HangDemoWords(title, account ?: "", link, url, profile.label)
-            DemoFrame(demo, c, "hang-demo-button") { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
-        }
+        val words = HangDemoWords(title, account ?: "", link, url, profile.label)
+        DemoFrame(demo, c, "hang-demo-button") { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
+        // Not started yet: the first part; stopped or played out, the last frame and its line.
+        val line = demoLines.getOrNull(demo.step) ?: demoLines.first()
+        BasicText(
+            line,
+            wide.clearAndSetSemantics {}.testTag("hang-demo-line"),
+            style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = Type.weightHeading),
+        )
     }
-    val shown = demo?.step ?: 0
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Rule(colour = Colours.ink)
-        for ((n, step) in steps.withIndex()) {
-            // The step the demonstration is at: on the light grey, a bar of the red of what you do at its left (hang.md, "示範").
-            val now = demo != null && demo.playing && shown == n + 1
-            Row(
-                Modifier.fillMaxWidth().drawBehind {
-                    if (!now) return@drawBehind
-                    drawRect(Colours.soft)
-                    drawRect(Colours.you, size = Size(3.dp.toPx(), size.height))
-                }.padding(vertical = 18.dp).padding(start = 12.dp),
-            ) {
-                BasicText("${n + 1}", Modifier.width(36.dp).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 22.sp, lineHeight = 1.4.em, fontWeight = Type.weightHeading, fontFamily = Type.display))
-                BasicText(step, Modifier.weight(1f).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = Type.weightHeading))
-            }
-            Rule()
-        }
-    }
+    for (pr in profiles) Button(pr.label, wide.padding(top = 4.dp), told = pr.told) { outside.open(pr.address) }
     for (note in notes) Small(note)
-    Rule(Modifier.padding(top = 12.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        LinkInSentence(hung, openProof, "open-proof") { outside.open(url) }
-        Small(c.say("done.hung_done"), colour = Colours.text)
+}
+
+/** The heading of one of step 6's two things: its number as the steps draw theirs, and its words. */
+@Composable
+private fun HangPart(n: Int, words: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 20.dp).semantics(mergeDescendants = true) { heading() }) {
+        BasicText("$n", Modifier.width(36.dp).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 22.sp, lineHeight = 1.4.em, fontWeight = Type.weightHeading, fontFamily = Type.display))
+        BasicText(words, Modifier.weight(1f).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = Type.weightHeading))
     }
 }
 

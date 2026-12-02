@@ -10,7 +10,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import type { FaceFields } from "../face-list.ts";
+import { FACE_IMAGE_DIR, type FaceFields } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -56,7 +56,7 @@ export type CardFace = DrawnFace | PictureFace;
 export const isPicture = (face: CardFace): face is PictureFace => "sha256" in face;
 
 /** The path, on this site, of the copy of a face's picture the page of a card shows (src/visitor.ts): the picture's SHA-256 is its name, so what is at a path never changes. */
-export const facePicturePath = (sha256: string): string => `/faces/${sha256}.png`;
+export const facePicturePath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.png`;
 
 /**
  * The shade between a face's picture and the words, for a face that has it

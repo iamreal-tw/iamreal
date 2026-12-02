@@ -155,7 +155,7 @@ describe("the proof log page", () => {
     const all = wholePage();
     const at = all.findIndex((l) => /\u3000{2,}/.test(l));
     const [download, verify, ...rest] = (all[at] ?? "").split(/\u3000{2,}/);
-    assert.ok(at > 4 && download !== undefined && verify !== undefined && rest.length === 0, "proof-log-page.md: one line of two links, after the sentence above the list");
+    assert.ok(at === all.length - 1 && all[at - 1] === "更多" && download !== undefined && verify !== undefined && rest.length === 0, "proof-log-page.md: one line of two links, the last, below 更多");
     assert.ok(copySection("proof-log-page.md", "下載").includes(`「${verify}」連到 \`verify.md\` 那一頁`), `proof-log-page.md: ${verify} goes to /verify`);
     return { at, download, verify };
   };
@@ -186,7 +186,7 @@ describe("the proof log page", () => {
   /** The third card of the copy's example. */
   const CARD_C = "9Q4C2XN7B4";
 
-  test("the lookup box before the numbers, the sentence and the two links above the list, every valid record on Threads by its place in the proof log, the latest first, a withdrawal too; the download; the preview", async () => {
+  test("the lookup box before the numbers, one sentence below them, every valid record on Threads by its place in the proof log, the latest first, a withdrawal too; the two links below the list; the preview", async () => {
     const [a, b, c, gone, old] = [cardStarting(CARD_A), cardStarting(CARD_B), cardStarting(CARD_C), cardStarting("8BN3TX5RJM"), newCard()];
     await pagesWorld(worker, "2026-11-18", [
       r("2026-08-01", old, "threads:erin"), // 109 days before: counted, not in the last three months
@@ -218,6 +218,7 @@ describe("the proof log page", () => {
       assert.ok(page.includes(want), `the page has ${want}`);
     }
     assert.ok(page.indexOf('id="q"') < page.indexOf("現在有"), "the lookup box is before the numbers");
+    assert.ok(page.indexOf("</ol>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below the list");
     assert.ok(!page.includes("<iframe"), "no profile on the proof log page");
     const { title, site } = previewOf("proof-log-page.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
@@ -273,13 +274,13 @@ describe("the proof log page", () => {
     assert.ok(!page.includes('href="/proof-log/"'));
   });
 
-  test("no record yet: the two links below the numbers, one sentence where the list is, without the sentence above the list and without 更多", async () => {
+  test("no record yet: one sentence where the list is and the two links below it, without the sentence below the numbers and without 更多", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const { status, page } = await getPage(worker, "/proof-log");
     assert.equal(status, 200);
     const all = wholePage("1,284", "0", "1,031", "0");
-    // The two links are below the numbers, before where the list is, as with records (proof-log-page.md, 下載).
-    wantLines(page, [...all.slice(0, 4), all[linkLine().at]!, empty()]);
+    // The two links are below where the list is, as with records (proof-log-page.md, 下載).
+    wantLines(page, [...all.slice(0, 4), empty(), all[linkLine().at]!]);
     notOnPage(page, all[4]!, "更多");
     assert.ok(!page.includes("<li>"), "no row");
   });
@@ -297,6 +298,7 @@ describe("the proof log page", () => {
     noAccounts(page, "@a51", "@a02");
     const more = /<a href="(\/proof-log\?after=[^"]*)">更多<\/a>/.exec(page);
     assert.ok(more !== null, "更多");
+    assert.ok(page.indexOf(">更多</a>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below 更多");
     // The place is the last row's: the seq of a02's record.
     assert.equal(unescapeHtml(more[1]!), "/proof-log?after=3");
     // A record written after the first page was opened: the next page is still the rest of the same list.

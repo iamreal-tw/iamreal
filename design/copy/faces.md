@@ -4,7 +4,7 @@
 
 ## 分類「熱門」
 
-照這個月的票數排的分類，排在分類的最前面（#747「定了的」第 9、11 點）。後端 `worker/src/face-list.ts` 的 `POPULAR` 逐字照這裡，`worker/test/ballot-counts.test.ts` 比對。
+照最近 30 天內喊過水啦的卡片數排的分類，排在分類的最前面（#747「定了的」第 11 點）。後端 `worker/src/face-list.ts` 的 `POPULAR` 逐字照這裡，`worker/test/faces.test.ts` 比對。取卡面清單的介面要等每天公布水啦紀錄做好（#799）才列這個分類；在那之前，這個名稱和代號 `popular` 只是留給它的。
 
 ```
 熱門

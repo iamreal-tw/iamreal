@@ -21,6 +21,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 - 畫面上的每一句都寫在 `design/copy/`，畫面逐字照它。要改一句話，文字檔和畫面在同一個 PR 裡一起改
 - 測試直接讀 `design/copy/` 來比對畫面
+- 標題字型收的字是固定的字表 `design/fonts/charset.txt`，改字不必重做字型。用到字表裡沒有的字時，`worker/` 的字型測試會列出缺的字：把字加進字表，跑 `design/fonts/subset.sh`，字表和產生的字型檔一起提交（`design/fonts/README.md`）
 - 寫任何給人看的句子之前，讀 `docs/design/principles.md`
 - 改了對外的文字（`design/copy/`、README、商店頁的文字）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變
 
@@ -62,7 +63,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - `worker/site/` 裡 wrangler 上傳的檔：`copy.js`、`count.js`、`demo.js` 會在訪客的瀏覽器裡執行（`count.js` 由 `worker/scripts/site-files.ts` 從 `protocol/src/families.ts`、`protocol/src/counts.ts` 的三個值和 `worker/count/visitor.js` 寫出；`demo.js` 從 `worker/src/teaching-animation.ts` 和 `worker/demo/player.js` 寫出；改的是來源的檔，和寫出來的一起看）；`_headers`、`_redirects` 不會被執行，但決定過卡頁面、樣式表和這三支程式帶什麼標頭、哪個網址送哪個檔（`worker/README.md`「Static Assets」）
 - `package.json` 的 `scripts`，特別是 `preinstall`、`install`、`postinstall`、`prepare`：安裝套件時就會執行
 - 新增的套件、lockfile 裡的變動：解析到的網址和雜湊要對得上公開的套件庫
-- 安裝套件和 wrangler 啟動時會讀的檔：`.npmrc`、`.pnpmfile.cjs`（或 `.mjs`、`.js`）、`pnpm-workspace.yaml`、`worker/` 底下的 `.env*`
+- 安裝套件和 wrangler 啟動時會讀的檔：`.npmrc`、`.pnpmfile.cjs`（或 `.mjs`、`.js`）、`pnpm-workspace.yaml`、`worker/`、`studio/` 底下的 `.env*`
 - 部署的工作會呼叫的任何腳本
 
 審外人的 PR 時，`/code-review` 照這份清單列出動到哪幾項、每一項改了什麼；動到任何一項，維護者自己看過才合併。
@@ -87,7 +88,8 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
 - `go test -count=1 -tags iamrealtest ./...`（要設 `IAMREAL_BB` 指到 `bb`）
 - 動到 `protocol/` 時：在 `protocol/` 跑 `pnpm typecheck`、`pnpm test`，再跑下面 `web/` 和 `worker/` 的那幾項（兩邊都引用它）
 - 動到 `web/` 時：在 `web/` 跑 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`、`pnpm test:ui`
-- 動到 `worker/` 或 `.github/workflows/` 時：在 `worker/` 跑 `pnpm typecheck`、`pnpm test`（工作流程的檢查在 `worker/test/workflows.test.ts`）
+- 動到 `worker/` 或 `.github/workflows/` 時：在 `worker/` 跑 `pnpm typecheck`、`pnpm test`（工作流程的檢查在 `worker/test/workflows.test.ts`）；動到 `studio/` 引用的那四個檔（`worker/src/network.ts`、`worker/src/pages/html.ts`、`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）時也跑下面 `studio/` 的那幾項
+- 動到 `studio/` 時：在 `studio/` 跑 `pnpm typecheck`、`pnpm test`，在 `web/` 跑 `pnpm test:worker`（瀏覽器裡走一次註冊和登入）
 - 動到 `device-core/` 或 `spec/vectors/` 時：在 `device-core/` 跑 `cargo fmt --check`、`cargo clippy --locked --release --all-targets -- -D warnings`、`cargo test --locked --release`（要設 `BB_LIB_DIR`，見 `device-core/README.md`）
 - 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）
 - 動到 `android/`、`device-core/`、`spec/vectors/`、`design/copy/app.md`、`design/copy/app.json`、`design/copy/card-proof.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `android/` 跑 `./gradlew build`（要先在 `device-core/` 跑 `./fetch-crs.sh`，見 `android/README.md`）

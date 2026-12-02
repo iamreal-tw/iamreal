@@ -34,3 +34,7 @@ node verifier/testdata/make-proofs.mjs "$bb" <通用參數目錄> verifier/testd
 提交的這一份是電路的原始碼搬進 `circuits/` 之前做的，`circuits_commit` 寫的是先前的私有程式庫的 `497b610c64a3e598ccc769f39e886d1d5ca889ed`。搬進 `circuits/` 時原始碼相同（ADR-0038），電路檔和驗證金鑰都沒變，所以沒有重新產生。
 
 每次執行的金鑰都不同，所以重新產生會得到不同的證明和 `proofs.json`，測試照樣通過。
+
+## `retired/`
+
+`ballot.json`、`vote-scopes.json`：每月卡面票選的標準答案。票選換成對卡面喊水啦（ADR-0042，`spec/like.md`）之後，它們不再是 `spec/vectors/` 的一部分；`verifier/`、`prooflog/`、`cmd/iamreal-verify/` 還留著選票的實作，測試讀這裡的這一份。Go 改成水啦時（[#796](https://github.com/iamreal-tw/iamreal/issues/796)）連同選票的程式一起刪掉。
