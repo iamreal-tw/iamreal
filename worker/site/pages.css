@@ -85,6 +85,7 @@
   --radius-panel: 12px;
   --radius-card: 4.2% / 6.66%;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
+  --shadow-card-on-top: 0 1px 2px rgb(0 0 0 / 0.18), 0 16px 36px rgb(0 0 0 / 0.24);
   --card-shade-light: radial-gradient(130% 105% at 0% 100%, rgb(12 10 28 / 0.86), rgb(12 10 28 / 0.62) 40%, rgb(12 10 28 / 0) 74%), linear-gradient(180deg, rgb(12 10 28 / 0.55), rgb(12 10 28 / 0) 30%);
   --card-shade-dark: radial-gradient(130% 105% at 0% 100%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.66) 40%, rgb(255 255 255 / 0) 74%), linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0) 30%);
   --mark-light-card: #D94A72;
@@ -1003,11 +1004,10 @@ body.home .hero .side {
   margin-left: auto;
 }
 
-/* The drawing (design/DESIGN.md, 島民證明卡, 首頁第一屏的圖): the profile above, the card under it, as wide as each
-   other; two thin ink lines from the two ends of the link's frame open down to the card's upper corners, and between
-   them nothing, so the profile's frame shows. The lines are the diagonals of two boxes hung from the frame: the left
-   one as wide as the profile's border and padding (21px), the right one the rest of the drawing's width, both as high
-   as from the frame down to the card (the profile's padding and border, and the room between). */
+/* The drawing (design/DESIGN.md, 島民證明卡, 首頁第一屏的圖): the profile, and the card as wide as it lying on its lower
+   edge, tilted, its shadow spread wider than the other cards'. The profile's padding at the bottom is the room the card
+   takes: turned, its upper right corner is the highest, and still under the frame of the link. The frame is as long
+   as 78% of the drawing, longer than the address in it. */
 body.home .hero-figure .drawing {
   container-type: inline-size;
 }
@@ -1020,43 +1020,25 @@ body.home .drawing-title {
 }
 
 body.home .hero-figure .profile {
-  padding: 20px;
+  padding-bottom: 52px;
 }
 
 body.home .hero-figure .link-row.boxed {
-  position: relative;
   width: 78cqw;
   font-size: min(15px, 3.7cqw);
   white-space: nowrap;
   overflow-wrap: normal;
 }
 
-body.home .hero-figure .link-row.boxed::before,
-body.home .hero-figure .link-row.boxed::after {
-  content: "";
-  position: absolute;
-  top: calc(100% + 2px);
-  height: 53px;
-}
-
-body.home .hero-figure .link-row.boxed::before {
-  right: calc(100% + 2px);
-  width: 21px;
-  background: linear-gradient(to top left, transparent calc(50% - 0.75px), var(--ink) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
-}
-
-body.home .hero-figure .link-row.boxed::after {
-  left: calc(100% + 2px);
-  width: calc(100cqw - 78cqw - 21px);
-  background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--ink) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
-}
-
 body.home .hero-figure .proof-card {
-  margin-top: 32px;
+  margin-top: -30px;
+  translate: 18px;
+  rotate: -3deg;
+  box-shadow: var(--shadow-card-on-top);
 }
 
 body.home .hero .intro {
-  margin-top: 28px;
+  margin-top: 44px;
   font-size: var(--size-small);
   line-height: var(--leading-small);
   color: var(--mute);
@@ -1547,6 +1529,11 @@ body.home .end .row .proof-card {
   body.home .hero .side {
     max-width: none;
     margin: 0;
+  }
+
+  /* As wide as the profile and not moved: turned, its corners are in the page's gutter. */
+  body.home .hero-figure .proof-card {
+    translate: none;
   }
 
   body.home .stat .number {
