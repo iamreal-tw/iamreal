@@ -48,7 +48,7 @@ describe("which face goes where", () => {
     assert.deepEqual([DECK_FACES.length, new Set(DECK_FACES).size], [7, 7]);
     // home.md gives them in a row of its table, in this order.
     const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「現在有幾張」的那一疊卡"))!;
-    assert.deepEqual([...line.split("播放的程式沒有載入時")[0]!.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...DECK_FACES]);
+    assert.deepEqual([...line.split("`deck.js` 沒有載入時")[0]!.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...DECK_FACES]);
     // One that is not listed is the default face, like any other card; with no list, each is the one this site draws.
     const some = exampleFaces(listOf({ a: ["lily", "bear-walk", "temple", "deer-sand"] }, { usual: "lily", gone: ["temple"] }));
     assert.deepEqual(names(some.deck), ["bear-walk", "lily", "lily", "lily", "lily", "lily", "deer-sand"]);
