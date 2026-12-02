@@ -410,7 +410,9 @@ function avdEmulator(env: NodeJS.ProcessEnv): Emulator | undefined {
     async start(log) {
       if (new RegExp(`^${serial}\\tdevice$`, "m").test(adb("devices"))) return async () => {};
       const out = openSync(log, "w");
-      const child = spawn(join(sdk, "emulator", "emulator"), ["-avd", avd, "-port", port, "-skin", "1080x2280", "-timezone", "Asia/Taipei", "-no-window"], { stdio: ["ignore", out, out], detached: true });
+      // -no-audio: the tests use no sound, and with it the emulator does not wait for the Mac's audio at its start (it
+      // hung there, and ended, on 2026-12-03: issue #873).
+      const child = spawn(join(sdk, "emulator", "emulator"), ["-avd", avd, "-port", port, "-skin", "1080x2280", "-timezone", "Asia/Taipei", "-no-window", "-no-audio"], { stdio: ["ignore", out, out], detached: true });
       closeSync(out);
       child.unref();
       const stop = async (): Promise<void> => {
