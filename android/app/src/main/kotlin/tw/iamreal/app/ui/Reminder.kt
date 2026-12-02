@@ -153,6 +153,11 @@ internal class ReminderModel(
         if (open) openSchedule()
     }
 
+    /** The phone forgot the island proof: its card's certificate is not told of any more. */
+    fun forgetCertificate() {
+        validUntil = null
+    }
+
     /**
      * A card proof was completed: a reminder that is on comes again from today. [validUntil] is the last day of its card's
      * certificate, null when it is not known or the card has no account any more.

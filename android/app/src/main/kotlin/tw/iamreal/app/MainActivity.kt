@@ -187,7 +187,10 @@ class MainActivity : ComponentActivity() {
                                     model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
-                                    forget = { model.forgetKept() },
+                                    forget = {
+                                        model.forgetKept()
+                                        reminder.forgetCertificate()
+                                    },
                                 ),
                             )
                             Screen.SCHEDULE -> ScheduleScreen(reminder, pickers, serviceName)
