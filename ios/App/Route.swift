@@ -78,7 +78,7 @@ struct Route: Equatable {
     func place(of step: Screen.Step) -> Place? {
         let screens = screens
         // The limit of a day is said on step 4, also in an update, which has no step 4 of its own (card-proof.md, 今天已經到了一天的上限).
-        let index = screens.firstIndex(of: step) ?? (step == .accounts ? 2 : nil)
+        let index = screens.firstIndex(of: step) ?? (step == .accounts ? screens.firstIndex(of: .confirm) : nil)
         return index.map { Place(step: $0 + 1, of: screens.count) }
     }
 }

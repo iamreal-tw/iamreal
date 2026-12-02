@@ -155,6 +155,6 @@ extension Screens {
     func hangKept(_ kept: KeptProof, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let account = Flow.Account(platform: kept.platform, username: kept.account)
         let single = Platform.known.count == 1 ? Platform.of(kept.platform)?.name : nil
-        return hung(hangWhole([account], shortID: kept.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed))
+        return hangScreen(hangWhole([account], shortID: kept.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed))
     }
 }

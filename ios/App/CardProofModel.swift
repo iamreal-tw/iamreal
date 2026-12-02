@@ -84,15 +84,15 @@ final class CardProofModel: ObservableObject {
     /// button. Until the config answers, and when it does not: false, and
     /// step 2 asks again.
     private var paused = false
-    /// What `config` answered when step 1's 下一步 was last pressed
+    /// What `config` answered when a card proof was last started
     /// (GET /api/v1/config?start), when it could be read: the card proofs
     /// that follow fall back on it when the server turns the `config` they
     /// ask away as too many (docs/api/card-proof.md, `config`).
     private var startConfig: Data?
-    /// Step 1's 下一步 was pressed, and the server has not answered yet.
+    /// A card proof's button was pressed, and the server has not answered yet.
     private var starting = false
-    /// The server turned the start away as too many: step 1 says so above
-    /// its 下一步, which stays, to be pressed again (card-proof.md, step 1,
+    /// The server turned the start away as too many: the home screen says so above
+    /// its button, which stays, to be pressed again (card-proof.md, step 1,
     /// 人太多的時候).
     private var startTurnedAway = false
     /// The counts of the card proof to come or under way (Counts); its first count is `open`, as step 1 shows.
@@ -306,7 +306,7 @@ final class CardProofModel: ObservableObject {
             if let shortID = proofShown { deps.open(proofAddress(shortID)) }
         case .openSite: deps.open(deps.site)
         case .openProfile(let platform):
-            // The account of the record sent, or the one the card declares now (step 4 on a day with 3 records).
+            // The account of the record sent, or the one the card declares now (step 4 on a day at the limit).
             let kept = deps.kept?.proof.map { [CardProofFlow.Account(platform: $0.platform, username: $0.account)] }
             let accounts = finished?.done.accounts ?? status.map(Screens.hangable) ?? (hangingKept ? kept : nil) ?? []
             let username = accounts.first(where: { $0.platform == platform })?.username
@@ -430,13 +430,13 @@ final class CardProofModel: ObservableObject {
         if let reason = Counts.reason(of: stop) { going()?.stop(reason) }
     }
 
-    // Step 1's 下一步 ------------------------------------------------------------------
+    // The start of a card proof ------------------------------------------------------------------
 
     /// The start of a card proof: `config` asked with the mark of a start,
     /// the one request of a card proof the server counts against its
     /// site-wide limit (docs/api/card-proof.md, `config`; ADR-0026), before
     /// step 2. Turned away as too many, step 1 stays and says so; card
-    /// proofs stopped, step 1 says that in place of 下一步. No answer, or
+    /// proofs stopped, step 1 says that in place of its button. No answer, or
     /// another refusal: on to step 2, whose reading asks again.
     private func start(_ intent: Intent) async {
         idle = false
@@ -1338,8 +1338,8 @@ final class CardProofModel: ObservableObject {
         permitLapsed = false
         redraw()
         do {
-            let version = try await backend.chooseFace(permit.card, permit: permit.value, face: face)
-            if let version { finished?.done.answer.cardImageVersion = version }
+            // The version of its image comes with the kept proof, asked for again below.
+            _ = try await backend.chooseFace(permit.card, permit: permit.value, face: face)
             // The card is shown with the face picked until the kept proof has its new image.
             _ = await keptRefreshing?.value
             keptRefreshing = nil

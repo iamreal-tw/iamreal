@@ -147,8 +147,7 @@ final class HomeTests: XCTestCase {
     private static func done(_ accounts: [CardProofFlow.Account], ordinal: Int? = 129, shortID: String = "7K2Q9FM4XD") -> CardProofFlow.Done {
         CardProofFlow.Done(
             date: "2026-12-02", shortID: shortID, accounts: accounts, expected: [],
-            answer: CardProofFlow.Answer(seq: 1, recordHash: nil, ordinal: ordinal, cardImageVersion: "ba9876543210", kinds: nil, mismatches: []),
-            firstRecord: false)
+            answer: CardProofFlow.Answer(seq: 1, recordHash: nil, ordinal: ordinal, cardImageVersion: "ba9876543210", kinds: nil, mismatches: []))
     }
 
     func testACardProofDoneIsKeptInThePlaceOfWhatWas() {

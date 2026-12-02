@@ -54,13 +54,12 @@ final class DoneScreenTests: XCTestCase {
         Flow.ConsequenceRow(platform: platform, known: known, kind: kind, username: username, current: current, previous: previous, switchesLeft: nil)
     }
 
-    private func done(_ expected: [Flow.ConsequenceRow], _ kinds: [Flow.Recorded]?, mismatches: [String] = [], firstRecord: Bool = false, seq: Int? = 138, ordinal: Int? = 128, version: String? = "5e3d92c8bbb9") -> Flow.Done {
+    private func done(_ expected: [Flow.ConsequenceRow], _ kinds: [Flow.Recorded]?, mismatches: [String] = [], seq: Int? = 138, ordinal: Int? = 128, version: String? = "5e3d92c8bbb9") -> Flow.Done {
         Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD",
             accounts: expected.filter { $0.kind != "withdraw" }.map { Flow.Account(platform: $0.platform, username: $0.username) },
             expected: expected,
-            answer: Flow.Answer(seq: seq, recordHash: seq == nil ? nil : String(repeating: "3f", count: 32), ordinal: seq == nil ? nil : ordinal, cardImageVersion: seq == nil ? nil : version, kinds: kinds, mismatches: mismatches),
-            firstRecord: firstRecord)
+            answer: Flow.Answer(seq: seq, recordHash: seq == nil ? nil : String(repeating: "3f", count: 32), ordinal: seq == nil ? nil : ordinal, cardImageVersion: seq == nil ? nil : version, kinds: kinds, mismatches: mismatches))
     }
 
     private func recorded(_ platform: String, _ kind: String, _ username: String, _ cards: Int? = 1) -> Flow.Recorded {
@@ -98,7 +97,7 @@ final class DoneScreenTests: XCTestCase {
     /// 放到 Threads 個人檔案 for a card's first record, word for word as
     /// design/copy/card-proof.md writes it for the app.
     func testHangingTheLinkOfAFirstDeclaration() throws {
-        let screen = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads", copied: false)
+        let screen = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")]), single: "Threads", copied: false)
         XCTAssertEqual(screen.step, .hang)
         XCTAssertEqual(screen.texts, [
             "放到 Threads 個人檔案",
@@ -215,7 +214,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(yours(unread).faces?.notes, [.text(copy("done.kinds_unreadable"))])
         XCTAssertEqual(Array(yours(unread).texts.prefix(2)), [copy("done.kinds_unreadable"), "你的島民證明"])
         XCTAssertEqual(Screens.outcome(unread), .unchanged)
-        XCTAssertEqual(Screens.outcome(done([row("threads", "first", "alice")], nil, firstRecord: true, seq: nil)), .changed)
+        XCTAssertEqual(Screens.outcome(done([row("threads", "first", "alice")], nil, seq: nil)), .changed)
         try CopyDocument.load().check(yours(unread))
     }
 
@@ -281,7 +280,7 @@ final class DoneScreenTests: XCTestCase {
 
     func testWhatTheRecordDidIsWhatTheServerRecorded() {
         let unchanged = [row("threads", "refresh", "alice", current: "alice")]
-        XCTAssertEqual(Screens.outcome(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true)), .changed)
+        XCTAssertEqual(Screens.outcome(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")])), .changed)
         XCTAssertEqual(Screens.outcome(again), .unchanged)
         XCTAssertEqual(Screens.outcome(done([row("threads", "switch", "carol.tw", current: "alice", previous: "alice")], [recorded("threads", "switch", "carol.tw")])), .changed)
         // Declared again after everything was withdrawn.
@@ -320,7 +319,7 @@ final class DoneScreenTests: XCTestCase {
 
     // Everything withdrawn ------------------------------------------------------------------------
 
-    /// Recorded as step 5 said: the home screen says it, on top of the introduction (app.md, 全部拿掉之後).
+    /// Recorded as step 5 said: the home screen says it, on top of the introduction (card-proof.md, 拿掉所有帳號之後（app）).
     func testEveryAccountWithdrawnIsSaidOnTheHomeScreen() throws {
         let state = Screens.HomeState(withdrawn: screens.withdrawnNote(single: "Threads"), today: Day(2026, 11, 16))
         let home = screens.home(nil, state)

@@ -55,7 +55,7 @@ final class ScreensTests: XCTestCase {
 
     private func consequence(_ kind: String, _ username: String, switchesLeft: Int? = nil) -> Flow.Consequence {
         let row = Flow.ConsequenceRow(platform: "threads", known: true, kind: kind, username: username, current: "alice", previous: kind == "switch" ? "alice" : nil, switchesLeft: switchesLeft)
-        return Flow.Consequence(accounts: kind == "withdraw" ? [] : [Flow.Account(platform: "threads", username: username)], rows: [row], firstRecord: false, today: "2026-11-16")
+        return Flow.Consequence(accounts: kind == "withdraw" ? [] : [Flow.Account(platform: "threads", username: username)], rows: [row], today: "2026-11-16")
     }
 
     /// A later card proof of the card that declares @alice, recorded as step 5 said.
@@ -63,18 +63,16 @@ final class ScreensTests: XCTestCase {
         let shown = consequence(kind, username, switchesLeft: kind == "switch" ? 3 : nil)
         return Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: shown.accounts, expected: shown.rows,
-            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []),
-            firstRecord: false)
+            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []))
     }
 
     private func declaration() -> (Flow.Consequence, Flow.Done) {
         let row = Flow.ConsequenceRow(platform: "threads", known: true, kind: "first", username: "alice", current: nil, previous: nil, switchesLeft: nil)
         let accounts = [Flow.Account(platform: "threads", username: "alice")]
-        let consequence = Flow.Consequence(accounts: accounts, rows: [row], firstRecord: true, today: "2026-11-16")
+        let consequence = Flow.Consequence(accounts: accounts, rows: [row], today: "2026-11-16")
         let done = Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: accounts, expected: [row],
-            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []),
-            firstRecord: true)
+            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []))
         return (consequence, done)
     }
 
@@ -467,7 +465,7 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
         // Withdrawn before and the same account again: no switch, the button of a first time.
         let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
-        let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], firstRecord: false, today: "2026-11-16"))
+        let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], today: "2026-11-16"))
         XCTAssertEqual(back.buttons.map(\.label), ["上一步", "取得島民證明"])
         XCTAssertFalse(back.texts.contains("帳號不變，日期更新成今天"))
     }
@@ -522,7 +520,7 @@ final class ScreensTests: XCTestCase {
         let kept = row("test-example", false, "refresh", "alice-b", "alice-b")
         let accounts = [Flow.Account(platform: "test-example", username: "alice-b")]
         let withdrawing = screens.confirm(status, Flow.Consequence(
-            accounts: accounts, rows: [kept, row("threads", true, "withdraw", "alice", "alice")], firstRecord: false, today: "2026-11-16"))
+            accounts: accounts, rows: [kept, row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(withdrawing.texts, [
             "確認",
             "按下後，會公開這張卡片的帳號清單：",
@@ -539,12 +537,10 @@ final class ScreensTests: XCTestCase {
             "取消",
         ])
         let unchanged = screens.confirm(status, Flow.Consequence(
-            accounts: accounts + [Flow.Account(platform: "threads", username: "alice")], rows: [kept, row("threads", true, "refresh", "alice", "alice")],
-            firstRecord: false, today: "2026-11-16"))
+            accounts: accounts + [Flow.Account(platform: "threads", username: "alice")], rows: [kept, row("threads", true, "refresh", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(unchanged.buttons.last?.label, "更新島民證明")
         let empty = screens.confirm(status, Flow.Consequence(
-            accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")],
-            firstRecord: false, today: "2026-11-16"))
+            accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
         XCTAssertTrue(empty.texts.contains("拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。"))

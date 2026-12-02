@@ -283,7 +283,7 @@ struct Screens {
         guard declared else { return fill(status, typed: typed, errors: errors, message: message) }
         // No field to write it under: what is wrong with a row is said as what is wrong with the list.
         let whole = message ?? errors.keys.sorted().first.flatMap { errors[$0] }
-        // 3 records today: what the card declares, and the way back to the start.
+        // At the limit of a day: what the card declares, and the way back to the start.
         if status.dailyLimit { return declaredNow(status, message: whole) }
         switch mode {
         case .open: return declaredNow(status, message: whole)
@@ -681,11 +681,11 @@ struct Screens {
         // The rare cases: a withdrawn account's link, the other cards that declare an account.
         let withdrew = done.answer.kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
         if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
-        return hung(blocks + otherCards(done))
+        return hangScreen(blocks + otherCards(done))
     }
 
     /// 放到 Threads 個人檔案 with its two ways on, both to the home screen.
-    func hung(_ blocks: [Block]) -> Screen {
+    func hangScreen(_ blocks: [Block]) -> Screen {
         Screen(
             step: .hang, blocks: blocks,
             buttons: [Button(label: copy("hang.hung"), action: .restart)],
