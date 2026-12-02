@@ -760,16 +760,14 @@ export interface DoneView {
   mismatch: Sentence | null;
   date: string;
   shortId: string;
-  /** done.recorded_on: the day the proof log recorded it. */
+  /** done.recorded_on: the day the proof log recorded it, on the last step when everything was withdrawn. */
   recordedOn: Sentence;
   /** hang.title, or with one platform hang.title_single. */
   hangTitle: Sentence;
   /** Why to hang it: done.anyone, or with one platform hang.why_single. */
   why: Sentence;
-  /** Step 6 asks only whether the link is still there: a card proof again (every row unchanged), with one platform, as step 5 said. */
-  short: boolean;
-  /** The short step 6's question (hang.still_there_single); null when step 6 is the whole one. */
-  stillThere: Sentence | null;
+  /** The heading of step 6's second thing (hang.part_paste): the one platform's name, or Threads' (the platform the steps are of). */
+  pasteTitle: Sentence;
   /** finish.ordinal, before the invitation to share; null when the answer had no ordinal. */
   ordinal: Sentence | null;
   /** The link to put on the profiles, as the screen writes it (no scheme): the card's page. */
@@ -778,14 +776,10 @@ export interface DoneView {
   url: string;
   /** What the QR code holds: the page to hang the card's page from, on this build's site (hang.md, part 2). */
   hangUrl: string;
-  /** The card's page, for done.open_proof: a path on the site this page is on. */
-  proofPath: string;
-  /** done.open_profile and the profile it opens, for each account of the card whose platform has a public page. */
-  profiles: { text: Sentence; url: string }[];
+  /** For each account of the card whose platform has a public page: hang.open_threads on the button, done.open_profile told to a screen reader, and the profile it opens. */
+  profiles: { label: Sentence; told: Sentence; url: string }[];
   /** done.share and the page it opens, with the text suggested (`shareText`) and the link shared (`sharedLink`), for each platform of the build with a page to share from on which the card declares an account. */
   shares: { platform: string; button: Sentence; url: string }[];
-  /** The card's first record: the sentence about a new card. */
-  newCard: boolean;
   /** An account was withdrawn and the list is not empty: its link can be taken down (step 6). */
   withdrawnLink: boolean;
   /** The proof log's record is shown only when what it recorded differs from what step 5 said. */
@@ -908,7 +902,6 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     return [{ platform: id, button: say(t.share, { platform: p.name }), url: p.shareUrl(text) }];
   });
   const h = COPY.hang;
-  const short = single !== null && !withdrawAll && !d.firstRecord && d.mismatches.length === 0 && recordedUnchanged(d);
   return {
     title: doneTitle(d, single),
     withdrawAll,
@@ -920,19 +913,16 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     recordedOn: say(t.recorded_on, { date: d.date }),
     hangTitle: single !== null ? say(h.title_single, { platform: single }) : say(h.title),
     why: single !== null ? say(h.why_single) : say(t.anyone),
-    short,
-    stillThere: short ? say(h.still_there_single, { platform: single! }) : null,
+    pasteTitle: say(h.part_paste, { platform: single ?? presentationOf("threads")!.name }),
     ordinal: d.ordinal === null ? null : say(COPY.finish.ordinal, { ordinal: thousands(d.ordinal) }),
     link,
     url: `https://${link}`,
     hangUrl: `https://${SITE_DOMAIN}/${hangPath(d.shortId)}`,
-    proofPath: `/${cardPath(d.shortId)}`,
     profiles: d.accounts.flatMap((a) => {
       const p = rawOf(a.platform) ? null : presentationOf(a.platform);
-      return p?.profileUrl ? [{ text: say(t.open_profile, { account: accountOf(a.platform, a.username), platform: p.name }), url: p.profileUrl(a.username) }] : [];
+      return p?.profileUrl ? [{ label: say(h.open_threads, { platform: p.name }), told: say(t.open_profile, { account: accountOf(a.platform, a.username), platform: p.name }), url: p.profileUrl(a.username) }] : [];
     }),
     shares,
-    newCard: d.firstRecord,
     withdrawnLink: withdrew && !withdrawAll,
     showRecord: d.mismatches.length > 0,
     record: d.kinds === null ? null : say(withdrawAll ? t.record_withdraw_all : single !== null ? t.record_single : t.record_list),

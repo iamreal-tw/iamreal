@@ -52,9 +52,7 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit, thumbnail and count; the categories in order with their faces, 熱門 first; the row; the month of the counts; nothing unlisted; kept by a cache", async () => {
-    // The proof log's daily work makes the counts (test/ballot-counts.test.ts has the counts themselves): run, so that the date they were made on is known.
-    await worker.proofLog.runAlarm();
+  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; no number of likes; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
@@ -62,29 +60,27 @@ describe("the list of faces", () => {
     const [d, l] = [sha256(dark), sha256(light)];
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/faces/${d}.360.png`, votes: 0 },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${d}.360.png`, votes: 0 },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${l}.360.png`, votes: 0 },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png` },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png` },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png` },
       ],
       categories: [
-        // No ballot in either month, and all listed in the same second: by code.
-        { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],
       row: ["black-bear", "glass-white"],
-      vote: { month: "2026-11", counted_on: TODAY },
     });
   });
 
   test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
-    const res = await worker.fetch(`/faces/${sha256(dark)}.360.png`);
+    const res = await worker.fetch(`/face-img/${sha256(dark)}.360.png`);
     assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
     const image = readPng(new Uint8Array(await res.arrayBuffer()));
     assert.deepEqual([image.width, image.height], [360, 227]);
     assert.deepEqual([...image.rgb.subarray(0, 3)], [...DARK.field], "the picture's field at the top left");
-    assert.equal((await worker.fetch(`/faces/${"0".repeat(64)}.360.png`)).status, 404);
-    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.361.png`)).status, 404);
+    assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.360.png`)).status, 404);
+    assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.361.png`)).status, 404);
+    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.360.png`)).status, 404, "the old address on this site");
   });
 });
 
@@ -149,26 +145,26 @@ describe("what a card page says now", () => {
   test("the account, the ordinal, the last card proof, the face and the version of the link preview, and the card's records today out of the daily limit", async () => {
     const res = await post("/api/v1/card-page", { short_id: CARD_A });
     assert.deepEqual([res.status, res.headers.get("Cache-Control")], [200, "no-store"]);
-    assert.deepEqual(await res.json(), { account: "alice", ordinal: 1, last_card_proof: "2026-11-06", face: null, card_image_version: cardVersion("alice", "2026-11-06", 1), proofs_today: 0, daily_limit: 3 });
+    assert.deepEqual(await res.json(), { cards: [{ account: "alice", ordinal: 1, last_card_proof: "2026-11-06", face: null, card_image_version: cardVersion("alice", "2026-11-06", 1), proofs_today: 0 }], daily_limit: 3 });
     const b = await post("/api/v1/card-page", { short_id: CARD_B });
-    assert.deepEqual(await b.json(), { account: "bob", ordinal: 3, last_card_proof: TODAY, face: null, card_image_version: cardVersion("bob", TODAY, 3), proofs_today: 2, daily_limit: 3 });
+    assert.deepEqual(await b.json(), { cards: [{ account: "bob", ordinal: 3, last_card_proof: TODAY, face: null, card_image_version: cardVersion("bob", TODAY, 3), proofs_today: 2 }], daily_limit: 3 });
   });
 
   test("a card drawn with a face of the list: the face and the version with it; the default face for a card that chose none", async () => {
     await worker.faces.choose(SCOPED_A, "black-bear");
     try {
       const res = await post("/api/v1/card-page", { short_id: CARD_A });
-      const body = (await res.json()) as Record<string, unknown>;
-      assert.deepEqual(body.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear" });
-      assert.equal(body.card_image_version, versionOf("black-bear", "alice", "2026-11-06", 1));
+      const body = (await res.json()) as { cards: Record<string, unknown>[] };
+      assert.deepEqual(body.cards[0]!.face, { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear" });
+      assert.equal(body.cards[0]!.card_image_version, versionOf("black-bear", "alice", "2026-11-06", 1));
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
     assert.equal(await worker.faces.setDefault("glass-white"), "done");
     try {
-      const body = (await (await post("/api/v1/card-page", { short_id: CARD_B })).json()) as Record<string, unknown>;
-      assert.deepEqual(body.face, { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null });
-      assert.equal(body.card_image_version, versionOf("glass-white", "bob", TODAY, 3));
+      const body = (await (await post("/api/v1/card-page", { short_id: CARD_B })).json()) as { cards: Record<string, unknown>[] };
+      assert.deepEqual(body.cards[0]!.face, { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null });
+      assert.equal(body.cards[0]!.card_image_version, versionOf("glass-white", "bob", TODAY, 3));
     } finally {
       assert.equal(await worker.faces.setDefault(null), "done");
     }
@@ -187,6 +183,38 @@ describe("what a card page says now", () => {
   });
 });
 
+describe("the image of a card", () => {
+  test("the short ID and the ordinal in the body: the card's link preview as it is now, pixel for pixel; again after it chose a face", async () => {
+    const res = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control")], ["image/png", "no-store"]);
+    const link = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`);
+    assert.equal(link.status, 200);
+    assert.ok(readPng(new Uint8Array(await res.arrayBuffer())).rgb.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
+    await worker.faces.choose(SCOPED_A, "black-bear");
+    try {
+      const chosen = readPng(new Uint8Array(await (await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 })).arrayBuffer()));
+      const preview = readPng(new Uint8Array(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()));
+      assert.ok(chosen.rgb.equals(preview.rgb), "the face it chose");
+    } finally {
+      await worker.faces.choose(SCOPED_A, null);
+    }
+  });
+
+  test("an ordinal no card of the short ID has, a short ID of no card or of a card with no account: proof_unknown; anything else malformed", async () => {
+    for (const body of [{ short_id: CARD_A, ordinal: 3 }, { short_id: "2222222222", ordinal: 1 }, { short_id: CARD_C, ordinal: 2 }]) {
+      const res = await post("/api/v1/card-image", body);
+      assert.deepEqual([res.status, await res.json()], [404, { error: "proof_unknown" }], JSON.stringify(body));
+    }
+    for (const body of ["{", { short_id: CARD_A }, { short_id: CARD_A, ordinal: "1" }, { short_id: CARD_A, ordinal: 0 }, { short_id: CARD_A, ordinal: 1.5 }, { short_id: CARD_A.toLowerCase(), ordinal: 1 }, { short_id: CARD_A, ordinal: 1, face: "x" }]) {
+      const res = await post("/api/v1/card-image", body);
+      assert.deepEqual([res.status, await res.json()], [400, { error: "malformed" }], JSON.stringify(body));
+    }
+    const get = await worker.fetch("/api/v1/card-image");
+    assert.deepEqual([get.status, get.headers.get("Allow")], [405, "POST"]);
+  });
+});
+
 describe("what neither request leaves behind", () => {
   test("no entry in the connection log, and no line of the live log with the short ID", async () => {
     await worker.emptyConnectionLog();
@@ -194,11 +222,38 @@ describe("what neither request leaves behind", () => {
     for (const short of [CARD_A, CARD_B, "2222222222"]) {
       await post("/api/v1/face-preview", { short_id: short, face: "glass-night" });
       await post("/api/v1/card-page", { short_id: short });
+      await post("/api/v1/card-image", { short_id: short, ordinal: 1 });
     }
     await worker.fetch("/api/v1/faces");
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.deepEqual(await worker.connectionLog(), []);
     const written = worker.logLines().slice(lines);
     for (const short of [CARD_A, CARD_B, "2222222222"]) assert.ok(!written.some((l) => l.includes(short)), written.join("\n"));
+  });
+});
+
+// Last: it makes a proof log of its own.
+describe("a short ID of two cards", () => {
+  test("card-page lists each card with an account; card-image draws the one of the ordinal asked for", async () => {
+    const m1 = cardStarting(`${CARD_A}3A`);
+    const m2 = cardStarting(`${CARD_A}3B`);
+    const m3 = cardStarting(`${CARD_A}3C`);
+    await pagesWorld(worker, TODAY, [r("2026-11-01", m2, "threads:bob"), r("2026-11-03", m3, "threads:carol"), r("2026-11-04", m3), r("2026-11-06", m1, "threads:alice")], { dailyLimit: "3" });
+    const res = await post("/api/v1/card-page", { short_id: CARD_A });
+    assert.equal(res.status, 200);
+    // In the order of their scoped IDs; the card withdrawn from every account is not among them.
+    assert.deepEqual(await res.json(), {
+      cards: [
+        { account: "alice", ordinal: 3, last_card_proof: "2026-11-06", face: null, card_image_version: cardVersion("alice", "2026-11-06", 3), proofs_today: 0 },
+        { account: "bob", ordinal: 1, last_card_proof: "2026-11-01", face: null, card_image_version: cardVersion("bob", "2026-11-01", 1), proofs_today: 0 },
+      ],
+      daily_limit: 3,
+    });
+    // The page of the short ID has no link preview of its own; each card's image is drawn all the same.
+    const alice = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 3 });
+    const bob = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
+    assert.deepEqual([alice.status, bob.status], [200, 200]);
+    assert.ok(!Buffer.from(await alice.arrayBuffer()).equals(Buffer.from(await bob.arrayBuffer())));
+    assert.equal((await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 2 })).status, 404, "the withdrawn card");
   });
 });

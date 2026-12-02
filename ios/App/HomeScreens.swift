@@ -1,0 +1,146 @@
+import Foundation
+
+/// The home screen (#736, 定了的, 1 to 5; design/copy/app.md, 主畫面), in
+/// the place of the card proof's step 1: the introduction while the phone
+/// keeps no island proof, the card when it keeps one (KeptProof). Pure
+/// functions, as the rest of Screens; the sentences come from the copy.
+extension Screens {
+    /// What the home screen is drawn from besides the kept proof: what
+    /// card-proof.md's step 1 says above and in place of its button, and
+    /// the reminder's row.
+    struct HomeState {
+        /// On top, when the app was opened from the reminder.
+        var notice: Notice?
+        /// The maintainer stopped taking card proofs, as the server's config
+        /// said: said in place of the button that starts one.
+        var paused = false
+        /// The day from which this version can no longer do a card proof,
+        /// for a build older than the server's lowest: said above
+        /// everything, and a card proof goes on as usual.
+        var updateFrom: String?
+        /// The card proof came back here after five minutes.
+        var idle = false
+        /// The server turned the start away as too many: said right above
+        /// the button, which stays (card-proof.md, step 1, 人太多的時候).
+        var busy = false
+        /// The button was pressed and the server has not answered yet.
+        var starting = false
+        /// The reminder is on; and its next day as the row writes it, none when that day has passed with no next one yet.
+        var reminderOn = false
+        var reminder: String?
+        /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
+        var today: Day
+    }
+
+    /// More days than this since the last card proof, and it is more than
+    /// the three months recommended: the card's page says so in amber
+    /// (worker/src/views.ts, RECENT_DAYS), and the home screen too (#736, 定了的, 4).
+    static let recentDays = 90
+
+    /// The days from `day` to `today`; nil when `day` is not a day.
+    static func days(since day: String, to today: Day) -> Int? {
+        guard let from = Day(iso: day) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let date = { (d: Day) in calendar.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: 12)) }
+        guard let a = date(from), let b = date(today), let days = calendar.dateComponents([.day], from: a, to: b).day else { return nil }
+        // A day after today (a clock set back) is today.
+        return max(0, days)
+    }
+
+    /// The home screen. `kept`: the island proof the phone keeps, if any.
+    func home(_ kept: KeptProof?, _ state: HomeState) -> Screen {
+        var warnings: [Notice] = []
+        if let updateFrom = state.updateFrom {
+            warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
+        }
+        if state.idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil)) }
+        var blocks: [Block] = []
+        // No platform table yet: by the platforms the app has its own definition of; one platform: step 5 says it.
+        if kept == nil, Platform.known.count != 1 {
+            blocks += [.text(copy("before.one_proof")), .strong(copy("before.listed_together"))]
+        }
+        // Card proofs stopped: said in place of the button that starts one; too many: right above it (card-proof.md, step 1).
+        if state.paused { blocks.append(.message(copy("before.paused"))) } else if state.busy { blocks.append(.message(copy("before.busy"))) }
+        guard let kept, let platform = Platform.of(kept.platform) else {
+            return intro(state, warnings: warnings, blocks: blocks)
+        }
+        return keptHome(kept, platform: platform, state: state, warnings: warnings, blocks: blocks)
+    }
+
+    private func intro(_ state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
+        let intro = HomeIntro(
+            picture: IntroPicture(
+                description: appCopy("home.picture_told"),
+                profile: appCopy("home.picture_title"),
+                account: appCopy("home.picture_account"),
+                link: appCopy("home.picture_link", ["domain": host])),
+            title: appCopy("home.title"),
+            lead: appCopy("home.lede"),
+            needs: appCopy("home.need"),
+            needed: [appCopy("home.need_card"), appCopy("home.need_pin")])
+        // Under the button, closed (#736, 定了的, 2): what an island proof is, why the card, how to apply. The only links
+        // out of the screen are the last question's two (card-proof.md, step 1).
+        let questions: [Block] = [
+            .question(appCopy("home.what"), [.text(appCopy("home.intro_1")), .text(appCopy("home.intro_2")), .text(appCopy("home.citizens_only"))]),
+            .question(copy("before.why_physical"), [.text(copy("before.why_physical_card")), .text(copy("before.why_physical_mobile"))]),
+            .question(copy("before.how_to_get"), [
+                .text(copy("before.how_to_get_counter")),
+                .button(Button(label: copy("before.find_office"), action: .findOffice), main: false),
+                .action(Button(label: copy("before.how_to_get_moica"), action: .howToApply)),
+            ]),
+        ]
+        let get = state.paused ? [] : [Button(label: appCopy("home.get"), action: .start, enabled: !state.starting)]
+        return Screen(step: 1, inSteps: false, blocks: blocks, buttons: get, under: questions, warnings: warnings, notice: state.notice, settings: settingsButton, home: .intro(intro))
+    }
+
+    private func keptHome(_ kept: KeptProof, platform: Platform, state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
+        let days = Self.days(since: kept.lastCardProof, to: state.today) ?? 0
+        let stale = days > Self.recentDays
+        let checked: String
+        if stale {
+            checked = appCopy("home.stale", ["days": String(days)])
+        } else if days == 0 {
+            checked = appCopy("home.checked_today")
+        } else {
+            checked = appCopy("home.checked", ["days": String(days)])
+        }
+        let handle = Platform.handle(kept.platform, kept.account)
+        let card = Button(label: handle, action: .openProof, spoken: appCopy("home.card_told", ["account": handle]))
+        let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
+        let shareOther = Button(label: copy("app_done.share_other"), action: .share)
+        let update = Button(label: appCopy("home.update"), action: .start, enabled: !state.starting)
+        var rows: [HomeRow] = []
+        // More than three months: updating is the main button, sharing one of the rows (#736, 定了的, 4).
+        if stale { rows.append(HomeRow(button: share)) } else if !state.paused { rows.append(HomeRow(button: update)) }
+        rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
+        rows.append(HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: state.reminderOn ? state.reminder : appCopy("home.remind_off")))
+        let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
+        if stale {
+            // Stopped card proofs: no button to start one, the message in its place.
+            return Screen(step: 1, inSteps: false, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
+        }
+        return Screen(step: 1, inSteps: false, blocks: blocks, top: share, beside: shareOther, warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
+    }
+
+    /// What sharing the kept island proof posts, as step 8 does
+    /// (`shared`): the sentence, and the card's page with the version of
+    /// its image.
+    func shared(_ kept: KeptProof, page: URL) -> String? {
+        guard let platform = Platform.of(kept.platform) else { return nil }
+        let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
+        let text = kept.ordinal.map { copy("done.share_text", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.share_text_unnumbered", values)
+        let link = kept.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString
+        return "\(text)\n\(link)"
+    }
+
+    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for
+    /// the island proof kept, as from step 4 on a day with 3 records
+    /// (hangFromLimit), out of the steps; 上一步 back to the home screen.
+    func hangKept(_ kept: KeptProof, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+        let account = Flow.Account(platform: kept.platform, username: kept.account)
+        let single = Platform.known.count == 1 ? Platform.of(kept.platform)?.name : nil
+        let blocks = hangWhole([account], shortID: kept.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+        return Screen(step: 6, inSteps: false, blocks: blocks, buttons: [Button(label: copy("common.back"), action: .back)], mainButton: false)
+    }
+}

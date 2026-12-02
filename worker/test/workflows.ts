@@ -71,6 +71,7 @@
 //   printable ASCII is now a problem, and only the ASCII space (0x20) counts
 //   as a space here.
 import { uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
+import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
 export type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -237,9 +238,10 @@ export const ROOT_FILES_PATHS: readonly string[] = [".npmrc", ".pnpmfile.cjs", "
  * test/workflows.test.ts checks that every top-level directory and file the
  * browser tests use is here. spec/ is here though the check does not find
  * it used: the page's rules and their answers change together. worker/ is
- * here since the tests run against the Worker (#69). circuits/package.json is here as a package of the workspace: the job
+ * here since the tests run against the Worker (#69), and studio/ since one of them walks the designers' studio (#767).
+ * circuits/package.json is here as a package of the workspace: the job
  * runs `pnpm install --frozen-lockfile`, which compares the lockfile with
- * every package's package.json (the other three are in directories listed
+ * every package's package.json (the other four are in directories listed
  * whole). And ROOT_FILES_PATHS, as in the lists of the required checks: the
  * job installs with pnpm, builds Go and checks files out.
  */
@@ -249,6 +251,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "design/**",
   "spec/**",
   "worker/**",
+  "studio/**",
   "verifier/**",
   "prooflog/**",
   "crl/**",
@@ -271,7 +274,7 @@ export const BROWSER_PATHS: readonly string[] = [
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/checks-ios.yml"];
+export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/checks-ios.yml"];
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
@@ -297,6 +300,7 @@ export const CIRCUITS_PATHS: readonly string[] = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "protocol/package.json",
+  "studio/package.json",
   "web/package.json",
   "worker/package.json",
   ...ROOT_FILES_PATHS,
@@ -710,6 +714,73 @@ export const DEPLOY_JOBS: YamlMap = {
         "working-directory": "worker",
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
         run: UPLOAD,
+      },
+    ],
+  },
+};
+
+/**
+ * The studio's deploy workflow (studio/README.md, "部署"; #767): the designers'
+ * studio is a Worker of its own (studio/), deployed by a workflow of its
+ * own, with a token of its own (ADR-0029: a token to a Worker), so that
+ * neither Worker's deploy holds the other's token or waits on the other's
+ * build. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
+ * has no token and runs the repository's code (studio/scripts/build-deploy.ts),
+ * "deploy" runs none before its last step, which alone has the token.
+ */
+export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
+export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
+const STUDIO_BUILD_ARTIFACT: YamlMap = { name: "studio-build", path: "${{ runner.temp }}/studio-build" };
+
+/** What the studio's upload step says when the repository has no token for it yet: one notice on the run's page. */
+export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)";
+
+/**
+ * The line of the studio's upload step: the arguments of `uploadArgs`
+ * (studio/scripts/deploy.ts), with wrangler kept quiet. Until the maintainer
+ * has made the Worker and its token (studio/README.md, "維護者在 Cloudflare 和
+ * GitHub 上設的"), the step has no token: it then uploads nothing, says so
+ * (STUDIO_NOT_DEPLOYED) and succeeds, so that a merge to main is not a
+ * failed run for a Worker that is not there yet. With a token it uploads,
+ * and a failed upload fails the run as before. An empty token is the only
+ * thing it looks at: a token that is set and wrong is wrangler's to refuse.
+ */
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${Object.entries(WRANGLER_QUIET)
+  .map(([k, v]) => `${k}=${v}`)
+  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}; fi`;
+
+/** The studio's deploy workflow's jobs, exactly. */
+export const STUDIO_DEPLOY_JOBS: YamlMap = {
+  build: {
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/checkout"),
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      { run: "pnpm install --frozen-lockfile" },
+      { name: "Build the studio's Worker, and check the build", "working-directory": "studio", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"' },
+      { uses: uses("actions/upload-artifact"), with: { ...STUDIO_BUILD_ARTIFACT, "if-no-files-found": "error" } },
+    ],
+  },
+  deploy: {
+    needs: "build",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    steps: [
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      step("actions/checkout"),
+      {
+        name: "Install wrangler",
+        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
+      },
+      { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
+      {
+        name: "Upload to iamreal-studio-test",
+        "working-directory": "studio",
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        run: STUDIO_UPLOAD,
       },
     ],
   },
@@ -1177,6 +1248,8 @@ export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
 
 /** The only lines of all the workflows with the word "secrets" in them, comments included. */
 export const SECRET_LINES: readonly string[] = [
+  "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
@@ -1279,11 +1352,12 @@ export const GO_PATHS: readonly string[] = [
   "design/copy/**",
   "circuits/package.json",
   "protocol/package.json",
+  "studio/package.json",
   "web/package.json",
   "worker/package.json",
 ];
 /**
- * The typescript job: the three packages, what their tests read, the Go
+ * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and the workflows, which test/workflows.test.ts reads. That is every
  * directory of the repository but docs/.
@@ -1292,6 +1366,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
   "protocol/**",
   "worker/**",
+  "studio/**",
   "web/**",
   "design/**",
   "spec/**",
@@ -1312,7 +1387,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  */
 export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1632,6 +1707,7 @@ export const WORKFLOW_FILES: readonly string[] = [
   "checks-circuits.yml",
   "checks-ios.yml",
   "checks.yml",
+  STUDIO_DEPLOY_WORKFLOW,
   "deploy-test.yml",
   REVERIFY_WORKFLOW,
   UPLOAD_ANDROID_TEST_WORKFLOW,
@@ -1696,6 +1772,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === STUDIO_DEPLOY_WORKFLOW) {
+      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (!same(doc.concurrency, { group: STUDIO_DEPLOY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${STUDIO_DEPLOY_GROUP}, one run at a time and none cancelled`);
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, STUDIO_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === REVERIFY_WORKFLOW) {
@@ -1802,7 +1885,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         if ((s.uses === undefined) === (s.run === undefined)) sp("not exactly one of uses and run");
-        if (s["working-directory"] !== undefined && !["protocol", "worker", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, web, device-core, android, ios, circuits");
+        if (s["working-directory"] !== undefined && !["protocol", "worker", "studio", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, studio, web, device-core, android, ios, circuits");
         if (s.uses !== undefined) {
           const action = Object.keys(ACTIONS).find((a) => s.uses === uses(a));
           if (!action) sp(`an action not in the list: ${JSON.stringify(s.uses)}`);

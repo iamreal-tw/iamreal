@@ -12,7 +12,10 @@
 // nullifier) and <work dir>/record-<n>.proof. A record with a `face` is a
 // ballot (generate-ballots.go): its code, still under declaration_code in
 // the output, is the ballot code of the scope string, the face and the
-// challenge.
+// challenge. A record with `like` true is a like (like-proofs/generate.go):
+// its code is the like code of the scope string and the challenge. A record
+// with a `scope` of its own signs that scope string, not the input's: each
+// card face has its own like scope.
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
 // circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
@@ -82,6 +85,14 @@ function ballotCode({ scopeString, face, challenge }) {
   return codeOf("V", ["iamreal-ballot-v1", scopeString, face, challenge]);
 }
 
+// The like code of spec/like.md: the version tag, the like scope string and
+// the challenge. A record of the input with `like` is a like: its scope is
+// a like scope string and the card signs the like code in place of a
+// declaration code.
+function likeCode({ scopeString, challenge }) {
+  return codeOf("L", ["iamreal-like-v1", scopeString, challenge]);
+}
+
 // current_time: the last second of the challenge's date in Taiwan, in UTC.
 const currentTime = (challenge) => BigInt(challenge.slice(2, 4) + challenge.slice(5, 7) + challenge.slice(8, 10) + "155959");
 
@@ -113,12 +124,15 @@ for (const [i, r] of input.records.entries()) {
   for (const s of r.revoked) tree.insert(BigInt("0x" + s));
   const { key, tbs } = cards[r.issuer];
   const smt = tree.proveAbsent(serialOf(tbs));
-  const code = r.face !== undefined
-    ? ballotCode({ scopeString: input.scope, face: r.face, challenge: r.challenge })
-    : declarationCode({ scopeString: input.scope, accounts: r.accounts, challenge: r.challenge });
+  const scopeString = r.scope ?? input.scope;
+  const code = r.like === true
+    ? likeCode({ scopeString, challenge: r.challenge })
+    : r.face !== undefined
+      ? ballotCode({ scopeString, face: r.face, challenge: r.challenge })
+      : declarationCode({ scopeString, accounts: r.accounts, challenge: r.challenge });
   const inputs = noirCardProofInputs({
     chain: chainCase({ ca: issuers[r.issuer], tbs, currentTime: currentTime(r.challenge), smt }),
-    key, scope: Buffer.from(input.scope, "ascii"), code,
+    key, scope: Buffer.from(scopeString, "ascii"), code,
   });
   const result = await runNoir(r.circuit, inputs);
   if (!result.ok) throw new Error(`record ${i + 1}: ${result.error}`);
