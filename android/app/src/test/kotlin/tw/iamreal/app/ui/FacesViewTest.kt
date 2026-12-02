@@ -62,7 +62,7 @@ class FacesViewTest {
     @Test
     fun `no list, no row and no 看全部, the sentence in their place, and 下一步 as ever`() {
         val v = yourProofView(card, state(listed = false))
-        assertEquals("現在拿不到卡面的清單。", v.unavailable)
+        assertEquals("現在無法載入卡面的清單。", v.unavailable)
         assertTrue(v.row.isEmpty())
         assertNull(v.pick)
         assertNull(v.all)
@@ -71,7 +71,7 @@ class FacesViewTest {
 
     @Test
     fun `not changed, the sentence under the card`() {
-        assertEquals("沒有換成你挑的卡面，可以再選一次。", yourProofView(card, state(notChanged = true)).notChanged)
+        assertEquals("沒有換成你選的卡面，可以再選一次。", yourProofView(card, state(notChanged = true)).notChanged)
     }
 
     @Test
@@ -129,7 +129,7 @@ class FacesViewTest {
     @Test
     fun `no list on the page of faces, the sentence in place of the categories`() {
         val v = facesPageView(card, state(listed = false), now, paused = false)
-        assertEquals("現在拿不到卡面的清單。", v.unavailable)
+        assertEquals("現在無法載入卡面的清單。", v.unavailable)
         assertTrue(v.categories.isEmpty())
     }
 }
