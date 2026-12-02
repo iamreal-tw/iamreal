@@ -195,7 +195,11 @@ final class CardProofModel: ObservableObject {
         shown = Screen(step: .unavailable, blocks: [])
         screen = home()
         deps.reminders.observe { [weak self] in self?.redraw() }
-        deps.kept?.observe { [weak self] in self?.redraw() }
+        deps.kept?.observe { [weak self] in
+            // Forgotten, or gone from the server: its card's certificate is not told of any more.
+            if deps.kept?.proof == nil { deps.reminders.forgetCertificate() }
+            self?.redraw()
+        }
     }
 
     /// The home screen pulled down: what the kept island proof says now,

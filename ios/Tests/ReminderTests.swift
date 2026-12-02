@@ -65,7 +65,7 @@ final class ReminderTests: XCTestCase {
         XCTAssertEqual(store.kept, ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 1, 1)))
         // The next card proof goes back to the interval.
         now = Self.at(2026, 12, 31)
-        await reminders.cardProofDone()
+        await reminders.cardProofDone(validUntil: nil)
         XCTAssertEqual(store.kept?.next, Day(2027, 3, 25))
         XCTAssertEqual(notifier.scheduled.last, Moment(day: Day(2027, 3, 25), time: .evening))
     }
@@ -86,7 +86,7 @@ final class ReminderTests: XCTestCase {
         let reminders = reminders()
         await reminders.turnOn(interval: .weeks4, time: TimeOfDay(hour: 20, minute: 15))
         now = Self.at(2026, 12, 3)
-        await reminders.cardProofDone()
+        await reminders.cardProofDone(validUntil: nil)
         XCTAssertEqual(store.kept, ReminderSettings(interval: .weeks4, time: TimeOfDay(hour: 20, minute: 15), next: Day(2026, 12, 31)))
         XCTAssertEqual(notifier.scheduled.last, Moment(day: Day(2026, 12, 31), time: TimeOfDay(hour: 20, minute: 15)))
         // Not asked again.
@@ -95,7 +95,7 @@ final class ReminderTests: XCTestCase {
 
     func testACardProofSetsNothingWhileTheReminderIsOff() async {
         let reminders = reminders()
-        await reminders.cardProofDone()
+        await reminders.cardProofDone(validUntil: nil)
         XCTAssertNil(store.kept)
         XCTAssertEqual(notifier.scheduled, [])
         XCTAssertEqual(notifier.asked, 0)
@@ -138,7 +138,7 @@ final class ReminderTests: XCTestCase {
     func testTheReminderIsAskedAboutUntilAnswered() async {
         let first = reminders()
         XCTAssertTrue(first.ask)
-        await first.cardProofDone()
+        await first.cardProofDone(validUntil: nil)
         XCTAssertTrue(first.ask, "a card proof answers nothing")
         XCTAssertTrue(reminders().ask)
         var told = 0
@@ -171,7 +171,7 @@ final class ReminderTests: XCTestCase {
         pages.choose(.interval(.weeks4))
         XCTAssertNil(pages.schedule.expires)
         await reminders.turnOn(interval: .weeks12, time: .evening)
-        XCTAssertEqual(screens.home(reminders), HomeReminder(on: true, day: "2027-02-08", ask: false, expires: sentence))
+        XCTAssertEqual(screens.home(reminders), HomeReminder(on: true, day: Day(2027, 2, 8), ask: false, expires: sentence))
         // Its day came: no day, and nothing to hold the certificate against.
         now = Self.at(2027, 2, 9)
         XCTAssertEqual(screens.home(reminders), HomeReminder(on: true, day: nil, ask: false, expires: nil))

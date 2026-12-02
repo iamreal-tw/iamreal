@@ -177,7 +177,7 @@ struct ReminderScreens {
     func home(_ reminders: Reminders) -> HomeReminder {
         let day = reminders.comes ?? (reminders.ask ? reminders.offered.next : nil)
         return HomeReminder(
-            on: reminders.settings != nil, day: reminders.comes?.iso, ask: reminders.ask,
+            on: reminders.settings != nil, day: reminders.comes, ask: reminders.ask,
             expires: expires(day.flatMap(reminders.certificateEnds(before:))))
     }
 

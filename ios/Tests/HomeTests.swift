@@ -205,7 +205,7 @@ final class HomeTests: XCTestCase {
     }
 
     func testAProofKeptIsShownWithHowLongAgo() {
-        let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: HomeReminder(on: true, day: "2027-02-08")))
+        let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))
         guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
         XCTAssertEqual(kept.checked, "上次用自然人憑證確認：12 天前")
         XCTAssertFalse(kept.stale)
@@ -251,14 +251,14 @@ final class HomeTests: XCTestCase {
     }
 
     func testACertificateThatEndsFirstIsSaidOnce() {
-        for reminder in [HomeReminder(ask: true, expires: "E"), HomeReminder(on: true, day: "2027-02-08", expires: "E")] {
+        for reminder in [HomeReminder(ask: true, expires: "E"), HomeReminder(on: true, day: Day(2027, 2, 8), expires: "E")] {
             XCTAssertEqual(screens.home(Self.alice, state(reminder: reminder)).texts.filter { $0 == "E" }.count, 1)
         }
     }
 
     /// No island proof kept and the reminder on: its row is under the introduction; off, there is none, and nothing is asked.
     func testTheIntroductionHasTheReminderOnlyWhileItIsOn() {
-        let on = screens.home(nil, state(reminder: HomeReminder(on: true, day: "2027-02-08")))
+        let on = screens.home(nil, state(reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))
         XCTAssertEqual(Array(on.texts.suffix(2)), ["提醒我更新", "2027-02-08"])
         for reminder in [HomeReminder(), HomeReminder(ask: true)] {
             let off = screens.home(nil, state(reminder: reminder))

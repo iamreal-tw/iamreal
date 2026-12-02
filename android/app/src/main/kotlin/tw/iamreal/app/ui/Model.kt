@@ -423,6 +423,9 @@ internal class Model(
     /** Told of every card proof that is completed: the reminder comes again from today. */
     var onDone: (CardProof.Done) -> Unit = {}
 
+    /** Told when the phone keeps no island proof any more: forgotten, or gone from the server. */
+    var onForgotten: () -> Unit = {}
+
     /**
      * stops.report of a step that stopped: the feedback form, opened with the request ID the screen shows, if any
      * (design/copy/app.md, "意見回饋"). Set by the activity. Nothing else of the card proof goes with it.
@@ -1218,6 +1221,7 @@ internal class Model(
     private fun keptChanged() = main.post {
         kept = keptProofs.kept
         keptImage = keptProofs.image
+        if (kept == null) onForgotten()
         // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
         if (kept == null && hangFromHome) backFromHangFromHome()
     }
@@ -1264,6 +1268,7 @@ internal class Model(
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
         keptProofs.forget()
         kept = null
+        onForgotten()
         keptImage = null
         hangFromHome = false
         // Nor what the page of faces has, and the permit to change its face, in memory.

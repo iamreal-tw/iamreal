@@ -220,7 +220,7 @@ final class Reminders {
     /// the interval last chosen, from today. `validUntil`: the last day of
     /// its card's certificate, none when it is not known or the card has no
     /// account any more.
-    func cardProofDone(validUntil: Day? = nil) async {
+    func cardProofDone(validUntil: Day?) async {
         self.validUntil = validUntil
         guard let settings else { return }
         await set(ReminderSettings(interval: settings.interval, time: settings.time, next: settings.interval.after(today)))

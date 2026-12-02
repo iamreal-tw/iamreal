@@ -73,7 +73,6 @@ final class ReminderPages: ObservableObject {
     /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.
     func forgetKeptProof() {
         deps.kept?.forget()
-        deps.reminders.forgetCertificate()
     }
 
     var serviceName: String { deps.serviceName }

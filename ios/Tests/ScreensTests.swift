@@ -905,7 +905,7 @@ final class ScreensTests: XCTestCase {
             // store (AppEnvironment.storePage), which the development build does not have. And a phone without NFC.
             ("app-update-soon-phone", storeScreens.home(nil, Self.homeState(updateFrom: "2027-03-01"))),
             // The home screen with an island proof kept, 12 days after its card proof and 100 (app.md, 主畫面).
-            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: HomeReminder(on: true, day: "2027-02-08")))),
+            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))),
             // The first time back from a card proof: the reminder asked about, in the place of its row.
             ("app-home-ask-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true)))),
             ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),

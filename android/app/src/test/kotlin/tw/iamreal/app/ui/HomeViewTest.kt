@@ -74,6 +74,13 @@ class HomeViewTest {
     }
 
     @Test
+    fun `a certificate that ends before the reminder is said, asked about or on`() {
+        assertNull(on("2026-11-18").expires)
+        assertEquals("E", on("2026-11-18", reminder = off.copy(ask = true, expires = "E")).expires)
+        assertEquals("E", on("2026-11-18", reminder = off.copy(on = true, expires = "E")).expires)
+    }
+
+    @Test
     fun `without an island proof, the reminder's row only while it is on`() {
         assertNull(remindRowWithoutProof(app, off))
         assertNull("nothing is asked without an island proof", remindRowWithoutProof(app, off.copy(ask = true)))

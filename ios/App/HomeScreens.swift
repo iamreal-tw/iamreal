@@ -97,7 +97,7 @@ extension Screens {
     }
 
     private func remindRow(_ reminder: HomeReminder) -> HomeRow {
-        HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: reminder.on ? reminder.day : appCopy("home.remind_off"))
+        HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: reminder.on ? reminder.day?.iso : appCopy("home.remind_off"))
     }
 
     private func keptHome(_ kept: KeptProof, platform: Platform, state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
@@ -130,7 +130,7 @@ extension Screens {
         var ask: HomeAsk?
         if state.reminder.ask {
             ask = HomeAsk(
-                question: appCopy("home.remind_ask"), expires: state.reminder.expires,
+                question: appCopy("home.remind_ask"),
                 yes: Button(label: appCopy("reminder.turn_on"), action: .answerReminder(open: true)),
                 no: Button(label: appCopy("home.remind_no"), action: .answerReminder(open: false)))
         } else {

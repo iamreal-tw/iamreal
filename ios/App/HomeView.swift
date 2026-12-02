@@ -200,7 +200,7 @@ struct HomeRowsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(ask.question).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let expires = ask.expires { small(expires) }
+                    if let expires { small(expires) }
                     ButtonRow(firstOnRight: true) {
                         Parts.button(ask.yes.label, main: false) { perform(ask.yes.action) }
                         Parts.button(ask.no.label, main: false) { perform(ask.no.action) }

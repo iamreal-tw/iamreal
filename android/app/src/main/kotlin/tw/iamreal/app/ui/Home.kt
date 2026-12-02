@@ -280,8 +280,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 @Composable
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
-    val reminder = r.home
-    val view = homeView(a, m.copy, kept, taiwanToday(), reminder, m.site, paused = m.paused)
+    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused)
     val act = { action: HomeAction ->
         when (action) {
             HomeAction.SHARE -> {
@@ -324,8 +323,11 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Rule()
                 for (row in view.rows) HomeRowLine(row) { act(row.action) }
-                val ask = view.ask
-                if (ask != null) AskReminder(ask, reminder.expires, r::answerAsk) else reminder.expires?.let { Small(it, Modifier.padding(top = 10.dp).testTag("home-expires"), colour = Colours.text) }
+                if (view.ask != null) {
+                    AskReminder(view.ask, view.expires, r::answerAsk)
+                } else {
+                    view.expires?.let { Small(it, Modifier.padding(top = 10.dp).testTag("home-expires"), colour = Colours.text) }
+                }
             }
         }
     }

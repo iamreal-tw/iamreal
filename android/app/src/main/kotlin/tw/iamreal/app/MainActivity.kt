@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         val reminder = reminder(applicationContext)
         // A card proof completed: the reminder that is on comes again from today.
         model.onDone = { done -> reminder.cardProofDone(done.validUntil.takeIf { done.accounts.isNotEmpty() }) }
+        model.onForgotten = { reminder.forgetCertificate() }
         // The system forgets alarms when the app is stopped by force: set again whenever the app opens.
         Phone.reminders(applicationContext).rearm(Phone.now())
         val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -187,10 +188,7 @@ class MainActivity : ComponentActivity() {
                                     model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
-                                    forget = {
-                                        model.forgetKept()
-                                        reminder.forgetCertificate()
-                                    },
+                                    forget = { model.forgetKept() },
                                 ),
                             )
                             Screen.SCHEDULE -> ScheduleScreen(reminder, pickers, serviceName)
@@ -241,6 +239,12 @@ class MainActivity : ComponentActivity() {
         reminder(applicationContext).refresh()
     }
 
+    /** The shade of the notifications closed, where "一週後再提醒我" may have been pressed: the app was in front all along. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) reminder(applicationContext).refresh()
+    }
+
     override fun onPause() {
         wiring(applicationContext).front?.paused(this)
         super.onPause()
@@ -260,7 +264,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
-     * the screens after the submission, and from step 6 opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
+     * the screens after the submission, and from step 6 or the page of faces opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
      * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
      * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).
@@ -275,6 +279,7 @@ class MainActivity : ComponentActivity() {
         // As their last button does: a withdrawal is told above the home screen.
         if (model.step.submitted) model.finish()
         if (model.hangFromHome) model.backFromHangFromHome()
+        if (model.facesPage && model.step == Step.HOME) model.closeFaces()
     }
 
     /** Told whether the app may notify, once the system has asked: the one waiting for it. */

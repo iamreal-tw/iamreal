@@ -126,9 +126,9 @@ class ReminderModelTest {
         // In memory only: the app opened again does not know it.
         assertFalse(storage.values.values.any { "2027-01-15" in it })
         assertNull(opened().home.expires)
-        // The card proof of another card, or one that withdrew everything: not this certificate any more.
         r.forgetCertificate()
         assertNull("the phone forgot the island proof", r.home.expires)
+        // The card proof of another card, or one that withdrew everything: not this certificate any more.
         r.cardProofDone(LocalDate.parse("2029-01-15"))
         assertNull(r.home.expires)
     }

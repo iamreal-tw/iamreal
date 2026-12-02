@@ -131,7 +131,7 @@ enum Home: Equatable {
     /// The rows under the buttons, in their order: each label, and the value after it.
     var rowTexts: [String] {
         guard case .kept(let kept) = self else { return [] }
-        return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.ask == nil ? kept.expires.map { [$0] } ?? [] : [])
+        return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
     }
 
     /// Under the introduction's questions: the reminder's row, while it is on.
@@ -204,7 +204,7 @@ struct HomeRow: Equatable {
 /// that ends before it.
 struct HomeReminder: Equatable {
     var on = false
-    var day: String?
+    var day: Day?
     var ask = false
     var expires: String?
 }
@@ -213,11 +213,10 @@ struct HomeReminder: Equatable {
 /// (#736, 定了的, 5). Neither button is the screen's main one.
 struct HomeAsk: Equatable {
     var question: String
-    var expires: String?
     var yes: Button
     var no: Button
 
-    var texts: [String] { [question] + (expires.map { [$0] } ?? []) + [yes.label, no.label] }
+    var texts: [String] { [question, yes.label, no.label] }
 }
 
 /// "你的島民證明" and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面):

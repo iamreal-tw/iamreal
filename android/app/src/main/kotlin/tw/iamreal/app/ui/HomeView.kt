@@ -23,7 +23,7 @@ internal data class HomeAsk(val question: String, val yes: String, val no: Strin
 /**
  * The home screen of a phone that keeps an island proof (design/copy/app.md, "主畫面", "有島民證明時"): the line of the
  * last card proof, amber ([stale]) over three months; the main button; the rows under it, and the question in the place of
- * the reminder's ([ask]); what sharing posts; what a screen reader is told of the card, and the card's page it opens.
+ * the reminder's ([ask]), and under either that the certificate [expires] before the reminder; what sharing posts; what a screen reader is told of the card, and the card's page it opens.
  */
 internal class HomeView(
     val checked: String,
@@ -31,6 +31,7 @@ internal class HomeView(
     val main: HomeRow,
     val rows: List<HomeRow>,
     val ask: HomeAsk?,
+    val expires: String?,
     val shared: String,
     val cardTold: String,
     val page: String,
@@ -78,6 +79,7 @@ internal fun homeView(
         // 換一張卡面 is the first of the rows, after sharing when sharing is one of them (design/copy/app.md, "有島民證明時").
         rows = (if (paused) listOf(faces) else if (stale) listOf(share, faces) else listOf(faces, update)) + rest,
         ask = if (reminder.ask) HomeAsk(app.say("home.remind_ask"), yes = app.say("reminder.turn_on"), no = app.say("home.remind_no")) else null,
+        expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
         cardTold = app.say("home.card_told", "account" to account),
