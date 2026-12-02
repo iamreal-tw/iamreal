@@ -788,7 +788,12 @@ describe("why a proof", () => {
     // One example post, its avatars and the grey bars of its accounts hidden from a screen reader; the question right under it.
     assert.equal(main.split('<figure class="post"').length - 1, 1);
     const post = main.slice(main.indexOf('<figure class="post"'), main.indexOf("</figure>", main.indexOf('<figure class="post"')));
-    for (const drawn of post.match(/<span class="(?:avatar|who)"[^>]*>/g)!) assert.match(drawn, /aria-hidden="true"/);
+    const drawn = post.match(/<span class="(?:avatar a\d+|who)"[^>]*>/g)!;
+    for (const d of drawn) assert.match(d, /aria-hidden="true"/);
+    // An avatar of its own for the author and for each comment: none of the comments has the author's.
+    const avatars = drawn.filter((d) => d.includes("avatar"));
+    assert.equal(avatars.length, 4);
+    assert.equal(new Set(avatars).size, 4);
     assert.equal(post.match(/<span class="who"/g)!.length, 3, "a grey bar for the account of each of the three comments");
     // The figure: told in one sentence, the drawing hidden; three threads of six comments, the small cards in one, three and five of them, faces only.
     const figure = main.slice(main.indexOf('<figure class="grow"'), main.indexOf("</figure>", main.indexOf('<figure class="grow"')));
@@ -798,6 +803,11 @@ describe("why a proof", () => {
     assert.deepEqual(threads.map((t) => firstMatch(/<p class="label">([^<]*)<\/p>/, t)), block("why.md", "3. ", 2).slice(0, 3));
     assert.deepEqual(threads.map((t) => t.split("<li>").length - 1), [6, 6, 6]);
     assert.deepEqual(threads.map((t) => t.split("face-only").length - 1), [1, 3, 5]);
+    // The same six accounts in each thread, an avatar of its own each: which comment has a card changes nothing of them.
+    const rows = threads.map((t) => [...t.matchAll(/<li><span class="avatar a(\d+)" aria-hidden="true"><\/span>/g)].map((m) => m[1]));
+    assert.equal(new Set(rows[0]).size, 6);
+    assert.deepEqual(rows[1], rows[0]);
+    assert.deepEqual(rows[2], rows[0]);
     assert.doesNotMatch(figure, /<p class="card-|@/, "the small cards have no words");
     // Three boxes: now in a solid frame, the two still to come dashed.
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);

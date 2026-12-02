@@ -50,15 +50,14 @@ record is or how it is verified. It can change without invalidating records.
   `config` answers `503` `busy` too, when it carries the mark of a card
   proof's start and too many card proofs started in this minute (`config`,
   below).
-- **The server keeps a connection log of two kinds of request, and of no
-  other** (ADR-0022): a submission of a record (`POST /api/v1/records`),
-  and a like (`POST /api/v1/likes`), that carried a challenge the
-  server issued and that it counted towards the challenge's five (under
-  `records`: "a submission counts once the challenge passed the first
-  look"). Of a like the entry holds less, and nothing of the body:
-  [`likes.md`](likes.md), "What the server keeps of a like". For
-  each submission of a record it keeps one entry, for 31 days, after which
-  the entry is deleted:
+- **The server keeps a connection log of one kind of request, and of no
+  other** (ADR-0022): a submission of a record (`POST /api/v1/records`)
+  that carried a challenge the server issued and that it counted towards
+  the challenge's five (under `records`: "a submission counts once the
+  challenge passed the first look"). A like (`POST /api/v1/likes`) is not
+  logged at all, accepted or not: [`likes.md`](likes.md), "What the server
+  keeps of a like". For each submission of a record it keeps one entry, for
+  31 days, after which the entry is deleted:
   - the request ID, the time, the HTTP status answered, the IP address the
     request came from, the country code and the AS number of that address,
     and the card proof device ID if the request carried one (`device_id`,
