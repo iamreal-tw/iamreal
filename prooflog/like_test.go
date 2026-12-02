@@ -468,7 +468,7 @@ func TestCountLikes(t *testing.T) {
 		l("B", "2026-12-01"), l("B", "2026-12-02"), // D − 30 and D − 29
 		l("C", "2026-12-31"), // invalid
 		l("D", "2027-01-05"), // after D
-		l("E", "2026-11-30"), // only before the 30 dates
+		l("E", "2026-12-01"), // only D − 30, before the 30 dates
 	}
 	valid, invalid := prooflog.LikeResult{Valid: true}, prooflog.LikeResult{Reason: prooflog.CodeProof}
 	results := []prooflog.LikeResult{valid, valid, valid, valid, invalid, valid, valid}

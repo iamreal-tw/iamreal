@@ -2854,7 +2854,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/api.test.ts` | `challenges`、`card-state`、`config` 和 `/api/` 的外框，整個 Worker 在本機的 workerd 裡 |
 | `test/records.test.ts`、`test/records.ts` | `records` 的每個錯誤代碼和先後順序、題目、清冊、午夜、`201` 的內容（Go 的舊後端的 `api_test.go` 的案例），用只看第一個位元組的驗證器 |
 | `test/ballots.test.ts` | `ballots` 的每個錯誤代碼、新的一票和改票、一天的上限、收票前後證明紀錄不變、表的一列和連線紀錄的一筆各有哪些欄位，用只看第一個位元組的驗證器 |
-| `test/ballots-real.test.ts` | 帶真的證明的選票（`cmd/iamreal-verify/testdata/ballots/`）從題目走到表裡；換了卡面、匿名編號或題目的同一份證明是 `proof`，過卡的證明當選票也是 |
+| `test/ballots-real.test.ts` | 帶真的證明的選票（`test/retired/ballots/`）從題目走到表裡；換了卡面、匿名編號或題目的同一份證明是 `proof`，過卡的證明當選票也是 |
 | `test/records-real.test.ts` | `cmd/iamreal-verify/testdata/card-proofs/` 的十三份真的證明，從鏡像抓清冊、發題目走到寫入，用部署的那一個驗證器；寫出來的證明紀錄公布之後，Go 建出來的 `iamreal-verify` 配原生的 `bb` 獨立驗證通過（這一項要設 `IAMREAL_BB`、要有 `go`） |
 | `test/records-storage.test.ts` | 同時送出時序號連續、每筆之間重啟、寫到一半失敗、`paused`、`spec/vectors/record-rules.json` 配 Durable Object 的儲存 |
 | `test/rebuild.test.ts` | 從證明紀錄重建：重算的和原本的相同、改壞的一列修回來、跨 1,000 筆中斷後接著做、R2 的檔被改過或不是指紋檔那一行的證明紀錄時不換表、空的物件從 R2 重建、換完重寫卡片狀態檔、用設定值觸發而且只在停止收過卡時；`test/publication-verify.test.ts` 在 Go 獨立驗證之前也重建一次 |

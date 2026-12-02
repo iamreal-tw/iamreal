@@ -80,7 +80,7 @@ pnpm test
 - 場合字串不是水啦場合字串的水啦紀錄，任何一行都讀不出來
 - 重算的邊界：題目的日期是重算日期往前第 29 天的算最近、第 30 天的不算；重算日期之後的日期也算
 - 寫不出來的數字檔：不是日期、不是這一種水啦紀錄的水啦場合字串、水啦紀錄沒照場合字串排或重複、沒有任何一行的水啦紀錄、最近的比喊過的多、喊過的比行數多、檔案的數目或檔名和行數對不上
-- Go 和 Rust 還沒有實作水啦，現在讀 `like.json`、`faces`、`like_scopes` 的只有這裡。它們還留著每月票選的選票（`verifier/`、`prooflog/`、`cmd/iamreal-verify/`、`device-core/`），測試讀各自目錄裡那一份已經從 `spec/vectors/` 拿掉的標準答案（`verifier/testdata/retired/`、`device-core/retired-vectors/`），改成水啦時一起刪掉
+- Go（`verifier/`、`prooflog/`、`cmd/iamreal-verify/`）也讀 `like.json`、`faces`、`like_scopes`。Rust 還沒有實作水啦，還留著每月票選的選票（`device-core/`），測試讀它目錄裡那一份已經從 `spec/vectors/` 拿掉的標準答案（`device-core/retired-vectors/`），改成水啦時一起刪掉
 - 標準答案由 `test/generate/like.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/like.ts`），它也寫 `scope.json` 裡卡面的代號和水啦場合字串的案例。每一案收不收、原因、每一行有效或無效、水啦紀錄檔的順序、每個日期的兩個數字是手寫的，寫檔前用 `src/` 算一次，有一案不同就不寫；雜湊、水啦碼和每一行是算出來的。`like-inputs.json`（簽過水啦場合字串和水啦碼的測試卡片，給裝置算真的證明）由 `web/test/generate/like-inputs.ts` 寫出
 
 `test/card-state-file.test.ts`：

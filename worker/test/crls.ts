@@ -65,12 +65,13 @@ function issuersIn(directory: string): IssuerKey[] {
 export const cardProofIssuers = (): IssuerKey[] => issuersIn(CARD_PROOF_TESTDATA);
 
 /**
- * Where cmd/iamreal-verify/testdata/ballots/ is: four ballots with real
- * proofs in the test vote scope of 2026-12, the CRLs they were made
- * against, and the public halves of its own two throwaway keys
- * (cmd/iamreal-verify/testdata/README.md, "卡面票選").
+ * Where test/retired/ballots/ is: four ballots with real proofs in the test
+ * vote scope of 2026-12, the CRLs they were made against, and the public
+ * halves of its own two throwaway keys (the README.md there). The Go
+ * command counts likes instead (#796); this copy stays until the back end
+ * takes likes (#798).
  */
-export const BALLOT_TESTDATA = join(WORKER_DIR, "..", "cmd", "iamreal-verify", "testdata", "ballots");
+export const BALLOT_TESTDATA = join(WORKER_DIR, "test", "retired", "ballots");
 
 /** The issuer keys of that directory. */
 export const ballotIssuers = (): IssuerKey[] => issuersIn(BALLOT_TESTDATA);

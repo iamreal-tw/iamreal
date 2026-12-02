@@ -1,6 +1,5 @@
 // Ballots with real proofs, through the verifier the deployed Worker has
-// (cmd/iamreal-verify/testdata/ballots/, described in the README.md beside
-// it, "卡面票選"): the back end issues the challenge a ballot was made for,
+// (test/retired/ballots/, described in the README.md there): the back end issues the challenge a ballot was made for,
 // verifies its proof with the ballot code it computes itself, and keeps it;
 // the same proof with anything else of the ballot changed is `proof`, and
 // so is the proof of a card proof sent as a ballot. Nothing here stands in
