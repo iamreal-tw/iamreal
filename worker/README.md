@@ -935,7 +935,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 - 只收 `GET`、`HEAD`，其他的方法回 `405`。不轉址，不看 User-Agent，不設 cookie。快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。測試網站上每個回應帶 `X-Robots-Tag: noindex`。
 - **其他主機（`test.iamreal.tw`、本機的 `localhost`）照舊**：兩個檔是找不到的頁面，`404`。所以 `test.iamreal.tw` 上的連結（第 6 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
 - **兩個檔不放 Static Assets**：Static Assets 不分主機，放了 `test.iamreal.tw` 也會送。反過來，Static Assets 的檔案在 app 網域上照樣由 Cloudflare 直接送、不跑 Worker：沒裝 app 時的那一頁用的 `/pages.css`、`/fonts/…`、`/favicon.ico` 靠這一點；`/proof` 在 app 網域上打開的也是過卡的頁面，但它問 `/api/` 拿到的是沒裝 app 時的那一頁，走不下去；`site/_redirects` 的轉址（`/proof/` 等）也照樣轉。所以「其他路徑都是沒裝 app 時的那一頁」不包括這些檔的路徑（`wrangler.jsonc` 的 `run_worker_first` 列的那些）：要讓它們也分主機，Worker 得先跑、再讀 Static Assets 的檔，那就要給 Worker 讀檔的 binding，這是 [Static Assets](#static-assets) 刻意不給的。QR code 和按鈕都只連 `/`。
-- **不問任何 Durable Object，不算照 IP 的上限**：這裡的回答不讀證明紀錄，Apple 的 CDN 和 Google 的驗證從少數幾個 IP 來抓。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](#維護者的說明)）。不送使用統計（#527）。
+- **不問任何 Durable Object，不算照 IP 的上限**：這裡的回答不讀證明紀錄，Apple 的 CDN 和 Google 的驗證從少數幾個 IP 來抓。整個 zone 的 WAF 限流規則照樣算，資料網域的目錄底下的路徑除外（[維護者的說明](#維護者的說明)）。不送使用統計（#527）。
 - 設定格式不對時，app 網域的每個請求回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"app_domain","where":"settings",…}`；網站照常。沒有設定 `APP_DOMAIN` 時，這個主機只是網站的另一個名字。
 
 ### 設定和部署前的檢查
@@ -1662,15 +1662,16 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 
 **一、WAF 的那一條限流規則（平時開著）**
 
-- 在哪裡：zone `iamreal.tw` → Security → Security rules，規則的編輯頁網址是 `…/security/security-rules/rate-limiting-rules/<id>`（[rate limiting rules](https://developers.cloudflare.com/waf/rate-limiting-rules/)）。Free 方案只有 1 條、計算期間 10 秒。（原本寫的是 Security → WAF → Rate limiting rules；2026-12-02 開那個位置會轉到 Security rules。）
+- 在哪裡：zone `iamreal.tw` → Security → Security rules，規則的編輯頁網址是 `…/security/security-rules/rate-limiting-rules/<id>`（[rate limiting rules](https://developers.cloudflare.com/waf/rate-limiting-rules/)）。Free 方案只有 1 條、計算期間 10 秒。（原本寫的是 Security → WAF → Rate limiting rules；2026-12-02 開啟原本的位置時，會轉到 Security rules。）
 - 名稱：`Per IP: Worker paths (API and pages)`
 - 比對哪些請求：會跑到 Worker 的每個路徑（介面和頁面），也就是 Static Assets 直接送的檔和資料網域的目錄以外的：
   ```
   not (http.request.uri.path in {"/copy.js" "/count.js" "/demo.js" "/favicon.ico" "/feedback.js" "/og-image.png" "/pages.css" "/proof"} or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/proof/") or starts_with(http.request.uri.path, "/proof-log/") or starts_with(http.request.uri.path, "/crl/") or starts_with(http.request.uri.path, "/connection-log/") or starts_with(http.request.uri.path, "/count-events/") or starts_with(http.request.uri.path, "/count-totals/") or starts_with(http.request.uri.path, "/feedback/") or starts_with(http.request.uri.path, "/summary/") or starts_with(http.request.uri.path, "/faces/"))
   ```
 - **整個 zone 都算**：Free 方案的限流規則只能比對路徑，沒有主機名稱（[availability](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) 的表：Free 只有 Path、Verified Bot，2026-11-27 讀的）。所以這條規則套在 `test.iamreal.tw`、`test-data.iamreal.tw`，和之後的 `iamreal.tw`、`data.iamreal.tw`：正式網站接上來時自動涵蓋，不用改規則。（原本的步驟寫「主機是 `test.iamreal.tw`（正式上線後加 `iamreal.tw`）」，這個方案做不到。）
-- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`、`/faces/`，免得獨立驗證的工具一次下載很多檔、外掛每天下載宣告總覽、客戶端和任何人讀卡面的清單和圖檔時被擋。`/faces/` 是 2026-12-02 上架第一批卡面時加的（[卡面的清單](#卡面的清單)）。**資料網域多一個目錄時，要加進這條規則的排除**
-- **網站上跑 Worker 的路徑不能用和資料網域相同的前綴**：規則不分主機，排除了資料網域的目錄，網站上同一個前綴的路徑也不算進次數，只剩 Worker 裡照 IP 的那一層，而那一層擋不住每次開新連線的來源（上面「這個綁定的性質」）。所以島民證明頁的卡面圖和縮圖在網站的 `/face-img/`，不在 `/faces/`（[#810](https://github.com/iamreal-tw/iamreal/issues/810)）。現在網站上有名字的路徑都不在這些前綴底下（「所有島民證明」頁是 `/proof-log`、意見回饋頁是 `/feedback`，都沒有斜線，照樣算）；網站上這些前綴底下的任何路徑都是「找不到」的頁面（`404`）：跑 Worker、不讀證明紀錄的物件和儲存桶，只算在 Worker 裡照 IP 的「頁面」那一類。網站要加跑 Worker 的路徑時，先對一次這份清單
+- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`、`/faces/`，免得獨立驗證的工具一次下載很多檔、外掛每天下載宣告總覽、任何人讀卡面的清單檔和圖檔時被擋。`/faces/` 是 2026-12-02 上架第一批卡面時加的（[卡面的清單](#卡面的清單)）。**資料網域多一個目錄時，要加進這條規則的排除**
+- **網站上跑 Worker 的路徑不能用和資料網域相同的前綴**：規則不分主機，排除了資料網域的目錄，網站上同一個前綴的路徑也不算進次數，只剩 Worker 裡照 IP 的那一層，而那一層擋不住每次開新連線的來源（上面「這個綁定的性質」）。所以島民證明頁的卡面圖和縮圖在網站的 `/face-img/`，不在 `/faces/`（[#810](https://github.com/iamreal-tw/iamreal/issues/810)）。現在網站上有名字的路徑都不在這些前綴底下（「所有島民證明」頁是 `/proof-log`、意見回饋頁是 `/feedback`，都沒有斜線，照樣算）；網站上這些前綴底下的任何路徑，`GET` 和 `HEAD` 都是「找不到」的頁面（`404`）：跑 Worker、不讀證明紀錄的物件和儲存桶，只算在 Worker 裡照 IP 的「頁面」那一類（其他方法回 `405`，不算）。網站要加跑 Worker 的路徑時，先對照上面資料網域的目錄排除
+- **同一個 zone 的其他網域也落在這些前綴底下**：app 網域除了 `/.well-known/` 以外的每個路徑都回同一頁（測試網站是沒裝 app 時的那一頁，正式網站是 `404`，[app 網域](#app-網域)），所以 `/faces/…`、`/crl/…` 這類路徑也跑 Worker；那一頁不讀證明紀錄的物件和儲存桶，但 app 網域沒有 Worker 裡照 IP 的那一層，落在這些前綴底下的請求兩層都不算。管理後台的網域先檢查 Cloudflare Access 的登入，沒有登入的請求回 `403`。之後同一個 zone 再加跑 Worker 的網域（例如 ADR-0043 的設計師後台）時，也先對照這份排除
 - **Static Assets 的檔排除**：`/proof` 和它底下的檔、`/pages.css`、`/copy.js`、`/count.js`、`/demo.js`、`/feedback.js`、`/fonts/`、`/favicon.ico`、`/og-image.png`。`site/` 多一個不跑 Worker 的檔時（[Static Assets](#static-assets)），也加進排除，不然那個檔的請求也算進這條規則的次數
 - 照什麼算：IP，完整的位址（Free 方案只能照 IP；IPv6 的 /64 由 Worker 那一層管）
 - 上限：**每 10 秒 100 次**；動作 Block，擋 10 秒（Free 方案的選項）
@@ -2178,7 +2179,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 ### 畫在頁面和預覽圖上
 
-- **島民證明頁**：卡面是一個 `<img>`，網址是本網站的 `/face-img/<SHA-256>.png`（不和資料網域的 `faces/` 同一個前綴，[維護者的說明](#維護者的說明)；舊的 `/faces/<SHA-256>.png` 在網站上是 `404`），由 Worker 從資料網域的儲存桶讀出寬 1200 像素的那一份送出。不直接連到資料網域，訪客頁面的 `Content-Security-Policy` 就維持 `img-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。網址裡的 SHA-256 是原圖的，同一個網址的內容不會變，所以快取一年；儲存桶裡沒有這個檔時回 `404`。這個請求算在照 IP 的「頁面」那一類。卡上的字、記號和它們的位置，和程式畫的那一張卡面的卡是同一份標記，只有最下面那一層換成圖
+- **島民證明頁**：卡面是一個 `<img>`，網址是本網站的 `/face-img/<SHA-256>.png`（不和資料網域的 `faces/` 用同一個前綴，[維護者的說明](#維護者的說明)；舊的 `/faces/<SHA-256>.png` 在網站上是 `404`），由 Worker 從資料網域的儲存桶讀出寬 1200 像素的那一份送出。不直接連到資料網域，訪客頁面的 `Content-Security-Policy` 就維持 `img-src 'self'`（[頁面送的標頭](#頁面送的標頭)）。網址裡的 SHA-256 是原圖的，同一個網址的內容不會變，所以快取一年；儲存桶裡沒有這個檔時回 `404`。這個請求算在照 IP 的「頁面」那一類。卡上的字、記號和它們的位置，和程式畫的那一張卡面的卡是同一份標記，只有最下面那一層換成圖
 - **卡面的名稱和署名**（#733）：島民證明頁在卡（和琥珀色那一行）的正下方寫一行「卡面：名稱　繪：署名」（`design/copy/proof-page.md` 第 1 段「署名」），名稱和署名照清單寫。署名的連結只用清單裡的那一個，而且必須是上架時接受的網址（`src/face-list.ts` 的 `isCreditUrl`），在新分頁打開、不帶來源（`rel="noopener noreferrer"`）；清單裡的卡面沒有署名的連結時，署名是一般的字。程式畫的那一張卡面沒有這一行。預覽圖上不寫這一行。
 - **字後面的漸層**（#687「定了的」第 13 點）：卡面設成要加時，圖和字中間多一層，兩個漸層是 `design/tokens.json` 的 `--card-shade-light`、`--card-shade-dark`，和 [`src/pages/proof-card.ts`](src/pages/proof-card.ts) 的 `SHADES` 是同一組數字（`test/face-card.test.ts` 比對）。白色字的卡面用深色的漸層，墨色字的卡面用白色的漸層
 - **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`src/pages/card-image.ts` 的 `REVERSED_MARK`；`design/tokens.json` 的 `--mark-light-*`）
@@ -2242,10 +2243,10 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 3. 在「上架一張卡面」逐張上傳：選圖檔，填代號（定了不能改）、名稱、署名（第一批是「島民證明提供」），選字的顏色和加不加漸層（第一批都加），授權選「程式庫的授權」，政治類選「不是」，勾分類，按「上架」
 4. 不合格時頁面會說是哪一項。對比不到 4.5:1 的，頁面列出是哪一塊、量到多少；換字的顏色或換圖之後再上傳一次。沒有上架成功的卡面不佔用代號（唯一的例外見[公開的清單檔](#公開的清單檔)最後一段）
 5. 十張都上架之後，在「預設的卡面」填白色海棠花玻璃那一張的代號，在「你的島民證明那一排」填要顯示的代號和順序
-6. 每個分類有一欄「卡面的代號，照顯示的順序，用空白隔開」：上架時勾了這個分類的卡面照上架的先後排在裡面。要換順序就改這一欄，按「存這個分類」；每一張卡面都要至少在一個分類裡，拿掉之後沒有分類的卡面時存不進去
+6. 每個分類有一欄「卡面的代號，照顯示的順序，用空白隔開」：上架時勾了這個分類的卡面照上架的先後排在裡面。要換順序就改這一欄，按「存這個分類」；每一張卡面都要至少在一個分類裡：改完之後，如果有卡面不在任何分類裡，就無法儲存
 7. 測試網站和正式網站各有自己的清單，兩邊各做一次
 
-上架之前要在 Cloudflare 上確認的事項（這張票沒有動任何設定）：整個 zone 的 WAF 限流規則對資料網域的排除要加上 `/faces/`（2026-12-02 加了；網站上的卡面圖因此換到 `/face-img/`，[維護者的說明](#維護者的說明)）；資料網域的儲存桶沒有會刪除 `faces/` 的生命週期規則。
+上架之前要在 Cloudflare 上確認的事項（#723 的程式沒有動任何設定，由維護者在儀表板做）：整個 zone 的 WAF 限流規則對資料網域的排除要加上 `/faces/`（維護者 2026-12-02 加了；網站上的卡面圖因此換到 `/face-img/`，[維護者的說明](#維護者的說明)）；資料網域的儲存桶沒有會刪除 `faces/` 的生命週期規則。
 
 ## 一天的上限
 
