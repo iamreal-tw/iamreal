@@ -82,6 +82,8 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 ## 完成的定義
 
+PR 的說明要寫出它關的票（`Closes #N`、`Fixes #N`、`Resolves #N`）或只是相關的票（`Refs #N`）；一個都沒有，`pr-description` 檢查失敗，合併後票也不會自動關。
+
 PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果：
 
 - `go build ./...`、`go vet -tags iamrealtest ./...`、`gofmt -l .`
