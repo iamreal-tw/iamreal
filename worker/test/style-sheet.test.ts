@@ -109,10 +109,13 @@ test("how to check a proof is laid out in ink, text, secondary, line, soft, the 
   assert.ok(rules.length > 10, "the sheet lays the page out");
   const colours = new Set(rules.flatMap((m) => [...m[2]!.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((v) => v[1]!)).filter((name) => !/^--(font|size|weight|leading|gutter|section|column|max|measure|button|radius|min|focus|dot-pitch)/.test(name)));
   assert.deepEqual([...colours].filter((c) => !["--bg", "--ink", "--text", "--mute", "--line", "--soft", "--mark"].includes(c)), []);
-  // The highlighter yellow is the words to look at in a picture, and nothing outside one (DESIGN.md, `--mark`).
+  // The highlighter yellow is the words to look at in a picture, and nothing outside one (DESIGN.md, `--mark`); but
+  // for the one other thing drawn in it, the chip of the card in the picture of the home page's step 1 (home.md, 三個步驟).
+  const CHIP = "body.home .card-phone .chip";
   const yellow = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /var\(--mark\)/.test(m[2]!)).map((m) => m[1]!.trim());
   assert.ok(yellow.length > 0, "the words to look at are on the highlighter yellow");
-  for (const selector of yellow) for (const one of selector.split(",")) assert.match(one.trim(), /\.sketch\b.*\bmark$/, `${one.trim()} uses the highlighter yellow`);
+  assert.equal(yellow.filter((selector) => selector === CHIP).length, 1, "the chip, in one rule");
+  for (const selector of yellow.filter((selector) => selector !== CHIP)) for (const one of selector.split(",")) assert.match(one.trim(), /\.sketch\b.*\bmark$/, `${one.trim()} uses the highlighter yellow`);
   assert.ok(colours.has("--ink"), "its lines and headings are in ink");
   assert.ok(colours.has("--soft"), "the pictures are on the soft grey");
 });

@@ -1118,6 +1118,161 @@ body.home .fan .front {
   transform: rotate(-2deg);
 }
 
+/* A card thrown off the deck leaves the section's side, and the page is no wider for it. */
+body.home .tally {
+  overflow-x: clip;
+}
+
+/* Without the deck's script (site/deck.js): the first three cards fanned out, the rest and the empty card not shown. */
+body.home .fan .cards > div:nth-child(n + 4),
+body.home .fan .next {
+  display: none;
+}
+
+/*
+ * With it, a deck: the cards are of one size and lie at three places and
+ * angles in turn, so that a card is hidden wholly by the one three above it.
+ * The top one is dragged; let go far enough it flies off (.left-off,
+ * .right-off), nothing under it moves, and the edge of the card that it hid
+ * shows. Under the last is the empty card with the button (.next), at the
+ * first place, hidden the same way until the cards over it are gone.
+ */
+body.home .fan.deck .stack {
+  display: grid;
+  place-items: center;
+  padding: 4% 0 12%;
+}
+
+body.home .fan.deck .cards {
+  z-index: 1;
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: auto;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+body.home .fan.deck .cards > div {
+  position: relative;
+  display: block;
+  grid-area: 1 / 1;
+  inset: auto;
+  width: 77%;
+  max-width: 380px;
+  padding: 0;
+  pointer-events: none;
+  transition:
+    transform 0.32s cubic-bezier(0.3, 0.7, 0.3, 1),
+    opacity 0.32s ease,
+    visibility 0s;
+}
+
+body.home .fan.deck .cards > div:nth-child(1) {
+  z-index: 8;
+  transform: translate(0, 0) rotate(-2deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(2) {
+  z-index: 7;
+  transform: translate(7%, 7%) rotate(5deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(3) {
+  z-index: 6;
+  transform: translate(-7%, 9%) rotate(-7deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(4) {
+  z-index: 5;
+  transform: translate(0, 0) rotate(-2deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(5) {
+  z-index: 4;
+  transform: translate(7%, 7%) rotate(5deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(6) {
+  z-index: 3;
+  transform: translate(-7%, 9%) rotate(-7deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(7) {
+  z-index: 2;
+  transform: translate(0, 0) rotate(-2deg);
+}
+
+body.home .fan.deck .cards > div.top {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+body.home .fan.deck .cards > div.drag {
+  transition: none;
+  cursor: grabbing;
+}
+
+body.home .fan.deck .cards > div.gone {
+  z-index: 20;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    transform 0.32s cubic-bezier(0.3, 0.7, 0.3, 1),
+    opacity 0.32s ease,
+    visibility 0s 0.32s;
+}
+
+body.home .fan.deck .cards > div.left-off {
+  transform: translate(-140%, -10%) rotate(-24deg);
+}
+
+body.home .fan.deck .cards > div.right-off {
+  transform: translate(140%, -10%) rotate(24deg);
+}
+
+body.home .fan.deck.empty .cards {
+  pointer-events: none;
+}
+
+body.home .fan.deck .next {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  width: 77%;
+  max-width: 380px;
+  aspect-ratio: var(--card-ratio);
+  border: 2px dashed var(--you);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  font-family: var(--font-display);
+  font-size: var(--size-h3);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+  text-align: center;
+  transform: translate(0, 0) rotate(-2deg);
+}
+
+body.home .fan.deck .example {
+  text-align: center;
+}
+
+body.home .fan.deck.empty .example {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.home .fan.deck .cards > div,
+  body.home .fan.deck .cards > div.gone {
+    transition: none;
+  }
+}
+
 body.home .fan .example {
   margin-top: 18px;
   font-size: var(--size-small);
@@ -1199,52 +1354,38 @@ body.home .get .draw {
   background: var(--soft);
 }
 
-/* 1: the red citizen digital certificate, and a phone with the arcs of the reading. */
-body.home .card-phone {
-  gap: 10px;
+/* 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate, the arcs of the reading beside them (home.ts, CARD_PHONE). */
+body.home .card-phone svg {
+  height: 88%;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 body.home .card-phone .id-card {
-  width: 62px;
-  height: 40px;
-  border-radius: 5px;
-  background: var(--you);
-  transform: rotate(-6deg);
+  fill: var(--you);
+  stroke: none;
 }
 
-body.home .card-phone .phone {
-  position: relative;
-  width: 36px;
-  height: 64px;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  background: var(--bg);
+body.home .card-phone .chip {
+  fill: var(--mark);
+  stroke: none;
 }
 
-body.home .card-phone .phone i {
-  position: absolute;
-  top: 50%;
-  left: 4px;
-  width: 9px;
-  height: 14px;
-  margin-top: -7px;
-  border: 2px solid var(--ink);
-  border-width: 0 2px 0 0;
-  border-radius: 0 50% 50% 0;
+body.home .card-phone .on-chip {
+  stroke: var(--you);
+  stroke-width: 1;
 }
 
-body.home .card-phone .phone i + i {
-  left: 6px;
-  width: 13px;
-  height: 26px;
-  margin-top: -13px;
+body.home .card-phone .phone,
+body.home .card-phone .hand {
+  fill: var(--bg);
 }
 
-body.home .card-phone .phone i + i + i {
-  left: 8px;
-  width: 17px;
-  height: 38px;
-  margin-top: -19px;
+body.home .card-phone .letters {
+  stroke-width: 2.3;
 }
 
 /* 2: one whole box with @alice in it, and after it a caret that does not blink. */
@@ -1488,11 +1629,28 @@ body.home .end .row {
   margin: 64px calc(-1 * var(--gutter)) 0;
 }
 
+/* The row slides left and right, with no scroll bar; the deck's script begins it at its middle and lets a mouse drag it. */
 body.home .end .row .cards {
   display: flex;
-  justify-content: center;
   gap: 24px;
-  padding: 8px 0 24px;
+  padding: 8px 24px 24px;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* With the script a mouse drags the row (deck.js). */
+body.home .end .row .cards.mouse {
+  cursor: grab;
+  user-select: none;
+}
+
+body.home .end .row .cards::-webkit-scrollbar {
+  display: none;
+}
+
+body.home .end .row .cards.drag {
+  cursor: grabbing;
 }
 
 body.home .end .row .proof-card {
@@ -1572,37 +1730,6 @@ body.home .end .row .proof-card {
   body.home .get .draw {
     width: 104px;
     height: 84px;
-  }
-
-  body.home .card-phone .id-card {
-    width: 44px;
-    height: 28px;
-  }
-
-  body.home .card-phone .phone {
-    width: 28px;
-    height: 50px;
-  }
-
-  body.home .card-phone .phone i {
-    left: 3px;
-    width: 6px;
-    height: 10px;
-    margin-top: -5px;
-  }
-
-  body.home .card-phone .phone i + i {
-    left: 4px;
-    width: 10px;
-    height: 20px;
-    margin-top: -10px;
-  }
-
-  body.home .card-phone .phone i + i + i {
-    left: 5px;
-    width: 14px;
-    height: 30px;
-    margin-top: -15px;
   }
 
   body.home .field .box {

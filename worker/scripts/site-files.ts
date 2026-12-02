@@ -43,7 +43,10 @@
 // after a change of src/headers.ts, of the slices or of the image.
 //
 // Static Assets also sends site/favicon.ico, the site's icon, which
-// scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`).
+// scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`),
+// and two scripts written by hand, which it does not touch either:
+// site/copy.js, the copy buttons', and site/deck.js, the home page's deck of
+// example cards and its row (`DECK_FILE`).
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -64,7 +67,7 @@ const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
  * "Static Assets"). The Worker cannot send a file either way: it has no
  * binding to them.
  */
-export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
+export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/deck.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
 
 /** The headings' typeface for the pages: its slices and their style sheet, in design/fonts/web/ (design/fonts/README.md). */
 export const FONT_SOURCE_DIR = join(SITE_DIR, "..", "..", "design", "fonts", "web");
@@ -127,6 +130,9 @@ export function ogImagePathModule(): string {
  * the one those two files give.
  */
 export const DEMO_FILE = "demo.js";
+
+/** The home page's deck of example cards and its row (site/deck.js), in the repository as written. */
+export const DECK_FILE = "deck.js";
 
 /** What DEMO_FILE is made of: the states of the teaching animations, which the answers of spec/vectors/ are for, and the player that draws them. */
 export const DEMO_SOURCES: readonly string[] = [join(SITE_DIR, "..", "src", "teaching-animation.ts"), join(SITE_DIR, "..", "demo", "player.js")];
@@ -253,7 +259,7 @@ export const FAVICON_FILE = "favicon.ico";
  * (deploy.ts, `buildSite`) and checks what the directory then holds
  * (proof-page.ts).
  */
-export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, ...FONT_FILES, OG_IMAGE_FILE, "pages.css"];
+export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, ...FONT_FILES, OG_IMAGE_FILE, "pages.css"];
 
 /** Which proof log a site is of (wrangler.jsonc, `PROOF_LOG_KIND`). */
 export type ProofLogKind = "test" | "production";
@@ -272,7 +278,7 @@ const visitorFile = (path: string, every: Readonly<Record<string, string>>): str
  *   not there is a file, so a 404, a redirect and a 405 under /proof have
  *   them too. On Cloudflare the 404 and the redirect were seen to; the
  *   405 needs a file to be there (README.md, "Static Assets").
- * - /pages.css, /copy.js, /count.js, /demo.js, /favicon.ico, /feedback.js, /fonts/* and /og-image.png: the visitors' pages' headers
+ * - /pages.css, /copy.js, /count.js, /deck.js, /demo.js, /favicon.ico, /feedback.js, /fonts/* and /og-image.png: the visitors' pages' headers
  *   (`VISITOR_HEADERS`), and `VISITOR_FILE_CACHE` in place of the
  *   Cache-Control Static Assets sends by itself (taken off with "!", then
  *   set: two values would be joined). The script's policy has no
@@ -299,6 +305,8 @@ export function siteHeaders(kind: ProofLogKind): string {
     visitorFile("/copy.js", every),
     "",
     visitorFile(`/${COUNT_FILE}`, every),
+    "",
+    visitorFile(`/${DECK_FILE}`, every),
     "",
     visitorFile(`/${DEMO_FILE}`, every),
     "",
