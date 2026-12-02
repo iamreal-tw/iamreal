@@ -1,11 +1,21 @@
 // The object that keeps the designers' accounts (README.md, "帳號、驗證碼、
 // 登入狀態"): one object for the environment, its state in SQLite, which
-// nothing reads but this Worker. Four tables:
+// nothing reads but this Worker. Six tables:
 //
 // - `accounts`: an email, the name works are signed with, the link the
-//   designer gave, the state (pending, approved, disabled) and when it was
-//   made. An account is made when the code sent to its email is entered,
-//   never before: nobody is on the list who did not read that mailbox.
+//   designer gave, the state (pending, approved), when it was made, and
+//   whether a mail has told the maintainers of it (`told`). An account is
+//   made when the code sent to its email is entered, never before: nobody
+//   is on the list who did not read that mailbox. A maintainer approves it
+//   on the review pages (src/review/), or does not, and then it is deleted.
+// - `disabled`: the emails whose accounts a maintainer disabled, each as a
+//   hash, with when. The account itself is deleted, its email, name and
+//   link with it: the hash is all that stays, so that the email logs in no
+//   more and signs up no more. It is not made with a day or a secret:
+//   whoever reads this storage can tell whether an email they know of was
+//   disabled, and that is all (README.md says so).
+// - `kept`: one value to a name. `notice_tried` is the hour (UTC) a mail of
+//   new sign-ups was last tried in (src/notice.ts).
 // - `codes`: at most one code to an email, as a hash, with when it runs out
 //   (CODE_MS after it was made), how many wrong tries it has had (CODE_TRIES
 //   and it is gone) and, for an email with no account, what the sign-up form
@@ -29,7 +39,8 @@
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
-import type { Account, AccountState, Signup } from "./account.ts";
+import { PENDING_DAYS } from "./account-times.ts";
+import type { Account, AccountState, Listed, Listing, NewSignups, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -39,16 +50,18 @@ export const CODE_TRIES = 5;
 /** How long a login lasts: 30 days. */
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long an account that was not approved is kept: 30 days. */
-export const PENDING_MS = 30 * 24 * 60 * 60 * 1000;
+export const PENDING_MS = PENDING_DAYS * 24 * 60 * 60 * 1000;
 
 /**
  * What came of asking for a code: over one of the day's limits, and nothing
  * is to be sent; a code, to be mailed; or, for an email with no account that
  * did not come from the sign-up form, the mail that says it is not
- * registered. A mail goes out either way, so that the answer and the time
- * it takes say nothing of whether the email has an account.
+ * registered; or, for an email whose account was disabled, the mail that
+ * says so, from either form. A mail goes out every way but the first, so
+ * that the answer and the time it takes say nothing of whether the email
+ * has an account, or had one that was disabled.
  */
-export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" };
+export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" } | { readonly kind: "disabled" };
 
 const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (text: string): Promise<string> => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -57,6 +70,9 @@ const sha256 = async (text: string): Promise<string> => hex(await crypto.subtle.
 const codeHash = (email: string, code: string): Promise<string> => sha256(`studio-code\n${email}\n${code}`);
 /** The hash a session's token is kept as. */
 const tokenHash = (token: string): Promise<string> => sha256(`studio-session\n${token}`);
+
+/** The hash a disabled email is kept as. */
+const disabledHash = (email: string): Promise<string> => sha256(`studio-disabled\n${email}`);
 
 /** Whether two hashes are the same, in the same time whichever digit differs. */
 function sameHash(a: string, b: string): boolean {
@@ -100,6 +116,10 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email)");
     sql.exec("CREATE TABLE IF NOT EXISTS sends (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, key)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS disabled (hash TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+    // An object made before the review pages has accounts without `told`: none of them was told of.
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
   }
 
   /**
@@ -109,7 +129,9 @@ export class Accounts extends DurableObject<Env> {
    * against the day's three limits first; over one, nothing is counted or
    * kept. A new code takes the place of the email's earlier one. What the
    * sign-up form said is kept with the code only when the email has no
-   * account: an account's name is not changed by signing up again.
+   * account: an account's name is not changed by signing up again. An
+   * email whose account was disabled gets no code, from either form, and
+   * nothing of the form is kept: the mail that says so is counted as any.
    */
   async askCode(email: string, network: string | null, signup: Signup | null, time: number, limits: CodeLimits): Promise<CodeAsked> {
     const sql = this.ctx.storage.sql;
@@ -123,6 +145,7 @@ export class Accounts extends DurableObject<Env> {
     ];
     const code = newCode();
     const hash = await codeHash(email, code);
+    const disabled = await disabledHash(email);
     await this.#sweepDaily();
 
     this.#sweep(time);
@@ -131,6 +154,10 @@ export class Accounts extends DurableObject<Env> {
       if (sent >= most) return { kind: "limited" };
     }
     for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+    if (sql.exec("SELECT 1 FROM disabled WHERE hash = ?", disabled).toArray().length > 0) {
+      sql.exec("DELETE FROM codes WHERE email = ?", email);
+      return { kind: "disabled" };
+    }
     const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
     if (!registered && signup === null) {
       // What a sign-up form said of this email goes with its code: whoever asks to log in is not held to what another typed.
@@ -154,8 +181,8 @@ export class Accounts extends DurableObject<Env> {
    * deleted too: it logs in once. With it an email that has no account gets
    * one, pending, of what its sign-up form said, if the page the code was
    * typed on came of that same form (`signup`: what the page carried, or
-   * null from the login form's page). A disabled account's code
-   * logs nobody in.
+   * null from the login form's page). An email that was disabled has no
+   * code to try (`askCode`, `disable`).
    */
   async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
     const sql = this.ctx.storage.sql;
@@ -174,19 +201,18 @@ export class Accounts extends DurableObject<Env> {
       return null;
     }
     sql.exec("DELETE FROM codes WHERE email = ?", email);
-    const account = sql.exec<{ state: string }>("SELECT state FROM accounts WHERE email = ?", email).toArray()[0];
-    if (account === undefined) {
+    if (sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0) {
       // The page the code was typed on carries what the sign-up form said (`signup`), and it is what is kept with the
       // code: so the one who types the code is the one who filled in that form, not someone who came by the login
       // form and was mailed the code of a sign-up another sent with this email.
       if (row.name === null || row.link === null || signup === null || signup.name !== row.name || signup.link !== row.link) return null;
-      sql.exec("INSERT INTO accounts (email, name, link, state, created) VALUES (?, ?, ?, 'pending', ?)", email, row.name, row.link, time);
-    } else if (account.state === "disabled") return null;
+      sql.exec("INSERT INTO accounts (email, name, link, state, created, told) VALUES (?, ?, ?, 'pending', ?, 0)", email, row.name, row.link, time);
+    }
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
     return token;
   }
 
-  /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone or disabled. */
+  /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
   async accountOf(token: string, time: number): Promise<Account | null> {
     const row = this.ctx.storage.sql
       .exec<{ email: string; name: string; link: string; state: AccountState }>(
@@ -195,12 +221,78 @@ export class Accounts extends DurableObject<Env> {
         time,
       )
       .toArray()[0];
-    return row === undefined || row.state === "disabled" ? null : { email: row.email, name: row.name, link: row.link, state: row.state };
+    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state };
   }
 
   /** Ends the session of a token: the cookie logs in no more, wherever a copy of it is. */
   async logout(token: string): Promise<void> {
     this.ctx.storage.sql.exec("DELETE FROM sessions WHERE hash = ?", await tokenHash(token));
+  }
+
+  /** What the review pages list at `time`, after what has run out is deleted: no sign-up is shown that is past its 30 days. */
+  async listed(time: number): Promise<Listing> {
+    const sql = this.ctx.storage.sql;
+    this.#sweep(time);
+    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number }>(`SELECT email, name, link, created FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
+    return { pending: of("pending", "created, email"), approved: of("approved", "email"), disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
+  }
+
+  /** Approves the account of `email` that waits. Whether it did: not for an email with no account, or one approved already. */
+  async approve(email: string, time: number): Promise<boolean> {
+    this.#sweep(time);
+    return this.ctx.storage.sql.exec("UPDATE accounts SET state = 'approved' WHERE email = ? AND state = 'pending'", email).rowsWritten > 0;
+  }
+
+  /**
+   * Does not approve the account of `email` that waits: it is deleted, with
+   * its sessions and its code, and nothing of it is kept. The email may sign
+   * up again. Whether it did: not for an email with no account, or an
+   * approved one.
+   */
+  async reject(email: string): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec("DELETE FROM accounts WHERE email = ? AND state = 'pending'", email).rowsWritten === 0) return false;
+    sql.exec("DELETE FROM sessions WHERE email = ?", email);
+    sql.exec("DELETE FROM codes WHERE email = ?", email);
+    return true;
+  }
+
+  /**
+   * Disables the account of `email`: it is deleted, with its sessions and
+   * its code, and the email's hash is kept with `time`, so that it logs in
+   * no more and signs up no more (`askCode`). Whether it did: not for an
+   * email with no account.
+   */
+  async disable(email: string, time: number): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    const hash = await disabledHash(email);
+    if (sql.exec("DELETE FROM accounts WHERE email = ? AND state = 'approved'", email).rowsWritten === 0) return false;
+    sql.exec("DELETE FROM sessions WHERE email = ?", email);
+    sql.exec("DELETE FROM codes WHERE email = ?", email);
+    sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
+    return true;
+  }
+
+  /**
+   * The sign-ups that wait and that no mail told the maintainers of, at
+   * `time`, if a mail of them is to be tried now: null when there are none,
+   * or when one was tried in this hour (UTC) already. Asking counts as the
+   * hour's try: a mail that fails is not tried again until the next.
+   */
+  async newSignups(time: number): Promise<NewSignups | null> {
+    const sql = this.ctx.storage.sql;
+    this.#sweep(time);
+    const hour = new Date(time).toISOString().slice(0, 13);
+    if (sql.exec<{ value: string }>("SELECT value FROM kept WHERE name = 'notice_tried'").toArray()[0]?.value === hour) return null;
+    const { count, through } = sql.exec<{ count: number; through: number | null }>("SELECT COUNT(*) AS count, MAX(created) AS through FROM accounts WHERE state = 'pending' AND told = 0").one();
+    if (count === 0 || through === null) return null;
+    sql.exec("INSERT OR REPLACE INTO kept (name, value) VALUES ('notice_tried', ?)", hour);
+    return { count, through };
+  }
+
+  /** A mail told the maintainers of the sign-ups made up to `through`: they are counted in no later one. */
+  async toldOf(through: number): Promise<void> {
+    this.ctx.storage.sql.exec("UPDATE accounts SET told = 1 WHERE created <= ?", through);
   }
 
   /**
@@ -226,7 +318,7 @@ export class Accounts extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     this.sweep(now().getTime());
     const sql = this.ctx.storage.sql;
-    const kept = ["accounts", "codes", "sessions", "sends"].some((table) => sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
+    const kept = ["accounts", "codes", "sessions", "sends", "disabled"].some((table) => sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
     if (kept) await this.ctx.storage.setAlarm(nextMidnight(Date.now()));
   }
 

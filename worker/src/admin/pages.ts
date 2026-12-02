@@ -75,8 +75,19 @@ const issueText = (n: number): Html => html`#${n}`;
 const marksLine = (m: Marks, issue: (n: number) => Html): Html =>
   html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${m.issues.map(issue)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
 
-/** A page of the admin: the bar at its top, with the links to the pages that are not the list of feedback, and `body`. */
+/**
+ * The designers' studio of each admin's site (ADR-0043, "審核頁"): where its
+ * review pages are, on the studio's own domain and behind an Access
+ * application of their own. The admin only links there: the back end asks
+ * the studio for nothing, and reads nothing of it.
+ */
+const STUDIO_OF: Readonly<Record<string, string>> = { "admin.iamreal.tw": "studio.iamreal.tw", "test-admin.iamreal.tw": "test-studio.iamreal.tw" };
+
+/** A page of the admin: the bar at its top, with the links to the pages that are not the list of feedback and to the studio's review pages, and `body`. */
 export function layout(title: string, host: string, body: Html): string {
+  // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
+  const reviewStudioHost = STUDIO_OF[host];
+  const review = reviewStudioHost === undefined ? html`` : html` <a href="https://${reviewStudioHost}/admin/" rel="noreferrer">設計師後台的審核頁</a>`;
   return html`<!doctype html>
 <html lang="zh-Hant">
 <head>
@@ -87,7 +98,7 @@ export function layout(title: string, host: string, body: Html): string {
 <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/faces">卡面</a> <a href="/admin/card-proofs">停止收過卡</a></div></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/faces">卡面</a> <a href="/admin/card-proofs">停止收過卡</a>${review}</div></header>
 <main>
 ${body}
 </main>

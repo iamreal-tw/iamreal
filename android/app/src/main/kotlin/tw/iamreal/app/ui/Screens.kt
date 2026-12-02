@@ -73,7 +73,8 @@ internal class Outside(
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
  * the site but steps 6 and 8, whose links are the card's own page and the platform's, and the home screen's card, which
  * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
- * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1).
+ * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1). A
+ * face's credit with a link, on 你的島民證明 and the page of faces, is that link, as on the card's page (proof-page.md, 署名).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -82,9 +83,11 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
             // The settings from the home screen and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
-            val settings = (m.step == Step.BEFORE && !m.hangFromHome) || m.step == Step.DONE
+            val settings = (m.step == Step.BEFORE && !m.hangFromHome && !m.facesPage) || m.step == Step.DONE
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
-            val home = m.step == Step.BEFORE && m.gate == null && !m.hangFromHome
+            // The page of faces, over 你的島民證明 or over the home screen: its card stays at its top, so it scrolls by itself.
+            val facesPage = m.facesPage && (m.step == Step.FACES || (m.step == Step.BEFORE && m.gate == null))
+            val home = m.step == Step.BEFORE && m.gate == null && !m.hangFromHome && !facesPage
             // What stands above the home screen, as it stood above step 1.
             val top = @Composable {
                 // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
@@ -96,8 +99,9 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             }
             // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
             if (home) key(m.kept == null) { Home(m, r, outside, top) }
+            if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.BEFORE) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
-            if (!home) key(m.step, m.hangFromLimit, m.hangFromHome) {
+            if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = 28.dp, bottom = 48.dp).testTag("step-${m.step.name.lowercase()}"),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -120,6 +124,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
                         Step.CONFIRM -> Confirm(m)
                         Step.PROGRESS -> Progress(m)
+                        Step.FACES -> YourProof(m, r.app, outside)
                         Step.HANG -> Hang(m, outside)
                         Step.REMIND -> RemindStep(r, m.copy, m.done?.validUntil, back = { m.backToHang() }, next = { m.toDone() })
                         Step.DONE -> Finish(m, outside)

@@ -120,9 +120,21 @@ dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
 dt { margin-top: 12px; color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
 dd { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink); }
 
+/* The review pages: the links to their two lists at the bar's end, and a list of accounts, each with its buttons side by side. */
+.bar-in > a.side { margin-left: auto; }
+.bar-in > a.side, .bar-in > a.side ~ a { color: var(--text); font-weight: normal; }
+.accounts { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.accounts > li { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
+.accounts h2 { margin: 0 0 4px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
+.accounts p { margin: 0; }
+.accounts form { display: inline-block; margin: 16px 12px 0 0; vertical-align: bottom; }
+.accounts button { width: auto; margin-top: 0; }
+label.check { margin: 0 0 12px; font-weight: normal; }
+
 @media (max-width: 759px) {
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
   h1 { font-size: var(--size-h3-phone); }
+  .accounts h2 { font-size: var(--size-body-phone); }
 }
 `;

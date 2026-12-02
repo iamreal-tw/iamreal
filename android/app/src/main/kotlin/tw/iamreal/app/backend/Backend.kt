@@ -2,7 +2,8 @@ package tw.iamreal.app.backend
 
 import org.json.JSONObject
 import tw.iamreal.app.feedback.Feedback
-import tw.iamreal.app.home.CardPages
+import tw.iamreal.app.faces.CardKey
+import tw.iamreal.app.faces.FaceServer
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -22,12 +23,14 @@ import java.net.URL
  * code of the table (spec/counts.md; ADR-0032, ADR-0039). A feedback
  * ([feedback]) carries what the cardholder wrote and chose, and the same
  * three values of the phone; no ID (ADR-0041). The two of the home screen
- * ([cardPage], [cardImage]) carry the short ID of the island proof the
- * phone keeps, in the body. An answer is the
+ * ([cardPage], [cardImage]) and the preview of a face ([facePreview]) carry
+ * the short ID of the island proof, in the body; choosing a face
+ * ([cardFace]) carries the card's scoped ID and its permit, in the body.
+ * An answer is the
  * bytes of its body as they came; the core reads them. Every call blocks:
  * for a background thread.
  */
-class Backend(private val site: String, private val data: String) : CardPages {
+class Backend(private val site: String, private val data: String) : FaceServer {
     /**
      * `GET /api/v1/config`: the body. With [start], `GET /api/v1/config?start`: the one request of a card proof's start, which
      * the server counts against its site-wide limit (docs/api/card-proof.md, ADR-0026).
@@ -84,8 +87,8 @@ class Backend(private val site: String, private val data: String) : CardPages {
 
     /**
      * `POST /api/v1/card-page`: what the card page of [shortId] says now (the body of the answer). Only once a card
-     * proof is done on this phone and when the cardholder pulls down the home screen: the short ID in the body, never in
-     * the address (ADR-0016).
+     * proof is done on this phone or the card's face changed, when the cardholder pulls down the home screen, and when
+     * the page of faces asks the day's records: the short ID in the body, never in the address (ADR-0016).
      */
     override fun cardPage(shortId: String): ByteArray =
         request("POST", "$site/api/v1/card-page", JSONObject().put("short_id", shortId).toString().toByteArray(), API_TIMEOUT_MS, MAX_ANSWER)
@@ -93,6 +96,26 @@ class Backend(private val site: String, private val data: String) : CardPages {
     /** `POST /api/v1/card-image`: the image of the link preview of the card of [shortId] and [ordinal], a PNG; the two in the body. */
     override fun cardImage(shortId: String, ordinal: Long): ByteArray =
         request("POST", "$site/api/v1/card-image", JSONObject().put("short_id", shortId).put("ordinal", ordinal).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)
+
+    /** `GET /api/v1/faces`: the list of faces, the body of the answer. */
+    override fun faces(): ByteArray = request("GET", "$site/api/v1/faces", null, API_TIMEOUT_MS, MAX_ANSWER)
+
+    /** `POST /api/v1/face-preview`: the card of [shortId] drawn with [face], a PNG; the two in the body, never in the address (ADR-0039). */
+    override fun facePreview(shortId: String, face: String): ByteArray =
+        request("POST", "$site/api/v1/face-preview", JSONObject().put("short_id", shortId).put("face", face).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)
+
+    /** `POST /api/v1/card-face`: [face] chosen for [card] with its [permit]; the body of the answer. */
+    override fun cardFace(card: CardKey, permit: String, face: String): ByteArray = request(
+        "POST", "$site/api/v1/card-face",
+        JSONObject().put("scope_string", card.scopeString).put("scoped_id", card.scopedId).put("face_permit", permit).put("face", face).toString().toByteArray(),
+        API_TIMEOUT_MS, MAX_ANSWER,
+    )
+
+    /** A face's thumbnail, by the path the list gives (`/face-img/…`): a PNG, the same for every card. */
+    fun thumbnail(path: String): ByteArray {
+        require(path.startsWith("/face-img/") && ".." !in path)
+        return request("GET", "$site$path", null, API_TIMEOUT_MS, MAX_IMAGE)
+    }
 
     /** The index of the CRL archive, `crl/index.jsonl`. */
     fun crlIndex(): ByteArray = request("GET", "$data/crl/index.jsonl", null, FILE_TIMEOUT_MS, MAX_INDEX)

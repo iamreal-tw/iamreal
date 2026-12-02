@@ -1,15 +1,16 @@
 # studio/：設計師後台
 
-**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。能寄信給任何人的綁定只在這裡。
+**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者核准註冊、停用帳號的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的三樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，用來把後端一起跑起來比對，以及在測試限流之前等到這一分鐘還剩足夠的時間。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的四樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，用來把後端一起跑起來比對，以及在測試限流之前等到這一分鐘還剩足夠的時間。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
 ## 現在有什麼
 
 | 有 | 還沒有 |
 |---|---|
-| 註冊（email、署名、Threads 帳號或作品集的連結）、用 email 和六位數驗證碼登入、登入後看到「等待核准」、登出（[#767](https://github.com/iamreal-tw/iamreal/issues/767)） | 審核頁：核准註冊、停用帳號（[#768](https://github.com/iamreal-tw/iamreal/issues/768)）；上傳、檢查、預覽（[#769](https://github.com/iamreal-tw/iamreal/issues/769)）；送審和審核（[#770](https://github.com/iamreal-tw/iamreal/issues/770)）；誰在用（[#772](https://github.com/iamreal-tw/iamreal/issues/772)）；要求下架、改署名、刪除帳號（[#774](https://github.com/iamreal-tw/iamreal/issues/774)） |
-| 寄信的模組，兩種信：驗證碼、還沒有註冊 | 已核准、被退回、已上架的信（#768、#770、[#771](https://github.com/iamreal-tw/iamreal/issues/771)） |
+| 註冊（email、署名、Threads 帳號或作品集的連結）、用 email 和六位數驗證碼登入、登入後看到「等待核准」、登出（[#767](https://github.com/iamreal-tw/iamreal/issues/767)） | 上傳、檢查、預覽（[#769](https://github.com/iamreal-tw/iamreal/issues/769)）；送審和審核（[#770](https://github.com/iamreal-tw/iamreal/issues/770)）；誰在用（[#772](https://github.com/iamreal-tw/iamreal/issues/772)）；要求下架、改署名、刪除帳號（[#774](https://github.com/iamreal-tw/iamreal/issues/774)） |
+| 審核頁：待核准的註冊、核准、不核准、設計師的清單、停用帳號；每小時有新的註冊就寄信通知維護者（[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式都有了；測試環境還沒有 Access 應用程式，設定檔沒有 `REVIEW`，所以部署出去的審核頁現在是 `404`（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)） | 審作品：通過、退回（#770、[#771](https://github.com/iamreal-tw/iamreal/issues/771)） |
+| 寄信的模組，五種信：驗證碼、還沒有註冊、帳號已經停用、已核准、有新的註冊（給維護者） | 被退回、已上架的信（#770、#771） |
 | 照 IP 的上限兩類，寄驗證碼對同一個 email、同一個網路、整個後台每天各有上限 | |
 | 測試環境的設定檔、部署前的檢查、合併到 `main` 時部署的工作流程 | 正式環境（`studio.iamreal.tw`）的設定和部署：和後端的正式環境一起加 |
 
@@ -38,10 +39,13 @@ pnpm typecheck   # 型別檢查
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
 | `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
+| `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境現在沒有 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
 | `CODES_PER_EMAIL_PER_DAY`、`CODES_PER_NETWORK_PER_DAY`、`CODES_PER_DAY` | 寄驗證碼每天的三個上限 |
 
 沒有的東西才是重點：沒有證明紀錄的 Durable Object、沒有公開資料的儲存桶、沒有連線紀錄的儲存桶、沒有連到後端的 service binding、沒有 R2、KV、D1。設定檔的最上層和環境裡能出現哪些鍵是白名單（`TOP_KEYS`、`ENV_KEYS`），加任何一種新的綁定都要先改那張清單。同一個測試檔也看後端的設定檔：它每一個寄信綁定都寫死一個收件地址，沒有任何一樣設計師後台的東西。
+
+排程只有一個，每小時一次（`triggers.crons` 是 `0 * * * *`）：有新的註冊時寄通知信（[審核頁](#審核頁)「有新的註冊時」）。別的排程、少了這一個，檢查都不過。
 
 `workers_dev` 和 `preview_urls` 都是 `false`：這個 Worker 只有自訂網域一個入口。
 
@@ -50,7 +54,7 @@ pnpm typecheck   # 型別檢查
 [`src/index.ts`](src/index.ts) 照這個順序回答，不看路徑：
 
 1. 設定的形式不對：`500`
-2. 主機不是 `STUDIO.host`：`404`。這個 Worker 在別的主機上什麼都不回
+2. 主機不是 `STUDIO.host`：`404`。這個 Worker 在別的主機上什麼都不回。路徑在 `/admin/` 底下的，從這裡交給審核頁，照它自己的順序檢查（[審核頁](#審核頁)），不走下面幾步
 3. 超過照 IP 的上限（`RATE_STUDIO`）：請求太多的那一頁，`429`、`Retry-After: 60`
 4. 方法和路徑不在路徑表裡：`404`
 5. 會改動資料的路徑，瀏覽器說是別的網站送來的，或兩個標頭都沒有：`403`（下面「從別的網站送來的請求」）
@@ -72,11 +76,11 @@ pnpm typecheck   # 型別檢查
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /studio.css` | 樣式表 | |
 
-這些路徑在網站、app 網域、管理後台的網域上都不存在：那三個網域是後端的 Worker，[`test/apart.test.ts`](test/apart.test.ts) 把兩個 Worker 都跑起來逐條試。
+這些路徑在網站、app 網域、管理後台的網域上都不存在：那三個網域是後端的 Worker，[`test/apart.test.ts`](test/apart.test.ts) 把兩個 Worker 都跑起來逐條試。審核頁的路徑也一樣；管理後台的網域上有它自己的 `/admin/`（回饋的清單），其餘的都沒有。
 
 ### 從別的網站送來的請求
 
-會改動資料的四條路徑照管理後台的做法（ADR-0041；`worker/README.md`「每個請求怎麼檢查」）看 `Sec-Fetch-Site` 和 `Origin`：`Sec-Fetch-Site` 有的話要是 `same-origin`，`Origin` 有的話要是這個請求自己的來源，兩個至少要有一個。瀏覽器送表單時兩個都會帶。
+設計師這邊會改動資料的四條路徑，和審核頁會改動資料的三條，照管理後台的做法（ADR-0041；`worker/README.md`「每個請求怎麼檢查」）看 `Sec-Fetch-Site` 和 `Origin`：`Sec-Fetch-Site` 有的話要是 `same-origin`，`Origin` 有的話要是這個請求自己的來源，兩個至少要有一個。瀏覽器送表單時兩個都會帶。
 
 登入之前的三條（註冊、要驗證碼、試驗證碼）也一樣擋：不然別的網站可以讓設計師的瀏覽器登入到它自己的帳號，或拿這個後台對別人的信箱寄信。
 
@@ -84,11 +88,13 @@ pnpm typecheck   # 型別檢查
 
 ## 帳號、驗證碼、登入狀態
 
-都在一個 Durable Object 裡（[`src/accounts.ts`](src/accounts.ts)），四張表：
+都在一個 Durable Object 裡（[`src/accounts.ts`](src/accounts.ts)），六張表：
 
 | 表 | 存什麼 | 留多久 |
 |---|---|---|
-| `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`、`disabled`）、建立的時間 | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。這一張票只會建出 `pending` 的帳號 |
+| `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`）、建立的時間、通知信有沒有算過它 | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。維護者按「不核准」或「停用」時馬上刪 |
+| `disabled` | 被停用的帳號的 email 的雜湊，和停用的時間。帳號本身（email、署名、連結）已經刪了 | 一直留著：擋同一個 email 再登入、再註冊（[審核頁](#審核頁)「停用」） |
+| `kept` | 一個名字一個值。現在只有 `notice_tried`：上一次試著寄通知信是哪一個小時 | 一直留著，一列 |
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的署名和連結 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊 | 只留當天的 |
@@ -124,11 +130,89 @@ pnpm typecheck   # 型別檢查
 
 兩種都寄一封信，所以回應花的時間也不靠有沒有帳號來分。代價是登入頁會對沒註冊過的 email 寄一封信；註冊頁本來就會對任何 email 寄信，每天的三個上限管的就是這件事。
 
+## 審核頁
+
+維護者核准註冊、停用帳號的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；`worker/README.md`「管理後台」）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
+
+它不在管理後台裡，因為管理後台在後端：放在那裡，後端就要讀得到設計師的 email（ADR-0043 Considered Options）。管理後台每一頁最上面有一個連結連過來。
+
+### 每個請求怎麼檢查
+
+路徑在 `/admin/` 底下的請求，主機對了之後照這個順序（[`src/review/index.ts`](src/review/index.ts)），不看路徑：
+
+1. 環境沒有設定 `REVIEW`：`404`，這個環境沒有審核頁。有但形式不對：`500`
+2. `Cf-Access-Jwt-Assertion` 的 JWT 驗不過：`403`。驗的是 [`worker/src/access-jwt.ts`](../worker/src/access-jwt.ts)，和管理後台同一個檔：簽章、`iss`、`aud`、`exp`、`nbf`，金鑰照 `kid` 從團隊網域的 `certs` 讀（讀幾次、留多久見 `worker/README.md`「網域和登入」）。這是這個 Worker 唯一向外送的請求，部署前的檢查只准這一個 `fetch(`；團隊網域只能是 `https://<名稱>.cloudflareaccess.com`
+3. 方法和路徑不在路徑表裡：`404`
+4. 這條路徑不是這種身分能用的：`403`
+5. 會改動資料的路徑，瀏覽器說是別的網站送來的，或 `Sec-Fetch-Site` 和 `Origin` 兩個都沒有：`403`
+6. 那條路徑的回答
+
+這裡不算照 IP 的上限：Access 擋在前面，請求是維護者的。設計師登入用的 cookie 在這裡沒有用，只看 JWT。
+
+### 路徑
+
+路徑表是 [`src/review/routes.ts`](src/review/routes.ts) 的 `REVIEW_ROUTES`，就是全部；`test/review.test.ts` 把它再抄一次，逐條試：沒有有效的 JWT、service token 的 JWT、送到別的網域、從別的網站送來，都被拒絕。
+
+| 方法和路徑 | 做什麼 | 改動資料 | 誰能用 |
+|---|---|---|---|
+| `GET /admin/` | 待核准的註冊：email、署名、連結、還有幾天刪除 | | 維護者 |
+| `GET /admin/designers` | 已核准的設計師：email、署名、連結；被停用的只有數量 | | 維護者 |
+| `POST /admin/signups/approve` | 核准：`email`。寄「已核准」的信，`303` 回清單 | 是 | 維護者 |
+| `POST /admin/signups/reject` | 不核准：`email`。刪掉這個註冊，不寄信，`303` 回清單 | 是 | 維護者 |
+| `POST /admin/designers/disable` | 停用：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
+
+**service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy.md` 第 16 段）。Access 應用程式也不用發 service token。
+
+設計師填的署名和連結都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
+
+### 核准、不核准、停用
+
+| 動作 | 帳號 | 信 |
+|---|---|---|
+| 核准 | 狀態從 `pending` 改成 `approved`；設計師登入後不再是「等待核准」 | 寄「已核准」給設計師。信寄不出去時帳號照樣核准，頁面告訴維護者信沒有寄出 |
+| 不核准 | 刪掉帳號、它的登入狀態和驗證碼，什麼都不留。同一個 email 可以再註冊 | 不寄。規格 #764 列的信裡沒有這一種；被拒的人之後登入，收到的是「還沒有註冊」 |
+| 停用 | 刪掉帳號（email、署名、連結）、它的登入狀態和驗證碼；留下 email 的雜湊和停用的時間 | 當下不寄 |
+| 放了 30 天沒處理 | 和不核准相同，自動刪 | 不寄 |
+
+**停用之後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出一個 email 有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
+
+**停用不能恢復。** email 已經刪了，留下的雜湊認不出是誰；審核頁上被停用的帳號只有數量。按錯了，只能請對方換一個 email 註冊，所以按鈕前面有一個要先勾的方塊。
+
+**留下的雜湊擋得住什麼。** 它是 `studio-disabled` 加 email 的 SHA-256，沒有加日期或密鑰：讀得到儲存的人，拿一個他已經知道的 email 算一次，就知道這個 email 有沒有被停用過；從雜湊反推不出他不知道的 email，除非一個一個猜。它一直留著，不會自動刪。隱私權說明照實寫（第 14、16 段）。
+
+### 有新的註冊時
+
+做法照後端的回饋通知信（ADR-0041「有新的回饋時」）：每小時的排程（[`src/notice.ts`](src/notice.ts)）看有沒有還沒通知過的待核准註冊，有、而且這個小時（UTC）還沒試過，就寄一封信到 `REVIEW.notify_to`。信裡只有數量和審核頁的網址，沒有設計師的 email、署名和連結：內容一進維護者的信箱，就不受這裡的刪除管了。
+
+寄出去之後，那幾個註冊記成通知過，下一封不再算。寄不出去的那個小時不再試，下個小時連同新的一起算。通知之前就核准或不核准掉的不算。沒有設定 `REVIEW` 的環境不寄。
+
+通知信用的是同一個寄信綁定 `MAIL`，它本來就寄得到任何地址；收件地址寫在設定裡，不是綁定裡。後端的寄信綁定照舊只寄得到維護者的信箱。
+
+### 為什麼審核頁要自己的 Access 應用程式
+
+審核頁和管理後台是同一個團隊、同一種登入（一次性密碼、同一份名單），但各有一個 Access 應用程式，AUD 不同。
+
+Access 把維護者的 JWT 放在每個請求的標頭裡交給 Worker，所以後端的 Worker 看得到維護者送給管理後台的每一個 JWT。兩邊共用一個應用程式的話 AUD 相同，後端被入侵時可以拿那個 JWT 來問審核頁，讀到設計師的 email：「後端拿不到設計師的 email」（ADR-0043）就不成立了。AUD 不同，管理後台的 JWT 在這裡驗不過（`test/review.test.ts`、`test/apart.test.ts`）。
+
+部署前的檢查擋這件事（[`scripts/deploy-build-checks.ts`](scripts/deploy-build-checks.ts) 的 `configurationProblems`）：`REVIEW.aud` 和後端設定檔裡任何一個環境的 `ADMIN.aud` 相同就不過；`REVIEW.team_domain` 要和同一個環境的 `ADMIN.team_domain` 相同。
+
+反過來也一樣：設計師後台被入侵時，拿得到的是審核頁的 JWT，在管理後台驗不過。
+
 ## 寄信
 
 [`src/mail.ts`](src/mail.ts) 是唯一寄信的地方，一個介面 `sendMail`：寄給誰、哪一種信。信是純文字，內文在 [`src/mails.ts`](src/mails.ts)，逐字照 `design/copy/studio.md`「信」（[`test/copy.test.ts`](test/copy.test.ts)）。
 
 用 Cloudflare 的 Email Service，從 `no-reply@studio.iamreal.tw` 寄；測試環境的後台也從這個地址寄，寄件的網域只登記這一個。寄不出去時，即時紀錄多一行 `mail_not_sent`，寫哪一種信和 Email Service 的錯誤代碼（`E_…`），不寫地址；設計師看到「現在寄不出驗證碼，請稍後再試」，那一組驗證碼作廢。
+
+| 信 | 寄給誰 | 什麼時候 |
+|---|---|---|
+| 驗證碼 | 輸入的 email | 註冊頁、登入頁送出 |
+| 還沒有註冊 | 輸入的 email | 登入頁送出，這個 email 沒有帳號 |
+| 帳號已經停用 | 輸入的 email | 註冊頁、登入頁送出，這個 email 的帳號被停用過 |
+| 已核准 | 設計師 | 維護者按「核准」 |
+| 有新的註冊 | 維護者（`REVIEW.notify_to`） | 每小時的排程，有還沒通知過的註冊時 |
+
+每天的三個上限只算前三種（註冊頁、登入頁送出時寄的）。「已核准」一個帳號一封、由維護者按出來，「有新的註冊」一小時最多一封，兩種都不算進上限。
 
 Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字沒有對，見「還沒對過的」）：
 
@@ -197,10 +281,13 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 - 寄信的綁定換成一個收著信的替身，測試讀得到每一封；也可以讓它每一封都失敗
 - 蓋掉設定（每天的上限；瀏覽器的測試把網域蓋成 `127.0.0.1`）
 - 帳號的物件多三個方法：跑一次清理、列出每一張表的每一列、全部清空
+- Access 團隊網域的金鑰換成測試自己做的（`worker/test/access.ts` 簽 JWT，和管理後台的測試同一個工具），不向任何主機要
+- 一扇門跑一次每小時的排程
 
 | 測試 | 看什麼 |
 |---|---|
 | `test/studio.test.ts` | 路徑表；註冊到登出走一次；驗證碼錯的、過期的、用過的、錯 5 次；只存雜湊；註冊過和沒註冊過的 email 的回應逐位元組相同；沒登入、登出之後、別人的 cookie、從別的網站送來的請求 |
+| `test/review.test.ts` | 審核頁的路徑表；每一條在沒有有效的 JWT、管理後台的 JWT、service token、別的網域、別的網站送來時都被拒絕；註冊到核准、收到信；不核准和放了 30 天的註冊在儲存裡沒有 email；停用後不能登入、不能再註冊，只留雜湊；通知信裡沒有設計師的資料 |
 | `test/limits.test.ts` | 照 IP 的兩類；每天的三個上限；存的是雜湊；過期的東西什麼時候刪 |
 | `test/copy.test.ts` | 每一頁和每一封信的字就是 `design/copy/studio.md` 的 |
 | `test/style.test.ts` | 樣式表的數值是 `design/tokens.json` 的 |
@@ -209,7 +296,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 ### 瀏覽器裡走一次
 
-`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、看到「等待核准」、登出、再登入，桌機和手機寬度各一次。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、頁面沒有程式、沒有向別的網域要任何東西。
+`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、看到「等待核准」、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，核准一個、不核准一個、停用核准的那一個，設計師那邊跟著看到結果。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、頁面沒有程式、沒有向別的網域要任何東西。
 
 本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
 
@@ -221,7 +308,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（`worker/README.md`「從 GitHub Actions 部署」）：
 
-1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那八個、沒有測試專用的程式、程式裡寫的網址只有自己和網站的隱私權說明、沒有呼叫 `fetch`）。交出 `studio-build`
+1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那八個（有 `REVIEW` 時九個）、沒有測試專用的程式、程式裡寫的網址只有自己和網站的隱私權說明、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build`
 2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。
@@ -238,9 +325,10 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 | Cloudflare 的 API 權杖 | 一把 Account API token：範圍「Specified Workers → `iamreal-studio-test`」，權限「Individual Workers: Editor」 | 上傳那一步 |
 | GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 |
 | Email Service | 登記寄件的網域 `studio.iamreal.tw`。它會加四筆 DNS 紀錄：`cf-bounce.studio.iamreal.tw` 的 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 |
+| Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。建好之後把它的 AUD（Application Audience Tag）寫進 `wrangler.jsonc` 測試環境的 `vars`：`"REVIEW": { "team_domain": "<和 worker/wrangler.jsonc 的 ADMIN.team_domain 相同>", "aud": "<這個應用程式的 AUD>", "notify_to": "<維護者的信箱>" }`。這一項是程式庫的變更，走 PR | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久、每天的額度是多少（上面「還沒對過的」） | |
 
-正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式等 #768。
+正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。
 
 ## 套件
 
@@ -254,13 +342,15 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 | `src/index.ts` | 每個請求怎麼檢查、每條路徑的回答 |
 | `src/forms.ts` | 讀表單：大小的上限、email 的寫法、一行字的長度 |
 | `src/routes.ts` | 路徑表 |
-| `src/accounts.ts`、`src/account.ts` | 存帳號的 Durable Object；帳號的型別 |
+| `src/accounts.ts`、`src/account.ts`、`src/account-times.ts` | 存帳號的 Durable Object；帳號的型別；留多久的數字 |
+| `src/review/` | 審核頁：`routes.ts`（路徑表）、`index.ts`（檢查的順序、每條路徑的回答）、`access.ts`（接上驗 JWT 的程式）、`pages.ts`（頁面） |
+| `src/notice.ts` | 每小時的通知信 |
 | `src/mail.ts`、`src/mails.ts` | 寄信；每一種信的字 |
 | `src/limits.ts` | 照 IP 的上限 |
 | `src/headers.ts` | 標頭和 cookie |
 | `src/pages.ts`、`src/style.ts` | 頁面和樣式表 |
 | `src/setting.ts` | 設定的形式 |
-| `src/target.ts` | 時鐘，測試專用的建置會換掉 |
+| `src/target.ts` | 時鐘、向 Access 的團隊網域讀金鑰，測試專用的建置會換掉 |
 | `test-build/` | 測試專用的建置 |
 | `scripts/deploy.ts`、`scripts/build-deploy.ts`、`scripts/deploy-build-checks.ts` | 打包、部署前的檢查 |
 | `scripts/dev.ts` | `pnpm dev` |
