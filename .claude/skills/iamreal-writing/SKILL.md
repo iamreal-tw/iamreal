@@ -19,7 +19,7 @@ description: 寫或改 iamreal 對外的文字時載入：design/copy/、README�
 
 5. **核對。** 逐條走過 `writing-reference.md`「檢查清單」，改不夠和改過頭兩邊都看，命中就改。再拿保護清單和事實清單逐項比對新的文字。完成的條件：檢查清單的每一條都看過，保護清單每一項原樣還在，事實清單每一項的意思沒變。
 
-6. **改牽動到的地方。** 改 `design/copy/` 時，照 `CONTRIBUTING.md`「畫面上的字」把畫面和測試在同一個變更裡改好；用到字型子集裡沒有的字，照 `design/fonts/README.md` 重跑子集。完成的條件：讀這份文字檔的畫面和測試都改了；字型的測試通過。
+6. **改牽動到的地方。** 改 `design/copy/` 時，照 `CONTRIBUTING.md`「畫面上的字」把畫面和測試在同一個變更裡改好；用到字型的字表（`design/fonts/charset.txt`）裡沒有的字，照 `design/fonts/README.md` 把字加進字表、重跑子集。完成的條件：讀這份文字檔的畫面和測試都改了；字型的測試通過。
 
 ## 回報
 
