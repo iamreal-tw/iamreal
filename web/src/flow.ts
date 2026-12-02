@@ -366,6 +366,14 @@ export interface Done {
    */
   cardImageVersion: string | null;
   /**
+   * The permit to choose a face for the card for 30 minutes, as the server
+   * answered (Accepted.facePermit); null when the answer had none that could
+   * be read, or the record was found in the card's state. Held in memory
+   * only, by the screen that chooses a face (docs/api/card-proof.md,
+   * card-face): never stored.
+   */
+  facePermit: string | null;
+  /**
    * What the server says the record is on each platform (`kinds`); null when
    * the record was found in the card's state, or the answer's `kinds` could
    * not be read. The record is in the proof log either way.
@@ -1165,7 +1173,7 @@ export class CardProofFlow {
     try {
       const accepted = await this.timed("submit", submitRecord(this.deps.fetch, s, this.deps.counts?.deviceId() ?? null));
       this.live();
-      return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, cardImageVersion: accepted.cardImageVersion, kinds: accepted.kinds });
+      return this.done(s, { seq: accepted.seq, recordHash: accepted.recordHash, ordinal: accepted.ordinal, cardImageVersion: accepted.cardImageVersion, facePermit: accepted.facePermit, kinds: accepted.kinds });
     } catch (e) {
       this.live();
       // Transient: no answer, rate limited, or a server failure. `crl_stale`
@@ -1194,7 +1202,7 @@ export class CardProofFlow {
    * example a `last_declared` that made a switch look like a refresh, shows
    * here).
    */
-  private done(s: Submission, r: Pick<Done, "seq" | "recordHash" | "ordinal" | "cardImageVersion" | "kinds">): Done {
+  private done(s: Submission, r: Pick<Done, "seq" | "recordHash" | "ordinal" | "cardImageVersion" | "facePermit" | "kinds">): Done {
     this.phaseValue = "done";
     this.reached("done");
     this.submission = null;

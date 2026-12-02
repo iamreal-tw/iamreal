@@ -5,13 +5,13 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type Config, type ServerError, dataOriginFetch, requestConfig, sameOriginFetch } from "./api.ts";
+import { type CardPage, type Config, type FaceList, ServerError, chooseFace, dataOriginFetch, requestCardImage, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { Card } from "./card/card.ts";
 import { startTreeBuilder, treeWorkerCount } from "./crl/parallel.ts";
 import type { Reason } from "iamreal-protocol/counts.ts";
 import { type FlowCounts, cardProofCounts, endVisit, reasonOf } from "./counts.ts";
-import { CardProofFlow, type FlowDeps, tooMany as tooManyOf } from "./flow.ts";
+import { CardProofFlow, type Done, type FlowDeps, tooMany as tooManyOf } from "./flow.ts";
 import { proofEngine } from "./prover/engine.ts";
 import type { Prover } from "./prover/prover.ts";
 import { KNOWN_PLATFORMS } from "./platforms.ts";
@@ -128,6 +128,24 @@ export async function cardProofsPaused(): Promise<boolean | null> {
   }
 }
 
+/**
+ * The requests of the screens of faces, after a card proof (#687, #736):
+ * the list, the card page's face, a preview, and choosing one with the
+ * permit the card proof's answer gave (Done.facePermit). Nothing of them is
+ * stored. A failure is the server's code (ServerError.code, `network` for
+ * no answer), for the screen to show.
+ */
+export const cardFaces = {
+  list: (): Promise<FaceList> => requestFaces(sameOriginFetch),
+  cardPage: (shortId: string): Promise<CardPage> => requestCardPage(sameOriginFetch, shortId),
+  preview: (shortId: string, face: string): Promise<Blob> => requestFacePreview(sameOriginFetch, shortId, face),
+  cardImage: (shortId: string, version: string | null): Promise<Blob> => requestCardImage(sameOriginFetch, shortId, version),
+  choose: (d: Done, permit: string, face: string): Promise<string | null> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
+};
+
+/** The server's code of a failure of the requests above, and its request ID; `network` for anything else. */
+export const failureOf = (e: unknown): { code: string; requestId: string | null } => (e instanceof ServerError ? { code: e.code, requestId: e.requestId } : { code: "network", requestId: null });
+
 export {
   CardProofFlow,
   FlowStop,
@@ -144,7 +162,7 @@ export {
   type Progress,
   tooMany,
 } from "./flow.ts";
-export type { AcceptedKind, Config, PlatformRow } from "./api.ts";
+export type { AcceptedKind, CardFace, CardPage, Config, FaceItem, FaceList, PlatformRow } from "./api.ts";
 export type { Account } from "iamreal-protocol/declaration-code.ts";
 export { CardError, type Card, type CardErrorCode } from "./card/card.ts";
 export { KNOWN_PLATFORMS, SITE_DOMAIN, cardPath, handle, presentationOf } from "./platforms.ts";

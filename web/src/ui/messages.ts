@@ -944,3 +944,21 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     shortIdLine: say(t.short_id, { short_id: d.shortId }),
   };
 }
+
+/**
+ * What common.next on your island proof, or faces.use on the page of faces, does
+ * with the face shown (card-proof.md, the section on your island proof and the faces): `keep`, nothing
+ * to send (none picked, or the one the card has); `send`, choose the one
+ * picked with the permit; `expired`, one picked and no permit left: the
+ * screen says faces.expired and shows the card as it is.
+ */
+export function faceChoice(picked: string | null, current: string | null, permit: string | null): "keep" | "send" | "expired" {
+  if (picked === null || picked === current) return "keep";
+  return permit === null ? "expired" : "send";
+}
+
+/** The permit to choose a face is over (`permit_expired`, `permit_unknown`), or there was none: faces.expired. */
+export const facesExpired = (): Message => say(COPY.faces.expired);
+
+/** Why a face was not chosen, other than the permit: the code alone (no sentence in the copy), with the request ID when the answer had one. */
+export const faceFailure = (code: string, requestId: string | null): Message => (requestId ? { code, requestId } : { code });

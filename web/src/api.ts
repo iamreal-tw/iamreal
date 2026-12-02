@@ -462,3 +462,139 @@ export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array
     }
   });
 }
+
+// The faces of a card (docs/api/card-proof.md: faces, card-page,
+// face-preview, card-face). The short ID goes in a request's body, never in
+// its address (#736, 定了的, 25; ADR-0039): only the card's own link preview,
+// asked when nothing else draws the card (cardImage), has it in the address,
+// as the page the cardholder opens next has.
+
+/** A face of the list (`faces`): its code, name and credit as the card page writes them, where the credit leads, its thumbnail's path on this site. */
+export interface FaceItem {
+  code: string;
+  name: string;
+  credit: string;
+  /** An https: address, or null for a credit with no link. */
+  creditUrl: string | null;
+  thumbnail: string;
+}
+
+/** A face as `card-page` gives the one a card is drawn with: a FaceItem with no thumbnail. */
+export type CardFace = Omit<FaceItem, "thumbnail">;
+
+/** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
+export interface FaceList {
+  faces: FaceItem[];
+  categories: { code: string; name: string; faces: string[] }[];
+  row: string[];
+}
+
+const FACE_CODE = /^[a-z0-9-]{1,40}$/;
+/** A thumbnail's path: on this site, of plain characters (not // nor a scheme). */
+const SITE_PATH = /^\/[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}$/;
+const isText = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 200;
+
+function readCardFace(x: unknown): CardFace | null {
+  if (!isObject(x) || typeof x.code !== "string" || !FACE_CODE.test(x.code) || !isText(x.name) || !isText(x.credit)) return null;
+  let creditUrl: string | null = null;
+  if (typeof x.credit_url === "string") {
+    try {
+      // Only an https: address is a link; anything else is a credit with no link.
+      if (new URL(x.credit_url).protocol === "https:") creditUrl = x.credit_url;
+    } catch {
+      creditUrl = null;
+    }
+  }
+  return { code: x.code, name: x.name, credit: x.credit, creditUrl };
+}
+
+/**
+ * `GET /api/v1/faces`. A face that cannot be read is left out, and so is a
+ * code in `categories` or `row` that is not one of the faces; a field the
+ * device does not know is ignored. Whatever else is not in its form is
+ * `malformed_response`.
+ */
+export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
+  const b = await request(fetchFn, "/api/v1/faces", { method: "GET" }, 200);
+  if (!Array.isArray(b.faces) || !Array.isArray(b.categories) || !Array.isArray(b.row)) throw unreadable(b, 200);
+  const faces: FaceItem[] = [];
+  for (const x of b.faces) {
+    const f = readCardFace(x);
+    if (f === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail) || faces.some((g) => g.code === f.code)) continue;
+    faces.push({ ...f, thumbnail: x.thumbnail });
+  }
+  const known = new Set(faces.map((f) => f.code));
+  const codes = (x: unknown): string[] => (Array.isArray(x) ? [...new Set(x.filter((c): c is string => typeof c === "string" && known.has(c)))] : []);
+  const categories = b.categories.flatMap((c) => {
+    if (!isObject(c) || typeof c.code !== "string" || !isText(c.name)) return [];
+    const list = codes(c.faces);
+    return list.length > 0 ? [{ code: c.code, name: c.name, faces: list }] : [];
+  });
+  return { faces, categories, row: codes(b.row) };
+}
+
+/** What `card-page` tells the screens of faces: the face the card is drawn with now (null for the one the server draws itself), and its link preview's version. */
+export interface CardPage {
+  face: CardFace | null;
+  cardImageVersion: string | null;
+}
+
+/** `POST /api/v1/card-page`, the short ID in the body. */
+export async function requestCardPage(fetchFn: Fetch, shortId: string): Promise<CardPage> {
+  const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
+  const version = typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
+  return { face: readCardFace(b.face), cardImageVersion: version };
+}
+
+/**
+ * `POST /api/v1/card-face`: chooses `face` with the permit. The version of
+ * the card's link preview with it, or null when the answer has none.
+ * `permit_expired`, `permit_unknown` and the others are ServerErrors.
+ */
+export async function chooseFace(fetchFn: Fetch, o: { scopeString: string; scopedId: string; permit: string; face: string }): Promise<string | null> {
+  const body = JSON.stringify({ scope_string: o.scopeString, scoped_id: o.scopedId, face_permit: o.permit, face: o.face });
+  const b = await request(fetchFn, "/api/v1/card-face", { method: "POST", body }, 200);
+  return typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
+}
+
+/** An image the server draws: a PNG with status 200, or the ServerError of its answer. */
+async function requestImage(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string }): Promise<Blob> {
+  return withTimeout(API_TIMEOUT_MS, async (signal) => {
+    let res: Response;
+    try {
+      res = await fetchFn(path, { ...init, signal });
+    } catch {
+      throw new ServerError("network", 0);
+    }
+    if (res.status !== 200) {
+      let code = "http_" + res.status;
+      try {
+        const body: unknown = await res.json();
+        if (isObject(body) && typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error)) code = body.error;
+      } catch {
+        // no JSON: the status
+      }
+      throw new ServerError(code, res.status, requestIdOf(res));
+    }
+    if (res.headers.get("Content-Type") !== "image/png") throw new ServerError("malformed_response", res.status, requestIdOf(res));
+    try {
+      return await res.blob();
+    } catch {
+      throw new ServerError("network", 0);
+    }
+  });
+}
+
+/** `POST /api/v1/face-preview`: the card of the short ID drawn with `face`, the short ID in the body. */
+export function requestFacePreview(fetchFn: Fetch, shortId: string, face: string): Promise<Blob> {
+  return requestImage(fetchFn, "/api/v1/face-preview", { method: "POST", body: JSON.stringify({ short_id: shortId, face }) });
+}
+
+/**
+ * The card's own link preview (`/p/<short ID>/card.png?v=…`), for a card drawn
+ * with the face the server draws itself, which `face-preview` has no code
+ * for: the address the page shares and the cardholder opens next.
+ */
+export function requestCardImage(fetchFn: Fetch, shortId: string, version: string | null): Promise<Blob> {
+  return requestImage(fetchFn, `/p/${shortId}/card.png${version === null ? "" : `?v=${version}`}`, { method: "GET" });
+}

@@ -1166,6 +1166,157 @@ time {
   margin-top: 22px;
 }
 
+/* Your island proof and the page of faces (card-proof.md, the section on your island proof and the faces): the card as the server draws it,
+   its face's name and credit, the faces to press. A face pressed is marked with the ink, as a choice, not a result. */
+.face-card-box {
+  margin-top: 24px;
+}
+
+.face-card {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1200 / 630;
+  background: var(--soft);
+  border-radius: var(--radius-panel);
+}
+
+.face-credit {
+  margin: 10px 0 0;
+  min-height: 1.7em;
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+  color: var(--mute);
+}
+
+.face-credit a {
+  color: inherit;
+}
+
+/* For a screen reader only: the card's words, which the image has. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.faces {
+  margin-top: 24px;
+}
+
+.face-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.face-head h2 {
+  margin: 0;
+  font-size: var(--size-body);
+}
+
+.face-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.face-row .face-thumb {
+  flex: 0 0 112px;
+}
+
+.face-thumb {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: var(--soft);
+  cursor: pointer;
+  min-height: var(--min-target);
+}
+
+.face-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+}
+
+.face-thumb[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.face-thumb:focus-visible,
+.face-tab:focus-visible {
+  outline: var(--focus-ring) solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The place of a small tag on a thumbnail: empty in this batch. */
+.face-tag:empty {
+  display: none;
+}
+
+/* The page of faces: the card stays at the top while the faces scroll under it. */
+.face-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding-bottom: 8px;
+}
+
+.face-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.face-tab {
+  flex: 0 0 auto;
+  min-height: var(--min-target);
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.face-tab[aria-pressed="true"] {
+  border-color: var(--ink);
+  font-weight: var(--weight-account);
+}
+
+.face-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+[data-step="your-card"] .return {
+  margin-top: 28px;
+}
+
+[data-step="your-card"] .actions,
+[data-step="faces"] .actions {
+  margin-top: 32px;
+}
+
+
 [data-step="hang"] .actions,
 [data-step="done"] .actions {
   margin-top: 40px;

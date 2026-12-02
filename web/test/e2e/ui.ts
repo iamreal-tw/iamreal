@@ -16,7 +16,7 @@
 //    it sends the CRL archive from the Worker's bucket, read-only.
 // 3. Runs a fake component (fake-component.ts) on localhost:61171, the
 //    test build's component address.
-// 4. Clicks through the seven steps like a cardholder (real mouse events,
+// 4. Clicks through the eight steps like a cardholder (real mouse events,
 //    cdp.ts; design/copy/card-proof.md): one card proof handles the card's
 //    whole list of accounts (ADR-0017). With one card: a first declaration
 //    of one platform; card proof again with nothing changed; a switch on
@@ -40,7 +40,11 @@
 //    each written under its item (and a platform table the page cannot
 //    read); a card's state it cannot read; a wrong PIN, a locked card, a PIN
 //    that is not sent; 確認卡片 pressed again while the card is confirmed;
-//    the preview of a profile (a new tab, nothing else); 複製連結. The
+//    the preview of a profile (a new tab, nothing else); 複製連結; after the
+//    submission, your island proof with the server's list of faces: a face
+//    pressed is a preview, 看全部 and the page of faces, 用這一張 and
+//    下一步 choosing it once, the link shared with the new version, nothing
+//    sent when nothing is picked, and a permit that is over. The
 //    card's records fall on several days: the Worker's clock (its test
 //    build's) and the page's (Date.now) move ahead together, and the fake
 //    MOICA publishes a CRL each day, fetched by the Worker's mirror.
@@ -92,6 +96,7 @@ import { RUN_HOURS, anchorOffset, taiwanDate } from "./clock.ts";
 import { FakeComponent, type FakeCardSpec } from "./fake-component.ts";
 import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { startWorkerSite } from "./worker-site.ts";
+import { darkPicture, lightPicture } from "../../../worker/test/face-pictures.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..", "..");
@@ -244,6 +249,32 @@ await build({
 console.log("starting the Worker (test build) with that page");
 const site = await startWorkerSite({ proofFiles: dist, issuers });
 const { worker } = site;
+/**
+ * The list of faces the screens of faces show (docs/api/card-proof.md,
+ * faces): two categories, three faces, a row of two; no default face, so a
+ * card that chose none is the one the Worker draws itself.
+ */
+const FACES = [
+  { code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
+  { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
+] as const;
+const CATEGORIES = [
+  ["glass", "海棠花玻璃"],
+  ["animals", "台灣的動物"],
+] as const;
+const ROW = ["black-bear", "glass-white"];
+{
+  for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
+  const [dark, light] = [await darkPicture(), await lightPicture()];
+  for (const f of FACES) {
+    const { categories, light: isLight, ...fields } = f;
+    const listing = await worker.faces.list({ ...fields, licence: "repository", political: false }, categories, isLight ? light : dark);
+    if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
+  }
+  if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");
+}
+const faceNamed = (code: string) => FACES.find((f) => f.code === code)!;
 /** Has the Worker's schedule run once: its mirror fetches what the fake MOICA serves now. */
 async function mirror(): Promise<void> {
   worker.moica.serve("G2", crls.G2);
@@ -364,6 +395,8 @@ const messageText = async () => withoutReport(await page.text("[data-message]"))
  * last step, where leaving loses nothing. On steps 2 to 6 the header is not a link (card-proof.md, on every step).
  */
 const HOME_IN_HEADER = new Set(["choose", "before", "done"]);
+/** The steps of the web until #743 (card-proof.md, your island proof and the faces): your island proof 6, hang it 7, done 8. */
+const STEPS = 8;
 async function checkHeader(name: string, what: string, p: Page = page): Promise<void> {
   const links = await p.eval<{ href: string | null; target: string; mark: boolean; name: string; site: string }[]>(`[...document.querySelectorAll("header a")].map((a) => ({
     href: a.getAttribute("href"), target: a.target, mark: !!a.querySelector("svg"),
@@ -386,7 +419,7 @@ async function noLinkOut(label: string): Promise<void> {
   const links = await linksOnScreen();
   check(links.length === 0, `${label}: no link to another page ${JSON.stringify(links)}`);
 }
-const stepLine = (n: number) => fill(C.common.step, { step: n, steps: 7 });
+const stepLine = (n: number) => fill(C.common.step, { step: n, steps: STEPS });
 
 /** Step 1's two links, in the question on how to get a card: a map's search, MOICA's page on applying; each in a new tab, nothing else (card-proof.md, step 1). */
 const STEP1_LINKS = [
@@ -686,7 +719,7 @@ async function typeRows(entries: Record<string, string>): Promise<void> {
 /** Step 6, or where step 5 stopped: the reason under its item, or the message of step 5. */
 async function waitDoneOrMessage(): Promise<{ done: boolean; main: string; message: string; item: string }> {
   const r = await page.waitFor<string>(
-    `document.querySelector('[data-step="hang"], [data-step="done"]') ? "done" : (document.querySelector('[data-why]')?.innerText || document.querySelector('[data-message]')?.innerText ? "message" : null)`,
+    `document.querySelector('[data-step="your-card"], [data-step="hang"], [data-step="done"]') ? "done" : (document.querySelector('[data-why]')?.innerText || document.querySelector('[data-message]')?.innerText ? "message" : null)`,
     "done or a message",
     120_000,
   );
@@ -1018,7 +1051,30 @@ interface FinishSeen {
   main: string;
 }
 
+/** What your island proof shows (card-proof.md, your island proof and the faces). */
+interface YourCardSeen {
+  title: string;
+  where: string;
+  /** The faces of the row, by code, in order; null when the list could not be had (faces.unavailable). */
+  row: string[] | null;
+  /** The face the big card shows ("" for the one the Worker draws itself), once its image is drawn. */
+  drawn: string;
+  /** The line of the face's name and credit under the card. */
+  credit: string;
+  /** The buttons that share the card's page: [text, href]. */
+  shares: [string, string][];
+  /** 記得每三個月回來更新島民證明 is there. */
+  comeBack: boolean;
+  buttons: string[];
+  /** The requests to choose a face the page sent while it was up, before 下一步. */
+  chooseRequests: number;
+  main: string;
+}
+
 interface DoneSeen {
+  yourCard: YourCardSeen | null;
+  /** The requests to choose a face that 下一步 on your island proof sent. */
+  nextRequests: number;
   hang: HangSeen | null;
   finish: FinishSeen;
   /** 上一步 on the last step went back to step 6 as it was left. */
@@ -1073,16 +1129,51 @@ const finishNow = () =>
     main: document.querySelector('main').innerText,
   })`);
 
+/** The requests to choose a face the page sent since the count was last cleared (performance's resource timings). */
+const chooseRequests = () => page.eval<number>(`performance.getEntriesByType("resource").filter((e) => new URL(e.name).pathname === "/api/v1/card-face").length`);
+
+/** Waits until your island proof (or the page of faces) has its list of faces and the big card drawn. */
+async function facesLoaded(what: string): Promise<void> {
+  await page.waitFor(`(document.querySelector('[data-face-row], [data-faces-unavailable], [data-face-grid]') && document.querySelector('[data-face-card]')?.dataset.drawn === document.querySelector('[data-face-card]')?.dataset.face && document.querySelector('[data-face-card]')?.dataset.drawn !== undefined) || null`, what, 30_000);
+}
+
+const yourCardNow = () =>
+  page.eval<Omit<YourCardSeen, "chooseRequests">>(`({
+    title: document.querySelector('[data-step="your-card"] h1').innerText,
+    where: document.querySelector('[data-where]').innerText,
+    row: document.querySelector('[data-faces-unavailable]') ? null : [...document.querySelectorAll('[data-face-row] [data-face]')].map((b) => b.dataset.face),
+    drawn: document.querySelector('[data-face-card]').dataset.drawn,
+    credit: document.querySelector('[data-face-credit]').innerText,
+    shares: [...document.querySelectorAll('a[data-share]')].map((a) => [a.innerText, a.getAttribute("href")]),
+    comeBack: !!document.querySelector('[data-return]'),
+    buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
+    main: document.querySelector('main').innerText,
+  })`);
+
 /**
- * After the submission, through every screen there is: step 6 (short, then
+ * After the submission, through every screen there is: your island proof
+ * (with `faces`, what a test does there before 下一步), step 6 (short, then
  * the whole one after 重新放上連結), 下一步 to the last step, 上一步
  * back to step 6 as it was left. Ends on step 6, or on the last step when
  * everything was withdrawn. `shots`: the screenshots' prefix.
  */
-async function doneSeen(shots?: string): Promise<DoneSeen> {
+async function doneSeen(shots?: string, faces?: () => Promise<void>): Promise<DoneSeen> {
   let hang: HangSeen | null = null;
+  let yourCard: YourCardSeen | null = null;
+  let nextRequests = 0;
   let backToHang = false;
   let backToShort = false;
+  if (await page.eval<boolean>(`!!${step("your-card")}`)) {
+    await checkHeader("your-card", "your island proof");
+    await page.eval(`performance.clearResourceTimings()`);
+    await facesLoaded("your island proof: the faces and the card");
+    if (faces) await faces();
+    yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
+    if (shots) await screenshot(`${shots}-6-your-card`);
+    await page.clickButton(C.common.next);
+    await waitStep("hang", "下一步: hang it");
+    nextRequests = (await chooseRequests()) - yourCard.chooseRequests;
+  }
   if (await page.eval<boolean>(`!!${step("hang")}`)) {
     const short = await page.eval<boolean>(`document.querySelector('[data-step="hang"]').dataset.short === "true"`);
     let s = { shortTitle: "", shortLook: "", shortWhy: "", shortLink: "" };
@@ -1093,7 +1184,7 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
         shortWhy: document.querySelector('[data-why-hang]').innerText,
         shortLink: document.querySelector('[data-link]').innerText,
       })`);
-      if (shots) await screenshot(`${shots}-6-hang-short`);
+      if (shots) await screenshot(`${shots}-7-hang-short`);
       await page.clickButton(C.hang.rehang);
       await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6");
       // 上一步 of the whole step: the short one again; then the whole one again, to go on as before.
@@ -1104,13 +1195,13 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
       await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6 again");
     }
     hang = { short, ...s, ...(await hangNow()) };
-    if (shots) await screenshot(`${shots}-6-hang`);
+    if (shots) await screenshot(`${shots}-7-hang`);
     await page.clickButton(C.common.next);
     await waitStep("done", "下一步: the last step");
   }
   if (shots) await sleep(1500); // the mark's animation, played out
   const finish = await finishNow();
-  if (shots) await screenshot(`${shots}-7-done`);
+  if (shots) await screenshot(`${shots}-8-done`);
   if (hang) {
     await page.clickButton(C.common.back);
     await waitStep("hang", "上一步: step 6");
@@ -1118,7 +1209,7 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
   }
   const link = hang?.link ?? "";
   const sid = /^(?:test\.)?iamreal\.tw\/p\/([0-9A-Z]{10})$/.exec(link)?.[1] ?? (/島民編號開頭是 ([0-9A-Z]{10})。/.exec(hang?.main ?? finish.main)?.[1] ?? "");
-  return { hang, finish, backToHang, backToShort, sid, ...(await cardPage(sid)) };
+  return { yourCard, nextRequests, hang, finish, backToHang, backToShort, sid, ...(await cardPage(sid)) };
 }
 
 /**
@@ -1159,6 +1250,10 @@ interface DoneExpected {
   short?: boolean;
   /** The page has no ordinal to share: the answer was not read, or the record was found in the card's state. */
   unnumbered?: boolean;
+  /** What to do on your island proof before 下一步: choosing a face (the checks of its own are in it). */
+  faces?: () => Promise<void>;
+  /** The face the test picked and left for 下一步 to choose: one request then, and the card's page has it. */
+  chosenOnNext?: string;
 }
 
 function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
@@ -1168,7 +1263,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   const recorded = fill(C.done.recorded_on, { date: today() }) + C.done.unplug;
   const mismatch = o.mismatch ?? [];
   check(fin.title === o.title, `${o.label}: the last step's title "${fin.title}"`);
-  check(fin.where.includes(stepLine(7)), `${o.label}: the last step is 第 7 步，共 7 步 "${fin.where}"`);
+  check(fin.where.includes(stepLine(STEPS)), `${o.label}: the last step is 第 8 步，共 8 步 "${fin.where}"`);
   check(!/[✓✔]/.test((hang?.main ?? "") + fin.main), `${o.label}: no check mark`);
   // Where the record's rows are: step 6, or everything withdrawn the last step.
   const where = hang ?? fin;
@@ -1190,7 +1285,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   }
   if (withdrawAll) {
     // Straight from step 5 to the last step: the day, that the links can come down, 完成.
-    check(hang === null, `${o.label}: everything withdrawn, no step 6`);
+    check(hang === null && d!.yourCard === null, `${o.label}: everything withdrawn, no your island proof, no hang it`);
     check(fin.main.includes(recorded), `${o.label}: the last step, the day it was recorded, unplug`);
     const unlink = o.single ? fill(C.finish.unlink_single, { platform: o.single }) : C.done.withdrawn_link;
     check(fin.unlink === unlink, `${o.label}: everything withdrawn, "${fin.unlink}"`);
@@ -1202,7 +1297,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   }
   if (!check(hang !== null, `${o.label}: step 6`)) return;
   const h = hang!;
-  check(h.where.includes(stepLine(6)), `${o.label}: 第 6 步，共 7 步 "${h.where}"`);
+  check(h.where.includes(stepLine(7)), `${o.label}: hang it, 第 7 步，共 8 步 "${h.where}"`);
   check(h.main.includes(recorded), `${o.label}: step 6, the day it was recorded, unplug`);
   if (mismatch.length > 0) check(h.first === C.done.mismatch, `${o.label}: the difference, first of all "${h.first}"`);
   // Short for a card proof again with one platform; 重新放上連結 shows the whole step.
@@ -1225,7 +1320,17 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(JSON.stringify(h.otherCards) === JSON.stringify(others), `${o.label}: other cards ${JSON.stringify(h.otherCards)}`);
   const hangLines = h.main.split("\n").filter(Boolean);
   check(hangLines.at(-1) === C.common.next, `${o.label}: step 6 ends with "${hangLines.at(-1)}"`);
-  // The last step: the card, the call to share, sharing, when to come back; 上一步 and 完成.
+  // Your island proof: the card, the row of faces, sharing, when to come back; 下一步 (card-proof.md, your island proof and the faces).
+  const y = d!.yourCard;
+  if (!check(y !== null, `${o.label}: your island proof`)) return;
+  check(y!.title === C.faces.title && y!.where.includes(stepLine(6)), `${o.label}: your island proof, 第 6 步，共 8 步 "${y!.title}" "${y!.where}"`);
+  check(JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
+  check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
+  check(JSON.stringify(y!.buttons) === JSON.stringify([C.common.next]), `${o.label}: your island proof, 下一步 only ${JSON.stringify(y!.buttons)}`);
+  if (!o.faces) check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === "" && y!.credit === "", `${o.label}: no face picked: the card the Worker draws itself, no name or credit, nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests})`);
+  if (o.chosenOnNext) check(d!.nextRequests === 1, `${o.label}: 下一步 chose the face picked, one request (${d!.nextRequests})`);
+  else if (o.faces) check(d!.nextRequests === 0, `${o.label}: 下一步 sent nothing more (${d!.nextRequests})`);
+  // The last step: the card, the call to share; 上一步 and 完成.
   const card = o.single ? o.card.map(([, account]) => ["", account]) : o.card;
   check(JSON.stringify(fin.card) === JSON.stringify(card), `${o.label}: the card lists ${JSON.stringify(fin.card)}`);
   if (!o.unnumbered) check(/^[1-9][0-9,]*$/.test(d!.pageOrdinal), `${o.label}: the card's page writes its ordinal "${d!.pageOrdinal}"`);
@@ -1240,8 +1345,9 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   if (!o.unnumbered && (o.single || o.card.some(([name]) => name === THREADS_NAME))) check(version !== "", `${o.label}: the card's page has an image of its own, whose version the link shared carries`);
   const link = `https://${SITE_DOMAIN}/${cardPath(sid)}${version === "" ? "" : `?v=${version}`}`;
   const shares = threads === undefined ? [] : [[fill(C.done.share, { platform: THREADS_NAME }), `https://www.threads.com/intent/post?text=${encodeURIComponent(`${sentence(threads)}\n${link}`)}`]];
-  check(JSON.stringify(fin.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads, the text${o.unnumbered ? " without a number" : " with the card's ordinal"}, its Threads account and the card's page ${JSON.stringify(fin.shares)}`);
-  check(fin.comeBack && fin.main.includes(C.done.return_title) && fin.main.includes(C.done.return_note), `${o.label}: the last step, when to come back`);
+  if (!o.chosenOnNext) check(JSON.stringify(y!.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads on your island proof, the text${o.unnumbered ? " without a number" : " with the card's ordinal"}, its Threads account and the card's page ${JSON.stringify(y!.shares)}`);
+  check(y!.comeBack && y!.main.includes(C.done.return_title) && y!.main.includes(C.done.return_note), `${o.label}: your island proof, when to come back`);
+  check(fin.shares.length === 0 && !fin.comeBack, `${o.label}: the last step shares nothing and says nothing of coming back: they are on your island proof`);
   check(JSON.stringify(fin.buttons) === JSON.stringify([C.common.back, C.finish.done]), `${o.label}: the last step's buttons ${JSON.stringify(fin.buttons)}`);
   check(d!.backToHang, `${o.label}: 上一步 goes back to step 6 as it was left`);
   if (d!.hang?.short) check(d!.backToShort, `${o.label}: 上一步 of the whole step 6 goes back to the short one`);
@@ -1249,8 +1355,123 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   shown.push(sid);
 }
 
+/** The card page as the Worker says it now (docs/api/card-proof.md, card-page): its face's code and its link preview's version. */
+async function cardFaceNow(sid: string): Promise<{ face: string | null; version: string }> {
+  const b = (await (await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: sid }) })).json()) as { face: { code: string } | null; card_image_version: string };
+  return { face: b.face?.code ?? null, version: b.card_image_version };
+}
+
+const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
+  face: document.querySelector('[data-face-card]').dataset.drawn ?? "(not drawn)",
+  credit: document.querySelector('[data-face-credit]').innerText,
+  creditLink: document.querySelector('[data-face-credit-link]')?.getAttribute("href") ?? "",
+  pressed: [...document.querySelectorAll('[data-face][aria-pressed="true"]')].map((b) => b.dataset.face),
+})`);
+/** Presses a face's thumbnail and waits for the big card to show it. */
+async function pickFace(code: string, label: string): Promise<void> {
+  await page.click(`button[data-face="${code}"]`);
+  await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === ${JSON.stringify(code)} || null`, `${label}: the preview of ${code}`, 30_000);
+  const f = await faceShown();
+  const want = faceNamed(code);
+  check(f.credit === `${want.name}\u3000${want.credit}` && f.creditLink === want.creditUrl && JSON.stringify(f.pressed) === JSON.stringify([code]), `${label}: ${code} pressed: the card is its preview, its name and credit under it ${JSON.stringify(f)}`);
+}
+
+/**
+ * The first card proof's island proof: a face of the row is a preview only;
+ * 看全部 opens the page of faces (the card at the top, the categories in the
+ * server's order); a face there, 用這一張: chosen, once, back on your island
+ * proof; then another, chosen again. What it shares then carries the new version.
+ */
+async function chooseFaces(): Promise<void> {
+  const label = "choosing a face";
+  const y = await yourCardNow();
+  check(y.drawn === "" && y.credit === "", `${label}: at first the card the Worker draws itself, no name or credit ${JSON.stringify([y.drawn, y.credit])}`);
+  await pickFace("black-bear", `${label}, the row`);
+  check((await chooseRequests()) === 0, `${label}: a face pressed is a preview only, nothing sent`);
+  await page.clickButton(C.faces.all);
+  await waitStep("faces", `${label}: ${C.faces.all}`);
+  await facesLoaded(`${label}: the page of faces`);
+  const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; sticky: string; buttons: string[] }>(`({
+    title: document.querySelector('[data-step="faces"] h1').innerText,
+    where: document.querySelector('[data-where]').innerText,
+    tabs: [...document.querySelectorAll('[data-category]')].map((b) => [b.innerText, b.getAttribute("aria-pressed") === "true"]),
+    grid: [...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face),
+    sticky: getComputedStyle(document.querySelector('.face-top')).position,
+    buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
+  })`);
+  check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
+  check(JSON.stringify(page1.tabs) === JSON.stringify([[CATEGORIES[0][1], true], [CATEGORIES[1][1], false]]), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
+  check(JSON.stringify(page1.grid) === JSON.stringify(["glass-night", "glass-white"]), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
+  check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
+  check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: 上一步 and 用這一張 ${JSON.stringify(page1.buttons)}`);
+  check((await faceShown()).face === "black-bear", `${label}: the page of faces shows the face picked`);
+  await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
+  await page.waitFor(`document.querySelector('[data-face-grid] [data-face]')?.dataset.face === "black-bear" || null`, `${label}: the second category`, 5_000);
+  await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
+  await page.waitFor(`document.querySelector('[data-face-grid] [data-face]')?.dataset.face === "glass-night" || null`, `${label}: the first category again`, 5_000);
+  await pickFace("glass-night", `${label}, the page of faces`);
+  await screenshot("first-6-faces");
+  check((await chooseRequests()) === 0, `${label}: still nothing sent`);
+  await page.clickButton(C.faces.use);
+  await waitStep("your-card", `${label}: ${C.faces.use}`);
+  await facesLoaded(`${label}: your island proof again`);
+  check((await chooseRequests()) === 1 && (await faceShown()).face === "glass-night", `${label}: ${C.faces.use} chose it, one request; your island proof shows it`);
+  // Chosen again, with the same permit.
+  await page.clickButton(C.faces.all);
+  await waitStep("faces", `${label}: ${C.faces.all} again`);
+  await facesLoaded(`${label}: the page of faces again`);
+  await pickFace("glass-white", `${label}, again`);
+  await page.clickButton(C.faces.use);
+  await waitStep("your-card", `${label}: ${C.faces.use} again`);
+  await facesLoaded(`${label}: your island proof, chosen again`);
+  check((await chooseRequests()) === 2 && (await faceShown()).face === "glass-white", `${label}: chosen again, a second request`);
+  // 上一步 on the page of faces chooses nothing.
+  await page.clickButton(C.faces.all);
+  await waitStep("faces", `${label}: ${C.faces.all}, then 上一步`);
+  await facesLoaded(`${label}: the page of faces, 上一步`);
+  await page.clickButton(C.common.back);
+  await waitStep("your-card", `${label}: 上一步`);
+  check((await chooseRequests()) === 2, `${label}: 上一步 sent nothing`);
+  const share = await page.eval<string>(`document.querySelector('a[data-share]').getAttribute("href")`);
+  const text = new URL(share).searchParams.get("text") ?? "";
+  const sid = /\/p\/([0-9A-Z]{10})\?v=/.exec(text)?.[1] ?? "";
+  const now = await cardFaceNow(sid);
+  check(now.face === "glass-white" && text.endsWith(`?v=${now.version}`), `${label}: the card's page has the face chosen, and the link shared carries its new version ${JSON.stringify(now)} ${JSON.stringify(text)}`);
+}
+
+/** A face of the row picked and left: 下一步 chooses it (DoneExpected.chosenOnNext). */
+async function pickForNext(): Promise<void> {
+  await pickFace("glass-night", "a face picked for 下一步");
+}
+
+/** The permit is over (the server says permit_expired): faces.expired, the card as it is; 下一步 again goes on. */
+async function permitExpired(): Promise<void> {
+  const label = "the permit expired";
+  let refused = 0;
+  const undo = await intercept("*/api/v1/card-face", async (p) => {
+    refused++;
+    await page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 400, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "permit_expired" })).toString("base64") });
+  });
+  try {
+    await pickFace("black-bear", label);
+    await page.clickButton(C.common.next);
+    await page.waitFor(`document.querySelector('[data-step="your-card"] [data-message]')?.innerText || null`, `${label}: the sentence`, 10_000);
+    check((await messageText()) === C.faces.expired, `${label}: "${await messageText()}"`);
+    await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === "" || null`, `${label}: the card as it is`, 10_000);
+    const f = await faceShown();
+    check(refused === 1 && f.credit === "" && f.pressed.length === 0, `${label}: one request; the card back as it is ${JSON.stringify(f)}`);
+    await screenshot("faces-expired");
+  } finally {
+    await undo();
+  }
+}
+
 /** From step 6, the last step and its 完成: back to step 1. */
 async function doneAndRestart(): Promise<void> {
+  if (await page.eval<boolean>(`!!${step("your-card")}`)) {
+    await page.clickButton(C.common.next);
+    await waitStep("hang", "hang it");
+  }
   if (await page.eval<boolean>(`!!${step("hang")}`)) await page.clickButton(C.common.next);
   await waitStep("done", "the last step");
   await page.clickButton(C.finish.done);
@@ -1284,7 +1505,7 @@ async function finish(o: DoneExpected & { button: string; dropFirstSubmission?: 
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
       await page.clickButton(C.progress.retry);
       const d = await waitDoneOrMessage();
-      checkDone(o, d.done ? await doneSeen(o.screenshots) : null, d.message);
+      checkDone(o, d.done ? await doneSeen(o.screenshots, o.faces) : null, d.message);
     } finally {
       await undo();
     }
@@ -1295,15 +1516,19 @@ async function finish(o: DoneExpected & { button: string; dropFirstSubmission?: 
     check((await page.text()).includes(C.progress.keep_open), "in progress: keep the page open");
     const labels = (await items("progress")).map((i) => i.label);
     check(labels[2] === C.progress.compute, `in progress: computing, what it makes and how long "${labels[2]}"`);
-    await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!document.querySelector('[data-step="hang"], [data-step="done"]') || null`, "computing", 120_000);
+    await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!document.querySelector('[data-step="your-card"], [data-step="hang"], [data-step="done"]') || null`, "computing", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
     check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
-    checkDone(o, d.done ? await doneSeen(o.screenshots) : null, d.message);
+    checkDone(o, d.done ? await doneSeen(o.screenshots, o.faces) : null, d.message);
   }
   await undoCapture?.();
+  if (o.chosenOnNext) {
+    const now = await cardFaceNow(shown.at(-1) ?? "");
+    check(now.face === o.chosenOnNext, `${o.label}: the card's page has the face 下一步 chose ${JSON.stringify(now)}`);
+  }
   check((await recordCount()) === before + 1, "one record appended");
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");
   const sign2 = component.requests.filter((x) => x.func === "MakeSignature").at(-1)!;
@@ -1392,6 +1617,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
     newCard: true,
     blockClick: true,
     screenshots: "first",
+    faces: chooseFaces,
   });
   // 複製證明連結: the whole https:// address of the card's page, to the clipboard.
   await page.clickButton(C.hang.copy);
@@ -2342,7 +2568,7 @@ await tryStep("one card declares @zoe (account_cards 1): no sentence about other
   check(st.state === "never", `a new card: ${st.state}`);
   await typeRows({ [THREADS]: "zoe" });
   await waitConfirm();
-  await finish({ label: "@zoe, one card", button: C.confirm.button_declare, title: C.finish.first, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], newCard: true });
+  await finish({ label: "@zoe, one card", button: C.confirm.button_declare, title: C.finish.first, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], newCard: true, faces: permitExpired });
 });
 await tryStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
   component.card = other.spec();
@@ -2538,7 +2764,7 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, short: true, screenshots: "single-refresh" });
+  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, short: true, screenshots: "single-refresh", faces: pickForNext, chosenOnNext: "glass-night" });
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {
