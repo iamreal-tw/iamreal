@@ -1,7 +1,7 @@
-//! A ballot (spec/ballot.md, ADR-0042) through the C functions, the way an
-//! app calls them: the vote scope string, the ballot code, and the proof of
-//! the ballot, made with the circuits and verification keys of a card
-//! proof. The test cards are those of spec/vectors/ballot-inputs.json.
+//! A like (spec/like.md, ADR-0042) through the C functions, the way an app
+//! calls them: the like scope string, the like code, and the proof of the
+//! like, made with the circuits and verification keys of a card proof. The
+//! test cards are those of spec/vectors/like-inputs.json.
 //!
 //! The common reference string is not in the repository:
 //! `./fetch-crs.sh` downloads it to `vendor/crs/` and checks it.
@@ -15,21 +15,22 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use base64::Engine;
-use common::{cases, hex, repo_file, text, unhex, vectors};
-use iamreal_device_checks::challenge::parse_challenge;
+use common::{TestSha256, cases, hex, repo_file, text, unhex, vectors};
+use iamreal_device_checks::declaration_code::declaration_code;
 use iamreal_device_checks::field::pack31;
 use iamreal_device_checks::issuers::IssuerName;
-use iamreal_device_checks::scope::{ProofLog, vote_scope_month};
+use iamreal_device_checks::like::like_code;
+use iamreal_device_checks::scope::{ProofLog, scope_string};
 use iamreal_device_checks::scoped_id::scoped_id_text;
 use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IDC_PROOF_LOG_PRODUCTION,
-    IDC_PROOF_LOG_TEST, IdcBuf, idc_ballot_code, idc_buf_free, idc_session_add_certificate,
-    idc_session_ballot_request, idc_session_build_tree, idc_session_check_artifacts,
+    IDC_PROOF_LOG_TEST, IdcBuf, idc_buf_free, idc_like_code, idc_like_scope_string,
+    idc_session_add_certificate, idc_session_build_tree, idc_session_check_artifacts,
     idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_choose_crl, idc_session_close, idc_session_records_request, idc_vote_scope_string,
-    proof,
+    idc_session_choose_crl, idc_session_close, idc_session_like_request,
+    idc_session_records_request, proof,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -69,21 +70,19 @@ fn finish(code: i32, out: IdcBuf) -> Result<Value, i32> {
     bytes(code, out).map(|b| serde_json::from_slice(&b).expect("JSON"))
 }
 
-fn vote_scope_string(proof_log: u32, now: i64) -> Result<Vec<u8>, i32> {
+fn like_scope_string(proof_log: u32, face: &str) -> Result<Vec<u8>, i32> {
     let mut out = empty();
-    let code = unsafe { idc_vote_scope_string(proof_log, now, &mut out) };
+    let code = unsafe { idc_like_scope_string(proof_log, face.as_ptr(), face.len(), &mut out) };
     bytes(code, out)
 }
 
-fn ballot_code(proof_log: u32, scope: &str, face: &str, challenge: &str) -> Result<Vec<u8>, i32> {
+fn like_code_of(proof_log: u32, scope: &str, challenge: &str) -> Result<Vec<u8>, i32> {
     let mut out = empty();
     let code = unsafe {
-        idc_ballot_code(
+        idc_like_code(
             proof_log,
             scope.as_ptr(),
             scope.len(),
-            face.as_ptr(),
-            face.len(),
             challenge.as_ptr(),
             challenge.len(),
             &mut out,
@@ -115,14 +114,13 @@ fn files_of(circuit: &str) -> Files {
     }
 }
 
-/// What a ballot gives the last step.
+/// What a like gives the last step.
 #[derive(Clone, Copy)]
-struct Ballot<'a> {
+struct Like<'a> {
     scope_string: &'a str,
-    face: &'a str,
     challenge: &'a str,
     scope_signature: &'a [u8],
-    ballot_code_signature: &'a [u8],
+    like_code_signature: &'a [u8],
 }
 
 /// A session, closed when the test is done with it.
@@ -143,10 +141,10 @@ impl Session {
         finish(code, out)
     }
 
-    fn ballot_request(&self, files: &Files, b: Ballot<'_>) -> Result<Value, i32> {
+    fn like_request(&self, files: &Files, l: Like<'_>) -> Result<Value, i32> {
         let mut out = empty();
         let code = unsafe {
-            idc_session_ballot_request(
+            idc_session_like_request(
                 self.0,
                 files.circuit.as_ptr(),
                 files.circuit.len(),
@@ -156,16 +154,14 @@ impl Session {
                 files.crs_g1.len(),
                 files.crs_g2.as_ptr(),
                 files.crs_g2.len(),
-                b.scope_string.as_ptr(),
-                b.scope_string.len(),
-                b.face.as_ptr(),
-                b.face.len(),
-                b.challenge.as_ptr(),
-                b.challenge.len(),
-                b.scope_signature.as_ptr(),
-                b.scope_signature.len(),
-                b.ballot_code_signature.as_ptr(),
-                b.ballot_code_signature.len(),
+                l.scope_string.as_ptr(),
+                l.scope_string.len(),
+                l.challenge.as_ptr(),
+                l.challenge.len(),
+                l.scope_signature.as_ptr(),
+                l.scope_signature.len(),
+                l.like_code_signature.as_ptr(),
+                l.like_code_signature.len(),
                 &mut out,
             )
         };
@@ -173,7 +169,7 @@ impl Session {
     }
 }
 
-/// One case of ballot-inputs.json.
+/// One case of like-inputs.json.
 struct Card {
     label: String,
     proof_log: ProofLog,
@@ -183,18 +179,24 @@ struct Card {
     crl: Vec<u8>,
     smt_root: String,
     now: i64,
-    scope_string: String,
     face: String,
+    scope_string: String,
     challenge: String,
     scope_signature: Vec<u8>,
-    ballot_code: String,
-    ballot_code_signature: Vec<u8>,
+    like_code: String,
+    like_code_signature: Vec<u8>,
     public_inputs: Vec<[u8; 32]>,
     files: Files,
 }
 
+/// The face ID in a like scope string: between `:like-` and the next `:`.
+fn face_of(scope_string: &str) -> String {
+    let rest = &scope_string[scope_string.find(":like-").expect("a like scope string") + 6..];
+    rest[..rest.find(':').unwrap()].to_string()
+}
+
 fn cards() -> Vec<Card> {
-    let v = vectors("../../device-core/retired-vectors/ballot-inputs.json");
+    let v = vectors("like-inputs.json");
     let issuers: Vec<(IssuerName, Vec<u8>)> = cases(&v, "issuers")
         .iter()
         .map(|k| {
@@ -210,7 +212,7 @@ fn cards() -> Vec<Card> {
             let challenge = text(case, "challenge");
             Card {
                 label: text(case, "label").to_string(),
-                proof_log: match text(case, "ballot_log") {
+                proof_log: match text(case, "like_log") {
                     "production" => ProofLog::Production,
                     _ => ProofLog::Test,
                 },
@@ -220,12 +222,12 @@ fn cards() -> Vec<Card> {
                 crl: unhex(text(case, "crl")),
                 smt_root: text(case, "smt_root")[2..].to_string(),
                 now: noon(&challenge[..10]),
+                face: face_of(text(case, "scope_string")),
                 scope_string: text(case, "scope_string").to_string(),
-                face: text(case, "face").to_string(),
                 challenge: challenge.to_string(),
                 scope_signature: unhex(text(case, "scope_signature")),
-                ballot_code: text(case, "ballot_code").to_string(),
-                ballot_code_signature: unhex(text(case, "ballot_code_signature")),
+                like_code: text(case, "like_code").to_string(),
+                like_code_signature: unhex(text(case, "like_code_signature")),
                 public_inputs: case["public_inputs"]
                     .as_array()
                     .unwrap()
@@ -317,13 +319,12 @@ impl Card {
         session
     }
 
-    fn ballot(&self) -> Ballot<'_> {
-        Ballot {
+    fn like(&self) -> Like<'_> {
+        Like {
             scope_string: &self.scope_string,
-            face: &self.face,
             challenge: &self.challenge,
             scope_signature: &self.scope_signature,
-            ballot_code_signature: &self.ballot_code_signature,
+            like_code_signature: &self.like_code_signature,
         }
     }
 }
@@ -360,155 +361,134 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn c_proof_log_of(scope_string: &str) -> u32 {
+    if scope_string.starts_with("iamreal-test:") {
+        IDC_PROOF_LOG_TEST
+    } else {
+        IDC_PROOF_LOG_PRODUCTION
+    }
+}
+
 #[test]
-fn the_vote_scope_string_is_the_one_of_the_month_in_taiwan() {
-    let production = |now| vote_scope_string(IDC_PROOF_LOG_PRODUCTION, now);
-    let test = |now| vote_scope_string(IDC_PROOF_LOG_TEST, now);
+fn the_like_scope_string_is_the_one_of_the_face() {
+    let v = vectors("scope.json");
+    for s in cases(&v, "like_scopes") {
+        if !s["accepted"].as_bool().unwrap() {
+            continue;
+        }
+        let string = text(s, "scope_string");
+        assert_eq!(
+            like_scope_string(c_proof_log_of(string), text(s, "face")).unwrap(),
+            string.as_bytes()
+        );
+    }
+    // What is not a face ID gets no like scope string: the card does not
+    // sign it.
+    for f in cases(&v, "faces") {
+        if f["valid"].as_bool().unwrap() {
+            continue;
+        }
+        let face = text(f, "face");
+        for log in [IDC_PROOF_LOG_PRODUCTION, IDC_PROOF_LOG_TEST] {
+            assert_eq!(like_scope_string(log, face), Err(IDC_ERR_INPUT), "{face:?}");
+        }
+    }
+    assert_eq!(like_scope_string(2, "blue-magpie"), Err(IDC_ERR_ARGUMENT));
     assert_eq!(
-        production(noon("2026-12-10")).unwrap(),
-        b"iamreal:faces-2026-12:0________"
-    );
-    assert_eq!(
-        test(noon("2026-12-10")).unwrap(),
-        b"iamreal-test:faces-2026-12:0___"
-    );
-    // 2026-12-31T16:00:00Z is 2027-01-01 at midnight in Taiwan.
-    let new_year = noon("2027-01-01") - 4 * 3_600 - 8 * 3_600;
-    assert_eq!(
-        production(new_year - 1).unwrap(),
-        b"iamreal:faces-2026-12:0________"
-    );
-    assert_eq!(
-        production(new_year).unwrap(),
-        b"iamreal:faces-2027-01:0________"
-    );
-    // A month without a vote scope: the phone's clock is wrong.
-    assert_eq!(production(noon("2026-11-30")), Err(IDC_ERR_ARGUMENT));
-    assert_eq!(production(0), Err(IDC_ERR_ARGUMENT));
-    assert_eq!(production(i64::MAX), Err(IDC_ERR_ARGUMENT));
-    assert_eq!(
-        vote_scope_string(2, noon("2026-12-10")),
-        Err(IDC_ERR_ARGUMENT)
-    );
-    assert_eq!(
-        unsafe { idc_vote_scope_string(IDC_PROOF_LOG_TEST, 0, std::ptr::null_mut()) },
+        unsafe { idc_like_scope_string(IDC_PROOF_LOG_TEST, "a".as_ptr(), 1, std::ptr::null_mut()) },
         IDC_ERR_ARGUMENT
     );
 }
 
 #[test]
-fn the_ballot_code_is_the_one_of_the_vectors() {
-    let v = vectors("../../device-core/retired-vectors/ballot.json");
+fn the_like_code_is_the_one_of_the_vectors() {
+    let v = vectors("like.json");
     for c in cases(&v, "codes") {
         let scope = text(c, "scope_string");
-        let log = if scope.starts_with("iamreal-test:") {
-            IDC_PROOF_LOG_TEST
-        } else {
-            IDC_PROOF_LOG_PRODUCTION
-        };
-        let code = ballot_code(log, scope, text(c, "face"), text(c, "challenge"));
-        let month = vote_scope_month(
-            if log == IDC_PROOF_LOG_TEST {
-                ProofLog::Test
-            } else {
-                ProofLog::Production
-            },
-            scope.as_bytes(),
-        )
-        .unwrap();
-        let date = parse_challenge(text(c, "challenge").as_bytes()).unwrap();
-        if !month.contains(date) {
-            // A challenge dated outside the month of the vote scope
-            // string: a ballot that check 3 makes invalid is not made.
-            assert_eq!(code, Err(IDC_ERR_INPUT));
-        } else {
-            assert_eq!(
-                code.unwrap(),
-                text(c, "ballot_code").as_bytes(),
-                "{}",
-                text(c, "label")
-            );
-        }
+        assert_eq!(
+            like_code_of(c_proof_log_of(scope), scope, text(c, "challenge")).unwrap(),
+            text(c, "like_code").as_bytes(),
+            "{}",
+            text(c, "label")
+        );
     }
     let challenge = "2026-12-10.000G40R40M30E209185GR38E1W";
-    let production = "iamreal:faces-2026-12:0________";
-    let test = "iamreal-test:faces-2026-12:0___";
-    let input = |log, scope, face, challenge| ballot_code(log, scope, face, challenge);
-    assert_eq!(
-        input(IDC_PROOF_LOG_PRODUCTION, test, "blue-magpie", challenge),
-        Err(IDC_ERR_INPUT)
-    );
-    assert_eq!(
-        input(IDC_PROOF_LOG_TEST, production, "blue-magpie", challenge),
-        Err(IDC_ERR_INPUT)
-    );
-    assert_eq!(
-        input(
+    let production = "iamreal:like-blue-magpie:0_____";
+    let test = "iamreal-test:like-blue-magpie:0";
+    for (log, scope, challenge) in [
+        // A like scope string of the other site.
+        (IDC_PROOF_LOG_PRODUCTION, test, challenge),
+        (IDC_PROOF_LOG_TEST, production, challenge),
+        // The scope string of a proof log, and the vote scope string of a
+        // draft before likes.
+        (
             IDC_PROOF_LOG_PRODUCTION,
             "iamreal:public:0_______________",
-            "blue-magpie",
-            challenge
+            challenge,
         ),
-        Err(IDC_ERR_INPUT)
-    );
-    assert_eq!(
-        input(
+        (
+            IDC_PROOF_LOG_PRODUCTION,
+            "iamreal:faces-2026-12:0________",
+            challenge,
+        ),
+        // Not a face ID, and another spelling.
+        (
+            IDC_PROOF_LOG_PRODUCTION,
+            "iamreal:like-blue_magpie:0_____",
+            challenge,
+        ),
+        (
+            IDC_PROOF_LOG_PRODUCTION,
+            "iamreal:like-blue-magpie:0____",
+            challenge,
+        ),
+        // A challenge that is not in its one spelling.
+        (
             IDC_PROOF_LOG_PRODUCTION,
             production,
-            "blue_magpie",
-            challenge
+            "2026-12-10.000G40R40M30E209185GR38E1W\n",
         ),
-        Err(IDC_ERR_INPUT)
-    );
+    ] {
+        assert_eq!(
+            like_code_of(log, scope, challenge),
+            Err(IDC_ERR_INPUT),
+            "{scope} {challenge}"
+        );
+    }
     assert_eq!(
-        input(
-            IDC_PROOF_LOG_PRODUCTION,
-            production,
-            "blue-magpie",
-            "2026-12-10.000G40R40M30E209185GR38E1W\n"
-        ),
-        Err(IDC_ERR_INPUT)
-    );
-    assert_eq!(
-        input(2, production, "blue-magpie", challenge),
+        like_code_of(2, production, challenge),
         Err(IDC_ERR_ARGUMENT)
     );
 }
 
 #[test]
-fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies() {
+fn a_session_that_passed_every_check_gives_the_like_with_a_proof_that_verifies() {
     let cards = cards();
     assert!(cards.iter().any(|c| c.issuer == "G2"));
     assert!(cards.iter().any(|c| c.issuer == "G3"));
     let bb = std::env::var("IAMREAL_BB").ok().filter(|bb| !bb.is_empty());
-    let dir = scratch("ballot");
+    let dir = scratch("like");
     for (i, card) in cards.iter().enumerate() {
         let label = &card.label;
         // What the app asks the core for the card to sign.
         assert_eq!(
-            vote_scope_string(card.c_proof_log(), card.now).unwrap(),
+            like_scope_string(card.c_proof_log(), &card.face).unwrap(),
             card.scope_string.as_bytes()
         );
         assert_eq!(
-            ballot_code(
-                card.c_proof_log(),
-                &card.scope_string,
-                &card.face,
-                &card.challenge
-            )
-            .unwrap(),
-            card.ballot_code.as_bytes()
+            like_code_of(card.c_proof_log(), &card.scope_string, &card.challenge).unwrap(),
+            card.like_code.as_bytes()
         );
 
         let session = card.passed();
         let started = std::time::Instant::now();
-        let ballot = session
-            .ballot_request(&card.files, card.ballot())
+        let like = session
+            .like_request(&card.files, card.like())
             .unwrap_or_else(|code| panic!("{label}: {code}"));
         println!("{label}: {:?}", started.elapsed());
 
-        // The fields of a ballot (spec/ballot.md, "Fields"), and no other.
-        let mut keys: Vec<&str> = ballot
+        // The fields of a like (spec/like.md, "Fields"), and no other.
+        let mut keys: Vec<&str> = like
             .as_object()
             .unwrap()
             .keys()
@@ -520,7 +500,6 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
             [
                 "challenge",
                 "circuit",
-                "face",
                 "issuer",
                 "proof",
                 "scope_string",
@@ -529,36 +508,35 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
             ]
         );
         let limbs = card.public_inputs.len() - 5;
-        assert_eq!(text(&ballot, "scope_string"), card.scope_string);
+        assert_eq!(text(&like, "scope_string"), card.scope_string);
         assert_eq!(
-            text(&ballot, "scoped_id"),
+            text(&like, "scoped_id"),
             scoped_id_text(&card.public_inputs[limbs + 2]).unwrap(),
             "{label}"
         );
-        assert_eq!(text(&ballot, "face"), card.face);
-        assert_eq!(text(&ballot, "challenge"), card.challenge);
-        assert_eq!(text(&ballot, "issuer"), card.issuer);
-        assert_eq!(text(&ballot, "smt_root"), card.smt_root, "{label}");
+        assert_eq!(text(&like, "challenge"), card.challenge);
+        assert_eq!(text(&like, "issuer"), card.issuer);
+        assert_eq!(text(&like, "smt_root"), card.smt_root, "{label}");
         assert_eq!(
-            text(&ballot, "circuit"),
+            text(&like, "circuit"),
             hex(&sha256(&card.files.verification_key))
         );
-        let encoded = text(&ballot, "proof");
+        let encoded = text(&like, "proof");
         assert_eq!(encoded.len(), 19_544);
         let made = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .expect("standard base64");
         assert_eq!(made.len(), 14_656);
 
-        // The second message of the public inputs is the ballot code, and
-        // the first the vote scope string.
-        assert_eq!(
-            card.public_inputs[limbs + 4],
-            pack31(card.ballot_code.as_bytes().try_into().unwrap())
-        );
+        // The first message of the public inputs is the like scope string,
+        // and the second the like code.
         assert_eq!(
             card.public_inputs[limbs + 3],
             pack31(card.scope_string.as_bytes().try_into().unwrap())
+        );
+        assert_eq!(
+            card.public_inputs[limbs + 4],
+            pack31(card.like_code.as_bytes().try_into().unwrap())
         );
         // The verification key of a card proof accepts the proof with the
         // vectors' public inputs, and with no other.
@@ -577,6 +555,31 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
                 "{label}: input {changed}"
             );
         }
+        // Nor as a declaration (spec/like.md, "A like is not a
+        // declaration"): the scope string of the site's proof log and the
+        // declaration code of an empty list with the same challenge; nor
+        // with the like scope string kept and the declaration code in it
+        // (tests/proof.rs has the other way round).
+        let challenge = card.challenge.as_bytes();
+        let public = scope_string(card.proof_log);
+        let like_scope: &[u8; 31] = card.scope_string.as_bytes().try_into().unwrap();
+        for scope in [public, like_scope] {
+            let declared = declaration_code(scope, &[], challenge, &mut TestSha256).unwrap();
+            assert_ne!(declared[0], card.like_code.as_bytes()[0]);
+            let mut as_declaration = card.public_inputs.clone();
+            as_declaration[limbs + 3] = pack31(scope);
+            as_declaration[limbs + 4] = pack31(&declared);
+            assert_eq!(
+                proof::verify(vk, &as_declaration, &made),
+                Ok(false),
+                "{label}"
+            );
+        }
+        // The like code it states is the one of its own scope string.
+        assert_eq!(
+            &like_code(like_scope, challenge, &mut TestSha256).unwrap(),
+            card.like_code.as_bytes()
+        );
         if let Some(bb) = &bb {
             let dir = dir.join(i.to_string());
             assert!(
@@ -587,7 +590,7 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
 
         // One proof for the card's signatures (spec/device-checks.md).
         assert_eq!(
-            session.ballot_request(&card.files, card.ballot()),
+            session.like_request(&card.files, card.like()),
             Err(IDC_ERR_REFUSED)
         );
         assert_eq!(
@@ -615,8 +618,8 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
                 card.challenge.len(),
                 card.scope_signature.as_ptr(),
                 card.scope_signature.len(),
-                card.ballot_code_signature.as_ptr(),
-                card.ballot_code_signature.len(),
+                card.like_code_signature.as_ptr(),
+                card.like_code_signature.len(),
                 &mut out,
             )
         };
@@ -628,7 +631,7 @@ fn a_session_that_passed_every_check_gives_the_ballot_with_a_proof_that_verifies
 }
 
 #[test]
-fn what_does_not_make_a_valid_ballot_gives_no_proof() {
+fn what_the_card_did_not_sign_gives_no_like() {
     let cards = cards();
     let card = &cards[0];
     let other = &cards[1];
@@ -643,76 +646,64 @@ fn what_does_not_make_a_valid_ballot_gives_no_proof() {
         },
     ));
     assert_eq!(
-        unchecked.ballot_request(&card.files, card.ballot()),
+        unchecked.like_request(&card.files, card.like()),
         Err(IDC_ERR_REFUSED)
     );
     let session = card.passed();
-    let another = "2026-12-10.000G40R40M30E209185GR38E20";
+    let another = format!("{}20", &card.challenge[..card.challenge.len() - 2]);
+    assert_ne!(another, card.challenge);
     assert_eq!(
-        session.ballot_request(
+        session.like_request(
             &card.files,
-            Ballot {
-                challenge: another,
-                ..card.ballot()
+            Like {
+                challenge: &another,
+                ..card.like()
             }
         ),
         Err(IDC_ERR_REFUSED)
     );
 
-    let refused = |ballot: Ballot<'_>| session.ballot_request(&card.files, ballot);
-    let next_month = card.scope_string.replace("2026-12", "2027-01");
+    let refused = |like: Like<'_>| session.like_request(&card.files, like);
+    let another_face =
+        String::from_utf8(like_scope_string(card.c_proof_log(), "leopard-cat").unwrap()).unwrap();
+    assert_ne!(another_face, card.scope_string);
+    let not_a_face = card.scope_string.replacen("blue", "Blue", 1);
     let wrong = [
-        // Another face: the card signed the ballot code of its own.
-        Ballot {
-            face: "leopard-cat",
-            ..card.ballot()
+        // Another face: the card signed the like scope string of its own.
+        Like {
+            scope_string: &another_face,
+            ..card.like()
         },
-        Ballot {
-            face: "Blue-magpie",
-            ..card.ballot()
+        Like {
+            scope_string: &not_a_face,
+            ..card.like()
         },
-        // The vote scope string of the other site.
-        Ballot {
+        // The like scope string of the other site.
+        Like {
             scope_string: &other.scope_string,
-            ..card.ballot()
-        },
-        // The vote scope string of the next month, which is not the
-        // month of the challenge.
-        Ballot {
-            scope_string: &next_month,
-            ..card.ballot()
+            ..card.like()
         },
         // The scope string of the proof log.
-        Ballot {
-            scope_string: if card.proof_log == ProofLog::Test {
-                "iamreal-test:public:0__________"
-            } else {
-                "iamreal:public:0_______________"
-            },
-            ..card.ballot()
+        Like {
+            scope_string: std::str::from_utf8(scope_string(card.proof_log)).unwrap(),
+            ..card.like()
         },
         // The signatures the wrong way round, and another card's.
-        Ballot {
-            scope_signature: &card.ballot_code_signature,
-            ballot_code_signature: &card.scope_signature,
-            ..card.ballot()
+        Like {
+            scope_signature: &card.like_code_signature,
+            like_code_signature: &card.scope_signature,
+            ..card.like()
         },
-        Ballot {
+        Like {
             scope_signature: &other.scope_signature,
-            ballot_code_signature: &other.ballot_code_signature,
-            ..card.ballot()
+            like_code_signature: &other.like_code_signature,
+            ..card.like()
         },
     ];
-    for ballot in wrong {
-        assert_eq!(
-            refused(ballot),
-            Err(IDC_ERR_INPUT),
-            "{} {}",
-            ballot.scope_string,
-            ballot.face
-        );
+    for like in wrong {
+        assert_eq!(refused(like), Err(IDC_ERR_INPUT), "{}", like.scope_string);
     }
-    // Nothing was computed: the challenge is not spent, and the ballot the
+    // Nothing was computed: the challenge is not spent, and the like the
     // card signed is made.
-    assert!(refused(card.ballot()).is_ok());
+    assert!(refused(card.like()).is_ok());
 }

@@ -11,7 +11,6 @@
 //! reported with it (a certificate's dates, CRL numbers, a number of
 //! days), and nothing else.
 
-pub mod ballot;
 pub mod base32;
 pub mod certificate;
 pub mod challenge;
@@ -26,6 +25,7 @@ pub mod hash;
 pub mod hex;
 pub mod issuers;
 pub mod key;
+pub mod like;
 pub mod list_consequence;
 pub mod record_rules;
 pub mod revocation;
