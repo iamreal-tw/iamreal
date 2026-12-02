@@ -4,9 +4,10 @@
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
 import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type Server, createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Agent, type Server, createServer, request as httpRequest } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
@@ -319,6 +320,14 @@ export interface TestWorker {
     /** How many milliseconds from now the object's alarm is set for, or null if it has none (test build, `GET /__test/proof-log/alarm`). */
     alarmInMs(): Promise<number | null>;
     /**
+     * How long the object meant to wait when it set its alarm, or null if it
+     * has none. Once set, the test's clock stands still, and the alarm goes by the real
+     * one, so this is known only to within the real time since `setClock`:
+     * the wait is between `least` and `most`, however slow the test is. For
+     * an alarm the object set after the last `setClock`.
+     */
+    alarmWait(): Promise<{ readonly least: number; readonly most: number } | null>;
+    /**
      * Gives the object a second piece of timed work next to its own: due at
      * `due` on the object's clock, and after each run due again `everyMs`
      * later (test build, `PUT /__test/proof-log/extra-work`). It is kept in
@@ -571,8 +580,8 @@ export function withRateLimits(config: string, limits: Readonly<Partial<Record<R
   return out;
 }
 
-/** Headers node:http writes itself for the request it sends (miniflare drops the same ones from a request). */
-const HEADERS_NODE_WRITES = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
+/** The headers of a request that are not passed on: node:http or `toWorker` writes its own. */
+const NOT_PASSED_ON = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
 /** The content codings undici's fetch decodes, as miniflare's `dispatchFetch` gets bodies back. */
 const DECODERS: Readonly<Record<string, (bytes: Buffer) => Buffer>> = {
   gzip: zlib.gunzipSync,
@@ -594,22 +603,65 @@ interface WorkerAnswer {
   readonly bytes: Buffer;
 }
 
-/** One request to `entry`, on a connection of its own that is closed when the answer is in: the agent of `agent: false` keeps none. */
-function roundTrip(entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest(entry, { method, path, headers, agent: false, ...(signal !== undefined && { signal }) }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on("data", (c: Buffer) => chunks.push(c));
-      res.on("end", () => {
-        const out = new Headers();
-        for (let i = 0; i < res.rawHeaders.length; i += 2) out.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
-        resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? "", headers: out, bytes: Buffer.concat(chunks) });
+/** How long a connection may have been idle and still be used, as in miniflare's pool. workerd closes an idle one later: after 5 s, says miniflare; one was still open after 12 s when it was measured. */
+const IDLE_MS = 1000;
+
+/**
+ * The connections to the Worker at `entry`. One is used again only when it was idle for less than `IDLE_MS` by the clock
+ * when the next request is made: a timer, as in miniflare's pool, runs late when a test holds the event loop, and the
+ * request then goes out on a connection workerd has closed (issue #809). Not a new one for every request: each leaves a
+ * port in TIME_WAIT, and a busy run uses all the ports up (EADDRNOTAVAIL).
+ */
+class Connections extends Agent {
+  readonly #entry: URL;
+  readonly #idleSince = new WeakMap<Socket, number>();
+  readonly #closeAfterAnswer = new WeakSet<Socket>();
+
+  constructor(entry: URL) {
+    super({ keepAlive: true });
+    this.#entry = entry;
+  }
+
+  /** Node asks this when the answer is in: whether to keep the connection. */
+  override keepSocketAlive(socket: Socket): boolean {
+    if (this.#closeAfterAnswer.has(socket)) return false;
+    this.#idleSince.set(socket, performance.now());
+    // It answers a boolean (Node's documentation); @types/node has void.
+    return (super.keepSocketAlive as (socket: Socket) => boolean).call(this, socket);
+  }
+
+  #closeIdle(): void {
+    const now = performance.now();
+    for (const socket of Object.values(this.freeSockets).flatMap((sockets) => (sockets ?? []) as Socket[])) {
+      if (now - (this.#idleSince.get(socket) ?? 0) >= IDLE_MS) socket.destroy();
+    }
+  }
+
+  /** One request and its answer. */
+  async roundTrip(method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+    // A whole turn of the event loop (the second one comes after a poll), so that a close that arrived while a test held
+    // the loop is seen before a connection is chosen.
+    await setImmediate();
+    await setImmediate();
+    this.#closeIdle();
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(this.#entry, { method, path, headers, agent: this, ...(signal !== undefined && { signal }) }, (res) => {
+        // The Worker refuses some requests before it reads their body (a 404, a 429), and workerd may then close the
+        // connection (issue #827). Which ones were read cannot be seen from here.
+        if (body !== undefined && (res.statusCode ?? 0) >= 400) this.#closeAfterAnswer.add(res.socket);
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          const out = new Headers();
+          for (let i = 0; i < res.rawHeaders.length; i += 2) out.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+          resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? "", headers: out, bytes: Buffer.concat(chunks) });
+        });
+        res.on("error", reject);
       });
-      res.on("error", reject);
+      req.on("error", reject);
+      req.end(body);
     });
-    req.on("error", reject);
-    req.end(body);
-  });
+  }
 }
 
 /** The body of `answer` without its content codings, as undici's fetch gives it; a body in a coding it does not know, as it came. */
@@ -620,24 +672,24 @@ function decoded(answer: WorkerAnswer): Buffer {
 }
 
 /**
- * A request to the Worker the test harness started at `entry`, on a connection of its own, as android/test/card-proof.ts
- * does (#782). Not wrangler's `server.fetch`: miniflare sends it on a kept-alive connection from a pool of its own,
- * and when workerd has closed that connection the request fails with "fetch failed" (issue #809, as in #735); the pool
- * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
+ * A request to the Worker the test harness started at `entry`, on one of `connections`. Not wrangler's `server.fetch`:
+ * miniflare sends it on a kept-alive connection from a pool of its own, and when workerd has closed that connection the
+ * request fails with "fetch failed" (issue #809, as in #735); nothing a request says changes how the pool keeps them.
  *
- * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
- * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is
- * thrown here, as miniflare does; a redirect to the same origin is followed as fetch follows one, and one to another
- * origin, which would leave the local workerd, is thrown.
+ * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds to
+ * every request (not those it adds to a conditional or a range request). A body workerd encoded comes back decoded, its
+ * encoding in `MF-Content-Encoding`; an exception the Worker did not catch is a
+ * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
+ * local workerd, is an error.
  */
-async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
   const first = new Request(new URL(input, entry), init);
   let target = new URL(first.url);
   let method = first.method;
   let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
   const sent: Record<string, string> = {};
   first.headers.forEach((value, name) => {
-    if (!HEADERS_NODE_WRITES.has(name)) sent[name] = value;
+    if (!NOT_PASSED_ON.has(name)) sent[name] = value;
   });
   for (let redirects = 0; ; redirects++) {
     const headers: Record<string, string> = {
@@ -647,22 +699,17 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
       "sec-fetch-mode": "cors",
       "user-agent": "undici",
       ...sent,
-      // Kept alive for workerd, so that it reads to the end a body it answered without reading (a 404) before it
-      // would close the connection; with "close" it closes at once and the answer is cut short.
       connection: "keep-alive",
       "mf-original-url": target.href,
       "mf-disable-pretty-error": "true",
       ...(body !== undefined && { "content-length": String(body.length) }),
     };
-    const answer = await roundTrip(entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const answer = await connections.roundTrip(method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
     const bytes = decoded(answer);
     const encoding = answer.headers.get("content-encoding");
     if (encoding !== null) {
       answer.headers.delete("content-encoding");
       answer.headers.set("mf-content-encoding", encoding);
-    }
-    if (answer.status === 500 && answer.headers.has("mf-experimental-error-stack")) {
-      throw new Error(`${method} ${target.href}: the Worker threw\n${bytes.toString("utf8") || (answer.headers.get("mf-experimental-error-stack-payload") ?? "")}`);
     }
     const location = answer.headers.get("location");
     if (first.redirect !== "manual" && [301, 302, 303, 307, 308].includes(answer.status) && location !== null) {
@@ -682,6 +729,16 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
     const noBody = NULL_BODY.has(answer.status) || method === "HEAD";
     return new Response(noBody ? null : new Uint8Array(bytes), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
   }
+}
+
+/**
+ * Waits, if need be, until the real minute has ten seconds left. The local workerd counts the per-IP limits in fixed
+ * minutes of the real clock, so a test that fills a class and then expects 429 fails when the minute changes in between
+ * (issue #841). Called right before such a test's requests, which take less than that.
+ */
+export async function minuteWithRoom(): Promise<void> {
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
 }
 
 /** Builds the test build and starts it in the local workerd, with a fake MOICA that has no CRL yet. */
@@ -712,8 +769,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
-  /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
-  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(url, input, init);
+  const connections = new Connections(url);
+  /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
+  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */
@@ -727,6 +785,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   };
   /** Every challenge `POST /api/v1/challenges` has given out through this object. */
   const issued: string[] = [];
+  /** When the test last set the clock, by the real one (`alarmWait`). */
+  let clockSetAt = Date.now();
   const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
     const res = await send(input, init);
     if (res.status === 200 && init?.method === "POST" && input === "/api/v1/challenges") {
@@ -740,6 +800,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   /** Runs the alarm of the object the settings name, or of the one named `name`; answers the HTTP status. */
   const alarmStatus = async (name: string | null): Promise<number> =>
     (await send(`/__test/proof-log/alarm${name === null ? "" : `?object=${encodeURIComponent(name)}`}`, { method: "POST" })).status;
+  /** When the object's alarm is set for, by the real clock, or null. */
+  const alarmTime = async (): Promise<number | null> => {
+    const res = await send("/__test/proof-log/alarm");
+    if (res.status !== 200) throw new Error(`reading the alarm: HTTP ${res.status}`);
+    return ((await res.json()) as { alarm: number | null }).alarm;
+  };
   const runAlarmOf = async (name: string | null): Promise<void> => {
     const status = await alarmStatus(name);
     if (status !== 204) throw new Error(`running the alarm${name === null ? "" : ` of ${name}`}: HTTP ${status}`);
@@ -785,6 +851,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return out;
     },
     async setClock(time) {
+      clockSetAt = Date.now();
       const res = await send("/__test/clock", { method: "PUT", body: String(time.getTime()) });
       if (res.status !== 204) throw new Error(`setting the clock: HTTP ${res.status}`);
     },
@@ -964,10 +1031,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       },
       runAlarm: () => runAlarmOf(null),
       async alarmInMs() {
-        const res = await send("/__test/proof-log/alarm");
-        if (res.status !== 200) throw new Error(`reading the alarm: HTTP ${res.status}`);
-        const { alarm } = (await res.json()) as { alarm: number | null };
+        const alarm = await alarmTime();
         return alarm === null ? null : alarm - Date.now();
+      },
+      async alarmWait() {
+        const alarm = await alarmTime();
+        return alarm === null ? null : { least: alarm - Date.now(), most: alarm - clockSetAt };
       },
       async setStoredSchemaVersion(to) {
         const res = await send("/__test/proof-log/schema-version", { method: "PUT", body: JSON.stringify({ to }) });
@@ -1120,6 +1189,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       },
     },
     async close() {
+      connections.destroy();
       await server.close();
       await moica.close();
       rmSync(dir, { recursive: true, force: true });

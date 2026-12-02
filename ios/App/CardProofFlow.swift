@@ -204,7 +204,12 @@ final class CardProofFlow {
         /// The version of the card page's link preview, for the link
         /// suggested for sharing (`?v=`); nil when it cannot be read, or
         /// nothing of the answer is told.
-        let cardImageVersion: String?
+        var cardImageVersion: String?
+        /// The permit to choose a face for the card, for its 30 minutes
+        /// (docs/api/card-proof.md, `card-face`): in memory only, never
+        /// read, never kept (#687, 定了的, 3). Nil when the card page draws
+        /// no card, or it cannot be read.
+        var facePermit: String? = nil
         /// What the server says the record is on each platform, in
         /// ascending order; nil when it cannot be read.
         let kinds: [Recorded]?
@@ -213,7 +218,7 @@ final class CardProofFlow {
         let mismatches: [String]
 
         /// An answer of which nothing is told.
-        static let nothing = Answer(seq: nil, recordHash: nil, ordinal: nil, cardImageVersion: nil, kinds: nil, mismatches: [])
+        static let nothing = Answer(seq: nil, recordHash: nil, ordinal: nil, cardImageVersion: nil, facePermit: nil, kinds: nil, mismatches: [])
 
         /// Reads `response`, the body of the 201, against `rows`, the
         /// rows the confirmation screen showed as the core takes them.
@@ -235,6 +240,7 @@ final class CardProofFlow {
                 recordHash: read["record_hash"] as? String,
                 ordinal: read["ordinal"] as? Int,
                 cardImageVersion: read["card_image_version"] as? String,
+                facePermit: read["face_permit"] as? String,
                 kinds: kinds,
                 mismatches: read["mismatches"] as? [String] ?? [])
         }
@@ -248,12 +254,24 @@ final class CardProofFlow {
         let accounts: [Account]
         /// What the screen said the list would do, before the card signed.
         let expected: [ConsequenceRow]
-        /// What the server says it recorded.
-        let answer: Answer
+        /// What the server says it recorded; its image's version is the face's chosen since.
+        var answer: Answer
         let firstRecord: Bool
         /// When the card's certificate ends, YYMMDDHHMMSS (UTC): step 7
         /// compares it with the reminder's day. Kept nowhere else.
         var notAfter: String? = nil
+        /// The card as `card-face` names it: the scope string and the
+        /// scoped ID the card proof sent, which go with the answer's
+        /// permit. In memory for as long as the screens after the record
+        /// are up, as the permit; nil when the flow had none.
+        var card: FaceCard? = nil
+    }
+
+    /// The card a face is chosen for (docs/api/card-proof.md, `card-face`):
+    /// what the server already has of it from the record.
+    struct FaceCard: Equatable {
+        let scopeString: String
+        let scopedID: String
     }
 
     /// Bytes to overwrite when they are no longer needed: a certificate, a
@@ -306,6 +324,8 @@ final class CardProofFlow {
     private var codeSignature: Secret?
     private var cardState: Data?
     private var shortID = ""
+    /// The scope string and scoped ID the card's state was asked with.
+    private var faceCard: FaceCard?
     /// The list chosen: what the screen said of it, the list the card signs
     /// and the screen's rows, both as the core takes them.
     private var chosen: (consequence: Consequence, accounts: Data, rows: Data)?
@@ -626,8 +646,10 @@ final class CardProofFlow {
             scopeSignature = Secret(signature)
             firstSignedAt = deps.clock()
             Self.wipe(&signature)
-            guard let scopedID = try Self.object(body)["scoped_id"] as? String else { throw Stop.core(IDC_ERR_INTERNAL) }
+            let request = try Self.object(body)
+            guard let scopedID = request["scoped_id"] as? String else { throw Stop.core(IDC_ERR_INTERNAL) }
             shortID = try DeviceCore.shortID(of: scopedID)
+            faceCard = (request["scope_string"] as? String).map { FaceCard(scopeString: $0, scopedID: scopedID) }
             attempt?.step("scope_signed")
             return try await cardStateNow(body)
         } catch let away as TurnedAway {
@@ -1009,7 +1031,8 @@ final class CardProofFlow {
             expected: chosen.consequence.rows,
             answer: Answer.read(response, rows: chosen.rows),
             firstRecord: chosen.consequence.firstRecord,
-            notAfter: notAfter)
+            notAfter: notAfter,
+            card: faceCard)
     }
 
     /// Drops everything. The flow cannot continue.

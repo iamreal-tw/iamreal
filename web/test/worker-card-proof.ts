@@ -104,9 +104,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
 const repo = join(web, "..");
 const out = join(web, "test-output", "worker");
-/** The test build's component address (a port other than the real component's 61161). */
-const COMPONENT_PORT = 61171;
-const COMPONENT = `http://localhost:${COMPONENT_PORT}`;
 const PIN = "834271";
 const C = COPY;
 /** A code block of design/copy/feedback.md, its lines. */
@@ -151,6 +148,10 @@ const crls = {
 
 // 2. The page and the Worker -------------------------------------------------------
 
+// The fake component, before the page: its address goes into the page's build.
+const component = new FakeComponent();
+const COMPONENT = await component.start();
+
 console.log("building the page (mode test)");
 const dist = join(out, "dist");
 await build({
@@ -169,7 +170,6 @@ await build({
 console.log("starting the Worker (test build) with that page");
 const site = await startWorkerSite({ proofFiles: dist, issuers });
 const { worker } = site;
-const component = new FakeComponent();
 let browser: Browser | undefined;
 
 try {
@@ -182,7 +182,6 @@ try {
 
   // 4. In the place of the data domain: the server in front of the Worker.
   const ORIGIN = site.origin;
-  await component.start(COMPONENT_PORT);
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
   // 5. The seven steps --------------------------------------------------------------
@@ -393,7 +392,8 @@ try {
         playing: demo.dataset.playing,
         button: demo.querySelector("[data-demo-button]").textContent,
         marked: [...document.querySelectorAll("[data-step].now")].map((e) => e.dataset.step),
-        at: row.getAnimations().length === 0 ? -1 : Number(row.getAnimations()[0].currentTime),
+        // In whole milliseconds: Chrome has given the end, 20700, as 20699.999999999996.
+        at: row.getAnimations().length === 0 ? -1 : Math.round(Number(row.getAnimations()[0].currentTime)),
         still: [...document.querySelectorAll("figure.sketch")].filter(shown).length,
       };
     })()`);
