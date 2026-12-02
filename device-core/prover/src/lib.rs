@@ -28,16 +28,16 @@ macro_rules! for_tests {
 }
 for_tests!(artifacts, hashes, proof, quiet, session, tree, witness);
 
-use iamreal_device_checks::ballot::device_ballot_code;
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
 use iamreal_device_checks::field::fe_of_u64;
 use iamreal_device_checks::hash::Poseidon2;
+use iamreal_device_checks::like::device_like_code;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
 use iamreal_device_checks::record_rules::{self, Reason};
-use iamreal_device_checks::scope::{ProofLog, VoteMonth, scope_string, vote_scope_string};
+use iamreal_device_checks::scope::{ProofLog, like_scope_string, scope_string};
 use iamreal_device_checks::scoped_id::{parse_scoped_id, short_id};
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
@@ -48,7 +48,7 @@ use crate::server_state::{read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 2;
+pub const IDC_ABI_VERSION: u32 = 3;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -202,51 +202,50 @@ pub unsafe extern "C" fn idc_scope_string(proof_log: u32, out: *mut IdcBuf) -> i
     output(out, || Ok(scope_string(proof_log_of(proof_log)?).to_vec()))
 }
 
-/// The vote scope string a card signs for a ballot (spec/scope.md, "Vote
-/// scopes"; ADR-0042): the one of the site of `proof_log`, for the month in
-/// Taiwan of `now` (seconds since 1970-01-01T00:00:00Z, the device's
-/// clock). 31 bytes in `*out`, the first message the card signs.
+/// The like scope string of the card face `face` (spec/scope.md, "Like
+/// scopes"; ADR-0042), for the like logs of the site of `proof_log`: 31
+/// bytes in `*out`, the first message the card signs for a like.
 ///
-/// `IDC_ERR_ARGUMENT` for a clock whose month has no vote scope (before
-/// 2026-12, after 2049-12): the phone's time is wrong.
+/// `IDC_ERR_INPUT` when `face` is not a face ID (spec/scope.md, "Face ID"):
+/// the card is not asked to sign it. Whether the face is in the list of card
+/// faces is for the server.
 ///
 /// # Safety
-/// `out` is null or points to an `idc_buf` the core may write.
+/// `face` points to `face_len` bytes; `out` is null or points to an
+/// `idc_buf` the core may write.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_vote_scope_string(proof_log: u32, now: i64, out: *mut IdcBuf) -> i32 {
+pub unsafe extern "C" fn idc_like_scope_string(
+    proof_log: u32,
+    face: *const u8,
+    face_len: usize,
+    out: *mut IdcBuf,
+) -> i32 {
     output(out, || {
         let proof_log = proof_log_of(proof_log)?;
-        let month = Date::in_taiwan(now)
-            .and_then(VoteMonth::of)
-            .ok_or(IDC_ERR_ARGUMENT)?;
-        Ok(vote_scope_string(proof_log, month).to_vec())
+        // SAFETY: the caller's promise.
+        let face = unsafe { input(face, face_len)? };
+        like_scope_string(proof_log, face)
+            .map(|string| string.to_vec())
+            .ok_or(IDC_ERR_INPUT)
     })
 }
 
-/// The ballot code (spec/ballot.md) of a vote scope string, a face ID and
-/// a challenge: 31 bytes in `*out`, the second message the card signs for
-/// a ballot.
+/// The like code (spec/like.md) of a like scope string and a challenge: 31
+/// bytes in `*out`, the second message the card signs for a like.
 ///
-/// `vote_scope_string` is a vote scope string of the site of `proof_log`,
-/// as [`idc_vote_scope_string`] gives it; `face` a face ID (1 to 32
-/// characters of a-z, 0-9, `-`); `challenge` the challenge as the server
-/// issued it, dated in the month of the vote scope string. `IDC_ERR_INPUT`
-/// when they are not: such a ballot is not valid (spec/ballot.md, check 3),
-/// so the card is not asked to sign it. A challenge dated in another month
-/// means the month changed since the vote scope string was taken: the app
-/// starts the ballot again.
+/// `like_scope_string` is a like scope string of the site of `proof_log`,
+/// as [`idc_like_scope_string`] gives it; `challenge` the challenge as the
+/// server issued it. `IDC_ERR_INPUT` when they are not: the card is not
+/// asked to sign it.
 ///
 /// # Safety
-/// `vote_scope_string`, `face` and `challenge` point to as many bytes as
-/// their lengths say; `out` is null or points to an `idc_buf` the core may
-/// write.
+/// `like_scope_string` and `challenge` point to as many bytes as their
+/// lengths say; `out` is null or points to an `idc_buf` the core may write.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_ballot_code(
+pub unsafe extern "C" fn idc_like_code(
     proof_log: u32,
-    vote_scope_string: *const u8,
-    vote_scope_string_len: usize,
-    face: *const u8,
-    face_len: usize,
+    like_scope_string: *const u8,
+    like_scope_string_len: usize,
     challenge: *const u8,
     challenge_len: usize,
     out: *mut IdcBuf,
@@ -254,14 +253,13 @@ pub unsafe extern "C" fn idc_ballot_code(
     output(out, || {
         let proof_log = proof_log_of(proof_log)?;
         // SAFETY: the caller's promise.
-        let (scope, face, challenge) = unsafe {
+        let (scope, challenge) = unsafe {
             (
-                input(vote_scope_string, vote_scope_string_len)?,
-                input(face, face_len)?,
+                input(like_scope_string, like_scope_string_len)?,
                 input(challenge, challenge_len)?,
             )
         };
-        device_ballot_code(proof_log, scope, face, challenge, &mut hashes::Sha2)
+        device_like_code(proof_log, scope, challenge, &mut hashes::Sha2)
             .map(|(_, code)| code.to_vec())
             .map_err(|_| IDC_ERR_INPUT)
     })
@@ -1300,14 +1298,14 @@ pub unsafe extern "C" fn idc_session_records_request(
     })
 }
 
-/// See [`session::ballot_request`]. It makes the proof: seconds, on as
+/// See [`session::like_request`]. It makes the proof: seconds, on as
 /// many threads as the device has cores. Call it from a background thread.
 ///
 /// # Safety
 /// Each pointer points to as many bytes as its length says; `out` is null
 /// or points to an `idc_buf` the core may write.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_session_ballot_request(
+pub unsafe extern "C" fn idc_session_like_request(
     session: u64,
     circuit: *const u8,
     circuit_len: usize,
@@ -1317,21 +1315,19 @@ pub unsafe extern "C" fn idc_session_ballot_request(
     crs_g1_len: usize,
     crs_g2: *const u8,
     crs_g2_len: usize,
-    vote_scope_string: *const u8,
-    vote_scope_string_len: usize,
-    face: *const u8,
-    face_len: usize,
+    like_scope_string: *const u8,
+    like_scope_string_len: usize,
     challenge: *const u8,
     challenge_len: usize,
     scope_signature: *const u8,
     scope_signature_len: usize,
-    ballot_code_signature: *const u8,
-    ballot_code_signature_len: usize,
+    like_code_signature: *const u8,
+    like_code_signature_len: usize,
     out: *mut IdcBuf,
 ) -> i32 {
     output(out, || {
         // SAFETY: the caller's promise.
-        let (files, scope, face, challenge, scope_signature, ballot_code_signature) = unsafe {
+        let (files, scope, challenge, scope_signature, like_code_signature) = unsafe {
             (
                 session::Files {
                     circuit: input(circuit, circuit_len)?,
@@ -1339,21 +1335,19 @@ pub unsafe extern "C" fn idc_session_ballot_request(
                     crs_g1: input(crs_g1, crs_g1_len)?,
                     crs_g2: input(crs_g2, crs_g2_len)?,
                 },
-                input(vote_scope_string, vote_scope_string_len)?,
-                input(face, face_len)?,
+                input(like_scope_string, like_scope_string_len)?,
                 input(challenge, challenge_len)?,
                 input(scope_signature, scope_signature_len)?,
-                input(ballot_code_signature, ballot_code_signature_len)?,
+                input(like_code_signature, like_code_signature_len)?,
             )
         };
-        session::ballot_request(
+        session::like_request(
             session,
             &files,
             scope,
-            face,
             challenge,
             scope_signature,
-            ballot_code_signature,
+            like_code_signature,
         )
     })
 }
