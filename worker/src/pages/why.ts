@@ -66,7 +66,7 @@ const content = (faces: ExampleFaces): Html => html`<section class="why">
 <div class="in split">
 <div class="head">
 <h1 class="kicker">為什麼需要島民證明？</h1>
-<p class="heading"><span class="line">我們看得見聲量，</span><span class="line">卻不一定看得清它的來源。</span></p>
+<p class="heading"><span class="line">AI 讓假扮真人越來越容易，</span><span class="line">我們需要可以驗證的資訊。</span></p>
 <p class="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協調操作。AI 只會讓這件事更便宜、更像真人。</p>
 <p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。至少你知道，對面不是誰一口氣開出來的一百個帳號。</p>
 </div>
@@ -84,12 +84,6 @@ ${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<span class="said"><span cl
 </figure>
 <p class="ask">看到這樣一串留言，你分得出背後有幾個真的台灣人嗎？</p>
 </div>
-</div>
-</section>
-
-<section class="need">
-<div class="in">
-<h2 class="heading"><span class="line">AI 讓假扮真人越來越容易，</span><span class="line">我們需要可以驗證的資訊。</span></h2>
 </div>
 </section>
 
