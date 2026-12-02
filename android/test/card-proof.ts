@@ -2129,7 +2129,12 @@ async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: 
   }
   const beforeNext = faceRequests();
   press(say("common.next"));
-  await waitText(say("hang.copy"), "step 6 after 你的島民證明", 20_000);
+  // Step 6, the whole of it or its short version (hangStep reads which).
+  const left = await waitUntil(() => {
+    const t = textsOf(visible());
+    return t.includes(step(6)) && !t.includes(say("faces.title"));
+  }, 20_000);
+  check(left, `下一步 left 你的島民證明 for step 6: ${JSON.stringify(textsOf(visible()))}`);
   if (o.viaPage !== undefined) check(faceRequests().chosen === beforeNext.chosen, "下一步 after 用這一張: nothing more is chosen");
   const after = faceRequests();
   check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1) + (o.viaPage === undefined ? 0 : 1), o.pick === undefined ? "你的島民證明: nothing pressed, 下一步 chooses nothing" : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
