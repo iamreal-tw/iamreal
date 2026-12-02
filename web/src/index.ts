@@ -5,7 +5,7 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type CardPage, type Config, type FaceList, ServerError, chooseFace, dataOriginFetch, requestCardImage, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
+import { type CardPage, type Config, type FaceList, ServerError, chooseFace, dataOriginFetch, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { Card } from "./card/card.ts";
 import { startTreeBuilder, treeWorkerCount } from "./crl/parallel.ts";
@@ -139,8 +139,7 @@ export const cardFaces = {
   list: (): Promise<FaceList> => requestFaces(sameOriginFetch),
   cardPage: (shortId: string): Promise<CardPage> => requestCardPage(sameOriginFetch, shortId),
   preview: (shortId: string, face: string): Promise<Blob> => requestFacePreview(sameOriginFetch, shortId, face),
-  cardImage: (shortId: string, version: string | null): Promise<Blob> => requestCardImage(sameOriginFetch, shortId, version),
-  choose: (d: Done, permit: string, face: string): Promise<string | null> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
+  choose: (d: Done, permit: string, face: string): Promise<string> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
 };
 
 /** The server's code of a failure of the requests above, and its request ID; `network` for anything else. */

@@ -117,7 +117,7 @@ const VALUES = new Set([
  * of a line before the entries, as one of them may hold an entry's words
  * (the credit 島民證明提供).
  */
-const FACE_VALUES = ["海棠花玻璃・白", "島民證明提供", "台灣藍鵲", "海棠花玻璃", "台灣的動物"];
+const FACE_VALUES = ["海棠花玻璃・白", "島民證明提供", "台灣藍鵲", "海棠花玻璃", "台灣的動物", "熱門"];
 /** Entries that are not in card-proof.md on purpose. */
 const NOT_IN_MD = new Set<string>();
 

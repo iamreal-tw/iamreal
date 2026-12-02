@@ -112,8 +112,13 @@ export class ServerError extends Error {
 /** The server's request ID (worker/src/api.ts: 16 hex digits); anything else is not shown. */
 function requestIdOf(res: Response): string | null {
   const id = res.headers.get("X-Request-Id");
-  return id !== null && /^[0-9a-f]{1,64}$/.test(id) ? id : null;
+  return id !== null && HEX.test(id) ? id : null;
 }
+
+/** Hex digits: a request ID, a version of a card's link preview. */
+const HEX = /^[0-9a-f]{1,64}$/;
+/** The version of a card's link preview (`card_image_version`), or null when it is not one. */
+const imageVersionOf = (x: unknown): string | null => (typeof x === "string" && HEX.test(x) ? x : null);
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -439,7 +444,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   // An answer of which seq or record_hash cannot be read is one the device cannot read: nothing of it is told.
   if (seq === null || recordHash === null) return { ...NOTHING_TOLD };
   const ordinal = Number.isSafeInteger(b.ordinal) && (b.ordinal as number) >= 1 ? (b.ordinal as number) : null;
-  const cardImageVersion = typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
+  const cardImageVersion = imageVersionOf(b.card_image_version);
   const facePermit = typeof b.face_permit === "string" && /^[0-9a-f.]{1,128}$/.test(b.face_permit) ? b.face_permit : null;
   // kinds and account_cards are only told to the cardholder (Accepted.kinds).
   return { seq, recordHash, ordinal, cardImageVersion, facePermit, kinds: readKinds(b.kinds) };
@@ -465,9 +470,7 @@ export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array
 
 // The faces of a card (docs/api/card-proof.md: faces, card-page,
 // face-preview, card-face). The short ID goes in a request's body, never in
-// its address (#736, 定了的, 25; ADR-0039): only the card's own link preview,
-// asked when nothing else draws the card (cardImage), has it in the address,
-// as the page the cardholder opens next has.
+// its address (#736, 定了的, 25; ADR-0039).
 
 /** A face of the list (`faces`): its code, name and credit as the card page writes them, where the credit leads, its thumbnail's path on this site. */
 export interface FaceItem {
@@ -542,19 +545,21 @@ export interface CardPage {
 /** `POST /api/v1/card-page`, the short ID in the body. */
 export async function requestCardPage(fetchFn: Fetch, shortId: string): Promise<CardPage> {
   const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
-  const version = typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
-  return { face: readCardFace(b.face), cardImageVersion: version };
+  return { face: readCardFace(b.face), cardImageVersion: imageVersionOf(b.card_image_version) };
 }
 
 /**
  * `POST /api/v1/card-face`: chooses `face` with the permit. The version of
- * the card's link preview with it, or null when the answer has none.
- * `permit_expired`, `permit_unknown` and the others are ServerErrors.
+ * the card's link preview with it; an answer without one is
+ * `malformed_response`. `permit_expired`, `permit_unknown` and the others
+ * are ServerErrors.
  */
-export async function chooseFace(fetchFn: Fetch, o: { scopeString: string; scopedId: string; permit: string; face: string }): Promise<string | null> {
+export async function chooseFace(fetchFn: Fetch, o: { scopeString: string; scopedId: string; permit: string; face: string }): Promise<string> {
   const body = JSON.stringify({ scope_string: o.scopeString, scoped_id: o.scopedId, face_permit: o.permit, face: o.face });
   const b = await request(fetchFn, "/api/v1/card-face", { method: "POST", body }, 200);
-  return typeof b.card_image_version === "string" && /^[0-9a-f]{1,64}$/.test(b.card_image_version) ? b.card_image_version : null;
+  const version = imageVersionOf(b.card_image_version);
+  if (version === null) throw unreadable(b, 200);
+  return version;
 }
 
 /** An image the server draws: a PNG with status 200, or the ServerError of its answer. */
@@ -590,11 +595,3 @@ export function requestFacePreview(fetchFn: Fetch, shortId: string, face: string
   return requestImage(fetchFn, "/api/v1/face-preview", { method: "POST", body: JSON.stringify({ short_id: shortId, face }) });
 }
 
-/**
- * The card's own link preview (`/p/<short ID>/card.png?v=…`), for a card drawn
- * with the face the server draws itself, which `face-preview` has no code
- * for: the address the page shares and the cardholder opens next.
- */
-export function requestCardImage(fetchFn: Fetch, shortId: string, version: string | null): Promise<Blob> {
-  return requestImage(fetchFn, `/p/${shortId}/card.png${version === null ? "" : `?v=${version}`}`, { method: "GET" });
-}

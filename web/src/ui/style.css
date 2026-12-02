@@ -1193,17 +1193,6 @@ time {
   color: inherit;
 }
 
-/* For a screen reader only: the card's words, which the image has. */
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .faces {
   margin-top: 24px;
 }
@@ -1247,7 +1236,6 @@ time {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 2px;
 }
 
 .face-thumb[aria-pressed="true"] {
@@ -1287,11 +1275,11 @@ time {
   min-height: var(--min-target);
   padding: 0 16px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--size-small);
   cursor: pointer;
 }
 

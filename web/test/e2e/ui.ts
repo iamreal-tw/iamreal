@@ -1059,6 +1059,8 @@ interface YourCardSeen {
   row: string[] | null;
   /** The face the big card shows ("" for the one the Worker draws itself), once its image is drawn. */
   drawn: string;
+  /** The page's own small card is shown in place of the server's image (the face the Worker draws itself). */
+  ownCard: boolean;
   /** The line of the face's name and credit under the card. */
   credit: string;
   /** The buttons that share the card's page: [text, href]. */
@@ -1143,6 +1145,7 @@ const yourCardNow = () =>
     where: document.querySelector('[data-where]').innerText,
     row: document.querySelector('[data-faces-unavailable]') ? null : [...document.querySelectorAll('[data-face-row] [data-face]')].map((b) => b.dataset.face),
     drawn: document.querySelector('[data-face-card]').dataset.drawn,
+    ownCard: !!document.querySelector('[data-step="your-card"] [data-proof]:not([hidden])') && !!document.querySelector('[data-face-card]').closest('[hidden]'),
     credit: document.querySelector('[data-face-credit]').innerText,
     shares: [...document.querySelectorAll('a[data-share]')].map((a) => [a.innerText, a.getAttribute("href")]),
     comeBack: !!document.querySelector('[data-return]'),
@@ -1385,8 +1388,12 @@ async function pickFace(code: string, label: string): Promise<void> {
 async function chooseFaces(): Promise<void> {
   const label = "choosing a face";
   const y = await yourCardNow();
-  check(y.drawn === "" && y.credit === "", `${label}: at first the card the Worker draws itself, no name or credit ${JSON.stringify([y.drawn, y.credit])}`);
+  check(y.drawn === "" && y.ownCard && y.credit === "", `${label}: at first the card the Worker draws itself: the page's own small card in its place, no name or credit ${JSON.stringify([y.drawn, y.ownCard, y.credit])}`);
+  // The short ID is in no address: the card's own link preview is not asked for (#736, 定了的, 25).
+  const addressed = await page.eval<string[]>(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/p/"))`);
+  check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
   await pickFace("black-bear", `${label}, the row`);
+  check(!(await yourCardNow()).ownCard, `${label}: a face pressed: the server's preview in place of the small card`);
   check((await chooseRequests()) === 0, `${label}: a face pressed is a preview only, nothing sent`);
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all}`);

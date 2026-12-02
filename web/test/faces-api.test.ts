@@ -3,7 +3,7 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Fetch, ServerError, chooseFace, requestCardImage, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
+import { type Fetch, ServerError, chooseFace, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -101,18 +101,9 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
     assert.equal(v, "5e3d92c8bbb9");
     assert.equal(s.asked[0]!.path, "/api/v1/card-face");
     assert.deepEqual(JSON.parse(s.asked[0]!.body!), { scope_string: "iamreal-test:public:0__________", scoped_id: "1".repeat(64), face_permit: "1795321800.6a6a", face: "black-bear" });
+    await assert.rejects(chooseFace(server(() => json(200, {})).fetch, { scopeString: "s", scopedId: "i", permit: "p", face: "f" }), (e) => e instanceof ServerError && e.code === "malformed_response");
     for (const code of ["permit_expired", "permit_unknown"]) {
       await assert.rejects(chooseFace(server(() => json(400, { error: code })).fetch, { scopeString: "s", scopedId: "i", permit: "p", face: "f" }), (e) => e instanceof ServerError && e.code === code);
     }
-  });
-
-  test("the card's own link preview, for the face the server draws itself: the address the page shares", async () => {
-    const s = server(png);
-    await requestCardImage(s.fetch, SHORT, "0123456789ab");
-    await requestCardImage(s.fetch, SHORT, null);
-    assert.deepEqual(
-      s.asked.map((a) => a.path),
-      [`/p/${SHORT}/card.png?v=0123456789ab`, `/p/${SHORT}/card.png`],
-    );
   });
 });

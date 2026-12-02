@@ -756,6 +756,8 @@ export interface DoneView {
   unlink: Sentence;
   /** The card's list after this record: what the small card shows; `name` is null when the screens speak of one platform. */
   card: { name: string | null; account: string; raw: boolean }[];
+  /** The card the server draws, in words for a screen reader (design/DESIGN.md, accessibility): confirm.sentence for each account. */
+  said: string;
   /** What the server recorded differs from what step 5 said: done.mismatch, above everything. */
   mismatch: Sentence | null;
   date: string;
@@ -914,6 +916,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     withdrawAll,
     unlink: single !== null ? say(COPY.finish.unlink_single, { platform: single }) : say(t.withdrawn_link),
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),
+    said: d.accounts.map((a) => fill(COPY.confirm.sentence, { platform: nameOf(a.platform), account: accountOf(a.platform, a.username) })).join("\n"),
     mismatch: d.mismatches.length > 0 ? say(t.mismatch) : null,
     date: d.date,
     shortId: d.shortId,
