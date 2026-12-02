@@ -73,8 +73,8 @@ type source interface {
 	get(p string, max int64) ([]byte, error)
 	// sub is the source rooted at the directory p.
 	sub(p string) source
-	// list returns the names of the files in the directory p, and false
-	// if the source cannot list a directory.
+	// list returns the names of the files in the directory p, nil if there
+	// is no such directory, and false if the source cannot list a directory.
 	list(p string) ([]string, bool, error)
 	// crlArchive makes the CRL archive rooted here ready to open
 	// (openArchive), and returns it with a function that removes what it
@@ -170,7 +170,7 @@ func (d dirSource) list(p string) ([]string, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	var names []string
+	names := []string{} // not nil: the directory is there
 	for _, e := range entries {
 		if e.Type().IsRegular() {
 			names = append(names, e.Name())

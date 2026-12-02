@@ -41,7 +41,7 @@ const ENTRIES: readonly Entry[] = [
   made("2026-11-22T12:00:00.000Z", "0000000000000006", A, LAPTOP, { status: 201, seq: 10 }),
 ];
 
-/** The entries of two likes, in the keys likeEntryOf writes (src/connection-log.ts): no device ID, no `seq`, no body. */
+/** The entries of two likes, in the keys the back end wrote until 2026-12-02 (it writes none for a like now, ADR-0022; the bucket keeps those for 31 days): no device ID, no `seq`, no body. */
 const LIKES: readonly Entry[] = [
   { request_id: "0000000000000007", time: "2026-11-26T01:00:00.000Z", result: 201, ip: A, country: null, asn: null },
   { request_id: "0000000000000008", time: "2026-11-26T02:00:00.000Z", result: 400, error: "proof", ip: A, country: null, asn: null },
@@ -91,7 +91,7 @@ test("by result: accepted, refused, a status, an error code", async () => {
   assert.deepEqual(await ids({ result: "daily_limit" }), []);
 });
 
-test("the entries of likes (ADR-0042): a kept one is accepted and a refused one refused, though neither has a `seq`; no device ID finds them", async () => {
+test("the old entries of likes: a kept one is accepted and a refused one refused, though neither has a `seq`; no device ID finds them", async () => {
   const day = { from: "2026-11-26", to: "2026-11-26" };
   assert.deepEqual(await ids({ ...day }), ["7", "8"]);
   assert.deepEqual(await ids({ ...day, result: "accepted" }), ["7"]);
