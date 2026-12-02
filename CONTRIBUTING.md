@@ -99,4 +99,4 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
   - `device-core/`
   - `android/jni/`、`android/build-native.sh`，和 `android/app/src/main/kotlin/tw/iamreal/app/` 的 `card/`、`core/`、`flow/`、`backend/`、`Wiring.kt`、`ui/Model.kt`
   - `ios/App/` 的 `Card.swift`、`CardChannel.swift`、`GpkiCard.swift`、`NFCCard.swift`、`DeviceCore.swift`、`Bridge.h`、`CardProofFlow.swift`、`CardProofModel.swift`、`Backend.swift`、`CRLNumbers.swift`
-- 動到畫面時：桌機和手機寬度的截圖
+- 動到畫面時：截圖由 GitHub Actions 在 PR 上拍，PR 上有一則留言連過去，維護者從那裡看；PR 不提交截圖。多了或少了一個畫面，改 `design/screens/README.md` 的表，和拍它的測試或 `web/test/screens.ts`。Android app 的畫面 GitHub Actions 拍不到：把改到的那幾張放在 PR 的說明裡（`design/screens/README.md`「重拍」）

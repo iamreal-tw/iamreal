@@ -8,7 +8,7 @@
 | `design/copy/` | 每一句給人看的話 |
 | `design/DESIGN.md`（這一份） | 看起來怎麼樣，以及為什麼 |
 | `design/tokens.json` | 顏色、字級、間距的數值 |
-| `design/screens/` | 每一頁、每一個畫面定稿的樣子 |
+| `design/screens/` | 每一頁、每一個畫面的樣子：清單、怎麼拍；多數的圖不在版控裡 |
 
 對不上時：文字以 `design/copy/` 為準，數值以 `tokens.json` 為準，截圖只是樣子。
 
