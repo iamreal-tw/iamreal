@@ -645,8 +645,7 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
       "sec-fetch-mode": "cors",
       "user-agent": "undici",
       ...sent,
-      // Kept alive for workerd, so that it reads to the end a body it answered without reading (a 404) before it
-      // would close the connection; with "close" it closes at once and the answer is cut short.
+      // As `server.fetch` sent it; the connection is closed all the same when the answer is in (`roundTrip`).
       connection: "keep-alive",
       "mf-original-url": target.href,
       "mf-disable-pretty-error": "true",
