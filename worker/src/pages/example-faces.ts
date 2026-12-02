@@ -42,8 +42,8 @@ export function exampleFaces(now: FacesNow | null): ExampleFaces {
   const of = (code: string): CardFace => listed.get(code) ?? usual;
   const categories = (now?.categories ?? []).map((c) => c.faces.filter((code) => listed.has(code)));
   const turns = Math.max(0, ...categories.map((faces) => faces.length));
-  // A face in two categories has its first turn only.
-  const order = [...new Set(Array.from({ length: turns }, (_, i) => categories.flatMap((faces) => faces.slice(i, i + 1))).flat())];
+  // A face in two categories has its first turn only; one in none has its turn after the others.
+  const order = [...new Set([...Array.from({ length: turns }, (_, i) => categories.flatMap((faces) => faces.slice(i, i + 1))).flat(), ...listed.keys()])];
   return {
     usual,
     fan: { left: of(FAN_FACES.left), front: of(FAN_FACES.front), right: of(FAN_FACES.right) },
