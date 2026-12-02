@@ -54,7 +54,8 @@ struct Route: Equatable {
 
     var screens: [Screen.Step] {
         let skipped = accounts.map { $0 == .skipped } ?? intent.updates
-        let before: [Screen.Step] = [.read, .pin] + (skipped ? [] : [.accounts]) + [.confirm]
+        // An update the server recorded as a change counts as one, though it went past step 4 (card-proof.md, 照後端記成什麼算).
+        let before: [Screen.Step] = [.read, .pin] + (skipped && outcome != .changed ? [] : [.accounts]) + [.confirm]
         switch outcome ?? expected(skipped: skipped) {
         case .changed: return before + [.yours, .hang]
         case .unchanged: return before + [.yours]

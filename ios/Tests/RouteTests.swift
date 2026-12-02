@@ -48,6 +48,14 @@ final class RouteTests: XCTestCase {
         XCTAssertEqual(route.place(of: .accounts), Route.Place(step: 3, of: 6))
     }
 
+    func testAnUpdateRecordedAsAChangeIsSix() {
+        var route = Route(.update)
+        route.accounts = .skipped
+        route.outcome = .changed
+        XCTAssertEqual(route.place(of: .yours), Route.Place(step: 5, of: 6))
+        XCTAssertEqual(route.place(of: .hang), Route.Place(step: 6, of: 6))
+    }
+
     func testTheLimitOfADayIsSaidOnTheThirdScreenOfTheIntents() {
         var route = Route(.update)
         route.accounts = .skipped

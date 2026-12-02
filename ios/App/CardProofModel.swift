@@ -89,8 +89,8 @@ final class CardProofModel: ObservableObject {
     /// that follow fall back on it when the server turns the `config` they
     /// ask away as too many (docs/api/card-proof.md, `config`).
     private var startConfig: Data?
-    /// A card proof's button was pressed, and the server has not answered yet.
-    private var starting = false
+    /// A card proof's button was pressed, and the server has not answered yet: what it is for, as pressed last.
+    private var starting: Intent?
     /// The server turned the start away as too many: the home screen says so above
     /// its button, which stays, to be pressed again (card-proof.md, step 1,
     /// 人太多的時候).
@@ -208,7 +208,8 @@ final class CardProofModel: ObservableObject {
     /// Nor is a face being chosen: its answer would come to a screen that is gone.
     func openedFromReminder() {
         fromReminder = .asked
-        if !choosing, flow == nil || finished != nil { goHome() }
+        // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
+        if !choosing, finished != nil || (flow == nil && work == nil) { goHome() } else { redraw() }
     }
 
     /// When the app opens: asks the server for its `config`, before any
@@ -260,7 +261,7 @@ final class CardProofModel: ObservableObject {
         case .start(let intent):
             // Not from a screen that stands in the place of the home screen.
             guard deps.canReadCards(), !version.stops else { return }
-            run { await self.start(intent) }
+            begin(intent)
         case .readAgain:
             reset()
             // The card was tapped once already: the demonstration is at rest, and plays again only by its button.
@@ -393,7 +394,7 @@ final class CardProofModel: ObservableObject {
         var reminder: String?
         if let settings = deps.reminders.settings, !deps.reminders.notified { reminder = reminderScreens.when.day(settings.next) }
         let state = Screens.HomeState(
-            notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, withdrawn: withdrawnNote, busy: startTurnedAway, starting: starting,
+            notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, withdrawn: withdrawnNote, busy: startTurnedAway, starting: starting != nil,
             reminderOn: deps.reminders.settings != nil, reminder: reminder, today: Self.taiwanDay(deps.flow.clock()))
         return screens.home(deps.kept?.proof, state)
     }
@@ -432,36 +433,44 @@ final class CardProofModel: ObservableObject {
 
     // The start of a card proof ------------------------------------------------------------------
 
+    /// A card proof for `intent`. Pressed again before the server answered (a row of the settings, opened from the
+    /// home screen meanwhile), what was pressed last is what it is for.
+    private func begin(_ intent: Intent) {
+        let waiting = starting != nil
+        guard waiting || work == nil else { return }
+        starting = intent
+        reset()
+        screen = before()
+        if !waiting { run { await self.start() } }
+    }
+
     /// The start of a card proof: `config` asked with the mark of a start,
     /// the one request of a card proof the server counts against its
     /// site-wide limit (docs/api/card-proof.md, `config`; ADR-0026), before
     /// step 2. Turned away as too many, step 1 stays and says so; card
     /// proofs stopped, step 1 says that in place of its button. No answer, or
     /// another refusal: on to step 2, whose reading asks again.
-    private func start(_ intent: Intent) async {
+    private func start() async {
         idle = false
         withdrawnNote = nil
         startTurnedAway = false
-        starting = true
         screen = before()
         let answer: Data?
         do {
             answer = try await deps.flow.backend.config(start: true)
         } catch let failure as BackendFailure where failure.tooMany {
-            starting = false
             startTurnedAway = true
             stopped(.server(failure))
-            screen = before()
+            notStarted()
             return
         } catch {
             answer = nil
         }
-        starting = false
         if let answer {
             if CardProofFlow.paused(answer) == true {
                 paused = true
                 stopped(.server(BackendFailure(code: "paused", requestID: nil)))
-                screen = before()
+                notStarted()
                 return
             }
             // Only what a card proof can start from is one to fall back on: the reading asks again in any case.
@@ -469,7 +478,7 @@ final class CardProofModel: ObservableObject {
             version = deps.minApp(answer, deps.flow.clock())
             if version.stops {
                 going()?.stop("app_too_old")
-                screen = before()
+                notStarted()
                 return
             }
         } else {
@@ -478,10 +487,18 @@ final class CardProofModel: ObservableObject {
         // The reading asks config again, without the mark: asked now, while step 2 comes up.
         askConfigAgain()
         reset()
-        route = Route(intent)
+        route = starting.map(Route.init)
+        starting = nil
         // The demonstration of where the card goes plays as the step comes up.
         sensePlaying = true
         screen = read(reached: 0, running: false, stop: nil)
+    }
+
+    /// The start did not go through: the home screen says why, whatever was opened from it meanwhile.
+    private func notStarted() {
+        starting = nil
+        reset()
+        screen = before()
     }
 
     // The PIN's five minutes ---------------------------------------------------------
@@ -609,7 +626,11 @@ final class CardProofModel: ObservableObject {
     /// the screen that shows it is drawn again.
     private func redraw() {
         // Gone meanwhile (the server has no such card any more): nothing to hang.
-        if hangingKept, deps.kept?.proof == nil { hangingKept = false }
+        if hangingKept, deps.kept?.proof == nil {
+            hangingKept = false
+            screen = before()
+            return
+        }
         if hangingKept, let kept = deps.kept?.proof {
             screen = screens.hangKept(kept, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         } else if hangingFromLimit, let status {
@@ -1302,8 +1323,7 @@ final class CardProofModel: ObservableObject {
         }
         if let today = faceToday, today.proofs >= today.limit { return }
         guard let face = picked, deps.canReadCards(), !version.stops else { return }
-        reset()
-        run { await self.start(.face(face)) }
+        begin(.face(face))
     }
 
     /// 下一步 of 你的島民證明: the face picked chosen, if one is, then 放到

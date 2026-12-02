@@ -234,10 +234,14 @@ final class FacesTests: XCTestCase {
         var proofsToday: Int
         var asked: [String] = []
 
+        /// The server has no such card any more.
+        var gone = false
+
         init(proofsToday: Int) { self.proofsToday = proofsToday }
 
         func cardPage(shortID: String) async throws -> Data {
             asked.append("card-page \(shortID)")
+            if gone { throw BackendFailure(code: "proof_unknown", requestID: nil) }
             let card: [String: Any] = [
                 "account": "alice", "ordinal": 128, "last_card_proof": "2026-11-20", "face": ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明提供", "credit_url": NSNull()],
                 "card_image_version": "0123456789ab", "proofs_today": proofsToday]
@@ -248,7 +252,9 @@ final class FacesTests: XCTestCase {
     }
 
     private final class NoBackend: Backend {
-        func config(start: Bool) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
+        var failure = BackendFailure(code: "network", requestID: nil)
+
+        func config(start: Bool) async throws -> Data { throw failure }
         func crlIndex() async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func crl(sha256: String) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func cardState(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
@@ -257,7 +263,7 @@ final class FacesTests: XCTestCase {
         func count(_ body: Data) async {}
     }
 
-    private func model(_ faces: Faces, _ pages: Pages) -> CardProofModel {
+    private func model(_ faces: Faces, _ pages: Pages, _ backend: NoBackend = NoBackend()) -> CardProofModel {
         let kept = KeptProofs(
             store: MemoryKeptProofStore(KeptProof(
                 shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
@@ -265,7 +271,7 @@ final class FacesTests: XCTestCase {
             backend: pages)
         return CardProofModel(CardProofModel.Dependencies(
             flow: CardProofFlow.Dependencies(
-                proofLog: .test, backend: NoBackend(),
+                proofLog: .test, backend: backend,
                 card: NoCardReader(), clock: Date.init, crlNumbers: MemoryCRLNumbers(),
                 openSession: { try DeviceCore.Session(.test) }, proofFiles: BundledFile.proofFiles(for:)),
             copy: copy, appCopy: appCopy,
@@ -324,6 +330,33 @@ final class FacesTests: XCTestCase {
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(model.holdsFacePreviews)
         XCTAssertNotNil(model.screen.home)
+    }
+
+    /// 放到 Threads 個人檔案 opened from the home screen, and the server has no such card any more: the introduction.
+    func testTheHangingOfAProofThatIsGoneIsLeft() async throws {
+        let pages = Pages(proofsToday: 1)
+        let model = model(Faces(), pages)
+        model.perform(.hangKept)
+        XCTAssertEqual(model.screen.step, .hang)
+        pages.gone = true
+        await model.refreshKept()
+        guard case .intro = model.screen.home else { return XCTFail("not the introduction: \(model.screen.texts)") }
+    }
+
+    /// 放到 Threads 個人檔案 opened while a card proof waits for the server, which then turns it away: the home screen says
+    /// so, and stays when it is drawn again.
+    func testAStartTurnedAwayLeavesWhatWasOpenedMeanwhile() async throws {
+        let backend = NoBackend()
+        backend.failure = BackendFailure(code: "busy", requestID: nil, status: 503)
+        let pages = Pages(proofsToday: 1)
+        let model = model(Faces(), pages, backend)
+        model.perform(.start(.update))
+        model.perform(.hangKept)
+        XCTAssertEqual(model.screen.step, .hang)
+        while let work = model.work { await work.value }
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("before.busy")), "\(model.screen.texts)")
+        await model.refreshKept()
+        XCTAssertEqual(model.screen.step, .home)
     }
 
     func testFromTheHomeScreenAtTheLimitThePageSaysTomorrow() async throws {

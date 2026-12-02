@@ -182,6 +182,29 @@ final class BusyTests: XCTestCase {
         }
     }
 
+    /// 拿掉 @alice of the settings, opened while the server has not answered the start yet: what was pressed last is done.
+    func testTheStartIsForWhatWasPressedLast() async throws {
+        let model = model(BusyBackend(), CountedNoCard())
+        model.perform(.start(.get))
+        model.perform(.start(.withdraw))
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 4))
+    }
+
+    /// The reminder's notification pressed while the reading waits for the server: the card proof goes on, as what it was for.
+    func testTheReminderDoesNotTakeTheRouteFromAReadingThatWaits() async throws {
+        let card = CountedNoCard()
+        let model = model(BusyBackend(), card)
+        await perform(.start(.get), on: model)
+        model.perform(.readCard)
+        model.openedFromReminder()
+        while let work = model.work { await work.value }
+        XCTAssertEqual(card.taps, 1)
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 6))
+    }
+
     func testTheReadingsConfigTurnedAwayGoesOnWithTheStarts() async throws {
         let backend = BusyBackend()
         backend.plain = Self.rateLimited
