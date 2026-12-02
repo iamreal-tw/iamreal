@@ -2013,7 +2013,8 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   // 放到 Threads 個人檔案上: step 6 for the account kept, no step of the 8; 上一步 back to the home screen in place of 我放好了 and
   // 之後再放, which lead on to step 7.
   press(app("home.hang"));
-  await waitText(say("hang.open_threads", { platform: THREADS }), "step 6 from the home screen", 10_000);
+  // Not 打開 Threads: it is further down than the screen.
+  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the home screen", 10_000);
   {
     const s = wholeScreen();
     const onward = [say("hang.hung"), say("hang.later")];
