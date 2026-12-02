@@ -35,6 +35,3 @@ node verifier/testdata/make-proofs.mjs "$bb" <通用參數目錄> verifier/testd
 
 每次執行的金鑰都不同，所以重新產生會得到不同的證明和 `proofs.json`，測試照樣通過。
 
-## `retired/`
-
-`ballot.json`、`vote-scopes.json`：每月卡面票選的標準答案。票選換成對卡面喊水啦（ADR-0042，`spec/like.md`）之後，它們不再是 `spec/vectors/` 的一部分；`verifier/`、`prooflog/`、`cmd/iamreal-verify/` 還留著選票的實作，測試讀這裡的這一份。Go 改成水啦時（[#796](https://github.com/iamreal-tw/iamreal/issues/796)）連同選票的程式一起刪掉。
