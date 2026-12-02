@@ -18,8 +18,8 @@ record is or how it is verified. It can change without invalidating records.
   the list of faces (`faces`).
 - Every response carries `X-Content-Type-Options: nosniff`.
 - **A request that carries a scoped ID or a short ID is a `POST` with it in
-  the body, never in the URL.** Of a short ID that is so for `face-preview`
-  and `card-page`, which an app sends after the card proof is done: the
+  the body, never in the URL.** Of a short ID that is so for `face-preview`,
+  `card-page` and `card-image`, which an app sends after the card proof is done: the
   network the service is reached through keeps the address of a request,
   and lists no field of its body (ADR-0039, "不動的線").
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
@@ -30,8 +30,8 @@ record is or how it is verified. It can change without invalidating records.
   (ADR-0026): `challenges`; `card-state`; `records`; `likes`
   ([`likes.md`](likes.md)); `card-face`; the public reads `config`, `fingerprint`,
   `rebuild` and `faces` together; `counts`; `feedback`
-  ([`feedback.md`](feedback.md)); `face-preview`; `card-page`; and the
-  visitors' pages.
+  ([`feedback.md`](feedback.md)); `face-preview` and `card-image`
+  together; `card-page`; and the visitors' pages.
   A request that is answered `429` was not read: it does not count towards
   a challenge's five submissions, and nothing is kept of it. The limits
   are more than a household or an office behind one address uses; they
@@ -71,7 +71,7 @@ record is or how it is verified. It can change without invalidating records.
 
   Nothing is written for any other request: a page, a static file,
   `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
-  `face-preview`, `card-page`, a count (`counts`,
+  `face-preview`, `card-page`, `card-image`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a
   submission that was not counted: one that is not well formed, one refused because
@@ -780,7 +780,11 @@ read (#736, 定了的, 23).
 - Request: `{"short_id":"7K2Q9FM4XD"}`, the short ID as in `face-preview`.
   Anything else is `400` `malformed`.
 - Response `200`:
-  `{"account":"alice","ordinal":128,"last_card_proof":"2026-11-06","face":{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null},"card_image_version":"0123456789ab","proofs_today":0,"daily_limit":3}`
+  `{"cards":[{"account":"alice","ordinal":128,"last_card_proof":"2026-11-06","face":{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null},"card_image_version":"0123456789ab","proofs_today":0}],"daily_limit":3}`
+  - `cards`: every card the short ID resolves to that has an account on
+    Threads, in ascending order of scoped ID; at least one. A short ID is
+    not certain to be one card's (`GLOSSARY.md`, 短編號): the device keeps
+    the card of its `ordinal`, which is one card's.
   - `account`: the account on Threads the card gives its place to, without
     the @.
   - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../spec/record-rules.md),
@@ -789,25 +793,53 @@ read (#736, 定了的, 23).
   - `face`: the face the card is drawn with now, its fields as in `faces`:
     the one it chose if that is listed, else the default face; `null` for the
     face the server draws itself.
-  - `card_image_version`: the version of the card page's link preview, as
-    `records` gives it.
+  - `card_image_version`: the version of the card's image (`card-image`).
+    When the short ID is this card's alone, it is the version of the card
+    page's link preview, as `records` gives it.
   - `proofs_today`: the card's records dated today (Taiwan's date), out of
     `daily_limit`, as in `card-state`.
 
   | Status | `error` | When |
   |---|---|---|
-  | `404` | `proof_unknown` | As for `face-preview`: the card page is no longer one an app keeps (every account withdrawn, or the proof log cleared) |
+  | `404` | `proof_unknown` | No card of the short ID has an account on Threads: the card page is no longer one an app keeps (every account withdrawn, or the proof log cleared) |
   | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 
 What the device does with it: replaces what it keeps of the card page with
-it; with `proof_unknown`, deletes what it keeps. With `proofs_today` at
+the card of the ordinal it keeps; with `proof_unknown`, or no card of that
+ordinal, deletes what it keeps. A `card_image_version` other than the one
+it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow. An app does not ask it when it is opened: it shows what it keeps,
-and asks only when the cardholder pulls down or opens the page of faces
-(ADR-0016).
+and asks only when the cardholder pulls down or opens the page of faces,
+and once a card proof is done (ADR-0016).
 
 - **A field it does not know**: the device ignores it.
+
+## `POST /api/v1/card-image`
+
+The image of one card of a short ID as it is drawn now, which an app keeps
+on the phone to show the card (#736, 定了的, 6; ADR-0016): the image the card
+page's link preview is (`proof-page.md`, section 7, 預覽圖), with the face
+the card is drawn with now. It is drawn for the card alone, so a card whose
+short ID is another card's too has one, though its page has no link preview
+of its own.
+
+- Request: `{"short_id":"7K2Q9FM4XD","ordinal":128}`. The short ID as in
+  `face-preview`; `ordinal` the card's ordinal, a whole number from 1, as
+  `card-page` gives it. Anything else is `400` `malformed`.
+- Response `200`: the image, `Content-Type: image/png`, 1200 by 630 pixels.
+- Nothing is written, and the image is not kept.
+
+  | Status | `error` | When |
+  |---|---|---|
+  | `404` | `proof_unknown` | No card of the short ID with an account on Threads has this ordinal |
+  | `429` | `rate_limited` | Counted with `face-preview` ("Rules for every endpoint") |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
+
+What the device does with it: an app keeps it with the rest of the card
+page (`card-page`), once a card proof is done and whenever the card's
+`card_image_version` changed, and shows it in place of the card.
 
 ## Public files
 

@@ -35,6 +35,10 @@ final class CardProofTests: XCTestCase {
     /// The counts the models of a test sent, read, in the order they were sent (#434); and the card proof device ID as the
     /// phone keeps it, the same for every model of a test, as for one phone.
     private var countsSent: [[String: String]] = []
+    /// What the phone keeps of its last island proof, the same for every model of a test that keeps one; and what those
+    /// models asked the server of it, in order.
+    private var keptStore = MemoryKeptProofStore()
+    private var pagesAsked: [String] = []
     private var deviceIDStored: String?
     /// The record bodies every model of a test sent.
     private var submitted: [Data] = []
@@ -133,16 +137,25 @@ final class CardProofTests: XCTestCase {
 
     private func declares() async throws {
         // As the app starts: the screen is drawn, and nothing has been pressed.
-        let model = makeModel(opened: false)
+        let model = makeModel(opened: false, keeping: true)
         XCTAssertEqual(asked.configRequests, 0)
         await Snapshot.save(model, as: "1-before")
         XCTAssertEqual(asked.configRequests, 1, "the app asks for config when it opens, before any card is read")
         XCTAssertEqual(model.screen.step, 1)
+        // The home screen, in the place of step 1: nothing is kept on this phone yet.
+        let appSay = Copy.bundled("app")
         XCTAssertEqual(model.screen.texts, [
-            "開始之前",
-            "請準備好你的實體自然人憑證卡片。",
+            appSay("home.picture_told"),
+            "在 Threads 上證明你是台灣人",
+            appSay("home.lede"),
+            "你需要",
+            "自然人憑證的實體卡片",
+            "卡片的 PIN 碼",
+            "取得我的島民證明",
+            "島民證明是什麼？",
+            appSay("home.intro_1"),
+            appSay("home.intro_2"),
             "非本國國民持有的自然人憑證無法用於島民證明。",
-            "下一步",
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -158,7 +171,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(opened.last?.absoluteString, "https://moica.nat.gov.tw/rac.html")
         XCTAssertEqual(model.screen.step, 1)
 
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         XCTAssertEqual(model.screen.step, 2)
         XCTAssertEqual(model.screen.texts, [
             "讀取卡片",
@@ -396,6 +409,39 @@ final class CardProofTests: XCTestCase {
 
         try await press("完成", in: model)
         XCTAssertEqual(model.screen.step, 1)
+        try await theHomeScreenKeepsIt(model, shortID: shortID, ordinal: ordinal, version: version)
+    }
+
+    /// Once the card proof is done, the phone keeps its card page and asks the server for its image, the short ID in the
+    /// requests' bodies (ADR-0016); the home screen shows it. Opened again, the app asks nothing of it until pulled down.
+    private func theHomeScreenKeepsIt(_ model: CardProofModel, shortID: String, ordinal: String, version: String) async throws {
+        for _ in 0..<100 where keptStore.proof?.cardImage == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+        let kept = try XCTUnwrap(keptStore.proof)
+        XCTAssertEqual(kept.shortID, shortID)
+        XCTAssertEqual(kept.account, "alice")
+        XCTAssertEqual(kept.ordinal.map { Screens.thousands($0) }, ordinal)
+        XCTAssertEqual(kept.cardImageVersion, version)
+        XCTAssertEqual(kept.cardImageOf, version)
+        XCTAssertEqual(kept.cardImage?.prefix(8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image"])
+        // Nothing of it goes with the counts (ADR-0016): no count carries the short ID.
+        XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
+        guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(home.checked, "上次用自然人憑證確認：今天")
+        XCTAssertEqual(model.screen.top?.label, "分享到 Threads")
+        // Sharing from the home screen: what step 8 shared.
+        try await press("用其他 app 分享", in: model)
+        XCTAssertEqual(shared.last?.hasSuffix("?v=\(version)"), true)
+        try await press("@alice", in: model)
+        XCTAssertEqual(opened.last?.lastPathComponent, shortID)
+
+        let again = makeModel(keeping: true)
+        while let work = again.work { await work.value }
+        XCTAssertEqual(again.screen.home.map { if case .kept = $0 { true } else { false } }, true)
+        XCTAssertEqual(pagesAsked.count, 2, "opening asks nothing of the island proof kept")
+        await again.refreshKept()
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
+        XCTAssertEqual(keptStore.proof, kept)
     }
 
     private func comesAgain() async throws {
@@ -461,8 +507,14 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 8)
         XCTAssertEqual(title(of: model.screen), "島民證明已更新")
         XCTAssertEqual(proofCard(on: model.screen)?.rows, [ProofCard.Row(name: nil, account: "@alice")])
-        try await press("完成", in: model)
+        // Forgotten in the settings over step 8, in place of 完成: the account and the link go with it (privacy.md).
+        model.keptProofForgotten()
         XCTAssertEqual(model.screen.step, 1)
+        // The introduction: its picture's example is @alice too, but no line is the account, and no proof card.
+        guard case .intro = model.screen.home else { return XCTFail("not the introduction: \(model.screen.texts)") }
+        XCTAssertFalse(model.screen.texts.contains("@alice"), "\(model.screen.texts)")
+        XCTAssertFalse(model.screen.texts.contains("島民證明已更新"))
+        XCTAssertNil(proofCard(on: model.screen))
     }
 
     /// Before the second and the third tap the cardholder picks up another
@@ -471,7 +523,7 @@ final class CardProofTests: XCTestCase {
     private func switchesWithAnotherCardInTheWay() async throws {
         let other = FakeCard(certificates: [Data([0x30, 0x03, 0x02, 0x01, 0x01])], privateKey: backend.privateKey, pin: backend.pin)
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         // The PIN 5 minutes after the reading (#553): the challenge the reading asked for is too old by step 5, and the
@@ -758,7 +810,7 @@ final class CardProofTests: XCTestCase {
     /// in place, and does not play again by itself, also not after "再感應一次"; its button plays it again.
     func testTheDemonstrationDoesNotPlayAgainByItselfOnceTheCardWasTapped() async throws {
         let model = makeModel(card: NoCardReader())
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         XCTAssertEqual(senseDemonstration(on: model.screen)?.playing, true, "it plays as the step comes up")
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 2)
@@ -773,7 +825,7 @@ final class CardProofTests: XCTestCase {
         // Back to step 1 and to step 2 again: it plays as the step comes up.
         try await press("再感應一次", in: model)
         model.perform(.restart)
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         XCTAssertEqual(senseDemonstration(on: model.screen)?.playing, true)
     }
 
@@ -800,7 +852,7 @@ final class CardProofTests: XCTestCase {
         checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         XCTAssertEqual(card.signatures, 1, "the card signed the scope string only")
         // Starting again: step 1's note is gone, and the card is read again.
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         XCTAssertEqual(model.screen.step, 2)
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.warnings, [])
@@ -848,7 +900,7 @@ final class CardProofTests: XCTestCase {
     func testAPINThatWasDroppedDoesNotCountAgainstTheNext() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = "000000"
@@ -872,7 +924,7 @@ final class CardProofTests: XCTestCase {
     func testAPINLeftInTheFieldIsDroppedAfterFiveMinutes() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin
@@ -883,7 +935,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.pinsReceived, 0)
         // The phone's clock set back to before the PIN was typed gives it no more time.
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin
@@ -899,7 +951,7 @@ final class CardProofTests: XCTestCase {
     func testAPINTheCardAcceptedIsSentAgainWhereverTheNextTapLosesTheCard() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         card.nextTapsFail = [.dropped(.accepted), .dropped(.sent)]
@@ -927,7 +979,7 @@ final class CardProofTests: XCTestCase {
         let model = makeModel(opened: false)
         asked.configFails = true
         values["network"] = "`X`"
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 2)
         XCTAssertEqual(Array(model.screen.texts.dropFirst(4).prefix(3)), ["連線", "停在這裡", "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 network）"])
@@ -948,7 +1000,7 @@ final class CardProofTests: XCTestCase {
         minApp = .ok
         model.cameBack()
         while model.screen.step != 1 { await Task.yield() }
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"])
     }
 
     // The lowest version, a phone without NFC (ADR-0035) ---------------------------------------------
@@ -1006,7 +1058,7 @@ final class CardProofTests: XCTestCase {
     func testAnOlderBuildStopsBeforeTheFirstTapWhenTheConfigSaysSoThen() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         minApp = .stop("2027-03-01")
         model.perform(.readCard)
         while let work = model.work { await work.value }
@@ -1023,7 +1075,7 @@ final class CardProofTests: XCTestCase {
         let model = makeModel(minApp: .unreadable)
         // The document writes the code as `X`.
         values["malformed_response"] = "`X`"
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, 2)
         XCTAssertTrue(model.screen.texts.contains("伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 malformed_response）"))
@@ -1053,7 +1105,7 @@ final class CardProofTests: XCTestCase {
     func testTheFirstTapIsMadeAgain() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         card.nextTapsFail = [.dropped(.notSent), .noTap, .cancelled]
         try await press("感應卡片", in: model)
         XCTAssertTrue(model.screen.texts.contains("卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。"))
@@ -1075,7 +1127,7 @@ final class CardProofTests: XCTestCase {
     func testTheSecondTapIsMadeAgainWithThePINInMemory() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         let kept = "卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"
@@ -1107,7 +1159,7 @@ final class CardProofTests: XCTestCase {
     func testAPINThatMayHaveReachedTheCardIsNotSentAgainByItself() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         card.nextTapsFail = [.dropped(.sent)]
@@ -1158,7 +1210,7 @@ final class CardProofTests: XCTestCase {
     func testAWrongPINIsDroppedAndAskedForAgain() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = "000000"
@@ -1179,7 +1231,7 @@ final class CardProofTests: XCTestCase {
     func testNoChannelAtTheSecondTapDropsThePIN() async throws {
         try await onTheSecondDay()
         let model = makeModel()
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         card.nextSignFails = .channel
@@ -1229,7 +1281,9 @@ final class CardProofTests: XCTestCase {
     /// A model as the app makes its own, with the card and the back end of
     /// this test. `opened`: it has asked for `config`, as the screen makes
     /// it do when it is first drawn.
-    private func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil) -> CardProofModel {
+    /// `keeping`: the model keeps the island proof of a card proof done (KeptProofs, in `keptStore`); the others' home
+    /// screen is the introduction whatever was done before.
+    private func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin))
         if let before = self.asked { submitted += before.submitted }
@@ -1271,14 +1325,15 @@ final class CardProofTests: XCTestCase {
             share: { [unowned self] in self.shared.append($0) },
             canReadCards: { canReadCards },
             minApp: { [unowned self] _, _ in self.minApp ?? minApp },
-            storePage: storePage))
+            storePage: storePage,
+            kept: keeping ? KeptProofs(store: keptStore, backend: RecordingPages(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in self.pagesAsked.append($0) }) : nil))
         if opened { model.open() }
         return model
     }
 
     /// Steps 1 to 3: to the card's list.
     private func toAccounts(_ model: CardProofModel) async throws {
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin
@@ -1310,7 +1365,9 @@ final class CardProofTests: XCTestCase {
             }
         }
         let inline = (model.screen.blocks + model.screen.under).flatMap(within)
-        let buttons = (model.screen.top.map { [$0] } ?? []) + (model.screen.beside.map { [$0] } ?? []) + model.screen.buttons + model.screen.links + (model.screen.cancel.map { [$0] } ?? []) + inline
+        var home: [Button] = []
+        if case .kept(let kept) = model.screen.home { home = [kept.card] + kept.rows.map(\.button) }
+        let buttons = (model.screen.top.map { [$0] } ?? []) + (model.screen.beside.map { [$0] } ?? []) + model.screen.buttons + model.screen.links + (model.screen.cancel.map { [$0] } ?? []) + inline + home
         let button = try XCTUnwrap(buttons.first { $0.label == label }, "no button \(label) among \(buttons.map(\.label))", file: file, line: line)
         XCTAssertTrue(button.enabled, "\(label) cannot be pressed", file: file, line: line)
         model.perform(button.action)
@@ -1402,17 +1459,17 @@ final class CardProofTests: XCTestCase {
         for _ in 0..<500 where asked.turnAway["config"] != [] { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(asked.turnAway["config"], [], "step 1 asked config as the app came back, and it was turned away")
         try await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"])
         XCTAssertFalse(model.screen.texts.contains(say("before.busy")) || model.screen.texts.contains(say("before.paused")), "step 1's config turned away: step 1 as it was")
 
         // The start turned away: busy, then rate limited.
         for failure in [CountingBackend.busy, CountingBackend.rateLimited] {
             asked.turnAway["config?start"] = [failure]
             let (starts, taps) = (asked.startRequests, card.taps.count)
-            try await press("下一步", in: model)
+            try await press("取得我的島民證明", in: model)
             XCTAssertEqual(model.screen.step, 1, failure.code)
             XCTAssertEqual(model.screen.blocks.last, .message(say("before.busy")), "\(failure.code): the sentence right above 下一步")
-            XCTAssertEqual(model.screen.buttons.map(\.label), ["下一步"], failure.code)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["取得我的島民證明"], failure.code)
             XCTAssertEqual(asked.startRequests, starts + 1, "\(failure.code): 下一步 asked config with the mark, once")
             XCTAssertEqual(card.taps.count, taps, "\(failure.code): no card tapped")
             if failure == CountingBackend.busy { await Snapshot.save(model, as: "1-busy") }
@@ -1424,7 +1481,7 @@ final class CardProofTests: XCTestCase {
         asked.turnAway["config"] = [CountingBackend.rateLimited, CountingBackend.rateLimited]
         asked.turnAway["challenges"] = [CountingBackend.busy]
         let plain = asked.asked["config", default: 0]
-        try await press("下一步", in: model)
+        try await press("取得我的島民證明", in: model)
         XCTAssertEqual(model.screen.step, 2)
         XCTAssertFalse(model.screen.texts.contains(say("before.busy")))
         try await press("感應卡片", in: model)
@@ -1500,7 +1557,7 @@ final class CardProofTests: XCTestCase {
 
     /// The maintainer stops taking card proofs, and takes them again
     /// (app-backend.ts, PUT /__app-test/paused; #394, #402): the app opened
-    /// while they are stopped says so at step 1, in place of 下一步, and
+    /// while they are stopped says so at step 1, in place of 取得我的島民證明, and
     /// asks again as it comes back; stopped after step 1, `challenges`, then
     /// `records`, answer `paused`: step 5 says stops.paused, and offers only
     /// 回到開頭, after which step 1 says they are stopped. No record is made.
@@ -1513,7 +1570,7 @@ final class CardProofTests: XCTestCase {
         func stepOneStopped(_ model: CardProofModel, _ context: String) async throws {
             try await until("\(context): step 1 says card proofs are stopped") { model.screen.texts.contains(say("before.paused")) }
             XCTAssertEqual(model.screen.step, 1, context)
-            XCTAssertFalse(model.screen.buttons.map(\.label).contains("下一步"), "\(context): no 下一步")
+            XCTAssertFalse(model.screen.buttons.map(\.label).contains("取得我的島民證明"), "\(context): no 取得我的島民證明")
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         }
         /// Presses step 5's button, which stops: the request ID of this run stands where the copy has its example.
@@ -1544,7 +1601,7 @@ final class CardProofTests: XCTestCase {
         try await stepOneStopped(model, "opened while card proofs are stopped")
         try await backend.setPaused(false)
         model.cameBack()
-        try await until("card proofs taken again: 下一步") { model.screen.buttons.map(\.label) == ["下一步"] }
+        try await until("card proofs taken again: 取得我的島民證明") { model.screen.buttons.map(\.label) == ["取得我的島民證明"] }
         XCTAssertFalse(model.screen.texts.contains(say("before.paused")))
 
         // Stopped after step 1: challenges answers paused. The card signs nothing more. The challenge the reading asks for is
@@ -1564,7 +1621,7 @@ final class CardProofTests: XCTestCase {
         // Stopped once the challenge was issued: records answers paused, after the card signed and the proof was computed.
         try await backend.setPaused(false)
         model.cameBack()
-        try await until("card proofs taken again: 下一步") { model.screen.buttons.map(\.label) == ["下一步"] }
+        try await until("card proofs taken again: 取得我的島民證明") { model.screen.buttons.map(\.label) == ["取得我的島民證明"] }
         try await toAccounts(model)
         try await typeBob(in: model)
         asked.beforeSubmit = { [backend] in try await backend!.setPaused(true) }
@@ -1577,5 +1634,26 @@ final class CardProofTests: XCTestCase {
         // Taken again: the first declaration goes through, with a card that has not been tapped yet.
         try await backend.setPaused(false)
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
+    }
+}
+
+/// The server's two requests of a kept island proof, through to it, each told by its name as it is asked.
+private struct RecordingPages: CardPageBackend {
+    let backend: HTTPBackend
+    let asked: @MainActor (String) -> Void
+
+    init(_ backend: HTTPBackend, asked: @escaping @MainActor (String) -> Void) {
+        self.backend = backend
+        self.asked = asked
+    }
+
+    func cardPage(shortID: String) async throws -> Data {
+        await asked("card-page")
+        return try await backend.cardPage(shortID: shortID)
+    }
+
+    func cardImage(shortID: String, ordinal: Int) async throws -> Data {
+        await asked("card-image")
+        return try await backend.cardImage(shortID: shortID, ordinal: ordinal)
     }
 }
