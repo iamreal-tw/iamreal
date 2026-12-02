@@ -451,12 +451,12 @@ export interface TestWorker {
      */
     stored(): Promise<StoredProofLog>;
     /**
-     * The ballots the object keeps (src/ballot-table.ts), each row with every
+     * The likes the object keeps (src/like-table.ts), each row with every
      * column it has, in the order of the table's key (test build,
-     * `GET /__test/proof-log/ballots`). No endpoint of the deployed Worker
-     * shows them before their month is over.
+     * `GET /__test/proof-log/likes`). No endpoint of the deployed Worker
+     * shows them.
      */
-    ballots(): Promise<Record<string, unknown>[]>;
+    likes(): Promise<Record<string, unknown>[]>;
     /**
      * How many records the object keeps, and the first and the last `seq`
      * among them (test build, `GET /__test/proof-log/kept`): for a proof log
@@ -548,7 +548,7 @@ export interface StartOptions {
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
-export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_BALLOTS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
+export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_LIKES" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
 
 /** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
 export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
@@ -923,9 +923,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         if (res.status !== 200) throw new Error(`reading the stored proof log: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as StoredProofLog;
       },
-      async ballots() {
-        const res = await server.fetch("/__test/proof-log/ballots");
-        if (res.status !== 200) throw new Error(`reading the stored ballots: HTTP ${res.status} ${await res.text()}`);
+      async likes() {
+        const res = await server.fetch("/__test/proof-log/likes");
+        if (res.status !== 200) throw new Error(`reading the stored likes: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as Record<string, unknown>[];
       },
       async kept() {
