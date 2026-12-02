@@ -1,7 +1,9 @@
-// The screens of a card proof (design/copy/card-proof.md): eight steps, one
+// The screens of a card proof (design/copy/card-proof.md): seven steps, one
 // screen each: before you start, read the card, the PIN, your accounts,
 // confirm (and in progress), your island proof (and the page of faces), hang
-// it on the profile, done. There is no screen to pick a platform:
+// it on the profile. No account new or changed: six, nothing to hang;
+// everything withdrawn: five. After the last one the page opens the card's
+// own page (toCardPage). There is no screen to pick a platform:
 // one card proof covers the card's whole list of accounts (ADR-0017). First
 // the card is confirmed, then the cardholder edits the list, then the list
 // is declared. Three clicks open the component's window: read the card,
@@ -23,7 +25,7 @@
 //     5 are up (to fill the rows again after going back); they are not stored.
 //   - The permit to choose a face (Done.facePermit), the face picked and the
 //     images the server drew are kept in memory while the steps after the
-//     submission are up; none is stored, and step 1 drops them.
+//     submission are up; none is stored, and leaving the page drops them.
 //
 // A window the browser blocks sends nothing: the screen says so, and the same
 // button can be pressed again once the cardholder allowed the windows.
@@ -48,6 +50,7 @@
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
 import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, FlowStop, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofsPaused, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
@@ -67,10 +70,12 @@ import {
   type Message,
   PROGRESS_ITEMS,
   READ_ITEMS,
+  STEPS,
   type Sentence,
   accountsView,
   beforeView,
   chooseView,
+  confirmSteps,
   confirmView,
   doneView,
   editListView,
@@ -108,13 +113,7 @@ export interface AppOptions {
   onTiming?: (step: string, ms: number) => void;
 }
 
-/**
- * The steps of the web: eight until #743 takes the last one away
- * (card-proof.md, the section on your island proof and the faces: your island proof is step 6, hang it
- * step 7, done step 8).
- */
-const STEPS = 8;
-/** The steps after the submission. */
+/** The steps after the submission; how many there are, STEPS or fewer, is messages.ts's (confirmSteps, DoneView.steps). */
 const YOUR_CARD_STEP = 6;
 const HANG_STEP = 7;
 
@@ -233,15 +232,15 @@ export function startApp(o: AppOptions): void {
   /** A FlowStop that leaves the step to be tried again (the flow did not end). */
   const retryable = (f: CardProofFlow, e: unknown): e is FlowStop => e instanceof FlowStop && f.stop === null;
 
-  /** Puts a step's screen up: where in the eight steps, then the screen (putUp); the header links home on step 1 and the last. */
-  function show(step: number, screen: HTMLElement): void {
+  /** Puts a step's screen up: where in the `steps` there are, then the screen (putUp); the header links home on step 1. */
+  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
     const where = el(
       "div",
       { class: "where", attrs: { "data-where": String(step) } },
-      el("p", { class: "count" }, fill(COPY.common.step, { step, steps: STEPS })),
-      el("span", { class: "bar", attrs: { "aria-hidden": "true" } }, ...Array.from({ length: STEPS }, (_, i) => el("i", { class: i < step ? "on" : "" }))),
+      el("p", { class: "count" }, fill(COPY.common.step, { step, steps })),
+      el("span", { class: "bar", attrs: { "aria-hidden": "true" } }, ...Array.from({ length: steps }, (_, i) => el("i", { class: i < step ? "on" : "" }))),
     );
-    putUp(step === 1 || step === STEPS, where, screen);
+    putUp(step === 1, where, screen);
   }
 
   /**
@@ -339,8 +338,6 @@ export function startApp(o: AppOptions): void {
    */
   function before(why: Message | null = null): void {
     drop();
-    // The steps after a card proof that was done are left: the two actions pressed there are not counted any more.
-    pageCounts().leave();
     const c = COPY.before;
     const view = beforeView();
     const message = messageArea();
@@ -638,7 +635,7 @@ export function startApp(o: AppOptions): void {
   const listNow = (status: CardStatus): Record<string, string> => Object.fromEntries(status.slots.filter((sl) => sl.row !== null).map((sl) => [sl.platform, sl.current ?? ""]));
 
   /**
-   * 3 records of the card today: the sentence; the card's page (done.open_proof, as on step 6) and hang.rehang to the
+   * 3 records of the card today: the sentence; the card's page (done.open_proof) and hang.rehang to the
    * page that hangs its link, since nothing more is done in this card proof today (card-proof.md, step 4, 3 records today);
    * and "back to the beginning". The PIN is dropped as the screen shows.
    */
@@ -657,7 +654,7 @@ export function startApp(o: AppOptions): void {
     ];
   };
 
-  /** Step 4's screen, with the eight steps' line above it, and its state for the tests. */
+  /** Step 4's screen, with the line of the steps above it, and its state for the tests. */
   function showAccounts(state: string, mode: string, ...children: (Node | null)[]): void {
     show(4, el("section", { class: "step", attrs: { "data-step": "accounts", "data-state": state, "data-mode": mode } }, ...children));
   }
@@ -936,6 +933,7 @@ export function startApp(o: AppOptions): void {
         actions(secondary(COPY.common.back, back), go),
         cancel(),
       ),
+      confirmSteps(cq),
     );
     message.show(why);
   }
@@ -1003,25 +1001,53 @@ export function startApp(o: AppOptions): void {
         },
       );
     };
-    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.keep_open), list.node, buttons));
+    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.keep_open), list.node, buttons), confirmSteps(cq));
     finish(f.proceed(cq.accounts));
   }
 
-  // After the submission: your island proof and the faces; hang it; done ------------
+  // After the submission: your island proof and the faces; hang it; the card's page ------------
 
   /**
-   * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces,
-   * steps 6 and 8). Everything withdrawn: straight to the last step, nothing
-   * to show, hang or share. Otherwise your island proof, then step 7. The
-   * card proof is over: the engine holds nothing, and going back between the
-   * steps after it asks
-   * nothing of the card.
+   * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces
+   * and step 6). Everything withdrawn: straight to the card's page, which
+   * says it has no account; nothing to show, hang or share. Otherwise your
+   * island proof, then, with an account new or changed, hang it. The card
+   * proof is over: the engine holds nothing.
    */
   function doneScreen(d: Done, single: string | null): void {
     flow = null;
     const view = doneView(d, single);
-    if (view.withdrawAll) return finishScreen(view, null);
-    yourCard(facesOf(d, single));
+    if (!view.withdrawAll) return yourCard(facesOf(d, single));
+    // Nothing else is left to say it: the card's page does not know what step 5 said.
+    if (view.mismatch) return withdrawnOtherwise(view);
+    toCardPage(d.shortId);
+  }
+
+  /**
+   * The card proof is done: the card's own page, in this tab (card-proof.md,
+   * step 6, the two buttons at its end). A path, as every link to it here.
+   * By a link without a Referer: that page's count would say it was opened
+   * from this one, which tells the cardholder's visit from anyone's (ADR-0039:
+   * opening a proof page is not joined to a card proof). Asked for again
+   * first (renewPage): a cardholder who saw it a minute ago would be shown
+   * it as it was before this card proof. Come back to, this page starts
+   * over (main.ts).
+   */
+  function toCardPage(shortId: string): void {
+    pageCounts().leave();
+    root.inert = true; // Nothing here is pressed any more, the button that came here neither.
+    const path = `/${cardPath(shortId)}`;
+    void renewPage(path).then(() => el("a", { attrs: { href: path, rel: "noreferrer" } }).click());
+  }
+
+  /** Everything withdrawn, and the server recorded otherwise than step 5 said: the sentence, what was recorded, then the card's page. */
+  function withdrawnOtherwise(view: DoneView): void {
+    const { note, record } = recordParts(view);
+    show(
+      view.steps,
+      el("section", { class: "step", attrs: { "data-step": "withdrawn" } }, note, el("h1", {}, COPY.done.withdraw_all), ...record, actionsEnd(primary(COPY.common.next, () => toCardPage(view.shortId)))),
+      view.steps,
+    );
   }
 
   /**
@@ -1092,7 +1118,7 @@ export function startApp(o: AppOptions): void {
    * no address of its own; for a screen reader, the card in one sentence
    * (role="img"). For the face the server draws itself, which face-preview
    * has no code for, or while card-page has not told the face, the small
-   * card the last step draws: asking for the card's own link preview would
+   * card the page draws itself: asking for the card's own link preview would
    * put the short ID in an address (#736, point 25).
    */
   function bigCard(st: Faces): { nodes: HTMLElement[]; render: () => void } {
@@ -1218,13 +1244,19 @@ export function startApp(o: AppOptions): void {
    * Your island proof (card-proof.md, the section on your island proof and the faces): the card as the
    * server draws it, its face's name and credit, the row of faces and
    * faces.all, done.share and when to come back. A face pressed is a
-   * preview; common.next chooses it, once, and goes on to hang it.
+   * preview; common.next chooses it, once, and goes on: to hang it, or, with
+   * no account new or changed, to the card's page. It is the first screen
+   * after the submission, so what is rare about the record is said here, on
+   * top: that it differs from what step 5 said, that its kinds could not be
+   * read.
    */
   function yourCard(st: Faces): void {
     const f = COPY.faces;
     const t = COPY.done;
     const card = bigCard(st);
     const message = messageArea();
+    const view = doneView(st.done, st.single);
+    const { note, record } = recordParts(view);
     const facesPart = el("div", { class: "faces", attrs: { "data-faces": "" } });
     const share = el("div", {});
     const drawShare = (): void => void replace(share, shareButtons(doneView(st.done, st.single)));
@@ -1243,25 +1275,28 @@ export function startApp(o: AppOptions): void {
     };
     const pick = picker(st, message, redraw);
     const next = primary(COPY.common.next, () =>
-      choosePicked(st, next, message, redraw, () => {
-        const view = doneView(st.done, st.single);
-        hangScreen(view);
-      }),
+      choosePicked(st, next, message, redraw, () => (view.hangs ? hangScreen(doneView(st.done, st.single)) : toCardPage(st.done.shortId))),
     );
     show(
       YOUR_CARD_STEP,
       el(
         "section",
         { class: "step", attrs: { "data-step": "your-card" } },
+        note,
+        view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, t.kinds_unreadable) : null,
         el("h1", {}, f.title),
         ...card.nodes,
         facesPart,
         share,
         // The web has no reminder: when to come back, in words.
         el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
+        // With no hang it after this one, the other cards that declare an account are said here.
+        ...(view.hangs ? [] : otherCards(view)),
+        ...record,
         message.node,
         actionsEnd(next),
       ),
+      view.steps,
     );
     redraw();
     Promise.all([st.cardPage, st.listed]).then(() => next.isConnected && redraw());
@@ -1321,17 +1356,13 @@ export function startApp(o: AppOptions): void {
           use,
         ),
       ),
+      doneView(st.done, st.single).steps,
     );
     redraw();
   }
 
-  /** On the last step when everything was withdrawn: the day the proof log recorded it, that the card can come out, and when the kinds could not be read, that sentence. */
-  function recordedLines(view: DoneView): HTMLElement[] {
-    return [
-      el("p", { class: "recorded", attrs: { "data-recorded-on": "" } }, say(view.recordedOn), COPY.done.unplug),
-      ...(view.kindsUnreadable ? [el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, COPY.done.kinds_unreadable)] : []),
-    ];
-  }
+  /** The accounts of the list that other cards declare too, one sentence each. */
+  const otherCards = (view: DoneView): HTMLElement[] => view.otherCards.map((oc) => el("p", { class: "small", attrs: { "data-other-cards": "" } }, say(oc)));
 
   /** What the server recorded is not what step 5 said: the sentence first of all, and the record (only then). */
   function recordParts(view: DoneView): { note: HTMLElement | null; record: HTMLElement[] } {
@@ -1369,14 +1400,13 @@ export function startApp(o: AppOptions): void {
 
   /**
    * Step 7 (card-proof.md, step 6; hang.md, part 1): put the link on the profile, two things: copy the link, and paste
-   * it on the platform. A phone that scans the QR code does both on the page it opens. The same screen for every card
-   * proof that leaves an account: no short one for a card proof again (#739).
+   * it on the platform. A phone that scans the QR code does both on the page it opens. Only when an account is new or
+   * changed (DoneView.hangs). Then the card's page.
    */
   function hangScreen(view: DoneView): void {
     const t = COPY.done;
     const h = COPY.hang;
-    const { note, record } = recordParts(view);
-    const toFinish = (): void => finishScreen(view, () => hangScreen(view));
+    const toPage = (): void => toCardPage(view.shortId);
     // One main button a screen (design/DESIGN.md): hang.hung. Copying is the first of the two things, a second button.
     const copy = secondary(h.copy, () => {
       // Pressed is counted, whether or not the clipboard took it.
@@ -1393,7 +1423,7 @@ export function startApp(o: AppOptions): void {
     // The rare cases, under the two things: a withdrawn account's link, the other cards that declare an account.
     const notes = [
       view.withdrawnLink ? el("p", { class: "small", attrs: { "data-withdrawn-link": "" } }, t.withdrawn_link) : null,
-      ...view.otherCards.map((oc) => el("p", { class: "small", attrs: { "data-other-cards": "" } }, say(oc))),
+      ...otherCards(view),
     ];
     const part = (n: number, title: string | DocumentFragment): HTMLElement => el("h4", { class: "hang-part" }, el("span", { class: "n" }, String(n)), title);
     show(
@@ -1401,8 +1431,6 @@ export function startApp(o: AppOptions): void {
       el(
         "section",
         { class: "step", attrs: { "data-step": "hang" } },
-        note,
-        view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, t.kinds_unreadable) : null,
         el("h1", { class: "hang-title" }, say(view.hangTitle)),
         el("p", { class: "why", attrs: { "data-why-hang": "" } }, say(view.why)),
         el(
@@ -1426,10 +1454,9 @@ export function startApp(o: AppOptions): void {
           ),
         ),
         ...notes,
-        ...record,
         // Nothing checks that the link is on the profile (ADR-0003): both go on.
-        actionsEnd(primary(h.hung, toFinish)),
-        actionsEnd(textButton(h.later, toFinish)),
+        actionsEnd(primary(h.hung, toPage)),
+        actionsEnd(textButton(h.later, toPage)),
       ),
     );
   }
@@ -1449,49 +1476,6 @@ export function startApp(o: AppOptions): void {
         ),
       ),
       el("p", { class: "cert-id" }, COPY.confirm.short_id_label, " ", sentence(COPY.confirm.short_id, { short_id: view.shortId })),
-    );
-  }
-
-  /**
-   * The last step: done; `back` goes to hang it as it was left.
-   * Everything withdrawn: the day, that the links can come down, and
-   * nothing else (no back: there was no step 6).
-   */
-  function finishScreen(view: DoneView, back: (() => void) | null): void {
-    const t = COPY.done;
-    const f = COPY.finish;
-    const result = view.withdrawAll ? "withdraw_all" : view.kindsUnreadable ? "recorded_only" : "list";
-    if (view.withdrawAll) {
-      const { note, record } = recordParts(view);
-      show(
-        STEPS,
-        el(
-          "section",
-          { class: "step", attrs: { "data-step": "done", "data-result": result } },
-          note,
-          el("h1", {}, say(view.title)),
-          ...recordedLines(view),
-          el("p", { class: "unlink", attrs: { "data-unlink": "" } }, say(view.unlink)),
-          ...record,
-          actionsEnd(primary(f.done, () => before())),
-        ),
-      );
-      return;
-    }
-    const card = certCard(view);
-    show(
-      STEPS,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "done", "data-result": result } },
-        el("h1", {}, say(view.title)),
-        card,
-        // The call to share (principles: the one place of a fact page that may move the reader): the card's ordinal when the answer had it.
-        // The thanks is in the ordinal's sentence; without an ordinal, on its own (card-proof.md, step 8).
-        el("p", { class: "invite", attrs: { "data-invite": "" } }, view.ordinal ? say(view.ordinal) : f.thanks, f.invite),
-        // done.share and when to come back are on your island proof (card-proof.md, the section on your island proof and the faces).
-        actions(back ? secondary(COPY.common.back, back) : null, secondary(f.done, () => before())),
-      ),
     );
   }
 

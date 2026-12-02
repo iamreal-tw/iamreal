@@ -1,6 +1,6 @@
 // Which sentence the screen shows for each stop and under which item of the
 // lists; what each item of the lists shows; the card's list and each row's
-// lines (step 4), the list to be signed (step 5), done and its link (step 6)
+// lines (step 4), the list to be signed (step 5), the steps after it (6 and 7)
 // (src/ui/messages.ts); what the page writes differently per platform
 // (src/platforms.ts). The screens themselves run in the headless browser
 // test (test/e2e/ui.ts).
@@ -25,6 +25,7 @@ import {
   accountsView,
   beforeView,
   chooseView,
+  confirmSteps,
   confirmView,
   daysBetween,
   doneView,
@@ -647,7 +648,7 @@ describe("confirm (step 5)", () => {
   });
 });
 
-describe("after the submission: hang it (step 6), done and share (the last step)", () => {
+describe("after the submission: your island proof (step 6), hang it (step 7)", () => {
   const ID = "7K2Q9FM4XD" + "0".repeat(42);
   function done(expected: ConsequenceRow[], kinds: Done["kinds"], o: Partial<Done> = {}): Done {
     const accounts = expected.filter((r) => r.kind !== "withdraw").map((r) => ({ platform: r.platform, username: r.username }));
@@ -660,7 +661,6 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       kinds,
       expected,
       mismatches: [],
-      firstRecord: false,
       date: TODAY,
       scopedId: ID,
       shortId: "7K2Q9FM4XD",
@@ -671,40 +671,28 @@ describe("after the submission: hang it (step 6), done and share (the last step)
   }
   const k = (platform: string, kind: ConsequenceRow["kind"], username: string, accountCards: number | null = 1) => ({ platform, kind, username, accountCards });
 
-  test("the last step's title: by what this card proof did", () => {
-    const title = (expected: ConsequenceRow[], kinds: Done["kinds"], single: string | null, o: Partial<Done> = {}): string => t(doneView(done(expected, kinds, o), single).title);
+  test("the steps there are: seven when an account is new or changed, six (nothing to hang) when none is, five when everything is withdrawn", () => {
     const first = [crow({ kind: "first", username: "alice" })];
-    assert.equal(title(first, [k("threads", "first", "alice")], "Threads", { firstRecord: true }), "恭喜你完成島民證明");
-    assert.equal(title(first, [k("threads", "first", "alice")], null, { firstRecord: true }), "恭喜你完成島民證明");
     const same = [crow({ kind: "refresh", username: "alice", current: "alice" })];
-    assert.equal(title(same, [k("threads", "refresh", "alice")], "Threads"), "島民證明已更新");
-    assert.equal(title(same, [k("threads", "refresh", "alice")], null), "島民證明已更新");
-    // Declared again after everything was withdrawn, the same account or a new one: with one platform, like a new declaration.
-    const back = [crow({ kind: "refresh", username: "alice", current: null })];
-    assert.equal(title(back, [k("threads", "refresh", "alice")], "Threads"), "恭喜你完成島民證明");
-    assert.equal(title(first, [k("threads", "first", "alice")], "Threads"), "恭喜你完成島民證明");
-    assert.equal(title(back, [k("threads", "refresh", "alice")], null), "島民證明已更新");
-    // A switch: with one platform, the account it is now.
+    const again = [crow({ kind: "refresh", username: "alice", current: null })];
     const sw = [crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 4 })];
-    assert.equal(title(sw, [k("threads", "switch", "carol.tw")], "Threads"), "島民證明換成 @carol.tw 了");
-    assert.equal(title(sw, [k("threads", "switch", "carol.tw")], null), "島民證明已更新");
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
-    assert.equal(title(all, [k("threads", "withdraw", "alice", 0)], "Threads"), "已拿掉所有帳號");
-    assert.equal(title(same, null, "Threads"), "這次的紀錄已經公開");
-  });
-
-  test("step 6 is the same two things for a card proof again: no short one", () => {
-    const same = [crow({ kind: "refresh", username: "alice", current: "alice" })];
-    const again = doneView(done(same, [k("threads", "refresh", "alice")]), "Threads");
-    const first = doneView(done([crow({ kind: "first", username: "alice" })], [k("threads", "first", "alice")]), "Threads");
-    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], ["放到 Threads 個人檔案", "把連結貼到個人檔案，大家就看得到。", "到 Threads 貼上"]);
-    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], [t(first.hangTitle), t(first.why), t(first.pasteTitle)]);
-  });
-
-  test("the last step: the card's ordinal, then the invitation to share; without an ordinal, the invitation alone", () => {
-    const expected = [crow({ kind: "first", username: "alice" })];
-    assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")], { ordinal: 1284 })).ordinal!), "這是第 1,284 張島民證明，感謝你的參與。");
-    assert.equal(doneView(done(expected, [k("threads", "first", "alice")], { ordinal: null })).ordinal, null);
+    const one = [crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" }), ...same];
+    // Step 5, by what the list does.
+    assert.deepEqual([first, same, again, sw, all, one].map((rows) => confirmSteps(consequence(rows))), [7, 6, 7, 7, 5, 7]);
+    // After it, by what the server recorded.
+    const steps = (expected: ConsequenceRow[], kinds: Done["kinds"], o: Partial<Done> = {}): number => doneView(done(expected, kinds, o), "Threads").steps;
+    assert.equal(steps(first, [k("threads", "first", "alice")]), 7);
+    assert.equal(steps(same, [k("threads", "refresh", "alice")]), 6);
+    assert.equal(steps(again, [k("threads", "refresh", "alice")]), 7);
+    assert.equal(steps(sw, [k("threads", "switch", "carol.tw")]), 7);
+    assert.equal(steps(all, [k("threads", "withdraw", "alice", 0)]), 5);
+    // Step 5 said nothing changes, the server recorded a switch: there is something to hang.
+    assert.equal(steps(same, [k("threads", "switch", "alice")], { mismatches: ["threads"] }), 7);
+    // Everything withdrawn, and what was recorded differs: a step more, that says so.
+    assert.equal(steps(all, [k("threads", "withdraw", "bob", 0)], { mismatches: ["threads"] }), 6);
+    // What was recorded could not be read: as step 5 said.
+    assert.deepEqual([steps(same, null), steps(first, null), steps(all, null)], [6, 7, 5]);
   });
 
   test("the card's page is the link; the card lists the list after the record; the rows of the record", () => {
@@ -729,7 +717,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual(v.otherCards, []);
   });
 
-  test("step 6's heading and why: every account's profile, or with one platform this platform's; the card names the platforms only with more than one", () => {
+  test("the heading of hang it, and why: every account's profile, or with one platform this platform's; the card names the platforms only with more than one", () => {
     const expected = [crow({ kind: "first", username: "alice" })];
     const several = doneView(done(expected, [k("threads", "first", "alice")]), null);
     assert.deepEqual([t(several.hangTitle), t(several.why)], [COPY.hang.title, COPY.done.anyone]);
@@ -737,7 +725,6 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const one = doneView(done(expected, [k("threads", "first", "alice")]), "Threads");
     assert.deepEqual([t(one.hangTitle), t(one.why)], ["放到 Threads 個人檔案", "把連結貼到個人檔案，大家就看得到。"]);
     assert.deepEqual(one.card, [{ name: null, account: "@alice", raw: false }]);
-    assert.equal(t(one.recordedOn), "2026-11-16 的紀錄已經公開。");
   });
 
   test("where the links go: the QR code to /hang/ on the build's site, each account's profile, Threads' page to post the link from", () => {
@@ -806,13 +793,12 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual(v.rows.map((r) => [r.account, t(r.kind!)]), [["a-b", "拿掉"], ["@alice", "不變"]]);
   });
 
-  test("everything withdrawn: no card, no link, the links can be taken down; the record line of a withdrawal", () => {
+  test("everything withdrawn: no card, nothing to share or hang; the record line of a withdrawal", () => {
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
     const v = doneView(done(all, [k("threads", "withdraw", "alice", 0)]));
     assert.equal(v.withdrawAll, true);
-    assert.equal(t(v.unlink), "已經拿掉的帳號，個人檔案上的連結也可以刪掉。");
+    assert.deepEqual([v.card, v.shares, v.profiles], [[], [], []]);
     assert.equal(t(v.record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
-    assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").unlink), "你可以拿掉 Threads 個人檔案上的證明連結。");
   });
 
   test("other cards declare an account of the list: one sentence for each", () => {
@@ -869,10 +855,11 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual(v.rows.map((r) => r.switchUsed), [false]);
   });
 
-  test("an answer the device could not read at all (a 201): the title of a record made, no rows", () => {
-    const v = doneView(done([crow({ kind: "first", username: "alice" })], null, { seq: null, recordHash: null }));
-    assert.equal(t(v.title), "這次的紀錄已經公開");
+  test("an answer the device could not read at all (a 201): that sentence, no rows, the text to share without a number", () => {
+    const v = doneView(done([crow({ kind: "first", username: "alice" })], null, { seq: null, recordHash: null, ordinal: null, cardImageVersion: null }));
     assert.equal(v.kindsUnreadable, true);
+    assert.deepEqual(v.rows, []);
+    assert.equal(new URL(v.shares[0]!.url).searchParams.get("text"), "我取得了一張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD");
   });
 
   test("an account of a platform the device does not know is shown as it is (spaces kept)", () => {

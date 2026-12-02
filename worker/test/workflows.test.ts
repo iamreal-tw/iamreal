@@ -22,6 +22,7 @@ import {
   APT_INSTALL_LIBCXX,
   BB_AMD64_LINUX_SHA256,
   CACHE_KEY_FILES,
+  CACHE_MODE,
   BROWSER_PATHS,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
@@ -32,6 +33,7 @@ import {
   CIRCUITS_PATHS,
   type CheckLists,
   DEVICE_CORE_CACHES,
+  DEVICE_CORE_SOURCES,
   EVERY_CHECK_PATHS,
   FULL_FLOW_COMMIT_SCRIPT,
   GRADLE_BUILD,
@@ -42,7 +44,10 @@ import {
   GRADLE_VERSION,
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
+  IOS_CACHES,
+  IOS_DEVELOPER_DIR,
   IOS_PATHS,
+  OLD_SOURCES,
   PR_DESCRIPTION_RUN,
   REQUIRED_CHECKS,
   REVERIFY_SCRIPT,
@@ -227,7 +232,7 @@ const CHANGES: Record<string, Change[]> = {
   "102 cargo of the device-core job run from the root, where .cargo/config.toml is not read": [replace(C, "        working-directory: device-core\n        run: BB_LIB_DIR=\"$(./fetch-barretenberg.sh)\" && export BB_LIB_DIR && IAMREAL_BB= cargo test --locked --release", "        run: cargo test --locked --release --manifest-path device-core/Cargo.toml")],
   "103 a second BB_LIB_DIR after the script": [replace(C, "export BB_LIB_DIR && IAMREAL_BB= cargo test", "export BB_LIB_DIR && BB_LIB_DIR=/x IAMREAL_BB= cargo test")],
   "104 one more step in the device-core job": [replace(C, "      - name: cargo fmt --check\n", "      - run: rm .cargo/config.toml\n        working-directory: device-core\n      - name: cargo fmt --check\n")],
-  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - .github/workflows/checks-ios.yml\n", "")],
+  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "108 checks-ios.yml on another runner": [replace(I, "    runs-on: xcode-27\n", "    runs-on: macos-latest\n")],
@@ -480,7 +485,7 @@ for (const [name, changes] of Object.entries(CHANGES)) {
   });
 }
 
-// The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml only restores;
+// The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml and checks-ios.yml only restore;
 // the other workflows use none. Each change here must be turned away for the reason given, not
 // only because a job is no longer the one written in test/workflows.ts.
 const K = "cache.yml";
@@ -490,6 +495,8 @@ const cacheStep = (action: string, cache: { readonly path: string; readonly key:
   const { sha, version } = ACTIONS["actions/cache"]!;
   return `      - uses: ${action}@${sha} # ${version}\n        with:\n          path: ${cache.path}\n          key: ${cache.key}\n`;
 };
+/** How the keys of the caches that hold target/ name device-core/'s own sources. */
+const SOURCES_IN_KEY = DEVICE_CORE_SOURCES.map((d) => `, '${d}/**'`).join("");
 const GO_BUILD = "      - run: go build ./...\n";
 const AFTER_CHECKOUT = "          persist-credentials: false\n";
 const CHECKOUT = `      - uses: actions/checkout@${ACTIONS["actions/checkout"]!.sha} # ${ACTIONS["actions/checkout"]!.version}\n        with:\n${AFTER_CHECKOUT}`;
@@ -514,8 +521,8 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^checks-browser\.yml: line \d+: uses actions\/cache\/restore: this workflow may use no cache/,
   },
   "154 checks-ios.yml with the action that also saves": {
-    changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", TARGET)}`)],
-    problem: /^checks-ios\.yml: line \d+: uses actions\/cache: this workflow may use no cache/,
+    changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", IOS_CACHES.target)}`)],
+    problem: /^checks-ios\.yml: line \d+: uses actions\/cache, which saves a cache: this workflow may only restore one/,
   },
   "155 cache.yml also on pull_request, where a pull request's code would run before the save": {
     changes: [replace(K, "on:\n  push:\n", "on:\n  pull_request:\n  push:\n")],
@@ -604,7 +611,32 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "175 checks-ios.yml allowed to save caches": {
     changes: [(f) => void (f[I] = f[I]!.replace(/^cache-mode: .*$/m, "cache-mode: write-only"))],
-    problem: /^checks-ios\.yml: cache-mode is not none/,
+    problem: /^checks-ios\.yml: cache-mode is not read/,
+  },
+  // device-core/'s own sources (#838): in the key of every cache that holds target/, and given an old time.
+  "182 the ios job restoring the device-core job's cache": {
+    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${TARGET.key}\n`)],
+    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+  },
+  "183 the ios job restoring a target/ whose key leaves out device-core/'s sources, which then are not built": {
+    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key.replace(SOURCES_IN_KEY, "")}\n`)],
+    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+  },
+  "184 the device-core job restoring a target/ whose key leaves out device-core/'s sources": {
+    changes: [replace(C, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key.replace(SOURCES_IN_KEY, "")}\n`)],
+    problem: /^checks\.yml: job device-core: step \d+: actions\/cache\/restore is not given exactly /,
+  },
+  "185 the ios job restoring a target/ by the start of its key, so built from other sources": {
+    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key}\n          restore-keys: ios-target-\n`)],
+    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+  },
+  "186 the ios job giving an old time to a file that is in no key": {
+    changes: [replace(I, OLD_SOURCES, OLD_SOURCES.replace("device-core/prover", "device-core/prover spec"))],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "187 cache.yml's ios job building with another Xcode than the check": {
+    changes: [replace(K, `      DEVELOPER_DIR: ${IOS_DEVELOPER_DIR}\n`, "      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer\n")],
+    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
   },
   "176 cache.yml with no cache-mode": {
     changes: [(f) => void (f[K] = f[K]!.replace(/^cache-mode: .*\n\n/m, ""))],
@@ -849,9 +881,62 @@ for (const [name, { changes, problem }] of Object.entries(UPLOAD_ANDROID_CHANGES
   });
 }
 
+// What an upload signs is built from nothing (#838, ADR-0036): no workflow that uploads an app may
+// restore a cache. Each file named upload-*.yml, a new one too, is tried, by the rules that hold
+// whatever its jobs in test/workflows.ts say.
+test("no workflow that uploads an app can restore a cache or tell cargo that the sources are old", () => {
+  const uploads = Object.keys(realFiles()).filter((f) => f.startsWith("upload-"));
+  for (const f of ["upload-android.yml", "upload-android-test.yml", "upload-ios.yml", "upload-ios-test.yml"]) assert.ok(uploads.includes(f), f);
+  for (const f of uploads) {
+    assert.equal(CACHE_MODE[f], undefined, `${f} is in CACHE_MODE`);
+    assert.match(realFiles()[f]!, /^cache-mode: none$/m, f);
+    assert.ok(!/\btouch\b/.test(realFiles()[f]!), `${f} changes the time of a file`);
+    for (const cache of [TARGET, IOS_CACHES.target, ANDROID_CACHES.aarch64]) {
+      const files = realFiles();
+      files[f] = files[f]!.replace(AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache/restore", cache)}`);
+      assert.notEqual(files[f], realFiles()[f], `${f}: the step was put in`);
+      assert.ok(workflowProblems(files).some((p) => p.startsWith(`${f}: line `) && p.endsWith("uses actions/cache/restore: this workflow may use no cache")), `${f}: ${cache.path}`);
+    }
+    const files = realFiles();
+    files[f] = files[f]!.replace(/^cache-mode: none$/m, "cache-mode: read");
+    assert.ok(workflowProblems(files).includes(`${f}: cache-mode is not none`), f);
+  }
+});
+
+test("the files given an old time are exactly those in the key of every cache that holds target/, and nothing else", () => {
+  const targets = [...Object.values(DEVICE_CORE_CACHES), ...Object.values(ANDROID_CACHES), ...Object.values(IOS_CACHES)].filter((c) => c.path.startsWith("device-core/target"));
+  assert.equal(targets.length, 5);
+  for (const c of targets) for (const d of DEVICE_CORE_SOURCES) assert.ok(c.key.includes(`'${d}/**'`), `${d} is not in the key ${c.key}`);
+  // The line, run as a step runs it, in a directory with device-core/ and more in it.
+  const dir = mkdtempSync(join(tmpdir(), "old-sources-"));
+  try {
+    const inside = ["device-core/checks/src/lib.rs", "device-core/checks/tests/common/mod.rs", "device-core/prover/Cargo.toml", "device-core/prover/a name with spaces.rs"];
+    const outside = ["device-core/Cargo.lock", "device-core/target/release/libiamreal_device_core.a", "spec/vectors/scope.json"];
+    for (const f of [...inside, ...outside]) {
+      mkdirSync(join(dir, f, ".."), { recursive: true });
+      writeFileSync(join(dir, f), "");
+    }
+    const year = (f: string): number => statSync(join(dir, f)).mtime.getFullYear();
+    execFileSync("bash", ["-e", "-c", OLD_SOURCES], { cwd: dir });
+    for (const f of inside) assert.equal(year(f), 2020, f);
+    for (const f of outside) assert.notEqual(year(f), 2020, f);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the paths of checks-ios.yml hold every file a key of the ios job's caches hashes: a change to one changes what it restores", () => {
+  const hashed = Object.values(IOS_CACHES).flatMap((c) => [...c.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!));
+  assert.ok(hashed.includes(".github/workflows/cache.yml") && hashed.includes("ios/Config/Shared.xcconfig"));
+  assert.deepEqual(hashed.filter((f) => !matchesPaths(IOS_PATHS, f)), []);
+});
+
 test("every file the caches' keys hash is there: hashFiles would leave a misspelt one out of the key without a word", () => {
-  for (const f of CACHE_KEY_FILES) assert.ok(existsSync(join(REPO, f)), `${f} is not in the repository`);
-  for (const cache of [...Object.values(DEVICE_CORE_CACHES), ...Object.values(ANDROID_CACHES)]) {
+  for (const f of CACHE_KEY_FILES) {
+    if (f.endsWith("/**")) assert.ok(readdirSync(join(REPO, f.slice(0, -3))).length > 0, `${f} matches nothing`);
+    else assert.ok(existsSync(join(REPO, f)), `${f} is not in the repository`);
+  }
+  for (const cache of [...Object.values(DEVICE_CORE_CACHES), ...Object.values(ANDROID_CACHES), ...Object.values(IOS_CACHES)]) {
     const hashed = [...cache.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
     assert.ok(hashed.length > 1, cache.key);
     for (const f of hashed) assert.ok(CACHE_KEY_FILES.includes(f), `${f}, in the key of ${cache.path}, is not in CACHE_KEY_FILES`);

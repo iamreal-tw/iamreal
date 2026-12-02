@@ -8,7 +8,8 @@
 // but has its own class, why-page, and its own rules in the style sheet: the
 // home page is laid out again on its own (#717).
 //
-// The drawings (design/DESIGN.md, 插圖): avatars are plain grey circles, the
+// The drawings (design/DESIGN.md, 插圖): avatars are a person's shape, of a
+// colour each (sketch.ts, `avatar`), whichever comment has a card, the
 // accounts grey bars, the small cards faces only (proof-card.ts, cardFace). A
 // comment with no card beside it looks the same as one with a card. What is
 // drawn is hidden from a screen reader; the figure of the three threads is
@@ -16,6 +17,7 @@
 import { type Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { cardFace } from "./proof-card.ts";
+import { AUTHOR_AVATAR, avatar, commentAvatar } from "./sketch.ts";
 
 /** The link preview (why.md, 連結被貼出去時的預覽): the <title> is it followed by ｜島民證明. */
 const TITLE = "為什麼需要島民證明？";
@@ -39,13 +41,11 @@ const THREADS: readonly Thread[] = [
   { label: "再更多", cards: [0, 1, 2, 4, 5] },
 ];
 
-/** A drawn piece of the example post, an avatar or the grey bar of an account: empty, hidden from a screen reader. */
-const drawn = (kind: "avatar" | "who"): Html => html`<span class="${kind}" aria-hidden="true"></span>`;
 
 function thread(t: Thread): Html {
   const rows = Array.from(
     { length: ROWS },
-    (_, i) => html`<li><span class="avatar"></span><span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace() : html``}</span></li>`,
+    (_, i) => html`<li>${commentAvatar(i)}<span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace() : html``}</span></li>`,
   );
   return html`<div class="thread"><p class="label">${t.label}</p>
 <ul>
@@ -69,13 +69,13 @@ const CONTENT: Html = html`<section class="why">
 </div>
 <div class="side">
 <figure class="post">
-<div class="op">${drawn("avatar")}<div>
+<div class="op">${avatar(AUTHOR_AVATAR)}<div>
 <p class="kind">一則「大家都不知道的真相」（示意）</p>
 <blockquote>我一直以為大家都知道○○背後是誰在出錢，沒想到知道的人這麼少。</blockquote>
 <p class="count">2,316 則留言</p>
 </div></div>
 <ul class="comments">
-${COMMENTS.map((c) => html`<li>${drawn("avatar")}<span class="said">${drawn("who")}${c}</span></li>`)}
+${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<span class="said"><span class="who" aria-hidden="true"></span>${c}</span></li>`)}
 </ul>
 <p class="count more">還有 2,313 則</p>
 </figure>

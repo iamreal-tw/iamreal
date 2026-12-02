@@ -94,6 +94,26 @@ async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>
   }
 }
 
+/** The time limit of renewPage: with nothing on the screen to say it is waited for, a moment. */
+export const PAGE_TIMEOUT_MS = 3_000;
+
+/**
+ * Asks the server for a page of this site that the browser may have kept
+ * from before (a page that shows the proof log, up to 60 seconds: ADR-0023)
+ * and has the browser keep the answer instead, so that opening the page
+ * right after shows what is true now. Never rejects: with no answer in time
+ * the page is opened as it would have been. Its credentials are those of a
+ * page opened, unlike the fetches above: the browser may keep the answers
+ * of the two apart otherwise (the site sets no cookie).
+ */
+export async function renewPage(path: string, fetchFn: typeof fetch = fetch, ms = PAGE_TIMEOUT_MS): Promise<void> {
+  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a same-origin path");
+  await withTimeout(ms, async (signal) => {
+    const res = await fetchFn(path, { credentials: "same-origin", cache: "reload", redirect: "error", referrerPolicy: "no-referrer", signal });
+    await res.arrayBuffer(); // Kept once it is read to its end.
+  }).catch(() => {});
+}
+
 /** An error the server answered with (`{"error":"CODE"}`), or a response the device cannot read. */
 export class ServerError extends Error {
   /** The server's code, `malformed_response` or `network`. */

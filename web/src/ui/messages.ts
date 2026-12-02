@@ -2,8 +2,8 @@
 // stopped (web/README.md, the table of stops) and under which item of the
 // lists; what each item of the two lists shows; the card's list and what
 // each row says (step 4 of design/copy/card-proof.md); the list to be
-// signed (step 5); done (step 6). Pure functions, tested in Node
-// (test/ui.test.ts). Where the copy has no sentence, the screen shows the
+// signed (step 5); after the submission (steps 6 and 7). Pure functions,
+// tested in Node (test/ui.test.ts). Where the copy has no sentence, the screen shows the
 // code alone: `{ code }`.
 import type { AcceptedKind } from "../api.ts";
 import type { CardStatus, Consequence, ConsequenceRow, Done, Progress, SlotStatus, Stop } from "../flow.ts";
@@ -605,7 +605,7 @@ export function switchView(st: CardStatus): SwitchView {
 
 // Step 5: the list to be signed ------------------------------------------------------
 
-/** The sentence of what a row does (step 5, the table of what each row does; step 6 uses the same). */
+/** The sentence of what a row does (step 5, the table of what each row does; your island proof uses the same, when what was recorded differs). */
 export function kindSentence(r: { kind: ConsequenceRow["kind"]; username: string; current: string | null; previous: string | null; platform: string }): Sentence {
   const k = COPY.kinds;
   switch (r.kind) {
@@ -729,7 +729,13 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   };
 }
 
-// After the submission: hang it (step 6), done and share (the last step) -----------
+// After the submission: your island proof (step 6), hang it (step 7) -----------
+
+/**
+ * The steps of the web (card-proof.md, at the top): before you start, read
+ * the card, the PIN, your accounts, confirm, your island proof, hang it.
+ */
+export const STEPS = 7;
 
 export interface DoneRecordRow {
   platform: string;
@@ -748,12 +754,15 @@ export interface DoneRecordRow {
 }
 
 export interface DoneView {
-  /** The last step's title (the table of titles), by what this card proof did. */
-  title: Sentence;
-  /** The list is empty: no step 6, no card; the last step says the links can be taken down. */
+  /** Hang it comes after your island proof: an account is new or changed, by what the server recorded. */
+  hangs: boolean;
+  /**
+   * How many steps this card proof has, by what the server recorded (confirmSteps is what step 5 said). Everything
+   * withdrawn and recorded otherwise than step 5 said: one step more, that says so.
+   */
+  steps: number;
+  /** The list is empty: no card, nothing to share or hang. */
   withdrawAll: boolean;
-  /** Everything withdrawn: finish.unlink_single, or with more than one platform done.withdrawn_link. */
-  unlink: Sentence;
   /** The card's list after this record: what the small card shows; `name` is null when the screens speak of one platform. */
   card: { name: string | null; account: string; raw: boolean }[];
   /** The card the server draws, in words for a screen reader (design/DESIGN.md, accessibility): confirm.sentence for each account. */
@@ -762,16 +771,12 @@ export interface DoneView {
   mismatch: Sentence | null;
   date: string;
   shortId: string;
-  /** done.recorded_on: the day the proof log recorded it, on the last step when everything was withdrawn. */
-  recordedOn: Sentence;
   /** hang.title, or with one platform hang.title_single. */
   hangTitle: Sentence;
   /** Why to hang it: done.anyone, or with one platform hang.why_single. */
   why: Sentence;
-  /** The heading of step 6's second thing (hang.part_paste): the one platform's name, or Threads' (the platform the steps are of). */
+  /** The heading of the second thing of hang it (hang.part_paste): the one platform's name, or Threads' (the platform the steps are of). */
   pasteTitle: Sentence;
-  /** finish.ordinal, before the invitation to share; null when the answer had no ordinal. */
-  ordinal: Sentence | null;
   /** The link to put on the profiles, as the screen writes it (no scheme): the card's page. */
   link: string;
   /** The link as it is copied: a whole https:// URL. */
@@ -782,7 +787,7 @@ export interface DoneView {
   profiles: { label: Sentence; told: Sentence; url: string }[];
   /** done.share and the page it opens, with the text suggested (`shareText`) and the link shared (`sharedLink`), for each platform of the build with a page to share from on which the card declares an account. */
   shares: { platform: string; button: Sentence; url: string }[];
-  /** An account was withdrawn and the list is not empty: its link can be taken down (step 6). */
+  /** An account was withdrawn and the list is not empty: its link can be taken down (hang it). */
   withdrawnLink: boolean;
   /** The proof log's record is shown only when what it recorded differs from what step 5 said. */
   showRecord: boolean;
@@ -796,33 +801,19 @@ export interface DoneView {
   shortIdLine: Sentence;
 }
 
-/** The server's kinds with what each platform declared before: whether every row is unchanged (a card proof again). */
-function recordedUnchanged(d: Done): boolean {
-  if (d.kinds === null) return false;
-  const current = new Map(d.expected.map((r) => [r.platform, r.current]));
-  return allUnchanged(d.kinds.map((k) => ({ ...k, current: current.get(k.platform) ?? null })));
-}
+/** Whether there is something to hang: the card declares an account, and one is new or changed (a withdrawal too). */
+const somethingToHang = (accounts: readonly unknown[], rows: Parameters<typeof allUnchanged>[0]): boolean => accounts.length > 0 && !allUnchanged(rows);
 
-/**
- * The title of the last step (the table of titles), by what the server says
- * was recorded. `single`: the one platform's name when the screens speak of
- * one platform; then a new declaration (or one again after a withdrawal) is
- * congratulated like a first one, and a switch names the account it is now.
- */
-export function doneTitle(d: Done, single: string | null = null): Sentence {
-  const t = COPY.done;
-  const f = COPY.finish;
-  if (d.kinds === null) return say(t.recorded_only);
-  if (d.firstRecord) return say(f.first);
-  if (d.accounts.length === 0) return say(t.withdraw_all);
-  if (recordedUnchanged(d)) return say(t.refresh);
-  const k = single !== null && d.kinds.length === 1 ? d.kinds[0]! : null;
-  if (k !== null) {
-    const before = d.expected.find((r) => r.platform === k.platform)?.current ?? null;
-    if (k.kind === "first" || (k.kind === "refresh" && before === null)) return say(f.first);
-    if (k.kind === "switch") return say(f.switched, { account: handle(k.platform, k.username) });
-  }
-  return say(t.changed);
+/** How many steps a card proof of this list has (card-proof.md, on every step): without hang it one less, with no account left your island proof is not there either. */
+const stepsOf = (accounts: readonly unknown[], hangs: boolean): number => (accounts.length === 0 ? STEPS - 2 : hangs ? STEPS : STEPS - 1);
+
+/** The steps there are from step 5 on, by what the list to be signed does; before step 5, STEPS. */
+export const confirmSteps = (cq: Consequence): number => stepsOf(cq.accounts, somethingToHang(cq.accounts, cq.rows));
+
+/** Whether there is something to hang, by what the server recorded; as step 5 said when its kinds could not be read. */
+function recordedHangs(d: Done): boolean {
+  const current = new Map(d.expected.map((r) => [r.platform, r.current]));
+  return somethingToHang(d.accounts, d.kinds === null ? d.expected : d.kinds.map((k) => ({ ...k, current: current.get(k.platform) ?? null })));
 }
 
 /**
@@ -830,7 +821,7 @@ export function doneTitle(d: Done, single: string | null = null): Sentence {
  * card's ordinal, written as the card's page writes it (a comma every three
  * digits), or without a number when the answer had none; `platform`, the name
  * of the platform shared to, and `account`, the account the card declares
- * there, as the card writes it (design/copy/card-proof.md, step 8).
+ * there, as the card writes it (design/copy/card-proof.md, sharing to Threads).
  */
 export function shareText(ordinal: number | null, platform: string, account: string): string {
   return ordinal === null ? fill(COPY.done.share_text_unnumbered, { platform, account }) : fill(COPY.done.share_text, { ordinal: thousands(ordinal), platform, account });
@@ -855,6 +846,7 @@ const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, "
 /** `single`: the one platform's name when the screens speak of one platform (onePlatform of the card's status before this card proof); null otherwise. */
 export function doneView(d: Done, single: string | null = null): DoneView {
   const t = COPY.done;
+  const hangs = recordedHangs(d);
   const expected = new Map(d.expected.map((r) => [r.platform, r]));
   // A platform step 5 did not show (the server's answer differs) is named as the device knows it.
   const rowOf = (platform: string): { platform: string; row: unknown } => expected.get(platform) ?? { platform, row: presentationOf(platform) };
@@ -905,19 +897,17 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   });
   const h = COPY.hang;
   return {
-    title: doneTitle(d, single),
+    hangs,
+    steps: stepsOf(d.accounts, hangs) + (d.accounts.length === 0 && d.mismatches.length > 0 ? 1 : 0),
     withdrawAll,
-    unlink: single !== null ? say(COPY.finish.unlink_single, { platform: single }) : say(t.withdrawn_link),
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),
     said: d.accounts.map((a) => fill(COPY.confirm.sentence, { platform: nameOf(a.platform), account: accountOf(a.platform, a.username) })).join("\n"),
     mismatch: d.mismatches.length > 0 ? say(t.mismatch) : null,
     date: d.date,
     shortId: d.shortId,
-    recordedOn: say(t.recorded_on, { date: d.date }),
     hangTitle: single !== null ? say(h.title_single, { platform: single }) : say(h.title),
     why: single !== null ? say(h.why_single) : say(t.anyone),
     pasteTitle: say(h.part_paste, { platform: single ?? presentationOf("threads")!.name }),
-    ordinal: d.ordinal === null ? null : say(COPY.finish.ordinal, { ordinal: thousands(d.ordinal) }),
     link,
     url: `https://${link}`,
     hangUrl: `https://${SITE_DOMAIN}/${hangPath(d.shortId)}`,
