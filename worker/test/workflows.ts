@@ -543,7 +543,9 @@ const SOURCE_PATTERNS: readonly string[] = DEVICE_CORE_SOURCES.map((d) => `${d}/
  * `mod` line changed with it; only test files that take over each other's
  * names, in the same order and with nothing else changed, would go unseen.)
  * A file outside the two directories keeps the time of the checkout, so
- * cargo builds again whatever reads one. Only checks.yml, checks-ios.yml and cache.yml have
+ * cargo builds again whatever it knows to read one (include_str!); a file it
+ * does not know of (read by a build.rs that does not say so, or by a macro)
+ * would have to be in the key, and there is none. Only checks.yml, checks-ios.yml and cache.yml have
  * this step: the uploads restore nothing and build everything.
  */
 export const OLD_SOURCES = `find ${DEVICE_CORE_SOURCES.join(" ")} -type f -exec touch -t 202001010000 {} +`;
