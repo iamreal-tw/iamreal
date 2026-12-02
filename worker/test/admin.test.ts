@@ -357,7 +357,7 @@ describe("the admin is on its own domain only", () => {
 
 describe("the files of Static Assets on the admin's domain", () => {
   // Static Assets does not tell one domain from another: these are sent on the admin's domain too, past the Worker.
-  const FILES = ["/pages.css", "/copy.js", "/count.js", "/demo.js", "/feedback.js", "/favicon.ico", "/og-image.png", "/fonts/GenRyuMin2TW-B.woff2", "/proof", "/proof/index.html"];
+  const FILES = ["/pages.css", "/copy.js", "/count.js", "/demo.js", "/feedback.js", "/favicon.ico", "/og-image.png", "/fonts/GenRyuMin2TW-B.css", "/fonts/GenRyuMin2TW-B.001.woff2", "/proof", "/proof/index.html"];
   test("each is sent with a policy of `sandbox` as well: no page of them runs a script on the admin's origin", async () => {
     await worker.seen();
     for (const path of FILES) {

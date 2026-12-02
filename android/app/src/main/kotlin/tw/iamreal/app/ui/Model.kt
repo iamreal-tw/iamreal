@@ -400,9 +400,6 @@ internal class Model(
     var hangDemo by mutableStateOf<HangDemoPlayer?>(null)
         private set
 
-    /** Step 6 is the whole one: "重新放上連結" was pressed on the short one. */
-    var hangWhole by mutableStateOf(false)
-        private set
     var single by mutableStateOf<String?>(null)
         private set
 
@@ -961,7 +958,6 @@ internal class Model(
                 dropAll(keepDone = true)
                 keep(done)
                 onDone(done)
-                hangWhole = false
                 hangDemo = HangDemoPlayer(hangTimeline)
                 // Everything withdrawn: no card, nothing to hang, to be reminded of or to share.
                 if (done.accounts.isEmpty()) {
@@ -1241,17 +1237,22 @@ internal class Model(
         }
     }
 
-    /** "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once. */
+    /**
+     * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once.
+     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (privacy.md: nothing of it is left in
+     * the app).
+     */
     fun forgetKept() {
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
         keptProofs.forget()
         kept = null
         keptImage = null
         hangFromHome = false
-        // Nor the permit to change its face, in memory.
-        if (step != Step.FACES) show(null)
+        // Nor what the page of faces has, and the permit to change its face, in memory.
+        show(null)
         facesPage = false
         wantFace = null
+        if (step == Step.DONE) cancel()
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
@@ -1272,11 +1273,6 @@ internal class Model(
 
     // Steps 6 to 8 -----------------------------------------------------------------------
 
-    /** "重新放上連結": step 6 still, the whole of it. */
-    fun hangAgain() {
-        hangWhole = true
-    }
-
     /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新放上連結); 上一步 goes back to it. */
     var hangFromLimit by mutableStateOf(false)
         private set
@@ -1294,12 +1290,7 @@ internal class Model(
         hangDemo = null
     }
 
-    /** "上一步" of the whole step 6, reached from the short one: the short one again. */
-    fun hangShort() {
-        hangWhole = false
-    }
-
-    /** "下一步" of step 6. */
+    /** 我放好了 and 之後再放 of step 6: both go on (nothing checks the profile, ADR-0003). */
     fun toRemind() {
         if (done != null) step = Step.REMIND
     }
@@ -1322,7 +1313,7 @@ internal class Model(
     }
 
     /**
-     * 複製證明連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
+     * 複製連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
      * the attempt ID of the card proof that was done.
      */
     fun copiedLink() {
@@ -1428,7 +1419,6 @@ internal class Model(
             facesBusy = false
             done = null
             single = null
-            hangWhole = false
             hangDemo = null
         }
     }
@@ -1442,8 +1432,6 @@ internal class Model(
 
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
-
-        /** The platform whose account the home screen shows (design/copy/app.md, "主畫面"): only Threads for now. */
 
         /** The count of step 8's button of each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
         val SHARE_COUNTS = mapOf("threads" to "done_share_threads")

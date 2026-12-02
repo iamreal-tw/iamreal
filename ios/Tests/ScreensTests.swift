@@ -82,7 +82,7 @@ final class ScreensTests: XCTestCase {
     private func firstDeclaration() -> [(String, Screen)] {
         let (consequence, done) = declaration()
         return [
-            ("card-proof-app-1-before-phone", screens.before()),
+            ("app-home-intro-phone", screens.home(nil, Self.homeState())),
             // The demonstration at rest: the card in place behind the top of the phone.
             ("card-proof-app-2-read-iphone-phone", screens.read(reached: 0, running: false, stop: nil, demoPlayed: true)),
             ("card-proof-app-3-pin-phone", screens.pin(name: "王小明", state: .waiting(nil))),
@@ -109,7 +109,6 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-5-confirm-refresh-phone", screens.confirm(card(), consequence("refresh", "alice"))),
             ("card-proof-app-5-confirm-switch-phone", screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3))),
             ("card-proof-app-5-confirm-withdraw-phone", screens.confirm(card(), consequence("withdraw", "alice"))),
-            ("card-proof-app-6-hang-short-phone", screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)),
             ("card-proof-app-7-reminder-on-phone", screens.remind(.on(threeMonths, counted: true), notAfter: nil)),
             ("card-proof-app-8-done-switch-phone", screens.finish(recorded("switch", "carol.tw"), single: "Threads")),
             ("card-proof-app-8-withdraw-phone", screens.finish(recorded("withdraw", "alice"), single: "Threads")),
@@ -132,10 +131,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(Set([open.page, switching.page, editing.page]).count, 3)
         // Typing, and what is wrong with it, stay on the page.
         XCTAssertEqual(screens.accounts(card(), mode: .switching, typed: ["threads": "c"], errors: ["threads": "x"], message: nil).page, switching.page)
-        // Step 6: the short one and the whole one; copying the link stays on it.
-        let short = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
-        XCTAssertNotEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false, whole: true).page, short.page)
-        XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, short.page)
+        // Step 6: copying the link stays on it.
+        let hang = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
+        XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, hang.page)
         // 3 records today: step 4 and the whole step 6 its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
@@ -161,15 +159,22 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// Step 1 as card-proof.md writes it for the app: what to prepare, the
-    /// two questions, and under the second the two ways out.
-    func testStepOneSaysWhatToPrepareAndWhereToGetACard() {
-        let screen = screens.before()
+    /// The home screen in the place of step 1 (app.md, 主畫面): what is
+    /// needed, the three questions, and under the last the two ways out.
+    func testTheHomeScreenSaysWhatIsNeededAndWhereToGetACard() {
+        let screen = screens.home(nil, Self.homeState())
         XCTAssertEqual(screen.texts, [
-            "開始之前",
-            "請準備好你的實體自然人憑證卡片。",
+            appCopy("home.picture_told"),
+            "在 Threads 上證明你是台灣人",
+            appCopy("home.lede"),
+            "你需要",
+            "自然人憑證的實體卡片",
+            "卡片的 PIN 碼",
+            "取得我的島民證明",
+            "島民證明是什麼？",
+            appCopy("home.intro_1"),
+            appCopy("home.intro_2"),
             "非本國國民持有的自然人憑證無法用於島民證明。",
-            "下一步",
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -178,8 +183,8 @@ final class ScreensTests: XCTestCase {
             "找附近的戶政事務所",
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
         ])
-        // The way on above the two questions, which can be skipped (card-proof.md, step 1).
-        XCTAssertEqual(screen.buttons.map(\.label), ["下一步"])
+        // The way on above the questions, which can be skipped (card-proof.md, step 1).
+        XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         guard case .question(_, let answer)? = screen.under.last else { return XCTFail("no question at the end: \(screen.under)") }
         XCTAssertEqual(Array(answer.dropFirst()), [
             .button(Button(label: "找附近的戶政事務所", action: .findOffice), main: false),
@@ -355,16 +360,16 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.step, 4)
         XCTAssertFalse(screen.inSteps, "no 第 N 步，共 8 步")
         XCTAssertEqual(screen.texts, [
-            "把島民證明放到你的 Threads 個人檔案上",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
+            "放到 Threads 個人檔案",
+            "把連結貼到個人檔案，大家就看得到。",
+            "複製連結",
             "iamreal.tw/p/7K2Q9FM4XD",
-            "複製證明連結",
-            "打開 Threads",
-            "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
+            "複製連結",
+            "到 Threads 貼上",
+            "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "再看一次",
-            "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-            "連結放好了嗎？打開你的島民證明看看。",
-            "頁面上的個人檔案裡看得到這個連結，就成功了。",
+            "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
+            "打開 Threads",
             "上一步", "回到開頭",
         ])
         XCTAssertEqual(screen.buttons, [Button(label: "上一步", action: .back), Button(label: "回到開頭", action: .restart)])
@@ -372,7 +377,7 @@ final class ScreensTests: XCTestCase {
         guard case .demo(let demo) = try XCTUnwrap(screen.blocks.first { if case .demo = $0 { return true } else { return false } }) else { return }
         XCTAssertEqual(demo.account, "@alice")
         XCTAssertEqual(demo.address, "https://iamreal.tw/p/7K2Q9FM4XD")
-        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[3], "已複製")
+        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[4], "已複製")
         document.check(screen)
     }
 
@@ -617,6 +622,18 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(opened, ["https://test.iamreal.tw/faq", "https://test.iamreal.tw/privacy"])
     }
 
+    /// The home screen's state: nothing to say above it, unless given.
+    static func homeState(notice: Notice? = nil, updateFrom: String? = nil, idle: Bool = false, today: Day = Day(2026, 11, 16), reminder: String? = nil) -> Screens.HomeState {
+        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminderOn: reminder != nil, reminder: reminder, today: today)
+    }
+
+    /// @alice's island proof as the phone keeps it, with the example card as its image.
+    static func keptAlice() throws -> KeptProof {
+        KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
+            face: nil, cardImageVersion: "5e3d92c8bbb9", cardImage: try Repository.data("design/screens/proof-og-image.png"), cardImageOf: "5e3d92c8bbb9")
+    }
+
     /// A build that has its page in the store.
     private var inStore: Screens { Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw", storePage: true) }
 
@@ -624,7 +641,7 @@ final class ScreensTests: XCTestCase {
     /// the reminder's note, with the way to the store; from the day, in the place of step 1, with nothing that
     /// leads to a card. A build with no page in the store yet says the same without the button.
     func testTheLowestVersionBeforeTheDayAndFromIt() {
-        let soon = inStore.before(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true)
+        let soon = inStore.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true))
         XCTAssertEqual(soon.step, 1)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
@@ -648,9 +665,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(stop.buttons, [])
         XCTAssertNil(stop.cancel)
         // No page in the store yet: the same sentences, no button.
-        XCTAssertNil(screens.before(updateFrom: "2027-03-01").warnings.first?.button)
+        XCTAssertNil(screens.home(nil, Self.homeState(updateFrom: "2027-03-01")).warnings.first?.button)
         XCTAssertFalse(screens.tooOld(from: "2027-03-01").texts.contains("到 App Store 更新"))
-        for screen in [inStore.before(updateFrom: "2027-03-01", idle: true), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
+        for screen in [inStore.home(nil, Self.homeState(updateFrom: "2027-03-01", idle: true)), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
     }
 
     /// A phone that cannot read a card: in the place of step 1, the other way to a card proof.
@@ -696,13 +713,13 @@ final class ScreensTests: XCTestCase {
     /// Step 1 opened from the notification: the note on top, as app.md writes it.
     func testStepOneFromTheNotification() {
         let reminderScreens = ReminderScreens(appCopy: appCopy)
-        let asked = screens.before(notice: reminderScreens.fromNotification(snoozed: nil))
+        let asked = screens.home(nil, Self.homeState(notice: reminderScreens.fromNotification(snoozed: nil)))
         XCTAssertEqual(asked.notice, Notice(text: "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。", button: Button(label: "一週後再提醒我", action: .snoozeReminder)))
-        XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.before().texts)
+        XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.home(nil, Self.homeState()).texts)
         let snoozed = reminderScreens.fromNotification(snoozed: ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 15)))
         XCTAssertEqual(snoozed, Notice(text: "會在 2027-02-15（星期一）晚上 9:00 再提醒你。", button: nil))
-        // The settings are on steps 1 and 8 only.
-        XCTAssertEqual(screens.before().settings, Button(label: "設定", action: .openSettings))
+        // The settings are on the home screen and step 8 only.
+        XCTAssertEqual(screens.home(nil, Self.homeState()).settings, Button(label: "設定", action: .openSettings))
         XCTAssertNil(screens.read(reached: 0, running: false, stop: nil).settings)
     }
 
@@ -826,6 +843,52 @@ final class ScreensTests: XCTestCase {
         }
     }
 
+    /// The home screen's button shows without scrolling, on the smallest
+    /// phone too: the picture shrinks, to nothing if it must (app.md,
+    /// 主畫面). On a larger phone the picture is there, above the button.
+    func testTheIntroductionsButtonIsOnTheFirstScreen() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        // The room under the header: an iPhone SE (1st gen.), 320 by 568, and an iPhone 17, 402 by 874, less the
+        // status bar, the header and the test site's band.
+        for (width, viewport, picture) in [(CGFloat(320), CGFloat(440), false), (402, 740, true)] {
+            var button = CGRect.zero
+            let view = ScreenView(
+                screen: screens.home(nil, Self.homeState()), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in },
+                unscrolled: true, viewport: viewport, mainButtonFrame: { button = $0 })
+            _ = await Self.draw(view, width: width, height: viewport)
+            XCTAssertGreaterThan(button.height, 0, "\(width)")
+            XCTAssertLessThanOrEqual(button.maxY, viewport, "\(width): the button below the first screen")
+            if picture { XCTAssertGreaterThan(button.minY, 500, "\(width): no picture above the words") }
+        }
+    }
+
+    /// The settings' rows of the island proof kept: shown while one is
+    /// kept; 改成別的帳號 and 拿掉 start a card proof, the settings closed;
+    /// forgetting deletes it and the rows go.
+    func testTheSettingsChangeOrForgetTheProofKept() throws {
+        let store = MemoryKeptProofStore(try Self.keptAlice())
+        let kept = KeptProofs(store: store, backend: nil)
+        let reminders = Reminders(store: MemoryReminderStore(), notifier: FakeNotifier())
+        let pages = ReminderPages(ReminderPages.Dependencies(
+            reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
+        var started = 0, forgotten = 0
+        pages.startCardProof = { started += 1 }
+        pages.keptProofForgotten = { forgotten += 1 }
+        pages.openSettings()
+        XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
+        pages.changeKeptProof()
+        XCTAssertEqual(started, 1)
+        XCTAssertEqual(pages.pages, [])
+        pages.openSettings()
+        pages.forgetKeptProof()
+        XCTAssertNil(store.proof)
+        XCTAssertEqual(forgotten, 1, "the card proof's screen told")
+        XCTAssertNil(pages.settings.proof)
+        pages.changeKeptProof()
+        XCTAssertEqual(started, 1, "nothing kept: nothing to change")
+    }
+
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         for (name, screen) in firstDeclaration() + laterCardProofs() {
@@ -840,10 +903,13 @@ final class ScreensTests: XCTestCase {
         var storeScreens: Screens = screens
         storeScreens.storePage = true
         let reminderScreens: [(String, Screen)] = [
-            ("app-reminder-4-from-notification-phone", screens.before(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil))),
+            ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the
             // store (AppEnvironment.storePage), which the development build does not have. And a phone without NFC.
-            ("app-update-soon-phone", storeScreens.before(updateFrom: "2027-03-01")),
+            ("app-update-soon-phone", storeScreens.home(nil, Self.homeState(updateFrom: "2027-03-01"))),
+            // The home screen with an island proof kept, 12 days after its card proof and 100 (app.md, 主畫面).
+            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: "2027-02-08"))),
+            ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
         ]

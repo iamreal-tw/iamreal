@@ -25,7 +25,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
-use iamreal_device_checks::ballot::device_ballot_code;
 use iamreal_device_checks::certificate::{
     CardCertificate, Selection, is_card_signature, select_certificate,
 };
@@ -36,6 +35,7 @@ use iamreal_device_checks::circuit_inputs::circuit_inputs;
 use iamreal_device_checks::crl::CrlNumber;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
+use iamreal_device_checks::like::device_like_code;
 use iamreal_device_checks::issuers::{IssuerKey, IssuerName, MOICA_ISSUERS};
 use iamreal_device_checks::key::Key;
 use iamreal_device_checks::revocation::{
@@ -770,7 +770,7 @@ fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
 }
 
 /// The two messages a card signs: the scope string, and the code of what
-/// it states (a declaration code, a ballot code). 31 bytes each.
+/// it states (a declaration code, a like code). 31 bytes each.
 struct Messages {
     scope: [u8; 31],
     code: [u8; 31],
@@ -788,7 +788,7 @@ struct Proved {
 
 /// The proof of the card's two signatures over the messages `messages`
 /// gives, for the challenge the session took: the part of
-/// [`records_request`] and [`ballot_request`] that is the same.
+/// [`records_request`] and [`like_request`] that is the same.
 ///
 /// `messages` is called with the session's proof log and the challenge's
 /// date, once the session is found to hold for that date; it gives
@@ -902,7 +902,7 @@ fn prove_signed(
     })
 }
 
-/// ASCII bytes (a scope string, a challenge, a face ID) as a JSON string.
+/// ASCII bytes (a scope string, a challenge) as a JSON string.
 fn text(bytes: &[u8]) -> Result<&str, i32> {
     std::str::from_utf8(bytes).map_err(|_| IDC_ERR_INTERNAL)
 }
@@ -981,35 +981,32 @@ pub fn records_request(
     })
 }
 
-/// A ballot (spec/ballot.md, "Fields"): the card's vote for the card face
-/// `face` in the vote scope `vote_scope_string`, with the proof made here
-/// from the session's certificate and path, the card's two signatures and
-/// the challenge, with the circuit and the verification key of a card
-/// proof (ADR-0042). The JSON object has the eight fields of a ballot.
+/// A like (spec/like.md, "Fields"): the card's like of the card face of
+/// the like scope `like_scope_string`, with the proof made here from the
+/// session's certificate and path, the card's two signatures and the
+/// challenge, with the circuit and the verification key of a card proof
+/// (ADR-0042). The JSON object has the seven fields of a like.
 ///
 /// - `files`, `challenge`: as for [`records_request`].
-/// - `vote_scope_string`: a vote scope string of the site of the session's
-///   proof log (spec/scope.md, "Vote scopes"), of the month of the
-///   challenge's date.
-/// - `face`: a face ID. Whether it is in the list of card faces is for the
-///   server.
-/// - `scope_signature`, `ballot_code_signature`: the card's signatures over
-///   `vote_scope_string` and over the ballot code of `vote_scope_string`,
-///   `face` and `challenge`.
+/// - `like_scope_string`: a like scope string of the site of the session's
+///   proof log (spec/scope.md, "Like scopes"). Whether its face is in the
+///   list of card faces is for the server.
+/// - `scope_signature`, `like_code_signature`: the card's signatures over
+///   `like_scope_string` and over the like code of `like_scope_string` and
+///   `challenge`.
 ///
 /// Everything else is as for [`records_request`]: the public inputs are
 /// compared, no signature is kept, the card's signatures get one proof,
 /// and the same `IDC_ERR_REFUSED`. `IDC_ERR_INPUT` as there, and when the
-/// vote scope string, the face or the challenge make no ballot that can be
-/// valid (`device_ballot_code`): this is checked before the signatures.
-pub fn ballot_request(
+/// like scope string or the challenge make no like (`device_like_code`):
+/// this is checked before the signatures.
+pub fn like_request(
     handle: u64,
     files: &Files<'_>,
-    vote_scope_string: &[u8],
-    face: &[u8],
+    like_scope_string: &[u8],
     challenge: &[u8],
     scope_signature: &[u8],
-    ballot_code_signature: &[u8],
+    like_code_signature: &[u8],
 ) -> Result<Vec<u8>, i32> {
     with(handle, |session| {
         let proved = prove_signed(
@@ -1017,23 +1014,22 @@ pub fn ballot_request(
             files,
             challenge,
             scope_signature,
-            ballot_code_signature,
+            like_code_signature,
             |proof_log, date| {
-                let (ballot_date, code) =
-                    device_ballot_code(proof_log, vote_scope_string, face, challenge, &mut Sha2)
+                let (like_date, code) =
+                    device_like_code(proof_log, like_scope_string, challenge, &mut Sha2)
                         .map_err(|_| IDC_ERR_INPUT)?;
                 // Both are the challenge's date.
-                if ballot_date != date {
+                if like_date != date {
                     return Err(IDC_ERR_INTERNAL);
                 }
-                let scope = vote_scope_string.try_into().map_err(|_| IDC_ERR_INPUT)?;
+                let scope = like_scope_string.try_into().map_err(|_| IDC_ERR_INPUT)?;
                 Ok(Messages { scope, code })
             },
         )?;
         bytes_of(json!({
             "scope_string": text(&proved.scope)?,
             "scoped_id": proved.scoped_id,
-            "face": text(face)?,
             "challenge": text(challenge)?,
             "issuer": proved.issuer.as_str(),
             "smt_root": proved.smt_root,

@@ -1,6 +1,7 @@
 package prooflog_test
 
-// Tests against spec/vectors/ballot.json: verifying a ballot, the ballot
+// Tests against verifier/testdata/retired/ballot.json (the vectors of the
+// monthly vote, no longer in spec/vectors/): verifying a ballot, the ballot
 // log files, sorting, counting, the published files and the result file.
 
 import (
@@ -136,7 +137,7 @@ func TestVectorsBallotVerification(t *testing.T) {
 		Tokens       map[string]string `json:"tokens"`
 		Verification []vectorReceived  `json:"verification"`
 	}
-	load(t, "ballot.json", &v)
+	load(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for _, c := range v.Verification {
 		t.Run(c.Name, func(t *testing.T) {
 			c.result(t, v.Tokens, voteScopeOf(t, c.BallotLog, c.Ballot.ScopeString))
@@ -203,7 +204,7 @@ func TestVectorsBallotLogs(t *testing.T) {
 			ResultFile  string           `json:"result_file"`
 		} `json:"ballot_logs"`
 	}
-	load(t, "ballot.json", &v)
+	load(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for _, c := range v.BallotLogs {
 		t.Run(c.Name, func(t *testing.T) {
 			vs := voteScopeOf(t, c.BallotLog, c.ScopeString)
@@ -276,7 +277,7 @@ func TestVectorsGeneratedBallotLog(t *testing.T) {
 			ResultFile    string       `json:"result_file"`
 		} `json:"generated_ballot_log"`
 	}
-	load(t, "ballot.json", &v)
+	load(t, "../../verifier/testdata/retired/ballot.json", &v)
 	g := v.Generated
 	vs := voteScopeOf(t, g.BallotLog, g.ScopeString)
 	template := replaceTokens(v.Tokens, g.LineTemplate)
@@ -314,7 +315,7 @@ func TestVectorsBallotLogFiles(t *testing.T) {
 			Code        string `json:"code"`
 		} `json:"files"`
 	}
-	load(t, "ballot.json", &v)
+	load(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for _, f := range v.Files {
 		t.Run(f.Name, func(t *testing.T) {
 			data := []byte(replaceTokens(v.Tokens, f.Content))

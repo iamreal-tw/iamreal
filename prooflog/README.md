@@ -47,7 +47,7 @@ go test ./prooflog
 
 **宣告總覽**（`summary_test.go`，讀 `spec/vectors/declaration-summary.json`）：標準答案的 `rules_version` 等於 `RulesVersion`；每一份標準答案，把 `record_rules_case` 指到的 `record-rules.json` 案例的前 `count` 筆事件換成紀錄、`Apply`，用結果寫出宣告總覽，和 `content` 逐位元組相同。另外拿編出來的結果測規則給不出的組合（從來沒有帳號的平台 `switch`、`refresh`，沒有宣告著的帳號 `withdraw`，有過帳號的平台再 `first`，`refresh` 的帳號不是宣告著的那一個），每一種都是錯誤。`CompareSummary` 的行號由 `cmd/iamreal-verify` 的測試（`summary_test.go`）測。
 
-**卡面票選**（`ballot_test.go`，讀 `spec/vectors/ballot.json`）：`verification` 的每一張票，`verifies` 由假的 `BallotVerifier`、`crl_dates` 由假的 `CRLArchive` 回答，結果和代碼相同；`ballot_logs` 每一份：照收到的先後排序後就是 `order` 和 `content`，讀回來是同樣的票，每張票的結果、重算的票數、公布的檔（檔名、行數、SHA-256）和結果檔都和標準答案相同；`generated_ballot_log` 的 2,001 張票切成三個檔，結果檔相同；`files` 每一份是否有效，或在哪一行、用哪個代碼失敗，都和標準答案相同。另外測驗證器沒辦法執行時停下來回報錯誤，以及無效的票排在有效的票後面時不影響票數。
+**卡面票選**（`ballot_test.go`，讀 `verifier/testdata/retired/ballot.json`：每月票選換成水啦之後從 `spec/vectors/` 拿掉的標準答案，這裡改成水啦時一起刪掉）：`verification` 的每一張票，`verifies` 由假的 `BallotVerifier`、`crl_dates` 由假的 `CRLArchive` 回答，結果和代碼相同；`ballot_logs` 每一份：照收到的先後排序後就是 `order` 和 `content`，讀回來是同樣的票，每張票的結果、重算的票數、公布的檔（檔名、行數、SHA-256）和結果檔都和標準答案相同；`generated_ballot_log` 的 2,001 張票切成三個檔，結果檔相同；`files` 每一份是否有效，或在哪一行、用哪個代碼失敗，都和標準答案相同。另外測驗證器沒辦法執行時停下來回報錯誤，以及無效的票排在有效的票後面時不影響票數。
 
 `incremental_test.go`：同一份 `record-rules.json`，一筆一筆用 `Rules` 套用，每一筆先 `Check` 兩次（答案相同、狀態沒變）、`CheckWithCard`（答案和 `Check` 相同；有效時的卡片狀態和 `Apply` 之後的 `Card` 相同，無效時是空的）再 `Apply`（和 `Check` 的答案相同），結果、最後的現況（含每個名額的 `current`、`last_declared`、`switch_count`）都和標準答案、整份的 `Apply` 相同；`AccountCards` 和輸出的每個帳號的卡片數一致，同一個帳號名稱在別的平台沒有卡片時是 0；`Card` 和輸出的每張卡片一致。`TestCard` 另測：沒有紀錄的卡片每個名額都沒用過；收回後保留上次宣告的帳號和更換次數；收回的種類帶著被收回的帳號；回傳的是副本。
 

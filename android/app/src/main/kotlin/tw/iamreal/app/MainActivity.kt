@@ -211,9 +211,9 @@ class MainActivity : ComponentActivity() {
                         Step.BEFORE -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
                         // 你的島民證明 cannot go back either; the page of faces over it goes back to it.
                         Step.FACES -> if (model.facesPage) model.closeFaces() else finish()
-                        // Step 6 cannot go back past it: step 5 has submitted. The whole step 6 reached from the short one goes back to
-                        // the short one, as its 上一步. From the last step of a card proof that withdrew everything, no way back either.
-                        Step.HANG -> if (model.hangWhole) model.hangShort() else finish()
+                        // Step 6 cannot go back past it: step 5 has submitted. From the last step of a card proof that withdrew
+                        // everything, no way back either.
+                        Step.HANG -> finish()
                         Step.REMIND -> model.backToHang()
                         Step.DONE -> if (!model.backFromDone()) finish()
                         Step.READ -> model.backToBefore()
