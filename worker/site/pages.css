@@ -903,8 +903,9 @@ body.home .hero .side {
 }
 
 /* The drawing (design/DESIGN.md, 島民證明卡, 首頁第一屏的圖): the profile, and the card as wide as it lying on its lower
-   edge, tilted, its shadow deeper than a card's on the page. The profile's padding at the bottom is the room the card
-   takes: turned, its upper right corner is the highest, and still under the frame of the link. */
+   edge, tilted, its shadow spread wider than the other cards'. The profile's padding at the bottom is the room the card
+   takes: turned, its upper right corner is the highest, and still under the frame of the link. The frame is as long
+   as 78% of the drawing, longer than the address in it. */
 body.home .hero-figure .drawing {
   container-type: inline-size;
 }
@@ -929,7 +930,8 @@ body.home .hero-figure .link-row.boxed {
 
 body.home .hero-figure .proof-card {
   margin-top: -30px;
-  transform: translateX(18px) rotate(-3deg);
+  translate: 18px;
+  rotate: -3deg;
   box-shadow: var(--shadow-card-on-top);
 }
 
@@ -1405,7 +1407,7 @@ body.home .end .row .proof-card {
 
   /* As wide as the profile and not moved: turned, its corners are in the page's gutter. */
   body.home .hero-figure .proof-card {
-    transform: rotate(-3deg);
+    translate: none;
   }
 
   body.home .stat .number {

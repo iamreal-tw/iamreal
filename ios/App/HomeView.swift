@@ -6,10 +6,10 @@ import UIKit
 /// ScreenView lays them out with the rest of the screen. No sentence and no
 /// decision of their own.
 
-/// The picture of the introduction (design/copy/app.md, 圖): a sketch of a
-/// profile on Threads, the link under its bio framed in ink, and two thin
-/// ink lines from the ends of the frame down to the top corners of an
-/// island proof card under it, as wide. The card is the
+/// The picture of the introduction (design/copy/app.md,
+/// 還沒有島民證明時): a sketch of a profile on Threads, the link under its
+/// bio framed in ink, and two thin ink lines from the ends of the frame down
+/// to the top corners of an island proof card under it, as wide. The card is the
 /// example of the card page's link preview (design/screens/proof-og-image.png,
 /// drawn by the server's own code), which the app carries. It fits whatever
 /// height it is given: on a small phone it shrinks, so the button stays on

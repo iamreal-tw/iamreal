@@ -114,7 +114,7 @@ enum Home: Equatable {
 
 /// The picture at the top of the introduction: a sketch of a profile on
 /// Threads, whose link leads down to an island proof card (design/copy/
-/// app.md, 圖). Fixed examples, the same whoever looks.
+/// app.md, 還沒有島民證明時). Fixed examples, the same whoever looks.
 struct IntroPicture: Equatable {
     /// What VoiceOver reads in the place of the whole picture.
     var description: String
