@@ -1,0 +1,198 @@
+package tw.iamreal.app.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import tw.iamreal.app.faces.Face
+import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.flow.Platforms
+
+/**
+ * What the two screens show of [s]: the face and the image of the card the phone keeps, while the choosing does not know
+ * them yet (right after a card proof, the phone asks the server for them; ui/Model.kt, keep).
+ */
+private fun shown(m: Model, s: FacesState): FacesState {
+    val k = m.kept?.takeIf { it.shortId == m.facesShortId }
+    return s.copy(face = s.face ?: k?.face, image = s.image ?: k?.let { m.keptImage })
+}
+
+/** The account the card declares on Threads, for the card drawn until its image comes. */
+private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first == Platforms.THREADS.platform }?.second ?: m.kept?.account ?: ""
+
+/** The card shown: the preview of the face picked, else the card as it is; a face picked whose preview did not come, an empty place. */
+@Composable
+private fun FacesCard(m: Model, app: Copy, s: FacesState) {
+    if (s.picked != null && s.shown == null) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1200f / 630).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
+        return
+    }
+    val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
+    KeptCard(m.copy, account(m), s.shown, app.say("home.card_told", "account" to handle), "faces-card")
+}
+
+/**
+ * 你的島民證明 (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the line of its face's name and credit, the row
+ * of faces and 看全部, 下一步. A face pressed is previewed only; 下一步 chooses it (Model.facesNext).
+ */
+@Composable
+internal fun YourProof(m: Model, app: Copy, outside: Outside) {
+    val s = shown(m, m.faces ?: return)
+    val v = yourProofView(m.copy, s)
+    Title(v.title)
+    FacesCard(m, app, s)
+    Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+    v.notChanged?.let { Problem(it) }
+    if (v.pick != null && v.all != null) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Subhead(v.pick, Modifier.weight(1f))
+            Link(v.all, Modifier.testTag("faces-all"), size = 15.sp) { m.openFaces() }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (f in v.row) Tile(m, f, f.code == v.marked, Modifier.width(132.dp))
+        }
+    }
+    v.unavailable?.let { Body(it) }
+    v.failure?.let { Problem(it) }
+    v.failureRequest?.let { Small(it) }
+    Actions {
+        Button(v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
+    }
+}
+
+/**
+ * The page of faces: the card fixed at the top, which a scroll of the list does not move; the categories, one line that
+ * scrolls sideways, the first one open; the faces of the one open, in a grid; at the bottom the one button, the line above
+ * it (Model.useFace). [top] stands above it on the home screen, as above step 1.
+ */
+@Composable
+internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {
+    val s = shown(m, m.faces ?: return)
+    val v = facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
+    var open by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().padding(horizontal = Type.gutter).padding(top = 20.dp, bottom = 20.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        top()
+        Title(v.title)
+        FacesCard(m, app, s)
+        Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+        v.notChanged?.let { Problem(it) }
+        v.unavailable?.let { Body(it) }
+        val categories = v.categories
+        if (categories.isNotEmpty()) {
+            val at = open.coerceIn(0, categories.size - 1)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                categories.forEachIndexed { i, c ->
+                    val chosen = i == at
+                    Column(
+                        Modifier.clickable(role = Role.Tab) { open = i }.padding(vertical = 6.dp).clearAndSetSemantics {
+                            contentDescription = c.name
+                            role = Role.Tab
+                            selected = chosen
+                            testTag = "faces-category-${c.code}"
+                        },
+                    ) {
+                        BasicText(c.name, style = TextStyle(color = if (chosen) Colours.ink else Colours.mute, fontSize = 16.sp, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.height(2.dp).fillMaxWidth().background(if (chosen) Colours.ink else Colours.bg))
+                    }
+                }
+            }
+            LazyVerticalGrid(
+                GridCells.Fixed(2),
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(categories[at].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked) }
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        // Too many people now: the card proof did not start, and the button stays to be pressed again (card-proof.md, step 1).
+        if (m.startTurnedAway) Problem(m.copy.say("before.busy"))
+        v.above?.let { Small(it, Modifier.testTag("faces-above"), colour = Colours.text) }
+        v.aboveRequest?.let { Small(it) }
+        Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
+    }
+}
+
+/** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
+@Composable
+private fun Credit(text: String?, linked: String?, url: String?, outside: Outside) {
+    text ?: return
+    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { outside.open(url) }
+    else Small(text, Modifier.testTag("faces-credit"))
+}
+
+/**
+ * A face of the row or of the grid: its thumbnail, with room on it for a small label (none in this first lot), and its
+ * name under it; the one shown on the card is framed. Pressed, the card is previewed with it.
+ */
+@Composable
+private fun Tile(m: Model, f: Face, marked: Boolean, modifier: Modifier = Modifier) {
+    LaunchedEffect(f.thumbnail) { m.thumbnail(f.thumbnail) }
+    val png = m.thumbnails[f.thumbnail]
+    val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    Column(
+        modifier.clickable(role = Role.Button) { m.pickFace(f.code) }.clearAndSetSemantics {
+            contentDescription = f.name
+            role = Role.Button
+            selected = marked
+            testTag = "face-${f.code}"
+        },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val shape = RoundedCornerShape(8.dp)
+        val frame = if (marked) 3.dp else 1.dp
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(360f / 227).background(Colours.soft, shape)
+                .border(frame, if (marked) Colours.ink else Colours.line, shape).padding(frame),
+        ) {
+            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp - frame)), contentScale = ContentScale.Crop)
+        }
+        BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

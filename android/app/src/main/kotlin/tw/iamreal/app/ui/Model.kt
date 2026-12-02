@@ -11,6 +11,10 @@ import androidx.compose.runtime.setValue
 import tw.iamreal.app.Wiring
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
+import tw.iamreal.app.faces.Chosen
+import tw.iamreal.app.faces.FaceChoice
+import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.faces.Permit
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.SecureChannel
 import tw.iamreal.app.flow.Blocked
@@ -34,10 +38,11 @@ import kotlin.concurrent.thread
 
 /**
  * The eight steps (design/copy/card-proof.md); the declaration under way is still step 5. After the submission, one thing a
- * step: hang the link (6), the reminder (7), done and share (8). A card proof that withdrew everything goes from 5 to 8.
+ * step: the card and its face (你的島民證明, still step 6, design/copy/card-proof.md "你的島民證明和卡面"), hang the link (6),
+ * the reminder (7), done and share (8). A card proof that withdrew everything goes from 5 to 8.
  */
 internal enum class Step(val number: Int) {
-    BEFORE(1), READ(2), PIN(3), ACCOUNTS(4), CONFIRM(5), PROGRESS(5), HANG(6), REMIND(7), DONE(8);
+    BEFORE(1), READ(2), PIN(3), ACCOUNTS(4), CONFIRM(5), PROGRESS(5), FACES(6), HANG(6), REMIND(7), DONE(8);
 
     /** After the submission: the card proof is recorded, and nothing of the card is kept. */
     val submitted: Boolean get() = number >= 6
@@ -545,6 +550,7 @@ internal class Model(
         // Nothing of a card proof from a screen that stands in the place of step 1.
         if (gate != null || starting) return
         dropAll()
+        wantFace = null
         notice = null
         startTurnedAway = false
         starting = true
@@ -577,6 +583,10 @@ internal class Model(
             dropAll()
             newFlow(startConfig)
         }
+        // The page of faces a card proof to change the face began from is left behind.
+        facesPage = false
+        faceChoice = null
+        faces = null
         senseDemo = SenseDemoPlayer(senseJson)
         readItems = items(4, 0, false)
         readMessage = null
@@ -794,6 +804,9 @@ internal class Model(
         single = messages.onePlatform(status)
         openAccounts(AccountsMode.OPEN)
         step = Step.ACCOUNTS
+        // To change the face (用自然人憑證確認後換上): a card that has its account on Threads goes on as 更新島民證明, without
+        // step 4 (design/copy/card-proof.md, "你的島民證明和卡面", app). A card with none, or at the day's limit, is shown step 4.
+        if (wantFace != null && !status.dailyLimit && status.slots.any { it.known && it.platform == Platforms.THREADS.platform && it.current != null }) refresh()
     }
 
     /** A screen of step 4 as it first shows: each field holds the account its row has now; the one of accounts.switch is empty. */
@@ -946,8 +959,13 @@ internal class Model(
                 keep(done)
                 onDone(done)
                 hangDemo = HangDemoPlayer(hangTimeline)
-                // Everything withdrawn: nothing to hang, to be reminded of or to share.
-                step = if (done.accounts.isEmpty()) Step.DONE else Step.HANG
+                // Everything withdrawn: no card, nothing to hang, to be reminded of or to share.
+                if (done.accounts.isEmpty()) {
+                    step = Step.DONE
+                } else {
+                    facesFor(done)
+                    step = Step.FACES
+                }
             },
             { stop ->
                 if (stop.code == "idle") return@step stopped(stop)
@@ -963,6 +981,203 @@ internal class Model(
                 progressButton = progressButtonAfter(stop)
             },
         )
+    }
+
+    // 你的島民證明 and the page of faces ------------------------------------------------------
+
+    /** Choosing a face: the list, the previews and the choosing, one after the other, never in the way of a card proof's requests. */
+    private val facesWorker = Executors.newSingleThreadExecutor { Thread(it, "faces") }
+
+    /** The thumbnails of the faces, a few at a time. */
+    private val thumbnailWorker = Executors.newFixedThreadPool(3) { Thread(it, "thumbnails") }
+
+    private var faceChoice: FaceChoice? = null
+
+    /** What 你的島民證明 and the page of faces show (faces/FaceChoice.kt); null when neither is there. */
+    var faces by mutableStateOf<FacesState?>(null)
+        private set
+
+    /** The page of faces is open: over 你的島民證明 (from 看全部), or over the home screen (from 換一張卡面). */
+    var facesPage by mutableStateOf(false)
+        private set
+
+    /** A preview or a choosing is under way: the buttons wait. */
+    var facesBusy by mutableStateOf(false)
+        private set
+
+    /** The thumbnails that came, by their path: the same for every card, and never changed (docs/api/card-proof.md, `faces`). */
+    val thumbnails = mutableStateMapOf<String, ByteArray>()
+    private val thumbnailsAsked = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * The face picked on the page of faces before a card proof (用自然人憑證確認後換上): chosen right after it, with its
+     * permit (#736, 定了的, 22). In memory only, and only for the card proof it began.
+     */
+    private var wantFace: String? = null
+
+    /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
+    val facesShortId: String? get() = done?.shortId ?: kept?.shortId
+
+    /** [run] for [c] on the faces' thread, then what it shows, if [c] is still the one on the screen. */
+    private fun withFaces(c: FaceChoice, busy: Boolean = false, run: () -> Unit, then: () -> Unit = {}) {
+        if (busy) facesBusy = true
+        facesWorker.execute {
+            try {
+                run()
+            } finally {
+                main.post {
+                    if (faceChoice !== c) return@post
+                    if (busy) facesBusy = false
+                    faces = c.state
+                    then()
+                }
+            }
+        }
+    }
+
+    /**
+     * 你的島民證明 for the card proof [d] done: its card, the row of faces, and its permit, which stays in memory only, for
+     * as long as the card proof's screens are there (#687, 定了的, 3). The face picked before it is chosen now.
+     */
+    private fun facesFor(d: CardProof.Done) {
+        val same = kept?.takeIf { it.shortId == d.shortId && it.ordinal == d.answer.ordinal }
+        val card = d.card
+        val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, System.currentTimeMillis() + PERMIT_MS) }
+        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit)
+        show(c)
+        facesPage = false
+        val want = wantFace
+        wantFace = null
+        var chosen: Chosen = Chosen.NothingPicked
+        withFaces(c, busy = want != null, {
+            c.list()
+            if (want != null) chosen = c.chooseNow(want)
+        }) { (chosen as? Chosen.Face)?.let { chose(c, it) } }
+    }
+
+    /** [c] the choosing on the screen: a preview or a choosing of the one before, still under way, no longer holds the buttons. */
+    private fun show(c: FaceChoice?) {
+        faceChoice = c
+        faces = c?.state
+        facesBusy = false
+    }
+
+    /**
+     * The face [f] was chosen: the link shared from now on has its version, and the phone keeps it (#736, 定了的, 6). Its
+     * name and credit not known (no list), the server says them (`card-page`), as after a card proof.
+     */
+    private fun chose(c: FaceChoice, f: Chosen.Face) {
+        done = done?.withCardImageVersion(f.cardImageVersion)
+        val face = c.state.face ?: return
+        keeper.execute {
+            keptProofs.chose(c.shortId, c.ordinal, face, f.cardImageVersion, f.image)
+            if (face.name.isEmpty()) keptProofs.refresh()
+            keptChanged()
+        }
+    }
+
+    /** The face picked chosen for [c], once; [then] once it was. */
+    private fun choose(c: FaceChoice, then: () -> Unit) {
+        var chosen: Chosen = Chosen.NothingPicked
+        withFaces(c, busy = true, { chosen = c.choose() }) {
+            val f = chosen as? Chosen.Face ?: return@withFaces
+            chose(c, f)
+            then()
+        }
+    }
+
+    /** A face of the row or of the page pressed: the card previewed with it. */
+    fun pickFace(code: String) {
+        val c = faceChoice ?: return
+        if (facesBusy) return
+        withFaces(c, busy = true, { c.pick(code) })
+    }
+
+    /** 下一步 of 你的島民證明: the face picked chosen, once, then step 6; nothing picked, nothing sent. */
+    fun facesNext() {
+        val c = faceChoice ?: return
+        if (facesBusy || step != Step.FACES) return
+        if (c.state.picked == null) {
+            step = Step.HANG
+            return
+        }
+        choose(c) { step = Step.HANG }
+    }
+
+    /**
+     * 看全部: the page of faces over 你的島民證明. Without a permit still good, the day's limit is asked of the server once,
+     * as from the home screen (#736, 定了的, 23).
+     */
+    fun openFaces() {
+        val c = faceChoice ?: return
+        facesPage = true
+        val list = c.state.list == null
+        val limit = !c.state.permitted(System.currentTimeMillis())
+        // One after the other, so that the faces do not wait for the limit to be answered.
+        if (list) withFaces(c, run = { c.list() })
+        if (limit) withFaces(c, run = { c.askLimit() })
+    }
+
+    /**
+     * 換一張卡面 of the home screen: the page of faces for the island proof kept, with no permit (it went with the card proof
+     * that gave it). The day's limit is asked of the server once, before a card is read (#736, 定了的, 23).
+     */
+    fun openFacesFromHome() {
+        val k = kept ?: return
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null)
+        show(c)
+        facesPage = true
+        // One after the other, so that the faces do not wait for the limit to be answered.
+        withFaces(c, run = { c.list() })
+        withFaces(c, run = { c.askLimit() })
+    }
+
+    /**
+     * 上一步 of the page of faces: back to 你的島民證明, the face picked there let go of (card-proof.md, "你的島民證明和卡面"),
+     * or to the home screen.
+     */
+    fun closeFaces() {
+        facesPage = false
+        if (step == Step.BEFORE) return show(null)
+        val c = faceChoice ?: return
+        withFaces(c, run = { c.letGo() })
+    }
+
+    /**
+     * The button of the page of faces: with a permit, the face picked chosen (用這一張), and back to 你的島民證明; without one,
+     * the card proof that gives one, the face chosen right after it (用自然人憑證確認後換上).
+     */
+    fun useFace() {
+        val c = faceChoice ?: return
+        val s = c.state
+        if (facesBusy) return
+        val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
+        if (!view.enabled) return
+        if (view.needsCardProof) return startForFace(s.picked ?: return)
+        choose(c) { facesPage = false }
+    }
+
+    /** A card proof to change the face to [code]: 更新島民證明, from the home screen or once the permit's time is over. */
+    private fun startForFace(code: String) {
+        if (step != Step.BEFORE) cancel()
+        start()
+        // After start(), which drops what a card proof before it left.
+        wantFace = code
+    }
+
+    /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */
+    fun thumbnail(path: String) {
+        if (!thumbnailsAsked.add(path)) return
+        thumbnailWorker.execute {
+            val png = try {
+                backend.thumbnail(path)
+            } catch (e: ServerException) {
+                null
+            }
+            main.post {
+                if (png != null) thumbnails[path] = png else thumbnailsAsked.remove(path)
+            }
+        }
     }
 
     // The home screen ---------------------------------------------------------------------
@@ -1029,6 +1244,10 @@ internal class Model(
         kept = null
         keptImage = null
         hangFromHome = false
+        // Nor what the page of faces has, and the permit to change its face, in memory.
+        show(null)
+        facesPage = false
+        wantFace = null
         if (step == Step.DONE) cancel()
     }
 
@@ -1124,6 +1343,7 @@ internal class Model(
     /** "取消" of steps 4 and 5, "回到開頭", "完成" of step 8: drops the PIN and everything else; back to step 1. */
     fun cancel() {
         dropAll()
+        wantFace = null
         askConfigAgain()
         step = Step.BEFORE
         opened()
@@ -1133,6 +1353,7 @@ internal class Model(
     private fun stopped(stop: Stop) {
         flow?.end(stop)
         dropAll()
+        wantFace = null
         notice = if (stop.code == "idle") copy.say("app_before.idle") else null
         askConfigAgain()
         step = Step.BEFORE
@@ -1188,6 +1409,10 @@ internal class Model(
         listMessage = null
         consequence = null
         if (!keepDone) {
+            faceChoice = null
+            faces = null
+            facesPage = false
+            facesBusy = false
             done = null
             single = null
             hangDemo = null
@@ -1195,6 +1420,12 @@ internal class Model(
     }
 
     private companion object {
+        /**
+         * How long the app takes a permit to be good: the server's 30 minutes run from when it wrote the record, a little
+         * before its answer came (docs/api/card-proof.md, `face_permit`).
+         */
+        const val PERMIT_MS = 29 * 60_000L
+
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
 
