@@ -31,8 +31,17 @@ export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FAC
 export const THUMBNAIL_WIDTH = 360;
 export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
+/**
+ * Where on this site the Worker sends a face's picture and its thumbnail
+ * (visitor.ts). Not `/faces/`, the data domain's directory of the pictures:
+ * the zone's rate limiting rule matches paths and not hosts, and it leaves
+ * the data domain's directories out (README.md, "維護者的說明"), so a path
+ * of the site under one of them would run the Worker without being counted.
+ */
+export const FACE_IMAGE_DIR = "/face-img/";
+
 /** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
-export const faceThumbnailPath = (sha256: string): string => `/faces/${sha256}.${THUMBNAIL_WIDTH}.png`;
+export const faceThumbnailPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.${THUMBNAIL_WIDTH}.png`;
 
 /** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
