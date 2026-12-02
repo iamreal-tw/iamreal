@@ -350,14 +350,45 @@ export const ANDROID_JOB = "android";
 /**
  * The script every job that runs Gradle runs it through, from android/:
  * it runs Gradle again when it failed resolving a plugin or a library,
- * three runs at most, and on any other failure stops at once
- * (test/gradle-retry.test.ts runs it).
+ * four runs at most, and on any other failure stops at once. With
+ * GRADLE_CACHE_RESTORED=true it first runs Gradle with --offline, which
+ * asks no repository for anything (#825; test/gradle-retry.test.ts runs it).
  */
 export const GRADLE_RETRY_SCRIPT = "gradle-retry.sh";
 /** How a job runs the Gradle wrapper of the repository, with the runner's JDK 17, through GRADLE_RETRY_SCRIPT, with these arguments after --no-daemon. */
 export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/${GRADLE_RETRY_SCRIPT} ./gradlew --no-daemon ${args}`;
 /** The one line of that job that runs Gradle. */
 export const GRADLE_BUILD = gradlewThroughRetry("build");
+/**
+ * The id of the step that restores ~/.gradle/caches, in the android job of
+ * checks.yml and in cache.yml's, and what the step that runs Gradle is told
+ * in its env: whether that cache was restored. "cache-hit - A string value
+ * to indicate an exact match was found for the key"
+ * (https://github.com/actions/cache/blob/v6.1.0/restore/README.md); with no
+ * restore-keys there is no other match. The uploads restore no cache and
+ * tell the script nothing, so they run Gradle with the network, as before.
+ */
+export const GRADLE_CACHES_STEP = "gradle-caches";
+export const GRADLE_CACHE_RESTORED = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CACHES_STEP}.outputs.cache-hit }}` };
+/**
+ * How a job installs libc++ (#825): apt-get, run again when it fails, four
+ * times at most with a wait of 30, 60 and 90 seconds between, each apt-get
+ * stopped after five minutes (on 2026-12-01 Ubuntu's archive answered 503
+ * after three minutes, run 46674066913). Written in the step itself, not in
+ * a script of the repository: the production app's upload runs this step on
+ * a commit older than main (testedParts, below), which would not have the
+ * script. test/workflows.test.ts runs the line, with apt-get replaced.
+ */
+export const APT_INSTALL_LIBCXX =
+  'for attempt in 1 2 3 4; do sudo timeout 300 apt-get update && sudo timeout 300 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
+/**
+ * The first step of the iOS check (#825): it waits until the runner reaches
+ * github.com, 30 tries of 10 seconds at most with 10 seconds between. A
+ * runner has started before its DNS answered, and actions/checkout then
+ * failed its three tries within 32 seconds (run 46790218906). It runs before
+ * the checkout, so it is written in the step.
+ */
+export const WAIT_FOR_GITHUB = "for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1";
 /** How that job gets the NDK, the platform and the build tools android/app/build.gradle.kts names, with the SDK manager the runner has. */
 export const ANDROID_SDK_PARTS = '$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null';
 /**
@@ -531,7 +562,8 @@ export const ANDROID_CACHES = {
   gradleCaches: { path: "~/.gradle/caches", key: cacheKey("android-gradle-caches", ANDROID_HASH) },
   gradleWrapper: { path: "~/.gradle/wrapper", key: cacheKey("android-gradle-wrapper", ANDROID_HASH) },
 } as const satisfies Record<string, Cache>;
-const cacheSteps = (use: "read" | "write", caches: Readonly<Record<string, Cache>>): YamlMap[] => Object.values(caches).map((c) => ({ uses: uses(CACHE_ACTION[use]), with: { ...c } }));
+const cacheSteps = (use: "read" | "write", caches: Readonly<Record<string, Cache>>): YamlMap[] =>
+  Object.values(caches).map((c) => ({ uses: uses(CACHE_ACTION[use]), ...(c === ANDROID_CACHES.gradleCaches ? { id: GRADLE_CACHES_STEP } : {}), with: { ...c } }));
 /** The caches each job of checks.yml may restore: its own. */
 const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> = { [DEVICE_CORE_JOB]: DEVICE_CORE_CACHES, [ANDROID_JOB]: ANDROID_CACHES };
 
@@ -542,7 +574,7 @@ const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> =
  * leaves the other alone would leave a cache nobody uses.
  */
 const DEVICE_CORE_SETUP: readonly YamlMap[] = [
-  { name: "Install libc++ (Barretenberg's static library is built with it)", run: "sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev" },
+  { name: "Install libc++ (Barretenberg's static library is built with it)", run: APT_INSTALL_LIBCXX },
   { name: "Install the Rust of rust-toolchain.toml", "working-directory": "device-core", run: "rustup toolchain install" },
 ];
 const DEVICE_CORE_CLIPPY: YamlMap = { name: "cargo clippy", "working-directory": "device-core", run: `${FETCH_BARRETENBERG}cargo clippy --locked --release --all-targets -- -D warnings` };
@@ -575,12 +607,12 @@ export const DEVICE_CORE_JOB_STEPS: YamlMap = {
  * --no-daemon no Gradle is left running when cache.yml's caches are saved.
  */
 const ANDROID_SETUP: readonly YamlMap[] = [
-  { name: "Install libc++ (Barretenberg's static library is built with it)", run: "sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev" },
+  { name: "Install libc++ (Barretenberg's static library is built with it)", run: APT_INSTALL_LIBCXX },
   { name: "Install the Rust of rust-toolchain.toml, with the targets of Android", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android" },
   { name: "Install the parts of the Android SDK that android/app/build.gradle.kts names", run: ANDROID_SDK_PARTS },
   { name: "Get the parameter files", "working-directory": "device-core", run: "./fetch-crs.sh" },
 ];
-const ANDROID_BUILD: readonly YamlMap[] = [...ANDROID_SETUP, { name: "gradlew build", "working-directory": "android", run: GRADLE_BUILD }];
+const ANDROID_BUILD: readonly YamlMap[] = [...ANDROID_SETUP, { name: "gradlew build", "working-directory": "android", env: GRADLE_CACHE_RESTORED, run: GRADLE_BUILD }];
 /**
  * The last step of cache.yml's android job, before actions/cache saves after
  * the job: Gradle's lock files and gc.properties out of ~/.gradle/caches.
@@ -624,6 +656,7 @@ export const IOS_JOB_STEPS: YamlMap = {
   "runs-on": IOS_RUNNER,
   "timeout-minutes": "45",
   steps: [
+    { name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB },
     step("actions/checkout"),
     { name: "Install the Rust of rust-toolchain.toml, with the simulator's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios-sim" },
     { name: "Build device-core/ for the simulator", "working-directory": "ios", run: "./build-core.sh simulator" },
@@ -1882,8 +1915,11 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
           sp("not a map");
           continue;
         }
-        const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory"]);
+        const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory", "id", "env"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
+        // One step has an id and one an env (#825): the one that restores Gradle's caches, and the one that runs Gradle and is told whether they were restored.
+        if (s.id !== undefined && !(s.id === GRADLE_CACHES_STEP && same(s.with, ANDROID_CACHES.gradleCaches))) sp("an id, on a step other than the one that restores Gradle's caches, or another id than the one in test/workflows.ts");
+        if (s.env !== undefined && !(s.run === GRADLE_BUILD && same(s.env, GRADLE_CACHE_RESTORED))) sp("an env, on a step other than the one that runs Gradle, or another env than the one in test/workflows.ts");
         if ((s.uses === undefined) === (s.run === undefined)) sp("not exactly one of uses and run");
         if (s["working-directory"] !== undefined && !["protocol", "worker", "studio", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, studio, web, device-core, android, ios, circuits");
         if (s.uses !== undefined) {

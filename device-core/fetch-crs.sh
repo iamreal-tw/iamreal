@@ -35,6 +35,7 @@ fetch() {
   fi
   tmp=$(mktemp)
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+    --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
     --user-agent crs-fetch ${3:+--range "0-$3"} --output "$tmp" "$2"
   if [ "$(sha256_of "$tmp")" != "$want" ]; then
     rm -f "$tmp"

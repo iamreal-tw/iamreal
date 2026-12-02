@@ -44,6 +44,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+  --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
   --output "$tmp/$archive" \
   "https://github.com/AztecProtocol/barretenberg/releases/download/v$VERSION/$archive"
 if command -v sha256sum >/dev/null 2>&1; then
