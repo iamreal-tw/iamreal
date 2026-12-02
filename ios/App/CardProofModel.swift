@@ -650,8 +650,7 @@ final class CardProofModel: ObservableObject {
         } else if facesPage, facesFromHome || finished != nil {
             // Forgotten meanwhile (the settings), from the home screen: nothing to choose a face for.
             if facesFromHome, deps.kept?.proof == nil {
-                facesPage = false
-                facesFromHome = false
+                leaveFacesForHome()
                 screen = before()
             } else {
                 screen = screens.facesPage(faceState())
@@ -719,6 +718,16 @@ final class CardProofModel: ObservableObject {
         yoursGoesHome = false
     }
 
+    /// The page of faces opened from the home screen is left. Its previews are pictures of the card: left behind,
+    /// they would outlive the island proof when it is forgotten in the settings (privacy.md).
+    private func leaveFacesForHome() {
+        facesPage = false
+        facesFromHome = false
+        picked = nil
+        previews = [:]
+        faceToday = nil
+    }
+
     private func back() {
         // The page of faces: 你的島民證明 again, or the home screen it was opened from; what was
         // picked is let go, the card is its face now (card-proof.md, 你的島民證明和卡面, as the web's).
@@ -727,7 +736,7 @@ final class CardProofModel: ObservableObject {
             facesPage = false
             picked = nil
             if facesFromHome {
-                facesFromHome = false
+                leaveFacesForHome()
                 screen = before()
             } else {
                 redraw()
@@ -1238,7 +1247,8 @@ final class CardProofModel: ObservableObject {
         Task {
             let image = try? await backend.facePreview(shortID: card.shortID, face: code)
             // The card may have changed while the server drew it (another card proof, the kept one forgotten).
-            guard faceCard?.shortID == card.shortID else { return }
+            // The page opened from the home screen may have been left: its previews went with it.
+            guard facesShown, faceCard?.shortID == card.shortID else { return }
             if let image { previews[code] = image } else if picked == code { picked = nil }
             redraw()
         }
