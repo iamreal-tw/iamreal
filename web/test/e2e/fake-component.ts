@@ -8,6 +8,10 @@
 // card answer with the codes that library names. It records every request,
 // so the test can check what the page asked of the card.
 import { type Server, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/** The real component's port (src/target.ts): the fake never takes it. */
+const REAL_COMPONENT_PORT = 61161;
 
 export interface FakeCardSpec {
   /** What GetUserCert returns (DER), in order. */
@@ -63,8 +67,31 @@ export class FakeComponent {
   readonly signatures: string[] = [];
   private server: Server | null = null;
 
-  async start(port: number): Promise<void> {
-    this.server = createServer(async (req, res) => {
+  /**
+   * Listens on 127.0.0.1, on a port the system gives (never the real
+   * component's 61161), and returns its origin, `http://localhost:<port>`:
+   * the test build of the page is given it as its component, so it is
+   * started before the page is built. Tests running at once (each in its
+   * own worktree) do not share it.
+   */
+  async start(): Promise<string> {
+    for (;;) {
+      const server = this.serve();
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const port = (server.address() as AddressInfo).port;
+      if (port !== REAL_COMPONENT_PORT) {
+        this.server = server;
+        return `http://localhost:${port}`;
+      }
+      await new Promise((r) => server.close(r));
+    }
+  }
+
+  private serve(): Server {
+    return createServer(async (req, res) => {
       const path = (req.url ?? "/").split("?")[0];
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
@@ -79,10 +106,6 @@ export class FakeComponent {
       const page = this.pages?.(path ?? "/") ?? null;
       if (page !== null) return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(page);
       res.writeHead(404).end();
-    });
-    await new Promise<void>((resolve, reject) => {
-      this.server!.once("error", reject);
-      this.server!.listen(port, "127.0.0.1", resolve);
     });
   }
 
