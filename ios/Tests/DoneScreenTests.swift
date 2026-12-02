@@ -101,79 +101,49 @@ final class DoneScreenTests: XCTestCase {
         let screen = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads", copied: false)
         XCTAssertEqual(screen.step, 6)
         XCTAssertEqual(screen.texts, [
-            "2026-11-16 的紀錄已經公開。",
-            "把島民證明放到你的 Threads 個人檔案上",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
+            "放到 Threads 個人檔案",
+            "把連結貼到個人檔案，大家就看得到。",
+            "複製連結",
             "iamreal.tw/p/7K2Q9FM4XD",
-            "複製證明連結",
-            "打開 Threads",
+            "複製連結",
+            "到 Threads 貼上",
             // The demonstration: what VoiceOver reads in its place, and its one button.
-            "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
+            "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "再看一次",
-            "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-            "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。",
-            "連結放好了嗎？打開你的島民證明看看。",
-            "頁面上的個人檔案裡看得到這個連結，就成功了。",
-            "下一步",
+            // The line under it, one for each part of it; the screen shows the one it is at.
+            "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
+            "打開 Threads",
+            "我放好了",
+            "之後再放",
         ])
-        // The two buttons side by side, above the demonstration, as on its first screen; the first is the
-        // screen's one main button. The way on is not it, and there is no way back: the record was sent.
-        let pair = try XCTUnwrap(screen.blocks.firstIndex(of: .sideBySide([
-            Button(label: "複製證明連結", action: .copyLink),
-            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"),
-        ])))
-        guard case .demo = screen.blocks[pair + 1], case .steps = screen.blocks[pair + 2] else { return XCTFail("the buttons, the demonstration, the four steps: \(screen.blocks)") }
-        XCTAssertEqual(inline(screen).map(\.action), [.openProof])
-        XCTAssertFalse(screen.mainButton)
-        XCTAssertEqual(screen.buttons, [Button(label: "下一步", action: .toRemind)])
+        // 1: the link and copying it. 2: the demonstration, its line, the profile's button.
+        let one = try XCTUnwrap(screen.blocks.firstIndex(of: .part(1, "複製連結")))
+        XCTAssertEqual(Array(screen.blocks[(one + 1)...(one + 3)]), [
+            .link("iamreal.tw/p/7K2Q9FM4XD"),
+            .button(Button(label: "複製連結", action: .copyLink), main: false),
+            .part(2, "到 Threads 貼上"),
+        ])
+        guard case .demo = screen.blocks[one + 4], case .demoLine = screen.blocks[one + 5] else { return XCTFail("the demonstration, then its line: \(screen.blocks)") }
+        XCTAssertEqual(screen.blocks[one + 6], .button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"), main: false))
+        // No day it was recorded, no link to the card's page, no sentence of a new card.
+        XCTAssertTrue(inline(screen).allSatisfy { !$0.main && $0.action != .openProof })
+        XCTAssertFalse(screen.texts.contains(copy("done.recorded_on", ["date": "2026-11-16"])))
+        // 我放好了 the main button, 之後再放 a link under it: both go on. No way back: the record was sent.
+        XCTAssertTrue(screen.mainButton)
+        XCTAssertEqual(screen.buttons, [Button(label: "我放好了", action: .toRemind)])
+        XCTAssertEqual(screen.links, [Button(label: "之後再放", action: .toRemind)])
         XCTAssertNil(screen.settings)
         // As step 5 said: the record is not shown again.
         XCTAssertNil(screen.blocks.firstIndex(of: .heading(copy("done.recorded"))))
         try CopyDocument.load().check(screen)
     }
 
-    /// A card proof again: only whether the link is still there; the whole step is one button away.
-    func testStepSixOfACardProofAgainIsTheShortOne() throws {
+    /// A card proof again: the same two things as a first one, no short screen (#739).
+    func testStepSixOfACardProofAgainIsTheSameScreen() throws {
         let screen = screens.hang(again, single: "Threads", copied: false)
-        XCTAssertEqual(screen.texts, [
-            "2026-11-16 的紀錄已經公開。",
-            "你的 Threads 個人檔案上，還有這個連結嗎？",
-            "iamreal.tw/p/7K2Q9FM4XD",
-            "打開你的島民證明看看。",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
-            "重新放上連結",
-            "下一步",
-        ])
-        XCTAssertEqual(screen.buttons.map(\.action), [.rehang, .toRemind])
-        XCTAssertTrue(screen.mainButton, "the way on is the main button")
-        XCTAssertEqual(inline(screen).map(\.action), [.openProof])
+        let first = screens.hang(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads", copied: false)
+        XCTAssertEqual(screen, first)
         try CopyDocument.load().check(screen)
-        // "重新放上連結": the whole step, without the sentence of a new card.
-        XCTAssertFalse(screen.blocks.contains { if case .demo = $0 { return true } else { return false } }, "no demonstration on the short step")
-        let whole = screens.hang(again, single: "Threads", copied: false, whole: true)
-        XCTAssertEqual(whole.step, 6)
-        XCTAssertEqual(title(of: whole), "把島民證明放到你的 Threads 個人檔案上")
-        XCTAssertTrue(whole.texts.contains("複製證明連結"))
-        XCTAssertFalse(whole.texts.contains(copy("hang.new_card")))
-        // Reached from the short one: 上一步 back to it, left of 下一步 (card-proof.md, step 6, the short one).
-        XCTAssertEqual(whole.buttons, [Button(label: "上一步", action: .back), Button(label: "下一步", action: .toRemind)])
-        XCTAssertFalse(whole.mainButton)
-        try CopyDocument.load().check(whole)
-    }
-
-    /// The short step only for a card proof again with one platform, recorded as step 5 said.
-    func testStepSixIsTheWholeOneOtherwise() {
-        let unchanged = [row("threads", "refresh", "alice", current: "alice")]
-        XCTAssertTrue(screens.hangIsShort(again, single: "Threads"))
-        // More than one platform.
-        XCTAssertFalse(screens.hangIsShort(again, single: nil))
-        // A switch, a declaration again after a withdrawal, a first record.
-        XCTAssertFalse(screens.hangIsShort(done([row("threads", "switch", "bob", current: "alice", previous: "alice")], [recorded("threads", "switch", "bob")]), single: "Threads"))
-        XCTAssertFalse(screens.hangIsShort(done([row("threads", "refresh", "alice")], [recorded("threads", "refresh", "alice")]), single: "Threads"))
-        XCTAssertFalse(screens.hangIsShort(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")], firstRecord: true), single: "Threads"))
-        // Recorded as something else than step 5 said, or not read.
-        XCTAssertFalse(screens.hangIsShort(done(unchanged, [recorded("threads", "switch", "alice")], mismatches: ["threads"]), single: "Threads"))
-        XCTAssertFalse(screens.hangIsShort(done(unchanged, nil), single: "Threads"))
     }
 
     // The demonstration of step 6 -----------------------------------------------------------------
@@ -185,17 +155,17 @@ final class DoneScreenTests: XCTestCase {
 
     /// Its one button says what it does: it plays it again while it does not play, and stops it while it does.
     func testTheDemonstrationsButtonSaysWhatItDoes() throws {
-        let still = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, whole: true)))
+        let still = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false)))
         XCTAssertEqual(still.control, Button(label: "再看一次", action: .playDemo))
         XCTAssertFalse(still.playing)
         XCTAssertFalse(still.played, "its first frame, before it ever played")
-        let playing = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, whole: true, demoPlaying: true)))
+        let playing = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, demoPlaying: true)))
         XCTAssertEqual(playing.control, Button(label: "停止播放", action: .stopDemo))
         XCTAssertTrue(playing.playing)
         XCTAssertTrue(playing.played)
         // Stopped or at its end: its last frame.
-        XCTAssertTrue(try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, whole: true, demoPlayed: true))).played)
-        try CopyDocument.load().check(screens.hang(again, single: "Threads", copied: false, whole: true, demoPlaying: true))
+        XCTAssertTrue(try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, demoPlayed: true))).played)
+        try CopyDocument.load().check(screens.hang(again, single: "Threads", copied: false, demoPlaying: true))
     }
 
     /// The account and the address on the five screens are the card's own; every other word on them is
@@ -207,7 +177,7 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(demo.link, "iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(demo.address, "https://iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(demo.words.all, [
-            "把島民證明放到你的 Threads 個人檔案上", "複製證明連結", "已複製", "打開 Threads",
+            "放到 Threads 個人檔案", "複製連結", "已複製", "打開 Threads",
             "編輯個人檔案", "訪客找的就是這一行",
             "名稱", "用戶名稱", "個人簡介", "興趣", "連結", "精選",
             "新增連結", "完成", "網址", "貼上", "標題（選填）",
@@ -222,15 +192,16 @@ final class DoneScreenTests: XCTestCase {
     }
 
     func testTheCopiedLinkSaysSo() {
-        let screen = screens.hang(again, single: "Threads", copied: true, whole: true)
-        XCTAssertTrue(screen.texts.contains("已複製"))
-        XCTAssertFalse(screen.texts.contains("複製證明連結"))
+        let screen = screens.hang(again, single: "Threads", copied: true)
+        XCTAssertTrue(screen.blocks.contains(.button(Button(label: "已複製", action: .copyLink), main: false)))
+        // The first thing's heading stays 複製連結; the button is the one that changes.
+        XCTAssertFalse(screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
+        XCTAssertTrue(screen.blocks.contains(.part(1, "複製連結")))
     }
 
     func testKindsTheAppCannotReadTheWholeStepAndThatTheListWasRecorded() throws {
         let screen = screens.hang(done([row("threads", "refresh", "alice", current: "alice")], nil), single: "Threads", copied: false)
-        XCTAssertEqual(Array(screen.blocks.prefix(3)), [
-            .text(copy("done.recorded_on", ["date": "2026-11-16"])),
+        XCTAssertEqual(Array(screen.blocks.prefix(2)), [
             .text(copy("done.kinds_unreadable")),
             .title(copy("hang.title_single", ["platform": "Threads"])),
         ])
@@ -250,7 +221,7 @@ final class DoneScreenTests: XCTestCase {
         try CopyDocument.load().check(screen)
         // One card, or a number the answer does not have: nothing said.
         for cards in [1, 0, nil] {
-            let alone = screens.hang(done([expected[1]], [recorded("threads", "refresh", "alice", cards)]), single: "Threads", copied: false, whole: true)
+            let alone = screens.hang(done([expected[1]], [recorded("threads", "refresh", "alice", cards)]), single: "Threads", copied: false)
             XCTAssertFalse(alone.texts.contains(copy("done.other_cards", ["account": "@alice"])))
         }
     }
@@ -259,8 +230,8 @@ final class DoneScreenTests: XCTestCase {
         // A card's state that hid the switch: the screen took bob for the account declared now.
         let shown = row("threads", "refresh", "bob", current: "bob")
         let screen = screens.hang(done([shown], [recorded("threads", "switch", "bob")], mismatches: ["threads"]), single: "Threads", copied: false)
-        // First of all, above the date.
-        XCTAssertEqual(Array(screen.blocks.prefix(2)), [.message(copy("done.mismatch")), .text(copy("done.recorded_on", ["date": "2026-11-16"]))])
+        // First of all, above the title.
+        XCTAssertEqual(Array(screen.blocks.prefix(2)), [.message(copy("done.mismatch")), .title(copy("hang.title_single", ["platform": "Threads"]))])
         XCTAssertEqual(try record(of: screen), [
             ["2026-11-16"],
             [copy("done.record_single")],
