@@ -62,9 +62,9 @@ describe("the list of faces", () => {
     const [d, l] = [sha256(dark), sha256(light)];
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/faces/${d}.360.png`, votes: 0 },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${d}.360.png`, votes: 0 },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/faces/${l}.360.png`, votes: 0 },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, votes: 0 },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, votes: 0 },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, votes: 0 },
       ],
       categories: [
         // No ballot in either month, and all listed in the same second: by code.
@@ -78,13 +78,14 @@ describe("the list of faces", () => {
   });
 
   test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
-    const res = await worker.fetch(`/faces/${sha256(dark)}.360.png`);
+    const res = await worker.fetch(`/face-img/${sha256(dark)}.360.png`);
     assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
     const image = readPng(new Uint8Array(await res.arrayBuffer()));
     assert.deepEqual([image.width, image.height], [360, 227]);
     assert.deepEqual([...image.rgb.subarray(0, 3)], [...DARK.field], "the picture's field at the top left");
-    assert.equal((await worker.fetch(`/faces/${"0".repeat(64)}.360.png`)).status, 404);
-    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.361.png`)).status, 404);
+    assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.360.png`)).status, 404);
+    assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.361.png`)).status, 404);
+    assert.equal((await worker.fetch(`/faces/${sha256(dark)}.360.png`)).status, 404, "the old address on this site");
   });
 });
 

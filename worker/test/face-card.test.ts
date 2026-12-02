@@ -45,13 +45,13 @@ test("the card of a picture has the picture from this site as its face, the shad
   const usual = proofCard(WORDS, { heading: "h1" }).text;
   for (const [ink, shade] of [["light", true], ["dark", false]] as const) {
     const card = proofCard(WORDS, { face: face(ink, shade), heading: "h1" }).text;
-    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/faces/${SHA}\\.png" alt="">\n${shade ? '<div class="shade"></div>\n' : ""}<h1`));
+    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/face-img/${SHA}\\.png" alt="">\n${shade ? '<div class="shade"></div>\n' : ""}<h1`));
     assert.equal(strip(card), strip(usual), "everything but the face is the default card's");
     assert.ok(!card.includes("test-face"), "the face's code is no class of the page");
   }
-  assert.equal(facePicturePath(SHA), `/faces/${SHA}.png`);
+  assert.equal(facePicturePath(SHA), `/face-img/${SHA}.png`);
   // A card with no words has no shade either.
-  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" src="/faces/${SHA}.png" alt="">\n</div>`);
+  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" src="/face-img/${SHA}.png" alt="">\n</div>`);
 });
 
 test("the line that credits a face: its name and credit escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
