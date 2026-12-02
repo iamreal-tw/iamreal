@@ -249,7 +249,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 GitHub 沒有 macOS 的機器給一個工作時，等約 15 分鐘就把它取消，一個步驟都沒跑，註記寫「The job was not acquired by Runner of type hosted even after multiple attempts」。[`rerun-ios.yml`](workflows/rerun-ios.yml) 看到 `checks-ios.yml` 這樣結束，就重跑一次。
 
-- **為什麼。** 2026-11-30 到 12-02，`checks-ios.yml` 的 182 次嘗試裡有 8 次這樣結束，出在 7 個執行；其中 6 個重跑一次就過，1 個重跑了兩次（run 46907508236）。那些時間這個程式庫同時在跑的 macOS 工作最多 4 個，沒有到免費方案的上限 5 個（[Job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)）。GitHub 的 runner-images 那邊說是 macOS 機器的容量不夠，不是映像的問題，`macos-15`、`macos-26` 也會，還沒有修好的時間（[2026-11-20 的回覆](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)）。所以換映像沒有用；等多久也不能設，`timeout-minutes` 從工作開始跑才算。
+- **為什麼。** 2026-11-30 到 12-02，`checks-ios.yml` 的 182 次嘗試裡有 9 次這樣結束，出在 8 個執行；其中 7 個重跑一次就過，1 個重跑了兩次（run 46907508236）。那些時間這個程式庫同時在跑的 macOS 工作最多 4 個，沒有到免費方案的上限 5 個（[Job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)）。GitHub 的 runner-images 那邊說是 macOS 機器的容量不夠，不是映像的問題，`macos-15`、`macos-26` 也會，還沒有修好的時間（[2026-11-20 的回覆](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)）。所以換映像沒有用；等多久也不能設，`timeout-minutes` 從工作開始跑才算。
 - **重跑哪些。** [`rerun-ios.sh`](workflows/rerun-ios.sh) 向 GitHub 的 API 查，三項都成立才重跑：
   1. 是 PR 的 `checks-ios.yml`、第一次嘗試，執行的結果是 `failure`。被新的推送取代或有人按取消的，結果是 `cancelled`，不重跑
   2. 它的工作都是 `cancelled`，而且沒有上過任何 runner（`runner_id` 是 0）。測試失敗、跑到一半被取消的都上過 runner，不重跑
