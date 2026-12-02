@@ -2077,7 +2077,7 @@ const faceRequests = (): { previews: number; chosen: number } => ({ previews: as
  * `wanted`: the face chosen before the card proof (from the page of faces), which is the card's already, chosen once. Leaves
  * step 6 on the screen.
  */
-async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; design?: string }): Promise<void> {
+async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitText(FACES.light.name, "the row of faces", 20_000);
@@ -2101,10 +2101,32 @@ async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: 
     const now = faceRequests();
     check(now.previews === before.previews + 1 && now.chosen === before.chosen, `你的島民證明: pressing a face previews the card with it (face-preview), and chooses nothing yet (${now.previews - before.previews}, ${now.chosen - before.chosen})`);
   }
+  if (o.viaPage !== undefined) {
+    // 看全部, with the permit of the card proof just done: 用這一張 chooses the face at once, and back to 你的島民證明.
+    const f = FACES[o.viaPage];
+    emulator.tap(find((n) => n.id === "faces-all", "看全部"));
+    await waitText(say("faces.use"), "the page of faces, with a permit", 20_000);
+    {
+      shot(`faces-page-${o.name}`);
+      const s = wholeScreen();
+      shows(s, "the page of faces with a permit", [say("faces.page_title"), f.categoryName]);
+      check(![say("app_faces.use_after_check"), say("app_faces.confirm_first")].some((x) => s.includes(x)), "the page of faces with a permit: 用這一張, no card proof asked for");
+    }
+    emulator.tap(find((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
+    emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
+    await waitText(faceLine(f.name), "the line of the face picked", 20_000);
+    const picked = faceRequests();
+    press(say("faces.use"));
+    await waitText(say("faces.pick"), "你的島民證明 again, after 用這一張", 20_000);
+    check(faceRequests().chosen === picked.chosen + 1, `用這一張 chose the face, once (${faceRequests().chosen - picked.chosen})`);
+    check(wholeScreen().includes(faceLine(f.name)), `你的島民證明 after 用這一張: the card is ${f.name}`);
+  }
+  const beforeNext = faceRequests();
   press(say("common.next"));
   await waitText(say("hang.copy"), "step 6 after 你的島民證明", 20_000);
+  if (o.viaPage !== undefined) check(faceRequests().chosen === beforeNext.chosen, "下一步 after 用這一張: nothing more is chosen");
   const after = faceRequests();
-  check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1), o.pick === undefined ? "你的島民證明: nothing pressed, 下一步 chooses nothing" : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
+  check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1) + (o.viaPage === undefined ? 0 : 1), o.pick === undefined ? "你的島民證明: nothing pressed, 下一步 chooses nothing" : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
 }
 
 /**
@@ -2666,7 +2688,7 @@ try {
     date: tomorrow,
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
-  await facesStep({ name: "switch" });
+  await facesStep({ name: "switch", viaPage: "dark" });
   // Another account: the whole step 6 (not a new card), the reminder from the new day, and step 8 names the account.
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob, date: tomorrow, short: false, newCard: false });
   press(say("common.next"));
