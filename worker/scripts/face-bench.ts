@@ -1,6 +1,8 @@
 // `pnpm face-bench --dir DIR`: the bench for candidate faces of the island
 // proof card (README.md, "卡面工作台"). A maintainer's tool on this computer:
 // it listens on 127.0.0.1 only, is no part of the Worker, and writes nothing.
+// Its words are a maintainer's tool's, written here and not in design/copy/,
+// as the admin's pages are (src/admin/pages.ts).
 //
 //   pnpm face-bench --dir DIR [--port 61880]
 //
@@ -32,9 +34,9 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { type BlockContrast, CONTRAST_LEAST, WORD_BLOCKS, faceContrast } from "../src/face-check.ts";
+import { type BlockContrast, CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast } from "../src/face-check.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../src/face-list.ts";
-import { cardImagePng } from "../src/pages/card-image.ts";
+import { type WordBlock, cardImagePng } from "../src/pages/card-image.ts";
 import { type Html, html } from "../src/pages/html.ts";
 import { type CardWords, type PictureFace, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
 import { pngSize, readPng } from "../src/png-read.ts";
@@ -42,8 +44,11 @@ import { Canvas, type Pixels, png } from "../src/raster.ts";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 
-/** The accounts a card is tried with: the examples' short one, a middling one, the longest Threads has, and thirty of the widest letter. */
-export const ACCOUNTS = ["alice", "island.proof_tw", "the.longest_threads.username30", "m".repeat(30)] as const;
+/** The two accounts the contrast is measured with (face-check.ts): the examples' short one, and one of 30 characters, the longest Threads has. */
+const [SHORT, LONGEST] = CHECK_ACCOUNTS;
+
+/** The accounts a card is tried with: those two, a middling one between them, and thirty of the widest letter. */
+export const ACCOUNTS = [SHORT, "island.proof_tw", LONGEST, "m".repeat(30)] as const;
 
 /** The example's ordinal and day (design/copy/proof-page.md). */
 const ORDINAL = 128;
@@ -52,7 +57,7 @@ const SIGNED = parseDay("2026-11-06")!;
 type Ink = PictureFace["ink"];
 const INKS: readonly Ink[] = ["dark", "light"];
 const INK_NAME: Readonly<Record<Ink, string>> = { dark: "墨色字", light: "白色字" };
-const BLOCK_NAME: Readonly<Record<string, string>> = { mark: "記號", name: "島民證明", ordinal: "第幾張", signed: "日期", say: "那一句", account: "帳號" };
+const BLOCK_NAME: Readonly<Record<WordBlock, string>> = { mark: "記號", name: "島民證明", ordinal: "第幾張", signed: "日期", say: "那一句", account: "帳號" };
 
 /** A candidate: a picture of DIR as the card would have it. */
 export interface Candidate {
@@ -94,13 +99,19 @@ async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
   return png(canvas);
 }
 
-const least = (contrasts: readonly BlockContrast[]): number => Math.min(...contrasts.map((c) => c.contrast));
+export const least = (contrasts: readonly BlockContrast[]): number => Math.min(...contrasts.map((c) => c.contrast));
 
-/** What the file beside a picture says, if there is one and it says it. */
+/** What the file beside a picture says, if there is one and it says it: a file that is not JSON says nothing. */
 function beside(path: string): { ink?: Ink; shade?: boolean } {
   const file = `${path}.json`;
   if (!existsSync(file)) return {};
-  const said = JSON.parse(readFileSync(file, "utf8")) as { ink?: unknown; shade?: unknown };
+  let said: { ink?: unknown; shade?: unknown };
+  try {
+    said = JSON.parse(readFileSync(file, "utf8")) as typeof said;
+  } catch {
+    return {};
+  }
+  if (typeof said !== "object" || said === null) return {};
   return { ...(said.ink === "dark" || said.ink === "light" ? { ink: said.ink } : {}), ...(typeof said.shade === "boolean" ? { shade: said.shade } : {}) };
 }
 
@@ -154,9 +165,12 @@ const page = (title: string, body: Html): string =>
 ${body}
 </body></html>`.toString();
 
+/** A contrast as it is written: to one decimal, rounded down, so that one under the least is never written as the least. */
+const shown = (contrast: number): string => (Math.floor(contrast * 10) / 10).toFixed(1);
+
 const contrastWords = (c: Candidate): Html => {
   const l = least(c.contrasts[c.ink]);
-  return html`<span class="${l < CONTRAST_LEAST ? "faint" : ""}">${INK_NAME[c.ink]}・對比最低 ${l.toFixed(1)}${l < CONTRAST_LEAST ? "（不到 4.5）" : ""}</span>`;
+  return html`<span class="${l < CONTRAST_LEAST ? "faint" : ""}">${INK_NAME[c.ink]}・對比最低 ${shown(l)}${l < CONTRAST_LEAST ? `（不到 ${CONTRAST_LEAST}）` : ""}</span>`;
 };
 
 function wall(candidates: readonly Candidate[], refused: readonly string[], account: string): string {
@@ -178,9 +192,9 @@ function one(c: Candidate): string {
   const rows = WORD_BLOCKS.map((block) => {
     const cell = (ink: Ink): Html => {
       const found = c.contrasts[ink].find((b) => b.block === block)!;
-      return html`<td class="${found.contrast < CONTRAST_LEAST ? "faint" : ""}">${found.contrast.toFixed(1)}</td><td class="note">@${found.account}</td>`;
+      return html`<td class="${found.contrast < CONTRAST_LEAST ? "faint" : ""}">${shown(found.contrast)}</td><td class="note">@${found.account}</td>`;
     };
-    return html`<tr><td>${BLOCK_NAME[block] ?? block}</td>${cell("dark")}${cell("light")}</tr>`;
+    return html`<tr><td>${BLOCK_NAME[block]}</td>${cell("dark")}${cell("light")}</tr>`;
   });
   return page(
     c.file,
@@ -188,11 +202,11 @@ function one(c: Candidate): string {
 <h1>${c.file}</h1>
 <p class="note">${c.width} × ${c.height}${c.cut ? `，裁成卡的比例（${c.pixels.width} × ${c.pixels.height}，取中間）` : ""}。${INK_NAME[c.ink]}${c.inkChosen ? "（工作台挑的：對比比較高的那一種）" : "（旁邊的 JSON 指定的）"}，${c.shade ? "有" : "沒有"}字後面的漸層。</p>
 <h2>卡、手機寬度、小卡</h2>
-<div class="sizes"><div class="w560">${proofCard(wordsOf(ACCOUNTS[0]), { face })}</div><div class="phone">${proofCard(wordsOf(ACCOUNTS[0]), { face })}</div><div class="w220">${cardFace(face)}</div><div class="w58">${cardFace(face)}</div></div>
+<div class="sizes"><div class="w560">${proofCard(wordsOf(SHORT), { face })}</div><div class="phone">${proofCard(wordsOf(SHORT), { face })}</div><div class="w220">${cardFace(face)}</div><div class="w58">${cardFace(face)}</div></div>
 <h2>不同長度的帳號</h2>
 <div class="sizes">${ACCOUNTS.slice(1).map((a) => html`<div class="w350">${proofCard(wordsOf(a), { face })}</div>`)}</div>
 <h2>連結預覽圖（後端實際畫的，1200 × 630）</h2>
-<div class="sizes">${[ACCOUNTS[0], ACCOUNTS[2]].map((a) => html`<img class="og" src="/og.png?f=${q}&amp;account=${a}" alt="">`)}</div>
+<div class="sizes">${[SHORT, LONGEST].map((a) => html`<img class="og" src="/og.png?f=${q}&amp;account=${a}" alt="">`)}</div>
 <h2>字的對比（每一塊裡最低的那個字；上架要每一塊都到 ${CONTRAST_LEAST}）</h2>
 <table><tr><th></th><th>墨色字</th><th></th><th>白色字</th><th></th></tr>${rows}</table>
 <p class="note">量法和上架時的檢查相同（src/face-check.ts）：每個字自己蓋住的那一塊圖的平均亮度，短的帳號和 30 個字元的帳號各量一次。</p>`,
@@ -205,6 +219,13 @@ const TYPES: Readonly<Record<string, string>> = { ".css": "text/css; charset=utf
 export async function startBench(dir: string, port = 0): Promise<{ readonly url: string; readonly close: () => Promise<void> }> {
   // A candidate is read once for each state of its file (and of the file beside it).
   const read = new Map<string, { readonly stamp: string; readonly candidate: Promise<Candidate> }>();
+  /** The copy the pages show of each picture, by the picture's SHA-256: made once. */
+  const copies = new Map<string, Promise<Uint8Array>>();
+  const copyOf = (c: Candidate): Promise<Uint8Array> => {
+    let copy = copies.get(c.sha256);
+    if (copy === undefined) copies.set(c.sha256, (copy = pageCopyOf(c.pixels)));
+    return copy;
+  };
   const stampOf = (file: string): string => {
     const path = join(dir, file);
     const s = statSync(path);
@@ -234,7 +255,12 @@ export async function startBench(dir: string, port = 0): Promise<{ readonly url:
   };
   const named = async (url: URL): Promise<Candidate | null> => {
     const f = url.searchParams.get("f");
-    return f !== null && files().includes(f) ? await candidate(f) : null;
+    if (f === null || !files().includes(f)) return null;
+    try {
+      return await candidate(f);
+    } catch {
+      return null;
+    }
   };
   const accountOf = (url: URL): string => ACCOUNTS.find((a) => a === url.searchParams.get("account")) ?? ACCOUNTS[0];
 
@@ -251,41 +277,48 @@ export async function startBench(dir: string, port = 0): Promise<{ readonly url:
     if (url.pathname === "/og.png") {
       const c = await named(url);
       if (c === null) return text("no such candidate", 404);
-      return { status: 200, type: "image/png", body: await cardImagePng({ words: wordsOf(accountOf(url)), face: faceOf(c), over: "none", picture: c.pixels }) };
+      // Drawn from the copy the pages show, read again, as the Worker draws it (src/card-faces.ts, `withPicture`).
+      const picture = await readPng(await copyOf(c), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+      return { status: 200, type: "image/png", body: await cardImagePng({ words: wordsOf(accountOf(url)), face: faceOf(c), over: "none", picture }) };
     }
-    // The picture the card's markup asks for, as the site sends it: the copy the pages show.
-    const { candidates } = await all();
-    const shown = candidates.find((c) => facePicturePath(c.sha256) === url.pathname);
-    if (shown !== undefined) return { status: 200, type: "image/png", body: await pageCopyOf(shown.pixels) };
-    // The site's own style sheet and fonts.
+    // The site's own style sheet and fonts: nothing else of site/, and a URL's path has no ".." left in it.
     const type = TYPES[extname(url.pathname)];
     const path = join(SITE, url.pathname);
-    if (type !== undefined && !url.pathname.includes("..") && existsSync(path)) return { status: 200, type, body: new Uint8Array(readFileSync(path)) };
-    return text("not found", 404);
+    if (type !== undefined && existsSync(path)) return { status: 200, type, body: new Uint8Array(readFileSync(path)) };
+    // The picture the card's markup asks for, as the site sends it: the copy the pages show.
+    const { candidates } = await all();
+    const asked = candidates.find((c) => facePicturePath(c.sha256) === url.pathname);
+    if (asked === undefined) return text("not found", 404);
+    return { status: 200, type: "image/png", body: await copyOf(asked) };
   };
 
   const server: Server = createServer((req, res) => {
-    answer(new URL(req.url ?? "/", "http://127.0.0.1")).then(
-      (a) => {
-        res.writeHead(a.status, { "Content-Type": a.type, "Cache-Control": "no-store" });
-        res.end(a.body);
-      },
-      (e: unknown) => {
-        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-        res.end(String(e));
-      },
-    );
+    // A request line that is no URL's path ("//") is answered as an error, as any other failure is.
+    Promise.resolve()
+      .then(() => answer(new URL(req.url ?? "/", "http://127.0.0.1")))
+      .then(
+        (a) => {
+          res.writeHead(a.status, { "Content-Type": a.type, "Cache-Control": "no-store" });
+          res.end(a.body);
+        },
+        (e: unknown) => {
+          res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(String(e));
+        },
+      );
   });
   await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => new Promise((r) => server.close(() => r())) };
+  const { address, port: listening } = server.address() as AddressInfo;
+  return { url: `http://${address}:${listening}/`, close: () => new Promise((r) => server.close(() => r())) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: { dir: { type: "string" }, port: { type: "string", default: "61880" } } });
-  if (values.dir === undefined || !existsSync(values.dir)) {
+  const port = Number(values.port);
+  if (values.dir === undefined || !existsSync(values.dir) || !Number.isInteger(port) || port < 0 || port > 65535) {
     console.error("pnpm face-bench --dir DIR [--port 61880]: DIR is the directory of candidate pictures (PNG)");
     process.exit(2);
   }
-  const bench = await startBench(values.dir, Number(values.port));
+  const bench = await startBench(values.dir, port);
   console.log(`The bench for candidate faces: ${bench.url}  (Ctrl-C stops it)`);
 }
