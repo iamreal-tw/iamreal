@@ -1025,11 +1025,14 @@ export function startApp(o: AppOptions): void {
   /**
    * The card proof is done: the card's own page, in this tab (card-proof.md,
    * step 6, the two buttons at its end). A path, as every link to it here.
-   * Come back to, this page starts over (main.ts).
+   * By a link without a Referer: that page's count would say it was opened
+   * from this one, which tells the cardholder's visit from anyone's (ADR-0039:
+   * opening a proof page is not joined to a card proof). Come back to, this
+   * page starts over (main.ts).
    */
   function toCardPage(shortId: string): void {
     pageCounts().leave();
-    location.assign(`/${cardPath(shortId)}`);
+    el("a", { attrs: { href: `/${cardPath(shortId)}`, rel: "noreferrer" } }).click();
   }
 
   /** Everything withdrawn, and the server recorded otherwise than step 5 said: the sentence, what was recorded, then the card's page. */

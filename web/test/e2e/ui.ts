@@ -1224,6 +1224,8 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
   }
   const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState !== "loading" && location.pathname + location.search) || null`, "the card's page", 30_000);
   const sid = /^\/p\/([0-9A-Z]{10})$/.exec(landed)?.[1] ?? "";
+  // Its count would say it was opened from the card proof page (ADR-0039: not joined to a card proof).
+  check((await page.eval<string>("document.referrer")) === "", "the card's page was opened without a Referer");
   return { yourCard, nextRequests, hang, record, storage, landed, sid, ...(await cardPage(sid)) };
 }
 
@@ -3181,7 +3183,9 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   // The preview's tabs are on the platform's site by design (and resolved nothing).
   const popups = new Set(browser.requests.filter((r) => r.url.startsWith(COMPONENT + "/popupForm")).map((r) => r.sessionId));
   const previewSessions = new Set([...browser.sessions.entries()].filter(([, s]) => previews.some((p) => p.targetId === s.targetId)).map(([id]) => id));
-  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId));
+  // Nor is the card's page, a visitor's page the tab goes to when a card proof is done, with Threads' own page in its frame.
+  const ofCardPage = (r: { documentUrl: string }): boolean => r.documentUrl.startsWith(`${PAGE_ORIGIN}/p/`) || /^https:\/\/www\.threads\.com\/@[a-z0-9._]+\/embed\/$/.test(r.documentUrl);
+  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     if (r.url.startsWith("about:")) return false;
     const origin = new URL(r.url).origin;
