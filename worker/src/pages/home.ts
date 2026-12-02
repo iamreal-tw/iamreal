@@ -203,7 +203,7 @@ ${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<div><span class="who"></sp
 </ul>
 <p class="rest">還有 419 則</p>
 </div>
-<p class="caption">示意：一則貼文下面的留言，其中幾則的帳號有島民證明。貼文和留言是例子。</p>
+<p class="caption">示意：一則貼文下面的留言，其中幾則的帳號有島民證明。</p>
 </figure>
 </div>
 </section>
