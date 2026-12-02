@@ -117,10 +117,10 @@ launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行
 
 | 變數 | 意思 |
 |---|---|
-| `IAMREAL_BB` | `bb` 6.0.0 的路徑（`verifier/README.md`）。必填 |
+| `IAMREAL_BB` | `bb` 6.0.0 的路徑（`verifier/README.md`）。必填，腳本開始之前就檢查這個檔在不在：指到這份 clone 的 `node_modules` 裡的那一份時，先在 clone 裡執行一次 `pnpm install --frozen-lockfile` |
 | `ANDROID_HOME`、`JAVA_HOME` | 和建置 `android/` 時相同 |
 | `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`，測試只對這一台下指令（[`android/README.md`「模擬器」](../../android/README.md#模擬器)的第二台做法） |
-| `IAMREAL_FULL_FLOW_AVD` | 沒有設定時，`android` 那一步用已經開著的模擬器。設定之後，`ANDROID_SERIAL` 的模擬器如果沒有開著，腳本就在那個埠啟動這個 AVD（`-skin 1080x2280 -timezone Asia/Taipei -no-window`），測試結束後關閉；已經開著就直接用，結束後不關 |
+| `IAMREAL_FULL_FLOW_AVD` | 沒有設定時，`android` 那一步用已經開著的模擬器。設定之後，`ANDROID_SERIAL` 的模擬器如果沒有開著，腳本就在那個埠啟動這個 AVD（`-skin 1080x2280 -timezone Asia/Taipei -no-window -no-audio`；測試不用聲音，不帶 `-no-audio` 時模擬器開機要等 Mac 的音訊，音訊沒有回應就開不起來，[#873](https://github.com/iamreal-tw/iamreal/issues/873)），測試結束後關閉；已經開著就直接用，結束後不關 |
 | `IAMREAL_FULL_FLOW_IOS_DESTINATION` | `xcodebuild` 的 `-destination`，預設 `platform=iOS Simulator,name=iPhone 17` |
 | `IAMREAL_FULL_FLOW_LOCK` | 一道指令和它的參數，用空白分開，加在每一步的指令前面。這台電腦上的重型測試用同一把鎖輪流跑時，把取得鎖的指令寫在這裡 |
 | `IAMREAL_FULL_FLOW_LOGS` | log 目錄，預設 `~/Library/Logs/iamreal-full-flow` |
