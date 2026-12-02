@@ -23,4 +23,4 @@
 
 ## 怎麼單獨使用
 
-這個目錄是文字檔、截圖、字型、時間表和給畫卡面的人的樣板，不引用其他目錄。唯一的程式是 `fonts/subset.sh` 和它執行的 `fonts/subset.py`：字表改了之後由人手動跑，重新產生字型的子集；部署和建置都不跑它（`fonts/README.md`）。樣板由後端的 `worker/scripts/face-template.ts` 產生，卡上的字和位置改了之後由人手動跑（`face-template/README.md`）。
+這個目錄是文字檔、截圖、字型、時間表和給畫卡面的人的樣板，不引用其他目錄。程式只有 `fonts/subset.sh` 和它執行的 `fonts/subset.py`：字表改了之後由人手動跑 `fonts/subset.sh`，重新產生字型的子集；部署和建置都不跑它們（`fonts/README.md`）。樣板由後端的 `worker/scripts/face-template.ts` 產生，卡上的字和位置改了之後由人手動跑（`face-template/README.md`）。
