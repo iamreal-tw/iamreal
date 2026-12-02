@@ -968,7 +968,7 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 
 - 清冊由 Worker 的排程從假的內政部鏡像進 R2 的模擬。測試的建置從自己的網域拿清冊，而 Worker 沒有把清冊送給人的路由，所以測試在 Worker 前面起一個小的服務扮演資料網域（[`web/test/e2e/worker-site.ts`](../web/test/e2e/worker-site.ts)）：`/crl/…`、`/proof-log/…` 從 R2 的模擬讀（只讀），其他請求原樣交給 Worker。
 - Worker 測試專用建置的時鐘設了就不走。要讓後端的時鐘和頁面的一起走時，那個小服務在每個交給 Worker 的請求之前把它設成這台電腦的時間加上一段固定的時間（`setClockAhead`）。
-- 它們用固定的埠 61171（假的元件），一次只能跑一套。
+- 三套測試用到的埠都由系統分配：Worker、它前面的小服務、假的內政部和假的元件各自的埠，以及 Chrome 的除錯埠。所以不同工作樹裡的測試可以同時跑。同一個工作樹裡，同一套一次只跑一份：每一套的建置和輸出寫在 `web/test-output/` 裡各自固定的位置，開始時會清空或覆寫。
 - 三套都在 CI 的 `browser` 工作裡（`.github/workflows/checks-browser.yml`），`worker/` 有改的 PR 會跑；前兩套在 `CONTRIBUTING.md`「完成的定義」的清單上。
 
 ## app 網域
@@ -1033,7 +1033,7 @@ ADR-0040「Consequences」：正式 app 改認 `app.iamreal.tw`，所以
 後端認哪些發證金鑰、去哪裡抓內政部的清冊、現在幾點，都寫在程式裡，不是設定值（ADR-0028）：設定寫錯，不會讓後端收下假卡片簽的東西。
 
 - [`src/target.ts`](src/target.ts) 是部署用的那一份：內政部的兩把發證金鑰（[`src/issuers.ts`](src/issuers.ts)，測試拿 `spec/vectors/issuers.json` 核對）、內政部的兩個清冊網址（和 [`crl/README.md`](../crl/README.md) 寫的相同）、真的時鐘。其他程式用 `#target` 這個名字引用它（`package.json` 的 `imports`）。
-- [`test-build/`](test-build) 是測試專用的建置換上的那一份：`target.ts` 是測試當場產生的發證金鑰、假的內政部的網址、可以調的時鐘；`index.ts` 是進入點，在 Worker 前面多一個調時鐘的開關 `PUT /__test/clock`，和三個常設的入口，各測一件 `records` 看不到或到不了的事：
+- [`test-build/`](test-build) 是測試專用的建置換上的那一份：`target.ts` 是測試當場產生的發證金鑰、假的內政部的網址、可以調的時鐘；`index.ts` 是進入點。它收到請求時，先讀完整個 body，再交給 Worker：如果 Worker 沒有讀 body 就回應，本機的 workerd 可能會關閉自己和 wrangler 的 proxy 之間的連線，使這個請求或下一個請求失敗（[#841](https://github.com/iamreal-tw/iamreal/issues/841)）。`index.ts` 也在 Worker 前面多一個調時鐘的開關 `PUT /__test/clock`，和三個常設的入口，各測一件 `records` 看不到或到不了的事：
   - `POST /__test/verify` 讓測試直接呼叫驗證證明，呼叫的就是 `src/in-worker.ts` 的 `proofVerifier`，沒有換掉任何一部分。`records` 到不了的：和原生的 `bb verify` 逐案比對的 1,128 案，大多是任何一筆紀錄都帶不出來的公開輸入。
   - `GET /__test/newest-crls` 讓測試看得到證明紀錄的 Durable Object 存著的最新清冊，呼叫的就是 `src/proof-log.ts` 的 `newestCrls`。`records` 看不到的：清冊鏡像的測試比的是 Durable Object 拿到哪幾份的編號和日期，`records` 只回收或不收。
   - `PUT /__test/proof-log/card` 照給的內容寫卡片狀態表的一列。`records` 寫不出來的：紀錄規則不會留下的狀態。只用來寫這種狀態：壞掉的（`card-state` 要回 `500`），和少了平台表裡某個平台的名額的（平台加進表之前寫的）。唯一的例外是壞掉的那些案例的起點：每個壞掉的狀態都是從同一個好的狀態改一項來的，那個好的狀態也用這個入口寫一次，確認它本身讀得過。其他規則會留下的狀態，測試一律用真的送出（`POST /api/v1/records`）寫。
@@ -1456,7 +1456,7 @@ Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根�
 
 | 測試要做的事 | 用法 |
 |---|---|
-| 送 HTTP 請求 | `worker.fetch("/路徑")`：每個請求開一條新的連線，不重用 workerd 可能已經關掉的連線（[#809](https://github.com/iamreal-tw/iamreal/issues/809)）。轉址到同一個 origin 時，照 `fetch` 的規則跟過去；轉址到別的 origin 時丟出錯誤，要帶 `redirect: "manual"` 才會收到 `3xx` 的回應。Worker 沒有接住的例外，也在這裡丟出。也可以對 `worker.url` 用一般的 `fetch` |
+| 送 HTTP 請求 | `worker.fetch("/路徑")`。`worker.fetch` 只重用閒置不到 1 秒的連線，避免用 workerd 已經關閉的連線送出請求（[#809](https://github.com/iamreal-tw/iamreal/issues/809)）。Worker 回應轉址到同一個 origin 時，`worker.fetch` 照 `fetch` 的規則跟隨轉址；轉址到別的 origin 時，`worker.fetch` 丟出錯誤。要收到轉址的 `3xx` 回應本身，兩種情況都要帶 `redirect: "manual"`。Worker 沒有接住例外時，`worker.fetch` 收到的是 `500` 的回應，不會丟出錯誤。也可以對 `worker.url` 用一般的 `fetch` |
 | 觸發排程 | `worker.runSchedule()`，回傳 `outcome`（`ok` 或 `exception`） |
 | 讀 R2 的模擬裡寫出來的檔案 | `worker.files("crl/")`：檔名、內容、`Cache-Control`、寫入時間；清冊差異檔也在裡面（`crl/patches/`），只要原檔和索引時濾掉 |
 | 調時鐘 | `worker.setClock(new Date("…"))` |
@@ -1473,7 +1473,9 @@ Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根�
 | 換發證金鑰 | `startWorker({ issuers: [G2, G3] })`，預設是測試自己的兩把 |
 | 重啟證明紀錄的 Durable Object | `worker.proofLog.restart()`：記憶體裡的東西丟掉，存著的留著 |
 | 清空測試的證明紀錄之後，被換掉的那個物件 | `worker.clearedProofLog(原本的名稱)`：`.restart()` 讓它重新啟動（部署會做的事），`.runAlarm()` 讓它的 alarm 響，`.hasAlarm()` 看它還有沒有設 alarm。`worker.proofLog` 的每一項問的都是設定現在指的那個物件 |
-| 跑 Durable Object 的 alarm、看它設在多久之後 | `worker.proofLog.runAlarm()`、`worker.proofLog.alarmInMs()` |
+| 跑 Durable Object 的 alarm、看 alarm 還有多久會響 | `worker.proofLog.runAlarm()`、`worker.proofLog.alarmInMs()` |
+| 確認 Durable Object 把 alarm 設在多久之後 | `worker.proofLog.alarmWait()`：回傳 `{ least, most }`，物件設 alarm 時要等的時間在兩者之間。呼叫 `setClock` 之後，測試的時鐘停在那個時間，alarm 則照真的時鐘走，所以 `alarmInMs()` 的值會隨測試花掉的時間變小。如果測試拿這個值和固定的下限比較，在慢的機器上就可能失敗（[#841](https://github.com/iamreal-tw/iamreal/issues/841)）。`alarmWait()` 把上一次呼叫 `setClock` 之後經過的時間算進去，只適用於那次呼叫之後才設的 alarm |
+| 測試照 IP 的限流 | 送請求之前先 `await minuteWithRoom()`：本機的 workerd 照真的時鐘每分鐘重新計數。這一分鐘剩不到 10 秒時，這個函式會等到下一分鐘開始。只要測試的請求在 10 秒內送完，計數就不會在途中歸零 |
 | 要一個題目 | `worker.issueChallenge()`；`worker.issueChallenge(十六進位的 16 個位元組)` 指定題目的亂數那一段 |
 | 換 `records` 用的驗證器 | `worker.setVerifier("stand-in")`、`("real")` |
 | 送出一筆、看卡片現況、發一份清冊、換一份空的證明紀錄 | [`test/records.ts`](test/records.ts) 的 `sub`、`submit`、`mustSubmit`、`wantError`、`cardState`、`publishCrl`、`day`、`freshProofLog` |

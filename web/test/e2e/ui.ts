@@ -14,8 +14,9 @@
 //    (vite.config.ts) as the files of its card proof page (Static Assets).
 //    A small server in front of it stands in the place of the data domain:
 //    it sends the CRL archive from the Worker's bucket, read-only.
-// 3. Runs a fake component (fake-component.ts) on localhost:61171, the
-//    test build's component address.
+// 3. Runs a fake component (fake-component.ts) on localhost, on a port the
+//    system gives, before the page is built: the test build's component
+//    address. Two runs at once, each in its own worktree, share no port.
 // 4. Clicks through the eight steps like a cardholder (real mouse events,
 //    cdp.ts; design/copy/card-proof.md): one card proof handles the card's
 //    whole list of accounts (ADR-0017). With one card: a first declaration
@@ -104,9 +105,6 @@ const repo = join(web, "..");
 const out = join(web, "test-output", "ui");
 const BB = process.env.IAMREAL_BB;
 if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
-/** The test build's component address (a port other than the real component's 61161). */
-const COMPONENT_PORT = 61171;
-const COMPONENT = `http://localhost:${COMPONENT_PORT}`;
 const PIN = "834271";
 /** The test log's scope string: the first signature signs it (protocol/src/scope.ts). */
 const SCOPE = scopeOf("test");
@@ -231,6 +229,10 @@ point[31] = 1;
 point[63] = 2;
 writeFileSync(join(crsDir, "bn254_g1.dat"), point);
 
+// 3. The component, before the page: its address goes into the page's build.
+const component = new FakeComponent();
+const COMPONENT = await component.start();
+
 console.log("building the page (mode test)");
 const dist = join(out, "dist");
 await build({
@@ -291,11 +293,6 @@ await mirror();
 const PAGE_ORIGIN = site.origin;
 // The card proof page is at /proof, its files under /proof/ (vite.config.ts `base`, worker/README.md).
 const PAGE = `${PAGE_ORIGIN}/proof`;
-
-// 3. The component -------------------------------------------------------------
-
-const component = new FakeComponent();
-await component.start(COMPONENT_PORT);
 
 // 4. The screens -------------------------------------------------------------
 
@@ -3240,8 +3237,10 @@ await tryStep("a page on another site opens this page (Cross-Origin-Opener-Polic
     check(await ours.eval<boolean>("crossOriginIsolated"), "opened by another site: the page is cross-origin isolated");
     // 2. The page has no opener.
     check(await ours.eval<boolean>("window.opener === null"), "opened by another site: the page's window.opener is null");
-    // 3. The opener's handle on the page is cut.
-    check(await opener.eval<boolean>("window.w.closed === true"), "the other site's handle on the page is closed");
+    // 3. The opener's handle on the page is cut. Chrome tells the opener a moment after the page is there, so this
+    // waits for it; without Cross-Origin-Opener-Policy it never comes.
+    const cut = await opener.waitFor<boolean>("window.w.closed === true", "the handle to close", 10_000).catch(() => false);
+    check(cut, "the other site's handle on the page is closed");
 
     // 4 and 5. The page reads the card through the component's window; while
     // that window waits for the card, the other site opens a window by its

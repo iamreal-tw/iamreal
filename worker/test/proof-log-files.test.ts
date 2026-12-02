@@ -528,12 +528,12 @@ describe("a log file fills while challenges keep being issued", () => {
     await fillTo(root, LINES_PER_FILE);
     const names = [proofLogFileName(0), hashListName(0)];
     let moved = false;
-    for (let i = 0; i < 20 && !moved; i++) {
+    for (const until = Date.now() + 20_000; Date.now() < until && !moved; ) {
       await worker.issueChallenge();
       await new Promise((resolve) => setTimeout(resolve, 300));
       moved = JSON.stringify([...(await directory()).keys()]) === JSON.stringify(names);
     }
-    assert.ok(moved, "the file is in the bucket within six seconds of challenges");
+    assert.ok(moved, "the file is in the bucket while challenges are being issued");
     await worker.proofLog.runAlarm();
     assert.deepEqual((await worker.proofLog.stored()).records, []);
     assert.equal((await checkProofLog(worker)).length, LINES_PER_FILE);

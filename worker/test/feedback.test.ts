@@ -9,7 +9,7 @@
 // The tests pin what an object holds, exactly: a member more is a failure.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { type TestWorker, startWorker } from "./harness.ts";
+import { type TestWorker, minuteWithRoom, startWorker } from "./harness.ts";
 import { FEEDBACK_FILE, checkFromOutside } from "./outside-check.ts";
 import type { Reader } from "./site-check.ts";
 import { START, freshProofLog } from "./records.ts";
@@ -355,6 +355,7 @@ describe("the per-IP limit of feedback", () => {
     const limited = await startWorker({ rateLimits: { RATE_FEEDBACK: 2 } });
     try {
       await limited.setClock(time);
+      await minuteWithRoom();
       const post = (path: string, body: unknown) => limited.fetch(path, { method: "POST", body: JSON.stringify(body), headers: { "CF-Connecting-IP": "203.0.113.77" } });
       assert.equal((await post("/api/v1/feedback", { message: "1" })).status, 204);
       assert.equal((await post("/api/v1/feedback", { message: "2" })).status, 204);

@@ -213,6 +213,27 @@ final class KeptProofs {
         return .kept
     }
 
+    /// The kept card's records dated today and the limit of a day, asked
+    /// of `card-page` (the page of faces tells them before a card is read,
+    /// #736, 定了的, 23). Nothing kept changes: the island proof kept is
+    /// updated only at the three times of #736, 定了的, 6. Nil when they
+    /// could not be had.
+    func askToday() async -> (proofs: Int, limit: Int)? {
+        guard let kept = proof, let backend, let body = try? await backend.cardPage(shortID: kept.shortID) else { return nil }
+        return Self.today(body, ordinal: kept.ordinal)
+    }
+
+    /// `proofs_today` of the card of `ordinal` (with none, of the only card), and `daily_limit`, in `card-page`'s answer; nil when either is not there.
+    static func today(_ body: Data, ordinal: Int?) -> (proofs: Int, limit: Int)? {
+        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let limit = answer["daily_limit"] as? Int, limit > 0,
+              let cards = answer["cards"] as? [[String: Any]],
+              let card = ordinal.map({ ordinal in cards.first { $0["ordinal"] as? Int == ordinal } }) ?? (cards.count == 1 ? cards.first : nil),
+              let proofs = card["proofs_today"] as? Int, proofs >= 0
+        else { return nil }
+        return (proofs, limit)
+    }
+
     /// One card of `card-page`'s answer.
     struct Card: Equatable {
         var account: String
