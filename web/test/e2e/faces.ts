@@ -1,9 +1,10 @@
 // Your island proof (step 6) comes up before its faces do. When the list of
 // faces and the card's face have been answered, the page draws the row of
-// faces above 分享到 Threads and 下一步, which moves both down, and makes the
-// share link anew. A click is sent to the place its element was at
-// (cdp.ts), so one sent before that can land on nothing (#864): a test waits
-// for the faces before it presses anything there.
+// faces, or with no face listed the sentence in its place, above
+// 分享到 Threads and 下一步, which moves both down, and makes the share link
+// anew. A click is sent to the place its element was at (cdp.ts), so one sent
+// before that can land on nothing (#864): a test waits for the faces before
+// it presses anything there.
 import type { Page } from "./cdp.ts";
 
 /** Waits until your island proof (or the page of faces) has its list of faces and the big card drawn: nothing on it moves after that. */
