@@ -1,0 +1,272 @@
+package tw.iamreal.app.home
+
+import org.json.JSONException
+import org.json.JSONObject
+import tw.iamreal.app.backend.ServerException
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+
+/**
+ * The island proof the phone keeps (ADR-0016, "app 在手機上留下什麼"): what its page shows to anyone, and nothing
+ * else. [account] is the account on Threads without the @; [ordinal] the card's (null when the server's answer had
+ * none); [lastCardProof] the date of the card's last card proof; [face] the face it is drawn with, null for the one
+ * the server draws itself or when not known yet; [cardImageVersion] the version of its link preview, for the link
+ * that is shared (`?v=`).
+ */
+data class KeptProof(
+    val shortId: String,
+    val account: String,
+    val ordinal: Long?,
+    val lastCardProof: LocalDate,
+    val face: KeptFace?,
+    val cardImageVersion: String?,
+)
+
+/** A face of the list as `card-page` names it: its code, name and credit. */
+data class KeptFace(val code: String, val name: String, val credit: String)
+
+/**
+ * What a card proof done on this phone got: the card's short ID, the account it declares on Threads now (null when it
+ * declares none: everything was withdrawn), the ordinal and the version of the link preview from the server's answer,
+ * and the date of the record (`YYYY-MM-DD`).
+ */
+data class Got(val shortId: String, val account: String?, val ordinal: Long?, val date: String, val cardImageVersion: String?)
+
+/** Where it is kept: a few values, and the card's image. Both outside the system's backups (AndroidManifest.xml). */
+interface KeptStorage {
+    fun read(): Map<String, String>
+
+    /** Replaces everything with [values]; empty deletes it all, and leaves nothing behind. */
+    fun write(values: Map<String, String>)
+
+    fun readImage(): ByteArray?
+
+    /** Replaces the image; null deletes it. Throws [java.io.IOException] when it could not be written, and the image there stays. */
+    fun writeImage(bytes: ByteArray?)
+}
+
+/** The two requests that carry the short ID, in their bodies (docs/api/card-proof.md, `card-page`, `card-image`). */
+interface CardPages {
+    /** `POST /api/v1/card-page`: the body of the answer. */
+    fun cardPage(shortId: String): ByteArray
+
+    /** `POST /api/v1/card-image`: the PNG. */
+    fun cardImage(shortId: String, ordinal: Long): ByteArray
+}
+
+/** What pulling down did: replaced what is kept, deleted it (the server has no such card), or nothing (no answer that could be used). */
+enum class Refreshed { KEPT, GONE, FAILED }
+
+/**
+ * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
+ * asked for then ([afterCardProof]); asked for again only when the cardholder pulls down ([refresh]); forgotten from the
+ * settings ([forget]). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
+ * thread, except [kept] and [image].
+ *
+ * Nothing kept here goes into the counts (spec/counts.md): with the card proof device ID, a short ID that does not
+ * change would join a phone's counts of a month ago to today's (ADR-0039, "不動的線").
+ */
+class KeptProofs(private val storage: KeptStorage, private val pages: CardPages) {
+    @Volatile
+    var kept: KeptProof? = read(storage.read())
+        private set
+
+    private var imageRead = false
+    private var imageBytes: ByteArray? = null
+
+    /** The card's image, read from the storage the first time it is asked for: not on the thread that draws the screen. */
+    val image: ByteArray?
+        @Synchronized get() {
+            if (!imageRead) {
+                imageBytes = if (kept == null) null else storage.readImage()
+                imageRead = true
+            }
+            return imageBytes
+        }
+
+    /** The version of the link preview [image] was drawn for. */
+    private var imageVersion: String? = storage.read()[IMAGE_VERSION]
+
+    /** Changed by every keep and forget: an answer to a request sent before is not written over them. */
+    private var generation = 0
+
+    /** A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. */
+    @Synchronized
+    fun keep(got: Got) {
+        generation++
+        val account = got.account
+        val date = parseDate(got.date)
+        if (account == null || date == null) return clear()
+        val before = kept
+        // The same card keeps its face and its image until the server says otherwise; another card's go.
+        val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
+        if (!same) clear()
+        write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion), if (same) imageVersion else null)
+    }
+
+    /**
+     * The card's image for the version kept, when the image there is of another version or there is none: the image of
+     * its link preview, drawn by the server. Not asked without an ordinal (several cards may have the short ID). Nothing
+     * is changed when it does not come.
+     */
+    fun fillImage() {
+        val (p, at) = synchronized(this) {
+            val p = kept ?: return
+            if (image != null && imageVersion == p.cardImageVersion) return
+            p to generation
+        }
+        val ordinal = p.ordinal ?: return
+        val png = try {
+            pages.cardImage(p.shortId, ordinal)
+        } catch (e: ServerException) {
+            return
+        }
+        if (!isPng(png)) return
+        synchronized(this) {
+            if (generation != at) return
+            try {
+                storage.writeImage(png)
+            } catch (e: java.io.IOException) {
+                return
+            }
+            imageBytes = png
+            imageRead = true
+            write(p, p.cardImageVersion)
+        }
+    }
+
+    /**
+     * Pulled down: `card-page` for the short ID kept. Its card of the same ordinal replaces what is kept (and its image,
+     * when its version changed); with none, or the server having no card page for it, everything kept is deleted. An
+     * answer that does not come, or cannot be read, changes nothing.
+     */
+    fun refresh(): Refreshed {
+        val (p, at) = synchronized(this) { (kept ?: return Refreshed.GONE) to generation }
+        val answer = try {
+            pages.cardPage(p.shortId)
+        } catch (e: ServerException) {
+            if (e.status == 404 && e.code == "proof_unknown") return gone(at)
+            return Refreshed.FAILED
+        }
+        val cards = readCards(answer) ?: return Refreshed.FAILED
+        // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
+        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return Refreshed.FAILED else cards.singleOrNull()
+        if (card == null) return gone(at)
+        val account = card.account ?: return gone(at)
+        synchronized(this) {
+            if (generation != at) return Refreshed.FAILED
+            write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion), imageVersion)
+        }
+        fillImage()
+        return Refreshed.KEPT
+    }
+
+    /**
+     * Right after [keep], in the background: what the server says of the card now (as [refresh]: its face, and the image
+     * of its version). Without an answer that can be used, the image of the version the card proof's answer gave.
+     */
+    fun afterCardProof(): Refreshed = refresh().also { if (it == Refreshed.FAILED) fillImage() }
+
+    /** "讓這支手機忘記這張島民證明": nothing of it is left on the phone. */
+    @Synchronized
+    fun forget() {
+        generation++
+        clear()
+    }
+
+    @Synchronized
+    private fun gone(at: Int): Refreshed {
+        if (generation == at) {
+            generation++
+            clear()
+        }
+        return Refreshed.GONE
+    }
+
+    private fun clear() {
+        try {
+            storage.writeImage(null)
+        } catch (e: java.io.IOException) {
+            // Deleting does not throw; nothing else is written over it.
+        }
+        storage.write(emptyMap())
+        kept = null
+        imageBytes = null
+        imageRead = true
+        imageVersion = null
+    }
+
+    private fun write(p: KeptProof, imageVersion: String?) {
+        storage.write(
+            buildMap {
+                put(SHORT_ID, p.shortId)
+                put(ACCOUNT, p.account)
+                p.ordinal?.let { put(ORDINAL, it.toString()) }
+                put(LAST_CARD_PROOF, p.lastCardProof.toString())
+                p.face?.let {
+                    put(FACE_CODE, it.code)
+                    put(FACE_NAME, it.name)
+                    put(FACE_CREDIT, it.credit)
+                }
+                p.cardImageVersion?.let { put(CARD_IMAGE_VERSION, it) }
+                imageVersion?.let { put(IMAGE_VERSION, it) }
+            },
+        )
+        kept = p
+        this.imageVersion = imageVersion
+    }
+
+    /** A card of `card-page`'s answer: null account for one that declares none on Threads. */
+    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?)
+
+    /** The cards of `card-page`'s answer; null when it cannot be read whole. A field the app does not know is left alone. */
+    private fun readCards(body: ByteArray): List<Card>? = try {
+        val list = JSONObject(String(body, Charsets.UTF_8)).getJSONArray("cards")
+        (0 until list.length()).map { i ->
+            val c = list.getJSONObject(i)
+            val account = if (c.isNull("account")) null else c.getString("account").also { require(isAccount(it)) }
+            val face = if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }
+            val version = if (c.isNull("card_image_version")) null else c.getString("card_image_version").also { require(isVersion(it)) }
+            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version)
+        }
+    } catch (e: JSONException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    private companion object {
+        const val SHORT_ID = "short_id"
+        const val ACCOUNT = "account"
+        const val ORDINAL = "ordinal"
+        const val LAST_CARD_PROOF = "last_card_proof"
+        const val FACE_CODE = "face_code"
+        const val FACE_NAME = "face_name"
+        const val FACE_CREDIT = "face_credit"
+        const val CARD_IMAGE_VERSION = "card_image_version"
+        const val IMAGE_VERSION = "image_version"
+
+        val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
+
+        fun isPng(bytes: ByteArray): Boolean = bytes.size > PNG.size && PNG.indices.all { bytes[it] == PNG[it] }
+
+        /** An account on Threads as the server writes it: 1 to 30 of letters, digits, `.` and `_`. */
+        fun isAccount(s: String): Boolean = s.length in 1..30 && s.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '_' }
+
+        fun isVersion(s: String): Boolean = s.length in 1..64 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+        fun parseDate(s: String): LocalDate? = try {
+            if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) LocalDate.parse(s) else null
+        } catch (e: DateTimeParseException) {
+            null
+        }
+
+        fun read(values: Map<String, String>): KeptProof? {
+            val shortId = values[SHORT_ID] ?: return null
+            val account = values[ACCOUNT] ?: return null
+            val date = values[LAST_CARD_PROOF]?.let(::parseDate) ?: return null
+            val face = values[FACE_CODE]?.let { KeptFace(it, values[FACE_NAME] ?: "", values[FACE_CREDIT] ?: "") }
+            return KeptProof(shortId, account, values[ORDINAL]?.toLongOrNull(), date, face, values[CARD_IMAGE_VERSION])
+        }
+    }
+}

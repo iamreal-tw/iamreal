@@ -18,7 +18,7 @@ struct Screens {
     var storePage = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
-    private static let store = "App Store"
+    static let store = "App Store"
 
     typealias Flow = CardProofFlow
 
@@ -38,7 +38,7 @@ struct Screens {
     // Step 1: before starting ------------------------------------------------------------------
 
     /// The way to the app's page in the store; none in a build that opens no such page (the development build, AppEnvironment).
-    private var update: Button? {
+    var update: Button? {
         storePage ? Button(label: copy("app_before.update", ["store": Self.store]), action: .openStore) : nil
     }
 
@@ -73,49 +73,7 @@ struct Screens {
             settings: settingsButton)
     }
 
-    /// `notice`: on top, when the app was opened from the reminder.
-    /// `paused`: the maintainer stopped taking card proofs, as the server's
-    /// config said: said in place of common.next (card-proof.md, step 1).
-    /// `updateFrom`: the day from which this version can no longer do a
-    /// card proof, for a build older than the server's lowest: said above
-    /// everything, and a card proof goes on as usual. `idle`: the card
-    /// proof came back here after five minutes. `busy`: the server turned
-    /// the start away as too many: said right above common.next, which
-    /// stays (card-proof.md, step 1, 人太多的時候). `starting`: common.next
-    /// was pressed and the server has not answered yet.
-    func before(notice: Notice? = nil, paused: Bool = false, updateFrom: String? = nil, idle: Bool = false, busy: Bool = false, starting: Bool = false) -> Screen {
-        // The lowest version first, above the reminder's note too.
-        var warnings: [Notice] = []
-        if let updateFrom {
-            warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
-        }
-        if idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil)) }
-        // No platform table yet: by the platforms the app has its own definition of.
-        var blocks: [Block] = [
-            .title(copy("before.title")),
-            .text(copy("before.prepare_card")),
-            .text(copy("before.citizens_only")),
-        ]
-        // One platform: what the proof says and that it is public is step 5's to say.
-        if Platform.known.count != 1 {
-            blocks += [.text(copy("before.one_proof")), .strong(copy("before.listed_together"))]
-        }
-        // Under common.next, as on the web and Android (card-proof.md, step 1): they can be skipped.
-        let questions: [Block] = [
-            .question(copy("before.why_physical"), [.text(copy("before.why_physical_card")), .text(copy("before.why_physical_mobile"))]),
-            // The two ways out of the card proof's screens: a person without a card cannot go on (card-proof.md, step 1).
-            .question(copy("before.how_to_get"), [
-                .text(copy("before.how_to_get_counter")),
-                .button(Button(label: copy("before.find_office"), action: .findOffice), main: false),
-                .action(Button(label: copy("before.how_to_get_moica"), action: .howToApply)),
-            ]),
-        ]
-        if paused { return Screen(step: 1, blocks: blocks + [.message(copy("before.paused"))] + questions, warnings: warnings, notice: notice, settings: settingsButton) }
-        if busy { blocks.append(.message(copy("before.busy"))) }
-        return Screen(step: 1, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .start, enabled: !starting)], under: questions, warnings: warnings, notice: notice, settings: settingsButton)
-    }
-
-    private var settingsButton: Button { Button(label: appCopy("settings.open"), action: .openSettings) }
+    var settingsButton: Button { Button(label: appCopy("settings.open"), action: .openSettings) }
 
     // The two lists ----------------------------------------------------------------
 
@@ -430,7 +388,6 @@ struct Screens {
     /// `demoPlaying`, `demoPlayed` as for step 6.
     func hangFromLimit(_ status: Flow.CardStatus, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let blocks = hangWhole(Self.hangable(status), shortID: status.shortID, single: Self.onePlatform(status), copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-            + hungYet
         return Screen(
             step: 4, inSteps: false, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: copy("accounts.restart"), action: .restart)],
@@ -691,44 +648,21 @@ struct Screens {
         return .linked(before, Button(label: copy("done.open_proof"), action: .openProof), after)
     }
 
-    /// Step 6 asks only whether the link is still there (card-proof.md,
-    /// step 6, the short one): a card proof again, with one platform,
-    /// recorded as step 5 said.
-    func hangIsShort(_ done: Flow.Done, single: String?) -> Bool {
-        single != nil && !done.accounts.isEmpty && !done.firstRecord && done.answer.mismatches.isEmpty && recordedUnchanged(done)
-    }
-
-    /// Step 6: the link to the card's page, to put on the profile
-    /// (card-proof.md, step 6 and its "app"). `single`: the one platform's
-    /// name, as step 5 decided it. `copied`: the link was copied. `whole`:
-    /// the whole step also where the short one would do ("重新放上連結"
-    /// was pressed), with 上一步 back to the short one. The same parts as the web page's, but for
-    /// what only the page has: the QR code, and "現在可以拔出卡片。" (the
-    /// panel said the card can be taken away when it signed). In the
-    /// order of the page a phone opens to hang it: the link, the two
-    /// buttons side by side, the demonstration, the four steps.
-    /// `demoPlaying`: the demonstration is playing; `demoPlayed`: it has
-    /// played in this card proof.
-    func hang(_ done: Flow.Done, single: String?, copied: Bool, whole: Bool = false, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+    /// Step 6: put the link on the profile, two things (card-proof.md,
+    /// step 6 and its "app"): copy the link, and paste it on Threads.
+    /// `single`: the one platform's name, as step 5 decided it. `copied`:
+    /// the link was copied. The same screen for every card proof that
+    /// leaves an account: no short one for a card proof again (#739). The
+    /// web page's parts but the QR code and its sentence in one line.
+    /// Nothing checks that the link is on the profile (ADR-0003): 我放好了
+    /// and 之後再放 both go on. `demoPlaying`: the demonstration is
+    /// playing; `demoPlayed`: it has played in this card proof.
+    func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let kinds = done.answer.kinds
-        let link = Block.link(address(done.shortID))
         var blocks = mismatch(done)
-        blocks.append(.text(copy("done.recorded_on", ["date": done.date])))
         if kinds == nil { blocks.append(.text(copy("done.kinds_unreadable"))) }
-        if !whole, hangIsShort(done, single: single), let single {
-            blocks += [
-                .title(copy("hang.still_there_single", ["platform": single])),
-                link,
-                openingTheProof("hang.look"),
-                .text(copy("hang.why_single")),
-            ]
-            return Screen(
-                step: 6, blocks: blocks,
-                buttons: [Button(label: copy("hang.rehang"), action: .rehang), Button(label: copy("common.next"), action: .toRemind)])
-        }
         blocks += hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-        // A new card's new link, a withdrawn account's link, the other cards that declare an account.
-        if done.firstRecord { blocks.append(.small(copy("hang.new_card"))) }
+        // The rare cases: a withdrawn account's link, the other cards that declare an account.
         let withdrew = kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
         if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
         blocks += (kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
@@ -736,46 +670,48 @@ struct Screens {
                 ? Platform.handle(kind.platform, kind.username) : kind.username
             return Block.small(copy("done.other_cards", ["account": account]))
         }
-        blocks += hungYet
         blocks += record(done, single: single)
-        // Reached from the short one by "重新放上連結": back to it, beside the way on (card-proof.md, step 6, the short one).
-        let back = whole && hangIsShort(done, single: single) ? [Button(label: copy("common.back"), action: .back)] : []
-        // One main button a screen (design/DESIGN.md): copying the link, here.
-        return Screen(step: 6, blocks: blocks, buttons: back + [Button(label: copy("common.next"), action: .toRemind)], mainButton: false)
+        return Screen(
+            step: 6, blocks: blocks,
+            buttons: [Button(label: copy("hang.hung"), action: .toRemind)],
+            links: [Button(label: copy("hang.later"), action: .toRemind)])
     }
 
     /// The card's page, as the screens write it: without the scheme.
     private func address(_ shortID: String) -> String { "\(host)/p/\(shortID)" }
 
-    /// How to tell the link is on the profile: under the whole of step 6.
-    private var hungYet: [Block] { [openingTheProof("done.hung"), .text(copy("done.hung_done"))] }
-
-    /// The whole of step 6 from its title to its four steps, for
-    /// `accounts` on platforms the app knows and the card's page
-    /// (card-proof.md, step 6, app): the title, why, the link, copying it
-    /// and beside it the public page of each account, the demonstration,
-    /// the four steps. Step 6's, and 重新放上連結's of step 4 on a day
-    /// with 3 records.
-    private func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
+    /// Step 6 from its title to its second thing, for `accounts` on
+    /// platforms the app knows and the card's page (card-proof.md, step 6,
+    /// app): the title, why; 1, the link and copying it; 2, the
+    /// demonstration, the line under it that follows it, and the public
+    /// page of each account. Step 6's, and 重新放上連結's of step 4 on a
+    /// day with 3 records.
+    func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
         var blocks: [Block] = [
             .title(single.map { copy("hang.title_single", ["platform": $0]) } ?? copy("hang.title")),
             .text(single != nil ? copy("hang.why_single") : copy("done.anyone")),
+            .part(1, copy("hang.copy")),
             .link(address(shortID)),
+            .button(Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink), main: false),
+            .part(2, copy("hang.part_paste", ["platform": single ?? Platform.threads.name])),
         ]
-        // Copying the link, and beside it the public page of each account of the card on a platform the app
-        // knows: the order of the demonstration's first screen, which is this one.
-        let profiles = accounts.compactMap { account in
-            Platform.of(account.platform).map { platform in
-                // The short words, so that the two fit side by side; VoiceOver reads whose profile it opens.
-                Button(
-                    label: copy("hang.open_threads", ["platform": platform.name]),
-                    action: .openProfile(account.platform),
-                    spoken: copy("done.open_profile", ["account": Platform.handle(account.platform, account.username), "platform": platform.name]))
-            }
+        if let demo = hangDemo(accounts, shortID: shortID, playing: demoPlaying, played: demoPlayed) {
+            blocks.append(.demo(demo))
+            blocks.append(.demoLine([
+                copy("hang.demo_buttons", ["platform": Platform.threads.name]),
+                copy("done.step_edit"), copy("done.step_link"), copy("done.step_add"), copy("done.step_paste"),
+                copy("hang.demo_result"),
+            ]))
         }
-        blocks.append(.sideBySide([Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink)] + profiles))
-        if let demo = hangDemo(accounts, shortID: shortID, playing: demoPlaying, played: demoPlayed) { blocks.append(.demo(demo)) }
-        blocks.append(.steps([copy("done.step_edit"), copy("done.step_link"), copy("done.step_add"), copy("done.step_paste")]))
+        // The public page of each account of the card on a platform the app knows: the short words, and VoiceOver
+        // reads whose profile it opens.
+        for account in accounts {
+            guard let platform = Platform.of(account.platform) else { continue }
+            blocks.append(.button(Button(
+                label: copy("hang.open_threads", ["platform": platform.name]),
+                action: .openProfile(account.platform),
+                spoken: copy("done.open_profile", ["account": Platform.handle(account.platform, account.username), "platform": platform.name])), main: false))
+        }
         return blocks
     }
 
@@ -894,7 +830,7 @@ struct Screens {
     }
 
     /// A whole number with a comma between groups of three digits.
-    private static func thousands(_ n: Int) -> String {
+    static func thousands(_ n: Int) -> String {
         let digits = String(n)
         return digits.enumerated().map { i, c in (i > 0 && (digits.count - i) % 3 == 0 ? "," : "") + String(c) }.joined()
     }

@@ -1,0 +1,267 @@
+# studio/：設計師後台
+
+**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。能寄信給任何人的綁定只在這裡。
+
+它引用 `worker/` 的三樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，把後端一起跑起來比對。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+
+## 現在有什麼
+
+| 有 | 還沒有 |
+|---|---|
+| 註冊（email、署名、Threads 帳號或作品集的連結）、用 email 和六位數驗證碼登入、登入後看到「等待核准」、登出（[#767](https://github.com/iamreal-tw/iamreal/issues/767)） | 審核頁：核准註冊、停用帳號（[#768](https://github.com/iamreal-tw/iamreal/issues/768)）；上傳、檢查、預覽（[#769](https://github.com/iamreal-tw/iamreal/issues/769)）；送審和審核（[#770](https://github.com/iamreal-tw/iamreal/issues/770)）；誰在用（[#772](https://github.com/iamreal-tw/iamreal/issues/772)）；要求下架、改署名、刪除帳號（[#774](https://github.com/iamreal-tw/iamreal/issues/774)） |
+| 寄信的模組，兩種信：驗證碼、還沒有註冊 | 已核准、被退回、已上架的信（#768、#770、[#771](https://github.com/iamreal-tw/iamreal/issues/771)） |
+| 照 IP 的上限兩類，寄驗證碼對同一個 email、同一個網路、整個後台每天各有上限 | |
+| 測試環境的設定檔、部署前的檢查、合併到 `main` 時部署的工作流程 | 正式環境（`studio.iamreal.tw`）的設定和部署：和後端的正式環境一起加 |
+
+## 單獨執行
+
+需要 Node 22 和 pnpm，在程式庫的根目錄 `pnpm install` 過。不需要 Cloudflare 的帳號。
+
+```sh
+pnpm dev         # 在本機的 workerd 啟動設計師後台，印出網址
+pnpm test        # 測試
+pnpm typecheck   # 型別檢查
+```
+
+`pnpm dev` 啟動的是測試專用的建置，網域設成 `127.0.0.1`，用瀏覽器打開它印出的網址就能註冊、登入。它不寄信：每一封本來要寄的信印在終端機上，驗證碼在信裡。存的東西每次啟動都是空的。
+
+`pnpm test` 裡的 `test/apart.test.ts` 會把後端也跑起來，所以要 `worker/` 的套件（根目錄的 `pnpm install` 一起裝）。
+
+## 設定檔
+
+[`wrangler.jsonc`](wrangler.jsonc)。最上層是各環境共用的，每個環境是 `env` 底下的一塊；現在只有測試環境 `test`（Worker `iamreal-studio-test`，網域 `test-studio.iamreal.tw`）。沒有 `build`：部署不執行這個程式庫的任何指令。
+
+綁定恰好是這幾個，多一個、少一個，部署前的檢查和測試都不過（[`scripts/deploy-build-checks.ts`](scripts/deploy-build-checks.ts) 的 `BINDINGS`、`configurationProblems`；[`test/config.test.ts`](test/config.test.ts)）：
+
+| 綁定 | 是什麼 |
+|---|---|
+| `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
+| `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
+| `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
+| `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
+| `CODES_PER_EMAIL_PER_DAY`、`CODES_PER_NETWORK_PER_DAY`、`CODES_PER_DAY` | 寄驗證碼每天的三個上限 |
+
+沒有的東西才是重點：沒有證明紀錄的 Durable Object、沒有公開資料的儲存桶、沒有連線紀錄的儲存桶、沒有連到後端的 service binding、沒有 R2、KV、D1。設定檔的最上層和環境裡能出現哪些鍵是白名單（`TOP_KEYS`、`ENV_KEYS`），加任何一種新的綁定都要先改那張清單。同一個測試檔也看後端的設定檔：它每一個寄信綁定都寫死一個收件地址，沒有任何一樣設計師後台的東西。
+
+`workers_dev` 和 `preview_urls` 都是 `false`：這個 Worker 只有自訂網域一個入口。
+
+## 每個請求怎麼檢查
+
+[`src/index.ts`](src/index.ts) 照這個順序回答，不看路徑：
+
+1. 設定的形式不對：`500`
+2. 主機不是 `STUDIO.host`：`404`。這個 Worker 在別的主機上什麼都不回
+3. 超過照 IP 的上限（`RATE_STUDIO`）：請求太多的那一頁，`429`、`Retry-After: 60`
+4. 方法和路徑不在路徑表裡：`404`
+5. 會改動資料的路徑，瀏覽器說是別的網站送來的，或兩個標頭都沒有：`403`（下面「從別的網站送來的請求」）
+6. 要驗證碼、試驗證碼的路徑，超過那一類的上限（`RATE_STUDIO_CODES`）：`429`
+7. 那條路徑的回答
+
+### 路徑
+
+路徑表是 [`src/routes.ts`](src/routes.ts) 的 `STUDIO_ROUTES`，就是全部；[`test/studio.test.ts`](test/studio.test.ts) 把它再抄一次，加了路徑而沒改測試，第一個測試就不過。
+
+| 方法和路徑 | 做什麼 | 改動資料 |
+|---|---|---|
+| `GET /` | 帳號本人的那一頁：帳號和它的狀態。沒有登入：`303` 到 `/login` | |
+| `GET /signup` | 註冊的表單 | |
+| `POST /signup` | 註冊：`email`、`name`、`link`。寄驗證碼，回輸入驗證碼的那一頁 | 是 |
+| `GET /login` | 登入的表單 | |
+| `POST /login` | 要驗證碼：`email`。寄一封信，回輸入驗證碼的那一頁 | 是 |
+| `POST /login/code` | 試驗證碼：`email`、`code`（從註冊頁來的那一頁另外帶著 `name`、`link`，只用來再顯示那一頁）。對了就設 cookie、`303` 到 `/`；不對就再回那一頁 | 是 |
+| `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
+| `GET /studio.css` | 樣式表 | |
+
+這些路徑在網站、app 網域、管理後台的網域上都不存在：那三個網域是後端的 Worker，[`test/apart.test.ts`](test/apart.test.ts) 把兩個 Worker 都跑起來逐條試。
+
+### 從別的網站送來的請求
+
+會改動資料的四條路徑照管理後台的做法（ADR-0041；`worker/README.md`「每個請求怎麼檢查」）看 `Sec-Fetch-Site` 和 `Origin`：`Sec-Fetch-Site` 有的話要是 `same-origin`，`Origin` 有的話要是這個請求自己的來源，兩個至少要有一個。瀏覽器送表單時兩個都會帶。
+
+登入之前的三條（註冊、要驗證碼、試驗證碼）也一樣擋：不然別的網站可以讓設計師的瀏覽器登入到它自己的帳號，或拿這個後台對別人的信箱寄信。
+
+`Referrer-Policy` 是 `same-origin`，不是 `no-referrer`：`no-referrer` 會讓瀏覽器對自己網域的表單也送 `Origin: null`，這裡就會擋下自己的表單（管理後台踩過，[#644](https://github.com/iamreal-tw/iamreal/issues/644)）。這件事只有真的瀏覽器看得出來，所以有[瀏覽器裡走一次](#瀏覽器裡走一次)。
+
+## 帳號、驗證碼、登入狀態
+
+都在一個 Durable Object 裡（[`src/accounts.ts`](src/accounts.ts)），四張表：
+
+| 表 | 存什麼 | 留多久 |
+|---|---|---|
+| `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`、`disabled`）、建立的時間 | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。這一張票只會建出 `pending` 的帳號 |
+| `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的署名和連結 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
+| `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
+| `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊 | 只留當天的 |
+
+**刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy.md` 第 14、16 段）。
+
+過期的列在每次要驗證碼、試驗證碼時清一次，另外每天台灣時間換日時清一次（物件的 alarm），沒有人來的日子也會清。
+
+**帳號在輸入驗證碼之後才建立。** 註冊表單填的署名和連結先跟著驗證碼存 10 分鐘；驗證碼輸入正確，才寫進 `accounts`。沒有收到信的人建不出帳號，所以待核准的名單裡不會有別人亂填的 email。
+
+**驗證碼**：六位數，每一組出現的機會相同（`newCode`）；10 分鐘內有效；錯 5 次作廢；用一次就刪。不是六位數字的輸入直接拒絕，不算一次。
+
+**只存雜湊，和它擋得住什麼。** 登入狀態的值是 32 個隨機位元組，存的是它的 SHA-256：讀得到儲存的人拿不到能用的 cookie。驗證碼只有一百萬種，存的是 email 加驗證碼的 SHA-256：讀得到儲存的人在那 10 分鐘內可以把一百萬種試完，雜湊擋不住他，只讓驗證碼不會原樣出現在列出來的表裡。能讀這份儲存的只有這個 Worker 和 Cloudflare 帳號的擁有者。
+
+**cookie**：`__Host-studio-session`，`Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`（[`src/headers.ts`](src/headers.ts)）。名稱開頭的 `__Host-` 讓瀏覽器只在有 `Secure`、`Path=/`、沒有 `Domain` 時才收，所以它只屬於後台這一個主機，`iamreal.tw` 底下別的網域設不了也讀不到。網站和過卡的頁面照舊不放 cookie（ADR-0032）。
+
+### 註冊過和沒註冊過的 email
+
+從回應看不出一個 email 有沒有註冊過（規格 #764 使用者故事 40）。做法是讓兩種情形走同一條路：
+
+| 動作 | 註冊過的 email | 沒註冊過的 email |
+|---|---|---|
+| 登入頁要驗證碼 | 寄驗證碼 | 寄「還沒有註冊」那一封信，裡面沒有驗證碼。這個 email 在註冊頁送出過、還沒輸入驗證碼的那一筆同時作廢 |
+| 註冊頁送出 | 寄驗證碼；輸入後登入原本的帳號，署名和連結不被這次填的蓋掉 | 寄驗證碼；輸入後建立帳號 |
+| 回應 | 逐位元組相同：輸入驗證碼的那一頁 | 同左 |
+| 信寄不出去 | 「現在寄不出驗證碼，請稍後再試」 | 同左 |
+| 算進當天的上限 | 是 | 是 |
+| 驗證碼輸入錯誤 | 同一頁、同一句 | 同一頁、同一句 |
+
+輸入驗證碼那一頁的「重新寄送驗證碼」把上一頁的表單原樣再送一次：從註冊頁來的再送註冊的三個欄位，從登入頁來的再送 email。所以不用替「註冊到一半」多留任何東西。
+
+**別人拿你的 email 註冊，建不出掛著他署名的帳號。** 驗證碼只寄到你的信箱，他拿不到。你自己從登入頁進來時，他那一筆作廢；之後他再送一次、你收到驗證碼並在登入來的那一頁輸入，也建不出帳號：建立帳號要輸入驗證碼的那一頁帶著註冊表單填的署名和連結，而且和存著的相同（`tryCode`）。
+
+兩種都寄一封信，所以回應花的時間也不靠有沒有帳號來分。代價是登入頁會對沒註冊過的 email 寄一封信；註冊頁本來就會對任何 email 寄信，每天的三個上限管的就是這件事。
+
+## 寄信
+
+[`src/mail.ts`](src/mail.ts) 是唯一寄信的地方，一個介面 `sendMail`：寄給誰、哪一種信。信是純文字，內文在 [`src/mails.ts`](src/mails.ts)，逐字照 `design/copy/studio.md`「信」（[`test/copy.test.ts`](test/copy.test.ts)）。
+
+用 Cloudflare 的 Email Service，從 `no-reply@studio.iamreal.tw` 寄；測試環境的後台也從這個地址寄，寄件的網域只登記這一個。寄不出去時，即時紀錄多一行 `mail_not_sent`，寫哪一種信和 Email Service 的錯誤代碼（`E_…`），不寫地址；設計師看到「現在寄不出驗證碼，請稍後再試」，那一組驗證碼作廢。
+
+Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字沒有對，見「還沒對過的」）：
+
+| 問題 | 文件寫的 | 出處 |
+|---|---|---|
+| 寄給沒有驗證過的收件人要什麼 | Workers 的付費方案，加一個登記過的寄件網域 | [Limits](https://developers.cloudflare.com/email-service/platform/limits/) |
+| 每月含幾封 | 付費方案每月 3,000 封，之後每 1,000 封 0.35 美元 | [Pricing](https://developers.cloudflare.com/email-service/platform/pricing/) |
+| 新帳號每天能寄幾封 | 沒有數字：「New accounts start with a conservative daily quota and scale up over time.」到了上限，綁定丟 `E_DAILY_LIMIT_EXCEEDED`；可以填表申請調高 | 同 Limits |
+| 信的內容留多久 | Message preview 約 7 天，新的寄件網域預設打開 | [Logs](https://developers.cloudflare.com/email-service/observability/logs/)、[Domains](https://developers.cloudflare.com/email-service/configuration/domains/) |
+| 寄送紀錄（有收件的 email）留多久 | 活動紀錄那一頁沒有寫保存多久，只寫可以篩選 30 分鐘到 30 天或自訂的範圍。數據那一頁寫「Metrics can be queried (and are retained) for the past 31 days.」，它的事件資料裡有收件地址那一欄 | Logs、[Metrics and analytics](https://developers.cloudflare.com/email-service/observability/metrics-analytics/) |
+| 還在 Beta 嗎 | 首頁標「Email Sending Beta」 | [Email Service](https://developers.cloudflare.com/email-service/) |
+
+所以隱私權說明寫「信件的內容由 Cloudflare 保存約 7 天」，寄送紀錄只寫「有收件人的電子郵件地址」、不寫天數（`design/copy/privacy.md` 第 16 段）。
+
+**還沒對過的**：儀表板上寄送紀錄實際留多久、這個帳號現在每天的額度是多少。這兩件要登入 Cloudflare 才看得到，留給維護者。
+
+## 限流
+
+設計師後台的請求另算，不和後端的七類混在一起（ADR-0026 第三層）：設計師後台被灌，不會用掉過卡的額度，反過來也一樣。
+
+**照 IP，一分鐘**（Workers 的 Rate Limiting 綁定，[`src/limits.ts`](src/limits.ts)）：
+
+| 綁定 | 算哪些請求 | 現在的上限 |
+|---|---|---|
+| `RATE_STUDIO` | 每一個請求 | 每個網路 60 秒 120 次 |
+| `RATE_STUDIO_CODES` | `POST /signup`、`POST /login`、`POST /login/code` | 每個網路 60 秒 10 次 |
+
+IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/src/network.ts`）。兩個綁定的週期都要是 60 秒：`Retry-After` 和頁面上的「過一分鐘」說的是它，部署前的檢查會看。超過回請求太多的那一頁。綁定的計數是 Cloudflare 每台機器各算各的，擋的是同一條連線灌進來的請求（`worker/README.md`「限流」量過）。
+
+**寄驗證碼，一天**（台灣時間，所以畫面上的「請明天再試」就是設計師的明天；數字存在帳號的 Durable Object 裡，整個後台只有一份）：
+
+| 設定 | 算什麼 | 現在的上限 |
+|---|---|---|
+| `CODES_PER_EMAIL_PER_DAY` | 寄到同一個 email 的信 | 5 |
+| `CODES_PER_NETWORK_PER_DAY` | 同一個網路要來的信 | 20 |
+| `CODES_PER_DAY` | 整個後台寄出的信 | 100 |
+
+到了任何一個上限，回「今天寄出的驗證碼已達上限，請明天再試」，不寫是哪一個；那一次不寄信、三個數字都不加。信寄不出去的那一次照算。三個數字都是起點，由維護者照實際的量調；`CODES_PER_DAY` 的 100 一個月最多 3,000 封，就是方案含的量。
+
+一個 email 一天 5 組驗證碼、每組 5 次，一天最多猜 25 次，一百萬種裡面。
+
+**這些上限可以被拿來擋人，這是已知的代價。** 知道一個設計師 email 的人，對它要 5 次驗證碼，那個 email 當天就登不進來；對一組還有效的驗證碼連錯 5 次，那一組就作廢；從五個以上的網路要滿 100 次，整個後台當天就寄不出驗證碼。已經登入的人不受影響（登入狀態 30 天）。上限放寬就是讓別人能對同一個信箱寄更多信，兩邊只能取一個；被擋的那一天，設計師看到的是「今天寄出的驗證碼已達上限，請明天再試」。
+
+**照網路算一天，要記住網路一天。** `sends` 表裡存的是「日期加網路」的 SHA-256，不是位址本身，隔天就刪；IPv4 只有四十多億種，讀得到儲存的人算得回來，所以這不算不存。它不進連線紀錄，也沒有別的地方存 IP：被擋下的請求、其他的請求都不寫任何東西，設計師後台不寫連線紀錄、不送使用統計（它沒有那兩個綁定，頁面也沒有程式）。
+
+## 頁面送的標頭
+
+每一個回應都帶同一組（[`src/headers.ts`](src/headers.ts) 的 `STUDIO_HEADERS`），理由和管理後台的相同：
+
+| 標頭 | 值 | 為什麼 |
+|---|---|---|
+| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 完全沒有程式；只載入自己的樣式表；表單只送回自己；不能被別的頁面嵌入 |
+| `Cache-Control` | `no-store` | 頁面上有 email，任何快取都不留 |
+| `Referrer-Policy` | `same-origin` | 見上面「從別的網站送來的請求」 |
+| `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
+| `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
+| `X-Robots-Tag` | `noindex` | 兩個環境都不讓搜尋引擎收錄 |
+
+頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
+
+## 測試的工具
+
+[`test/harness.ts`](test/harness.ts) 把測試專用的建置在本機的 workerd 跑起來。測試專用的建置（[`test-build/`](test-build)）是 `src/index.ts` 前面加幾扇門，部署的建置裡沒有（`test/config.test.ts`）：
+
+- 時鐘：`#target` 換成 `test-build/target.ts`
+- 寄信的綁定換成一個收著信的替身，測試讀得到每一封；也可以讓它每一封都失敗
+- 蓋掉設定（每天的上限；瀏覽器的測試把網域蓋成 `127.0.0.1`）
+- 帳號的物件多三個方法：跑一次清理、列出每一張表的每一列、全部清空
+
+| 測試 | 看什麼 |
+|---|---|
+| `test/studio.test.ts` | 路徑表；註冊到登出走一次；驗證碼錯的、過期的、用過的、錯 5 次；只存雜湊；註冊過和沒註冊過的 email 的回應逐位元組相同；沒登入、登出之後、別人的 cookie、從別的網站送來的請求 |
+| `test/limits.test.ts` | 照 IP 的兩類；每天的三個上限；存的是雜湊；過期的東西什麼時候刪 |
+| `test/copy.test.ts` | 每一頁和每一封信的字就是 `design/copy/studio.md` 的 |
+| `test/style.test.ts` | 樣式表的數值是 `design/tokens.json` 的 |
+| `test/config.test.ts` | 設定檔的白名單；後端的設定檔沒有設計師後台的東西；部署的建置的綁定、裡面沒有測試專用的程式和後端的程式 |
+| `test/apart.test.ts` | 和後端一起跑：這裡的路徑在後端的三個網域上不存在；註冊、登入、登出的前後，後端公開的檔（證明紀錄、指紋）和連線紀錄逐位元組相同 |
+
+### 瀏覽器裡走一次
+
+`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、看到「等待核准」、登出、再登入，桌機和手機寬度各一次。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、頁面沒有程式、沒有向別的網域要任何東西。
+
+本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
+
+每一頁的截圖寫在 `web/test-output/worker-studio/screens/`；`design/screens/studio-*.png` 是從那裡複製的，頁面上方的網域因此是 `127.0.0.1`。
+
+## 部署
+
+只從 GitHub Actions（ADR-0029）：合併到 `main` 時，[`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml) 部署測試環境。沒有從電腦部署的指令。
+
+它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（`worker/README.md`「從 GitHub Actions 部署」）：
+
+1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那八個、沒有測試專用的程式、程式裡寫的網址只有自己和網站的隱私權說明、沒有呼叫 `fetch`）。交出 `studio-build`
+2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
+
+兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。
+
+第一次部署會跑 Durable Object 的 migration `v1`（建 `Accounts`）。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（`worker/README.md`「第一次部署量到的」）。
+
+## 維護者在 Cloudflare 和 GitHub 上設的
+
+部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。**下面每一項都還沒做**；做之前，`deploy-studio-test` 每次都打包、檢查，但不上傳（上面「部署」），後端的部署不受影響。
+
+| 在哪裡 | 要設什麼 | 靠它的地方 |
+|---|---|---|
+| Workers | 建 Worker `iamreal-studio-test`（儀表板不能建空的，從 Hello World 範本建）；自訂網域 `test-studio.iamreal.tw` | 部署的權杖建不了 Worker、改不了自訂網域。`workers.dev` 的網址由 `workers_dev: false` 關掉 |
+| Cloudflare 的 API 權杖 | 一把 Account API token：範圍「Specified Workers → `iamreal-studio-test`」，權限「Individual Workers: Editor」 | 上傳那一步 |
+| GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 |
+| Email Service | 登記寄件的網域 `studio.iamreal.tw`。它會加四筆 DNS 紀錄：`cf-bounce.studio.iamreal.tw` 的 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 |
+| 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久、每天的額度是多少（上面「還沒對過的」） | |
+
+正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式等 #768。
+
+## 套件
+
+三個開發用的套件，都釘精確版本，和 `worker/` 的版本相同，lockfile 裡本來就有：`wrangler`（在本機跑 Worker、打包、部署）、`typescript`、`@types/node`。部署出去的程式裡沒有任何外部套件。
+
+## 檔案
+
+| 路徑 | 內容 |
+|---|---|
+| `wrangler.jsonc` | 設定檔 |
+| `src/index.ts` | 每個請求怎麼檢查、每條路徑的回答 |
+| `src/forms.ts` | 讀表單：大小的上限、email 的寫法、一行字的長度 |
+| `src/routes.ts` | 路徑表 |
+| `src/accounts.ts`、`src/account.ts` | 存帳號的 Durable Object；帳號的型別 |
+| `src/mail.ts`、`src/mails.ts` | 寄信；每一種信的字 |
+| `src/limits.ts` | 照 IP 的上限 |
+| `src/headers.ts` | 標頭和 cookie |
+| `src/pages.ts`、`src/style.ts` | 頁面和樣式表 |
+| `src/setting.ts` | 設定的形式 |
+| `src/target.ts` | 時鐘，測試專用的建置會換掉 |
+| `test-build/` | 測試專用的建置 |
+| `scripts/deploy.ts`、`scripts/build-deploy.ts`、`scripts/deploy-build-checks.ts` | 打包、部署前的檢查 |
+| `scripts/dev.ts` | `pnpm dev` |
+| `test/` | 測試和測試的工具 |

@@ -2,6 +2,7 @@ package tw.iamreal.app.backend
 
 import org.json.JSONObject
 import tw.iamreal.app.feedback.Feedback
+import tw.iamreal.app.home.CardPages
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -20,11 +21,13 @@ import java.net.URL
  * the system's version, the app's and the phone's model, and a failure as a
  * code of the table (spec/counts.md; ADR-0032, ADR-0039). A feedback
  * ([feedback]) carries what the cardholder wrote and chose, and the same
- * three values of the phone; no ID (ADR-0041). An answer is the
+ * three values of the phone; no ID (ADR-0041). The two of the home screen
+ * ([cardPage], [cardImage]) carry the short ID of the island proof the
+ * phone keeps, in the body. An answer is the
  * bytes of its body as they came; the core reads them. Every call blocks:
  * for a background thread.
  */
-class Backend(private val site: String, private val data: String) {
+class Backend(private val site: String, private val data: String) : CardPages {
     /**
      * `GET /api/v1/config`: the body. With [start], `GET /api/v1/config?start`: the one request of a card proof's start, which
      * the server counts against its site-wide limit (docs/api/card-proof.md, ADR-0026).
@@ -78,6 +81,18 @@ class Backend(private val site: String, private val data: String) {
     } catch (e: ServerException) {
         e
     }
+
+    /**
+     * `POST /api/v1/card-page`: what the card page of [shortId] says now (the body of the answer). Only once a card
+     * proof is done on this phone and when the cardholder pulls down the home screen: the short ID in the body, never in
+     * the address (ADR-0016).
+     */
+    override fun cardPage(shortId: String): ByteArray =
+        request("POST", "$site/api/v1/card-page", JSONObject().put("short_id", shortId).toString().toByteArray(), API_TIMEOUT_MS, MAX_ANSWER)
+
+    /** `POST /api/v1/card-image`: the image of the link preview of the card of [shortId] and [ordinal], a PNG; the two in the body. */
+    override fun cardImage(shortId: String, ordinal: Long): ByteArray =
+        request("POST", "$site/api/v1/card-image", JSONObject().put("short_id", shortId).put("ordinal", ordinal).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)
 
     /** The index of the CRL archive, `crl/index.jsonl`. */
     fun crlIndex(): ByteArray = request("GET", "$data/crl/index.jsonl", null, FILE_TIMEOUT_MS, MAX_INDEX)
@@ -195,10 +210,13 @@ class Backend(private val site: String, private val data: String) {
         private const val API_TIMEOUT_MS = 30_000
         private const val FILE_TIMEOUT_MS = 5 * 60_000
 
-        // The most the app reads of an answer: a JSON answer; the index; a CRL (G2's is 16.9 MB).
+        // The most the app reads of an answer: a JSON answer; the index; a CRL (G2's is 16.9 MB); a card's image.
         private const val MAX_ANSWER = 1 shl 20
         private const val MAX_INDEX = 16 shl 20
         private const val MAX_CRL = 64 shl 20
+
+        // A card's image: 1200 by 630 pixels, the picture of its face under the words.
+        private const val MAX_IMAGE = 4 shl 20
     }
 }
 

@@ -23,12 +23,10 @@
 //   face_permits the permits to choose a face (face-permits.ts) that have not
 //                expired, one to a card at most
 //   card_faces   the face each card chose (#687, 定了的 2)
-//   ballots      the ballots of the vote on card faces (ballot-table.ts;
-//                ADR-0042): no part of the proof log, and nothing of the
-//                proof log is read or written for one, but the challenge
-//                and the newest CRLs
-//   ballot_counts, ballots_counted
-//                the counts of the vote, made once a day (ballot-table.ts)
+//   likes        the likes of card faces (like-table.ts; ADR-0042): no
+//                part of the proof log, and nothing of the proof log is
+//                read or written for one, but the challenge and the newest
+//                CRLs
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -46,7 +44,6 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
-import { type Ballot, ballotProblem } from "iamreal-protocol/ballot.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
@@ -55,12 +52,11 @@ import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamr
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
-import { monthInTaiwan } from "./ballot-submission.ts";
-import { BALLOT_COUNT_TABLES, BALLOT_TABLE, type BallotCounts, ballotCounts, ballotsOf, countBallots, countedOn, keepBallot } from "./ballot-table.ts";
+import { type Like, likeProblem } from "iamreal-protocol/like.ts";
+import { LIKE_TABLE, RETIRED_BALLOT_TABLES, keepLike, likesOf } from "./like-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -309,14 +305,15 @@ const TABLES: readonly string[] = [
      face         TEXT NOT NULL,
      PRIMARY KEY (scope_string, scoped_id)
    ) WITHOUT ROWID`,
-  // The ballots (ballot-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
-  BALLOT_TABLE,
-  // The counts of the vote (ballot-table.ts), which came with the daily counts, with SCHEMA_VERSION unchanged.
-  ...BALLOT_COUNT_TABLES,
-  // What each challenge that was submitted was first submitted as, "record" or "ballot" (`#countSubmission`): a row
-  // from the first submission that counted until the challenge is deleted. It came with the ballots, with
+  // The likes (like-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
+  LIKE_TABLE,
+  // The tables of the monthly vote that likes replaced (like-table.ts): an object that has them drops them.
+  ...RETIRED_BALLOT_TABLES,
+  // What each challenge that was submitted was first submitted as, "record" or "like" (`#countSubmission`): a row
+  // from the first submission that counted until the challenge is deleted. It came after the others, with
   // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
-  // next submission.
+  // next submission. A row an object wrote as "ballot", while it took the ballots of the monthly vote, is neither:
+  // its challenge is `challenge_used` for both, for the ten minutes it has left.
   `CREATE TABLE IF NOT EXISTS challenge_uses (
      challenge TEXT PRIMARY KEY,
      use       TEXT NOT NULL
@@ -361,13 +358,17 @@ export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used
 export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
 
 /**
- * Why the object does not keep a ballot whose proof the Worker verified, in
- * the order of docs/api/ballots.md.
+ * Why the object does not keep a like whose proof the Worker verified, in
+ * the order of docs/api/likes.md.
  */
-export type BallotRefusal = "paused" | "scope_month" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "challenge_month" | "daily_limit";
+export type LikeRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "daily_limit";
 
-/** What became of a ballot: kept, as its card's first of the vote scope (`new`) or a later one (`change`), or refused. */
-export type BallotAnswer = { readonly outcome: "kept"; readonly kind: "new" | "change" } | { readonly outcome: "refused"; readonly code: BallotRefusal };
+/**
+ * What became of a like: kept, or refused. A like that is kept is answered
+ * the same whether its card liked the face before or not (#747, 定了的, 1):
+ * the object does not say which.
+ */
+export type LikeAnswer = { readonly outcome: "kept" } | { readonly outcome: "refused"; readonly code: LikeRefusal };
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
 export interface AcceptedKind {
@@ -828,30 +829,33 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
-   * `beginSubmission` for a ballot (`POST /api/v1/ballots`): the same
+   * `beginSubmission` for a like (`POST /api/v1/likes`): the same
    * challenges, counted the same way and used once. The views are not
-   * looked at: a ballot is not written with them.
+   * looked at: a like is not written with them.
    */
-  beginBallot(challenge: string): "ok" | SubmissionRefusal {
+  beginLike(challenge: string): "ok" | SubmissionRefusal {
     this.#checkTables();
     if (this.#paused || this.#rebuilding()) return "paused";
-    return this.#countSubmission(challenge, "ballot");
+    return this.#countSubmission(challenge, "like");
   }
 
   /**
    * Counts one submission of a challenge that can be submitted; says why
    * for one that cannot.
    *
-   * A challenge is a record's or a ballot's, whichever it was first
+   * A challenge is a record's or a like's, whichever it was first
    * submitted as, and never both: submitted as the other, it is
-   * `challenge_used` and not counted. A submission of a record that counted
-   * and was refused is in the connection log with its body, the challenge
-   * and the card's scoped ID of the proof log among it, next to an IP
-   * address and a card proof device ID (ADR-0022); a ballot's line holds
-   * its challenge. One challenge in both would tie that ballot to that
-   * entry (ADR-0042).
+   * `challenge_used` and not counted. A record's line holds its challenge,
+   * and a submission of a record that counted and was refused is in the
+   * connection log with its body, the challenge and the card's scoped ID of
+   * the proof log among it, next to an IP address and a card proof device
+   * ID (ADR-0022); a like's line holds its challenge too. One challenge in
+   * both would tie that like to that record or to that entry (ADR-0042).
+   * For the same reason one challenge is never in two likes: a like is
+   * kept for a challenge once (`acceptLike`), so no two lines, of one like
+   * log or of two faces', hold the same one.
    */
-  #countSubmission(challenge: string, use: "record" | "ballot"): "ok" | Exclude<SubmissionRefusal, "paused"> {
+  #countSubmission(challenge: string, use: "record" | "like"): "ok" | Exclude<SubmissionRefusal, "paused"> {
     const sql = this.ctx.storage.sql;
     const row = this.#challenge(challenge);
     if (row === null) return "challenge_unknown";
@@ -1024,7 +1028,7 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
-   * The back end's rule on the root of a record or a ballot of `issuer`
+   * The back end's rule on the root of a record or a like of `issuer`
    * whose challenge was issued at `issuedMs`, at this moment: the newest CRL
    * of the issuer, at most 3 days old (`crl_stale` otherwise); the second
    * newest only for a challenge issued before the newest was first told, or
@@ -1042,50 +1046,50 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
-   * Keeps a ballot whose proof the Worker verified, if it is one to keep
-   * (docs/api/ballots.md; ADR-0042). `ballot` is in its formats, its scope
-   * string a vote scope string of this site (ballot-submission.ts). In
-   * order: the vote scope is the one of the month it is now in Taiwan; the
-   * challenge again, as for a record; the back end's rule on `smt_root`,
-   * the one of a record; the checks of a ballot (protocol/, ballotProblem),
-   * of which the date in the month of the vote scope is left to fail; the
-   * back end's limit of ballots a card a date.
+   * Keeps a like whose proof the Worker verified, if it is one to keep
+   * (docs/api/likes.md; ADR-0042). `like` is in its formats, its scope
+   * string a like scope string of this site (like-submission.ts). In order:
+   * the challenge again, as for a record; the back end's rule on
+   * `smt_root`, the one of a record; the checks of a like (protocol/,
+   * likeProblem); the back end's limit of likes a card sends a face a date.
    *
-   * Nothing here waits, so no other request runs in between. The ballot and
+   * Nothing here waits, so no other request runs in between. The like and
    * its challenge's being used are written in one transaction. Nothing of
    * the proof log is read or written: not the records, the cards' states,
-   * the views or the proof log's row. The ballot is kept without a time
-   * and without the order it came in among other cards' (ballot-table.ts).
+   * the views or the proof log's row. The like is kept without a time and
+   * without the order it came in among other cards' (like-table.ts).
+   *
+   * Whether the face is a listed one is not asked here: the Worker asked
+   * the list's object before the proof was verified (api.ts).
    */
-  acceptBallot(ballot: Ballot): BallotAnswer {
+  acceptLike(like: Like): LikeAnswer {
     this.#checkTables();
-    const no = (code: BallotRefusal): BallotAnswer => ({ outcome: "refused", code });
+    const no = (code: LikeRefusal): LikeAnswer => ({ outcome: "refused", code });
     if (this.#paused || this.#rebuilding()) return no("paused");
     const sql = this.ctx.storage.sql;
-    const { kind, ballotDailyLimit } = this.settings;
-    const month = voteScopeMonth(kind, ballot.scopeString);
-    const date = parseChallenge(ballot.challenge);
-    if (month === null || date === null || (ballot.issuer !== "G2" && ballot.issuer !== "G3")) throw new Error("the ballot's fields are not in their formats");
-    if (month !== monthInTaiwan(now().getTime())) return no("scope_month");
+    const { kind, likeDailyLimit } = this.settings;
+    const date = parseChallenge(like.challenge);
+    if (date === null || (like.issuer !== "G2" && like.issuer !== "G3")) throw new Error("the like's fields are not in their formats");
 
-    const challenge = this.#challenge(ballot.challenge);
+    const challenge = this.#challenge(like.challenge);
     if (challenge === null) return no("challenge_unknown");
     if (challenge.accepted) return no("challenge_used");
 
-    const crlDates = this.#crlDatesOf(ballot.issuer, ballot.smtRoot, challenge.issuedMs);
+    const crlDates = this.#crlDatesOf(like.issuer, like.smtRoot, challenge.issuedMs);
     if (typeof crlDates === "string") return no(crlDates);
-    const problem = ballotProblem(kind, ballot, { verifies: true, crlDates });
-    if (problem === "proof") throw new Error("the checks of a ballot refused what was already checked");
-    if (problem !== null) return no(problem === "month" ? "challenge_month" : problem);
+    // Throws for a scope string that is not a like scope string of this site.
+    const problem = likeProblem(kind, like, { verifies: true, crlDates });
+    if (problem === "proof") throw new Error("the checks of a like refused what was already checked");
+    if (problem !== null) return no(problem);
 
-    const before = ballotsOf(sql, ballot.scopeString, ballot.scopedId, formatDay(date));
-    if (before.onDate >= ballotDailyLimit) return no("daily_limit");
+    const before = likesOf(sql, like.scopeString, like.scopedId, formatDay(date));
+    if (before.onDate >= likeDailyLimit) return no("daily_limit");
 
     this.ctx.storage.transactionSync(() => {
-      keepBallot(sql, ballot, before.all + 1);
-      sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", ballot.challenge);
+      keepLike(sql, like, before.all + 1);
+      sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", like.challenge);
     });
-    return { outcome: "kept", kind: before.all === 0 ? "new" : "change" };
+    return { outcome: "kept" };
   }
 
   /**
@@ -1949,51 +1953,9 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
-  /**
-   * Counting the ballots, once for each date in Taiwan (#747, 定了的, 6):
-   * due when the date after the last count begins (after the date the
-   * object first ran, if it never counted), the same moment as the
-   * publication of the proof log (`#dailyPublication`). An object that ran
-   * before it had this work counts at its first alarm.
-   * The counts are of every ballot kept so far of this month's vote scope
-   * and of the month before's (ballot-table.ts, `countBallots`); the list
-   * of faces reads them until the next date's (`ballotCounts`), never the
-   * ballots themselves.
-   *
-   * A piece of its own, beside the publication of the proof log: whether
-   * one is due, or fails, has no bearing on the other, and the counts are
-   * made while the proof log is paused or rebuilt, as they read nothing of
-   * it. In one alarm it runs after the publication and the summary, as
-   * `timedWork()` lists them, so the counts are of when it runs, ballots
-   * kept since midnight included. Nothing in it waits, so they are of one
-   * moment, and nothing else writes them: no retry.
-   */
-  #dailyBallotCount: TimedWork = {
-    due: () => {
-      const sql = this.ctx.storage.sql;
-      const day = parseDay(countedOn(sql) ?? sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
-      if (day === null) throw new Error("ballots_counted: a date is not a date");
-      return startOfTaiwanDay(day + 1);
-    },
-    run: (time) => {
-      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, taiwanDay(time)));
-    },
-  };
-
-  /**
-   * The counts of the vote as last made (`#dailyBallotCount`), which the
-   * list of faces gives (api.ts, `GET /api/v1/faces`): of which month, on
-   * which date, each face's count that month and the month before. Before
-   * the object first counts, none, for this month in Taiwan.
-   */
-  ballotCounts(): BallotCounts {
-    this.#checkTables();
-    return ballotCounts(this.ctx.storage.sql, monthInTaiwan(now().getTime()));
-  }
-
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyBallotCount];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
   }
 
   /**

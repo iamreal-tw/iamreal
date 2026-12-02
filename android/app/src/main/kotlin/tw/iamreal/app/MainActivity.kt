@@ -35,6 +35,8 @@ import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.Platforms
+import tw.iamreal.app.home.StoredProof
 import tw.iamreal.app.ui.FeedbackModel
 import tw.iamreal.app.ui.FeedbackScreen
 import tw.iamreal.app.reminder.Phone
@@ -47,6 +49,7 @@ import tw.iamreal.app.ui.ReminderModel
 import tw.iamreal.app.ui.Screen
 import tw.iamreal.app.ui.ScheduleScreen
 import tw.iamreal.app.ui.SettingsScreen
+import tw.iamreal.app.ui.KeptSettings
 import tw.iamreal.app.ui.Splash
 import tw.iamreal.app.ui.Step
 import tw.iamreal.app.ui.versionWritten
@@ -54,8 +57,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * The app's one screen: the card proof, step by step (ui/), after the splash
- * when the app starts (ui/Splash.kt). The state of a
+ * The app's one screen: the home screen, and the card proof from it step by
+ * step (ui/), after the splash when the app starts (ui/Splash.kt). The state of a
  * card proof under way is in the process's memory only ([Model]): nothing
  * of it goes into the saved state of the activity or onto storage, so an
  * app the system ended starts at step 1 (issue #133).
@@ -65,8 +68,9 @@ import java.time.LocalTime
  *
  * Besides it, the settings and the reminder's interval and time
  * ([ReminderModel]). What the app stores is the highest CRL numbers it used
- * ([StoredCrlNumbers]) and the reminder's four things (reminder/), which are
- * the phone's, not a card's.
+ * ([StoredCrlNumbers]), the card proof device ID ([StoredDeviceId]), the
+ * reminder's four things (reminder/), and the public content of the one
+ * island proof the home screen shows (home/; ADR-0016).
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,7 +181,15 @@ class MainActivity : ComponentActivity() {
                     } else {
                         when (reminder.screen) {
                             Screen.CARD_PROOF -> CardProofScreens(model, reminder, outside)
-                            Screen.SETTINGS -> SettingsScreen(reminder, outside, version, model.site)
+                            Screen.SETTINGS -> SettingsScreen(
+                                reminder, outside, version, model.site,
+                                KeptSettings(
+                                    model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    // The card proof from the home screen; "你的帳號" shows what can be done with the card's account.
+                                    start = { reminder.closeSettings(); model.start() },
+                                    forget = { model.forgetKept() },
+                                ),
+                            )
                             Screen.SCHEDULE -> ScheduleScreen(reminder, pickers, serviceName)
                             Screen.FEEDBACK -> FeedbackScreen(feedback, reminder.app.say("settings.back"), { reminder.closeFeedback() }, pick) {
                                 outside.open("${model.site}/privacy#feedback")
@@ -195,10 +207,11 @@ class MainActivity : ComponentActivity() {
                     if (reminder.back()) return
                     if (model.panel != null) return model.cancelTap()
                     when (model.step) {
-                        Step.BEFORE -> finish()
-                        // Step 6 cannot go back past it: step 5 has submitted. The whole step 6 reached from the short one goes back to
-                        // the short one, as its 上一步. From the last step of a card proof that withdrew everything, no way back either.
-                        Step.HANG -> if (model.hangWhole) model.hangShort() else finish()
+                        // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
+                        Step.BEFORE -> if (model.hangFromHome) model.backFromHangFromHome() else finish()
+                        // Step 6 cannot go back past it: step 5 has submitted. From the last step of a card proof that withdrew
+                        // everything, no way back either.
+                        Step.HANG -> finish()
                         Step.REMIND -> model.backToHang()
                         Step.DONE -> if (!model.backFromDone()) finish()
                         Step.READ -> model.backToBefore()
@@ -292,6 +305,7 @@ class MainActivity : ComponentActivity() {
             senseMotion = { context.resources.openRawResource(R.raw.sense_motion).use { String(it.readBytes(), Charsets.UTF_8) } },
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
+            keptStorage = StoredProof(context),
         ).also { model = it }
 
         private var feedback: FeedbackModel? = null

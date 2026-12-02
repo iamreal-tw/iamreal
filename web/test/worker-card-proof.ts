@@ -17,7 +17,7 @@
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
 // 5. Clicks through the seven steps like a cardholder (real mouse events,
-//    cdp.ts), declaring @alice on Threads; presses 複製證明連結 on step 6 and
+//    cdp.ts), declaring @alice on Threads; presses 複製連結 and 我放好了 on step 6 and
 //    分享到 Threads on step 7 (its new tab not opened).
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
@@ -237,7 +237,7 @@ try {
   check(short !== "", `step 6 gives the card's link: iamreal.tw/p/${short}`);
   // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
   await page.clickButton(C.hang.copy);
-  await page.clickButton(C.common.next);
+  await page.clickButton(C.hang.hung);
   await waitStep("done", "step 7");
   check((await where()).includes(stepLine(7)) && (await page.text()).includes(C.finish.first), "step 7 (完成和分享): 恭喜你完成島民證明");
   // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
@@ -643,7 +643,7 @@ try {
   check(
     JSON.stringify(afterDone.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
       afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
-    `複製證明連結 on step 6 and 分享到 Threads on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+    `複製連結 on step 6 and 分享到 Threads on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
   );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);
