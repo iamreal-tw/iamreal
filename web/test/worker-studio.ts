@@ -197,7 +197,7 @@ try {
     await reviewer.goto(`${ORIGIN}/admin/`);
     must((await reviewer.text("h1")) === "待核准的註冊", `${which}: the page of the sign-ups that wait opens`, await reviewer.text("body"));
     const main = await reviewer.text("main");
-    check(main.includes("2 個註冊等待核准。") && main.includes("alice@example.com") && main.includes("bob@example.com") && main.includes("30 天後刪除"), `${which}: it lists the two sign-ups`, main);
+    check(main.includes("2 筆註冊等待核准。") && main.includes("alice@example.com") && main.includes("bob@example.com") && main.includes("30 天後刪除"), `${which}: it lists the two sign-ups`, main);
     check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
     await shotOf(`studio-review-signups-${which}.png`);
   }
@@ -205,7 +205,7 @@ try {
   // Approve Alice by the page's own button: the browser's own Origin and Sec-Fetch-Site are taken.
   await widthOf(DESKTOP);
   await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/approve", "alice@example.com")));
-  must((await reviewer.eval<string>("location.pathname")) === "/admin/" && (await reviewer.text("main")).includes("1 個註冊等待核准。"), "核准: the browser's own form is taken, and one sign-up waits", await reviewer.text("body"));
+  must((await reviewer.eval<string>("location.pathname")) === "/admin/" && (await reviewer.text("main")).includes("1 筆註冊等待核准。"), "核准: the browser's own form is taken, and one sign-up waits", await reviewer.text("body"));
   const approved = await studio.mails();
   check(approved.length === 1 && approved[0]!.to === "alice@example.com" && approved[0]!.subject === "你的設計師帳號已經核准", "the designer is mailed that the account is approved", JSON.stringify(approved));
 
@@ -232,7 +232,7 @@ try {
     await widthOf(w);
     await reviewer.goto(`${ORIGIN}/admin/designers`);
     must((await reviewer.text("h1")) === "設計師", `${which}: the page of the designers opens`, await reviewer.text("body"));
-    check((await reviewer.text("main")).includes("1 位已核准的設計師。已停用的帳號：0 個。"), `${which}: it lists the approved designer`, await reviewer.text("main"));
+    check((await reviewer.text("main")).includes("已核准的設計師：1 位。已停用的帳號：0 個。"), `${which}: it lists the approved designer`, await reviewer.text("main"));
     check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
     await shotOf(`studio-review-designers-${which}.png`);
   }

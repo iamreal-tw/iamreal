@@ -110,13 +110,13 @@ const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", crea
 
 test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
   assert.equal(textOf(signupsPage(SETTING.host, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|天後刪除$|^\[ /.test(l)).map((l) => (l === "1 個註冊等待核准。" ? block(COPY, REVIEW, 2)[0]! : l));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|天後刪除$|^\[ /.test(l)).map((l) => (l === "1 筆註冊等待核准。" ? block(COPY, REVIEW, 2)[0]! : l));
   assert.equal(textOf(signupsPage(SETTING.host, { pending: [], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(none));
 });
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
-  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("1 位已核准的設計師。", block(COPY, REVIEW, 4)[0]!));
+  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
 });
 

@@ -292,7 +292,7 @@ describe("approving a sign-up", () => {
     const token = await signUp();
     assert.match(await (await home(token)).text(), /<h1>等待核准<\/h1>/);
     const list = await (await ask("/admin/")).text();
-    assert.match(list, /<p>1 個註冊等待核准。<\/p>/);
+    assert.match(list, /<p>1 筆註冊等待核准。<\/p>/);
     assert.ok(list.includes("<h2>alice@example.com</h2>") && list.includes("<p>署名：Alice</p>") && list.includes("<p>Threads 帳號或作品集的連結：@alice</p>"), list);
     // The time is Taiwan's: 03:04 UTC is 11:04 there.
     assert.match(list, /<p class="note">\d{4}-\d{2}-\d{2} 11:04 註冊，30 天後刪除<\/p>/);
@@ -312,7 +312,7 @@ describe("approving a sign-up", () => {
     assert.ok(!page.includes("等待核准"));
     assert.match(await (await ask("/admin/")).text(), /<p>現在沒有等待核准的註冊。<\/p>/);
     const designers = await (await ask("/admin/designers")).text();
-    assert.match(designers, /<p>1 位已核准的設計師。已停用的帳號：0 個。<\/p>/);
+    assert.match(designers, /<p>已核准的設計師：1 位。已停用的帳號：0 個。<\/p>/);
     assert.ok(designers.includes("<h2>alice@example.com</h2>"));
   });
 
@@ -335,7 +335,7 @@ describe("approving a sign-up", () => {
     await studio.failMail(true);
     const res = await approve(ALICE.email);
     assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("帳號已經核准，但通知信沒有寄出。設計師登入後就能看到。"));
+    assert.ok((await res.text()).includes("帳號已經核准，但通知信沒有寄出。設計師登入後，畫面不再顯示「等待核准」。"));
     assert.match(await (await home(token)).text(), /<h1>設計師後台<\/h1>/);
   });
 
@@ -477,6 +477,15 @@ describe("disabling an account", () => {
     assert.deepEqual((await studio.stored()).disabled, []);
   });
 
+  test("a sign-up that still waits is not one to disable: it is approved or not approved", async () => {
+    await signUp();
+    const res = await disable(ALICE.email);
+    assert.equal(res.status, 409);
+    const stored = await studio.stored();
+    assert.equal(stored.accounts.length, 1);
+    assert.deepEqual(stored.disabled, []);
+  });
+
   test("the hash stays past the nightly sweep and past 30 days", async () => {
     await disabled();
     await later(400 * DAY);
@@ -499,8 +508,8 @@ describe("the mail that tells the maintainers of new sign-ups", () => {
     assert.equal(mail.to, REVIEW.notify_to);
     assert.equal(mail.from, VARS.STUDIO.mail_from);
     assert.deepEqual(Object.keys(mail).sort(), ["from", "subject", "text", "to"]);
-    assert.equal(mail.subject, "設計師後台有 2 個新的註冊");
-    assert.equal(mail.text, `設計師後台（${VARS.STUDIO.host}）有 2 個還沒通知過的註冊，等待核准。\n\n審核頁：${ORIGIN}/admin/\n`);
+    assert.equal(mail.subject, "設計師後台有 2 筆新的註冊");
+    assert.equal(mail.text, `設計師後台（${VARS.STUDIO.host}）有 2 筆還沒通知過的註冊，等待核准。\n\n審核頁：${ORIGIN}/admin/\n`);
     for (const who of [ALICE, BOB]) for (const value of Object.values(who)) assert.ok(!`${mail.subject}\n${mail.text}`.includes(value), value);
   });
 
@@ -518,7 +527,7 @@ describe("the mail that tells the maintainers of new sign-ups", () => {
     await studio.mails();
     await later(3_600_000);
     await studio.scheduled();
-    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 1 個新的註冊");
+    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 1 筆新的註冊");
   });
 
   test("a sign-up already approved or not approved before the mail is not counted", async () => {
@@ -543,6 +552,6 @@ describe("the mail that tells the maintainers of new sign-ups", () => {
     await studio.mails();
     await later(3_600_000);
     await studio.scheduled();
-    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 2 個新的註冊");
+    assert.equal((await studio.mails())[0]!.subject, "設計師後台有 2 筆新的註冊");
   });
 });

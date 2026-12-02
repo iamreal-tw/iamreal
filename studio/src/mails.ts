@@ -44,8 +44,8 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       };
     case "new_signups":
       return {
-        subject: `設計師後台有 ${mail.count} 個新的註冊`,
-        text: `設計師後台（${setting.host}）有 ${mail.count} 個還沒通知過的註冊，等待核准。\n\n審核頁：${studio}/admin/\n`,
+        subject: `設計師後台有 ${mail.count} 筆新的註冊`,
+        text: `設計師後台（${setting.host}）有 ${mail.count} 筆還沒通知過的註冊，等待核准。\n\n審核頁：${studio}/admin/\n`,
       };
   }
 }

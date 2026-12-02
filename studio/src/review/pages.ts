@@ -4,7 +4,7 @@
 // the link a designer gave is never a link here. No page has a script or an
 // inline style (../headers.ts).
 import { Html, html } from "../../../worker/src/pages/html.ts";
-import type { Accounts, Listed } from "../account.ts";
+import type { Listed, Listing } from "../account.ts";
 import { PENDING_DAYS } from "../account-times.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,12 +16,12 @@ const minuteOf = (time: number): string => new Date(time + TAIWAN_MS).toISOStrin
 /** In how many days a sign-up made at `created` is deleted, at `now`: whole days, rounded up, never less than 1 while it is listed. */
 export const daysLeft = (created: number, now: number): number => Math.max(1, Math.ceil((created + PENDING_DAYS * DAY_MS - now) / DAY_MS));
 
-/** What a page of 沒有改 says (design/copy/studio.md, "審核頁：沒有改"). */
+/** What a page of 沒有改動 says (design/copy/studio.md, "審核頁：沒有改動"). */
 export const REVIEW_PROBLEMS = {
   not_pending: "這個註冊已經不在等待核准的清單裡。",
   not_listed: "這個帳號已經不在設計師的清單裡。",
   not_confirmed: "請先勾選「確定停用這個帳號」。",
-  not_mailed: "帳號已經核准，但通知信沒有寄出。設計師登入後就能看到。",
+  not_mailed: "帳號已經核准，但通知信沒有寄出。設計師登入後，畫面不再顯示「等待核准」。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
@@ -53,7 +53,7 @@ const account = (a: Listed): Html => html`<h2>${a.email}</h2>
 <p>Threads 帳號或作品集的連結：${a.link}</p>`;
 
 /** The sign-ups that wait (`GET /admin/`). */
-export function signupsPage(host: string, accounts: Accounts, now: number): string {
+export function signupsPage(host: string, accounts: Listing, now: number): string {
   const items = accounts.pending.map(
     (a) => html`<li>
 ${account(a)}
@@ -71,7 +71,7 @@ ${account(a)}
   return page(
     host,
     "待核准的註冊",
-    html`<p>${accounts.pending.length === 0 ? "現在沒有等待核准的註冊。" : `${accounts.pending.length} 個註冊等待核准。`}</p>
+    html`<p>${accounts.pending.length === 0 ? "現在沒有等待核准的註冊。" : `${accounts.pending.length} 筆註冊等待核准。`}</p>
 <p class="note">核准之後，設計師會收到一封信。不核准的註冊會直接刪除，不會寄信；沒有處理的註冊，在註冊 ${PENDING_DAYS} 天後自動刪除。</p>
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
@@ -80,7 +80,7 @@ ${items}
 }
 
 /** The approved designers (`GET /admin/designers`). */
-export function designersPage(host: string, accounts: Accounts): string {
+export function designersPage(host: string, accounts: Listing): string {
   const items = accounts.approved.map(
     (a) => html`<li>
 ${account(a)}
@@ -94,8 +94,8 @@ ${account(a)}
   return page(
     host,
     "設計師",
-    html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `${accounts.approved.length} 位已核准的設計師。`}已停用的帳號：${accounts.disabled} 個。</p>
-<p class="note">停用之後，這個帳號的 Email、署名和連結會刪除，只保留 Email 的雜湊：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。</p>
+    html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `已核准的設計師：${accounts.approved.length} 位。`}已停用的帳號：${accounts.disabled} 個。</p>
+<p class="note">停用之後，帳號的 Email、署名和連結會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。</p>
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,
@@ -104,6 +104,6 @@ ${items}
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
 export function reviewProblemPage(host: string, problem: ReviewProblem, back: "/admin/" | "/admin/designers"): string {
-  return page(host, problem === "not_mailed" ? "通知信沒有寄出" : "沒有改", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+  return page(host, problem === "not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${back}">回到清單</a></p>`);
 }

@@ -40,7 +40,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { PENDING_DAYS } from "./account-times.ts";
-import type { Account, AccountState, Accounts as Listing, Listed, NewSignups, Signup } from "./account.ts";
+import type { Account, AccountState, Listed, Listing, NewSignups, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -266,7 +266,7 @@ export class Accounts extends DurableObject<Env> {
   async disable(email: string, time: number): Promise<boolean> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
-    if (sql.exec("DELETE FROM accounts WHERE email = ?", email).rowsWritten === 0) return false;
+    if (sql.exec("DELETE FROM accounts WHERE email = ? AND state = 'approved'", email).rowsWritten === 0) return false;
     sql.exec("DELETE FROM sessions WHERE email = ?", email);
     sql.exec("DELETE FROM codes WHERE email = ?", email);
     sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
