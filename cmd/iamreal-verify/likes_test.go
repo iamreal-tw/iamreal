@@ -388,6 +388,7 @@ func TestLikesDirectory(t *testing.T) {
 		{"a file named otherwise", renamed, "blue-magpie: broken at line 2001: directory (0000000000002001.jsonl is not named by the number of likes before it, 0000000000002000.jsonl)"},
 		{"a file of 999 lines", short, "blue-magpie: broken at line 1: directory (0000000000000000.jsonl has 999 lines, not 1000)"},
 		{"an empty file", map[string][]byte{firstLF: nil}, "blue-magpie: broken at line 1: directory (0000000000000000.jsonl is empty)"},
+		{"an empty directory", map[string][]byte{}, "blue-magpie: broken: directory (no file: a like log with no likes has no directory)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			code, out, errOut := runGenerated(t, "-likes", dirOf(t, c.files, counts))

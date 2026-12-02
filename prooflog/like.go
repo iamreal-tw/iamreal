@@ -157,7 +157,8 @@ func LikeLogFiles(likes []*verifier.Like) []File {
 // logs"). The files must be named by the number of likes before them, from
 // 0 in steps of LinesPerFile with none missing; each holds exactly
 // LinesPerFile lines but the last, which holds 1 to LinesPerFile. Lines
-// are counted by LF, plus one for bytes after the last LF. A directory
+// are counted by LF, plus one for bytes after the last LF; every file but
+// the last ends with LF, so no line is cut between two files. A directory
 // that breaks this, or that has no file, is broken with CodeDirectory, at
 // the first line of the file that breaks it, or at line 0 when no line
 // says where.
@@ -185,6 +186,8 @@ func JoinLikeLogFiles(files []File) ([]byte, *Broken) {
 			return broken(before+1, "%s is empty", f.Name)
 		case !last && lines != LinesPerFile:
 			return broken(before+1, "%s has %d lines, not %d", f.Name, lines, LinesPerFile)
+		case !last && f.Data[len(f.Data)-1] != '\n':
+			return broken(before+1, "%s ends inside a line", f.Name)
 		case last && lines > LinesPerFile:
 			return broken(before+1, "%s has %d lines, more than %d", f.Name, lines, LinesPerFile)
 		}

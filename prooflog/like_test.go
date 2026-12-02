@@ -433,6 +433,15 @@ func TestVectorsLikeDirectories(t *testing.T) {
 	if _, broken := prooflog.JoinLikeLogFiles([]prooflog.File{{Name: "0000000000000000.jsonl", Data: []byte(strings.Repeat(line, 1000) + "x")}}); broken == nil {
 		t.Error("1,001 lines accepted")
 	}
+	// A line cut between two files: the first file ends without its LF, so
+	// it does not hold 1,000 lines, though the files joined do.
+	cut := []prooflog.File{
+		{Name: "0000000000000000.jsonl", Data: []byte(strings.Repeat(line, 999) + "x")},
+		{Name: "0000000000001000.jsonl", Data: []byte("\n")},
+	}
+	if _, broken := prooflog.JoinLikeLogFiles(cut); broken == nil || broken.Code != prooflog.CodeDirectory || broken.Line != 1 {
+		t.Errorf("a line cut between two files: %v", broken)
+	}
 }
 
 func TestVectorsLikeLogFiles(t *testing.T) {

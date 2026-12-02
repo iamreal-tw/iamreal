@@ -291,8 +291,8 @@ func readLikeDir(src source, listed []string) ([]byte, *prooflog.Broken, error) 
 			return nil, nil, err
 		}
 	}
-	if len(files) == 0 {
-		return nil, nil, nil
+	if len(files) == 0 && (!canList || names == nil) {
+		return nil, nil, nil // no directory: a like log with no likes
 	}
 	data, broken := prooflog.JoinLikeLogFiles(files)
 	return data, broken, nil
