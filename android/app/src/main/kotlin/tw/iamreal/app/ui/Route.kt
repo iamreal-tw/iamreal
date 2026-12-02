@@ -1,0 +1,97 @@
+package tw.iamreal.app.ui
+
+import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.flow.Platforms
+
+/**
+ * The screens of a card proof (design/copy/card-proof.md), and the home screen it begins at and comes back to. Which of
+ * them a card proof goes through is its [Purpose]'s and the card's to say ([place]). After the submission, one thing a
+ * screen: the card and its face (你的島民證明), then the link on the profile (放到 Threads 個人檔案).
+ */
+internal enum class Step {
+    HOME, READ, PIN, ACCOUNTS, CONFIRM, PROGRESS, FACES, HANG,
+
+    /** Everything withdrawn, and the server recorded otherwise than the confirmation said: the sentence, and what was recorded. */
+    WITHDRAWN;
+
+    /** After the submission: the card proof is recorded, and nothing of the card is kept. */
+    val submitted: Boolean get() = this == FACES || this == HANG || this == WITHDRAWN
+}
+
+/** What the cardholder came for: the button pressed on the home screen, in the settings, or on the page of faces (#736, 定了的, 9 to 14, 22). */
+internal sealed interface Purpose {
+    /** 取得我的島民證明. */
+    data object Get : Purpose
+
+    /** 更新島民證明: the account as it is. */
+    data object Update : Purpose
+
+    /** 改成別的帳號 of the settings. */
+    data object Switch : Purpose
+
+    /** 拿掉 @alice of the settings. */
+    data object Withdraw : Purpose
+
+    /** 用自然人憑證確認後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. */
+    data class Face(val code: String) : Purpose
+}
+
+/** The last screen of a card proof, by what it does to the card's list. */
+internal enum class Ending {
+    /** Everything withdrawn: nothing to show or hang. */
+    CONFIRM,
+
+    /** No account is new or changed: the link on the profile is the same. */
+    FACES,
+
+    /** An account is new or changed. */
+    HANG,
+}
+
+/** "第 [step] 步，共 [steps] 步". */
+internal class Place(val step: Int, val steps: Int)
+
+/**
+ * Where [step] is on its way, or null for a screen that is out of the count. Until the confirmation, the way is as long as
+ * [purpose] makes it: 4 for an update and a withdrawal, 6 for the others, and for those two as well once the card turns out
+ * to declare nothing ([declares]). From the confirmation on, [ending] says where it ends, and [throughAccounts] whether the
+ * accounts were a screen of it.
+ */
+internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, ending: Ending?, declares: Boolean, dailyLimit: Boolean): Place? {
+    val short = purpose != Purpose.Get && purpose != Purpose.Switch
+    val confirm = if (throughAccounts) 4 else 3
+    val last = when (ending) {
+        Ending.CONFIRM -> confirm
+        Ending.FACES -> confirm + 1
+        Ending.HANG, null -> confirm + 2
+    }
+    return when (step) {
+        Step.HOME, Step.WITHDRAWN -> null
+        Step.READ -> Place(1, if (short) SHORT else WHOLE)
+        Step.PIN -> Place(2, if (short) SHORT else WHOLE)
+        // An update that stops here goes on as a first island proof does.
+        Step.ACCOUNTS -> Place(3, if (short && dailyLimit || purpose == Purpose.Withdraw && declares) SHORT else WHOLE)
+        Step.CONFIRM, Step.PROGRESS -> Place(confirm, last)
+        Step.FACES -> Place(confirm + 1, last)
+        Step.HANG -> Place(confirm + 2, last)
+    }
+}
+
+private const val WHOLE = 6
+private const val SHORT = 4
+
+/**
+ * Whether the accounts are no screen of this card proof: an update, or a face chosen without the card, of a card that has its
+ * account on Threads. A card with none, or at the day's limit, is shown them.
+ */
+internal fun skipsAccounts(purpose: Purpose, status: CardProof.Status): Boolean =
+    (purpose == Purpose.Update || purpose is Purpose.Face) && !status.dailyLimit &&
+        status.slots.any { it.known && it.platform == Platforms.THREADS.platform && it.current != null }
+
+/** The screen the accounts open as: what was pressed in the settings, where [view] offers it; otherwise as the card is. */
+internal fun accountsModeOf(purpose: Purpose, view: Messages.AccountsView): AccountsMode = when {
+    view !is Messages.DeclaredView -> AccountsMode.OPEN
+    purpose == Purpose.Switch && view.switchAccount != null -> AccountsMode.SWITCH
+    purpose == Purpose.Withdraw && view.withdraw != null -> AccountsMode.WITHDRAW
+    else -> AccountsMode.OPEN
+}

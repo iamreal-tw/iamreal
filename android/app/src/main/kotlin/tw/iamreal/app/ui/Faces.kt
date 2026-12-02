@@ -81,6 +81,11 @@ private fun FacesCard(m: Model, app: Copy, s: FacesState) {
 internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     val s = shown(m, m.faces ?: return)
     val v = yourProofView(m.copy, s)
+    val d = m.done ?: return
+    val record = m.messages.done(d, m.single)
+    // What the proof log recorded is not what step 5 said, or cannot be read: first of all, above the title. An update has no screen after this one.
+    record.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
+    record.kindsUnreadable?.let { Body(it) }
     Title(v.title)
     FacesCard(m, app, s)
     Credit(v.credit, v.creditLinked, v.creditUrl, outside)
@@ -97,6 +102,9 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     v.unavailable?.let { Body(it) }
     v.failure?.let { Problem(it) }
     v.failureRequest?.let { Small(it) }
+    // The other cards that declare the account: step 6's to say, where there is one.
+    if (m.messages.ending(d) != Ending.HANG) for (note in record.notes) Small(note)
+    Recorded(m.copy, d, record)
     Actions {
         Button(v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
     }

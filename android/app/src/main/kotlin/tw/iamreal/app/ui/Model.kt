@@ -36,23 +36,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
-/**
- * The eight steps (design/copy/card-proof.md); the declaration under way is still step 5. After the submission, one thing a
- * step: the card and its face (你的島民證明, still step 6, design/copy/card-proof.md "你的島民證明和卡面"), hang the link (6),
- * the reminder (7), done and share (8). A card proof that withdrew everything goes from 5 to 8.
- */
-internal enum class Step(val number: Int) {
-    BEFORE(1), READ(2), PIN(3), ACCOUNTS(4), CONFIRM(5), PROGRESS(5), FACES(6), HANG(6), REMIND(7), DONE(8);
-
-    /** After the submission: the card proof is recorded, and nothing of the card is kept. */
-    val submitted: Boolean get() = number >= 6
-
-    companion object {
-        /** "第 2 步，共 8 步": the same from step 1 on. */
-        const val COUNT = 8
-    }
-}
-
 /** What an item of a list shows after it: nothing yet, in progress, done, stopped here. */
 internal enum class ItemState { NONE, NOW, DONE, HALT }
 
@@ -76,9 +59,10 @@ internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
 
 /**
  * Which screen of step 4 (design/copy/card-proof.md, "4. 你的帳號"): as it opens (rows to fill, or what the card
- * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several).
+ * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several); 拿掉 @alice of the
+ * settings (one platform): what the card declares, and that action only.
  */
-internal enum class AccountsMode { OPEN, SWITCH, EDIT }
+internal enum class AccountsMode { OPEN, SWITCH, EDIT, WITHDRAW }
 
 /** What stands in the place of step 1: a phone that cannot read a card, or a version of the app that can no longer do a card proof. */
 internal enum class Gate { NO_NFC, TOO_OLD }
@@ -168,7 +152,7 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
  * ([CardProof]) run step by step on a background thread, its state held
  * here for the screens to draw. One of it lives as long as the app's
  * process; nothing of it is saved anywhere, so an app the system ended
- * starts at step 1.
+ * starts at the home screen.
  */
 internal class Model(
     private val wiring: Wiring,
@@ -228,7 +212,7 @@ internal class Model(
     }
     private var flow: CardProof? = null
 
-    var step by mutableStateOf(Step.BEFORE)
+    var step by mutableStateOf(Step.HOME)
         private set
 
     /**
@@ -258,6 +242,20 @@ internal class Model(
         }
     }
 
+    /** What the card proof under way was begun for; the next one's, once its button is pressed ([start]). */
+    private var purpose by mutableStateOf<Purpose>(Purpose.Get)
+
+    /** The accounts were a screen of this card proof ([skipsAccounts]): 上一步 of the confirmation makes them one. */
+    private var throughAccounts by mutableStateOf(true)
+
+    /** "第 2 步，共 4 步" of the screen that is up, by its own way; null out of the count (#736, 定了的, 14). */
+    val place: Place?
+        get() {
+            val ending = done?.let(messages::ending) ?: consequence?.let(messages::ending)
+            val status = status
+            return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true)
+        }
+
     /** What stands in the place of step 1 (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
     val gate: Gate?
         get() = when {
@@ -268,6 +266,13 @@ internal class Model(
 
     /** Above step 1: why the card proof came back to it. */
     var notice by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Above the home screen, after a card proof that withdrew everything: that it did, and that the link on the profile can be
+     * taken down (design/copy/app.md, "主畫面"). In memory only: gone with the next card proof, or with the app.
+     */
+    var withdrawn by mutableStateOf<List<String>>(emptyList())
         private set
 
     /** Step 1's 下一步 was pressed, and the server has not answered yet ([start]). */
@@ -546,12 +551,13 @@ internal class Model(
      * 下一步: the start of a card proof, `config` asked with its mark ([CardProof.begin]) before step 2. Turned away as too many,
      * step 1 stays and says so; card proofs stopped, step 1 says that in place of 下一步. No answer: on to step 2, which asks again.
      */
-    fun start() {
+    fun start(purpose: Purpose) {
         // Nothing of a card proof from a screen that stands in the place of step 1.
         if (gate != null || starting) return
         dropAll()
-        wantFace = null
+        this.purpose = purpose
         notice = null
+        withdrawn = emptyList()
         startTurnedAway = false
         starting = true
         val f = newFlow(null)
@@ -598,7 +604,7 @@ internal class Model(
 
     /** Step 1 in front again: asks the server whether card proofs are stopped, or resumed, meanwhile, and what its minimum app version is now. */
     fun checkConfig() {
-        if (step == Step.BEFORE) askConfigAgain()
+        if (step == Step.HOME) askConfigAgain()
     }
 
     /**
@@ -613,7 +619,7 @@ internal class Model(
     fun backToBefore() {
         dropAll()
         askConfigAgain()
-        step = Step.BEFORE
+        step = Step.HOME
         opened()
     }
 
@@ -802,11 +808,14 @@ internal class Model(
         }
         this.status = status
         single = messages.onePlatform(status)
-        openAccounts(AccountsMode.OPEN)
+        openAccounts(accountsModeOf(purpose, messages.accountsView(status)))
         step = Step.ACCOUNTS
-        // To change the face (用自然人憑證確認後換上): a card that has its account on Threads goes on as 更新島民證明, without
-        // step 4 (design/copy/card-proof.md, "你的島民證明和卡面", app). A card with none, or at the day's limit, is shown step 4.
-        if (wantFace != null && !status.dailyLimit && status.slots.any { it.known && it.platform == Platforms.THREADS.platform && it.current != null }) refresh()
+        throughAccounts = true
+        if (skipsAccounts(purpose, status)) {
+            refresh()
+            // Not where the list cannot be signed as it is: the accounts say why.
+            throughAccounts = step != Step.CONFIRM
+        }
     }
 
     /** A screen of step 4 as it first shows: each field holds the account its row has now; the one of accounts.switch is empty. */
@@ -910,9 +919,13 @@ internal class Model(
 
     // Step 5 ---------------------------------------------------------------------------
 
-    /** "上一步" of step 5: the screen of step 4 the button was pressed on, its fields as they were typed. */
+    /**
+     * "上一步" of step 5: the screen of step 4 the button was pressed on, its fields as they were typed; of an update, which went
+     * past it, what the card declares and the three things to do.
+     */
     fun backToAccounts() {
         consequence = null
+        throughAccounts = true
         step = Step.ACCOUNTS
     }
 
@@ -959,12 +972,15 @@ internal class Model(
                 keep(done)
                 onDone(done)
                 hangDemo = HangDemoPlayer(hangTimeline)
-                // Everything withdrawn: no card, nothing to hang, to be reminded of or to share.
-                if (done.accounts.isEmpty()) {
-                    step = Step.DONE
-                } else {
-                    facesFor(done)
-                    step = Step.FACES
+                when {
+                    done.accounts.isNotEmpty() -> {
+                        facesFor(done)
+                        step = Step.FACES
+                    }
+                    // Nothing else is left to say it: the home screen does not know what step 5 said.
+                    done.answer.mismatches.isNotEmpty() -> step = Step.WITHDRAWN
+                    // Everything withdrawn: no card, nothing to hang; the home screen is the introduction, and says so.
+                    else -> finish()
                 }
             },
             { stop ->
@@ -1009,12 +1025,6 @@ internal class Model(
     val thumbnails = mutableStateMapOf<String, ByteArray>()
     private val thumbnailsAsked = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    /**
-     * The face picked on the page of faces before a card proof (用自然人憑證確認後換上): chosen right after it, with its
-     * permit (#736, 定了的, 22). In memory only, and only for the card proof it began.
-     */
-    private var wantFace: String? = null
-
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
     val facesShortId: String? get() = done?.shortId ?: kept?.shortId
 
@@ -1046,8 +1056,7 @@ internal class Model(
         val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit)
         show(c)
         facesPage = false
-        val want = wantFace
-        wantFace = null
+        val want = (purpose as? Purpose.Face)?.code
         var chosen: Chosen = Chosen.NothingPicked
         withFaces(c, busy = want != null, {
             c.list()
@@ -1063,11 +1072,10 @@ internal class Model(
     }
 
     /**
-     * The face [f] was chosen: the link shared from now on has its version, and the phone keeps it (#736, 定了的, 6). Its
+     * The face [f] was chosen: the phone keeps it, and the version the link shared from now on has (#736, 定了的, 6). Its
      * name and credit not known (no list), the server says them (`card-page`), as after a card proof.
      */
     private fun chose(c: FaceChoice, f: Chosen.Face) {
-        done = done?.withCardImageVersion(f.cardImageVersion)
         val face = c.state.face ?: return
         keeper.execute {
             keptProofs.chose(c.shortId, c.ordinal, face, f.cardImageVersion, f.image)
@@ -1093,15 +1101,18 @@ internal class Model(
         withFaces(c, busy = true, { c.pick(code) })
     }
 
-    /** 下一步 of 你的島民證明: the face picked chosen, once, then step 6; nothing picked, nothing sent. */
+    /** 下一步 of 你的島民證明: the face picked chosen, once, then [afterFaces]; nothing picked, nothing sent. */
     fun facesNext() {
         val c = faceChoice ?: return
         if (facesBusy || step != Step.FACES) return
-        if (c.state.picked == null) {
-            step = Step.HANG
-            return
-        }
-        choose(c) { step = Step.HANG }
+        if (c.state.picked == null) return afterFaces()
+        choose(c, ::afterFaces)
+    }
+
+    /** With an account new or changed, the link on the profile; otherwise the card proof is over (#736, 定了的, 12). */
+    private fun afterFaces() {
+        val d = done ?: return
+        if (messages.ending(d) == Ending.HANG) step = Step.HANG else finish()
     }
 
     /**
@@ -1138,7 +1149,7 @@ internal class Model(
      */
     fun closeFaces() {
         facesPage = false
-        if (step == Step.BEFORE) return show(null)
+        if (step == Step.HOME) return show(null)
         val c = faceChoice ?: return
         withFaces(c, run = { c.letGo() })
     }
@@ -1159,10 +1170,8 @@ internal class Model(
 
     /** A card proof to change the face to [code]: 更新島民證明, from the home screen or once the permit's time is over. */
     private fun startForFace(code: String) {
-        if (step != Step.BEFORE) cancel()
-        start()
-        // After start(), which drops what a card proof before it left.
-        wantFace = code
+        if (step != Step.HOME) cancel()
+        start(Purpose.Face(code))
     }
 
     /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */
@@ -1209,6 +1218,11 @@ internal class Model(
      * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
      */
     private fun keep(d: CardProof.Done) {
+        if (d.accounts.isEmpty()) {
+            // At once, as after 忘記: the home screen comes up before what is queued is done.
+            kept = null
+            keptImage = null
+        }
         val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
         keeper.execute {
             keptProofs.keep(got)
@@ -1234,9 +1248,8 @@ internal class Model(
     }
 
     /**
-     * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once.
-     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (privacy.md: nothing of it is left in
-     * the app).
+     * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once
+     * (privacy.md: nothing of it is left in the app).
      */
     fun forgetKept() {
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
@@ -1247,8 +1260,7 @@ internal class Model(
         // Nor what the page of faces has, and the permit to change its face, in memory.
         show(null)
         facesPage = false
-        wantFace = null
-        if (step == Step.DONE) cancel()
+        purpose = Purpose.Get
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
@@ -1261,7 +1273,7 @@ internal class Model(
         hangFromHome = true
     }
 
-    /** 上一步 of step 6 shown from the home screen: the home screen again. */
+    /** 我放好了 and 之後再放 of step 6 shown from the home screen: the home screen again. */
     fun backFromHangFromHome() {
         hangFromHome = false
         hangDemo = null
@@ -1286,26 +1298,16 @@ internal class Model(
         hangDemo = null
     }
 
-    /** 我放好了 and 之後再放 of step 6: both go on (nothing checks the profile, ADR-0003). */
-    fun toRemind() {
-        if (done != null) step = Step.REMIND
-    }
-
-    /** "上一步" of step 7: step 6 as it was left. */
-    fun backToHang() {
-        if (done != null) step = Step.HANG
-    }
-
-    /** "上一步" of step 8: step 7; false where there is none (everything was withdrawn: step 8 came straight from step 5). */
-    fun backFromDone(): Boolean {
-        if (done?.accounts?.isEmpty() != false) return false
-        step = Step.REMIND
-        return true
-    }
-
-    /** Step 8, from step 7. */
-    fun toDone() {
-        if (done != null) step = Step.DONE
+    /**
+     * The card proof is done, and its last screen with it: 我放好了 and 之後再放 of step 6 (nothing checks the profile,
+     * ADR-0003), 下一步 of 你的島民證明 where there is no step 6 and of the screen of a withdrawal recorded otherwise. The home
+     * screen, with what the phone keeps now.
+     */
+    fun finish() {
+        val d = done ?: return
+        val said = if (d.accounts.isEmpty()) messages.withdrawn(single) else emptyList()
+        cancel()
+        withdrawn = said
     }
 
     /**
@@ -1316,23 +1318,16 @@ internal class Model(
         attempt?.afterDone("done_copy_link")
     }
 
-    /**
-     * The button of step 8 that opens [platform]'s composer was pressed (spec/counts.md, `done_share_threads`): pressed is
-     * counted, not posted, and nothing of the platform is read (ADR-0003). The system's share sheet beside it is not counted.
-     */
-    fun sharedOn(platform: String) {
-        SHARE_COUNTS[platform]?.let { attempt?.afterDone(it) }
-    }
-
     // Leaving ----------------------------------------------------------------------------
 
     /**
      * The app was left (its activity finished) while this process goes on: the attempt of a card proof that was done is
-     * dropped, so the two actions after done are not counted when the app is opened again (spec/counts.md, "Actions of a card
+     * dropped, so 複製連結 after done is not counted when the app is opened again (spec/counts.md, "Actions of a card
      * proof"). The screen stays; the next card proof begins a new attempt at step 1, as it would.
      */
     fun leftApp() {
         if (attempt?.done == true) attempt = null
+        withdrawn = emptyList()
     }
 
     /** "取消" on the panel of a tap. */
@@ -1340,12 +1335,11 @@ internal class Model(
         flow?.cancelTap()
     }
 
-    /** "取消" of steps 4 and 5, "回到開頭", "完成" of step 8: drops the PIN and everything else; back to step 1. */
+    /** "取消" of steps 4 and 5, "回到開頭", the end of a card proof ([finish]): drops the PIN and everything else; back to the home screen. */
     fun cancel() {
         dropAll()
-        wantFace = null
         askConfigAgain()
-        step = Step.BEFORE
+        step = Step.HOME
         opened()
     }
 
@@ -1353,10 +1347,9 @@ internal class Model(
     private fun stopped(stop: Stop) {
         flow?.end(stop)
         dropAll()
-        wantFace = null
         notice = if (stop.code == "idle") copy.say("app_before.idle") else null
         askConfigAgain()
-        step = Step.BEFORE
+        step = Step.HOME
         opened()
     }
 
@@ -1371,7 +1364,7 @@ internal class Model(
             else -> return false
         }
         dropAll()
-        step = Step.BEFORE
+        step = Step.HOME
         opened()
         return true
     }
@@ -1428,8 +1421,5 @@ internal class Model(
 
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
-
-        /** The count of step 8's button of each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
-        val SHARE_COUNTS = mapOf("threads" to "done_share_threads")
     }
 }

@@ -63,7 +63,7 @@ internal class Pickers(
 )
 
 /**
- * The reminder as the screens show it (design/copy/app.md, "過卡提醒", "設定"; card-proof.md, "7. 提醒"),
+ * The reminder as the screens show it (design/copy/app.md, "過卡提醒", "設定"),
  * and which screen is up. What is stored is [Reminders]'s; what is here besides is in memory only.
  */
 internal class ReminderModel(
@@ -140,8 +140,8 @@ internal class ReminderModel(
     }
 
     /**
-     * "設定提醒" and "改提醒間隔或時刻" of step 7, the switch turned on: the screen of the interval and the time, from what is on,
-     * else the defaults. Its "開啟提醒" asks the system, there (design/copy/card-proof.md, "7. 提醒").
+     * The home screen's "提醒我更新", "更改" of the settings, the switch turned on: the screen of the interval and the time, from
+     * what is on, else the defaults. Its "開啟提醒" asks the system, there.
      */
     fun openSchedule() {
         scheduleFrom = screen
@@ -237,89 +237,6 @@ internal class ReminderModel(
 
     /** `2027-02-08（星期一）晚上 9:00`. */
     fun at(day: LocalDate, time: LocalTime): String = words.day(day) + words.time(time)
-}
-
-/** What step 7 says (design/copy/card-proof.md, "7. 提醒"). */
-internal class RemindView(
-    val kind: Kind,
-    val title: String,
-    /** Why a reminder, and when it comes: one sentence each. */
-    val lines: List<String>,
-    /** The certificate's sentence, under the day: it ends before the reminder comes. */
-    val expires: String?,
-    /** The day and time in [lines], set in bold. */
-    val at: String?,
-) {
-    /** Nothing stored: offered. On: the day it was set again for. */
-    enum class Kind { ASK, ON }
-}
-
-/**
- * What step 7 says: the reminder offered when nothing is stored, the day it was set again for when it is on.
- * [validUntil] is the certificate's last day, from memory.
- */
-internal fun remindView(card: Copy, words: When, plan: Plan?, picked: Boolean, validUntil: LocalDate?, today: LocalDate): RemindView {
-    val title = card.say("app_done.reminder_title")
-    val shown = plan ?: Plan(Reminders.DEFAULT_INTERVAL, Reminders.DEFAULT_TIME, Reminders.next(today, Reminders.DEFAULT_INTERVAL))
-    val day = words.day(shown.day)
-    val time = words.time(shown.time)
-    val next = if (plan != null && picked) {
-        card.say("app_done.reminder_next", "day" to day, "time" to time)
-    } else {
-        card.say("app_done.reminder_next_about", "day" to day, "time" to time, "interval" to words.interval(shown.interval))
-    }
-    return RemindView(
-        if (plan == null) RemindView.Kind.ASK else RemindView.Kind.ON,
-        title,
-        listOf(card.say("app_reminder.why"), next),
-        if (validUntil != null && validUntil.isBefore(shown.day)) card.say("app_done.reminder_expires", "valid_until" to validUntil) else null,
-        day + time,
-    )
-}
-
-/** A sentence with the day and time of the reminder in it set in bold. */
-@Composable
-private fun WithDay(text: String, at: String?) {
-    val i = if (at == null) -1 else text.indexOf(at)
-    val shown = buildAnnotatedString {
-        if (i < 0) {
-            append(text)
-        } else {
-            append(text.substring(0, i))
-            withStyle(SpanStyle(color = Colours.ink, fontWeight = Type.weightHeading)) { append(at!!) }
-            append(text.substring(i + at!!.length))
-        }
-    }
-    BasicText(shown, style = TextStyle(color = Colours.text, fontSize = Type.sizeBody, lineHeight = Type.leadingBody))
-}
-
-/**
- * Step 7: the reminder, and nothing else (design/copy/card-proof.md, "7. 提醒"). [back] is step 6, [next] step 8. Nothing
- * stored: "設定提醒" opens the screen of the interval and the time; set there, step 7 shows it on and waits for 下一步.
- */
-@Composable
-internal fun RemindStep(r: ReminderModel, card: Copy, validUntil: LocalDate?, back: () -> Unit, next: () -> Unit) {
-    val view = remindView(card, r.words, r.plan, r.picked, validUntil, r.today())
-    val wide = Modifier.fillMaxWidth()
-    Title(view.title)
-    Column(Modifier.fillMaxWidth().testTag("remind"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (line in view.lines) WithDay(line, view.at)
-        view.expires?.let { Body(it, strong = true) }
-    }
-    Actions {
-        when (view.kind) {
-            RemindView.Kind.ASK -> Button(card.say("app_done.reminder_set"), wide, primary = true) { r.openSchedule() }
-            RemindView.Kind.ON -> Button(card.say("common.next"), wide, primary = true) { next() }
-        }
-        Button(card.say("common.back"), wide) { back() }
-    }
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        when (view.kind) {
-            RemindView.Kind.ON -> TextButton(card.say("app_reminder.adjust"), Modifier.testTag("reminder-adjust"), action = true) { r.openSchedule() }
-            // Not for a reminder that is on: that is turned off in the settings.
-            RemindView.Kind.ASK -> TextButton(card.say("app_reminder.skip")) { next() }
-        }
-    }
 }
 
 /** Above step 1, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). */
@@ -487,7 +404,7 @@ internal fun versionWritten(app: Copy, versionName: String, build: Int): String 
  * What the settings do with the island proof the phone keeps (design/copy/app.md, "設定"): [account] is its account on
  * Threads as it is written (`@alice`), null when the phone keeps none, and the three rows are not there.
  */
-internal class KeptSettings(val account: String?, val start: () -> Unit, val forget: () -> Unit)
+internal class KeptSettings(val account: String?, val start: (Purpose) -> Unit, val forget: () -> Unit)
 
 /** The settings (design/copy/app.md, "設定"; design/screens/app-settings-phone.png). The links open the site in the browser. */
 @Composable
@@ -501,9 +418,9 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
             Column(Modifier.fillMaxWidth()) {
                 Label(a.say("settings.proof"), Modifier.padding(bottom = 8.dp))
                 Rule()
-                // Each begins a card proof, which comes to "你的帳號" with the card's account (card-proof.md, "4. 你的帳號").
-                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start() }.testTag("settings-switch-account")) { Arrow() }
-                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start() }.testTag("settings-withdraw")) { Arrow() }
+                // Each begins a card proof for it: "你的帳號" opens as what was pressed (card-proof.md, "4. 你的帳號").
+                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Switch) }.testTag("settings-switch-account")) { Arrow() }
+                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Withdraw) }.testTag("settings-withdraw")) { Arrow() }
                 SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
             }
         }

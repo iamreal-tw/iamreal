@@ -61,7 +61,7 @@ import java.time.LocalTime
  * step (ui/), after the splash when the app starts (ui/Splash.kt). The state of a
  * card proof under way is in the process's memory only ([Model]): nothing
  * of it goes into the saved state of the activity or onto storage, so an
- * app the system ended starts at step 1 (issue #133).
+ * app the system ended starts at the home screen (issue #133).
  *
  * The island proof, the proof log and the help pages are not in the app: they
  * open in the browser.
@@ -185,8 +185,8 @@ class MainActivity : ComponentActivity() {
                                 reminder, outside, version, model.site,
                                 KeptSettings(
                                     model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
-                                    // The card proof from the home screen; "你的帳號" shows what can be done with the card's account.
-                                    start = { reminder.closeSettings(); model.start() },
+                                    // The card proof from the home screen, for what was pressed.
+                                    start = { purpose -> reminder.closeSettings(); model.start(purpose) },
                                     forget = { model.forgetKept() },
                                 ),
                             )
@@ -208,14 +208,11 @@ class MainActivity : ComponentActivity() {
                     if (model.panel != null) return model.cancelTap()
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
-                        Step.BEFORE -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
+                        Step.HOME -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
                         // 你的島民證明 cannot go back either; the page of faces over it goes back to it.
                         Step.FACES -> if (model.facesPage) model.closeFaces() else finish()
-                        // Step 6 cannot go back past it: step 5 has submitted. From the last step of a card proof that withdrew
-                        // everything, no way back either.
-                        Step.HANG -> finish()
-                        Step.REMIND -> model.backToHang()
-                        Step.DONE -> if (!model.backFromDone()) finish()
+                        // Nor can what comes after it: step 5 has submitted.
+                        Step.HANG, Step.WITHDRAWN -> finish()
                         Step.READ -> model.backToBefore()
                         Step.PIN -> model.backToRead()
                         Step.CONFIRM -> model.backToAccounts()
@@ -259,8 +256,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Opened from the reminder's notification: step 1 says so. A card proof under way is left as it is; from
-     * the steps after the submission, back to step 1. Another app could open the app the same way: all it gets is that sentence.
+     * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
+     * the screens after the submission, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
      * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
      * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).

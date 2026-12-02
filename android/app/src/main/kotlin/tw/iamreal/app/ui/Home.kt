@@ -136,7 +136,7 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
                     } else {
                         // Too many people now: above the button, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
                         if (m.startTurnedAway) Problem(c.say("before.busy"), Modifier.padding(top = 8.dp))
-                        Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start() }
+                        Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start(Purpose.Get) }
                     }
                 }
             }
@@ -281,7 +281,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             HomeAction.SHARE -> {
                 outside.open(Platforms.THREADS.newPostUrl(view.shared))
             }
-            HomeAction.UPDATE -> m.start()
+            HomeAction.UPDATE -> m.start(Purpose.Update)
             HomeAction.HANG -> m.showHangFromHome()
             HomeAction.REMIND -> r.openSchedule()
             HomeAction.FACES -> m.openFacesFromHome()
@@ -307,7 +307,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             if (m.paused) Problem(m.copy.say("before.paused"), Modifier.padding(top = 6.dp))
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
             if (view.main.action == HomeAction.SHARE) {
-                // Threads' composer, the text filled in; beside it the system's share sheet with the same text (as step 8).
+                // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
                     ShareSymbol(m.copy.say("app_done.share_other")) { outside.share(view.shared) }

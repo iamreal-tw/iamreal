@@ -455,12 +455,12 @@ internal fun PinInput(pin: PinField, enabled: Boolean, tag: String, modifier: Mo
 
 private const val DOT = '•'
 
-/** Where in the steps: "第 2 步，共 8 步", then a bar a step, the steps up to this one in ink. */
+/** Where in the steps: "第 2 步，共 4 步", then a bar a step, the steps up to this one in ink. */
 @Composable
-internal fun StepBar(copy: Copy, step: Int) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    BasicText(copy.say("common.step", "step" to step, "steps" to Step.COUNT), style = style(Type.sizeKicker, Type.leadingKicker, Colours.mute))
+internal fun StepBar(copy: Copy, place: Place) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    BasicText(copy.say("common.step", "step" to place.step, "steps" to place.steps), style = style(Type.sizeKicker, Type.leadingKicker, Colours.mute))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in 1..Step.COUNT) Box(Modifier.weight(1f).height(4.dp).background(if (i <= step) Colours.ink else Colours.line))
+        for (i in 1..place.steps) Box(Modifier.weight(1f).height(4.dp).background(if (i <= place.step) Colours.ink else Colours.line))
     }
 }
 

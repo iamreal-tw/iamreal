@@ -212,9 +212,6 @@ class CardProof(
          */
         val facePermit: String? = null,
     ) {
-        /** The same answer, with the version of the link preview a face chosen since gave. */
-        fun withCardImageVersion(version: String?) = Answer(seq, recordHash, ordinal, version, kinds, mismatches, facePermit)
-
         companion object {
             /** An answer of which nothing is told. */
             val NOTHING = Answer(null, null, null, null, null, emptyList())
@@ -269,16 +266,13 @@ class CardProof(
         val accounts: List<Pair<String, String>>,
         /**
          * The last day the card's certificate is valid, its date in Taiwan; null if it could not be read. In
-         * memory only, for the reminder's sentence of a card that expires before it (design/copy/card-proof.md,
-         * "6. 完成", app); never stored.
+         * memory only, for the reminder's sentence of a card that expires before it, which the home screen's reminder is to say
+         * (#742); never stored.
          */
         val validUntil: java.time.LocalDate?,
         /** The card the record is of, to choose a face for it with [Answer.facePermit]; in memory only. */
         val card: CardKey? = null,
-    ) {
-        /** The same card proof, its answer's version of the link preview replaced by the one a face chosen since gave. */
-        fun withCardImageVersion(version: String?) = Done(expected, answer.withCardImageVersion(version), firstRecord, date, shortId, accounts, validUntil, card)
-    }
+    )
 
     private var config: ByteArray? = null
     private var startConfig: ByteArray? = started
