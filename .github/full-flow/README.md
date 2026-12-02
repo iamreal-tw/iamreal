@@ -43,7 +43,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 | `android-setup` | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
 | `android` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts`（測試自己建置 `fake` 的安裝檔） | `android-setup` |
 | `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator` | `install` |
-| `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
+| `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
 
 前一步沒有通過的步驟不跑。兩個 app 互不等待：Android 失敗時 iOS 照樣跑，所以一次執行就知道兩個 app 各自的結果。一個步驟超過時間上限（預設 180 分鐘，等鎖的時間也算）時，腳本停止它和它啟動的行程，算失敗。
 
@@ -119,7 +119,7 @@ launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行
 |---|---|
 | `IAMREAL_BB` | `bb` 6.0.0 的路徑（`verifier/README.md`）。必填 |
 | `ANDROID_HOME`、`JAVA_HOME` | 和建置 `android/` 時相同 |
-| `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`。腳本把同一個值也放進 `IAMREAL_EMULATOR` 交給測試 |
+| `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`，測試只對這一台下指令（[`android/README.md`「模擬器」](../../android/README.md#模擬器)的第二台做法） |
 | `IAMREAL_FULL_FLOW_AVD` | 沒有設定時，`android` 那一步用已經開著的模擬器。設定之後，`ANDROID_SERIAL` 的模擬器如果沒有開著，腳本就在那個埠啟動這個 AVD（`-skin 1080x2280 -timezone Asia/Taipei -no-window`），測試結束後關閉；已經開著就直接用，結束後不關 |
 | `IAMREAL_FULL_FLOW_IOS_DESTINATION` | `xcodebuild` 的 `-destination`，預設 `platform=iOS Simulator,name=iPhone 17` |
 | `IAMREAL_FULL_FLOW_LOCK` | 一道指令和它的參數，用空白分開，加在每一步的指令前面。這台電腦上的重型測試用同一把鎖輪流跑時，把取得鎖的指令寫在這裡 |

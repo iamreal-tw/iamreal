@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ABOUT, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, stepEnv, steps } from "../../.github/full-flow/full-flow.ts";
+import { ABOUT, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, steps } from "../../.github/full-flow/full-flow.ts";
 
 const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.com" } }).trim();
 
@@ -309,26 +309,22 @@ test("full-flow: what goes into an issue from this computer and from commits", (
   assert.equal(marker("abc", [{ name: "android", what: "", state: "failed", log: "" }, { name: "ios", what: "", state: "failed", log: "" }]), "<!-- full-flow abc android,ios -->");
 });
 
-test("full-flow: the emulator named by ANDROID_SERIAL reaches the Android test under the name it reads", () => {
-  assert.deepEqual(stepEnv({ ANDROID_SERIAL: "emulator-5580", X: "y" }), { ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5580", X: "y" });
-  assert.deepEqual(stepEnv({ ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5554" }), { ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5554" });
-  assert.deepEqual(stepEnv({ X: "y" }), { X: "y" });
-  // The test reads that name.
-  assert.match(readFileSync(join(import.meta.dirname, "..", "..", "android", "test", "emulator.ts"), "utf8"), /process\.env\.IAMREAL_EMULATOR|IAMREAL_EMULATOR: emulator/);
+test("full-flow: the Android test reads the emulator ANDROID_SERIAL names, the one the run starts", () => {
+  assert.match(readFileSync(join(import.meta.dirname, "..", "..", "android", "test", "emulator.ts"), "utf8"), /ANDROID_SERIAL: serial/);
 });
 
 test("full-flow: the real steps are each app's flow as its README has it, each after what it needs", () => {
   const real = steps("id=A-SIMULATOR");
   assert.deepEqual(real.map((s) => [s.name, s.after]), [["install", undefined], ["android-setup", "install"], ["android", "android-setup"], ["ios-setup", "install"], ["ios", "ios-setup"]]);
-  const backend = ["node", "--experimental-strip-types", "test/app-backend.ts", "first,refresh,switch,withdraw", "--"];
+  const backend = (kinds: string): string[] => ["node", "--experimental-strip-types", "test/app-backend.ts", kinds, "--"];
   const android = real.find((s) => s.name === "android")!;
-  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, [...backend, "node", "--experimental-strip-types", "../android/test/card-proof.ts"]]);
+  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, [...backend("first,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"]]);
   const ios = real.find((s) => s.name === "ios")!;
-  assert.deepEqual([ios.cwd, ios.command], ["web", [...backend, "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
+  assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
   // The two READMEs give the same commands.
   const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "README.md"), "utf8");
   assert.ok(readme("android").includes("test/app-backend.ts \\\n  first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts"));
-  assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,switch,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
+  assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,refresh,switch,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
 });
 
 test("run.sh: it brings the checkout to origin/main and starts full-flow.ts with its arguments, and leaves the checkout alone while a run is going on", (t) => {

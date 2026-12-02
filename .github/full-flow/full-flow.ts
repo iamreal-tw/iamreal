@@ -39,8 +39,8 @@
 // What it reads from the environment:
 //   IAMREAL_BB                        the bb 6.0.0 app-backend.ts verifies the proofs with (required)
 //   ANDROID_HOME, JAVA_HOME           as for android/'s build
-//   ANDROID_SERIAL                    the emulator the Android test uses, emulator-<port>; the steps get it as
-//                                     IAMREAL_EMULATOR too, the name android/test/emulator.ts reads
+//   ANDROID_SERIAL                    the emulator the Android test uses, emulator-<port> (android/test/emulator.ts
+//                                     reads it, #805)
 //   IAMREAL_FULL_FLOW_AVD             an AVD to start on ANDROID_SERIAL's port for the Android test when no
 //                                     emulator with that serial is running, and to stop after it
 //   IAMREAL_FULL_FLOW_IOS_DESTINATION xcodebuild's -destination (default: the simulator named iPhone 17)
@@ -83,8 +83,8 @@ export interface Step {
   emulator?: boolean;
 }
 
-const KINDS = "first,refresh,switch,withdraw";
-const BACKEND = ["node", "--experimental-strip-types", "test/app-backend.ts", KINDS, "--"];
+/** web/test/app-backend.ts in front of a test: the kinds of the records that test leaves, which it checks in the proof log afterwards. */
+const backend = (kinds: string): string[] => ["node", "--experimental-strip-types", "test/app-backend.ts", kinds, "--"];
 
 /** The steps: what both apps' full flows need in a checkout, then each app's flow as its README has it. */
 export const steps = (iosDestination: string): Step[] => [
@@ -100,7 +100,7 @@ export const steps = (iosDestination: string): Step[] => [
     name: "android",
     what: "Android：模擬器上的過卡測試（`android/test/card-proof.ts`）",
     cwd: "web",
-    command: [...BACKEND, "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
+    command: [...backend("first,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
     after: "android-setup",
     emulator: true,
   },
@@ -115,7 +115,7 @@ export const steps = (iosDestination: string): Step[] => [
     name: "ios",
     what: "iOS：模擬器上的測試，含用假卡片過卡（`CardProofTests`）",
     cwd: "web",
-    command: [...BACKEND, "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
+    command: [...backend("first,refresh,refresh,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
     after: "ios-setup",
   },
 ];
@@ -435,9 +435,6 @@ function avdEmulator(env: NodeJS.ProcessEnv): Emulator | undefined {
   };
 }
 
-/** What the steps run with: the environment, and the emulator named for the Android test under the name it reads. */
-export const stepEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => (env.ANDROID_SERIAL === undefined || env.IAMREAL_EMULATOR !== undefined ? env : { ...env, IAMREAL_EMULATOR: env.ANDROID_SERIAL });
-
 async function main(args: string[]): Promise<number> {
   const unknown = args.filter((a) => a !== "--force" && a !== "--dry-run");
   if (unknown.length > 0) {
@@ -464,7 +461,7 @@ async function main(args: string[]): Promise<number> {
     force: args.includes("--force"),
     dryRun: args.includes("--dry-run"),
     stepTimeout: minutes * 60_000,
-    env: stepEnv(env),
+    env,
   });
   return result.outcome === "failure" ? 1 : 0;
 }
