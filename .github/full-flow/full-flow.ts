@@ -100,7 +100,7 @@ export const steps = (iosDestination: string): Step[] => [
     name: "android",
     what: "Android：模擬器上的過卡測試（`android/test/card-proof.ts`）",
     cwd: "web",
-    command: [...backend("first,refresh,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
+    command: [...backend("first,refresh,refresh,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
     after: "android-setup",
     emulator: true,
   },
@@ -115,7 +115,7 @@ export const steps = (iosDestination: string): Step[] => [
     name: "ios",
     what: "iOS：模擬器上的測試，含用假卡片過卡（`CardProofTests`）",
     cwd: "web",
-    command: [...backend("first,refresh,refresh,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
+    command: [...backend("first,refresh,refresh,refresh,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
     after: "ios-setup",
   },
 ];
