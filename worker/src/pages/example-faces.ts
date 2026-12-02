@@ -19,7 +19,7 @@ export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "is
 /**
  * The row at the end of the home page, from left to right: one face of a
  * subject (one bear, one magpie, one deer), and no two neighbours alike in
- * colour. The default face is at its middle, where the row begins.
+ * colour. The row begins at its middle.
  */
 export const ROW_FACES = ["nightmarket", "glass-white", "banquet", "deer-sand", "station", "lily-night", "macaque", "breakfast", "island-gold", "magpie-pale", "lily", "bear-walk", "temple", "fruit", "wetmarket", "island-dark", "salmon", "leopard-cat", "arcade"] as const;
 

@@ -1204,11 +1204,6 @@ body.home .fan.deck .cards > div:nth-child(7) {
   transform: translate(0, 0) rotate(-2deg);
 }
 
-body.home .fan.deck .cards > div:nth-child(8) {
-  z-index: 1;
-  transform: translate(7%, 7%) rotate(5deg);
-}
-
 body.home .fan.deck .cards > div.top {
   pointer-events: auto;
   cursor: grab;
@@ -1639,6 +1634,7 @@ body.home .end .row .cards {
   display: flex;
   gap: 24px;
   padding: 8px 24px 24px;
+  justify-content: safe center;
   overflow-x: auto;
   scrollbar-width: none;
   cursor: grab;
