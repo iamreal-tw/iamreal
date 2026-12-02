@@ -44,11 +44,20 @@ const DESCRIPTION = "在 Threads 上證明你是台灣人。用自然人憑證�
 const EXAMPLE = { account: "alice", shortId: "7K2Q9FM4XD", ordinal: 128 } as const;
 const SIGNED = dayOf(2026, 11, 6);
 
-/** The three cards of 現在有幾張, from left to right; the middle one in front (home.md). */
-const FAN = [
-  { account: EXAMPLE.account, ordinal: EXAMPLE.ordinal, at: "left" },
+/**
+ * The deck of 現在有幾張, from the top card down (home.md). Without the
+ * deck's script the first three are fanned out, `at` saying where, and the
+ * rest are not shown.
+ */
+const DECK = [
   { account: "bob", ordinal: 127, at: "front" },
   { account: "carol.tw", ordinal: 126, at: "right" },
+  { account: EXAMPLE.account, ordinal: EXAMPLE.ordinal, at: "left" },
+  { account: "dave", ordinal: 125 },
+  { account: "erin_w", ordinal: 124 },
+  { account: "frank", ordinal: 123 },
+  { account: "grace.lin", ordinal: 122 },
+  { account: "heidi", ordinal: 121 },
 ] as const;
 
 /** The comments of 為什麼, in their order; `card` for the three with a small card beside them (home.md). */
@@ -72,6 +81,7 @@ const ROW_CARDS = 13;
 
 /** The main action, and the link for a holder who has a proof already: on the first screen and at the end. */
 const BUTTON = html`<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
+const NEXT_BUTTON = html`<a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 const AGAIN = html`<p class="again">已經有島民證明了？<a href="/proof" data-count="start_card_proof">更新我的島民證明</a></p>`;
 
 export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces): Document {
@@ -115,10 +125,13 @@ ${AGAIN}
 </div>
 <figure class="fan">
 <figcaption class="sr">三張示意的島民證明卡疊成扇形，卡上的帳號是 @alice、@bob 和 @carol.tw。</figcaption>
+<div class="stack">
 <div class="cards" aria-hidden="true">
-${FAN.map((c) => html`<div class="${c.at}">
-${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { face: faces.fan[c.at], lazy: true })}
+${DECK.map((c, i) => html`<div${"at" in c ? html` class="${c.at}"` : html``}>
+${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { face: faces.deck[i]!, lazy: true })}
 </div>`)}
+</div>
+<div class="next"><p>下一張，<br>留給你。</p>${NEXT_BUTTON}</div>
 </div>
 <p class="example">此為示意卡片</p>
 </figure>
@@ -216,5 +229,5 @@ ${faces.endRow(ROW_CARDS).map(cardFace)}
 </div>
 </figure>
 </section>`;
-  return { title: TITLE, tabTitle: TAB_TITLE, description: DESCRIPTION, kind: "home", content };
+  return { title: TITLE, tabTitle: TAB_TITLE, description: DESCRIPTION, kind: "home", deck: true, content };
 }

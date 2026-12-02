@@ -1118,6 +1118,174 @@ body.home .fan .front {
   transform: rotate(-2deg);
 }
 
+/* A card thrown off the deck leaves the section's side, and the page is no wider for it. */
+body.home .tally {
+  overflow-x: clip;
+}
+
+/* Without the deck's script (site/deck.js): the first three cards fanned out, the rest and the empty card not shown. */
+body.home .fan .cards > div:nth-child(n + 4),
+body.home .fan .next {
+  display: none;
+}
+
+/*
+ * With it, a deck: every card at a place and an angle of its own, by its
+ * place in the deck, where it stays. The top one is dragged; let go far
+ * enough it flies off (.left-off, .right-off), and the cards under it do not
+ * move. Three are seen at a time (.under for the ones below them). Under the
+ * last is the empty card with the button (.next), seen once two cards are left.
+ */
+body.home .fan.deck .stack {
+  display: grid;
+  place-items: center;
+  padding: 4% 0 12%;
+}
+
+body.home .fan.deck .cards {
+  z-index: 1;
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: auto;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+body.home .fan.deck .cards > div {
+  position: relative;
+  display: block;
+  grid-area: 1 / 1;
+  inset: auto;
+  width: 88%;
+  max-width: 460px;
+  pointer-events: none;
+  transition:
+    transform 0.32s cubic-bezier(0.3, 0.7, 0.3, 1),
+    opacity 0.32s ease,
+    visibility 0s;
+}
+
+body.home .fan.deck .cards > div:nth-child(1) {
+  z-index: 8;
+  transform: translate(0, 0) rotate(-2deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(2) {
+  z-index: 7;
+  transform: translate(7%, 7%) rotate(5deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(3) {
+  z-index: 6;
+  transform: translate(-7%, 9%) rotate(-7deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(4) {
+  z-index: 5;
+  transform: translate(4%, 2%) rotate(2deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(5) {
+  z-index: 4;
+  transform: translate(-5%, 6%) rotate(-4deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(6) {
+  z-index: 3;
+  transform: translate(6%, 9%) rotate(7deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(7) {
+  z-index: 2;
+  transform: translate(-3%, 3%) rotate(-1deg);
+}
+
+body.home .fan.deck .cards > div:nth-child(8) {
+  z-index: 1;
+  transform: translate(5%, 5%) rotate(4deg);
+}
+
+body.home .fan.deck .cards > div.top {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+body.home .fan.deck .cards > div.drag {
+  transition: none;
+  cursor: grabbing;
+}
+
+body.home .fan.deck .cards > div.under {
+  opacity: 0;
+}
+
+body.home .fan.deck .cards > div.gone {
+  z-index: 20;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    transform 0.32s cubic-bezier(0.3, 0.7, 0.3, 1),
+    opacity 0.32s ease,
+    visibility 0s 0.32s;
+}
+
+body.home .fan.deck .cards > div.left-off {
+  transform: translate(-140%, -10%) rotate(-24deg);
+}
+
+body.home .fan.deck .cards > div.right-off {
+  transform: translate(140%, -10%) rotate(24deg);
+}
+
+body.home .fan.deck.empty .cards {
+  pointer-events: none;
+}
+
+body.home .fan.deck .next {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+  width: 88%;
+  max-width: 460px;
+  aspect-ratio: 856 / 540;
+  border: 2px dashed var(--you);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  font-family: var(--font-display);
+  font-size: var(--size-h3);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+body.home .fan.deck.near .next {
+  opacity: 1;
+}
+
+body.home .fan.deck .example {
+  text-align: center;
+}
+
+body.home .fan.deck.empty .example {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.home .fan.deck .cards > div,
+  body.home .fan.deck .cards > div.gone,
+  body.home .fan.deck .next {
+    transition: none;
+  }
+}
+
 body.home .fan .example {
   margin-top: 18px;
   font-size: var(--size-small);
@@ -1488,11 +1656,23 @@ body.home .end .row {
   margin: 64px calc(-1 * var(--gutter)) 0;
 }
 
+/* The row slides left and right, with no scroll bar; the deck's script begins it at its middle and lets a mouse drag it. */
 body.home .end .row .cards {
   display: flex;
-  justify-content: center;
   gap: 24px;
-  padding: 8px 0 24px;
+  padding: 8px 24px 24px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+}
+
+body.home .end .row .cards::-webkit-scrollbar {
+  display: none;
+}
+
+body.home .end .row .cards.drag {
+  cursor: grabbing;
 }
 
 body.home .end .row .proof-card {

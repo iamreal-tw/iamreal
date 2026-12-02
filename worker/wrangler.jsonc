@@ -58,7 +58,7 @@
   // - Their headers are site/_headers and the one address of /proof is site/_redirects, both written
   //   by scripts/site-files.ts; a path is otherwise a file's own or 404 ("html_handling",
   //   "not_found_handling": no index.html found for a directory, no page for what is not there).
-  "assets": { "directory": "./site", "run_worker_first": ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"], "html_handling": "none", "not_found_handling": "none" },
+  "assets": { "directory": "./site", "run_worker_first": ["/*", "!/copy.js", "!/count.js", "!/deck.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"], "html_handling": "none", "not_found_handling": "none" },
   "env": {
     // The test site (ADR-0028).
     "test": {

@@ -198,7 +198,7 @@ function page(site: Site, status: number, document: Document, counted?: Document
   } catch (e) {
     throw new Internal("render", e);
   }
-  return { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body, script: d.script === true || d.demo === true || d.feedback === true || d.count !== undefined };
+  return { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body, script: d.script === true || d.demo === true || d.deck === true || d.feedback === true || d.count !== undefined };
 }
 
 /**

@@ -64,7 +64,7 @@ const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
  * "Static Assets"). The Worker cannot send a file either way: it has no
  * binding to them.
  */
-export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
+export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/deck.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
 
 /** The headings' typeface for the pages: its slices and their style sheet, in design/fonts/web/ (design/fonts/README.md). */
 export const FONT_SOURCE_DIR = join(SITE_DIR, "..", "..", "design", "fonts", "web");
@@ -127,6 +127,9 @@ export function ogImagePathModule(): string {
  * the one those two files give.
  */
 export const DEMO_FILE = "demo.js";
+
+/** The home page's deck of example cards and its row (site/deck.js), in the repository as written. */
+export const DECK_FILE = "deck.js";
 
 /** What DEMO_FILE is made of: the states of the teaching animations, which the answers of spec/vectors/ are for, and the player that draws them. */
 export const DEMO_SOURCES: readonly string[] = [join(SITE_DIR, "..", "src", "teaching-animation.ts"), join(SITE_DIR, "..", "demo", "player.js")];
@@ -253,7 +256,7 @@ export const FAVICON_FILE = "favicon.ico";
  * (deploy.ts, `buildSite`) and checks what the directory then holds
  * (proof-page.ts).
  */
-export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, ...FONT_FILES, OG_IMAGE_FILE, "pages.css"];
+export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, ...FONT_FILES, OG_IMAGE_FILE, "pages.css"];
 
 /** Which proof log a site is of (wrangler.jsonc, `PROOF_LOG_KIND`). */
 export type ProofLogKind = "test" | "production";
@@ -299,6 +302,8 @@ export function siteHeaders(kind: ProofLogKind): string {
     visitorFile("/copy.js", every),
     "",
     visitorFile(`/${COUNT_FILE}`, every),
+    "",
+    visitorFile(`/${DECK_FILE}`, every),
     "",
     visitorFile(`/${DEMO_FILE}`, every),
     "",
