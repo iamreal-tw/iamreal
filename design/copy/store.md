@@ -107,32 +107,32 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 ## 4. 給審查人員的說明
 
-Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 3,651 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
+Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 3,883 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
 
 ### Google Play
 
 ```
-This app cannot be used without three things: a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart card issued by Taiwan's Ministry of the Interior; the app accepts only the cards of nationals of Taiwan), the card's PIN, and an Android phone with NFC. There is no account, sign-up or sign-in in the app, so there is no username or password to give. There is no demo mode: past pressing 感應卡片 (Tap card) on step 2, nothing can be done without the card.
+This app cannot be used without three things: a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart card issued by Taiwan's Ministry of the Interior; the app accepts only the cards of nationals of Taiwan), the card's PIN, and an Android phone with NFC. There is no account, sign-up or sign-in in the app, so there is no username or password to give. There is no demo mode: past pressing 感應卡片 (Tap card) on the first step, nothing can be done without the card.
 
 The app is not made by, and not affiliated with, the government of Taiwan or its Ministry of the Interior. It uses the Ministry's public list of revoked certificates.
 
 What the app does: a cardholder taps the card on the phone to declare one Threads account for that card. The phone makes a zero-knowledge proof, and the server adds it to a public, append-only log (the proof log). The result is a public web page, {site}/p/ followed by 10 characters, that the cardholder links from their Threads profile. The page shows that a citizen card, valid when it signed, declared this account; it does not say who the cardholder is. The card's certificate, the PIN, the cardholder's name and the card's signatures stay on the phone. Before launch, the app talks to the test site test.iamreal.tw, whose proof log is cleared from time to time.
 
 Without a card, you can see:
-- Step 1, 開始之前 (Before you start): what is needed, and two questions that expand. 為什麼一定要實體的卡片？ (Why a physical card?) explains why the mobile version of the certificate cannot be used. 還沒有自然人憑證，怎麼申辦？ (No card yet?) explains how to get one; 找附近的戶政事務所 (Find a nearby household registration office) opens the phone's map app with that search, and the second link opens the Ministry's certificate authority site.
-- 設定 (Settings), at the top right of step 1: a check-in reminder (every one, three or six months; a local notification the phone schedules, nothing goes to a server), the app's version, and links to the FAQ, the privacy page and the source code on GitHub.
-- Step 2, 讀取卡片 (Read card): an animation of where to hold the card. 感應卡片 (Tap card) connects to the server, then opens a panel that waits for a card; 取消 (Cancel) closes it.
-- On a phone without NFC, step 1 is replaced by 這支手機不能感應卡片 (This phone cannot read the card), which points to the website and a card reader instead.
+- The home screen: what an island proof is, what is needed, and the button 取得我的島民證明 (Get my island proof). Three questions expand. 島民證明是什麼？ (What is an island proof?). 為什麼一定要實體的卡片？ (Why a physical card?) explains why the mobile version of the certificate cannot be used. 還沒有自然人憑證，怎麼申辦？ (No card yet?) explains how to get one; 找附近的戶政事務所 (Find a nearby household registration office) opens the phone's map app with that search, and the second link opens the Ministry's certificate authority site.
+- 設定 (Settings), at the top right of the home screen: a check-in reminder (every one, three or six months; a local notification the phone schedules, nothing goes to a server), the app's version, and links to the FAQ, the privacy page and the source code on GitHub.
+- 讀取卡片 (Read card), after 取得我的島民證明: an animation of where to hold the card. 感應卡片 (Tap card) connects to the server, then opens a panel that waits for a card; 取消 (Cancel) closes it.
+- On a phone without NFC, the home screen is replaced by 這支手機不能感應卡片 (This phone cannot read the card), which points to the website and a card reader instead.
 
-With a card, the steps are:
-1. 開始之前 (Before you start).
-2. 讀取卡片 (Read card): the app reads the certificate from the card over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity, not on the Ministry's revocation list (the app downloads the list).
-3. 輸入 PIN 碼 (Enter PIN): the name on the certificate is shown on this screen only, so the cardholder can tell it is their card. After the PIN, the card signs once, and the app asks the server which Threads account this card has declared.
-4. 你的帳號 (Your account): the cardholder enters a Threads username, or keeps, changes or withdraws the one already declared.
-5. 確認 (Confirm): the screen lists what will be published. On confirming, the card signs a second time, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
-6. 掛上去 (Add to profile): the link of the card's page, a button to copy it, a button to open the account's Threads profile, and how to add the link to it.
-7. 提醒 (Reminder): whether, and when, to be reminded to come back and do it again.
-8. 完成和分享 (Done and share): a small card with the declared account, and 分享到 Threads (Share to Threads), which opens the phone's share sheet with a line of text and the link of the card's page.
+With a card, the first time has six steps:
+1. 讀取卡片 (Read card): the app reads the certificate from the card over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity, not on the Ministry's revocation list (the app downloads the list).
+2. 輸入 PIN 碼 (Enter PIN): the name on the certificate is shown on this screen only, so the cardholder can tell it is their card. After the PIN, the card signs once, and the app asks the server which Threads account this card has declared.
+3. 你的 Threads 帳號 (Your Threads account): the cardholder enters a Threads username, or keeps, changes or withdraws the one already declared.
+4. 確認 (Confirm): the screen lists what will be published. On confirming, the card signs a second time, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
+5. 你的島民證明 (Your island proof): the picture of the card, and other designs to choose from.
+6. 放到 Threads 個人檔案 (Add to Threads profile): the link of the card's page, a button to copy it, a button to open the account's Threads profile, and how to add the link to it.
+
+The app then returns to the home screen, which now shows the card, with 分享到 Threads (Share to Threads), which opens the Threads composer with a line of text and the link of the card's page, and 更新島民證明 (Update), which does it again in four steps, without steps 3 and 6.
 
 Questions about the app: th33ts@gmail.com
 ```
@@ -146,13 +146,13 @@ Questions about the app: th33ts@gmail.com
 
 ### Play 的摘要
 
-貼在 Play Console「應用程式存取權」（App access）的「其他資訊」欄的就是這一段，和後台逐字相同（#492）。
+貼在 Play Console「應用程式存取權」（App access）的「其他資訊」欄的就是這一段（#492）。流程重排之後（#740）改過，帶著新流程的版本送審時要重貼，重貼之後和後台逐字相同。
 
 ```
-Needs a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart card), its PIN and an NFC phone. No account or password. Without a card you can see step 1 (開始之前), Settings (設定, top right) and step 2 (讀取卡片) up to the panel waiting for a card. With a card: enter the PIN, a Threads username, confirm; the phone makes a zero-knowledge proof and shows a public page link to add to the Threads profile. Not affiliated with Taiwan's government. Video: {video}
+Needs a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart card), its PIN and an NFC phone. No account or password. Without a card you can see the home screen, Settings (設定, top right) and step 1 (讀取卡片) up to the panel waiting for a card. With a card: enter the PIN, a Threads username, confirm; the phone makes a zero-knowledge proof and shows a public page link to add to the Threads profile. Not affiliated with Taiwan's government. Video: {video}
 ```
 
-- `{video}` 以外 450 個字元；YouTube 的連結約 41 個字元，換上之後約 491 個字元，那一欄上限 500 字元。換上連結後再數一次
+- `{video}` 以外 452 個字元；YouTube 的連結約 41 個字元，換上之後約 493 個字元，那一欄上限 500 字元。換上連結後再數一次
 - `{video}` 是審查用的 Android 實機過卡影片（[#585](https://github.com/iamreal-tw/iamreal/issues/585)），YouTube 不公開。連結不寫進程式庫：影片裡看得到過卡的 Threads 帳號和卡面。實際的連結在維護者那裡，貼的時候換掉
 - 為了擠進影片的連結，比原本的摘要少了卡片由內政部發的那幾個字和「sign-up」：沒有帳號已經說了不用註冊，和政府無關在最後一句
 - 是上面「Google Play」那一段的短版：要什麼、沒有帳號、沒有卡片時看得到哪些畫面、有卡片時的步驟、和政府無關。那一段改了步驟、畫面名稱這類事實時，這一段跟著改，並重貼到後台

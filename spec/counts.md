@@ -286,8 +286,9 @@ the page or the app) or a new card proof begins. In an app, the steps
 that follow `done` are the card with its faces and the one that hangs
 the link. The home screen comes after them: the attempt ID is dropped
 there, and "share to Threads", which is on the home screen, is not
-counted. Only an app from before its card proof ended on the home
-screen sends `done_share_threads`. Without them nothing says whether
+counted. Of the apps, only a version from before its card proof ended
+on the home screen sends `done_share_threads`; the web sends it from
+the screen of the card. Without them nothing says whether
 cardholders take the link anywhere; with the attempt ID, they say it
 of the card proofs that were done. They carry no short ID, no account,
 and no ID but the card proof's own. They count a button pressed, not a
