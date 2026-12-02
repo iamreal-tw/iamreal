@@ -1,6 +1,7 @@
-// The screens of a card proof (design/copy/card-proof.md): seven steps, one
+// The screens of a card proof (design/copy/card-proof.md): eight steps, one
 // screen each: before you start, read the card, the PIN, your accounts,
-// confirm (and in progress), hang it on the profile, done and share. There is no screen to pick a platform:
+// confirm (and in progress), your island proof (and the page of faces), hang
+// it on the profile, done. There is no screen to pick a platform:
 // one card proof covers the card's whole list of accounts (ADR-0017). First
 // the card is confirmed, then the cardholder edits the list, then the list
 // is declared. Three clicks open the component's window: read the card,
@@ -20,6 +21,9 @@
 //     it while step 3 is up.
 //   - The accounts typed are kept in this module's memory while steps 4 and
 //     5 are up (to fill the rows again after going back); they are not stored.
+//   - The permit to choose a face (Done.facePermit), the face picked and the
+//     images the server drew are kept in memory while the steps after the
+//     submission are up; none is stored, and step 1 drops them.
 //
 // A window the browser blocks sends nothing: the screen says so, and the same
 // button can be pressed again once the cardholder allowed the windows.
@@ -43,7 +47,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, FlowStop, type Progress, type Prover, type Stop, askToStart, cardProofsPaused, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, FlowStop, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofsPaused, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
@@ -70,6 +74,9 @@ import {
   confirmView,
   doneView,
   editListView,
+  faceChoice,
+  faceFailure,
+  facesExpired,
   firstNotDone,
   itemStates,
   onePlatform,
@@ -101,8 +108,15 @@ export interface AppOptions {
   onTiming?: (step: string, ms: number) => void;
 }
 
-/** The seven steps of the web (card-proof.md: the app has a reminder between hanging it and done, eight). */
-const STEPS = 7;
+/**
+ * The steps of the web: eight until #743 takes the last one away
+ * (card-proof.md, the section on your island proof and the faces: your island proof is step 6, hang it
+ * step 7, done step 8).
+ */
+const STEPS = 8;
+/** The steps after the submission. */
+const YOUR_CARD_STEP = 6;
+const HANG_STEP = 7;
 
 /** Where a help link goes: what a card proof needs, a page of the site (/prepare, made by the Worker). */
 const HELP_HREF: Record<HelpTopic, string> = { prepare: "/prepare" };
@@ -219,7 +233,7 @@ export function startApp(o: AppOptions): void {
   /** A FlowStop that leaves the step to be tried again (the flow did not end). */
   const retryable = (f: CardProofFlow, e: unknown): e is FlowStop => e instanceof FlowStop && f.stop === null;
 
-  /** Puts a step's screen up: where in the seven steps, then the screen (putUp); the header links home on step 1 and the last. */
+  /** Puts a step's screen up: where in the eight steps, then the screen (putUp); the header links home on step 1 and the last. */
   function show(step: number, screen: HTMLElement): void {
     const where = el(
       "div",
@@ -643,7 +657,7 @@ export function startApp(o: AppOptions): void {
     ];
   };
 
-  /** Step 4's screen, with the seven steps' line above it, and its state for the tests. */
+  /** Step 4's screen, with the eight steps' line above it, and its state for the tests. */
   function showAccounts(state: string, mode: string, ...children: (Node | null)[]): void {
     show(4, el("section", { class: "step", attrs: { "data-step": "accounts", "data-state": state, "data-mode": mode } }, ...children));
   }
@@ -993,21 +1007,322 @@ export function startApp(o: AppOptions): void {
     finish(f.proceed(cq.accounts));
   }
 
-  // After the submission: step 6, hang it; the last step, done and share ------------
+  // After the submission: your island proof and the faces; hang it; done ------------
 
   /**
-   * Where the submission leads (design/copy/card-proof.md, steps 6 and 8;
-   * the web has no reminder, so its last step is 7). Everything withdrawn:
-   * straight to the last step, nothing to hang or share. Otherwise step 6.
-   * The card proof is over:
-   * the engine holds nothing, and going back between steps 6 and 7 asks
+   * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces,
+   * steps 6 and 8). Everything withdrawn: straight to the last step, nothing
+   * to show, hang or share. Otherwise your island proof, then step 7. The
+   * card proof is over: the engine holds nothing, and going back between the
+   * steps after it asks
    * nothing of the card.
    */
   function doneScreen(d: Done, single: string | null): void {
     flow = null;
     const view = doneView(d, single);
     if (view.withdrawAll) return finishScreen(view, null);
-    hangScreen(view);
+    yourCard(facesOf(d, single));
+  }
+
+  /**
+   * What the screens of faces hold, in memory only: the card proof's answer
+   * (its version replaced once a face is chosen), the permit (null once the
+   * server said it is over, or when the answer had none), the face the card
+   * is drawn with now, the list, the face picked and not chosen yet, the
+   * images drawn, the category shown on the page of faces.
+   */
+  interface Faces {
+    done: Done;
+    single: string | null;
+    permit: string | null;
+    /** The card's face now: undefined until card-page answers; null for the one the server draws itself, or when card-page did not answer. */
+    current: CardFace | null | undefined;
+    cardPage: Promise<void>;
+    list: FaceList | "unavailable" | null;
+    listed: Promise<void>;
+    picked: string | null;
+    images: Map<string, Promise<Blob>>;
+    category: number;
+  }
+
+  function facesOf(d: Done, single: string | null): Faces {
+    const st: Faces = { done: d, single, permit: d.facePermit, current: undefined, cardPage: Promise.resolve(), list: null, listed: Promise.resolve(), picked: null, images: new Map(), category: 0 };
+    st.cardPage = cardFaces.cardPage(d.shortId, d.ordinal).then(
+      (page) => void (st.current = page.face),
+      () => void (st.current = null),
+    );
+    st.listed = cardFaces.list().then(
+      (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
+      () => void (st.list = "unavailable"),
+    );
+    return st;
+  }
+
+  const currentCode = (st: Faces): string | null => st.current?.code ?? null;
+  /** The face the big card shows: the one picked, or the card's. */
+  const shownCode = (st: Faces): string | null => st.picked ?? currentCode(st);
+  /** A face by its code: from the list, or the card's own when the list does not have it. */
+  function faceOf(st: Faces, code: string | null): CardFace | null {
+    if (code === null) return null;
+    const listed = st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
+    if (listed !== undefined) return listed;
+    return code === currentCode(st) ? (st.current ?? null) : null;
+  }
+
+  /**
+   * The image of the card with the face `code`, drawn by the server
+   * (face-preview, the short ID in the body). Asked once a face.
+   */
+  function imageOf(st: Faces, code: string): Promise<Blob> {
+    let p = st.images.get(code);
+    if (p === undefined) {
+      p = cardFaces.preview(st.done.shortId, code);
+      // A failure is asked again next time.
+      p.catch(() => st.images.delete(code));
+      st.images.set(code, p);
+    }
+    return p;
+  }
+
+  /**
+   * The big card and the line of its face's name and credit under it
+   * (card-proof.md, the section on your island proof and the faces). The
+   * image is the server's (face-preview), drawn on a canvas: the page's
+   * Content-Security-Policy has img-src 'self', and an image of a POST has
+   * no address of its own; for a screen reader, the card in one sentence
+   * (role="img"). For the face the server draws itself, which face-preview
+   * has no code for, or while card-page has not told the face, the small
+   * card the last step draws: asking for the card's own link preview would
+   * put the short ID in an address (#736, point 25).
+   */
+  function bigCard(st: Faces): { nodes: HTMLElement[]; render: () => void } {
+    const view = doneView(st.done, st.single);
+    const canvas = el("canvas", { class: "face-card", attrs: { width: "1200", height: "630", role: "img", "aria-label": view.said, "data-face-card": "" } });
+    const box = el("div", { class: "face-card-box" }, canvas);
+    const own = certCard(view);
+    const credit = el("p", { class: "face-credit", attrs: { "data-face-credit": "" } });
+    const render = (): void => {
+      const code = st.current === undefined ? null : shownCode(st);
+      box.hidden = code === null;
+      own.hidden = code !== null;
+      canvas.dataset.face = code ?? "";
+      // Set once the image of `face` is drawn, or the small card shown in its place (for the tests).
+      delete canvas.dataset.drawn;
+      if (code === null && st.current !== undefined) canvas.dataset.drawn = "";
+      if (code !== null) {
+        imageOf(st, code)
+          .then((blob) => createImageBitmap(blob))
+          .then(
+            (bmp) => {
+              if (canvas.dataset.face !== code) return;
+              const ctx = canvas.getContext("2d");
+              ctx?.clearRect(0, 0, canvas.width, canvas.height);
+              ctx?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+              canvas.dataset.drawn = code;
+            },
+            // No preview: no card, rather than another face's under this one's name.
+            () => void (canvas.dataset.face === code && canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height)),
+          );
+      }
+      // The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit);
+      // none for the face the server draws itself.
+      const f = faceOf(st, code);
+      if (f === null) return void replace(credit);
+      replace(credit, el("span", { attrs: { "data-face-name": "" } }, f.name), "\u3000", f.creditUrl ? newTab(f.creditUrl, { "data-face-credit-link": "" }, f.credit) : f.credit);
+    };
+    return { nodes: [box, own, credit], render };
+  }
+
+  /** A face's thumbnail, to press for a preview; marked while it is the one shown. A place for a small tag, empty in this batch. */
+  function thumb(f: FaceItem, st: Faces, onPick: (code: string) => void): HTMLButtonElement {
+    const b = el(
+      "button",
+      { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name, "aria-pressed": String(shownCode(st) === f.code) } },
+      el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } }),
+      el("span", { class: "face-tag", attrs: { "data-face-tag": "" } }),
+    );
+    b.addEventListener("click", () => onPick(f.code));
+    return b;
+  }
+
+  /**
+   * Chooses the face shown, when there is one to choose (faceChoice): with
+   * the permit, once; the version of the card's link preview changes with
+   * it, and so does the link shared. `then` when there was nothing to send or
+   * it was chosen; otherwise the reason in `message`, and the card back to
+   * its own face, so that common.next goes on choosing nothing.
+   */
+  function choosePicked(st: Faces, pressed: HTMLButtonElement, message: { show: (m: Message | null) => void }, redraw: () => void, then: () => void): void {
+    message.show(null);
+    const picked = st.picked;
+    const choice = faceChoice(picked, currentCode(st), st.permit);
+    if (choice === "keep") return then();
+    const failed = (m: Message): void => {
+      st.picked = null;
+      message.show(m);
+      redraw();
+    };
+    const expired = (): void => {
+      st.permit = null;
+      failed(facesExpired());
+    };
+    if (choice === "expired") return expired();
+    pressed.disabled = true;
+    cardFaces.choose(st.done, st.permit!, picked!).then(
+      (version) => {
+        pressed.disabled = false;
+        st.current = faceOf(st, picked);
+        st.done = { ...st.done, cardImageVersion: version };
+        st.picked = null;
+        then();
+      },
+      (e) => {
+        pressed.disabled = false;
+        const { code, requestId } = failureOf(e);
+        if (code === "permit_expired" || code === "permit_unknown") return expired();
+        failed(faceFailure(code, requestId));
+      },
+    );
+  }
+
+  /** Pressing a face: a preview of it, nothing chosen. */
+  function picker(st: Faces, message: { show: (m: Message | null) => void }, redraw: () => void): (code: string) => void {
+    return (code) => {
+      st.picked = code;
+      message.show(null);
+      redraw();
+    };
+  }
+
+  /** done.share for each platform the card has an account on, with the link of the card as it is drawn now. */
+  function shareButtons(view: DoneView): HTMLElement {
+    return el(
+      "div",
+      { class: "share" },
+      ...view.shares.map((sh) => {
+        // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
+        const a = newTab(sh.url, { class: "btn ghost", "data-share": "" }, say(sh.button));
+        const count = SHARE_COUNTS[sh.platform];
+        // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
+        if (count !== undefined) {
+          a.addEventListener("click", () => pageCounts().action(count));
+          // The middle button opens the link too, and is no click.
+          a.addEventListener("auxclick", (e) => e.button === 1 && pageCounts().action(count));
+        }
+        return a;
+      }),
+    );
+  }
+
+  /**
+   * Your island proof (card-proof.md, the section on your island proof and the faces): the card as the
+   * server draws it, its face's name and credit, the row of faces and
+   * faces.all, done.share and when to come back. A face pressed is a
+   * preview; common.next chooses it, once, and goes on to hang it.
+   */
+  function yourCard(st: Faces): void {
+    const f = COPY.faces;
+    const t = COPY.done;
+    const card = bigCard(st);
+    const message = messageArea();
+    const facesPart = el("div", { class: "faces", attrs: { "data-faces": "" } });
+    const share = el("div", {});
+    const drawShare = (): void => void replace(share, shareButtons(doneView(st.done, st.single)));
+    const redraw = (): void => {
+      card.render();
+      drawShare();
+      if (st.list === null) return void replace(facesPart);
+      if (st.list === "unavailable") return void replace(facesPart, el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable));
+      const list = st.list;
+      const row = list.row.map((code) => list.faces.find((x) => x.code === code)!);
+      replace(
+        facesPart,
+        el("div", { class: "face-head" }, el("h2", {}, f.pick), textButton(f.all, () => facesPage(st))),
+        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(x, st, pick))),
+      );
+    };
+    const pick = picker(st, message, redraw);
+    const next = primary(COPY.common.next, () =>
+      choosePicked(st, next, message, redraw, () => {
+        const view = doneView(st.done, st.single);
+        hangScreen(view);
+      }),
+    );
+    show(
+      YOUR_CARD_STEP,
+      el(
+        "section",
+        { class: "step", attrs: { "data-step": "your-card" } },
+        el("h1", {}, f.title),
+        ...card.nodes,
+        facesPart,
+        share,
+        // The web has no reminder: when to come back, in words.
+        el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
+        message.node,
+        actionsEnd(next),
+      ),
+    );
+    redraw();
+    Promise.all([st.cardPage, st.listed]).then(() => next.isConnected && redraw());
+  }
+
+  /**
+   * The page of faces (faces.all): the card at the top, staying there; the
+   * categories, one shown at a time, as the server orders them; the faces of
+   * the one shown. A face pressed is a preview; faces.use chooses it and goes
+   * back to your island proof; common.back goes back choosing nothing, the
+   * face pressed let go.
+   */
+  function facesPage(st: Faces): void {
+    const f = COPY.faces;
+    const list = st.list;
+    if (list === null || list === "unavailable") return yourCard(st);
+    // The first category each time the page opens.
+    st.category = 0;
+    const card = bigCard(st);
+    const message = messageArea();
+    const tabs = el("div", { class: "face-tabs", attrs: { "data-face-tabs": "" } });
+    const grid = el("div", { class: "face-grid", attrs: { "data-face-grid": "" } });
+    const redraw = (): void => {
+      card.render();
+      const shown = list.categories[st.category] ?? list.categories[0];
+      replace(
+        tabs,
+        ...list.categories.map((c, i) => {
+          const b = el("button", { class: "face-tab", attrs: { type: "button", "data-category": c.code, "aria-pressed": String(c === shown) } }, c.name);
+          b.addEventListener("click", () => {
+            st.category = i;
+            redraw();
+          });
+          return b;
+        }),
+      );
+      replace(grid, ...(shown?.faces ?? []).map((code) => thumb(list.faces.find((x) => x.code === code)!, st, pick)));
+    };
+    const pick = picker(st, message, redraw);
+    const use = primary(f.use, () => choosePicked(st, use, message, redraw, () => yourCard(st)));
+    show(
+      YOUR_CARD_STEP,
+      el(
+        "section",
+        { class: "step", attrs: { "data-step": "faces" } },
+        el("h1", {}, f.page_title),
+        el("div", { class: "face-top" }, ...card.nodes),
+        tabs,
+        grid,
+        message.node,
+        actions(
+          // Back choosing nothing: the card as it is.
+          secondary(COPY.common.back, () => {
+            st.picked = null;
+            yourCard(st);
+          }),
+          use,
+        ),
+      ),
+    );
+    redraw();
   }
 
   /** On the last step when everything was withdrawn: the day the proof log recorded it, that the card can come out, and when the kinds could not be read, that sentence. */
@@ -1053,7 +1368,7 @@ export function startApp(o: AppOptions): void {
   }
 
   /**
-   * Step 6: put the link on the profile, two things (card-proof.md, step 6; hang.md, part 1): copy the link, and paste
+   * Step 7 (card-proof.md, step 6; hang.md, part 1): put the link on the profile, two things: copy the link, and paste
    * it on the platform. A phone that scans the QR code does both on the page it opens. The same screen for every card
    * proof that leaves an account: no short one for a card proof again (#739).
    */
@@ -1082,7 +1397,7 @@ export function startApp(o: AppOptions): void {
     ];
     const part = (n: number, title: string | DocumentFragment): HTMLElement => el("h4", { class: "hang-part" }, el("span", { class: "n" }, String(n)), title);
     show(
-      6,
+      HANG_STEP,
       el(
         "section",
         { class: "step", attrs: { "data-step": "hang" } },
@@ -1119,8 +1434,26 @@ export function startApp(o: AppOptions): void {
     );
   }
 
+  /** The small card the page draws itself: the list after this record and the short ID. */
+  function certCard(view: DoneView): HTMLElement {
+    return el(
+      "div",
+      { class: "cert", attrs: { "data-proof": "" } },
+      el("div", { class: "cert-top" }, logo({ animated: true }), el("span", {}, COPY.done.proof)),
+      ...view.card.map((r) =>
+        el(
+          "p",
+          { class: "cert-row", attrs: { "data-card-row": "" } },
+          r.name === null ? null : el("span", { class: "cert-platform", attrs: { "data-card-platform": "" } }, r.name),
+          el("span", { class: r.raw ? "acct raw" : "acct", attrs: { "data-card-account": "" } }, r.account),
+        ),
+      ),
+      el("p", { class: "cert-id" }, COPY.confirm.short_id_label, " ", sentence(COPY.confirm.short_id, { short_id: view.shortId })),
+    );
+  }
+
   /**
-   * The last step: done and share; `back` goes to step 6 as it was left.
+   * The last step: done; `back` goes to hang it as it was left.
    * Everything withdrawn: the day, that the links can come down, and
    * nothing else (no back: there was no step 6).
    */
@@ -1145,20 +1478,7 @@ export function startApp(o: AppOptions): void {
       );
       return;
     }
-    const card = el(
-      "div",
-      { class: "cert", attrs: { "data-proof": "" } },
-      el("div", { class: "cert-top" }, logo({ animated: true }), el("span", {}, t.proof)),
-      ...view.card.map((r) =>
-        el(
-          "p",
-          { class: "cert-row", attrs: { "data-card-row": "" } },
-          r.name === null ? null : el("span", { class: "cert-platform", attrs: { "data-card-platform": "" } }, r.name),
-          el("span", { class: r.raw ? "acct raw" : "acct", attrs: { "data-card-account": "" } }, r.account),
-        ),
-      ),
-      el("p", { class: "cert-id" }, COPY.confirm.short_id_label, " ", sentence(COPY.confirm.short_id, { short_id: view.shortId })),
-    );
+    const card = certCard(view);
     show(
       STEPS,
       el(
@@ -1169,23 +1489,7 @@ export function startApp(o: AppOptions): void {
         // The call to share (principles: the one place of a fact page that may move the reader): the card's ordinal when the answer had it.
         // The thanks is in the ordinal's sentence; without an ordinal, on its own (card-proof.md, step 8).
         el("p", { class: "invite", attrs: { "data-invite": "" } }, view.ordinal ? say(view.ordinal) : f.thanks, f.invite),
-        el(
-          "div",
-          { class: "share" },
-          ...view.shares.map((sh) => {
-            const a = newTab(sh.url, { class: "btn", "data-share": "" }, say(sh.button));
-            const count = SHARE_COUNTS[sh.platform];
-            // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
-            if (count !== undefined) {
-              a.addEventListener("click", () => pageCounts().action(count));
-              // The middle button opens the link too, and is no click.
-              a.addEventListener("auxclick", (e) => e.button === 1 && pageCounts().action(count));
-            }
-            return a;
-          }),
-        ),
-        // The web has no reminder: when to come back, in words (the app's step 7).
-        el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
+        // done.share and when to come back are on your island proof (card-proof.md, the section on your island proof and the faces).
         actions(back ? secondary(COPY.common.back, back) : null, secondary(f.done, () => before())),
       ),
     );
