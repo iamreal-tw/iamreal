@@ -245,10 +245,20 @@ export function facesOfLines(text: string): Face[] {
 }
 
 /**
- * The code and the name of "熱門", a category the server makes and not the
- * maintainer (#747, 定了的, 11; design/copy/faces.md): no category of the
- * maintainer's has the code (faces.ts, setCategory). The list of faces does
- * not give the category until the two numbers of a face are counted from
- * the published like logs (#799).
+ * The categories the server makes and not the maintainer (#747, 定了的, 11;
+ * design/copy/faces.md), from the numbers of likes that were published last
+ * (like-publication.ts): "熱門", by the cards that liked a face in the last
+ * 30 days, and "最多人喊水", by all the cards that ever did. They are the
+ * first two, in this order, and no category of the maintainer's has the code
+ * of either (faces.ts, setCategory).
  */
 export const POPULAR = { code: "popular", name: "熱門" } as const;
+export const MOST_LIKED = { code: "most-liked", name: "最多人喊水" } as const;
+export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === MOST_LIKED.code;
+
+/** The codes of `faces` by a number each has, the largest first; of faces with the same number, the one listed last first, then by code. */
+export function byNumber(faces: readonly Face[], numberOf: (code: string) => number): string[] {
+  return [...faces]
+    .sort((a, b) => numberOf(b.code) - numberOf(a.code) || (a.listedAt === b.listedAt ? 0 : a.listedAt < b.listedAt ? 1 : -1) || (a.code < b.code ? -1 : 1))
+    .map((f) => f.code);
+}

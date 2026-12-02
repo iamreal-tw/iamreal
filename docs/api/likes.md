@@ -148,6 +148,14 @@ Submits one like: one card's like of one card face.
   line. The server stores no time with it, and no order among the likes of
   different cards or of different faces. Only likes that passed every check
   above are kept.
+- **While the like logs are being published, which likes came since it
+  began**: they wait for the next date. The list is of the likes' places in
+  the table, without a time or an order. It is emptied when the publication
+  ends well: soon after it began if the first try does, up to hours later
+  if it has to be tried again. If none of that date's tries ends well, it
+  is emptied when the next date's publication begins. After a publication
+  that ended well, anyone comparing its files with the next date's learns
+  the same; until then, the list says more than the public files do.
 - **Nothing in the proof log.** No record, no card state, no page and no
   published file of the proof log changes when a like is kept or refused.
 - **Nothing in the connection log** (ADR-0022). The server writes no
@@ -207,9 +215,39 @@ Three more things hold, for the times given:
 
 ## The like logs and the numbers
 
-Not part of this endpoint. The like logs are published once a day, with the
-two numbers of each face, which anyone can count again from them
-([`spec/like.md`](../../spec/like.md), "The published like logs",
-"Counting"). The server does not publish them yet, and the list of faces
-(`card-proof.md`, `GET /api/v1/faces`) gives no number: a like kept now is
-stored and will be in the like log when it is first published.
+Not part of this endpoint. Once a day, when the date in Taiwan changes, the
+server publishes the whole like log of every face that has a like, and the
+like counts file with the two numbers of each, which anyone can count again
+from the like logs ([`spec/like.md`](../../spec/like.md), "The published
+like logs", "Counting"). They are public files
+([`card-proof.md`](card-proof.md), "Public files"):
+
+```
+https://data.iamreal.tw/likes/likes.json
+https://data.iamreal.tw/likes/blue-magpie/0000000000000000.jsonl
+https://data.iamreal.tw/likes/blue-magpie/0000000000001000.jsonl
+```
+
+and the test site's are at the same paths of `https://test-data.iamreal.tw/`.
+How to download them and count them again with a program is in
+[`cmd/iamreal-verify/README.md`](../../cmd/iamreal-verify/README.md).
+
+- **The date of a count is the date it was published on**, in Taiwan. A
+  like kept after that day's publication is in no file and no number until
+  the next one.
+- **The numbers of `GET /api/v1/faces` are those of the `likes.json`
+  published last**, and the response says which date they are of. The
+  server gives no number it counted from the likes as they come in.
+- **A publication that is tried again on the same date writes the same
+  bytes**: it is of the likes kept when the first try of that date began. So
+  nobody learns from the files of two tries which likes came between them.
+- **The names of the files do not change from day to day.** The server
+  writes the like logs first and `likes.json` last, so while it is
+  publishing, and after a publication that broke off until a later try ends
+  well, the files of a face with new likes are newer than `likes.json`. A
+  copy taken in that time does not match `likes.json`, and one put
+  together from caches, which keep each file for up to 60 seconds, may not
+  either. Download it again once the `date` of `likes.json` is today's.
+- The like log of a face that was unlisted stays published, and its numbers
+  stay in `likes.json`; the list of faces gives neither while it is
+  unlisted.

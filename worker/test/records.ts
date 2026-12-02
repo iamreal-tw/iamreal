@@ -97,6 +97,22 @@ export const CRL_TIME = new Date("2026-11-19T21:00:00Z");
 export const START = new Date("2026-11-20T12:00:00+08:00");
 export const DAY_MS = 24 * 3600 * 1000;
 
+/** The body of `POST /api/v1/likes` (docs/api/likes.md). */
+export interface LikeBody {
+  readonly scope_string: string;
+  readonly scoped_id: string;
+  readonly challenge: string;
+  readonly issuer: string;
+  readonly smt_root: string;
+  readonly circuit: string;
+  readonly proof: string;
+}
+
+/** A like of `card` in the like scope `scope`, with a new challenge, the root `root` of a G3 CRL and a proof that verifies. */
+export async function likeBody(worker: TestWorker, card: string, scope: string, root: string): Promise<LikeBody> {
+  return { scope_string: scope, scoped_id: card, challenge: await worker.issueChallenge(), issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
+}
+
 let proofLogs = 0;
 
 /**

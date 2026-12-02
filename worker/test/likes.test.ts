@@ -14,7 +14,7 @@ import { readLikeLine } from "iamreal-protocol/like.ts";
 import { likeScopeOf } from "iamreal-protocol/like-scope.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { BAD_PROOF, GOOD_PROOF, TEST_SCOPE, UNVERIFIABLE_PROOF, cardState, checkProofLog, circuitOf, freshProofLog, newCard, publishCrl, sub, submit, tw } from "./records.ts";
+import { BAD_PROOF, GOOD_PROOF, type LikeBody, TEST_SCOPE, UNVERIFIABLE_PROOF, cardState, checkProofLog, circuitOf, freshProofLog, likeBody, newCard, publishCrl, sub, submit, tw } from "./records.ts";
 
 const BLUE = likeScopeOf("test", "blue-magpie");
 const LEOPARD = likeScopeOf("test", "leopard-cat");
@@ -52,17 +52,6 @@ async function december(settings: Parameters<typeof freshProofLog>[1] = {}): Pro
 }
 beforeEach(() => december());
 
-/** The body of `POST /api/v1/likes` (docs/api/likes.md). */
-interface LikeBody {
-  readonly scope_string: string;
-  readonly scoped_id: string;
-  readonly challenge: string;
-  readonly issuer: string;
-  readonly smt_root: string;
-  readonly circuit: string;
-  readonly proof: string;
-}
-
 interface Sent {
   readonly status: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -78,7 +67,7 @@ const send = (l: LikeBody, more: Record<string, unknown> = {}): Promise<Sent> =>
 
 /** A like of the face of `scope` under the scoped ID `card`, with a new challenge. */
 async function like(card: string, scope: string, more: Partial<LikeBody> = {}): Promise<LikeBody> {
-  return { scope_string: scope, scoped_id: card, challenge: await worker.issueChallenge(), issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF, ...more };
+  return { ...(await likeBody(worker, card, scope, root)), ...more };
 }
 
 /** A like that is kept is answered `201` and an empty object, the first of its card and any later one alike. */
@@ -376,8 +365,10 @@ describe("the proof log knows nothing of a like", () => {
     const lines = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).split("\n").slice(0, -1).map((l) => JSON.parse(l) as { date: string; count: number; fingerprint: string });
     assert.deepEqual(lines.map((l) => [l.date, l.count]), [["2026-12-11", 1], ["2026-12-12", 1]]);
     assert.equal(lines[1]!.fingerprint, lines[0]!.fingerprint);
-    // No file of the public data holds a like: this build publishes no like log.
-    for (const file of await worker.files()) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
+    // The likes are in the like logs that were published at the same time, and in no other file of the public data.
+    const files = await worker.files();
+    assert.equal(files.filter((f) => f.key.startsWith("likes/")).length, 3);
+    for (const file of files.filter((f) => !f.key.startsWith("likes/"))) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
   });
 });
 

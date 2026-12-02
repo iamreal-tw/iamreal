@@ -27,6 +27,10 @@
 //                part of the proof log, and nothing of the proof log is
 //                read or written for one, but the challenge and the newest
 //                CRLs
+//   like_counts, like_publication, likes_waiting
+//                what the like logs were last published as: the numbers the
+//                list of faces gives; and the publication that has begun
+//                (like-publication.ts)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -56,6 +60,7 @@ import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
 import { type Like, likeProblem } from "iamreal-protocol/like.ts";
+import { LIKE_PUBLICATION_TABLES, LikeLogsDiffer, type PublishedLikeCounts, likesPublishedOn, publishLikes, publishedLikeCounts, waitIfPublishing } from "./like-publication.ts";
 import { LIKE_TABLE, RETIRED_BALLOT_TABLES, keepLike, likesOf } from "./like-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
@@ -63,10 +68,10 @@ import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
 import {
   CACHE_DAILY,
+  DAILY_JSON_LINES,
   CACHE_FULL_FILE,
   FINGERPRINT_FILE,
   type FileBucket,
-  type FileHeaders,
   PROOF_LOG_DIRECTORY,
   SUMMARY_LATEST,
   TYPE_JSON_LINES,
@@ -181,7 +186,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  *
  * retries: one row per piece of timed work whose last try failed
  * (`Retries`): `work` names the piece (`views`, `full_files`,
- * `publication`, `summary`), `failures` is how many tries in a row failed, `again_ms`
+ * `publication`, `summary`, `likes`), `failures` is how many tries in a row failed, `again_ms`
  * when it is tried again, in milliseconds since the epoch on the object's
  * clock. The row is deleted when the work is done. It is kept here and not
  * in memory because an object that has nothing to do for some seconds
@@ -307,6 +312,8 @@ const TABLES: readonly string[] = [
    ) WITHOUT ROWID`,
   // The likes (like-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
   LIKE_TABLE,
+  // What the like logs were last published as (like-publication.ts), with SCHEMA_VERSION unchanged.
+  ...LIKE_PUBLICATION_TABLES,
   // The tables of the monthly vote that likes replaced (like-table.ts): an object that has them drops them.
   ...RETIRED_BALLOT_TABLES,
   // What each challenge that was submitted was first submitted as, "record" or "like" (`#countSubmission`): a row
@@ -458,9 +465,6 @@ const CARD_STATE_BATCH = 1000;
  */
 const SUMMARY_BATCH = 1000;
 
-/** The headers of what the daily publication writes as lines of JSON: the card state file, the declaration summary. */
-const DAILY_JSON_LINES: FileHeaders = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
-
 /** A stream of what `chunks` gives, each chunk read when the stream is pulled for it. */
 function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -478,7 +482,7 @@ function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array
  * which R2 refuses (https://developers.cloudflare.com/r2/platform/limits/).
  */
 const FIRST_RETRY_MS = 60 * 1000;
-/** The longest wait of moving the full files and of publishing the proof log: an hour, short next to the day a full file and a publication have. */
+/** The longest wait of moving the full files and of publishing the proof log or the like logs: an hour, short next to the day a full file and a publication have. */
 const LONGEST_RETRY_MS = 60 * 60 * 1000;
 /**
  * The longest wait of filling the views: five minutes. While they are
@@ -491,7 +495,7 @@ const LONGEST_VIEWS_RETRY_MS = 5 * 60 * 1000;
 
 /**
  * When a piece of timed work that failed is tried again (moving the full
- * files, publishing the proof log, filling the views; each keeps its own): a
+ * files, publishing the proof log or the like logs, filling the views; each keeps its own): a
  * minute after a first failure, and after each failure in a row that
  * follows it, twice as long as before, up to the piece's longest wait: an
  * hour (1, 2, 4, 8, 16, 32 minutes, then an hour each time), or five
@@ -1087,6 +1091,7 @@ export class ProofLog extends DurableObject<Env> {
 
     this.ctx.storage.transactionSync(() => {
       keepLike(sql, like, before.all + 1);
+      waitIfPublishing(sql, like.scopeString, like.scopedId, before.all + 1);
       sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", like.challenge);
     });
     return { outcome: "kept" };
@@ -1483,6 +1488,13 @@ export class ProofLog extends DurableObject<Env> {
   /** The failures in a row of publishing the proof log, and when it is tried again. */
   readonly #publishRetries = new Retries(this.ctx.storage.sql, "publication", LONGEST_RETRY_MS);
 
+  /** When the date after `last` begins in Taiwan; for null, nothing published yet, the date after the one the object first ran on (`first_day`). */
+  #dateAfter(last: string | null): number {
+    const date = parseDay(last ?? this.ctx.storage.sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
+    if (date === null) throw new Error("the date of a publication is not a date");
+    return startOfTaiwanDay(date + 1);
+  }
+
   /**
    * Publishing the proof log, once for each date in Taiwan (ADR-0027): due
    * when the date after the last published one begins (after the date the
@@ -1517,9 +1529,7 @@ export class ProofLog extends DurableObject<Env> {
       const { last, behind } = sql.exec<{ last: string | null; behind: number }>("SELECT MAX(date) AS last, COALESCE(SUM(in_bucket = 0), 0) AS behind FROM published").one();
       const again = this.#publishRetries.againAt() ?? 0;
       if (behind > 0) return again;
-      const after = parseDay(last ?? sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
-      if (after === null) throw new Error("published: a date is not a date");
-      return Math.max(startOfTaiwanDay(after + 1), again);
+      return Math.max(this.#dateAfter(last), again);
     },
     run: async (time) => {
       try {
@@ -1834,7 +1844,7 @@ export class ProofLog extends DurableObject<Env> {
     const { file, lastDate, behind, etag } = await this.#fingerprintFileToWrite();
     if (!behind) return;
     // Only over the file that was just compared: one that changed since is not written over, and is compared at the next try.
-    await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, file, { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES }, { etag });
+    await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, file, DAILY_JSON_LINES, { etag });
     // The rows that were written: one written meanwhile is not among them.
     this.ctx.storage.sql.exec("UPDATE published SET in_bucket = 1 WHERE date <= ?", lastDate);
   }
@@ -1953,9 +1963,50 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
+  /** The failures in a row of publishing the like logs, and when it is tried again. */
+  readonly #likeRetries = new Retries(this.ctx.storage.sql, "likes", LONGEST_RETRY_MS);
+
+  /**
+   * Publishing the like logs, once for each date in Taiwan (#747, 定了的, 7
+   * and 8; like-publication.ts, `publishLikes`): due when the date after the
+   * last publication begins (after the date the object first ran, if there
+   * was none), the same moment as the publication of the proof log
+   * (`#dailyPublication`); after a failure, not before the wait of the
+   * failures in a row so far is over (`Retries`). An object that ran before
+   * it had this work publishes them at its first alarm. The date of the
+   * count is the date in Taiwan when the publication begins, and once it
+   * ended well nothing of that date is written again.
+   *
+   * A piece of its own: whether the proof log's publication is due, or
+   * fails, has no bearing on it, nor the other way round, and it runs while
+   * the proof log is paused or rebuilt, as it reads nothing of it. In one
+   * alarm it runs last, as `timedWork()` lists it, so that however long the
+   * like logs take, the proof log is published first.
+   */
+  #dailyLikes: TimedWork = {
+    due: () => {
+      return Math.max(this.#dateAfter(likesPublishedOn(this.ctx.storage.sql)), this.#likeRetries.againAt() ?? 0);
+    },
+    run: async (time) => {
+      try {
+        await publishLikes(this.ctx.storage, this.bucket(), this.settings.kind, taiwanDay(now().getTime()));
+        this.#likeRetries.succeeded();
+      } catch (e) {
+        this.#likeRetries.failedAt(time);
+        logFailure(e instanceof LikeLogsDiffer ? "like_logs_differ" : "likes_not_published", e);
+      }
+    },
+  };
+
+  /** The numbers of the last publication of the like logs, which the list of faces gives (api.ts, `GET /api/v1/faces`): never a count of the likes as they come in. */
+  publishedLikeCounts(): PublishedLikeCounts {
+    this.#checkTables();
+    return publishedLikeCounts(this.ctx.storage.sql);
+  }
+
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyLikes];
   }
 
   /**
