@@ -4,11 +4,13 @@
 # and upload-ios-test.yml do (ios/README.md).
 # It runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
-# tests read, or this file (issue #155; .github/README.md).
+# tests read, cache.yml, whose hash is in the keys of the caches, or this file
+# (issue #155; .github/README.md).
 #
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request only, never
-# pull_request_target; read-only; no secret; nothing cached; ASCII only.
+# pull_request_target; read-only; no secret; caches can only be restored;
+# ASCII only.
 # worker/test/workflows.test.ts checks this file against the rules in
 # worker/test/workflows.ts.
 #
@@ -16,6 +18,12 @@
 # the runner's image, the Rust is the one of device-core/rust-toolchain.toml,
 # and ios/build-core.sh gets Barretenberg's static library and the CRS from
 # device-core/'s two scripts, which check each SHA-256 before use.
+#
+# cargo's registry and device-core/target/ are restored from the caches
+# cache.yml saved on main, for exactly the files hashed in the keys (no
+# restore-keys). device-core/'s own sources are among them, so a pull request
+# that does not change them links the libraries cache.yml built (#838); with
+# no cache the job builds everything. The uploads restore nothing.
 #
 # The first step waits until the runner reaches github.com, 30 tries at most
 # with 10 seconds between: a runner has started before its DNS answered, and
@@ -40,14 +48,15 @@ on:
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs
+      - .github/workflows/cache.yml
       - .github/workflows/checks-ios.yml
 
 permissions:
   contents: read
 
-# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
-cache-mode: none
+# Caches can be restored and not saved, by any step (GitHub's "Workflow
+# syntax", cache-mode; checks.yml).
+cache-mode: read
 
 # Its own group: see checks-browser.yml.
 concurrency:
@@ -69,6 +78,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
+      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
+        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim

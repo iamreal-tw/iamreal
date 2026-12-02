@@ -269,12 +269,13 @@ export const BROWSER_PATHS: readonly string[] = [
  * The paths whose change runs the iOS check (checks-ios.yml), exactly: the
  * app, the core it links, what the app carries (the circuits, the
  * verification keys) and what its tests read (the vectors, the copy, the
- * hashes of the page's CRS), and the workflow itself. Issue #155: macOS
+ * hashes of the page's CRS), cache.yml, which is hashed into the keys of
+ * the caches the job restores, and the workflow itself. Issue #155: macOS
  * minutes count for more, so the check runs only for these.
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/checks-ios.yml"];
+export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
@@ -383,13 +384,14 @@ export const GRADLE_STEP_ENV = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CAC
 export const APT_INSTALL_LIBCXX =
   'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
 /**
- * The first step of the iOS check (#825): it waits until the runner reaches
+ * The first step of the iOS check and of cache-ios (#825, #838): it waits until the runner reaches
  * github.com, 30 tries of 10 seconds at most with 10 seconds between. A
  * runner has started before its DNS answered, and actions/checkout then
  * failed its three tries within 32 seconds (run 46790218906). It runs before
  * the checkout, so it is written in the step.
  */
 export const WAIT_FOR_GITHUB = "for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1";
+const WAIT_FOR_GITHUB_STEP: YamlMap = { name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB };
 /** How that job gets the NDK, the platform and the build tools android/app/build.gradle.kts names, with the SDK manager the runner has. */
 export const ANDROID_SDK_PARTS = '$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null';
 /**
@@ -452,9 +454,9 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * checks.yml (`read`) uses only `actions/cache/restore`, which "works
- * similarly to the `cache` action except that it doesn't have a post step to
- * save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
+ * checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * which "works similarly to the `cache` action except that it doesn't have a
+ * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
  * would not fail ("the cache step logs an informational message and
  * continues", the syntax page), so the wrong action would go unseen.
@@ -463,7 +465,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * a new one too, must say `none`.
  */
 export const CACHE_WORKFLOW = "cache.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "checks.yml": "read", [CACHE_WORKFLOW]: "write" };
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "checks.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 /** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
 const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
@@ -512,18 +514,60 @@ const ANDROID_KEY_FILES: readonly string[] = [
   "android/gradle/verification-metadata.xml",
   "android/gradle/wrapper/gradle-wrapper.properties",
 ];
+/**
+ * The files whose hash is in the keys of the iOS job's caches: device-core's;
+ * ios/build-core.sh, which holds the cargo commands; and
+ * ios/Config/Shared.xcconfig, which names the lowest iOS, read by rustc and
+ * by the C compiler (IPHONEOS_DEPLOYMENT_TARGET). The Xcode is in cache.yml.
+ */
+const IOS_KEY_FILES: readonly string[] = [...DEVICE_CORE_KEY_FILES, "ios/build-core.sh", "ios/Config/Shared.xcconfig"];
+/**
+ * device-core/'s own two packages, every file of them (#838). They are in
+ * the keys of the caches that hold target/, after the files above, and not
+ * in those of cargo's registry and of Gradle: those hold nothing made from
+ * them. With them a restored target/ was built from exactly these sources,
+ * so that cargo need not build the two packages again, which with the LTO of
+ * the release profile is most of the time.
+ */
+export const DEVICE_CORE_SOURCES: readonly string[] = ["device-core/checks", "device-core/prover"];
+const SOURCE_PATTERNS: readonly string[] = DEVICE_CORE_SOURCES.map((d) => `${d}/**`);
+/**
+ * The step that makes cargo see that. cargo takes a package of the
+ * repository as changed when a source file is newer than what was built
+ * from it, and a checkout writes every file anew; so the sources are given
+ * one old time. It is safe because the key hashes every file that is given
+ * it, and there are no restore-keys: a target/ is restored for exactly these
+ * files, or there is none and cargo builds everything. (hashFiles hashes what
+ * is in the files, in the order of their paths, and not their names. A file
+ * renamed and not changed is a file cargo has not seen, which it builds, or a
+ * `mod` line changed with it; only test files that take over each other's
+ * names, in the same order and with nothing else changed, would go unseen.)
+ * A file outside the two directories keeps the time of the checkout, so
+ * cargo builds again whatever it knows to read one (include_str!); a file it
+ * does not know of (read by a build.rs that does not say so, or by a macro)
+ * would have to be in the key, and there is none. Only checks.yml,
+ * checks-ios.yml and cache.yml have this step: the uploads restore nothing
+ * and build everything.
+ */
+export const OLD_SOURCES = `find ${DEVICE_CORE_SOURCES.join(" ")} -type f -exec touch -t 202001010000 {} +`;
+const OLD_SOURCES_STEP: YamlMap = { name: "Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files", run: OLD_SOURCES };
 /** cache.yml, the first file of every key: it holds the commands that fill the caches. */
 const CACHE_WORKFLOW_PATH = `.github/workflows/${CACHE_WORKFLOW}`;
 const hashOf = (files: readonly string[]): string => `\${{ hashFiles(${[CACHE_WORKFLOW_PATH, ...files].map((f) => `'${f}'`).join(", ")}) }}`;
 /**
- * Every file a key hashes (android's list holds device-core's).
+ * Every file a key hashes (android's list and the iOS job's hold
+ * device-core's), and the directories, written `<directory>/**`.
  * test/workflows.test.ts checks that each one is there: hashFiles skips a
  * path that matches nothing, so a misspelt one would quietly leave its file
  * out of the key.
  */
-export const CACHE_KEY_FILES: readonly string[] = [CACHE_WORKFLOW_PATH, ...ANDROID_KEY_FILES];
+export const CACHE_KEY_FILES: readonly string[] = [...new Set([CACHE_WORKFLOW_PATH, ...ANDROID_KEY_FILES, ...IOS_KEY_FILES, ...SOURCE_PATTERNS])];
 const DEVICE_CORE_HASH = hashOf(DEVICE_CORE_KEY_FILES);
+const DEVICE_CORE_TARGET_HASH = hashOf([...DEVICE_CORE_KEY_FILES, ...SOURCE_PATTERNS]);
 const ANDROID_HASH = hashOf(ANDROID_KEY_FILES);
+const ANDROID_TARGET_HASH = hashOf([...ANDROID_KEY_FILES, ...SOURCE_PATTERNS]);
+const IOS_HASH = hashOf(IOS_KEY_FILES);
+const IOS_TARGET_HASH = hashOf([...IOS_KEY_FILES, ...SOURCE_PATTERNS]);
 const cacheKey = (name: string, hash: string): string => `${name}-\${{ runner.os }}-\${{ runner.arch }}-${hash}`;
 /**
  * The caches, exactly: what a step that restores or saves one is given. One
@@ -537,7 +581,7 @@ const cacheKey = (name: string, hash: string): string => `${name}-\${{ runner.os
 type Cache = { readonly path: string; readonly key: string };
 export const DEVICE_CORE_CACHES = {
   registry: { path: "~/.cargo/registry", key: cacheKey("device-core-cargo-registry", DEVICE_CORE_HASH) },
-  target: { path: "device-core/target", key: cacheKey("device-core-target", DEVICE_CORE_HASH) },
+  target: { path: "device-core/target", key: cacheKey("device-core-target", DEVICE_CORE_TARGET_HASH) },
 } as const satisfies Record<string, Cache>;
 /**
  * android's caches: cargo's registry; the three directories of target/ the
@@ -557,16 +601,26 @@ export const DEVICE_CORE_CACHES = {
  */
 export const ANDROID_CACHES = {
   registry: { path: "~/.cargo/registry", key: cacheKey("android-cargo-registry", ANDROID_HASH) },
-  host: { path: "device-core/target/release", key: cacheKey("android-target-host", ANDROID_HASH) },
-  aarch64: { path: "device-core/target/aarch64-linux-android", key: cacheKey("android-target-aarch64-linux-android", ANDROID_HASH) },
-  x86_64: { path: "device-core/target/x86_64-linux-android", key: cacheKey("android-target-x86_64-linux-android", ANDROID_HASH) },
+  host: { path: "device-core/target/release", key: cacheKey("android-target-host", ANDROID_TARGET_HASH) },
+  aarch64: { path: "device-core/target/aarch64-linux-android", key: cacheKey("android-target-aarch64-linux-android", ANDROID_TARGET_HASH) },
+  x86_64: { path: "device-core/target/x86_64-linux-android", key: cacheKey("android-target-x86_64-linux-android", ANDROID_TARGET_HASH) },
   gradleCaches: { path: "~/.gradle/caches", key: cacheKey("android-gradle-caches", ANDROID_HASH) },
   gradleWrapper: { path: "~/.gradle/wrapper", key: cacheKey("android-gradle-wrapper", ANDROID_HASH) },
 } as const satisfies Record<string, Cache>;
+/**
+ * The iOS job's caches (#838): cargo's registry, and all of target/, which
+ * ios/build-core.sh alone fills: the simulator's library, the library of the
+ * tests (target/test-issuers/), the iPhone's, and the build scripts and
+ * procedural macros of the Mac.
+ */
+export const IOS_CACHES = {
+  registry: { path: "~/.cargo/registry", key: cacheKey("ios-cargo-registry", IOS_HASH) },
+  target: { path: "device-core/target", key: cacheKey("ios-target", IOS_TARGET_HASH) },
+} as const satisfies Record<string, Cache>;
 const cacheSteps = (use: "read" | "write", caches: Readonly<Record<string, Cache>>): YamlMap[] =>
   Object.values(caches).map((c) => ({ uses: uses(CACHE_ACTION[use]), ...(c === ANDROID_CACHES.gradleCaches ? { id: GRADLE_CACHES_STEP } : {}), with: { ...c } }));
-/** The caches each job of checks.yml may restore: its own. */
-const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> = { [DEVICE_CORE_JOB]: DEVICE_CORE_CACHES, [ANDROID_JOB]: ANDROID_CACHES };
+/** The caches each job of checks.yml and checks-ios.yml may restore: its own. */
+const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> = { [DEVICE_CORE_JOB]: DEVICE_CORE_CACHES, [ANDROID_JOB]: ANDROID_CACHES, [IOS_JOB]: IOS_CACHES };
 
 /**
  * The steps the device-core job of checks.yml and the job of cache.yml that
@@ -592,6 +646,7 @@ export const DEVICE_CORE_JOB_STEPS: YamlMap = {
   steps: [
     step("actions/checkout"),
     ...cacheSteps("read", DEVICE_CORE_CACHES),
+    OLD_SOURCES_STEP,
     ...DEVICE_CORE_SETUP,
     { name: "cargo fmt --check", "working-directory": "device-core", run: "cargo fmt --check" },
     DEVICE_CORE_CLIPPY,
@@ -637,8 +692,22 @@ const GRADLE_CACHE_CLEANUP: YamlMap = {
 export const ANDROID_JOB_STEPS: YamlMap = {
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "30",
-  steps: [step("actions/checkout"), ...cacheSteps("read", ANDROID_CACHES), ...ANDROID_BUILD],
+  steps: [step("actions/checkout"), ...cacheSteps("read", ANDROID_CACHES), OLD_SOURCES_STEP, ...ANDROID_BUILD],
 };
+
+/**
+ * The steps that build device-core/ for the simulator and for an iPhone,
+ * which the iOS job and the job of cache.yml that fills its caches share,
+ * written once, for the reason given at DEVICE_CORE_SETUP.
+ */
+const IOS_CORE_SIMULATOR: readonly YamlMap[] = [
+  { name: "Install the Rust of rust-toolchain.toml, with the simulator's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios-sim" },
+  { name: "Build device-core/ for the simulator", "working-directory": "ios", run: "./build-core.sh simulator" },
+];
+const IOS_CORE_DEVICE: readonly YamlMap[] = [
+  { name: "Add the iPhone's target to the Rust of rust-toolchain.toml", "working-directory": "device-core", run: "rustup target add aarch64-apple-ios" },
+  { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+];
 
 /**
  * The iOS job, exactly. ios/build-core.sh is the one step that gets
@@ -657,15 +726,15 @@ export const IOS_JOB_STEPS: YamlMap = {
   "runs-on": IOS_RUNNER,
   "timeout-minutes": "45",
   steps: [
-    { name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB },
+    WAIT_FOR_GITHUB_STEP,
     step("actions/checkout"),
-    { name: "Install the Rust of rust-toolchain.toml, with the simulator's target", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-apple-ios-sim" },
-    { name: "Build device-core/ for the simulator", "working-directory": "ios", run: "./build-core.sh simulator" },
+    ...cacheSteps("read", IOS_CACHES),
+    OLD_SOURCES_STEP,
+    ...IOS_CORE_SIMULATOR,
     { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
     { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
     { name: "Build the release configuration, with its checks", "working-directory": "ios", run: `${XCODEBUILD} -configuration Release build` },
-    { name: "Add the iPhone's target to the Rust of rust-toolchain.toml", "working-directory": "device-core", run: "rustup target add aarch64-apple-ios" },
-    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+    ...IOS_CORE_DEVICE,
     {
       name: "Archive the production app as upload-ios.yml does, and check-archive.sh turns away what it should",
       "working-directory": "ios",
@@ -1119,13 +1188,15 @@ export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
 export const CACHE_GROUP = "cache";
 /**
  * The jobs of cache.yml, exactly. Each compiles what its job of checks.yml
- * compiles, with the same commands in the same directory (the same
+ * or checks-ios.yml compiles, with the same commands in the same directory (the same
  * constants, above), so that what it saves is what that job's cargo and
  * Gradle look for. cache-device-core: clippy's check of every target and the
- * tests, with --release; the tests are built and not run (`--no-run`):
- * running them leaves nothing in target/ that a later run reuses.
+ * tests, with --release; the tests are built and not run (`--no-run`).
+ * The library c_link.rs links is built too, by the command that test runs:
+ * `cargo test --no-run` does not build it.
  * cache-android: the whole `gradlew build` of the android job, tests and
- * lint included. A job's id is no id of checks.yml's jobs (REQUIRED_CHECKS,
+ * lint included. cache-ios: the two builds of device-core/ of the iOS job,
+ * on the same runner with the same Xcode (#838). A job's id is no id of checks.yml's jobs (REQUIRED_CHECKS,
  * below, on why names are unique across workflows).
  */
 export const CACHE_JOBS: YamlMap = {
@@ -1135,15 +1206,23 @@ export const CACHE_JOBS: YamlMap = {
     steps: [
       step("actions/checkout"),
       ...cacheSteps("write", DEVICE_CORE_CACHES),
+      OLD_SOURCES_STEP,
       ...DEVICE_CORE_SETUP,
       DEVICE_CORE_CLIPPY,
       { name: "cargo test, built and not run", "working-directory": "device-core", run: `${DEVICE_CORE_TEST} --no-run` },
+      { name: "cargo build, the library the test c_link links", "working-directory": "device-core", run: `${FETCH_BARRETENBERG}cargo build --locked --package iamreal-device-core --lib --release` },
     ],
   },
   "cache-android": {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "30",
-    steps: [step("actions/checkout"), ...cacheSteps("write", ANDROID_CACHES), ...ANDROID_BUILD, GRADLE_CACHE_CLEANUP],
+    steps: [step("actions/checkout"), ...cacheSteps("write", ANDROID_CACHES), OLD_SOURCES_STEP, ...ANDROID_BUILD, GRADLE_CACHE_CLEANUP],
+  },
+  "cache-ios": {
+    "runs-on": IOS_RUNNER,
+    "timeout-minutes": "30",
+    env: { DEVELOPER_DIR: IOS_DEVELOPER_DIR },
+    steps: [WAIT_FOR_GITHUB_STEP, step("actions/checkout"), ...cacheSteps("write", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR, ...IOS_CORE_DEVICE],
   },
 };
 
