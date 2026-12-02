@@ -3,7 +3,7 @@
 // design/tokens.json: every value :root sets is the token's of the same
 // name, every colour comes from one, and the narrow layout starts where
 // --breakpoint says (design/DESIGN.md, 數值怎麼用). The headings' typeface is
-// the subset of design/fonts/, which the build bundles.
+// the slices of design/fonts/web/, which the build bundles.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ const tokens = JSON.parse(readFileSync(join(web, "..", "design", "tokens.json"),
 const read = (file: string): string => readFileSync(join(web, "src", "ui", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const style = read("style.css");
 const sheets = [style, read("test-proof-log.css")].join("\n");
-const ROOT = /(^|\})\s*:root\s*\{([^}]*)\}/;
+const ROOT = /(^|[};])\s*:root\s*\{([^}]*)\}/;
 
 /** The declarations of the rule whose selector is `:root`, by property. */
 function rootValues(text: string): Map<string, string> {
@@ -54,13 +54,17 @@ test("the narrow layout starts below --breakpoint", () => {
   for (const q of widths) assert.equal(q, `(width < ${tokens["--breakpoint"]})`, `@media ${q}`);
 });
 
-test("the headings' typeface is the subset of design/fonts/, under the name --font-display gives first", () => {
-  const faces = [...sheets.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
-  assert.equal(faces.length, 1);
-  const face = faces[0]!;
+test("the headings' typeface is the slices of design/fonts/web/, under the name --font-display gives first", () => {
+  // The one file the sheets name: the slices' style sheet, imported first, which the build puts in the page's sheet with the slices it names (bundled, loaded from the page's own origin under /proof/assets/).
+  assert.deepEqual([...sheets.matchAll(/@import\b[^;]*;/g)].map((m) => m[0]), ['@import "../../../design/fonts/web/GenRyuMin2TW-B.css";']);
+  assert.equal(style.trimStart().indexOf("@import"), 0, "the @import is the sheet's first rule");
+  assert.deepEqual([...sheets.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), []);
+  assert.doesNotMatch(sheets, /@font-face/);
+  const faces = [...readFileSync(join(web, "..", "design", "fonts", "web", "GenRyuMin2TW-B.css"), "utf8").matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+  assert.ok(faces.length > 1, "the check read the slices' style sheet");
   const family = /^"([^"]+)"/.exec(tokens["--font-display"]!)![1]!;
-  assert.match(face, new RegExp(`font-family:\\s*"${family}";`));
-  assert.match(face, new RegExp(`font-weight:\\s*${tokens["--weight-heading"]};`));
-  // A path the build resolves and bundles: the page loads it from its own origin, under /proof/assets/.
-  assert.deepEqual([...sheets.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), ['"../../../design/fonts/GenRyuMin2TW-B.woff2"']);
+  for (const face of faces) {
+    assert.match(face, new RegExp(`font-family:\\s*"${family}";`));
+    assert.match(face, new RegExp(`font-weight:\\s*${tokens["--weight-heading"]};`));
+  }
 });

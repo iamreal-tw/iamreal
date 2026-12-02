@@ -27,6 +27,8 @@
 //                ADR-0042): no part of the proof log, and nothing of the
 //                proof log is read or written for one, but the challenge
 //                and the newest CRLs
+//   ballot_counts, ballots_counted
+//                the counts of the vote, made once a day (ballot-table.ts)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -44,7 +46,7 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
-import { type Ballot, ballotProblem } from "iamreal-protocol/ballot.ts";
+import { type Ballot, ballotProblem } from "./ballot.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
@@ -53,12 +55,12 @@ import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamr
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
+import { voteScopeMonth } from "./vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
 import { monthInTaiwan } from "./ballot-submission.ts";
-import { BALLOT_TABLE, ballotsOf, keepBallot } from "./ballot-table.ts";
+import { BALLOT_COUNT_TABLES, BALLOT_TABLE, type BallotCounts, ballotCounts, ballotsOf, countBallots, countedOn, keepBallot } from "./ballot-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -309,6 +311,8 @@ const TABLES: readonly string[] = [
    ) WITHOUT ROWID`,
   // The ballots (ballot-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
   BALLOT_TABLE,
+  // The counts of the vote (ballot-table.ts), which came with the daily counts, with SCHEMA_VERSION unchanged.
+  ...BALLOT_COUNT_TABLES,
   // What each challenge that was submitted was first submitted as, "record" or "ballot" (`#countSubmission`): a row
   // from the first submission that counted until the challenge is deleted. It came with the ballots, with
   // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
@@ -1945,9 +1949,51 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
+  /**
+   * Counting the ballots, once for each date in Taiwan (#747, 定了的, 6):
+   * due when the date after the last count begins (after the date the
+   * object first ran, if it never counted), the same moment as the
+   * publication of the proof log (`#dailyPublication`). An object that ran
+   * before it had this work counts at its first alarm.
+   * The counts are of every ballot kept so far of this month's vote scope
+   * and of the month before's (ballot-table.ts, `countBallots`); the list
+   * of faces reads them until the next date's (`ballotCounts`), never the
+   * ballots themselves.
+   *
+   * A piece of its own, beside the publication of the proof log: whether
+   * one is due, or fails, has no bearing on the other, and the counts are
+   * made while the proof log is paused or rebuilt, as they read nothing of
+   * it. In one alarm it runs after the publication and the summary, as
+   * `timedWork()` lists them, so the counts are of when it runs, ballots
+   * kept since midnight included. Nothing in it waits, so they are of one
+   * moment, and nothing else writes them: no retry.
+   */
+  #dailyBallotCount: TimedWork = {
+    due: () => {
+      const sql = this.ctx.storage.sql;
+      const day = parseDay(countedOn(sql) ?? sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
+      if (day === null) throw new Error("ballots_counted: a date is not a date");
+      return startOfTaiwanDay(day + 1);
+    },
+    run: (time) => {
+      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, taiwanDay(time)));
+    },
+  };
+
+  /**
+   * The counts of the vote as last made (`#dailyBallotCount`), which the
+   * list of faces gives (api.ts, `GET /api/v1/faces`): of which month, on
+   * which date, each face's count that month and the month before. Before
+   * the object first counts, none, for this month in Taiwan.
+   */
+  ballotCounts(): BallotCounts {
+    this.#checkTables();
+    return ballotCounts(this.ctx.storage.sql, monthInTaiwan(now().getTime()));
+  }
+
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyBallotCount];
   }
 
   /**

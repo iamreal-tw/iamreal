@@ -1,51 +1,38 @@
 #!/bin/sh
-# Writes GenRyuMin2TW-B.woff2 and GenRyuMin2TW-B.otf again: the subset of
-# GenRyuMin2 TW Bold (源流明體 TW, ButTaiwan, SIL OFL 1.1) the pages and the
-# apps use. Run it by hand after a change of
-# design/copy/; nothing of a deploy or a build runs it (README.md).
+# Writes GenRyuMin2TW-B.otf and web/ again: the subsets of GenRyuMin2 TW Bold
+# (源流明體 TW, ButTaiwan, SIL OFL 1.1) that the pages and the apps use, of
+# the characters charset.txt lists. Run it by hand after a change of
+# charset.txt; nothing of a deploy or a build runs it (README.md).
 #
 # - The font is the B weight of the release v2.100 of
-#   https://github.com/ButTaiwan/genryu-font, at the commit of that release,
-#   checked against its SHA-256 before it is read.
-# - The subset holds every character of every file of design/copy/ and the
-#   printable ASCII, U+0020 to U+007E (an account, a date and a number are
-#   not written in design/copy/).
-# - It keeps the name table's records 0 to 6 (fonttools' default), 13 (the
-#   licence) and 14 (the licence's URL): the OFL asks that every copy of
-#   the font carries its copyright notice and licence. The source has no
-#   record 0 (the copyright notice); that notice is OFL.txt's first lines.
-# - The same subset is written twice: WOFF2 for the pages, and OpenType as
-#   the source is for the apps (Android's text stack reads no WOFF2).
-# - fonttools writes WOFF2 with brotli; both are pinned to an exact version.
+#   https://github.com/ButTaiwan/genryu-font, at the commit of that release.
+# - The slices of the pages are Google Fonts' for Traditional Chinese:
+#   slices/traditional-chinese_default.txt of
+#   https://github.com/googlefonts/nam-files (Apache 2.0), at a commit.
+# - Each is checked against its SHA-256 before it is read.
+# - subset.py writes the files, with fonttools and brotli (which fonttools
+#   writes WOFF2 with), both pinned to an exact version.
 #
 # Needs curl, shasum and uv (https://docs.astral.sh/uv/).
 set -eu
 
-COMMIT=b973b7bd3210a8651131046d9e0cfb9e1aa51b36
-URL="https://raw.githubusercontent.com/ButTaiwan/genryu-font/$COMMIT/otf/TW/GenRyuMin2TW-B.otf"
-SHA256=5e7d2c11cf9860c94ac7d1fba742329f6015f7042c736232e1e69eb8ab12d5da
+FONT_COMMIT=b973b7bd3210a8651131046d9e0cfb9e1aa51b36
+FONT_URL="https://raw.githubusercontent.com/ButTaiwan/genryu-font/$FONT_COMMIT/otf/TW/GenRyuMin2TW-B.otf"
+FONT_SHA256=5e7d2c11cf9860c94ac7d1fba742329f6015f7042c736232e1e69eb8ab12d5da
+
+SLICES_COMMIT=80f8e537a43ff6754810666709740dc18de8a17f
+SLICES_URL="https://raw.githubusercontent.com/googlefonts/nam-files/$SLICES_COMMIT/slices/traditional-chinese_default.txt"
+SLICES_SHA256=7fed53a1c91c1852d1cb43211d03d5001ad288ab86396b2fc1552ffd026c8f8e
 
 here=$(cd "$(dirname "$0")" && pwd)
-copy="$here/../copy"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL --retry 3 -o "$tmp/GenRyuMin2TW-B.otf" "$URL"
-echo "$SHA256  $tmp/GenRyuMin2TW-B.otf" | shasum -a 256 -c -
+curl -fsSL --retry 3 -o "$tmp/GenRyuMin2TW-B.otf" "$FONT_URL"
+curl -fsSL --retry 3 -o "$tmp/slices.txt" "$SLICES_URL"
+printf '%s  %s\n%s  %s\n' "$FONT_SHA256" "$tmp/GenRyuMin2TW-B.otf" "$SLICES_SHA256" "$tmp/slices.txt" | shasum -a 256 -c -
 
-# Every file of design/copy/, as one text: fonttools takes each character of it once.
-cat "$copy"/* > "$tmp/text.txt"
+uv run --no-project --isolated --with fonttools==4.68.0 --with brotli==1.2.1 \
+  python -I "$here/subset.py" "$tmp/GenRyuMin2TW-B.otf" "$tmp/slices.txt" "$here"
 
-subset() {
-  uv run --no-project --isolated --with fonttools==4.68.0 --with brotli==1.2.1 \
-    pyftsubset "$tmp/GenRyuMin2TW-B.otf" \
-    --text-file="$tmp/text.txt" \
-    --unicodes=U+0020-007E \
-    --name-IDs=0,1,2,3,4,5,6,13,14 \
-    "$@"
-}
-subset --flavor=woff2 --output-file="$here/GenRyuMin2TW-B.woff2"
-subset --output-file="$here/GenRyuMin2TW-B.otf"
-
-shasum -a 256 "$here/GenRyuMin2TW-B.woff2" "$here/GenRyuMin2TW-B.otf"
-echo "Copy it to worker/site/fonts/ too: cd worker && node --experimental-strip-types scripts/site-files.ts"
+echo "Copy them to worker/site/ too: cd worker && node --experimental-strip-types scripts/site-files.ts"
