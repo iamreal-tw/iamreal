@@ -45,8 +45,9 @@ const COUNTS_KEY = LIKE_DIRECTORY + LIKE_COUNTS_FILE_NAME;
  * likes_waiting: the likes kept since the publication of `moment` began, by
  * the key of `likes`. They are in none of its files and wait for the next
  * date. Empty when no publication has begun: kept longer, it would say
- * which likes came about the same time. While it is there it says what
- * anyone sees on the next date, by comparing the files of the two dates.
+ * which likes came about the same time. Once the date's publication ended
+ * well, comparing its files with the next date's says the same to anyone;
+ * until then, the list says more than the public files do.
  *
  * They came after the other tables, with SCHEMA_VERSION unchanged
  * (proof-log.ts).
@@ -108,7 +109,8 @@ export class LikeLogsDiffer extends Error {}
 /**
  * Publishes the like logs, counted on the date `day`:
  *
- *   1. the moment of the publication, if this date has none yet;
+ *   1. the bucket's `likes.json` is the object's own, or there is none;
+ *      then the moment of the publication, if this date has none yet;
  *   2. each face's like log, one face after the other: its numbers, then
  *      its files;
  *   3. `likes.json`, the like counts file of all of them;
@@ -145,16 +147,16 @@ export class LikeLogsDiffer extends Error {}
  */
 export async function publishLikes(storage: DurableObjectStorage, bucket: FileBucket, likeLog: LikeLog, day: Day): Promise<void> {
   const sql = storage.sql;
+  const stored = await bucket.get(COUNTS_KEY);
+  const inBucket = stored === null ? null : await sha256Hex(new Uint8Array(await stored.arrayBuffer()));
+  const own = publicationOf(sql);
+  if (inBucket !== null && inBucket !== own.in_bucket && inBucket !== own.writing) throw new LikeLogsDiffer("the bucket's like counts file is not one this object wrote");
+
   storage.transactionSync(() => {
     if (publicationOf(sql).moment === formatDay(day)) return;
     sql.exec("DELETE FROM likes_waiting");
     sql.exec("UPDATE like_publication SET moment = ? WHERE id = 1", formatDay(day));
   });
-
-  const stored = await bucket.get(COUNTS_KEY);
-  const inBucket = stored === null ? null : await sha256Hex(new Uint8Array(await stored.arrayBuffer()));
-  const own = publicationOf(sql);
-  if (inBucket !== null && inBucket !== own.in_bucket && inBucket !== own.writing) throw new LikeLogsDiffer("the bucket's like counts file is not one this object wrote");
 
   const faces: FaceLikes[] = [];
   for (let scopeString = nextScope(sql, ""); scopeString !== null; scopeString = nextScope(sql, scopeString)) {

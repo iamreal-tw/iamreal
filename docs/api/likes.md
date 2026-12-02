@@ -151,8 +151,11 @@ Submits one like: one card's like of one card face.
 - **While the like logs are being published, which likes came since it
   began**: they wait for the next date. The list is of the likes' places in
   the table, without a time or an order. It is emptied when the publication
-  ends well, seconds later, or, if it keeps failing, when the next date's
-  begins. Comparing the files of two dates says the same to anyone.
+  ends well: soon after it began if the first try does, up to hours later
+  if it has to be tried again. If none of that date's tries ends well, it
+  is emptied when the next date's publication begins. After a publication
+  that ended well, anyone comparing its files with the next date's learns
+  the same; until then, the list says more than the public files do.
 - **Nothing in the proof log.** No record, no card state, no page and no
   published file of the proof log changes when a like is kept or refused.
 - **Nothing in the connection log** (ADR-0022). The server writes no
