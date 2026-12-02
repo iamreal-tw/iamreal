@@ -742,24 +742,81 @@ body.proof_log .download a + a {
    pressed nor the blue-green of the card. Which colour an account has says nothing of it: an account with a card and
    one without are drawn from the same ten. */
 .avatar {
-  --person: var(--avatar-10-light);
-  --behind: var(--line);
   background:
-    radial-gradient(circle at 50% 39%, var(--person) 0 17%, transparent 18%),
-    radial-gradient(ellipse 34% 27% at 50% 96%, var(--person) 0 98%, transparent 100%),
-    var(--behind);
+    radial-gradient(circle at 50% 39%, var(--avatar-10-light) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-10-light) 0 98%, transparent 100%),
+    var(--line);
 }
 
-.avatar.a1 { --person: var(--avatar-1); --behind: var(--avatar-1-light); }
-.avatar.a2 { --person: var(--avatar-2); --behind: var(--avatar-2-light); }
-.avatar.a3 { --person: var(--avatar-3); --behind: var(--avatar-3-light); }
-.avatar.a4 { --person: var(--avatar-4); --behind: var(--avatar-4-light); }
-.avatar.a5 { --person: var(--avatar-5); --behind: var(--avatar-5-light); }
-.avatar.a6 { --person: var(--avatar-6); --behind: var(--avatar-6-light); }
-.avatar.a7 { --person: var(--avatar-7); --behind: var(--avatar-7-light); }
-.avatar.a8 { --person: var(--avatar-8); --behind: var(--avatar-8-light); }
-.avatar.a9 { --person: var(--avatar-9); --behind: var(--avatar-9-light); }
-.avatar.a10 { --person: var(--avatar-10); --behind: var(--avatar-10-light); }
+.avatar.a1 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-1) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-1) 0 98%, transparent 100%),
+    var(--avatar-1-light);
+}
+
+.avatar.a2 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-2) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-2) 0 98%, transparent 100%),
+    var(--avatar-2-light);
+}
+
+.avatar.a3 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-3) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-3) 0 98%, transparent 100%),
+    var(--avatar-3-light);
+}
+
+.avatar.a4 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-4) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-4) 0 98%, transparent 100%),
+    var(--avatar-4-light);
+}
+
+.avatar.a5 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-5) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-5) 0 98%, transparent 100%),
+    var(--avatar-5-light);
+}
+
+.avatar.a6 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-6) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-6) 0 98%, transparent 100%),
+    var(--avatar-6-light);
+}
+
+.avatar.a7 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-7) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-7) 0 98%, transparent 100%),
+    var(--avatar-7-light);
+}
+
+.avatar.a8 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-8) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-8) 0 98%, transparent 100%),
+    var(--avatar-8-light);
+}
+
+.avatar.a9 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-9) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-9) 0 98%, transparent 100%),
+    var(--avatar-9-light);
+}
+
+.avatar.a10 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-10) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-10) 0 98%, transparent 100%),
+    var(--avatar-10-light);
+}
 
 /* Steps and a row of actions; the home page and the page of hanging a proof (hang.md) each set their own below. */
 .actions {
