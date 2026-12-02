@@ -1470,8 +1470,9 @@ async function chooseFaces(): Promise<void> {
   check(now.face === "glass-white" && text.endsWith(`?v=${now.version}`), `${label}: the card's page has the face chosen, and the link shared carries its new version ${JSON.stringify(now)} ${JSON.stringify(text)}`);
 }
 
-/** On step 7: 複製連結, the links, the QR code. */
+/** On step 7: 複製連結, the links, the QR code; and the page itself, still the card proof page. */
 async function hangActions(): Promise<void> {
+  check(await page.eval<boolean>("crossOriginIsolated"), `the page on ${PAGE_ORIGIN} is cross-origin isolated`);
   // 複製連結: the whole https:// address of the card's page, to the clipboard.
   const link = await page.text("[data-link]");
   await page.clickButton(C.hang.copy);
@@ -1674,7 +1675,6 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check(doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY && readFileSync(join(web, "README.md"), "utf8").includes(TEST_SITE_CONTENT_SECURITY_POLICY), `the page's Content-Security-Policy: ${doc?.headers["content-security-policy"]}`);
   check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
   check(doc?.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"], `the page's Cross-Origin-Opener-Policy: ${doc?.headers["cross-origin-opener-policy"]}`);
-  check(await page.eval<boolean>("crossOriginIsolated"), `the page on ${PAGE_ORIGIN} is cross-origin isolated`);
   const api = browser.responses.find((r) => r.url.endsWith("/api/v1/card-state"));
   check(/^[0-9a-f]{16}$/.test(api?.headers["x-request-id"] ?? ""), `an API response carries X-Request-Id ${api?.headers["x-request-id"]}`);
 }
