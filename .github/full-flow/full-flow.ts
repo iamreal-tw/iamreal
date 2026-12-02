@@ -100,7 +100,7 @@ export const steps = (iosDestination: string): Step[] => [
     name: "android",
     what: "Android：模擬器上的過卡測試（`android/test/card-proof.ts`）",
     cwd: "web",
-    command: [...backend("first,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
+    command: [...backend("first,refresh,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
     after: "android-setup",
     emulator: true,
   },

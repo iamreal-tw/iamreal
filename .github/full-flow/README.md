@@ -41,7 +41,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 |---|---|---|
 | `install` | 根目錄的 `pnpm install --frozen-lockfile` | |
 | `android-setup` | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
-| `android` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts`（測試自己建置 `fake` 的安裝檔） | `android-setup` |
+| `android` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts`（測試自己建置 `fake` 的安裝檔） | `android-setup` |
 | `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator` | `install` |
 | `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
 
