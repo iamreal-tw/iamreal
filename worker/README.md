@@ -672,7 +672,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
   - 請求是 `POST /api/v1/counts`，`credentials: "omit"`、`referrerPolicy: "no-referrer"`、`keepalive`：點了連結離開頁面時也送得出去；不等回應、失敗不重送。頁面本來就是 `Referrer-Policy: no-referrer`，使用統計的請求不帶這一頁的網址
   - 擋掉這支程式時頁面照常顯示，只是數不到（`web/test/worker-card-proof.ts` 擋掉它看過）
   - `site/count.js` 由 `scripts/site-files.ts` 寫出，提交進版控：`protocol/src/families.ts`（去掉型別），`protocol/src/counts.ts` 的三個值（造訪編號的鍵名 `VISIT_ID_KEY`、編號的格式 `COUNT_ID`、來源的格式 `SOURCE`），再接 `count/visitor.js`。`test/count-script.test.ts` 檢查版控裡的那一份就是這樣寫出來的，並在假的頁面裡跑它，看送出的每一筆都是表上收的；在真的瀏覽器裡對本機的 Worker 跑一次是 `web/test/worker-card-proof.ts`
-- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西；例外是首頁和 `/why` 讀不到卡面的清單時寫的一行（[首頁和 `/why` 的示意圖](#首頁和-why-的示意圖)）。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`face_picture`、`face_thumbnail`、`face_small`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`why`、`how`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
+- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西；例外是首頁和 `/why` 讀不到卡面的清單時寫的一行（[首頁和 `/why` 的示意圖](#首頁和-why-的示意圖)），和限流的綁定出錯時寫的一行（[限流](#限流)）。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`face_picture`、`face_thumbnail`、`face_small`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`why`、`how`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
 
 ### 每一張島民證明的預覽圖
 
@@ -2247,11 +2247,11 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 首頁和 `/why` 的示意圖用清單裡不同的卡面（[#850](https://github.com/iamreal-tw/iamreal/issues/850)）。哪一張放哪裡寫在 [`design/copy/home.md`](../design/copy/home.md)「示意圖的卡面」，程式是 [`src/pages/example-faces.ts`](src/pages/example-faces.ts)：只寫卡面的代號，圖從清單來。
 
 - **指定的卡面不在清單裡、已經下架**：那一張用預設的卡面。清單是空的，就都用程式畫的那一張
-- **讀不到清單**：首頁和 `/why` 照常回 `200`，卡都用程式畫的那一張，即時的輸出寫一行 `{"event":"example_faces_not_read","page":"home","error":"Error"}`。島民證明頁讀不到清單時仍然是 `500`：那裡的卡面是持卡人選的，畫成別的樣子就是錯的；示意圖不是
-- **每次請求都讀清單**，Worker 裡不另外存一份：上架、下架馬上看得到。首頁同時問證明紀錄的物件和清單的物件，等比較慢的那一個；`/why` 原本不問任何物件，現在問清單的物件一次。兩頁的 `Cache-Control` 不變（瀏覽器快取 60 秒）
+- **讀不到清單**：首頁和 `/why` 照常回 `200`，卡都用程式畫的那一張，即時的輸出寫一行 `{"event":"example_faces_not_read","page":"home","error":"Error"}`。島民證明頁讀不到清單時仍然不顯示卡（`500`；清單的物件撐不住時是 `503`）：那裡的卡面是持卡人選的，畫成別的樣子就是錯的；示意圖不是
+- **每次請求都讀清單**，Worker 裡不另外存一份：上架、下架之後的下一個請求就是新的。首頁同時問證明紀錄的物件和清單的物件，等比較慢的那一個；`/why` 原本不問任何物件，現在問清單的物件一次。兩頁的 `Cache-Control` 不變（瀏覽器快取 60 秒）
 - **小卡的圖**：沒有字的小卡只畫卡面的一塊（`design/DESIGN.md`「沒有字的小卡」），範圍是 [`src/face-list.ts`](src/face-list.ts) 的 `SMALL_PART`。網址是 `/face-img/<SHA-256>.small.png`，440 × 278 像素，Worker 從寬 1200 像素的那一份裁切、縮小（[`src/face-copies.ts`](src/face-copies.ts)），快取和縮圖相同（下一節「縮圖」）。不用縮圖來裁：縮圖寬 360 像素，裁下來只剩約 206 像素寬，結尾那一排的小卡會糊。程式畫的那一張卡面不用圖，SVG 的 `viewBox` 是同一塊
 - **第一屏以外的圖都是 `loading="lazy"`**，快要看到時瀏覽器才要
-- **算在限流裡的次數**：每一張圖的請求都算在照 IP 的「頁面」那一類。清單裡有 21 張卡面時，第一次打開首頁、從頭捲到尾，是 17 個圖的請求，加上首頁自己 1 個；之後一年內，瀏覽器不再要同樣的圖
+- **算在限流裡的次數**：每一張圖的請求都算在照 IP 的「頁面」那一類。清單裡有 21 張卡面時，第一次打開首頁、從頭捲到尾，是 17 個圖的請求，加上首頁自己 1 個；之後瀏覽器的快取還在時（最長一年），不再要同樣的圖
 
 ### 給客戶端的清單、預覽和現況
 
@@ -2882,7 +2882,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
 | `src/page-data.ts` | 頁面讀證明紀錄的介面 `PageData`，和問 Durable Object 的那一個實作 |
 | `src/views.ts` | 頁面用的衍生表：建表、一筆紀錄寫什麼、清空和照一串紀錄重寫、頁面的查詢、數有幾張卡片宣告同一個帳號 |
-| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`face-credit.ts`（島民證明頁上卡面的名稱和署名那一行）、`example-faces.ts`（首頁和 `/why` 的示意圖各用哪一張卡面）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
+| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`face-credit.ts`（島民證明頁上卡面的名稱和署名那一行）、`example-faces.ts`（首頁和 `/why` 的示意圖各用哪一張卡面）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的六題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
 | `count/` | 訪客頁面的使用統計的原始檔 `visitor.js`；送出去的是 `site/count.js` |
 | `demo/` | 掛上去的示範的播放程式的原始檔 `player.js`；送出去的是 `site/demo.js` |
 | `site/` | Static Assets 的檔案，Cloudflare 直接送：`pages.css`、`copy.js`、`count.js`、`demo.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 在版控裡，`proof/` 放 `web/` 的建置 |

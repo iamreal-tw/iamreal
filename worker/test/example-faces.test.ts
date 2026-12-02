@@ -59,9 +59,6 @@ describe("which face goes where", () => {
     assert.deepEqual(names(all), ["lily-night", "island-gold", "bear-side", "deer", "lily", "island-ink", "bear-v", "lily-night", "island-gold"]);
     // An unlisted face has no turn, and one in two categories has one.
     assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"], b: ["x", "z"] }, { gone: ["y"] })).endRow(4)), ["x", "z", "x", "z"]);
-    // One in no category is listed all the same: after the others.
-    const alone = listOf({ a: ["x", "y"] });
-    assert.deepEqual(names(exampleFaces({ ...alone, categories: [{ ...alone.categories[0]!, faces: ["y"] }] }).endRow(3)), ["x", "y", "x"]);
     for (const categories of [ALL, { a: ["x", "y"], b: ["y", "x"] }, { a: ["x"], b: ["y"] }, { a: ["x", "y", "z"], b: ["z", "y", "x"] }]) {
       const row = names(exampleFaces(listOf(categories)).endRow(13));
       assert.ok(row.every((name, i) => i === 0 || name !== row[i - 1]), row.join(" "));

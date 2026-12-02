@@ -50,7 +50,8 @@
 // Every page takes GET and HEAD only and sets no cookie. A page is made from
 // the request's method and path, and the query of /proof-log. Nothing is
 // written for a request that is answered, but one line when / or /why is
-// answered without the list of faces (`facesOfExamples`); when the back end
+// answered without the list of faces (`facesOfExamples`), and one when the
+// per-IP limit cannot be asked (rate-limit.ts); when the back end
 // itself fails, one line says which kind of page and where, never the short
 // ID, the account or anything else of the address.
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
