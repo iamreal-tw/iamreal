@@ -26,7 +26,8 @@ export const CACHE_FULL_FILE = "public, max-age=31536000, immutable";
  * The `Cache-Control` of what the proof log's object writes once a day and
  * writes again the next: the last log file, which is not full, and its
  * record hash list; the card state file of a date; the fingerprint file
- * (ADR-0027).
+ * (ADR-0027); the declaration summaries; the like logs and the like counts
+ * file (like-publication.ts).
  */
 export const CACHE_DAILY = "public, max-age=60";
 
@@ -91,11 +92,17 @@ export const TYPE_JSON_LINES = "application/x-ndjson";
  */
 export const TYPE_TEXT = "text/plain; charset=utf-8";
 
-/** The headers an object of the log directory is written with. */
+/** The `Content-Type` of a file that is one JSON value: the like counts file (like-publication.ts). */
+export const TYPE_JSON = "application/json";
+
+/** The headers an object of the data bucket is written with. */
 export interface FileHeaders {
   readonly cacheControl: string;
   readonly contentType: string;
 }
+
+/** The headers of what is written once a day as lines of JSON: the card state file, the fingerprint file, the declaration summary, the like logs. */
+export const DAILY_JSON_LINES: FileHeaders = { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES };
 
 /** What the proof log's object uses of the data bucket: listing and deleting only for the declaration summaries it no longer keeps (`deleteOldSummaries`). */
 export type FileBucket = Pick<R2Bucket, "put" | "get" | "list" | "delete">;

@@ -273,6 +273,7 @@ export class ProofLog extends DeployedProofLog {
   #hashes = 0;
   /** How the object's writes or reads of one object of the data bucket go wrong, if the test chose so. */
   #bucketFault: BucketFault = null;
+  #writeWaits = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, testEnv(env));
@@ -323,6 +324,11 @@ export class ProofLog extends DeployedProofLog {
           await new Promise((resolve) => setTimeout(resolve, 600));
           return real.put(key, sent, options);
         }
+        if (fault.how === "put waits") {
+          this.#writeWaits = true;
+          for (const until = Date.now() + 30_000; this.#bucketFault === fault; await new Promise((resolve) => setTimeout(resolve, 20))) if (Date.now() > until) throw new Error("the test did not let this write go on");
+          return real.put(key, sent, options);
+        }
         // The faults below change the bytes or the headers: a stream is read whole first (a test's files are small).
         const value = sent instanceof ReadableStream ? new Uint8Array(await new Response(sent).arrayBuffer()) : sent;
         if (fault.how === "put sends other bytes") return real.put(key, value.subarray(0, -1), options);
@@ -368,6 +374,12 @@ export class ProofLog extends DeployedProofLog {
   /** From now on the object's use of the data bucket goes wrong as `fault` says, or, with null, not at all. Kept in memory. */
   testSetBucketFault(fault: BucketFault): void {
     this.#bucketFault = fault;
+    this.#writeWaits = false;
+  }
+
+  /** Whether a write has come to the fault "put waits" and is waiting there. */
+  testWriteWaits(): boolean {
+    return this.#writeWaits;
   }
 
   /** From now on the object waits this long before it hashes a record. */
@@ -780,7 +792,8 @@ export default {
    *   how many times it has hashed one.
    * - `PUT /__test/proof-log/bucket-fault` with a BucketFault: from now on the
    *   object's writes or reads of one object of the data bucket go wrong
-   *   in one way, or, with null, none does.
+   *   in one way, or, with null, none does. `GET` answers `{waits}`: whether
+   *   a write is waiting in the fault "put waits".
    * - `POST /__test/verify` with `{circuit, proof, publicInputs}` (hex, the
    *   inputs as a list) answers `{verified}`: the proof verifier's verdict.
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
@@ -1026,6 +1039,7 @@ export default {
       return done();
     }
     if (route === "GET /__test/proof-log/hash-delay") return json({ hashes: await testProofLogOf(env).testHashes() });
+    if (route === "GET /__test/proof-log/bucket-fault") return json({ waits: await testProofLogOf(env).testWriteWaits() });
     if (route === "PUT /__test/proof-log/bucket-fault") {
       await testProofLogOf(env).testSetBucketFault((await request.json()) as BucketFault);
       return done();

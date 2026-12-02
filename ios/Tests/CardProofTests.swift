@@ -53,7 +53,8 @@ final class CardProofTests: XCTestCase {
         now = backend.start
         document = try CopyDocument.load()
         // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
-        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物"]
+        // 最多人喊水 is the server's, as 熱門 is, which the document's picture has.
+        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物", "最多人喊水": "熱門"]
     }
 
     // The four kinds, one card ------------------------------------------------------
@@ -471,7 +472,7 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "yours")
 
         // 看全部: the page, the card on top, the server's categories as it gives them, the first one chosen (the
-        // server may put categories of its own before app-backend.ts's two, #799); a face picked in 第二類, then
+        // server's own, by likes, come before app-backend.ts's two, #799); a face picked in 第二類, then
         // back: what was picked is let go.
         try await press("看全部", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .page)
