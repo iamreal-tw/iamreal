@@ -2069,6 +2069,10 @@ const FACES = {
 const FACE_CREDIT = "島民證明提供";
 /** The line under the card: the face's name and credit, a full-width space between them. */
 const faceLine = (name: string): string => `${name}\u3000${FACE_CREDIT}`;
+/** The faces on the screen (their tiles read as their names), left to right and top to bottom. */
+const faceTiles = (): Node[] => visible().filter((n) => n.id.startsWith("face-")).sort((a, b) => a.top - b.top || a.left - b.left);
+/** The categories' tabs on the screen (each reads as its name), left to right. */
+const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
 const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
 /**
@@ -2080,14 +2084,15 @@ const faceRequests = (): { previews: number; chosen: number } => ({ previews: as
 async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
-  await waitText(FACES.light.name, "the row of faces", 20_000);
+  await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
   const before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
     if (o.design !== undefined) await designShot(o.design);
     const s = wholeScreen();
-    shows(s, "你的島民證明", [step(6), say("faces.title"), say("faces.pick"), say("faces.all"), FACES.dark.name, FACES.light.name, say("common.next")]);
-    check(s.indexOf(FACES.dark.name) < s.indexOf(FACES.light.name), "你的島民證明: the row in the server's order");
+    shows(s, "你的島民證明", [step(6), say("faces.title"), say("faces.pick"), say("faces.all"), say("common.next")]);
+    const row = faceTiles();
+    check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
     check(![say("common.back"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "你的島民證明: no 上一步, nothing of step 6 yet");
     if (o.wanted !== undefined) {
       await waitText(faceLine(FACES[o.wanted].name), "the face chosen before the card proof, under the card", 20_000);
@@ -2109,7 +2114,8 @@ async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: 
     {
       shot(`faces-page-${o.name}`);
       const s = wholeScreen();
-      shows(s, "the page of faces with a permit", [say("faces.page_title"), f.categoryName]);
+      shows(s, "the page of faces with a permit", [say("faces.page_title")]);
+      check(categoryTabs().some((n) => n.description === f.categoryName), `the page of faces with a permit: the category ${f.categoryName}`);
       check(![say("app_faces.use_after_check"), say("app_faces.confirm_first")].some((x) => s.includes(x)), "the page of faces with a permit: 用這一張, no card proof asked for");
     }
     emulator.tap(find((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
@@ -2141,14 +2147,16 @@ async function facesFromHome(shortId: string): Promise<void> {
   let before = pages();
   press(app("home.faces"));
   await waitText(say("app_faces.use_after_check"), "the page of faces, without a permit", 20_000);
-  await waitText(FACES.dark.name, "the faces of the first category", 20_000);
+  await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   {
     shot("faces-page-home");
     await designShot("app-faces-phone.png");
     const s = wholeScreen();
-    shows(s, "the page of faces from the home screen", [say("faces.page_title"), FACES.dark.categoryName, FACES.light.categoryName, say("app_faces.confirm_first"), say("app_faces.use_after_check")]);
+    shows(s, "the page of faces from the home screen", [say("faces.page_title"), say("app_faces.confirm_first"), say("app_faces.use_after_check")]);
     check(!s.includes(say("faces.use")) && !s.includes(app("settings.open")), "the page of faces without a permit: no 用這一張, no 設定");
-    check(s.indexOf(FACES.dark.categoryName) < s.indexOf(FACES.light.categoryName), "the page of faces: the categories in the server's order");
+    // 熱門 first when the server makes it (docs/api/card-proof.md, `faces`), then the maintainer's, in their order.
+    const tabs = categoryTabs().map((n) => n.description).filter((t) => t !== "熱門");
+    check(JSON.stringify(tabs) === JSON.stringify([FACES.dark.categoryName, FACES.light.categoryName]), `the page of faces: the categories in the server's order: ${JSON.stringify(categoryTabs().map((n) => n.description))}`);
     check(!find((n) => n.text === say("app_faces.use_after_check"), "the button").enabled, "the page of faces: nothing picked, the button cannot be pressed");
   }
   check(pages() === before + 1, `the page of faces asked card-page once, for the day's records (${pages() - before})`);
