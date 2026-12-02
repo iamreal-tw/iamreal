@@ -243,7 +243,27 @@ func LikeCountsFile(d verifier.Date, faces []FaceCount) []byte {
 		}
 		b = append(b, LikeCountsEntry(f)...)
 	}
-	return append(b, "]}\n"...)
+	return append(b, likeCountsFileEnd...)
+}
+
+// likeCountsFileEnd ends the like counts file, after the last FACE.
+const likeCountsFileEnd = "]}\n"
+
+// LikeCountsFileHas reports whether published is a like counts file of
+// date d whose entry for the like log of f is the one LikeCountsFile writes
+// for f, or that has no entry for it when f has no likes. The file has one
+// spelling, so an entry is its bytes: what the file says of other like logs
+// is not read.
+func LikeCountsFileHas(published []byte, d verifier.Date, f FaceCount) bool {
+	if !bytes.HasPrefix(published, LikeCountsFilePrefix(d)) || !bytes.HasSuffix(published, []byte(likeCountsFileEnd)) {
+		return false
+	}
+	if f.Likes == 0 {
+		return !bytes.Contains(published, []byte(`{"scope_string":"`+f.Scope.String+`"`))
+	}
+	entry := LikeCountsEntry(f)
+	return bytes.Contains(published, append(append([]byte{}, entry...), ',')) ||
+		bytes.Contains(published, append(append([]byte{}, entry...), ']'))
 }
 
 // LikeReport is the result of counting a like log file again.

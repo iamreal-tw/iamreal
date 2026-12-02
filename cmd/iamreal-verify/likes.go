@@ -201,10 +201,10 @@ func runLikes(a likeArgs, stdout, stderr io.Writer, d deps) int {
 			ours = prooflog.LikeCountsFile(day, counted)
 			cmp.same = bytes.Equal(published, ours)
 		} else {
-			cmp.same = hasEntry(published, day, counted[0])
+			cmp.same = prooflog.LikeCountsFileHas(published, day, counted[0])
 		}
 		if !cmp.same {
-			cmp.differences = countsDifferences(published, day, counted, only, cmp.name)
+			cmp.differences = countsDifferences(published, day, a.likeLog, counted, only, cmp.name)
 		}
 	}
 
@@ -298,22 +298,6 @@ func readLikeDir(src source, listed []string) ([]byte, *prooflog.Broken, error) 
 	return data, broken, nil
 }
 
-// hasEntry reports whether published is a like counts file of date d whose
-// entry for the like log of f is the one written from f, or that lists no
-// entry for it if f has no likes. The file has one spelling, so an entry
-// is its bytes.
-func hasEntry(published []byte, d verifier.Date, f prooflog.FaceCount) bool {
-	if !bytes.HasPrefix(published, prooflog.LikeCountsFilePrefix(d)) || !bytes.HasSuffix(published, []byte("]}\n")) {
-		return false
-	}
-	if f.Likes == 0 {
-		return !bytes.Contains(published, []byte(`{"scope_string":"`+f.Scope.String+`"`))
-	}
-	entry := prooflog.LikeCountsEntry(f)
-	return bytes.Contains(published, append(append([]byte{}, entry...), ',')) ||
-		bytes.Contains(published, append(append([]byte{}, entry...), ']'))
-}
-
 // publishedCounts is a like counts file read loosely, to find its date and
 // its files and to say how it differs from the count. Whether it is the
 // same is decided by comparing bytes.
@@ -353,7 +337,7 @@ func (p *publishedCounts) fileNames(s string) []string {
 // countsDifferences says how the published like counts file differs from
 // the count on date d, one line per difference: for every like log, or for
 // the like log of only.
-func countsDifferences(published []byte, d verifier.Date, counted []prooflog.FaceCount, only *verifier.LikeScope, name string) []string {
+func countsDifferences(published []byte, d verifier.Date, likeLog verifier.ProofLog, counted []prooflog.FaceCount, only *verifier.LikeScope, name string) []string {
 	var p publishedCounts
 	if err := json.Unmarshal(published, &p); err != nil {
 		return []string{"not a like counts file: " + err.Error()}
@@ -384,9 +368,9 @@ func countsDifferences(published []byte, d verifier.Date, counted []prooflog.Fac
 	diff("date", orNone(p.Date), d.String())
 	diff("days", orNone(p.Days), prooflog.RecentDays)
 
-	label := func(s string) string { // a face ID where the scope string gives one
-		if i, j := strings.Index(s, ":like-"), strings.LastIndexByte(s, ':'); i >= 0 && j > i+6 {
-			return s[i+6 : j]
+	label := func(s string) string { // the face ID, where s is a like scope string
+		if ls, err := verifier.ParseLikeScope(likeLog, s); err == nil {
+			return ls.Face
 		}
 		return s
 	}

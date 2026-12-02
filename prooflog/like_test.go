@@ -377,6 +377,24 @@ func TestVectorsLikeCountsFiles(t *testing.T) {
 				if f.Likes > 0 && !strings.Contains(got, string(prooflog.LikeCountsEntry(f))) {
 					t.Errorf("no entry of %s", f.Scope.Face)
 				}
+				if !prooflog.LikeCountsFileHas([]byte(got), d, f) {
+					t.Errorf("LikeCountsFileHas: not the entry of %s", f.Scope.Face)
+				}
+				if prooflog.LikeCountsFileHas([]byte(got), d.AddDays(1), f) {
+					t.Errorf("LikeCountsFileHas: %s, on another date", f.Scope.Face)
+				}
+				if f.Likes > 0 {
+					more := f
+					more.Count.Recent++
+					if prooflog.LikeCountsFileHas([]byte(got), d, more) {
+						t.Errorf("LikeCountsFileHas: %s with another number", f.Scope.Face)
+					}
+					none := f
+					none.Likes = 0
+					if prooflog.LikeCountsFileHas([]byte(got), d, none) {
+						t.Errorf("LikeCountsFileHas: %s listed, though it has no likes", f.Scope.Face)
+					}
+				}
 			}
 		})
 	}
