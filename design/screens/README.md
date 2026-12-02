@@ -1,6 +1,6 @@
 # screens
 
-每一頁、每一個畫面定稿的樣子。做畫面的人照著做，檢查的人拿來對照。
+每一頁、每一個畫面的樣子：有哪些、叫什麼名字、怎麼拍。做畫面的人照著做，檢查的人拿來對照。
 
 ## 截圖上的字以 `design/copy/` 為準
 
@@ -16,16 +16,61 @@
 - app 只有手機
 - 連結預覽圖 1200×630：全站的一張，和每一張島民證明自己的預覽圖的兩個例子
 
-## 定稿版和實作版
+## 哪些圖在版控裡
 
-每一頁的施工 PR 用實際頁面的截圖換掉同名的定稿版，並改下面表裡的「版本」。
+版本寫在下面每一張表的最後一欄：
 
-- **定稿版**：施工前定下的樣子
-- **實作版**：換成了實際頁面或畫面的截圖
+| 版本 | 是什麼 | 在不在版控裡 |
+|---|---|---|
+| 定稿版 | 施工前定下的樣子，還沒有實際的截圖 | 在 |
+| 實作版 | 網站的截圖，由 `pnpm screens` 拍 | 不在 |
+| 實作版（iOS） | iPhone app 的截圖，由 `ios/Tests/ScreensTests.swift` 拍（`ios/README.md`「截圖」） | 不在 |
+| 實作版（Android） | Android app 的截圖，由模擬器上的過卡測試拍（`android/README.md`「模擬器上過一次卡」） | 在：GitHub Actions 上沒有跑這個測試 |
+| 實作版（程式畫的） | 伺服器畫的連結預覽圖，不是截圖，同樣的程式畫出同樣的圖 | 在：app 把它包進去，測試拿它和程式畫的比 |
+
+不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
+
+- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，檢查通過後在 PR 上留一則留言連過去（從 fork 開的 PR 沒有留言，從檢查的頁面進去看）。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
+- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
+
+  ```
+  gh run download --repo iamreal-tw/iamreal --name screens-web --dir design/screens \
+    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')"
+  ```
+
+  iPhone app 的換成 `screens-ios`、`checks-ios.yml`，`--dir` 指到別的目錄：它也有和 Android 同名的圖，會蓋掉版控裡的
+- **自己電腦上的**：在 `web/` 跑 `pnpm screens`，寫到這個目錄
+
+Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一個只換圖的 PR。
+
+## 重拍
+
+在 `web/`（先 `pnpm install`）：
+
+```
+pnpm screens          # 全部：網站，加上兩個 app（要 Mac、Xcode、開著的 Android 模擬器）
+pnpm screens web      # 網站的全部
+pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
+```
+
+| 組 | 拍什麼 | 另外要什麼 |
+|---|---|---|
+| `pages` | 訪客的頁面 | 無 |
+| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（`web/README.md`） |
+| `studio` | 設計師後台（跑 `test/worker-studio.ts`） | 無 |
+| `maintainer` | 維護者看數字的那一頁 | 無 |
+| `ios` | 實作版（iOS）的那幾張 | 先在 `ios/` 跑 `./build-core.sh simulator`；模擬器不是 iPhone 17 時設 `IAMREAL_IOS_DESTINATION` |
+| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（`android/README.md`） |
+
+網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
+
+這裡的表就是清單：指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
 
 ### 訪客的頁面
 
-實作版由 `worker/` 測試用的 Worker 產生：證明紀錄是正式的那種（頁面上沒有測試網站的標示），內容是 `design/copy/` 例子的假資料。島民證明頁和查詢頁拍照前把嵌入框換成空白頁，所以框裡是空的：拍照時不向 Threads 送請求，截圖上也不會出現真的帳號。首頁和 `/why` 的卡面來自測試網站的清單，是 2026-12-02 當時上架中的 27 張（預設是 `lily`），哪一張放哪裡照 `design/copy/home.md`「示意圖的卡面」。
+由 `worker/` 測試用的 Worker 產生：證明紀錄是正式的那種（頁面上沒有測試網站的標示），內容是 `design/copy/` 例子的假資料。島民證明頁和查詢頁拍照前把嵌入框換成空白頁，所以框裡是空的：拍照時不向 Threads 送請求，截圖上也不會出現真的帳號。GitHub Actions 的電腦沒有蘋方，內文是思源黑體（Noto Sans CJK），所以和在 Mac 上拍的字形、換行會有一點不同。
+
+首頁和 `/why` 的示意圖用清單上的卡面（`design/copy/home.md`「示意圖的卡面」）。真的卡面圖不在程式庫裡，拍照時也不向網站要，所以照那裡的代號上架測試自己畫的圖：一片底色加三個圓，每一張的顏色不同。看得出哪一張卡面放在哪裡、字清不清楚；真的卡面放上去的樣子，看測試網站。
 
 | 截圖 | 網址 | 版本 |
 |---|---|---|
@@ -55,11 +100,11 @@
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
-| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證確認超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同 | 實作版 |
+| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證確認超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
 
 ### 網頁的過卡流程（`/proof/`）
 
-實作版是 `web/` 的無頭瀏覽器測試（`web/test/e2e/ui.ts`）在 1280px 寬拍的，只認得 Threads 的平台表（第 1 步是正式的建置）；帳號、島民編號、日期是測試的假資料。
+`web/` 的無頭瀏覽器測試（`web/test/e2e/ui.ts`）在 1280px 寬拍的，只認得 Threads 的平台表（第 1 步是正式的建置）；帳號、島民編號、日期是測試的假資料。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -83,6 +128,20 @@
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了一張 | 實作版 |
 | `card-proof-web-6-withdrawn-mismatch-desktop.png` | 全部拿掉，後端記下的和第 5 步說的不同時才有的畫面（平常直接打開島民證明頁） | 實作版 |
 | `card-proof-web-7-hang-desktop.png` | 第 7 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版 |
+
+### 設計師後台
+
+`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`；手機寬 375px。設計師是測試編的。
+
+| 截圖 | 畫面 | 版本 |
+|---|---|---|
+| `studio-login-desktop.png`、`studio-login-phone.png` | 登入 | 實作版 |
+| `studio-signup-desktop.png`、`studio-signup-phone.png` | 註冊，填好了 | 實作版 |
+| `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
+| `studio-pending-desktop.png`、`studio-pending-phone.png` | 登入之後，帳號等待核准 | 實作版 |
+| `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了 | 實作版 |
+| `studio-review-signups-desktop.png`、`studio-review-signups-phone.png` | 維護者的審核頁：待核准的註冊 | 實作版 |
+| `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
 
 ### app 的過卡流程
 

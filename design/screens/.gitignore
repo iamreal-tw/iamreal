@@ -1,0 +1,21 @@
+# The screens a workflow takes are not committed (README.md, #859). These are: no workflow takes them.
+*.png
+!app-faces-phone.png
+!app-home-withdrawn-phone.png
+!app-reminder-3-notification-phone.png
+!app-splash-phone.png
+!card-proof-app-1-busy-phone.png
+!card-proof-app-1-paused-phone.png
+!card-proof-app-2-read-android-phone.png
+!card-proof-app-2-reading-iphone-phone.png
+!card-proof-app-3-busy-phone.png
+!card-proof-app-4-accounts-phone.png
+!card-proof-app-4-withdraw-phone.png
+!card-proof-app-5-busy-phone.png
+!card-proof-app-5-confirm-phone.png
+!card-proof-app-5-progress-phone.png
+!card-proof-app-6-faces-phone.png
+!card-proof-app-6-hang-phone.png
+!og-image.png
+!proof-og-image-over.png
+!proof-og-image.png

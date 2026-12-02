@@ -4,7 +4,9 @@
 // writes any PNG a test needs, the ones a face is not taken as too.
 import { crc32, deflateSync } from "node:zlib";
 import { FACE_HEIGHT, FACE_WIDTH } from "../src/face-list.ts";
+import { COMMENT_FACES, DECK_FACES, ROW_FACES } from "../src/pages/example-faces.ts";
 import { Canvas, type Colour, circle, png } from "../src/raster.ts";
+import type { TestWorker } from "./harness.ts";
 
 /** A field of `field` with three circles of `spots` at its right, FACE_WIDTH by FACE_HEIGHT, as the PNG the Worker's own writer makes: 8-bit RGB. */
 async function picture(field: Colour, spots: Colour, width = FACE_WIDTH, height = FACE_HEIGHT): Promise<Uint8Array> {
@@ -23,6 +25,38 @@ export const darkPicture = (): Promise<Uint8Array> => picture(DARK.field, DARK.s
 export const lightPicture = (): Promise<Uint8Array> => picture(LIGHT.field, LIGHT.spots);
 /** A dark picture of another size than a face's. */
 export const smallPicture = (): Promise<Uint8Array> => picture(DARK.field, DARK.spots, 1712, 1080);
+
+/** The colour of this hue (degrees), saturation and lightness (0 to 1). */
+function hsl(hue: number, saturation: number, lightness: number): Colour {
+  const at = (n: number): number => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (lightness - saturation * Math.min(lightness, 1 - lightness) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [at(0), at(8), at(4)];
+}
+
+/**
+ * Lists every face the example cards of the home page and /why have
+ * (src/pages/example-faces.ts) and makes lily the default one; throws if one
+ * is not taken. Each is a picture of its own colour on which its words can be
+ * read, light and dark in turn along the row, so that neighbours differ.
+ */
+export async function listExampleFaces(worker: TestWorker): Promise<void> {
+  const done = (what: string, setting: unknown): void => {
+    if (setting !== "done") throw new Error(`${what}: ${JSON.stringify(setting)}`);
+  };
+  const category = "example-faces";
+  done(category, await worker.faces.setCategory(category, category, 1, []));
+  for (const [i, code] of [...new Set<string>([...ROW_FACES, ...DECK_FACES, ...COMMENT_FACES, "lily"])].entries()) {
+    const light = i % 2 === 0;
+    // The golden angle: no two hues of the list are the same, and those that follow each other are far apart.
+    const hue = (i * 137.5) % 360;
+    const drawn = await (light ? picture(hsl(hue, 0.5, 0.9), hsl(hue, 0.45, 0.76)) : picture(hsl(hue, 0.4, 0.15), hsl(hue, 0.35, 0.32)));
+    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: light ? "dark" : "light", shade: false, licence: "repository", political: false }, [category], drawn);
+    if (!listing.listed) throw new Error(`${code} was not listed: ${JSON.stringify(listing)}`);
+  }
+  done("the default face", await worker.faces.setDefault("lily"));
+}
 
 function chunk(type: string, data: Uint8Array): Buffer {
   const out = Buffer.alloc(12 + data.length);
