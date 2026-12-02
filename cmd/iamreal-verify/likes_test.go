@@ -170,7 +170,7 @@ func TestLikesSame(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	wantAll(t, out,
-		"date: 2027-01-20\nrecent: dated 2026-12-22 or later\nlike logs: 2\n",
+		"date: 2027-01-20\nrecent since: 2026-12-22\nlike logs: 2\n",
 		"\nblue-magpie: valid\nlike scope: "+magpie+"\nlikes: 4\n",
 		"  3 "+scopedID('2')+"  2027-01-20  valid\n",
 		"  4 "+scopedID('3')+"  2026-12-31  valid\ncards: 3\nrecent: 2\n",

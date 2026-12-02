@@ -464,7 +464,7 @@ func countsDifferences(published []byte, d verifier.Date, counted []prooflog.Fac
 
 func writeLikesText(w io.Writer, d verifier.Date, reports []faceReport, cmp comparison) error {
 	p := &printer{w: w}
-	p.f("date: %s\nrecent: dated %s or later\nlike logs: %d\n", d, d.AddDays(-(prooflog.RecentDays - 1)), len(reports))
+	p.f("date: %s\nrecent since: %s\nlike logs: %d\n", d, d.AddDays(-(prooflog.RecentDays - 1)), len(reports))
 	for _, r := range reports {
 		p.f("\n")
 		switch b := r.rep.Broken; {
