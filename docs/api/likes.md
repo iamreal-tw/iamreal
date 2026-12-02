@@ -163,11 +163,15 @@ Submits one like: one card's like of one card face.
   keeps nothing).
 - **One line in the live log, only when the server itself fails.** A like
   answered `500` or `503` because something of the server failed leaves
-  one line in the Worker's live log: the request ID, the path, which step
-  failed and the class of the error. Not the address, not the body. The
-  line is stored nowhere; a maintainer who is reading the live log at that
-  moment sees it, with the request's headers and so its address, as for
-  any request. A like that is kept or refused leaves no line.
+  one line in the Worker's live log: the request ID, the path, and for a
+  `500` which step failed and the class of the error. Not the address, not
+  the body. (A failure of the limit by address writes a line with the name
+  of the class of requests and no request ID.) The server's code writes no
+  line for a like that is kept or refused. The live log is not stored.
+- **While a maintainer is reading the live log, every request is shown**,
+  not only one that failed: its path, its time and its headers, with the
+  address among them, for a like as for any request. Not the body, so not
+  which face. This is seen at that moment and kept nowhere.
 
 **What this does not mean.** When a like arrives, the server reads the
 like, with the face it is of, and the address it came from in the same

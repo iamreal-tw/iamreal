@@ -9,11 +9,10 @@
 // request ID of its own, but for the list of faces when it is answered:
 // that is the same for everyone and a cache may keep it, and with it its
 // request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
-// connection log of two kinds of request and no other (ADR-0022): a
-// submission of a record, and a submission of a like (ADR-0042), that the
-// proof log's object counted, written by connection-log.ts with the IP
-// address it came from, kept 31 days; of a like nothing that says which
-// like it was, or of which card face. For any other request nothing is written. When the back end itself fails it
+// connection log of one kind of request and no other (ADR-0022): a
+// submission of a record that the proof log's object counted, written by
+// connection-log.ts with the IP address it came from, kept 31 days. For
+// any other request, a like among them (ADR-0042), nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
