@@ -1243,6 +1243,10 @@ internal class Model(
         kept = null
         keptImage = null
         hangFromHome = false
+        // Nor the permit to change its face, in memory.
+        if (step != Step.FACES) show(null)
+        facesPage = false
+        wantFace = null
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */

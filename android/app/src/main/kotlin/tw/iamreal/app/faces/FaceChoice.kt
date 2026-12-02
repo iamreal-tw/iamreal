@@ -22,8 +22,8 @@ interface FaceServer : CardPages {
 data class CardKey(val scopeString: String, val scopedId: String)
 
 /**
- * The permit to choose a face for [card], from the answer of its card proof (`face_permit`), good until [until] (the
- * phone's clock, in milliseconds): 30 minutes from when the answer came. The app does not read what is in it. In memory
+ * The permit to choose a face for [card], from the answer of its card proof (`face_permit`), taken as good until [until]
+ * (the phone's clock, in milliseconds): the server's 30 minutes, counted a little short from when the answer came (ui/Model.kt, PERMIT_MS). The app does not read what is in it. In memory
  * only, never in the phone's storage (#687, 定了的, 3).
  */
 class Permit(val text: String, val card: CardKey, val until: Long)
