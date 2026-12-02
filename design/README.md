@@ -10,7 +10,7 @@
 
 | 路徑 | 內容 |
 |---|---|
-| `copy/` | 畫面上的文字，一個流程一份 |
+| `copy/` | 畫面上的文字，一個流程一份；隱私權說明一段一個檔（`copy/privacy/README.md`） |
 | `face-template/` | 給畫卡面的人的樣板（PSD、SVG、PNG 疊圖）和說明（`face-template/README.md`） |
 | `DESIGN.md` | 看起來怎麼樣，以及為什麼：兩層的視覺、顏色、字、插圖、線、版面、元件、動態、無障礙、不做的 |
 | `face-terms.md` | 由作者投稿的卡面適用的條款（不適用程式庫的 Apache License 2.0；卡面的圖檔不在程式庫裡），和如何投稿 |

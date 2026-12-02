@@ -110,6 +110,8 @@ interface Tools {
   /** A card whose scoped ID starts so; a new one each time. */
   readonly card: (start?: string) => string;
   readonly facePicture: () => Promise<Uint8Array>;
+  /** Lists the faces the home page and /why name, with the tests' own pictures. */
+  readonly exampleFaces: () => Promise<void>;
 }
 
 const TODAY = "2026-11-18";
@@ -126,7 +128,6 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   {
     make: example,
     shots: [
-      { name: "home", path: "/" },
       { name: "proof", path: PROOF },
       { name: "account", path: "/threads/@alice" },
       { name: "hang-proof", path: `/hang/${ALICE}`, demo: "last-frame" },
@@ -141,7 +142,6 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "privacy", path: "/privacy" },
       { name: "prepare", path: "/prepare" },
       { name: "developers", path: "/developers" },
-      { name: "why", path: "/why" },
       { name: "how", path: "/how" },
     ],
   },
@@ -186,6 +186,17 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "account-none", path: "/threads/@alice" },
     ],
   },
+  {
+    // After the others: the default face is on every card that has chosen none.
+    make: async (tools) => {
+      await example(tools);
+      await tools.exampleFaces();
+    },
+    shots: [
+      { name: "home", path: "/" },
+      { name: "why", path: "/why" },
+    ],
+  },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
 ];
 
@@ -223,7 +234,7 @@ async function take(page: Page, url: string, width: number, demo: Shot["demo"]):
 async function pages(out: string): Promise<void> {
   const { startWorker } = await import("../../worker/test/harness.ts");
   const { cardStarting, pagesWorld, r } = await import("../../worker/test/pages.ts");
-  const { darkPicture } = await import("../../worker/test/face-pictures.ts");
+  const { darkPicture, listExampleFaces } = await import("../../worker/test/face-pictures.ts");
   const { Browser } = await import("./e2e/cdp.ts");
   const dir = mkdtempSync(join(tmpdir(), "iamreal-screens-"));
   const worker = await startWorker();
@@ -239,6 +250,7 @@ async function pages(out: string): Promise<void> {
       log: (today, cardProofs) => pagesWorld(worker, today, cardProofs.map((c) => r(...c)), { kind: "production" }),
       card: (start = "") => cardStarting(start),
       facePicture: darkPicture,
+      exampleFaces: () => listExampleFaces(worker),
     };
     for (const world of WORLDS) {
       await world.make(tools);

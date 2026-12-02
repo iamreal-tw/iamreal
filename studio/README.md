@@ -99,7 +99,7 @@ pnpm typecheck   # 型別檢查
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊 | 只留當天的 |
 
-**刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy.md` 第 14、16 段）。
+**刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy/` 第 14、16 段）。
 
 過期的列在每次要驗證碼、試驗證碼時清一次，另外每天台灣時間換日時清一次（物件的 alarm），沒有人來的日子也會清。
 
@@ -161,7 +161,7 @@ pnpm typecheck   # 型別檢查
 | `POST /admin/signups/reject` | 不核准：`email`。刪掉這個註冊，不寄信，`303` 回清單 | 是 | 維護者 |
 | `POST /admin/designers/disable` | 停用：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
 
-**service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy.md` 第 16 段）。Access 應用程式也不用發 service token。
+**service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy/` 第 16 段）。Access 應用程式也不用發 service token。
 
 設計師填的署名和連結都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
 
@@ -225,7 +225,7 @@ Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字�
 | 寄送紀錄（有收件的 email）留多久 | 活動紀錄那一頁沒有寫保存多久，只寫可以篩選 30 分鐘到 30 天或自訂的範圍。數據那一頁寫「Metrics can be queried (and are retained) for the past 31 days.」，它的事件資料裡有收件地址那一欄 | Logs、[Metrics and analytics](https://developers.cloudflare.com/email-service/observability/metrics-analytics/) |
 | 還在 Beta 嗎 | 首頁標「Email Sending Beta」 | [Email Service](https://developers.cloudflare.com/email-service/) |
 
-所以隱私權說明寫「信件的內容由 Cloudflare 保存約 7 天」，寄送紀錄只寫「有收件人的電子郵件地址」、不寫天數（`design/copy/privacy.md` 第 16 段）。
+所以隱私權說明寫「信件的內容由 Cloudflare 保存約 7 天」，寄送紀錄只寫「有收件人的電子郵件地址」、不寫天數（`design/copy/privacy/` 第 16 段）。
 
 **還沒對過的**：儀表板上寄送紀錄實際留多久、這個帳號現在每天的額度是多少。這兩件要登入 Cloudflare 才看得到，留給維護者。
 

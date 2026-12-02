@@ -678,7 +678,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 8)
         XCTAssertEqual(title(of: model.screen), "島民證明已更新")
         XCTAssertEqual(proofCard(on: model.screen)?.rows, [ProofCard.Row(name: nil, account: "@alice")])
-        // Forgotten in the settings over step 8, in place of 完成: the account and the link go with it (privacy.md).
+        // Forgotten in the settings over step 8, in place of 完成: the account and the link go with it (design/copy/privacy/).
         model.keptProofForgotten()
         XCTAssertEqual(model.screen.step, 1)
         // The introduction: its picture's example is @alice too, but no line is the account, and no proof card.

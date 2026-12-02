@@ -3,8 +3,9 @@
 // with a few shapes on the right, the size a face is taken at; `encodePng`
 // writes any PNG a test needs, the ones a face is not taken as too.
 import { crc32, deflateSync } from "node:zlib";
-import { FACE_HEIGHT, FACE_WIDTH } from "../src/face-list.ts";
+import { FACE_HEIGHT, FACE_WIDTH, type FaceFields } from "../src/face-list.ts";
 import { Canvas, type Colour, circle, png } from "../src/raster.ts";
+import type { TestWorker } from "./harness.ts";
 
 /** A field of `field` with three circles of `spots` at its right, FACE_WIDTH by FACE_HEIGHT, as the PNG the Worker's own writer makes: 8-bit RGB. */
 async function picture(field: Colour, spots: Colour, width = FACE_WIDTH, height = FACE_HEIGHT): Promise<Uint8Array> {
@@ -23,6 +24,29 @@ export const darkPicture = (): Promise<Uint8Array> => picture(DARK.field, DARK.s
 export const lightPicture = (): Promise<Uint8Array> => picture(LIGHT.field, LIGHT.spots);
 /** A dark picture of another size than a face's. */
 export const smallPicture = (): Promise<Uint8Array> => picture(DARK.field, DARK.spots, 1712, 1080);
+
+/** The faces listed for the example cards of the home page and /why: the codes home.md names ("示意圖的卡面") and the default one, each a picture of its own colours, on which its words can be read. */
+const EXAMPLE_FACES: readonly { readonly code: string; readonly category: string; readonly ink: FaceFields["ink"]; readonly field: Colour; readonly spots: Colour }[] = [
+  { code: "lily", category: "example-plants", ink: "dark", field: [240, 244, 236], spots: [168, 200, 156] },
+  { code: "lily-night", category: "example-plants", ink: "light", field: [22, 34, 66], spots: [84, 104, 160] },
+  { code: "island-gold", category: "example-taiwan", ink: "light", field: [24, 24, 24], spots: [140, 104, 36] },
+  { code: "island-dark", category: "example-taiwan", ink: "light", field: [40, 48, 52], spots: [84, 100, 104] },
+  { code: "bear-walk", category: "example-animals", ink: "dark", field: [243, 234, 216], spots: [206, 180, 150] },
+  { code: "bear-sit", category: "example-animals", ink: "dark", field: [228, 236, 240], spots: [160, 186, 216] },
+  { code: "deer-sand", category: "example-animals", ink: "dark", field: [240, 222, 190], spots: [222, 172, 124] },
+];
+/** Lists them, with lily the default, and throws if one is not taken. */
+export async function listExampleFaces(worker: TestWorker): Promise<void> {
+  const done = (what: string, setting: unknown): void => {
+    if (setting !== "done") throw new Error(`${what}: ${JSON.stringify(setting)}`);
+  };
+  for (const [i, category] of [...new Set(EXAMPLE_FACES.map((f) => f.category))].entries()) done(category, await worker.faces.setCategory(category, category, i + 1, []));
+  for (const { code, category, ink, field, spots } of EXAMPLE_FACES) {
+    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink, shade: false, licence: "repository", political: false }, [category], await picture(field, spots));
+    if (!listing.listed) throw new Error(`${code} was not listed: ${JSON.stringify(listing)}`);
+  }
+  done("the default face", await worker.faces.setDefault("lily"));
+}
 
 function chunk(type: string, data: Uint8Array): Buffer {
   const out = Buffer.alloc(12 + data.length);

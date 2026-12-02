@@ -10,10 +10,12 @@
 //
 // The drawings (design/DESIGN.md, 插圖): avatars are a person's shape, of a
 // colour each (sketch.ts, `avatar`), whichever comment has a card, the
-// accounts grey bars, the small cards faces only (proof-card.ts, cardFace). A
+// accounts grey bars, the small cards faces only (proof-card.ts, cardFace),
+// the same three faces as the home page's comments (example-faces.ts). A
 // comment with no card beside it looks the same as one with a card. What is
 // drawn is hidden from a screen reader; the figure of the three threads is
 // told in one sentence instead (why.md, 3.).
+import type { ExampleFaces } from "./example-faces.ts";
 import { type Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { cardFace } from "./proof-card.ts";
@@ -42,10 +44,11 @@ const THREADS: readonly Thread[] = [
 ];
 
 
-function thread(t: Thread): Html {
+/** A comment's face goes by its place, so the same comment has the same card in each of the three threads. */
+function thread(t: Thread, faces: ExampleFaces): Html {
   const rows = Array.from(
     { length: ROWS },
-    (_, i) => html`<li>${commentAvatar(i)}<span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace() : html``}</span></li>`,
+    (_, i) => html`<li>${commentAvatar(i)}<span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace(faces.comment(i)) : html``}</span></li>`,
   );
   return html`<div class="thread"><p class="label">${t.label}</p>
 <ul>
@@ -59,7 +62,7 @@ function tier(kind: "now" | "later", when: string, name: string, words: string):
 <p>${words}</p></div>`;
 }
 
-const CONTENT: Html = html`<section class="why">
+const content = (faces: ExampleFaces): Html => html`<section class="why">
 <div class="in split">
 <div class="head">
 <h1 class="kicker">為什麼需要島民證明？</h1>
@@ -97,7 +100,7 @@ ${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<span class="said"><span cl
 <figure class="grow">
 <p class="sr">同一串留言的示意，畫了三次：現在，六則留言裡有一則的旁邊有島民證明；更多人取得之後，有三則；再更多人取得之後，有五則。</p>
 <div class="threads" aria-hidden="true">
-${THREADS.map(thread)}
+${THREADS.map((t) => thread(t, faces))}
 </div>
 <figcaption>示意：一則貼文底下的留言。有島民證明的留言越多，代表真正參與討論的台灣人也越多。</figcaption>
 </figure>
@@ -111,6 +114,6 @@ ${tier("later", "願景", "讓網路聲量變得更真實", "我們在意隱私�
 </div>
 </section>`;
 
-export function whyPage(): Document {
-  return { title: TITLE, kind: "why-page", content: CONTENT };
+export function whyPage(faces: ExampleFaces): Document {
+  return { title: TITLE, kind: "why-page", content: content(faces) };
 }
