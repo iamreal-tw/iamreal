@@ -11,7 +11,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath } from "../face-list.ts";
+import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -253,8 +253,8 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  * 定了的, 13). Every one is far down its page, so a picture is asked for
  * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
-export function cardFace(face: CardFace = ISLAND_FACE): Html {
+export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whole?: boolean } = {}): Html {
   return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
-${isPicture(face) ? facePicture(faceSmallPath(face.sha256), true) : faceDrawing(face, SMALL_PART)}
+${isPicture(face) ? facePicture(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), true) : faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART)}
 </div>`;
 }

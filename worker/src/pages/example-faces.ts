@@ -16,6 +16,13 @@ export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "islan
 /** The deck of 現在有幾張 from the top card down: its first three are the fan's (front, right, left), and no two that follow each other are alike in colour. */
 export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "magpie", "temple", "deer"] as const;
 
+/**
+ * The row at the end of the home page, from left to right: one face of a
+ * subject (one bear, one magpie, one deer), and no two neighbours alike in
+ * colour. The default face is at its middle, where the row begins.
+ */
+export const ROW_FACES = ["nightmarket", "glass-white", "deer", "lily-night", "macaque", "island-gold", "magpie", "lily", "bear-side", "glass-teal", "temple", "island-ink", "salmon", "leopard-cat"] as const;
+
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
 export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;
 
@@ -28,7 +35,7 @@ export interface ExampleFaces {
   readonly deck: readonly CardFace[];
   /** The small card beside a comment, by a number of the caller's that stays the comment's own (its place among those with a card, or in its thread): 3 has the face of 0 again. */
   comment(turn: number): CardFace;
-  /** The row at the end of the home page: `count` cards, no two neighbours with the same face (unless there is one face only). Not the list's own `row`, which is the app's. */
+  /** The row at the end of the home page: the faces of `ROW_FACES` that are listed, or with none of them `count` cards of the default face. Not the list's own `row`, which is the app's. */
   endRow(count: number): CardFace[];
 }
 
@@ -57,6 +64,9 @@ export function exampleFaces(now: FacesNow | null): ExampleFaces {
     fan: { left: of(FAN_FACES.left), front: of(FAN_FACES.front), right: of(FAN_FACES.right) },
     deck: DECK_FACES.map(of),
     comment: (turn) => of(COMMENT_FACES[turn % COMMENT_FACES.length]!),
-    endRow: (count) => Array.from({ length: count }, (_, i) => (order.length === 0 ? defaultFace : of(order.at((i - Math.floor(count / 2)) % order.length)!))),
+    endRow: (count) => {
+      const row = ROW_FACES.filter((code) => listed.has(code)).map(of);
+      return row.length === 0 ? Array.from({ length: count }, () => defaultFace) : row;
+    },
   };
 }
