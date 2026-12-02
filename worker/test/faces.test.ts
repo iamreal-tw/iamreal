@@ -71,7 +71,7 @@ describe("listing a face", () => {
     };
     const without = (key: string): Record<string, unknown> => Object.fromEntries(Object.entries(fields("fresh")).filter(([k]) => k !== key));
     // The fields: each must be there, in its form.
-    for (const code of ["", "Bear", "a b", "-a", "a-", "x".repeat(41), "island"]) assert.equal(await refused(fields(code), ["animals"], dark), "code", JSON.stringify(code));
+    for (const code of ["Bear", "a b", "-a", "a-", "x".repeat(12), "island"]) assert.equal(await refused(fields(code), ["animals"], dark), "code", JSON.stringify(code));
     assert.equal(await refused(fields("fresh", { name: "" }), ["animals"], dark), "name");
     assert.equal(await refused(fields("fresh", { name: "字".repeat(41) }), ["animals"], dark), "name");
     assert.equal(await refused(fields("fresh", { name: "兩\n行" }), ["animals"], dark), "name");
@@ -102,10 +102,10 @@ describe("listing a face", () => {
   test("ink words on a light picture; a second face of a picture that is there already keeps the file as it was", async () => {
     const uploaded = (await worker.files(faceKey(sha256(dark))))[0]!.uploaded;
     assert.equal((await worker.faces.list(fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), ["animals", "plants"], light)).listed, true);
-    assert.equal((await worker.faces.list(fields("black-bear-2"), ["plants"], dark)).listed, true);
+    assert.equal((await worker.faces.list(fields("black-deer"), ["plants"], dark)).listed, true);
     assert.deepEqual((await worker.files(faceKey(sha256(dark))))[0]!.uploaded, uploaded, "the file of a picture is written once");
     const now = await worker.faces.now();
-    assert.deepEqual(now.categories.map((c) => [c.code, c.faces]), [["animals", ["black-bear", "sika-deer"]], ["plants", ["sika-deer", "black-bear-2"]]]);
+    assert.deepEqual(now.categories.map((c) => [c.code, c.faces]), [["animals", ["black-bear", "sika-deer"]], ["plants", ["sika-deer", "black-deer"]]]);
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
     assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
   });
@@ -115,15 +115,15 @@ describe("listing a face", () => {
     await worker.faces.failWrites("before");
     try {
       assert.deepEqual(await worker.faces.list(fields("not-written"), ["animals"], dark), { listed: false, why: "not_written" });
-      assert.equal(await worker.faces.unlist("black-bear-2"), "not_written");
+      assert.equal(await worker.faces.unlist("black-deer"), "not_written");
     } finally {
       await worker.faces.failWrites(false);
     }
     assert.equal(await listFile(), before);
-    assert.equal((await worker.faces.now()).faces.find((f) => f.code === "black-bear-2")!.unlistedAt, null);
+    assert.equal((await worker.faces.now()).faces.find((f) => f.code === "black-deer")!.unlistedAt, null);
     await worker.faces.failWrites("after");
     try {
-      assert.equal((await worker.faces.list(fields("written-all-the-same"), ["animals"], dark)).listed, true);
+      assert.equal((await worker.faces.list(fields("written"), ["animals"], dark)).listed, true);
     } finally {
       await worker.faces.failWrites(false);
     }
@@ -151,10 +151,10 @@ describe("listing a face", () => {
     assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
     assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");
     assert.equal(await worker.faces.setRow(["sika-deer", "black-bear"]), "done");
-    assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]), "done");
+    assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written", "phantom"]), "done");
     const now = await worker.faces.now();
     assert.deepEqual(now.row, ["sika-deer", "black-bear"]);
-    assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-bear-2"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written-all-the-same", "phantom"]]]);
+    assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-deer"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written", "phantom"]]]);
     assert.deepEqual(facesOfLines(await listFile()), now.faces, "no setting is a line, and none changed a face");
   });
 });
@@ -179,7 +179,7 @@ describe("a card drawn with a face", () => {
   };
 
   test("clearing the proof log left the list as it was", async () => {
-    assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-bear-2", "phantom", "sika-deer", "written-all-the-same"]);
+    assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-deer", "phantom", "sika-deer", "written"]);
   });
 
   test("a card that chose a face: its page shows the card with the picture, from this site, and the words of the default card; its link preview is drawn with the picture, at another version", async () => {
@@ -311,5 +311,32 @@ describe("a card drawn with a face", () => {
     const [faces, files] = [await worker.faces.now(), await faceFiles()];
     await freshProofLog(worker);
     assert.deepEqual([await worker.faces.now(), await faceFiles()], [faces, files]);
+  });
+});
+
+describe("a face listed with no code", () => {
+  test("the server makes one: `d-` and 8 lowercase letters or digits, no face's of the list, and the answer gives it", async () => {
+    const before = (await worker.faces.now()).faces.map((f) => f.code);
+    const without = Object.fromEntries(Object.entries(fields("")).filter(([k]) => k !== "code"));
+    const made: string[] = [];
+    for (const f of [without, fields("")]) {
+      const listing = await worker.faces.list(f, ["plants"], dark);
+      assert.ok(listing.listed, JSON.stringify(listing));
+      assert.match(listing.face.code, /^d-[a-z0-9]{8}$/);
+      made.push(listing.face.code);
+    }
+    assert.notEqual(made[0], made[1]);
+    assert.ok(made.every((code) => !before.includes(code)));
+    const now = await worker.faces.now();
+    assert.deepEqual(now.faces.map((f) => f.code).sort(), [...before, ...made].sort());
+    assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces.slice(-2), made);
+    assert.deepEqual(facesOfLines(await listFile()), now.faces, "the line has the code that was made");
+  });
+
+  test("a code that was made is used as any other: unlisted, it is no other face's", async () => {
+    const listing = await worker.faces.list(fields(""), ["plants"], dark);
+    assert.ok(listing.listed);
+    assert.equal(await worker.faces.unlist(listing.face.code), "done");
+    assert.deepEqual(await worker.faces.list(fields(listing.face.code, { name: "另一張" }), ["plants"], light), { listed: false, why: "code_taken" });
   });
 });
