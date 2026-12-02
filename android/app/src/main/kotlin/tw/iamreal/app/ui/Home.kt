@@ -284,6 +284,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             HomeAction.UPDATE -> m.start()
             HomeAction.HANG -> m.showHangFromHome()
             HomeAction.REMIND -> r.openSchedule()
+            HomeAction.FACES -> m.openFacesFromHome()
         }
     }
     PullDown(m.refreshing, a.say("home.refresh"), { m.refreshKept() }) { scroll ->
@@ -292,7 +293,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             verticalArrangement = Arrangement.spacedBy(HOME_GAP),
         ) {
             top()
-            KeptCard(m.copy, kept, m.keptImage, view.cardTold) { outside.open(view.page) }
+            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card") { outside.open(view.page) }
             BasicText(
                 view.checked,
                 Modifier.testTag("home-checked"),
@@ -338,16 +339,17 @@ private fun HomeRowLine(row: HomeRow, onClick: () -> Unit) {
 }
 
 /**
- * The card of the island proof kept: the image the server drew for it, kept on the phone; until there is one, its
- * account under the mark. Pressed, its page opens in the browser. A screen reader is told the sentence of the card.
+ * The card of an island proof: the image the server drew for it; until there is one, its [account] (without the @)
+ * under the mark. Pressed, [onOpen], when there is one: on the home screen, its page opens in the browser. A screen
+ * reader is told the sentence of the card.
  */
 @Composable
-private fun KeptCard(c: Copy, kept: KeptProof, image: ByteArray?, told: String, onOpen: () -> Unit) {
+internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, onOpen: (() -> Unit)? = null) {
     val bitmap = remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    val tap = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).clearAndSetSemantics {
+    val tap = Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier).clearAndSetSemantics {
         contentDescription = told
-        role = Role.Button
-        testTag = "home-card"
+        if (onOpen != null) role = Role.Button
+        testTag = tag
     }
     if (bitmap != null) {
         Image(bitmap, null, tap.aspectRatio(1200f / 630))
@@ -362,7 +364,7 @@ private fun KeptCard(c: Copy, kept: KeptProof, image: ByteArray?, told: String, 
             BasicText(c.say("done.proof"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
         }
         BasicText(
-            Platforms.handle(Platforms.THREADS.platform, kept.account),
+            Platforms.handle(Platforms.THREADS.platform, account),
             style = TextStyle(color = Colours.ink, fontSize = 32.sp, lineHeight = 1.2.em, fontFamily = Type.display),
             maxLines = 1,
         )

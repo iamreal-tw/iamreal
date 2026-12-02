@@ -28,8 +28,8 @@ class HomeViewTest {
         assertFalse(v.stale)
         assertEquals(HomeAction.SHARE, v.main.action)
         assertEquals("分享到 Threads", v.main.label)
-        assertEquals(listOf("更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
-        assertEquals(listOf(HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+        assertEquals(listOf("換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf(HomeAction.FACES, HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
 
     @Test
@@ -51,8 +51,8 @@ class HomeViewTest {
         assertTrue(v.stale)
         assertEquals(HomeAction.UPDATE, v.main.action)
         assertEquals("更新島民證明", v.main.label)
-        assertEquals(listOf("分享到 Threads", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
-        assertEquals(listOf(HomeAction.SHARE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+        assertEquals(listOf("分享到 Threads", "換一張卡面", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
+        assertEquals(listOf(HomeAction.SHARE, HomeAction.FACES, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
 
     @Test
@@ -86,7 +86,7 @@ class HomeViewTest {
         for (today in listOf("2026-11-18", "2027-03-01")) {
             val v = on(today, paused = true)
             assertEquals(HomeAction.SHARE, v.main.action)
-            assertEquals(listOf(HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+            assertEquals(listOf(HomeAction.FACES, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
         }
     }
 }

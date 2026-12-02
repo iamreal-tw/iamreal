@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /** What a button or a row of the home screen does. */
-internal enum class HomeAction { SHARE, UPDATE, HANG, REMIND }
+internal enum class HomeAction { SHARE, FACES, UPDATE, HANG, REMIND }
 
 /** A button or a row of the home screen: what it says, what it does, and, for a row, what is written on its right. */
 internal data class HomeRow(val action: HomeAction, val label: String, val value: String? = null)
@@ -57,6 +57,7 @@ internal fun homeView(
     }
     val share = HomeRow(HomeAction.SHARE, app.say("home.share"))
     val update = HomeRow(HomeAction.UPDATE, app.say("home.update"))
+    val faces = HomeRow(HomeAction.FACES, app.say("home.faces"))
     val rest = listOf(
         HomeRow(HomeAction.HANG, app.say("home.hang")),
         HomeRow(HomeAction.REMIND, app.say("home.remind"), if (reminderOn) reminder?.toString() else app.say("home.remind_off")),
@@ -69,7 +70,8 @@ internal fun homeView(
         stale = stale,
         // Over three months, updating is what the cardholder should do: it is the main button, and sharing one of the rows.
         main = if (stale && !paused) update else share,
-        rows = (if (paused) emptyList() else if (stale) listOf(share) else listOf(update)) + rest,
+        // 換一張卡面 is the first of the rows, after sharing when sharing is one of them (design/copy/app.md, "有島民證明時").
+        rows = (if (paused) listOf(faces) else if (stale) listOf(share, faces) else listOf(faces, update)) + rest,
         // As step 8 shares it: the link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
         cardTold = app.say("home.card_told", "account" to account),

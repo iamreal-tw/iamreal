@@ -1,0 +1,135 @@
+package tw.iamreal.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tw.iamreal.app.faces.FaceList
+import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.home.KeptFace
+import java.io.File
+
+/**
+ * What the two screens of choosing a face say (design/copy/card-proof.md, "你的島民證明和卡面", and its "app"): 你的島民證明 in
+ * the card proof, and the page of faces, whose button alone changes its words with the state. Every sentence is read from
+ * design/copy/card-proof.json.
+ */
+class FacesViewTest {
+    private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
+    private val list = FaceList.read(
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/b.png"},""" +
+            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/m.png"},""" +
+            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/g.png"}],""" +
+            """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
+            """"row":["glass-white","black-bear"]}""").toByteArray(),
+    )
+    private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
+    private val now = 1_000_000L
+
+    private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, notChanged: Boolean = false, listed: Boolean = true, face: KeptFace? = glass) =
+        FacesState(
+            list = if (listed) list else null, listFailed = !listed, face = face, image = null,
+            picked = picked, pickedImage = picked?.let { byteArrayOf(1) }, permitUntil = if (permit) now + 1 else null, limit = limit, notChanged = notChanged,
+        )
+
+    @Test
+    fun `你的島民證明, the card's face named under it, the row as the server gives it, and 下一步`() {
+        val v = yourProofView(card, state())
+        assertEquals("你的島民證明", v.title)
+        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
+        assertEquals("選一張卡面", v.pick)
+        assertEquals("看全部", v.all)
+        assertEquals(listOf("glass-white", "black-bear"), v.row.map { it.code })
+        assertEquals("the card's face is the one marked", "glass-white", v.marked)
+        assertEquals("下一步", v.next)
+        assertNull(v.unavailable)
+        assertNull(v.notChanged)
+    }
+
+    @Test
+    fun `a face picked is named under the card and marked`() {
+        val v = yourProofView(card, state(picked = "black-bear"))
+        assertEquals("台灣黑熊　島民證明提供", v.credit)
+        assertEquals("black-bear", v.marked)
+    }
+
+    @Test
+    fun `the face the server draws itself has no line of name and credit`() {
+        assertNull(yourProofView(card, state(face = null)).credit)
+    }
+
+    @Test
+    fun `no list, no row and no 看全部, the sentence in their place, and 下一步 as ever`() {
+        val v = yourProofView(card, state(listed = false))
+        assertEquals("現在拿不到卡面的清單。", v.unavailable)
+        assertTrue(v.row.isEmpty())
+        assertNull(v.pick)
+        assertNull(v.all)
+        assertEquals("下一步", v.next)
+    }
+
+    @Test
+    fun `not changed, the sentence under the card`() {
+        assertEquals("沒有換成你挑的卡面，可以再選一次。", yourProofView(card, state(notChanged = true)).notChanged)
+    }
+
+    @Test
+    fun `the page of faces, its categories in the server's order, the first one open`() {
+        val v = facesPageView(card, state(), now, paused = false)
+        assertEquals("卡面", v.title)
+        assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
+        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
+    }
+
+    @Test
+    fun `with a permit, 用這一張, which chooses once a face other than the card's is picked`() {
+        val none = facesPageView(card, state(), now, paused = false)
+        assertEquals("用這一張", none.button)
+        assertNull(none.above)
+        assertFalse(none.enabled)
+        assertFalse(none.needsCardProof)
+        val picked = facesPageView(card, state(picked = "black-bear"), now, paused = false)
+        assertTrue(picked.enabled)
+    }
+
+    @Test
+    fun `without a permit, or with one whose time is over, the line that says what it takes and 用自然人憑證確認後換上`() {
+        for (v in listOf(facesPageView(card, state(picked = "black-bear", permit = false), now, paused = false), facesPageView(card, state(picked = "black-bear"), now + 1, paused = false))) {
+            assertEquals("換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。", v.above)
+            assertEquals("用自然人憑證確認後換上", v.button)
+            assertTrue(v.enabled)
+            assertTrue(v.needsCardProof)
+        }
+    }
+
+    @Test
+    fun `at the day's limit, said before a card is read, with the server's number, and the button cannot be pressed`() {
+        val v = facesPageView(card, state(picked = "black-bear", permit = false, limit = 3), now, paused = false)
+        assertEquals("這張自然人憑證今天已經確認 3 次，明天才能換卡面。", v.above)
+        assertEquals("用自然人憑證確認後換上", v.button)
+        assertFalse(v.enabled)
+    }
+
+    @Test
+    fun `with a permit, the day's limit is nothing to the page, choosing makes no record`() {
+        val v = facesPageView(card, state(picked = "black-bear", limit = 3), now, paused = false)
+        assertEquals("用這一張", v.button)
+        assertNull(v.above)
+        assertTrue(v.enabled)
+    }
+
+    @Test
+    fun `card proofs stopped, without a permit, the sentence that says so and the button cannot be pressed`() {
+        val v = facesPageView(card, state(picked = "black-bear", permit = false), now, paused = true)
+        assertEquals(card.say("before.paused"), v.above)
+        assertFalse(v.enabled)
+    }
+
+    @Test
+    fun `no list on the page of faces, the sentence in place of the categories`() {
+        val v = facesPageView(card, state(listed = false), now, paused = false)
+        assertEquals("現在拿不到卡面的清單。", v.unavailable)
+        assertTrue(v.categories.isEmpty())
+    }
+}
