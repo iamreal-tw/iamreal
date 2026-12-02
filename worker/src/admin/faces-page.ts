@@ -13,6 +13,7 @@
 // itself made as `image/png`.
 import { CONTRAST_LEAST, type BlockContrast, tooFaint } from "../face-check.ts";
 import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, type Setting } from "../face-list.ts";
+import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
 import type { WordBlock } from "../pages/card-image.ts";
 import { layout } from "./pages.ts";
@@ -33,7 +34,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     return `字和後面的圖對比不到 ${CONTRAST_LEAST}:1：${faint.join("、")}。換字的顏色、加漸層，或換一張圖。`;
   }
   const problems: Readonly<Record<ListRefusal, string>> = {
-    code: "代號只能是小寫英文、數字和連字號，1 到 40 個字元，頭尾不能是連字號；island 留給程式畫的那一張。",
+    code: `代號只能是小寫英文、數字和連字號，1 到 ${MAX_FACE_ID_LENGTH} 個字元，頭尾不能是連字號；island 留給程式畫的那一張。留空的話，上架時自動產生。`,
     code_taken: "這個代號已經有卡面用了（下架的也算）。",
     name: `名稱要填，最多 ${NAME_MOST} 個字，不能換行。`,
     credit: `署名要填，最多 ${CREDIT_MOST} 個字，不能換行。`,
@@ -144,7 +145,7 @@ ${now.categories.map(
 <h2>上架一張卡面</h2>
 <form method="post" action="/admin/faces/list" enctype="multipart/form-data">
 <label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
-<label class="field"><span>代號（小寫英文、數字、連字號；定了不能改）</span><input type="text" name="code" required maxlength="40" autocomplete="off"></label>
+<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；定了不能改。留空的話，上架時自動產生）</span><input type="text" name="code" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
 <label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${NAME_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" inputmode="url" autocomplete="off"></label>
@@ -153,7 +154,7 @@ ${now.categories.map(
 <fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>
-<p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有重複。不合格的不會上架，會說是哪一項。</p>
+<p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有用過（下架的卡面用過的也算）。不合格的不會上架，會說是哪一項。</p>
 <p><button type="submit">上架</button></p>
 </form>
 </section>
