@@ -549,11 +549,12 @@ final class CardProofTests: XCTestCase {
         try await until("the preview") { model.screen.faces?.loading == false }
         now = now.addingTimeInterval(31 * 60)
         let tapsBefore = card.taps.count
+        let choices = facesAsked.filter { $0.hasPrefix("card-face") }.count
         try await press("用這一張", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .page)
         XCTAssertEqual(model.screen.buttons.last?.label, "用自然人憑證確認後換上")
         XCTAssertEqual(card.taps.count, tapsBefore)
-        XCTAssertFalse(facesAsked.contains("card-face test-dark"), "no permit: nothing chosen")
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, choices, "no permit: nothing chosen")
         try await press("上一步", in: model)
         try await press("下一步", in: model)
         XCTAssertEqual(model.screen.faces?.expired, "要換卡面，請再用自然人憑證確認一次。")
@@ -563,8 +564,9 @@ final class CardProofTests: XCTestCase {
         guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
         // The card's page has the face; the link shared has its image's version.
         let shortID = try XCTUnwrap(keptStore.proof?.shortID)
-        let (page, _) = try await URLSession.shared.data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
-        XCTAssertTrue(String(decoding: page, as: UTF8.self).contains("測試卡面乙"))
+        // Not the copy fetched after the first declaration: no cache.
+        let (page, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
+        XCTAssertTrue(String(decoding: page, as: UTF8.self).contains("卡面：測試卡面乙"))
         try await press("用其他 app 分享", in: model)
         XCTAssertEqual(shared.last?.hasSuffix("?v=\(try XCTUnwrap(keptStore.proof?.cardImageVersion))"), true)
 
