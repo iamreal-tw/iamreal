@@ -36,7 +36,7 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | 宣告的帳號（Threads 的帳號名稱）和島民編號（匿名編號）。寫進公開的證明紀錄，永久 | `spec/record.md`；隱私權說明第 4 段 | 有 | Identifiers › User ID | App Functionality | 是 | Personal info › User IDs | App functionality | 必要 |
 | 2 | 沒有成功的送出的內容（帳號、島民編號、題目、證明），和 IP 記在連線紀錄的同一筆，31 天 | ADR-0022；隱私權說明第 5 段 | 有（[#20](https://github.com/iamreal-tw/iamreal/issues/20)） | 同第 1 列：Identifiers › User ID | App Functionality | 是 | 同第 1 列：Personal info › User IDs | App functionality；Analytics（查問題） | 必要 |
-| 3 | 送出時的 IP 位址，和從它得出的國家、網路業者的編號。連線紀錄，31 天；Cloudflare 自己的那一份也是 31 天 | ADR-0022；隱私權說明第 2、5、6 段 | 有（#20）；Cloudflare 自己的那一份也有 | Location › Coarse Location；Diagnostics › Other Diagnostic Data（多報） | App Functionality | 是 | Location › Approximate location | Fraud prevention, security, and compliance；Analytics（查問題） | 必要 |
+| 3 | 送出時的 IP 位址，和從它得出的國家、網路業者的編號。連線紀錄，31 天；Cloudflare 的後台另有抽樣的一份，可查閱最近 31 天 | ADR-0022；隱私權說明第 2、5、6 段 | 有（#20）；Cloudflare 自己的那一份也有 | Location › Coarse Location；Diagnostics › Other Diagnostic Data（多報） | App Functionality | 是 | Location › Approximate location | Fraud prevention, security, and compliance；Analytics（查問題） | 必要 |
 | 4 | 送出的結果和錯誤代碼、請求編號、時間、寫成了第幾筆。連線紀錄，31 天 | ADR-0022；隱私權說明第 5 段 | 有（#20） | Diagnostics › Other Diagnostic Data | App Functionality | 是 | App info and performance › Diagnostics | Analytics（查問題）；Fraud prevention, security, and compliance | 必要 |
 | 5 | 過卡裝置編號：app 自己產生的隨機編號，31 天換一個。隨使用統計送出（明細 31 天，沒有 IP），也隨送出一筆的請求送出（和 IP、第幾筆記在連線紀錄的同一筆，31 天） | ADR-0039「三種編號」、ADR-0022；隱私權說明第 5、7 段 | 有（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)） | Identifiers › Device ID（多報） | Analytics；App Functionality | 是 | Device or other IDs（多報） | Analytics；Fraud prevention, security, and compliance | 必要 |
 | 6 | 使用統計：過卡走到哪一步、按了哪些按鈕、感應中途掉線（第幾次感應）、客戶端是 Android 還是 iOS；把同一次過卡的各步接起來的嘗試編號。明細 31 天；加總永久，加總裡沒有編號 | ADR-0032「數什麼」、ADR-0039；隱私權說明第 7 段 | 有（#433、#434） | Usage Data › Product Interaction | Analytics | 是 | App activity › App interactions | Analytics | 必要 |
@@ -127,7 +127,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 - **送審時照那一版 app 實際送的填。** 連線紀錄和使用統計合併（#441、#470、#471）之後的 build，送的就是第 1 到 10 列。有 #618 的 Android build 送審時，Google 加第 11 到 14 列；有 #619 的 iOS build 送審時，Apple 加，privacy manifest 也一起改。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）
 - **請求的標頭不帶手機的東西**（[#444](https://github.com/iamreal-tw/iamreal/issues/444)）。兩個 app 的每個請求，`User-Agent` 都是固定的 `iamreal`（`ios/App/Backend.swift`、`android/…/backend/Backend.kt`）；iOS 的 `Accept-Language` 是固定的 `zh-TW`，Android 不送這個標頭。系統另外加的只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，量到的值沒有手機的型號、版本或語言（iOS 的測試 `ios/Tests/UserAgentTests.swift` 逐個請求核對）。所以第 9 列的型號和版本只隨使用統計送出（#433、#434），不在標頭裡
 - **`Accept-Encoding` 是系統填的，沒有固定。** 量到的是 iOS `gzip, deflate`、Android `gzip`（2026-11-26，模擬器，本機的 `http://`）。值裡沒有裝置的東西，但不同版本的系統、或正式用的 `https://` 上，列出的壓縮方式可能不一樣，那會間接看得出系統大概是哪一段版本；這一點沒有量過。沒有去固定它，因為自己設這個標頭可能讓系統不再自動解壓縮（#444）
-- **#444 之前的 iOS build 送的不一樣**：2026-11-26 在模擬器上量到 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`（app 的名稱和 build、CFNetwork 和系統核心的版本）和 `Accept-Language: zh-TW,zh-Hant;q=0.9`（手機的語言清單），跟著每個請求送出，在 Cloudflare 自己的那一份裡留 31 天。送審的 build 要是 #444 之後的
+- **#444 之前的 iOS build 送的不一樣**：2026-11-26 在模擬器上量到 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`（app 的名稱和 build、CFNetwork 和系統核心的版本）和 `Accept-Language: zh-TW,zh-Hant;q=0.9`（手機的語言清單），跟著每個請求送出，在 Cloudflare 後台可查閱的那份抽樣資料裡，最近 31 天看得到。送審的 build 要是 #444 之後的
 - **多報不是這裡的選項**：還沒有送的東西先填上去，商店頁就寫了 app 沒有做的事（`docs/design/principles.md`：不說得比實際多）
 
 ## 和隱私權說明逐項對過
@@ -139,7 +139,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 | 第 5 段：送出時記請求編號、時間、結果、錯誤代碼、IP、國家、網路業者的編號、過卡裝置編號；成功的記第幾筆 | 第 3、4、5 列 |
 | 第 5 段：送出沒有成功時，內容和 IP 記在同一筆 | 第 2 列 |
 | 第 5 段：使用統計不記在連線紀錄，也不記 IP | 「不報的」使用統計請求的 IP；第 6 列連結的理由 |
-| 第 5 段：Cloudflare 自己留著連線的資料 31 天 | 第 3 列；分享那一題的 service provider |
+| 第 5 段：Cloudflare 的後台可查閱最近 31 天抽樣的連線資料 | 第 3 列；分享那一題的 service provider |
 | 第 7 段：過卡走到哪一步、停下來時的錯誤代碼 | 第 6、7 列 |
 | 第 7 段：按了哪些按鈕 | 第 6 列 |
 | 第 7 段：過卡的幾個步驟花了多久，只分成幾段 | 第 8 列 |
