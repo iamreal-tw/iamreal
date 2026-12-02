@@ -2978,8 +2978,10 @@ await tryStep("a page on another site opens this page (Cross-Origin-Opener-Polic
     check(await ours.eval<boolean>("crossOriginIsolated"), "opened by another site: the page is cross-origin isolated");
     // 2. The page has no opener.
     check(await ours.eval<boolean>("window.opener === null"), "opened by another site: the page's window.opener is null");
-    // 3. The opener's handle on the page is cut.
-    check(await opener.eval<boolean>("window.w.closed === true"), "the other site's handle on the page is closed");
+    // 3. The opener's handle on the page is cut. Chrome tells the opener a moment after the page is there (up to 0.6 s
+    // seen, whatever the ports), so this waits for it; without Cross-Origin-Opener-Policy it never comes.
+    const cut = await opener.waitFor<boolean>("window.w.closed === true", "the handle to close", 10_000).catch(() => false);
+    check(cut, "the other site's handle on the page is closed");
 
     // 4 and 5. The page reads the card through the component's window; while
     // that window waits for the card, the other site opens a window by its
