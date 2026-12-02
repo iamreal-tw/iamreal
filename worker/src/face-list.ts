@@ -4,6 +4,7 @@
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
+import { isFaceId } from "iamreal-protocol/like-scope.ts";
 import type { PngRefusal } from "./png-read.ts";
 
 /** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
@@ -56,11 +57,47 @@ export const FACES_KEY = "faces/index.jsonl";
 export const FACES_CACHE = "public, max-age=60";
 export const FACES_TYPE = "application/x-ndjson";
 
-/** A face's code, and a category's: 1 to 40 lowercase letters, digits and hyphens, a letter or a digit at both ends. */
+/** A category's code: 1 to 40 lowercase letters, digits and hyphens, a letter or a digit at both ends. A face's code is in that form too, so a path of the admin with a face's code in it is read by this. */
 const CODE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+export const isCode = (code: unknown): code is string => typeof code === "string" && CODE.test(code);
+
 /** The code no face of the list has: the name of the face the Worker draws (pages/proof-card.ts, ISLAND_FACE), which the version of a link preview tells faces apart by. */
 const KEPT_CODES: readonly string[] = ["island"];
-export const isCode = (code: unknown): code is string => typeof code === "string" && CODE.test(code);
+/**
+ * A code a face may be listed with: a face ID, whose format is written in
+ * spec/scope.md, "Face ID", and nowhere else (the code is in the face's
+ * like scope string, ADR-0042), and not one that is kept.
+ */
+export const isFaceCode = (code: unknown): code is string => typeof code === "string" && isFaceId(code) && !KEPT_CODES.includes(code);
+
+/** The letters and digits of a code the server makes, and how many of them follow its `d-`. */
+const GENERATED_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const GENERATED_LENGTH = 8;
+/** The largest number of whole runs of GENERATED_ALPHABET in a byte's 256 values, times its length: a byte from there on is not used, so that every character is as likely as another. */
+const EVEN_BELOW = Math.floor(256 / GENERATED_ALPHABET.length) * GENERATED_ALPHABET.length;
+
+/**
+ * A code for a face that is listed with none (#786): `d-` and 8 lowercase
+ * letters or digits, picked at random; a face ID, 10 characters. `random`
+ * gives that many random bytes.
+ */
+export function generatedCode(random: (bytes: number) => Uint8Array = (bytes) => crypto.getRandomValues(new Uint8Array(bytes))): string {
+  let made = "";
+  while (made.length < GENERATED_LENGTH) {
+    for (const byte of random(2 * GENERATED_LENGTH)) {
+      if (byte < EVEN_BELOW && made.length < GENERATED_LENGTH) made += GENERATED_ALPHABET[byte % GENERATED_ALPHABET.length];
+    }
+  }
+  return `d-${made}`;
+}
+
+/** A code the server makes that is not `taken`: made again until it is not. */
+export function unusedCode(taken: (code: string) => boolean, make: () => string = generatedCode): string {
+  for (;;) {
+    const code = make();
+    if (!taken(code)) return code;
+  }
+}
 
 /** The most characters (Unicode code points) of a face's name, of its credit, of a category's name; the most bytes of a credit's link. */
 export const NAME_MOST = 40;
@@ -83,6 +120,7 @@ export type TypedFields = { readonly [K in keyof FaceFields]?: unknown };
 
 /** What a maintainer says of a face when listing it. None of it changes afterwards. */
 export interface FaceFields {
+  /** Its code, a face ID (`isFaceCode`): the maintainer's, or the one the server made when none was given (`generatedCode`). No other face ever has it. */
   readonly code: string;
   readonly name: string;
   /** Who made it, as the page of a card writes it. */
@@ -130,8 +168,9 @@ export interface FacesNow {
 }
 
 /**
- * Why a face is not listed. Of the fields: `code` (not a code, or one that
- * is kept), `code_taken`, `name`, `credit`, `credit_url`, `ink`, `shade`,
+ * Why a face is not listed. Of the fields: `code` (not a face ID, or one
+ * that is kept), `code_taken` (a face of the list has it, listed or
+ * unlisted), `name`, `credit`, `credit_url`, `ink`, `shade`,
  * `licence`, `political`, `categories` (none, or one that is not there). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
@@ -149,7 +188,7 @@ export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_categ
 
 /** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence or no word on whether it is political is not listed. */
 export function wrongField(fields: TypedFields): ListRefusal | null {
-  if (!isCode(fields.code) || KEPT_CODES.includes(fields.code)) return "code";
+  if (!isFaceCode(fields.code)) return "code";
   if (!isWords(fields.name, NAME_MOST)) return "name";
   if (!isWords(fields.credit, CREDIT_MOST)) return "credit";
   if (fields.creditUrl !== "" && !isCreditUrl(fields.creditUrl)) return "credit_url";
