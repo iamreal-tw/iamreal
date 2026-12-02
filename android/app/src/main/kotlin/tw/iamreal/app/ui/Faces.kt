@@ -73,12 +73,12 @@ private fun FacesCard(m: Model, app: Copy, s: FacesState) {
  * of faces and 看全部, 下一步. A face pressed is previewed only; 下一步 chooses it (Model.facesNext).
  */
 @Composable
-internal fun YourProof(m: Model, app: Copy) {
+internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     val s = shown(m, m.faces ?: return)
     val v = yourProofView(m.copy, s)
     Title(v.title)
     FacesCard(m, app, s)
-    v.credit?.let { Small(it, Modifier.testTag("faces-credit")) }
+    Credit(v.credit, v.creditLinked, v.creditUrl, outside)
     v.notChanged?.let { Problem(it) }
     if (v.pick != null && v.all != null) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -90,6 +90,7 @@ internal fun YourProof(m: Model, app: Copy) {
         }
     }
     v.unavailable?.let { Body(it) }
+    v.failure?.let { Problem(it) }
     Actions {
         Button(v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
     }
@@ -101,7 +102,7 @@ internal fun YourProof(m: Model, app: Copy) {
  * it (Model.useFace). [top] stands above it on the home screen, as above step 1.
  */
 @Composable
-internal fun FacesPage(m: Model, app: Copy, top: @Composable () -> Unit = {}) {
+internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {
     val s = shown(m, m.faces ?: return)
     val v = facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
     var open by remember { mutableIntStateOf(0) }
@@ -109,7 +110,7 @@ internal fun FacesPage(m: Model, app: Copy, top: @Composable () -> Unit = {}) {
         top()
         Title(v.title)
         FacesCard(m, app, s)
-        v.credit?.let { Small(it, Modifier.testTag("faces-credit")) }
+        Credit(v.credit, v.creditLinked, v.creditUrl, outside)
         v.notChanged?.let { Problem(it) }
         v.unavailable?.let { Body(it) }
         val categories = v.categories
@@ -149,6 +150,14 @@ internal fun FacesPage(m: Model, app: Copy, top: @Composable () -> Unit = {}) {
         v.above?.let { Small(it, Modifier.testTag("faces-above"), colour = Colours.text) }
         Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
     }
+}
+
+/** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
+@Composable
+private fun Credit(text: String?, linked: String?, url: String?, outside: Outside) {
+    text ?: return
+    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { outside.open(url) }
+    else Small(text, Modifier.testTag("faces-credit"))
 }
 
 /**

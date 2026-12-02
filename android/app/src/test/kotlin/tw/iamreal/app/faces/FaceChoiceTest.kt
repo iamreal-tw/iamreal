@@ -36,7 +36,7 @@ class FaceChoiceTest {
     @Test
     fun `pressing on with nothing picked sends nothing, and the card is as it was`() {
         val c = choice()
-        assertEquals(Chosen.Nothing, c.choose())
+        assertEquals(Chosen.NothingPicked, c.choose())
         assertTrue(server.asked.isEmpty())
         assertArrayEquals(own, c.state.shown)
     }
@@ -59,7 +59,7 @@ class FaceChoiceTest {
         // The card is the new face now, and nothing is picked: pressing on again sends nothing.
         assertEquals("black-bear", c.state.face?.code)
         assertNull(c.state.picked)
-        assertEquals(Chosen.Nothing, c.choose())
+        assertEquals(Chosen.NothingPicked, c.choose())
         assertEquals(1, server.asked.count { it.startsWith("card-face") })
     }
 
@@ -81,7 +81,7 @@ class FaceChoiceTest {
         assertNull(c.state.picked)
         assertArrayEquals(own, c.state.shown)
         assertEquals(1, server.asked.size)
-        assertEquals(Chosen.Nothing, c.choose())
+        assertEquals(Chosen.NothingPicked, c.choose())
     }
 
     @Test
@@ -97,7 +97,8 @@ class FaceChoiceTest {
     fun `without a permit, or once its 30 minutes are over, nothing is sent and the card proof is asked for`() {
         val none = choice(permit = null)
         none.pick("black-bear")
-        assertEquals(Chosen.NeedsCardProof, none.choose())
+        assertEquals(Chosen.NotChanged, none.choose())
+        assertEquals(Failed.Expired, none.state.failed)
         assertFalse(none.state.permitted(clock))
 
         val c = choice()
@@ -105,18 +106,19 @@ class FaceChoiceTest {
         clock += 30 * 60_000L
         assertFalse(c.state.permitted(clock))
         c.pick("black-bear")
-        assertEquals(Chosen.NeedsCardProof, c.choose())
+        assertEquals(Chosen.NotChanged, c.choose())
+        assertEquals("the card as it was", null, c.state.picked)
         assertTrue(server.asked.none { it.startsWith("card-face") })
     }
 
     @Test
-    fun `a permit the server no longer takes, not changed, the card as it was, and the permit gone`() {
+    fun `a permit the server no longer takes, the sentence of a permit expired, the card as it was, and the permit gone`() {
         for (code in listOf("permit_expired", "permit_unknown")) {
             server.chooseFails = ServerException(code, 400, "req-1")
             val c = choice()
             c.pick("black-bear")
             assertEquals(Chosen.NotChanged, c.choose())
-            assertTrue(c.state.notChanged)
+            assertEquals(Failed.Expired, c.state.failed)
             assertNull(c.state.picked)
             assertEquals("glass-white", c.state.face?.code)
             assertArrayEquals(own, c.state.shown)
@@ -125,16 +127,41 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `any other failure, not changed, and the permit kept to choose again`() {
+    fun `any other failure, its code, the face picked and the permit kept, and pressing again chooses it`() {
         server.chooseFails = ServerException("network", 0, null)
         val c = choice()
         c.pick("black-bear")
         assertEquals(Chosen.NotChanged, c.choose())
+        assertEquals(Failed.Code("network"), c.state.failed)
+        assertEquals("black-bear", c.state.picked)
         assertTrue(c.state.permitted(clock))
         server.chooseFails = null
-        c.pick("black-bear")
-        assertFalse(c.state.notChanged)
         assertTrue(c.choose() is Chosen.Face)
+        assertNull(c.state.failed)
+        assertEquals("black-bear", c.state.face?.code)
+    }
+
+    @Test
+    fun `a face picked clears the sentence of the last choosing`() {
+        server.chooseFails = ServerException("network", 0, null)
+        val c = choice()
+        c.pick("black-bear")
+        c.choose()
+        c.pick("blue-magpie")
+        assertNull(c.state.failed)
+    }
+
+    @Test
+    fun `the face named before a card proof not chosen, for whatever reason, is not changed, the card as it was`() {
+        for (fails in listOf(ServerException("network", 0, null), ServerException("permit_expired", 400, null))) {
+            server.chooseFails = fails
+            val c = choice()
+            assertEquals(Chosen.NotChanged, c.chooseNow("black-bear"))
+            assertEquals(Failed.NotChanged, c.state.failed)
+            assertNull(c.state.picked)
+            assertEquals("glass-white", c.state.face?.code)
+        }
+        assertEquals(Failed.NotChanged, choice(permit = null).also { it.chooseNow("black-bear") }.state.failed)
     }
 
     @Test

@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.faces.FaceList
+import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.home.KeptFace
 import java.io.File
@@ -18,7 +19,7 @@ import java.io.File
 class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
-        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/b.png"},""" +
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/faces/b.png"},""" +
             """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/m.png"},""" +
             """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/g.png"}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
@@ -27,10 +28,10 @@ class FacesViewTest {
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
     private val now = 1_000_000L
 
-    private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, notChanged: Boolean = false, listed: Boolean = true, face: KeptFace? = glass) =
+    private fun state(picked: String? = null, permit: Boolean = true, limit: Int? = null, failed: Failed? = null, listed: Boolean = true, face: KeptFace? = glass) =
         FacesState(
             list = if (listed) list else null, listFailed = !listed, face = face, image = null,
-            picked = picked, pickedImage = picked?.let { byteArrayOf(1) }, permitUntil = if (permit) now + 1 else null, limit = limit, notChanged = notChanged,
+            picked = picked, pickedImage = picked?.let { byteArrayOf(1) }, permitUntil = if (permit) now + 1 else null, limit = limit, failed = failed,
         )
 
     @Test
@@ -45,6 +46,8 @@ class FacesViewTest {
         assertEquals("下一步", v.next)
         assertNull(v.unavailable)
         assertNull(v.notChanged)
+        assertNull(v.failure)
+        assertNull("no link for a credit without one", v.creditUrl)
     }
 
     @Test
@@ -52,6 +55,8 @@ class FacesViewTest {
         val v = yourProofView(card, state(picked = "black-bear"))
         assertEquals("台灣黑熊　島民證明提供", v.credit)
         assertEquals("black-bear", v.marked)
+        assertEquals("the credit with a link is the link (proof-page.md, 署名)", "島民證明提供", v.creditLinked)
+        assertEquals("https://example.com/black-bear", v.creditUrl)
     }
 
     @Test
@@ -70,8 +75,29 @@ class FacesViewTest {
     }
 
     @Test
-    fun `not changed, the sentence under the card`() {
-        assertEquals("沒有換成你選的卡面，可以再選一次。", yourProofView(card, state(notChanged = true)).notChanged)
+    fun `the face named before a card proof not chosen, the sentence under the card`() {
+        val v = yourProofView(card, state(failed = Failed.NotChanged))
+        assertEquals("沒有換成你選的卡面，可以再選一次。", v.notChanged)
+        assertNull(v.failure)
+    }
+
+    @Test
+    fun `a permit expired, its sentence above the button, and 下一步 goes on`() {
+        val v = yourProofView(card, state(failed = Failed.Expired, permit = false))
+        assertEquals("要換卡面，請再用自然人憑證確認一次。", v.failure)
+        assertNull(v.notChanged)
+        val page = facesPageView(card, state(failed = Failed.Expired, permit = false), now, paused = false)
+        assertEquals("要換卡面，請再用自然人憑證確認一次。", page.above)
+        assertEquals("用自然人憑證確認後換上", page.button)
+    }
+
+    @Test
+    fun `any other reason not changed, only its code in that place, and the button pressed again`() {
+        assertEquals("network", yourProofView(card, state(picked = "black-bear", failed = Failed.Code("network"))).failure)
+        val page = facesPageView(card, state(picked = "black-bear", failed = Failed.Code("network")), now, paused = false)
+        assertEquals("network", page.above)
+        assertEquals("用這一張", page.button)
+        assertTrue(page.enabled)
     }
 
     @Test

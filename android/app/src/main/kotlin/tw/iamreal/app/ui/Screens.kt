@@ -73,7 +73,8 @@ internal class Outside(
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
  * the site but steps 6 and 8, whose links are the card's own page and the platform's, and the home screen's card, which
  * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
- * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1).
+ * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1). A
+ * face's credit with a link, on 你的島民證明 and the page of faces, is that link, as on the card's page (proof-page.md, 署名).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -98,7 +99,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             }
             // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
             if (home) key(m.kept == null) { Home(m, r, outside, top) }
-            if (facesPage) FacesPage(m, r.app, if (m.step == Step.BEFORE) top else ({}))
+            if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.BEFORE) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
@@ -123,7 +124,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
                         Step.CONFIRM -> Confirm(m)
                         Step.PROGRESS -> Progress(m)
-                        Step.FACES -> YourProof(m, r.app)
+                        Step.FACES -> YourProof(m, r.app, outside)
                         Step.HANG -> Hang(m, outside)
                         Step.REMIND -> RemindStep(r, m.copy, m.done?.validUntil, back = { m.backToHang() }, next = { m.toDone() })
                         Step.DONE -> Finish(m, outside)

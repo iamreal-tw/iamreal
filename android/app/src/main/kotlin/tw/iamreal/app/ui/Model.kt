@@ -1048,25 +1048,45 @@ internal class Model(
         val card = d.card
         val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, System.currentTimeMillis() + PERMIT_MS) }
         val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit)
-        faceChoice = c
-        faces = c.state
+        show(c)
         facesPage = false
         val want = wantFace
         wantFace = null
-        var chosen: Chosen = Chosen.Nothing
+        var chosen: Chosen = Chosen.NothingPicked
         withFaces(c, busy = want != null, {
             c.list()
             if (want != null) chosen = c.chooseNow(want)
         }) { (chosen as? Chosen.Face)?.let { chose(c, it) } }
     }
 
-    /** The face [f] was chosen: the link shared from now on has its version, and the phone keeps it (#736, 定了的, 6). */
+    /** [c] the choosing on the screen: a preview or a choosing of the one before, still under way, no longer holds the buttons. */
+    private fun show(c: FaceChoice?) {
+        faceChoice = c
+        faces = c?.state
+        facesBusy = false
+    }
+
+    /**
+     * The face [f] was chosen: the link shared from now on has its version, and the phone keeps it (#736, 定了的, 6). Its
+     * name and credit not known (no list), the server says them (`card-page`), as after a card proof.
+     */
     private fun chose(c: FaceChoice, f: Chosen.Face) {
         done = done?.withCardImageVersion(f.cardImageVersion)
         val face = c.state.face ?: return
         keeper.execute {
             keptProofs.chose(c.shortId, c.ordinal, face, f.cardImageVersion, f.image)
+            if (face.name.isEmpty()) keptProofs.refresh()
             keptChanged()
+        }
+    }
+
+    /** The face picked chosen for [c], once; [then] once it was. */
+    private fun choose(c: FaceChoice, then: () -> Unit) {
+        var chosen: Chosen = Chosen.NothingPicked
+        withFaces(c, busy = true, { chosen = c.choose() }) {
+            val f = chosen as? Chosen.Face ?: return@withFaces
+            chose(c, f)
+            then()
         }
     }
 
@@ -1085,19 +1105,24 @@ internal class Model(
             step = Step.HANG
             return
         }
-        var chosen: Chosen = Chosen.Nothing
-        withFaces(c, busy = true, { chosen = c.choose() }) {
-            val f = chosen as? Chosen.Face ?: return@withFaces
-            chose(c, f)
-            step = Step.HANG
-        }
+        choose(c) { step = Step.HANG }
     }
 
-    /** 看全部: the page of faces over 你的島民證明. */
+    /**
+     * 看全部: the page of faces over 你的島民證明. Without a permit still good, the day's limit is asked of the server once,
+     * as from the home screen (#736, 定了的, 23).
+     */
     fun openFaces() {
         val c = faceChoice ?: return
         facesPage = true
-        if (c.state.list == null) withFaces(c, run = { c.list() })
+        val list = c.state.list == null
+        val limit = !c.state.permitted(System.currentTimeMillis())
+        if (list || limit) {
+            withFaces(c, run = {
+                if (list) c.list()
+                if (limit) c.askLimit()
+            })
+        }
     }
 
     /**
@@ -1107,8 +1132,7 @@ internal class Model(
     fun openFacesFromHome() {
         val k = kept ?: return
         val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null)
-        faceChoice = c
-        faces = c.state
+        show(c)
         facesPage = true
         withFaces(c, run = {
             c.list()
@@ -1119,10 +1143,7 @@ internal class Model(
     /** 上一步 of the page of faces: back to 你的島民證明, or to the home screen. */
     fun closeFaces() {
         facesPage = false
-        if (step == Step.BEFORE) {
-            faceChoice = null
-            faces = null
-        }
+        if (step == Step.BEFORE) show(null)
     }
 
     /**
@@ -1136,12 +1157,7 @@ internal class Model(
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
         if (!view.enabled) return
         if (view.needsCardProof) return startForFace(s.picked ?: return)
-        var chosen: Chosen = Chosen.Nothing
-        withFaces(c, busy = true, { chosen = c.choose() }) {
-            val f = chosen as? Chosen.Face ?: return@withFaces
-            chose(c, f)
-            facesPage = false
-        }
+        choose(c) { facesPage = false }
     }
 
     /** A card proof to change the face to [code]: 更新島民證明, from the home screen or once the permit's time is over. */
