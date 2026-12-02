@@ -331,13 +331,17 @@ final class DoneScreenTests: XCTestCase {
 
     /// Recorded as something else than step 5 said: a screen of its own, the record under its title, then the home screen.
     func testEveryAccountWithdrawnButNotAsStepFiveSaid() throws {
-        let finished = done([row("threads", "refresh", "alice", current: "alice")], [recorded("threads", "withdraw", "alice", 0)], mismatches: ["threads"])
+        let finished = done([row("threads", "withdraw", "alice", current: "alice")], [recorded("threads", "withdraw", "bob", 0)], mismatches: ["threads"])
         let screen = screens.withdrawn(finished, single: "Threads")
         XCTAssertEqual(screen.step, .withdrawn)
         XCTAssertEqual(Array(screen.blocks.prefix(2)), [.message(copy("done.mismatch")), .title("已拿掉所有帳號")])
         XCTAssertEqual(try record(of: screen)[1], [copy("done.record_withdraw_all")])
         XCTAssertEqual(screen.buttons, [Button(label: "下一步", action: .restart)])
-        try CopyDocument.load().check(screen)
+        // What step 5 said is its own sentence after 確認時畫面說的是：, of which the document has one example.
+        let said = copy("done.mismatch_expected", ["expected": "拿掉"])
+        XCTAssertTrue(screen.texts.contains(said), "\(screen.texts)")
+        let document = try CopyDocument.load()
+        for sentence in screen.texts where sentence != said && !sentence.isEmpty { XCTAssertTrue(document.contains(sentence), sentence) }
     }
 
     /// The times of day, as design/copy/app.md writes them.
