@@ -1400,15 +1400,20 @@ async function chooseFaces(): Promise<void> {
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
   check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
-  check(JSON.stringify(page1.tabs) === JSON.stringify([[CATEGORIES[0][1], true], [CATEGORIES[1][1], false]]), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
-  check(JSON.stringify(page1.grid) === JSON.stringify(["glass-night", "glass-white"]), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
+  // The categories as the server gives them: 熱門 first, made from the counts (#747), then the maintainer's.
+  const listed = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] };
+  const tabs = listed.categories.map((c, i) => [c.name, i === 0]);
+  check(listed.categories.length === CATEGORIES.length + 1 && JSON.stringify(listed.categories.slice(1).map((c) => [c.code, c.name])) === JSON.stringify(CATEGORIES), `${label}: the server's categories ${JSON.stringify(listed.categories)}`);
+  check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
+  check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
   check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
   check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: 上一步 and 用這一張 ${JSON.stringify(page1.buttons)}`);
   check((await faceShown()).face === "black-bear", `${label}: the page of faces shows the face picked`);
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
-  await page.waitFor(`document.querySelector('[data-face-grid] [data-face]')?.dataset.face === "black-bear" || null`, `${label}: the second category`, 5_000);
+  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === "black-bear" || null`, `${label}: ${CATEGORIES[1][1]}`, 5_000);
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
-  await page.waitFor(`document.querySelector('[data-face-grid] [data-face]')?.dataset.face === "glass-night" || null`, `${label}: the first category again`, 5_000);
+  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === "glass-night,glass-white" || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
+  check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
   await pickFace("glass-night", `${label}, the page of faces`);
   await screenshot("first-6-faces");
   check((await chooseRequests()) === 0, `${label}: still nothing sent`);
