@@ -27,7 +27,7 @@ class RouteTest {
     private fun row(kind: String, username: String, current: String?) = Row("threads", true, kind, username, current, null, null)
 
     private fun done(expected: Row, recorded: List<Recorded>?, accounts: List<Pair<String, String>>) =
-        CardProof.Done(listOf(expected), CardProof.Answer(138, "3f".repeat(32), 128, "5e3d92c8bbb9", recorded, emptyList()), false, "2026-11-16", "7K2Q9FM4XD", accounts, LocalDate.parse("2031-05-01"))
+        CardProof.Done(listOf(expected), CardProof.Answer(138, "3f".repeat(32), 128, "5e3d92c8bbb9", recorded, emptyList()), "2026-11-16", "7K2Q9FM4XD", accounts, LocalDate.parse("2031-05-01"))
 
     @Test
     fun `a first island proof and another account, six screens`() {
@@ -115,7 +115,7 @@ class RouteTest {
 
     @Test
     fun `where a card proof ends, by the list that is signed`() {
-        val ending = { row: Row, accounts: List<Pair<String, String>> -> messages.ending(CardProof.Consequence(accounts, listOf(row), false, "2026-11-16", ByteArray(0))) }
+        val ending = { row: Row, accounts: List<Pair<String, String>> -> messages.ending(CardProof.Consequence(accounts, listOf(row), "2026-11-16", ByteArray(0))) }
         assertEquals(Ending.HANG, ending(row("first", "alice", null), listOf("threads" to "alice")))
         assertEquals(Ending.HANG, ending(row("switch", "bob", "alice"), listOf("threads" to "bob")))
         // Declared again after a withdrawal: the account is new to the card's page.

@@ -21,11 +21,11 @@ class DoneViewTest {
     private fun row(platform: String, kind: String, username: String, current: String? = null, previous: String? = null, switchesLeft: Int? = null, known: Boolean = true) =
         Row(platform, known, kind, username, current, previous, switchesLeft)
 
-    private fun done(expected: List<Row>, kinds: List<Recorded>?, mismatches: List<String> = emptyList(), firstRecord: Boolean = false, seq: Long? = 138, ordinal: Long? = if (seq == null) null else 128, version: String? = if (seq == null) null else "5e3d92c8bbb9"): CardProof.Done =
+    private fun done(expected: List<Row>, kinds: List<Recorded>?, mismatches: List<String> = emptyList()): CardProof.Done =
         CardProof.Done(
             expected,
-            CardProof.Answer(seq, if (seq == null) null else "3f".repeat(32), ordinal, version, kinds, mismatches),
-            firstRecord, "2026-11-16", "7K2Q9FM4XD",
+            CardProof.Answer(138, "3f".repeat(32), 128, "5e3d92c8bbb9", kinds, mismatches),
+            "2026-11-16", "7K2Q9FM4XD",
             expected.filter { it.kind != "withdraw" }.map { it.platform to it.username },
             java.time.LocalDate.parse("2031-05-01"),
         )
@@ -34,7 +34,7 @@ class DoneViewTest {
 
     @Test
     fun `a first declaration, recorded as the screen said`() {
-        val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)
+        val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)))
         val view = messages.done(d, "Threads")
         assertNull(view.mismatch)
         assertEquals(copy.say("done.record_single"), view.record)
@@ -46,7 +46,7 @@ class DoneViewTest {
 
     @Test
     fun `a first declaration, step 6 whole`() {
-        val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true)
+        val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)))
         val view = messages.done(d, "Threads")
         // Step 6, as design/copy/card-proof.md's example writes it (app).
         assertEquals(copy.say("hang.title_single", "platform" to "Threads"), view.hangTitle)
@@ -61,7 +61,7 @@ class DoneViewTest {
     fun `another account, the same two things of step 6 as a first one`() {
         val expected = listOf(row("threads", "switch", "carol.tw", current = "alice", previous = "alice", switchesLeft = 4))
         val view = messages.done(done(expected, listOf(Recorded("threads", "switch", "carol.tw", 1))), "Threads")
-        val first = messages.done(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)), firstRecord = true), "Threads")
+        val first = messages.done(done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1))), "Threads")
         assertEquals(listOf(first.hangTitle, first.why, first.pasteTitle), listOf(view.hangTitle, view.why, view.pasteTitle))
         assertEquals(listOf("按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了"), view.demoLines)
         assertEquals(emptyList<String>(), view.notes)

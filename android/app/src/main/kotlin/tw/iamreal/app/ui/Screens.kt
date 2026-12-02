@@ -98,8 +98,8 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                 FromReminder(r)
             }
             // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
-            // From its top once the reminder's notification opens the app: what it says stands there, above where it was scrolled to.
-            if (home) key(m.kept == null, r.fromNotification) { Home(m, r, outside, top) }
+            // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to.
+            if (home) key(m.kept == null, r.openings) { Home(m, r, outside, top) }
             if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
@@ -253,7 +253,7 @@ private fun Read(m: Model, outside: Outside) {
         when (m.readButton) {
             ReadButton.TAP -> {
                 Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !m.readBusy) { m.tapToRead() }
-                Button(c.say("common.back"), wide, enabled = !m.readBusy) { m.backToBefore() }
+                Button(c.say("common.back"), wide, enabled = !m.readBusy) { m.backToHome() }
             }
             ReadButton.TAP_AGAIN -> Button(c.say("app_read.tap_again"), wide, primary = true) { m.tapToRead() }
             ReadButton.NFC -> {
@@ -263,7 +263,7 @@ private fun Read(m: Model, outside: Outside) {
             ReadButton.RESTART -> Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
             ReadButton.NEXT -> {
                 Button(c.say("common.next"), wide, primary = true) { m.toPin() }
-                Button(c.say("common.back"), wide) { m.backToBefore() }
+                Button(c.say("common.back"), wide) { m.backToHome() }
             }
         }
     }

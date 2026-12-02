@@ -63,21 +63,21 @@
 //    card leaves (never sent again by itself), NFC turned off after step 2,
 //    the app in the background and back, the 5 minutes (the emulator's clock
 //    is moved), the app ended by the system. Then the minimum app version
-//    (the sentence above step 1 before its start date, the screen in place
-//    of step 1 from it on, a field that cannot be read, a config that does
+//    (the sentence above the home screen before its start date, the screen in place
+//    of the home screen from it on, a field that cannot be read, a config that does
 //    not come) and a phone without NFC.
 // 7. The maintainer stops taking card proofs, and takes them again (#394, #402;
 //    app-backend.ts's PUT /__app-test/paused), before the first declaration:
-//    the app opened while stopped (step 1's sentence in place of 下一步);
-//    stopped after step 1, so that challenges answers paused, then records
+//    the app opened while stopped (the home screen's sentence in place of its button);
+//    stopped after the home screen, so that challenges answers paused, then records
 //    does (stops.paused, and only 回到開頭); taken again, the first
 //    declaration goes through.
 // 8. Too many people (ADR-0026, #419), in the card proof again: the server
 //    here answers a request as the Worker does when it turns one away
-//    (429 rate_limited or 503 busy, Retry-After). The config of step 1 that
-//    has no mark turned away: step 1 goes on as it was. The start
-//    (config?start) turned away, busy then rate limited: step 1 stays and
-//    says so above 下一步, and the app does not wait for a card. The config
+//    (429 rate_limited or 503 busy, Retry-After). The config of the home screen that
+//    has no mark turned away: the home screen goes on as it was. The start
+//    (config?start) turned away, busy then rate limited: the home screen stays and
+//    says so above its button, and the app does not wait for a card. The config
 //    the reading asks again, without the mark, turned away: the card is
 //    read all the same. Then the card's state (step 3), the challenge and the submission (step 5)
 //    turned away: 再試一次 sends the same request again, and the card is
@@ -596,7 +596,7 @@ const [READ, PIN_STEP, ACCOUNTS, CONFIRM] = [step(1), step(2), step(3), step(4)]
 const anyStep = (screen: string[]): boolean => screen.some((t) => /^第 \d+ 步，共 \d+ 步$/.test(t));
 const THREADS = "Threads";
 /**
- * The home screen in place of step 1 (design/copy/app.md, "主畫面"): its button for a card proof is 取得我的島民證明 without an
+ * The home screen (design/copy/app.md, "主畫面"): its button for a card proof is 取得我的島民證明 without an
  * island proof kept, and the row 更新島民證明 with one.
  */
 const HOME_GET = app("home.get");
@@ -664,7 +664,7 @@ interface Proof {
   back?: boolean;
   /** At the last tap, another card is held to the phone first. */
   otherCardAtLastTap?: boolean;
-  /** The server turns requests away as too many people (section 8): step 1's config, the start, the card's state, the challenge, the submission. */
+  /** The server turns requests away as too many people (section 8): the home screen's config, the start, the card's state, the challenge, the submission. */
   turnedAway?: boolean;
   /** The account the card declares before: "" for none. */
   current: string;
@@ -688,7 +688,7 @@ async function cardProof(p: Proof): Promise<string> {
   let steps = p.steps.from;
 
   // The home screen
-  if (p.start === undefined) await atHome("step 1");
+  if (p.start === undefined) await atHome("the home screen");
   if (p.thorough) {
     // The introduction (design/copy/app.md, "還沒有島民證明時"): 取得我的島民證明 on the first screen, before any scrolling. The app
     // opened afresh: the sections before scrolled this home screen, which stayed.
@@ -703,7 +703,7 @@ async function cardProof(p: Proof): Promise<string> {
     check(picture.description === app("home.picture_told"), `the home screen's picture reads as its one sentence ("${picture.description.slice(0, 20)}…")`);
     const s = wholeScreen();
     shows(s, "the home screen", [say("common.service_name"), app("home.title"), app("home.lede"), app("home.need"), app("home.need_card"), app("home.need_pin"), HOME_GET, app("home.what"), say("before.why_physical"), say("before.how_to_get")]);
-    check(!anyStep(s) && ![say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old step 1");
+    check(!anyStep(s) && ![say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old the home screen");
     check(!s.includes(app("home.intro_1")) && !s.includes(say("before.why_physical_card")) && !s.includes(say("before.find_office")), "the home screen: the three questions are closed");
     // The three questions, opened: the third has the two ways out of the app, for someone without a card yet.
     press(app("home.what"));
@@ -1148,11 +1148,11 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
 
 /**
  * Before any record: the first tap is given up on the panel and made again; at the second tap a card with another certificate is held to the phone. It gets no PIN; the first card
- * then goes on to step 4, where 取消 goes back to step 1.
+ * then goes on to step 4, where 取消 goes back to the home screen.
  */
 async function anotherCardThenCancel(): Promise<void> {
   console.log("\n取消 on the panel, another card at the second tap, then 取消");
-  await atHome("step 1");
+  await atHome("the home screen");
   startFromHome();
   await waitText(READ, "step 2");
   // 取消 on the panel: back to the screen as it was, nothing said.
@@ -1180,20 +1180,20 @@ async function anotherCardThenCancel(): Promise<void> {
   await waitText(ACCOUNTS, "step 4", 120_000);
   check(pinsHanded === 1, "step 3: the card that was read was handed the PIN, once");
   press(say("common.cancel"));
-  await atHome("step 1 again, after 取消", 20_000);
-  check(true, "step 4: 取消 goes back to step 1");
+  await atHome("the home screen again, after 取消", 20_000);
+  check(true, "step 4: 取消 goes back to the home screen");
   taps = 0;
 }
 
 /**
  * Before any record: a card the secure channel cannot be made with, at each tap that would hand over the PIN (design/copy/card-proof.md, "3. 輸入 PIN 碼" and
  * "5. 確認", app; issue #365). The sentence sends the cardholder to a card reader, so the tap is not offered again with the PIN kept: at step 3 the PIN is gone
- * and is typed again; at step 5 everything is dropped, and the only button goes back to step 1.
+ * and is typed again; at step 5 everything is dropped, and the only button goes back to the home screen.
  */
 async function noSecureChannel(): Promise<void> {
   console.log("\na card the secure channel cannot be made with, at the second tap and at the third");
   const channel = say("app_stops.channel");
-  await atHome("step 1");
+  await atHome("the home screen");
   startFromHome();
   await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
@@ -1241,8 +1241,8 @@ async function noSecureChannel(): Promise<void> {
     check(pinsHanded === handedBefore, "step 5, no secure channel: the card was not handed the PIN");
   }
   press(say("accounts.restart"));
-  await atHome("step 1 again, after 回到開頭", 20_000);
-  check(waitingTaps.length === 0, "step 5, no secure channel: 回到開頭 goes back to step 1, with no tap waiting");
+  await atHome("the home screen again, after 回到開頭", 20_000);
+  check(waitingTaps.length === 0, "step 5, no secure channel: 回到開頭 goes back to the home screen, with no tap waiting");
   taps = 0;
 }
 
@@ -1264,7 +1264,7 @@ const emulatorNow = (): number => Number(emulator.shell("date +%s").trim());
 async function interruptions(): Promise<void> {
   console.log("\na card that leaves, a wrong PIN, NFC turned off, the background, the 5 minutes, the app ended");
   const again = say("app_read.tap_again");
-  await atHome("step 1");
+  await atHome("the home screen");
   startFromHome();
   await waitText(READ, "step 2");
 
@@ -1373,12 +1373,12 @@ async function interruptions(): Promise<void> {
     check(s.includes(again) && !s.includes(say("accounts.restart")), "step 5, the card left as the PIN was sent: 再感應一次, the PIN is kept");
   }
 
-  // More than 5 minutes since the second tap: the PIN is dropped, back to step 1, which says why.
+  // More than 5 minutes since the second tap: the PIN is dropped, back to the home screen, which says why.
   const before = emulatorNow();
   const started = Date.now();
   emulator.shell(`date @${before + 6 * 60}`);
   await awayAndBack();
-  await waitText(say("app_before.idle"), "step 1 with the sentence of the 5 minutes", 20_000);
+  await waitText(say("app_before.idle"), "the home screen with the sentence of the 5 minutes", 20_000);
   {
     const nodes = visible();
     const top = (text: string): number => nodes.find((n) => n.text === text)?.top ?? Number.NaN;
@@ -1403,7 +1403,7 @@ async function interruptions(): Promise<void> {
     handed = pinsHanded;
     emulator.shell(`date @${at + 6 * 60}`);
     press(say("app_read.tap_card"));
-    await waitText(say("app_before.idle"), "step 1 with the sentence of the 5 minutes, from a PIN left in the field", 20_000);
+    await waitText(say("app_before.idle"), "the home screen with the sentence of the 5 minutes, from a PIN left in the field", 20_000);
     check(waitingTaps.length === 0 && pinsHanded === handed, "a PIN left in the field for 5 minutes: 感應卡片 waits for no card, no PIN handed over");
     emulator.shell(`date @${at + Math.round((Date.now() - since) / 1000)}`);
   }
@@ -1441,7 +1441,7 @@ async function interruptions(): Promise<void> {
     check(s.includes(say("accounts.restart")) && !s.includes(again), "step 5, a PIN the card refuses: only 回到開頭");
   }
   press(say("accounts.restart"));
-  await atHome("step 1 again, after 回到開頭", 20_000);
+  await atHome("the home screen again, after 回到開頭", 20_000);
   startFromHome();
   await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
@@ -1455,11 +1455,11 @@ async function interruptions(): Promise<void> {
   await tap();
   await waitText(ACCOUNTS, "step 4", 120_000);
 
-  // The app ended by the system, with a PIN in memory: from step 1, with nothing said.
+  // The app ended by the system, with a PIN in memory: from the home screen, with nothing said.
   emulator.shell(`am force-stop ${APP}`);
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
-  await atHome("step 1, after the app was ended", 20_000);
-  check(!textsOf(visible()).includes(say("app_before.idle")), "the app ended and opened again: step 1, without the sentence of the 5 minutes");
+  await atHome("the home screen, after the app was ended", 20_000);
+  check(!textsOf(visible()).includes(say("app_before.idle")), "the app ended and opened again: the home screen, without the sentence of the 5 minutes");
   check(waitingTaps.length === 0, "the app ended and opened again: it waits for no card");
   taps = 0;
 }
@@ -1479,13 +1479,13 @@ async function oldVersionAndNoNfc(): Promise<void> {
   const soon = say("app_before.update_soon", { min_app_from: tomorrow, store: STORE });
   const update = say("app_before.update", { store: STORE });
   const domain = `127.0.0.1:${DEVICE_PORT}`;
-  await atHome("step 1");
-  check(!textsOf(visible()).includes(update), "step 1, a build the config takes: nothing about updating");
+  await atHome("the home screen");
+  check(!textsOf(visible()).includes(update), "the home screen, a build the config takes: nothing about updating");
 
-  // Older than the minimum, before its start date: said above step 1, and the card proof goes on.
+  // Older than the minimum, before its start date: said above the home screen, and the card proof goes on.
   minApp = bound(tomorrow);
   await awayAndBack();
-  await waitText(soon, "step 1 with the sentence of the minimum version", 20_000);
+  await waitText(soon, "the home screen with the sentence of the minimum version", 20_000);
   {
     const nodes = visible();
     const top = (text: string): number => nodes.find((n) => n.text === text)?.top ?? Number.NaN;
@@ -1495,21 +1495,21 @@ async function oldVersionAndNoNfc(): Promise<void> {
   shot("step-1-update-soon");
   press(update);
   await sleep(2_000);
-  check(onTop().includes(STORE_PAGE), "step 1, before the start date: the button opens the app's page of Google Play outside the app");
+  check(onTop().includes(STORE_PAGE), "the home screen, before the start date: the button opens the app's page of Google Play outside the app");
   await backHome();
 
-  // The start date comes with step 1 on the screen: the tap of step 2 is not made, and step 1 is replaced.
+  // The start date comes with the home screen on the screen: the tap of step 2 is not made, and the home screen is replaced.
   const before = emulatorNow();
   const started = Date.now();
   emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
   startFromHome();
   await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
-  await waitText(say("app_before.too_old_title"), "the screen in place of step 1, from step 2", 20_000);
+  await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from step 2", 20_000);
   check(waitingTaps.length === 0, "from the start date: step 2 stops before it waits for a card");
   emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
   await awayAndBack();
-  await waitText(soon, "step 1 again, the clock back before the start date", 20_000);
+  await waitText(soon, "the home screen again, the clock back before the start date", 20_000);
 
   // The start date comes after the card was read: step 3 asks no card for the PIN.
   startFromHome();
@@ -1528,17 +1528,17 @@ async function oldVersionAndNoNfc(): Promise<void> {
     emulator.tap(field("pin"));
     emulator.type(PIN);
     press(say("app_read.tap_card"));
-    await waitText(say("app_before.too_old_title"), "the screen in place of step 1, from step 3", 20_000);
+    await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from step 3", 20_000);
     check(waitingTaps.length === 0 && pinsHanded === handedBefore, "from the start date: step 3 stops before it waits for a card, no PIN handed over");
     emulator.shell(`date @${at + Math.round((Date.now() - since) / 1000)}`);
   }
   await awayAndBack();
-  await waitText(soon, "step 1 again, the clock back before the start date", 20_000);
+  await waitText(soon, "the home screen again, the clock back before the start date", 20_000);
 
-  // From the start date on: step 1 is replaced, nothing of a card proof can be reached.
+  // From the start date on: the home screen is replaced, nothing of a card proof can be reached.
   minApp = bound(today);
   await awayAndBack();
-  await waitText(say("app_before.too_old_title"), "the screen in place of step 1", 20_000);
+  await waitText(say("app_before.too_old_title"), "the screen in place of the home screen", 20_000);
   {
     const s = wholeScreen();
     shows(s, "an old version", [say("app_before.too_old", { min_app_from: today }), say("app_before.nothing_sent"), update, say("app_before.or_reader", { domain })]);
@@ -1551,10 +1551,10 @@ async function oldVersionAndNoNfc(): Promise<void> {
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await waitText(say("app_before.too_old_title"), "the app again, still replaced", 20_000);
 
-  // A minimum version the app cannot read: step 1 as usual, and step 2 stops before the card, as for any config it cannot read.
+  // A minimum version the app cannot read: the home screen as usual, and step 2 stops before the card, as for any config it cannot read.
   minApp = { value: "2" };
   await awayAndBack();
-  await atHome("step 1, with a minimum version that cannot be read", 20_000);
+  await atHome("the home screen, with a minimum version that cannot be read", 20_000);
   startFromHome();
   await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
@@ -1571,21 +1571,21 @@ async function oldVersionAndNoNfc(): Promise<void> {
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end, with the back end's own config", 120_000);
   press(say("common.back"));
-  await atHome("step 1");
+  await atHome("the home screen");
 
-  // A phone whose NFC is not there when the card is asked for: step 1 is replaced.
+  // A phone whose NFC is not there when the card is asked for: the home screen is replaced.
   startFromHome();
   await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await hold(nfc("none"));
-  await waitText(say("app_before.no_nfc_title"), "the screen in place of step 1, from step 2", 20_000);
+  await waitText(say("app_before.no_nfc_title"), "the screen in place of the home screen, from step 2", 20_000);
   // The app sends its counts one after the other, off the card proof's way: its stop is let arrive before the app is ended below.
   for (let i = 0; i < 100 && !countsSent.some((c) => c.event === "stop" && c.reason === "no_nfc"); i++) await sleep(100);
   // A phone without NFC, as the app opens.
   phoneHasNfc = false;
   emulator.shell(`am force-stop ${APP}`);
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
-  await waitText(say("app_before.no_nfc_title"), "the screen in place of step 1, as the app opens", 20_000);
+  await waitText(say("app_before.no_nfc_title"), "the screen in place of the home screen, as the app opens", 20_000);
   {
     const s = wholeScreen();
     shows(s, "a phone without NFC", [say("app_before.no_nfc"), say("app_before.no_nfc_reader", { domain })]);
@@ -1599,7 +1599,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
   phoneHasNfc = true;
   emulator.shell(`am force-stop ${APP}`);
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
-  await atHome("step 1, on a phone with NFC", 20_000);
+  await atHome("the home screen, on a phone with NFC", 20_000);
   taps = 0;
 }
 
@@ -1762,7 +1762,7 @@ async function lastKept(before: Set<string>, where: string, message: string, ema
  * The feedback form (design/copy/app.md, "意見回饋"): from the settings' 提供回饋, with a large photo with a place and a
  * camera in its EXIF, chosen in the system's choice of files (Android 10 has no photo picker); and from a card proof that
  * stopped at step 3 with an error and a request ID, its 回報問題, with that ID as the text's first line. Each is sent to
- * the back end, which keeps it. Starts and ends at step 1.
+ * the back end, which keeps it. Starts and ends at the home screen.
  */
 async function feedbackForms(): Promise<void> {
   console.log("\nthe feedback form: from the settings with a photo, and from a card proof that stopped with a request ID");
@@ -1783,7 +1783,7 @@ async function feedbackForms(): Promise<void> {
   }
 
   // From the settings.
-  await atHome("step 1");
+  await atHome("the home screen");
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
   {
@@ -1905,11 +1905,11 @@ async function feedbackForms(): Promise<void> {
     check(!jpegMarkers(kept).includes(0xe1) && !holds(kept, "Exif") && !holds(kept, PHOTO_CAMERA), `the screenshot kept has no EXIF, neither the place nor the camera (its segments: ${jpegMarkers(kept).map((m) => m.toString(16)).join(" ")})`);
     check(size.width === 2000 && size.height === 1500 && kept.length <= 1_048_576, `the screenshot kept is 2,000 pixels on its long side, and 1 MiB at most: ${size.width}×${size.height}, ${kept.length} bytes`);
   }
-  // 返回: the settings; 返回: step 1.
+  // 返回: the settings; 返回: the home screen.
   await pressBar(app("settings.back"));
   await waitText(app("settings.feedback"), "the settings, after 返回", 10_000);
   await pressBar(app("settings.back"));
-  await atHome("step 1, after 返回", 10_000);
+  await atHome("the home screen, after 返回", 10_000);
 
   // From a card proof that stopped: step 3's card state answered with an error, with a request ID.
   const REQUEST_ID = "3f9c2a7e5b1d4c80";
@@ -1953,13 +1953,13 @@ async function feedbackForms(): Promise<void> {
   await waitText(app("feedback.received"), "收到了, from 回報問題", 30_000);
   // The request ID is in the text only: what was kept has no other member, no other ID.
   await lastKept(keptThen, "from 回報問題", first, null, device);
-  // 返回: step 3 as it stopped. The system's back: step 2, then step 1.
+  // 返回: step 3 as it stopped. The system's back: step 2, then the home screen.
   await pressBar(app("settings.back"));
   await waitText(idLine, "step 3 as it stopped, after 返回", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
   await waitText(READ, "step 2, after the system's back", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
-  await atHome("step 1, after the system's back", 10_000);
+  await atHome("the home screen, after the system's back", 10_000);
 }
 
 // 4¾. The home screen with an island proof (#731) ----------------------------------------
@@ -2406,7 +2406,7 @@ function countsChecked(shortId: string): void {
   check(done.length === 6, `the card proofs that were done sent their step done: ${done.length}`);
   for (const cs of done) {
     const steps = cs.filter((c) => c.event === "step").map((c) => c.step as string);
-    // `open` is step 1's: a card proof begun again while step 1 stayed (turned away at its start, 8.) has none of its own.
+    // `open` is the home screen's: a card proof begun again while the home screen stayed (turned away at its start, 8.) has none of its own.
     const expected = steps[0] === "open" ? APP_STEPS : APP_STEPS.filter((s) => s !== "open");
     check(JSON.stringify([...steps].sort()) === JSON.stringify([...expected].sort()) && steps.at(-1) === "done", `a card proof that was done sent each step once, from open or read to done: ${steps.join(",")}`);
     const timed = cs.filter((c) => c.event === "duration").map((c) => c.step as string).sort();
@@ -2534,7 +2534,7 @@ function eveningOf(date: string): void {
   emulator.shell(`date @${Math.floor(Date.parse(`${date}T21:10:05+08:00`) / 1000)}`);
 }
 
-/** The day of the reminder `day`: the notification, 一週後再提醒我 on it, then the notification opening step 1; then turned off. */
+/** The day of the reminder `day`: the notification, 一週後再提醒我 on it, then the notification opening the home screen; then turned off. */
 async function reminderComes(day: string): Promise<void> {
   console.log("\nthe reminder's notification");
   check(storedDay() === day, `after the last card proof the reminder is 12 weeks on: ${storedDay()}`);
@@ -2553,13 +2553,13 @@ async function reminderComes(day: string): Promise<void> {
   check(storedDay() === weeksAfter(day, 1), `一週後再提醒我 on the notification: the reminder is 7 days on (${storedDay()})`);
   check(posted() === undefined, "一週後再提醒我 takes the notification away");
 
-  // A week on: the notification opens step 1, which says it is the reminder.
+  // A week on: the notification opens the home screen, which says it is the reminder.
   const later = weeksAfter(day, 1);
   eveningOf(later);
   await notification("a week on");
   emulator.shell("cmd statusbar expand-notifications");
   emulator.tap(await waitText(app("notification.title"), "the notification a week on", 10_000));
-  await waitText(app("from_notification.note"), "step 1, opened from the notification", 20_000);
+  await waitText(app("from_notification.note"), "the home screen, opened from the notification", 20_000);
   {
     shot("from-notification");
     await designShot("app-reminder-4-from-notification-phone.png");
@@ -2569,8 +2569,8 @@ async function reminderComes(day: string): Promise<void> {
   }
   press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
-  await waitText(snoozed, "step 1 after 一週後再提醒我", 10_000);
-  check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on step 1: the reminder is 7 days on (${storedDay()})`);
+  await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
+  check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on the home screen: the reminder is 7 days on (${storedDay()})`);
 
   // Turned off in the settings: nothing of it is left.
   await pressBar(app("settings.open"));
@@ -2868,21 +2868,21 @@ async function setPaused(paused: boolean): Promise<void> {
   if (res.status !== 204) throw new Error(`stopping or taking card proofs: HTTP ${res.status}`);
 }
 
-/** The app in front again (MainActivity.onResume): step 1 asks the server's config again. */
+/** The app in front again (MainActivity.onResume): the home screen asks the server's config again. */
 function bringBack(): void {
   emulator.shell("input keyevent KEYCODE_HOME");
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
 }
 
-/** Step 1 as it is while card proofs are stopped: its sentence in place of 下一步 (design/copy/card-proof.md, step 1). */
+/** The home screen as it is while card proofs are stopped: its sentence in place of its button (design/copy/card-proof.md, step 1). */
 async function stepOneStopped(where: string): Promise<void> {
-  await waitText(say("before.paused"), `${where}: step 1's sentence for card proofs stopped`, 20_000);
+  await waitText(say("before.paused"), `${where}: the home screen's sentence for card proofs stopped`, 20_000);
   const s = wholeScreen();
   shows(s, `${where}, the home screen,`, [app("home.title"), say("before.paused"), say("before.why_physical")]);
   check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
 }
 
-/** From step 1 to step 5's button, the card read and the PIN handed over, @alice typed into the empty field. */
+/** From the home screen to step 5's button, the card read and the PIN handed over, @alice typed into the empty field. */
 async function toDeclare(): Promise<void> {
   await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
   press(HOME_GET);
@@ -2904,7 +2904,7 @@ async function toDeclare(): Promise<void> {
   await waitText(say("confirm.title"), "step 5");
 }
 
-/** Step 5 stopped at `item` with the server's paused: its sentence and request ID, and only 回到開頭; then back to step 1, which says so. */
+/** Step 5 stopped at `item` with the server's paused: its sentence and request ID, and only 回到開頭; then back to the home screen, which says so. */
 async function stepFiveStopped(item: string, where: string): Promise<void> {
   await waitText(say("stops.paused"), `${where}: stops.paused`, 120_000);
   const s = wholeScreen();
@@ -2929,13 +2929,13 @@ async function stoppedTakingCardProofs(): Promise<void> {
   shot("paused-1-before");
   await designShot("card-proof-app-1-paused-phone.png");
 
-  // Taken again while the app was away: step 1 asks again as it comes back.
+  // Taken again while the app was away: the home screen asks again as it comes back.
   await setPaused(false);
   bringBack();
   await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
-  check(!textsOf(visible()).includes(say("before.paused")), "card proofs taken again: step 1 no longer says they are stopped");
+  check(!textsOf(visible()).includes(say("before.paused")), "card proofs taken again: the home screen no longer says they are stopped");
 
-  // Stopped after step 1: challenges answers paused. The card has signed nothing. The challenge the reading asks for (#553) is
+  // Stopped after the home screen: challenges answers paused. The card has signed nothing. The challenge the reading asks for (#553) is
   // turned away, so that step 5 asks for its own.
   away("POST /api/v1/challenges", 503, "busy");
   await toDeclare();
@@ -2969,17 +2969,17 @@ async function stoppedTakingCardProofs(): Promise<void> {
 // 8. Too many people ---------------------------------------------------------------
 // (Called from cardProof, for the card proof again.)
 
-/** Step 1: the config without the mark turned away goes unnoticed; the start turned away keeps step 1, and says so above 下一步. */
+/** The home screen: the config without the mark turned away goes unnoticed; the start turned away keeps the home screen, and says so above its button. */
 async function turnedAwayAtStart(): Promise<void> {
-  console.log("too many people: step 1");
-  // The config step 1 asks as the app comes back, turned away: step 1 is as it was (docs/api/card-proof.md, `config`).
+  console.log("too many people: the home screen");
+  // The config the home screen asks as the app comes back, turned away: the home screen is as it was (docs/api/card-proof.md, `config`).
   const plain = asked.get("GET /api/v1/config") ?? 0;
   away("GET /api/v1/config", 429, "rate_limited");
   bringBack();
   for (let i = 0; i < 100 && (asked.get("GET /api/v1/config") ?? 0) === plain; i++) await sleep(100);
   await atHome("the home screen, its config turned away", 20_000);
-  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "step 1 asked its config as the app came back, and it was turned away");
-  for (const a of [say("before.busy"), say("before.paused")]) check(!textsOf(visible()).includes(a), `step 1's config turned away: step 1 does not say "${a}"`);
+  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "the home screen asked its config as the app came back, and it was turned away");
+  for (const a of [say("before.busy"), say("before.paused")]) check(!textsOf(visible()).includes(a), `the home screen's config turned away: the home screen does not say "${a}"`);
 
   for (const [status, code] of [[503, "busy"], [429, "rate_limited"]] as const) {
     const starts = asked.get("GET /api/v1/config?start") ?? 0;
@@ -2993,7 +2993,7 @@ async function turnedAwayAtStart(): Promise<void> {
     check(s.indexOf(say("before.busy")) === s.indexOf(app("home.share")) - 1, `the home screen, ${status}: the sentence is right above the main button`);
     check((asked.get("GET /api/v1/config?start") ?? 0) === starts + 1, `the home screen, ${status}: 更新島民證明 asked config with the mark of a start, once`);
     await sleep(1_000);
-    check(waitingTaps.length === 0 && taps === tapsBefore && !anyStep(textsOf(visible())), `step 1, ${status}: still step 1, and the app does not wait for a card`);
+    check(waitingTaps.length === 0 && taps === tapsBefore && !anyStep(textsOf(visible())), `the home screen, ${status}: still the home screen, and the app does not wait for a card`);
     if (status === 503) {
       shot("busy-1-before");
       await designShot("card-proof-app-1-busy-phone.png");

@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
                         Step.FACES -> if (model.facesPage) model.closeFaces() else finish()
                         // Nor can what comes after it: step 5 has submitted.
                         Step.HANG, Step.WITHDRAWN -> finish()
-                        Step.READ -> model.backToBefore()
+                        Step.READ -> model.backToHome()
                         Step.PIN -> model.backToRead()
                         Step.CONFIRM -> model.backToAccounts()
                         // The whole step 6 shown from step 4's 今天已經到了一天的上限: back to it, as its 上一步. Otherwise no way back
@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
-     * the screens after the submission, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
+     * the screens after the submission, and from step 6 opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
      * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
      * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).
@@ -269,7 +269,9 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Phone.FROM_REMINDER)
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()
-        if (model.step.submitted) model.cancel()
+        // As their last button does: a withdrawal is told above the home screen.
+        if (model.step.submitted) model.finish()
+        if (model.hangFromHome) model.backFromHangFromHome()
     }
 
     /** Told whether the app may notify, once the system has asked: the one waiting for it. */

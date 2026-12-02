@@ -548,7 +548,7 @@ internal class Model(
     // The start ---------------------------------------------------------------------------
 
     /**
-     * 下一步: the start of a card proof, `config` asked with its mark ([CardProof.begin]) before step 2. Turned away as too many,
+     * The start of a card proof, `config` asked with its mark ([CardProof.begin]) before step 2. Turned away as too many,
      * the home screen stays and says so; card proofs stopped, the home screen says that in place of its button. No answer: on to step 2, which asks again.
      */
     fun start(purpose: Purpose) {
@@ -559,6 +559,9 @@ internal class Model(
             this.purpose = purpose
             return
         }
+        // The server answered while the settings were still open over it, or a permit ran out on 你的島民證明: from the home screen,
+        // where a start turned away is said.
+        if (step != Step.HOME) cancel()
         dropAll()
         this.purpose = purpose
         notice = null
@@ -626,7 +629,7 @@ internal class Model(
         synchronized(this) { if (config.isDone) config = askConfig() }
     }
 
-    fun backToBefore() {
+    fun backToHome() {
         dropAll()
         askConfigAgain()
         step = Step.HOME
@@ -659,7 +662,7 @@ internal class Model(
             },
             { stop ->
                 readBusy = false
-                if (replacesStepOne(stop)) return@step
+                if (replacesHome(stop)) return@step
                 val reason = stop.values["reason"]
                 if (stop.code == "card" && reason == CardException.Reason.CANCELLED.name) {
                     // Back to the screen as it was before the button was pressed.
@@ -761,7 +764,7 @@ internal class Model(
     /** Step 3 stopped: what it says under the PIN's field, and the way on. */
     private fun pinStopped(stop: Stop) {
         pinBusy = null
-        if (replacesStepOne(stop)) return
+        if (replacesHome(stop)) return
         pinMessage = messages.stop(stop, Messages.At.PIN)
         pinStop = PastStop(stop.requestId, Messages.reportable(stop))
         pinRetry = false
@@ -995,7 +998,7 @@ internal class Model(
             },
             { stop ->
                 if (stop.code == "idle") return@step stopped(stop)
-                if (replacesStepOne(stop)) return@step
+                if (replacesHome(stop)) return@step
                 if (stop.tooMany && stop.values["submitting"] == "true") {
                     // The card signed for the last time and the PIN is gone: nothing of it waits now, only the record.
                     submitTurnedAway = true
@@ -1174,14 +1177,8 @@ internal class Model(
         if (facesBusy) return
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
         if (!view.enabled) return
-        if (view.needsCardProof) return startForFace(s.picked ?: return)
+        if (view.needsCardProof) return start(Purpose.Face(s.picked ?: return))
         choose(c) { facesPage = false }
-    }
-
-    /** A card proof to change the face to [code]: 更新島民證明, from the home screen or once the permit's time is over. */
-    private fun startForFace(code: String) {
-        if (step != Step.HOME) cancel()
-        start(Purpose.Face(code))
     }
 
     /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */
@@ -1272,7 +1269,8 @@ internal class Model(
         // Nor what the page of faces has, and the permit to change its face, in memory.
         show(null)
         facesPage = false
-        purpose = Purpose.Get
+        // A card proof that began under the settings goes on as what it is.
+        if (step == Step.HOME && !starting) purpose = Purpose.Get
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
@@ -1369,7 +1367,7 @@ internal class Model(
      * A tap that found what stands in the place of the home screen: this build went past the server's minimum version since the home screen
      * asked, or the phone has no NFC. Everything is dropped, back to the home screen, which is replaced ([gate]). False for any other stop.
      */
-    private fun replacesStepOne(stop: Stop): Boolean {
+    private fun replacesHome(stop: Stop): Boolean {
         when {
             stop.code == "min_app" -> minApp = MinApp.TooOld(stop.values.getValue("from"))
             stop.code == "card" && stop.values["reason"] == CardException.Reason.NO_NFC.name -> hasNfc = false

@@ -1,8 +1,5 @@
 package tw.iamreal.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,7 +32,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +49,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -499,47 +494,23 @@ internal fun Header(mark: String, name: String, action: String? = null, onAction
 
 /**
  * The mark: a card set at a slant, the island standing up from behind it
- * (web/src/ui/logo.ts, the same drawing in its 64 × 64 units). `animated`:
- * the card slides in and the island stands up, once, as on the web's step 6;
- * with the system's animations off it is drawn still.
+ * (web/src/ui/logo.ts, the same drawing in its 64 × 64 units).
  */
 @Composable
-internal fun Logo(modifier: Modifier = Modifier, animated: Boolean = false) {
-    val card = remember { Animatable(if (animated) 0f else 1f) }
-    val island = remember { Animatable(if (animated) 0f else 1f) }
-    if (animated) {
-        LaunchedEffect(Unit) { card.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
-        LaunchedEffect(Unit) { island.animateTo(1f, tween(700, delayMillis = 350, easing = CubicBezierEasing(0.2f, 1.5f, 0.4f, 1f))) }
-    }
-    Canvas(modifier) {
-        scale(size.minDimension / 64f, pivot = Offset.Zero) {
-            drawMark(card.value, island.value)
-        }
-    }
-}
-
-/** The mark in its 64 × 64 units, the card and the island each `t` of the way in (0 to 1). */
-private fun DrawScope.drawMark(cardT: Float, islandT: Float) {
-    // The card: from 14° turned and 10 lower, about (27, 54), faded in.
-    withTransform({
-        rotate((1 - cardT) * 14f, Offset(27f, 54f))
-        translate(0f, (1 - cardT) * 10f)
-    }) {
+internal fun Logo(modifier: Modifier = Modifier) = Canvas(modifier) {
+    scale(size.minDimension / 64f, pivot = Offset.Zero) {
         rotate(-9f, Offset(27f, 39f)) {
-            drawRoundRect(Colours.you, Offset(3f, 24f), Size(46f, 30f), CornerRadius(5.5f), alpha = cardT.coerceIn(0f, 1f))
-            drawRoundRect(Colours.bg, Offset(9.5f, 31f), Size(10f, 8f), CornerRadius(2f), alpha = cardT.coerceIn(0f, 1f))
+            drawRoundRect(Colours.you, Offset(3f, 24f), Size(46f, 30f), CornerRadius(5.5f))
+            drawRoundRect(Colours.bg, Offset(9.5f, 31f), Size(10f, 8f), CornerRadius(2f))
         }
-    }
-    // The island: from 26 lower and 0.7 of its size, about (44, 60); the outline in the colour of the ground first, as paint-order: stroke.
-    withTransform({
-        translate(0f, (1 - islandT) * 26f)
-        scale(0.7f + 0.3f * islandT, 0.7f + 0.3f * islandT, Offset(44f, 60f))
-        translate(31.5f, 3f)
-        scale(0.97f, 0.97f, Offset.Zero)
-    }) {
-        val alpha = islandT.coerceIn(0f, 1f)
-        drawPath(TAIWAN, Colours.bg, alpha = alpha, style = Stroke(2.6f, join = StrokeJoin.Round))
-        drawPath(TAIWAN, Colours.ink, alpha = alpha)
+        // The island: the outline in the colour of the ground first, as paint-order: stroke.
+        withTransform({
+            translate(31.5f, 3f)
+            scale(0.97f, 0.97f, Offset.Zero)
+        }) {
+            drawPath(TAIWAN, Colours.bg, style = Stroke(2.6f, join = StrokeJoin.Round))
+            drawPath(TAIWAN, Colours.ink)
+        }
     }
 }
 

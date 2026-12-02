@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * One card proof, without a screen: the order of web/src/flow.ts with the
  * card held to the phone three times (issue #133).
  *
- *   begin()            step 1's 下一步: the server's config, asked with the
+ *   begin()            the start: the server's config, asked with the
  *                      mark of a start; turned away as too many, nothing more
  *   readCard()         the server's config, asked without the mark (the
  *                      start's when that one is turned away as too many);
@@ -73,7 +73,7 @@ import kotlin.concurrent.thread
 class CardProof(
     private val deps: Deps,
     /**
-     * What `config` answered when the cardholder last pressed step 1's 下一步 (`GET /api/v1/config?start`, [begin]), for a card proof
+     * What `config` answered when the cardholder last started a card proof (`GET /api/v1/config?start`, [begin]), for one
      * that does not begin there (再感應一次卡片): the `config` it asks is not counted against the site-wide limit, and when that one is
      * turned away as too many, the card proof goes on with this one (docs/api/card-proof.md, `config`). Null: none.
      */
@@ -171,7 +171,6 @@ class CardProof(
         /** The list the card signs: `platform` and `username`, in order. */
         val accounts: List<Pair<String, String>>,
         val rows: List<Row>,
-        val firstRecord: Boolean,
         val today: String,
         /** [rows] as the core wrote them: what it compares the server's answer with ([Answer.of]). */
         internal val rowsJson: ByteArray,
@@ -260,7 +259,6 @@ class CardProof(
     class Done(
         val expected: List<Row>,
         val answer: Answer,
-        val firstRecord: Boolean,
         val date: String,
         val shortId: String,
         val accounts: List<Pair<String, String>>,
@@ -413,12 +411,12 @@ class CardProof(
         if (idleExpired()) fail(Stop("idle"))
     }
 
-    // Step 1's 下一步 ------------------------------------------------------------------
+    // The start -------------------------------------------------------------------------
 
     /**
      * The start of the card proof, before a card is read: `config` asked with the mark of a start, the one request of a card
      * proof the server counts against its site-wide limit (docs/api/card-proof.md, `config`; ADR-0026). Turned away as too
-     * many (`429`, `503` `busy`), the card proof ends here: no card is read, and step 1 says so. Card proofs stopped
+     * many (`429`, `503` `busy`), the card proof ends here: no card is read, and the home screen says so. Card proofs stopped
      * (`paused`): the same. No answer, another refusal, or an answer that cannot be read: it goes on, and [readCard] asks
      * again. An answer that can be read is what [readCard] falls back on, and [startedWith] for a card proof that follows this one.
      */
@@ -461,14 +459,14 @@ class CardProof(
         live()
         // Without a platform table there is nothing to offer (docs/api/card-proof.md).
         platformsJson = RawJson.member(config, "platforms") ?: fail(Stop("server", mapOf("code" to "malformed_response")))
-        // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the card is read.
+        // The maintainer stopped taking card proofs since the home screen asked (docs/api/card-proof.md, `paused`): before the card is read.
         when (pausedIn(config)) {
             true -> fail(Stop("server", mapOf("code" to "paused")))
             null -> fail(Stop("server", mapOf("code" to "malformed_response")))
             false -> {}
         }
         attempt.step("config")
-        // The minimum app version (spec/min-app.md), before the card is read: step 1 looked too, at the answer it had.
+        // The minimum app version (spec/min-app.md), before the card is read: the home screen looked too, at the answer it had.
         checkMinApp(config)
         this.config = config
         events.done(Item.SERVER)
@@ -812,7 +810,6 @@ class CardProof(
                     if (r.isNull("switches_left")) null else r.getInt("switches_left"),
                 )
             },
-            result.getBoolean("first_record"),
             today(),
             // The core's own words, cut out as they are; a list that is valid has rows.
             RawJson.member(bytes, "rows") ?: fail(Stop("engine")),
@@ -939,7 +936,7 @@ class CardProof(
         ended = true
         attempt.step("done")
         val shown = record.shown
-        return Done(shown.rows, Answer.of(answer, shown.rowsJson), shown.firstRecord, record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil, record.card)
+        return Done(shown.rows, Answer.of(answer, shown.rowsJson), record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil, record.card)
     }
 
     // The end --------------------------------------------------------------------------

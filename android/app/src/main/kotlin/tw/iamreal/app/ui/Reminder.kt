@@ -96,6 +96,10 @@ internal class ReminderModel(
     var fromNotification by mutableStateOf(false)
         private set
 
+    /** How many times the notification opened the app: the home screen is drawn from its top each time. */
+    var openings by mutableStateOf(0)
+        private set
+
     /** After "一週後再提醒我" on the home screen: the reminder it set. */
     var snoozed by mutableStateOf<Plan?>(null)
         private set
@@ -134,6 +138,7 @@ internal class ReminderModel(
     /** The app was opened from the notification. */
     fun openedFromNotification() {
         fromNotification = true
+        openings++
         snoozed = null
         screen = Screen.CARD_PROOF
         refresh()
