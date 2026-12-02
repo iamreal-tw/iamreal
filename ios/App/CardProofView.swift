@@ -42,7 +42,7 @@ struct ScreenView: View {
     var mainButtonFrame: ((CGRect) -> Void)?
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
     @Environment(\.sizeCategory) private var sizeCategory
-    /// Which part step 6's demonstration is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
+    /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
     /// The introduction's words, button and notices: their height and width, which the picture takes what is left of.
     @State private var introRest = CGSize.zero
@@ -67,7 +67,7 @@ struct ScreenView: View {
         .background(Theme.bg.color.ignoresSafeArea())
         .foregroundColor(Theme.text.color)
         .environment(\.colorScheme, .light)
-        // Where step 6's demonstration is at is set by the demonstration itself as it appears (HangDemoView.follow): not
+        // Where the demonstration of hanging the link is at is set by the demonstration itself as it appears (HangDemoView.follow): not
         // reset here as the page changes, which SwiftUI may do after the demonstration has set it.
         // One page to the next, or a change on the page, is drawn at once: nothing on the screen slides, fades or
         // grows into something else, whatever the system animates a button's action with. What moves on purpose
@@ -130,17 +130,14 @@ struct ScreenView: View {
                 .frame(minHeight: max(0, viewport - Self.contentTop - 16), alignment: .top)
             } else {
                 warningsAndNotice
+                // The home screen and the screens shown from it are none of the card proof's steps.
+                if let place = screen.place { stepBars(place) }
                 if let faces = screen.faces {
-                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle)
+                    ForEach(Array(faces.notes.enumerated()), id: \.offset) { _, note in self.block(note, first: false) }
+                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, screen.place == nil ? 0 : 28)
                     FacesView.Card(faces: faces).padding(.top, 20)
                     FacesView.Caption(faces: faces)
                     FacesView.Row(faces: faces, perform: perform)
-                    if let expired = faces.expired {
-                        Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 28)
-                    }
                 }
                 if case .kept(let kept) = screen.home {
                     KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
@@ -151,10 +148,14 @@ struct ScreenView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 12)
                 }
-                // A screen in the place of step 1, and the whole step 6 shown from step 4, are none of the steps.
-                if screen.step > 0, screen.inSteps { stepBars }
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                     self.block(block, first: index == 0)
+                }
+                if let expired = screen.faces?.expired {
+                    Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 28)
                 }
                 buttonRows
                 if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, perform: perform) }
@@ -290,17 +291,17 @@ struct ScreenView: View {
         .padding(.bottom, 24)
     }
 
-    /// Which of the eight steps: the line, then a bar for each, those done in ink.
-    private var stepBars: some View {
+    /// Which of the card proof's steps: the line, then a bar for each, those done in ink.
+    private func stepBars(_ place: Route.Place) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(copy("common.step", ["step": String(screen.step), "steps": String(Screens.steps)]))
+            Text(copy("common.step", ["step": String(place.step), "steps": String(place.of)]))
                 .font(Theme.body(Theme.sizeKicker))
                 .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeKicker))
                 .foregroundColor(Theme.mute.color)
             HStack(spacing: 6) {
-                ForEach(1...Screens.steps, id: \.self) { step in
+                ForEach(1...place.of, id: \.self) { step in
                     Rectangle()
-                        .fill(step <= screen.step ? Theme.ink.color : Theme.line.color)
+                        .fill(step <= place.step ? Theme.ink.color : Theme.line.color)
                         .frame(height: 4)
                 }
             }
@@ -382,18 +383,8 @@ struct ScreenView: View {
             .overlay(alignment: .top) { Rectangle().fill(Theme.ink.color).frame(height: 1.5) }
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line.color).frame(height: 1) }
             .padding(.top, 24)
-        case .kicker(let text):
-            VStack(alignment: .leading, spacing: 16) {
-                Divider().overlay(Theme.line.color)
-                Text(text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.mute.color)
-                    .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeKicker))
-            }
-            .padding(.top, 40)
-        case .proofCard(let card):
-            // In the middle of the screen, as on Android (design/DESIGN.md, the components: the proof card).
-            proofCard(card).frame(maxWidth: 260).frame(maxWidth: .infinity).padding(.top, 24)
         case .part(let number, let text):
-            // One of step 6's two things: the number in the headings' typeface, as the steps of the site's page draw theirs.
+            // One of the two things: the number in the headings' typeface, as the steps of the site's page draw theirs.
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(verbatim: String(number)).font(Theme.display(Theme.sizeHeading)).foregroundColor(Theme.ink.color)
                 Text(text).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
@@ -708,31 +699,6 @@ struct ScreenView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    /// The small card (design/DESIGN.md, the components: the proof card):
-    /// white, framed in ink, the account the largest, never red but for the mark.
-    private func proofCard(_ card: ProofCard) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Mark(animated: true).frame(width: 18, height: 18)
-                Text(card.label).font(Theme.body(Theme.sizeSmall, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-            }
-            ForEach(Array(card.rows.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 0) {
-                    if let name = row.name { Text(name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color) }
-                    Text(row.account).font(Theme.body(Theme.sizeBody, Theme.weightAccount)).foregroundColor(Theme.ink.color)
-                        .lineLimit(2).minimumScaleFactor(0.6)
-                }
-            }
-            // Narrower than its line at the small size: shrunk to fit, as the card on the page is.
-            Text(card.shortID).font(Theme.mono(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-                .lineLimit(1).minimumScaleFactor(0.5)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bg.color)
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel.value).stroke(Theme.ink.color, lineWidth: 1))
     }
 }
 

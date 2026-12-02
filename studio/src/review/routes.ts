@@ -16,7 +16,7 @@ export interface ReviewRoute {
   /**
    * Who may ask it: a maintainer, who logged in through Access. No route is
    * the AI's: the pages show designers' emails, which only the maintainers
-   * and the designer see (design/copy/privacy.md, "設計師的帳號"). A service
+   * and the designer see (design/copy/privacy/, "設計師的帳號"). A service
    * token's JWT is answered 403 on every one.
    */
   readonly who: readonly Who[];

@@ -19,8 +19,8 @@ class Presentation(
     /** The address of an account's public page, which "預覽" and step 6's "打開 @alice 的 Threads 個人檔案" open. */
     val profileUrl: (String) -> String,
     /**
-     * A new post with the text filled in, which step 8's "分享到 Threads" opens: Threads's web intent, which opens the Threads app's
-     * composer where it is installed (design/copy/card-proof.md, step 8, app).
+     * A new post with the text filled in, which the home screen's "分享到 Threads" opens: Threads's web intent, which opens the Threads app's
+     * composer where it is installed (design/copy/card-proof.md, "分享到 Threads").
      */
     val newPostUrl: (String) -> String,
 ) {

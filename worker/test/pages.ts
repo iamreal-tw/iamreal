@@ -280,6 +280,9 @@ export const COPY_SCRIPT = '<script src="/copy.js" defer></script>';
 /** The player of the demonstration, as the page of hanging a card's proof writes it, after the copy buttons' script. */
 export const DEMO_SCRIPT = '<script src="/demo.js" defer></script>';
 
+/** The script of the deck of cards, as the home page writes it, after the counts' (the home page has neither of the two above). */
+export const DECK_SCRIPT = '<script src="/deck.js" defer></script>';
+
 /** The script tag of the feedback form: /feedback loads it, and no other script (design/copy/feedback.md). */
 export const FEEDBACK_SCRIPT = '<script src="/feedback.js" defer></script>';
 
@@ -289,8 +292,9 @@ export const DEMO_DATA = '<script type="application/json" id="hang-timeline">';
 /**
  * Requests a page and checks what every page of the visitors must be: the
  * headers; HTML with no script (but on a page that is found the counts'
- * script, `countScript`, and the copy buttons' script on /faq, /verify
- * and /hang/<short ID>, `withScript`; on /feedback its form's script and
+ * script, `countScript`, the copy buttons' script on /faq, /verify
+ * and /hang/<short ID>, `withScript`, and the deck's script on the home
+ * page and no other; on /feedback its form's script and
  * not the counts', and nothing inline); every link to the
  * card proof page counted when it is pressed; no inline style, no
  * event attribute and no description (but the home page's); the link
@@ -308,6 +312,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   const counted = res.status === 200 && !feedback;
   const copies = withScript(path) && res.status === 200;
   const demo = withDemo(path) && res.status === 200;
+  // The home page alone has the deck of cards and its script (design/copy/home.md, 現在有幾張).
+  const deck = path.split("?")[0] === "/" && res.status === 200;
   const script = counted || copies || demo || feedback;
   checkVisitorHeaders(path, res, { cache: expect.cache ?? "public, max-age=60", noindex: test, script });
   // No page differs by the device that asks: none says so to a cache. (The local workerd may add what it compresses by.)
@@ -317,8 +323,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
     // The pages of hanging a proof have the demonstration: its player, and its timeline as data (hang.md, 示範).
     const tag = (whole: string): string => whole.replace("</script>", "");
     const counts = counted ? countScript(path) : "";
-    assert.deepEqual(page.match(/<\s*script[^>]*>/gi), [...(counted ? [tag(counts)] : []), ...(copies ? [tag(COPY_SCRIPT)] : []), ...(demo ? [tag(DEMO_SCRIPT), DEMO_DATA] : []), ...(feedback ? [tag(FEEDBACK_SCRIPT)] : [])], `${path}: the scripts are this site's files, and nothing inline that runs`);
-    assert.ok((!counted || page.includes(counts)) && (!copies || page.includes(COPY_SCRIPT)) && (!demo || page.includes(DEMO_SCRIPT)) && (!feedback || page.includes(FEEDBACK_SCRIPT)), `${path}: each script is a file and holds nothing`);
+    assert.deepEqual(page.match(/<\s*script[^>]*>/gi), [...(counted ? [tag(counts)] : []), ...(copies ? [tag(COPY_SCRIPT)] : []), ...(demo ? [tag(DEMO_SCRIPT), DEMO_DATA] : []), ...(deck ? [tag(DECK_SCRIPT)] : []), ...(feedback ? [tag(FEEDBACK_SCRIPT)] : [])], `${path}: the scripts are this site's files, and nothing inline that runs`);
+    assert.ok((!counted || page.includes(counts)) && (!copies || page.includes(COPY_SCRIPT)) && (!demo || page.includes(DEMO_SCRIPT)) && (!deck || page.includes(DECK_SCRIPT)) && (!feedback || page.includes(FEEDBACK_SCRIPT)), `${path}: each script is a file and holds nothing`);
   } else assert.doesNotMatch(page, /<\s*script/i, `${path}: no script`);
   // Every link to the card proof page is the action that starts one (spec/counts.md, "Actions of a visitor").
   for (const link of page.match(/<a\s[^>]*href="\/proof"[^>]*>/g) ?? []) assert.match(link, /\sdata-count="start_card_proof"/, `${path}: ${link} is counted when it is pressed`);
@@ -341,7 +347,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   assert.ok(page.includes(FAVICON_LINK) && page.indexOf(FAVICON_LINK) < page.indexOf("</head>"), `${path}: the icon is /favicon.ico, in the head`);
   checkNavAndFoot(path, page);
   const mark = testProofLogMark(CLEARED_ON);
-  // The mark is outside the page's own text, which may speak of the test log itself (privacy.md, section 14).
+  // The mark is outside the page's own text, which may speak of the test log itself (design/copy/privacy/, section 14).
   const frame = page.includes("<main>") ? page.slice(0, page.indexOf("<main>")) + page.slice(page.indexOf("</main>")) : page;
   assert.equal(frame.includes("測試的證明紀錄"), test, `${path}: says 測試的證明紀錄 outside its own text`);
   assert.equal(page.includes('<meta name="robots" content="noindex">'), test, `${path}: noindex in the page`);

@@ -203,4 +203,17 @@ class AccountsViewTest {
         val nothing = messages.accountsView(status(slot("threads", null, lastDeclared = "bob"), daysSince = 3, table = listOf("threads", "x"))) as Messages.FillView
         assertEquals(copy.say("accounts.how_change") + copy.say("accounts.switches_limited"), nothing.notes[0])
     }
+
+    @Test
+    fun `withdrawing from the settings, the account the card declares and that one thing to do`() {
+        val view = messages.withdrawView(status(slot("threads", "alice"), daysSince = 12))!!
+        assertEquals("你的 Threads 帳號", view.title)
+        assertEquals("這張卡片現在對應：", view.declaredNow)
+        assertEquals(listOf("@alice"), view.current.map { it.account })
+        assertEquals("上次用自然人憑證確認：12 天前", view.last)
+        assertEquals("拿掉 @alice", view.withdraw)
+        // Nothing to withdraw, and no record more of the card today.
+        assertNull(messages.withdrawView(status(slot("threads", null))))
+        assertNull(messages.withdrawView(status(slot("threads", "alice"), daysSince = 0, dailyLimit = true)))
+    }
 }

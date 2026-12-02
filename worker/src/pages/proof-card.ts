@@ -4,13 +4,14 @@
 // the top right its ordinal and the day it was signed, at the bottom left
 // the sentence and under it the account. The face is a parameter: the island
 // in dots (ISLAND_FACE), which this file draws, or a picture of the list of
-// faces (src/faces.ts); choosing one is #687. The page of a card shows it at the top, the home page
-// draws it, and each card's link preview is the same card (card-image.ts).
+// faces (src/faces.ts). The page of a card shows it at the top, the home page
+// draws it with faces of the list (example-faces.ts), and each card's link
+// preview is the same card (card-image.ts).
 //
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { FACE_IMAGE_DIR, type FaceFields } from "../face-list.ts";
+import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -48,6 +49,9 @@ export interface PictureFace extends FaceOfAnyKind {
   /** Whether the shade is laid between the picture and the words (SHADES). */
   readonly shade: boolean;
 }
+
+/** A face of the list as a card is drawn with it. */
+export const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;
@@ -200,11 +204,16 @@ export function claimSentence(account: string): string {
   return `有人用一張自然人憑證，表示 Threads 的 @${account} 是台灣人`;
 }
 
-/** The face, as the card's lowest layer: a drawing, or a picture and over it its shade. The shade comes with the words: a card with none (`cardFace`) has none (#687, 定了的, 13). A picture says nothing a screen reader is to read (`alt=""`). */
-const faceLayer = (face: CardFace, words = true): Html =>
-  isPicture(face)
-    ? html`<img class="face" src="${facePicturePath(face.sha256)}" alt="">${face.shade && words ? html`\n<div class="shade"></div>` : new Html("")}`
-    : html`<svg class="face" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
+/** A face's picture. It says nothing a screen reader is to read (`alt=""`). With `lazy` a browser asks for it when it is about to be seen. */
+const facePicture = (path: string, lazy: boolean): Html => html`<img class="face"${lazy ? new Html(' loading="lazy"') : new Html("")} src="${path}" alt="">`;
+
+/** A face that is a drawing, or the part of it from (x, y). */
+const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =>
+  html`<svg class="face" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
+
+/** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */
+const faceLayer = (face: CardFace, lazy: boolean): Html =>
+  isPicture(face) ? html`${facePicture(facePicturePath(face.sha256), lazy)}${face.shade ? html`\n<div class="shade"></div>` : new Html("")}` : faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
 
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
 const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;
@@ -213,14 +222,16 @@ const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "pictu
  * The card. With `heading`, the whole sentence (`claimSentence`) is a
  * heading of that level, shown to no one but a screen reader, which then does
  * not read the card's own sentence and account again: the card splits the
- * sentence from the account (docs/design/principles.md, principle 4).
+ * sentence from the account (docs/design/principles.md, principle 4). With
+ * `lazy`, for a card far down a page, the face's picture is asked for when
+ * the card is about to be seen.
  */
-export function proofCard(words: CardWords, { face = ISLAND_FACE, heading }: { face?: CardFace; heading?: "h1" | "h2" } = {}): Html {
+export function proofCard(words: CardWords, { face = ISLAND_FACE, heading, lazy = false }: { face?: CardFace; heading?: "h1" | "h2"; lazy?: boolean } = {}): Html {
   const { account, checkedOn, ordinal } = words;
   const hidden = heading === undefined ? new Html("") : new Html(' aria-hidden="true"');
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
   return html`<div class="proof-card ${faceClasses(face)}">
-${faceLayer(face)}
+${faceLayer(face, lazy)}
 ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 <div class="card-meta">
 <p class="card-ordinal">${ordinalWords(ordinal)}</p>
@@ -235,12 +246,17 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 
 /**
  * The face alone, with no words and no mark: for a small card beside a
- * comment or in a row of cards, too small for its words to be read (the home
- * page and /why are to draw these: #717, #721). A drawing only, so a screen
- * reader passes it.
+ * comment or in a row of cards (the home page, /why), too small for its
+ * words to be read. Beside a comment, not the whole face but the part where
+ * its subject is (face-list.ts, SMALL_PART): the whole one so small cannot be
+ * told from another (#850). With `whole`, for the row at the end of the home
+ * page, whose cards are large enough: the whole face, a picture's from the
+ * list's thumbnail of it (#851). The shade comes with the words, so there is none (#687,
+ * 定了的, 13). Every one is far down its page, so a picture is asked for
+ * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
-export function cardFace(face: CardFace = ISLAND_FACE): Html {
+export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whole?: boolean } = {}): Html {
   return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
-${faceLayer(face, false)}
+${isPicture(face) ? facePicture(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), true) : faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART)}
 </div>`;
 }

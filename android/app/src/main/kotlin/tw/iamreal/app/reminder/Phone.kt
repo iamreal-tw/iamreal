@@ -34,7 +34,7 @@ internal object Phone {
     /** Whether the system lets the app post a notification: the permission of Android 13 on, and notifications not turned off for the app. */
     fun notificationsAllowed(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    /** The extra of the intent that opens the app from the notification: step 1 says it is the reminder. */
+    /** The extra of the intent that opens the app from the notification: the home screen says it is the reminder. */
     const val FROM_REMINDER = "tw.iamreal.app.FROM_REMINDER"
 
     /** Posts the notification (design/copy/app.md, "通知"): once, with "一週後再提醒我". */

@@ -1,0 +1,138 @@
+package tw.iamreal.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.flow.CardProof.Recorded
+import tw.iamreal.app.flow.CardProof.Row
+import tw.iamreal.app.flow.CardProof.Slot
+import tw.iamreal.app.flow.CardProof.Status
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * The screens of each way through a card proof (#736, 定了的, 9 to 14), and what is written above them: "第 2 步，共 4 步".
+ * The expected ones are the ticket's lists, written out.
+ */
+class RouteTest {
+    private val messages = Messages(Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText()))
+
+    private fun at(step: Step, purpose: Purpose, throughAccounts: Boolean = true, ending: Ending? = null, declares: Boolean = true, dailyLimit: Boolean = false) =
+        place(step, purpose, throughAccounts, ending, declares, dailyLimit)?.let { it.step to it.steps }
+
+    private fun status(current: String?, dailyLimit: Boolean = false, switchesLeft: Int = 5) =
+        Status("7K2Q9FM4XD", "2026-11-04", 12, listOf(Slot("threads", true, current, current, 5 - switchesLeft, switchesLeft)), listOf("threads"), dailyLimit, 3, "2026-11-16")
+
+    private fun row(kind: String, username: String, current: String?) = Row("threads", true, kind, username, current, null, null)
+
+    private fun done(expected: Row, recorded: List<Recorded>?, accounts: List<Pair<String, String>>) =
+        CardProof.Done(listOf(expected), CardProof.Answer(138, "3f".repeat(32), 128, "5e3d92c8bbb9", recorded, emptyList()), "2026-11-16", "7K2Q9FM4XD", accounts, LocalDate.parse("2031-05-01"))
+
+    @Test
+    fun `a first island proof and another account, six screens`() {
+        for (purpose in listOf(Purpose.Get, Purpose.Switch)) {
+            assertEquals(
+                listOf(1 to 6, 2 to 6, 3 to 6, 4 to 6, 4 to 6, 5 to 6, 6 to 6),
+                listOf(at(Step.READ, purpose), at(Step.PIN, purpose), at(Step.ACCOUNTS, purpose)) +
+                    listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG).map { at(it, purpose, ending = Ending.HANG) },
+            )
+        }
+    }
+
+    @Test
+    fun `an update and a face chosen without the card, four screens without the accounts`() {
+        for (purpose in listOf(Purpose.Update, Purpose.Face("taiwan-blue-magpie"))) {
+            assertEquals(
+                listOf(1 to 4, 2 to 4, 3 to 4, 3 to 4, 4 to 4),
+                listOf(at(Step.READ, purpose), at(Step.PIN, purpose)) +
+                    listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES).map { at(it, purpose, throughAccounts = false, ending = Ending.FACES) },
+            )
+        }
+    }
+
+    @Test
+    fun `a withdrawal, four screens, the last one step 5's`() {
+        assertEquals(
+            listOf(1 to 4, 2 to 4, 3 to 4, 4 to 4, 4 to 4),
+            listOf(at(Step.READ, Purpose.Withdraw), at(Step.PIN, Purpose.Withdraw), at(Step.ACCOUNTS, Purpose.Withdraw)) +
+                listOf(Step.CONFIRM, Step.PROGRESS).map { at(it, Purpose.Withdraw, ending = Ending.CONFIRM) },
+        )
+        // The server recorded otherwise than step 5 said: one screen more, outside the count; so is the home screen.
+        assertNull(at(Step.WITHDRAWN, Purpose.Withdraw))
+        assertNull(at(Step.HOME, Purpose.Get))
+    }
+
+    @Test
+    fun `an update pressed and a card with no account, the rest of the first way`() {
+        assertEquals(3 to 6, at(Step.ACCOUNTS, Purpose.Update, declares = false))
+        assertEquals(3 to 6, at(Step.ACCOUNTS, Purpose.Withdraw, declares = false))
+        assertEquals(6 to 6, at(Step.HANG, Purpose.Update, ending = Ending.HANG))
+        // 上一步 of step 5: the accounts after all.
+        assertEquals(3 to 6, at(Step.ACCOUNTS, Purpose.Update))
+    }
+
+    @Test
+    fun `an update the server recorded as another account, the two screens left of six`() {
+        assertEquals(listOf(5 to 6, 6 to 6), listOf(Step.FACES, Step.HANG).map { at(it, Purpose.Update, throughAccounts = false, ending = Ending.HANG) })
+    }
+
+    @Test
+    fun `updated or withdrawn from the three choices, the count says what is left`() {
+        assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Get, ending = Ending.FACES) })
+        assertEquals(4 to 4, at(Step.CONFIRM, Purpose.Get, ending = Ending.CONFIRM))
+    }
+
+    @Test
+    fun `the day's limit, the length of the way that met it`() {
+        assertEquals(
+            listOf(3 to 6, 3 to 6, 3 to 4, 3 to 4, 3 to 4),
+            listOf(Purpose.Get, Purpose.Switch, Purpose.Update, Purpose.Withdraw, Purpose.Face("x")).map { at(Step.ACCOUNTS, it, dailyLimit = true) },
+        )
+    }
+
+    @Test
+    fun `an update goes past the accounts of a card that has one, not at the day's limit`() {
+        assertEquals(listOf(true, true), listOf(Purpose.Update, Purpose.Face("x")).map { skipsAccounts(it, status("alice")) })
+        assertEquals(listOf(false, false), listOf(Purpose.Update, Purpose.Face("x")).map { skipsAccounts(it, status(null)) })
+        assertEquals(false, skipsAccounts(Purpose.Update, status("alice", dailyLimit = true)))
+        assertEquals(listOf(false, false, false), listOf(Purpose.Get, Purpose.Switch, Purpose.Withdraw).map { skipsAccounts(it, status("alice")) })
+    }
+
+    @Test
+    fun `what the accounts open as, by what the cardholder came for`() {
+        val mode = { purpose: Purpose, status: Status -> accountsModeOf(purpose, messages.accountsView(status)) }
+        assertEquals(
+            listOf(AccountsMode.OPEN, AccountsMode.OPEN, AccountsMode.SWITCH, AccountsMode.WITHDRAW),
+            listOf(Purpose.Get, Purpose.Update, Purpose.Switch, Purpose.Withdraw).map { mode(it, status("alice")) },
+        )
+        // A card with no account: its field, whatever was pressed. The day's limit: its own screen.
+        for (purpose in listOf(Purpose.Switch, Purpose.Withdraw)) {
+            assertEquals(AccountsMode.OPEN, mode(purpose, status(null)))
+            assertEquals(AccountsMode.OPEN, mode(purpose, status("alice", dailyLimit = true)))
+        }
+    }
+
+    @Test
+    fun `where a card proof ends, by the list that is signed`() {
+        val ending = { row: Row, accounts: List<Pair<String, String>> -> messages.ending(CardProof.Consequence(accounts, listOf(row), "2026-11-16", ByteArray(0))) }
+        assertEquals(Ending.HANG, ending(row("first", "alice", null), listOf("threads" to "alice")))
+        assertEquals(Ending.HANG, ending(row("switch", "bob", "alice"), listOf("threads" to "bob")))
+        // Declared again after a withdrawal: the account is new to the card's page.
+        assertEquals(Ending.HANG, ending(row("refresh", "alice", null), listOf("threads" to "alice")))
+        assertEquals(Ending.FACES, ending(row("refresh", "alice", "alice"), listOf("threads" to "alice")))
+        assertEquals(Ending.CONFIRM, ending(row("withdraw", "alice", "alice"), emptyList()))
+    }
+
+    @Test
+    fun `where a card proof ends, by what the server recorded`() {
+        val alice = listOf("threads" to "alice")
+        val unchanged = row("refresh", "alice", "alice")
+        assertEquals(Ending.FACES, messages.ending(done(unchanged, listOf(Recorded("threads", "refresh", "alice", 1)), alice)))
+        assertEquals(Ending.HANG, messages.ending(done(unchanged, listOf(Recorded("threads", "switch", "alice", 1)), alice)))
+        // The answer's kinds cannot be read: as step 5 said.
+        assertEquals(Ending.FACES, messages.ending(done(unchanged, null, alice)))
+        assertEquals(Ending.HANG, messages.ending(done(row("first", "alice", null), null, alice)))
+        assertEquals(Ending.CONFIRM, messages.ending(done(row("withdraw", "alice", "alice"), null, emptyList())))
+    }
+}

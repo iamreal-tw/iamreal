@@ -13,7 +13,7 @@ import { after, before, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
 import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtml, firstMatch, faqCategories, faqLinks, faqQuestions, notOnPage, previewOf, readCopy, squash, testSiteCardAddress, testSiteFaqAnswer, unescapeHtml, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
+import { CARD_A, CARD_B, DECK_SCRIPT, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
 
 const REPO_DIR = join(WORKER_DIR, "..");
@@ -102,7 +102,7 @@ describe("the FAQ", () => {
       assert.deepEqual([...sections[i]!.matchAll(/<details class="question" id="([^"]*)"/g)].map((m) => m[1]), c.questions.map((q) => q.id), `${c.name}: its questions, in order`);
     });
     // Every link to a question that a copy file writes goes to one.
-    for (const file of readdirSync(COPY_DIR).filter((f) => f.endsWith(".md"))) {
+    for (const file of readdirSync(COPY_DIR, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"))) {
       for (const m of readFileSync(join(COPY_DIR, file), "utf8").matchAll(/\/faq#([A-Za-z0-9_-]+)/g)) assert.ok(ids.includes(m[1]!), `${file} links to /faq#${m[1]}, which is on the page`);
     }
 
@@ -497,6 +497,38 @@ describe("the demonstration's player", () => {
   });
 });
 
+describe("the script of the home page's deck of cards", () => {
+  test("/deck.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository, and nothing in it reaches another site, asks for anything or writes HTML", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    await worker.seen();
+    const res = await worker.fetch("/deck.js");
+    assert.deepEqual([res.status, res.headers.get("content-type")], [200, "text/javascript; charset=utf-8"]);
+    checkVisitorHeaders("/deck.js", res, { cache: "no-cache" });
+    const script = await res.text();
+    assert.equal(script, readFileSync(join(WORKER_DIR, "site", "deck.js"), "utf8"));
+    // Without its comments: no address, no request, no code made from text, no HTML written, no other page gone to, nothing kept.
+    const code = script.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const s of ["http", "fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "import", "eval", "Function(", "innerHTML", "location", "cookie", "localStorage"]) assert.ok(!code.includes(s), `deck.js has ${s}`);
+    // The one style it sets itself is where the card under the finger is; every other is a class of the style sheet's.
+    assert.deepEqual([...new Set(code.match(/\.style\b[.\w]*/g))], [".style.transform"]);
+    // What it looks for is what the home page has: the deck, its cards, the empty card, and the row at the end.
+    assert.deepEqual([...code.matchAll(/querySelector\("([^"]*)"\)/g)].map((m) => m[1]), [".fan", ".cards", ".next", ".end .row .cards"]);
+    assert.doesNotMatch(script, /[^\x00-\x7f]/, "ASCII only: Static Assets sends no charset on Cloudflare");
+    for (const method of ["POST", "PUT", "DELETE"]) assert.equal((await worker.fetch("/deck.js", { method })).status, 405, `${method} /deck.js`);
+    assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of these requests");
+  });
+
+  test("the home page loads it, after the counts' script, and no other page does", async () => {
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
+    const { page } = await getPage(worker, "/");
+    assert.deepEqual(page.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/deck.js"']);
+    assert.ok(page.includes(DECK_SCRIPT) && page.indexOf(DECK_SCRIPT) < page.indexOf("</head>"), "in the head, deferred, holding nothing");
+    for (const path of [`/p/${CARD_A}`, "/threads/@alice", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/feedback", "/nothing"]) {
+      assert.ok(!(await (await worker.fetch(path)).text()).includes("deck.js"), `${path} does not load /deck.js`);
+    }
+  });
+});
+
 describe("the counts' script", () => {
   test("/count.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository; its one request is to this origin's counts, and it reads no card proof device ID", async () => {
     await pagesWorld(worker, "2026-11-18", []);
@@ -776,7 +808,7 @@ describe("why a proof", () => {
     const page = await res.text();
     assert.equal(res.status, 200);
     checkVisitorHeaders("/why", res, { cache: "public, max-age=60", script: true });
-    const want = ["1. ", "2. ", "3. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
+    const want = ["1. ", "2. "].flatMap((heading) => codeBlocks(copySection("why.md", heading)).flatMap((b) => copyLines(b)));
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the button and the foot");
@@ -784,7 +816,8 @@ describe("why a proof", () => {
     // The page's name is its <h1>, the first line of section 1; the kicker of section 3 is an <h2>, and so is section 2's one sentence.
     assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("why.md", "1. ")[0]);
     const h2 = [...main.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => squash(visibleText(m[1]!)));
-    assert.deepEqual(h2, [squash(block("why.md", "2. ").join("")), squash(block("why.md", "3. ")[0]!)]);
+    assert.deepEqual(h2, [squash(block("why.md", "2. ")[0]!)]);
+    assert.ok(main.includes(`<p class="heading">${copyLines(block("why.md", "1. "))[1]}</p>`), "the heading of section 1, in one line");
     // One example post, its avatars and the grey bars of its accounts hidden from a screen reader; the question right under it.
     assert.equal(main.split('<figure class="post"').length - 1, 1);
     const post = main.slice(main.indexOf('<figure class="post"'), main.indexOf("</figure>", main.indexOf('<figure class="post"')));
@@ -797,10 +830,10 @@ describe("why a proof", () => {
     assert.equal(post.match(/<span class="who"/g)!.length, 3, "a grey bar for the account of each of the three comments");
     // The figure: told in one sentence, the drawing hidden; three threads of six comments, the small cards in one, three and five of them, faces only.
     const figure = main.slice(main.indexOf('<figure class="grow"'), main.indexOf("</figure>", main.indexOf('<figure class="grow"')));
-    assert.equal(firstMatch(/<p class="sr">([^<]*)<\/p>/, figure), block("why.md", "3. ", 1)[0]);
+    assert.equal(firstMatch(/<p class="sr">([^<]*)<\/p>/, figure), block("why.md", "2. ", 1)[0]);
     assert.match(figure, /<div class="threads" aria-hidden="true">/);
     const threads = figure.split('<div class="thread">').slice(1);
-    assert.deepEqual(threads.map((t) => firstMatch(/<p class="label">([^<]*)<\/p>/, t)), block("why.md", "3. ", 2).slice(0, 3));
+    assert.deepEqual(threads.map((t) => firstMatch(/<p class="label">([^<]*)<\/p>/, t)), block("why.md", "2. ", 2).slice(0, 3));
     assert.deepEqual(threads.map((t) => t.split("<li>").length - 1), [6, 6, 6]);
     assert.deepEqual(threads.map((t) => t.split("face-only").length - 1), [1, 3, 5]);
     // The same six accounts in each thread, an avatar of its own each: which comment has a card changes nothing of them.
@@ -816,6 +849,9 @@ describe("why a proof", () => {
     assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), ['<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']);
     // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).
     notOnPage(main, "過卡", "證明紀錄", "宣告", "一則「真心推薦」", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "共同基礎");
+    // What the heading of section 1 was, and the section of one sentence that stood between the two (2026-12-02).
+    notOnPage(main, "我們看得見聲量", "卻不一定看得清它的來源。", "我們需要可以驗證的資訊。");
+    assert.equal(main.split("<section").length - 1, 2, "two sections");
     const { title, site, summary } = previewOf("why.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.ok(copySection("why.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "why.md gives the <title>");

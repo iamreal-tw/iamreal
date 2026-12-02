@@ -72,7 +72,7 @@ internal fun homeView(
         main = if (stale && !paused) update else share,
         // 換一張卡面 is the first of the rows, after sharing when sharing is one of them (design/copy/app.md, "有島民證明時").
         rows = (if (paused) listOf(faces) else if (stale) listOf(share, faces) else listOf(faces, update)) + rest,
-        // As step 8 shares it: the link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
+        // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
         cardTold = app.say("home.card_told", "account" to account),
         page = page,

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The picture of step 6's demonstration (design/copy/card-proof.md, the
+/// The picture of the demonstration of hanging the link (design/copy/card-proof.md, the
 /// demonstrations; design/motion/README.md): five screens side by side, the
 /// app's own and four sketches of Threads drawn after
 /// design/copy/hang.md's, and a camera that goes over them. No library: the

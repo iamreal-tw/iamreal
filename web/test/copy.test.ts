@@ -44,7 +44,7 @@ const EXAMPLES: Record<string, string> = {
   // stops.daily_limit: the server's most records of one card a day (`card-state`'s `daily_limit`), as on both sites now.
   daily_limit: "3",
   today: "2026-11-16",
-  // done.recorded_on: the date of the record.
+  // confirm.dated: the date of the record.
   date: "2026-11-16",
   // hang.look: the link in the sentence.
   open_proof: "打開你的島民證明",
@@ -53,7 +53,7 @@ const EXAMPLES: Record<string, string> = {
   short_id: "7K2Q9FM4XD",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
-  steps: "8",
+  steps: "7",
   domain: SITE_DOMAIN,
   // done.share_text: the card's ordinal.
   ordinal: "128",
@@ -81,8 +81,6 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   "accounts.row_used_up": { switches_used: "5" },
   "confirm.uses_switch": { switches_left: "1" },
   "accounts.switch_limit": { switches_left: "3" },
-  // finish.switched: the account switched to, in the table of titles.
-  "finish.switched": { account: "@carol.tw" },
   // Step 5, a switch: the account switched to.
   "confirm.linked": { account: "@carol.tw" },
   "confirm.button_switch": { account: "@carol.tw" },

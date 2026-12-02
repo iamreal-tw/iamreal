@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 /// The screens over the card proof: the settings, the screen to choose
-/// the reminder's interval and time (from step 7 of the card proof or the
+/// the reminder's interval and time (from the home screen or the
 /// settings), and the feedback (from the settings, or 回報問題 of a card
 /// proof that stopped). What they show is `schedule`, `settings` and
 /// `feedback`; what their buttons do is here.
@@ -31,10 +31,8 @@ final class ReminderPages: ObservableObject {
         var kept: KeptProofs?
     }
 
-    /// Starts a card proof, the settings closed: 改成別的帳號 and 拿掉 @alice lead to it, as far as its step of the accounts.
-    var startCardProof: () -> Void = {}
-    /// Called once the island proof kept is forgotten: the card proof's screen drops what it shows of it.
-    var keptProofForgotten: () -> Void = {}
+    /// Starts a card proof, the settings closed: 改成別的帳號 and 拿掉 @alice, each with what it is for.
+    var startCardProof: (Intent) -> Void = { _ in }
 
     /// The screens on top of the card proof, the last one showing.
     @Published private(set) var pages: [Page] = []
@@ -69,16 +67,15 @@ final class ReminderPages: ObservableObject {
     }
 
     /// 改成別的帳號, 拿掉 @alice: a card proof, from the settings (#736, 定了的, 8 and 11).
-    func changeKeptProof() {
+    func changeKeptProof(_ intent: Intent) {
         guard deps.kept?.proof != nil else { return }
         close()
-        startCardProof()
+        startCardProof(intent)
     }
 
     /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.
     func forgetKeptProof() {
         deps.kept?.forget()
-        keptProofForgotten()
     }
 
     var serviceName: String { deps.serviceName }
@@ -217,7 +214,7 @@ final class SystemNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate
     private let appCopy: Copy
     /// "一週後再提醒我" was pressed on the notification.
     var snoozed: (() async -> Void)?
-    /// The notification was pressed: the app opens at step 1.
+    /// The notification was pressed: the app opens at the home screen.
     var opened: (() -> Void)?
 
     init(appCopy: Copy) {

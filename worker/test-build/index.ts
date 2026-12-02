@@ -138,6 +138,7 @@ const testEnv = (env: Env): Env => ({
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
+  ...(facesOverloaded && { FACES: overloadedNamespace(env.FACES) as Env["FACES"] }),
   ...(cardProofsSwitchOverloaded && { CARD_PROOFS_SWITCH: overloadedNamespace(env.CARD_PROOFS_SWITCH) as Env["CARD_PROOFS_SWITCH"] }),
 });
 
@@ -238,6 +239,9 @@ export class Faces extends DeployedFaces {
     this.#failWrites = fails;
   }
 }
+
+/** Whether every call to the object of the list of faces is turned away as overloaded, as the test chose (`PUT /__test/faces-overloaded`). */
+let facesOverloaded = false;
 
 /** Whether every call to the admin switch's object is turned away as overloaded, as the test chose (`PUT /__test/card-proofs-switch-overloaded`). */
 let cardProofsSwitchOverloaded = false;
@@ -841,6 +845,8 @@ export default {
    *   or with null none, written as `card-face` writes it but without a
    *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
    *   `before`, `after` or `false`, as the switch's.
+   *   `PUT /__test/faces-overloaded` with `true` or `false`: from now on
+   *   every call to that object is turned away as overloaded, or none is.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
    *   Access team domain's certs answer (test-build/target.ts), the keys the
    *   admin trusts (src/admin/access.ts). `GET` answers the addresses the
@@ -896,6 +902,10 @@ export default {
     }
     if (route === "PUT /__test/card-proofs-switch-overloaded") {
       cardProofsSwitchOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "PUT /__test/faces-overloaded") {
+      facesOverloaded = (await request.text()) === "true";
       return done();
     }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {

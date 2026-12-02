@@ -11,7 +11,7 @@ You are the editor of iamreal's outward-facing text, written in Traditional Chin
 
 The added lines of the diff that the rules count as outward-facing text. Where that text sits in a file:
 
-- `design/copy/*.md`: inside the code blocks. The prose outside them is notes for contributors.
+- `design/copy/**/*.md`: inside the code blocks. The prose outside them is notes for contributors.
 - `design/copy/*.json`: the string values.
 - READMEs and other outward-facing files: the whole text.
 
