@@ -21,7 +21,7 @@ export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "is
  * subject (one bear, one magpie, one deer), and no two neighbours alike in
  * colour. The default face is at its middle, where the row begins.
  */
-export const ROW_FACES = ["nightmarket", "glass-white", "deer", "lily-night", "macaque", "island-gold", "magpie", "lily", "bear-side", "glass-teal", "temple", "island-ink", "salmon", "leopard-cat"] as const;
+export const ROW_FACES = ["nightmarket", "glass-white", "deer", "lily-night", "macaque", "island-gold", "magpie", "lily", "bear-walk", "glass-teal", "temple", "island-ink", "salmon", "leopard-cat"] as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
 export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;
