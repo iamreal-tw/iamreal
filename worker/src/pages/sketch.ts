@@ -38,6 +38,30 @@ export interface Profile {
   edit?: string;
 }
 
+/** How many colours an avatar of a thread can have (site/pages.css, .avatar.a1 to .a10). */
+export const AVATARS = 10;
+
+/**
+ * A drawn avatar: a circle with the shape of a person in it, no face
+ * (design/DESIGN.md, 插圖). With no `n` the grey one, of an account drawn by
+ * itself; with `n` the `n`th of the ten colours an account of a thread has
+ * (from 0, counted round; the style sheet's classes count from 1). Which
+ * colour an account has says nothing of the account. Hidden from a screen
+ * reader, as everything drawn is.
+ */
+export const avatar = (n?: number): Html => html`<span class="avatar${n === undefined ? "" : ` a${(n % AVATARS) + 1}`}" aria-hidden="true"></span>`;
+
+/**
+ * The avatar of the `i`th account of a thread's comments: three on from the
+ * one before, so that no two of nine comments have the same one, and none of
+ * them the author's (AUTHOR_AVATAR): a comment with the author's avatar
+ * would read as the author answering their own post.
+ */
+export const commentAvatar = (i: number): Html => avatar(i * 3 + 1);
+
+/** The avatar of the author of an example post. */
+export const AUTHOR_AVATAR = 8;
+
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {
   const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}"><span class="link-icon"></span>${p.link.marked === true ? html`<mark>${p.link.address}</mark>` : p.link.address}</p>

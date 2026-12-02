@@ -10,11 +10,12 @@
 //   cd ../web && IAMREAL_BB=<bb 6.0.0> node --experimental-strip-types test/app-backend.ts \
 //     first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts
 //
-// Needs: an emulator that is running (android/README.md, "模擬器"), and
-// ANDROID_HOME and JAVA_HOME as for the build. This file reads what
-// app-backend.ts wrote (web/test-output/app/backend.json) and talks HTTP; it
-// uses no code of web/ or worker/. A phone on a cable is never given a
-// command: every adb command names the emulator (emulator.ts).
+// Needs: an emulator that is running (android/README.md, "模擬器"; ANDROID_SERIAL
+// names it when several are), and ANDROID_HOME and JAVA_HOME as for the
+// build. This file reads what app-backend.ts wrote
+// (web/test-output/app/backend.json) and talks HTTP; it uses no code of web/
+// or worker/. A phone on a cable is never given a command: every adb command
+// names the emulator (emulator.ts).
 //
 // 1. Reads backend.json: where the back end listens, the issuer keys, the
 //    card (its certificates, its key, its PIN).

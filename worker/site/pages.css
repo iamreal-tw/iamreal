@@ -91,6 +91,26 @@
   --mark-light-card: #D94A72;
   --mark-light-chip: #1B1B1F;
   --mark-light-island: #F4F1EA;
+  --avatar-1: #D9A441;
+  --avatar-1-light: #F1D48A;
+  --avatar-2: #4C5FA8;
+  --avatar-2-light: #9AA7DD;
+  --avatar-3: #6F9A5B;
+  --avatar-3-light: #BBD4A2;
+  --avatar-4: #9C7BC0;
+  --avatar-4-light: #D9C8EA;
+  --avatar-5: #5BA7D1;
+  --avatar-5-light: #C3E2F3;
+  --avatar-6: #E08757;
+  --avatar-6-light: #F4C5A6;
+  --avatar-7: #5F6B7A;
+  --avatar-7-light: #B4BDC8;
+  --avatar-8: #A8795A;
+  --avatar-8-light: #E6D2BF;
+  --avatar-9: #8A8F3C;
+  --avatar-9-light: #D9DCA6;
+  --avatar-10: #4A4A4A;
+  --avatar-10-light: #B0B0B0;
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -717,6 +737,88 @@ body.proof_log .download a + a {
   overflow-wrap: anywhere;
 }
 
+/* A drawn avatar (design/DESIGN.md, 插圖): a circle with the shape of a person in it, a head over shoulders, no
+   face. Grey where one account is drawn by itself (the profiles, @alice); in a thread each account has a colour of
+   its own, the person in it and a lighter one behind (sketch.ts, `avatar`): ten of them, none the red of what can be
+   pressed nor the blue-green of the card. Which colour an account has says nothing of it: an account with a card and
+   one without are drawn from the same ten. */
+.avatar {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-10-light) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-10-light) 0 98%, transparent 100%),
+    var(--line);
+}
+
+.avatar.a1 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-1) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-1) 0 98%, transparent 100%),
+    var(--avatar-1-light);
+}
+
+.avatar.a2 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-2) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-2) 0 98%, transparent 100%),
+    var(--avatar-2-light);
+}
+
+.avatar.a3 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-3) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-3) 0 98%, transparent 100%),
+    var(--avatar-3-light);
+}
+
+.avatar.a4 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-4) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-4) 0 98%, transparent 100%),
+    var(--avatar-4-light);
+}
+
+.avatar.a5 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-5) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-5) 0 98%, transparent 100%),
+    var(--avatar-5-light);
+}
+
+.avatar.a6 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-6) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-6) 0 98%, transparent 100%),
+    var(--avatar-6-light);
+}
+
+.avatar.a7 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-7) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-7) 0 98%, transparent 100%),
+    var(--avatar-7-light);
+}
+
+.avatar.a8 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-8) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-8) 0 98%, transparent 100%),
+    var(--avatar-8-light);
+}
+
+.avatar.a9 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-9) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-9) 0 98%, transparent 100%),
+    var(--avatar-9-light);
+}
+
+.avatar.a10 {
+  background:
+    radial-gradient(circle at 50% 39%, var(--avatar-10) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--avatar-10) 0 98%, transparent 100%),
+    var(--avatar-10-light);
+}
+
 /* Steps and a row of actions; the home page and the page of hanging a proof (hang.md) each set their own below. */
 .actions {
   display: flex;
@@ -1122,33 +1224,41 @@ body.home .card-phone .phone {
 body.home .card-phone .phone i {
   position: absolute;
   top: 50%;
-  left: 7px;
-  width: 12px;
-  height: 18px;
-  margin-top: -9px;
+  left: 4px;
+  width: 9px;
+  height: 14px;
+  margin-top: -7px;
   border: 2px solid var(--ink);
   border-width: 0 2px 0 0;
   border-radius: 0 50% 50% 0;
 }
 
 body.home .card-phone .phone i + i {
-  left: 10px;
-  width: 16px;
-  height: 28px;
-  margin-top: -14px;
+  left: 6px;
+  width: 13px;
+  height: 26px;
+  margin-top: -13px;
 }
 
-/* 2: the box with @alice in it, and a caret that does not blink. */
-body.home .field {
-  gap: 2px;
+body.home .card-phone .phone i + i + i {
+  left: 8px;
+  width: 17px;
+  height: 38px;
+  margin-top: -19px;
+}
+
+/* 2: one whole box with @alice in it, and after it a caret that does not blink. */
+body.home .field .box {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 body.home .field .typed {
-  padding: 8px 4px 8px 14px;
-  border: 2px solid var(--ink);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-  background: var(--bg);
   font-family: var(--font-body);
   font-size: 18px;
   line-height: 1.3;
@@ -1157,13 +1267,9 @@ body.home .field .typed {
 }
 
 body.home .field .caret {
-  align-self: stretch;
-  width: 14px;
-  margin: 31px 0;
-  border: 2px solid var(--ink);
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-  background: linear-gradient(to right, var(--ink) 0 2px, var(--bg) 2px) no-repeat 0 50% / 100% 60%, var(--bg);
+  width: 2px;
+  height: 22px;
+  background: var(--ink);
 }
 
 /* 3: an avatar, @alice, and the link framed in raspberry red. */
@@ -1179,7 +1285,6 @@ body.home .holder .avatar {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--line);
   align-self: center;
 }
 
@@ -1242,13 +1347,12 @@ body.home .post {
   background: var(--bg);
 }
 
-/* Every avatar the same plain circle (design/DESIGN.md, 插圖). */
+/* Each avatar a person of its own colour (.avatar, above). */
 body.home .post .avatar {
   flex: none;
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.home .op {
@@ -1276,15 +1380,37 @@ body.home .post .rest {
   color: var(--mute);
 }
 
-/* A comment: its avatar, a grey bar for its account, its words; beside three of them a small card with no words. The
+/* A comment, laid out as a thread's are: its avatar at the left, and beside it a grey bar for its account, its words
+   and a row of small outlines where a thread has its actions; beside three of them a small card with no words. The
    others are not drawn any other way (design/DESIGN.md, 插圖). */
 body.home .replies li {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 58px;
-  padding: 8px 0;
+  gap: 12px;
+  padding: 12px 0 10px;
   border-top: 1px solid var(--line);
+}
+
+body.home .replies .avatar {
+  align-self: start;
+  width: 32px;
+  height: 32px;
+}
+
+body.home .replies .acts {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+
+body.home .replies .acts svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--dot);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 body.home .replies li > div {
@@ -1294,9 +1420,9 @@ body.home .replies li > div {
 
 body.home .replies .who {
   display: block;
-  width: 48px;
-  height: 6px;
-  margin-bottom: 6px;
+  width: 64px;
+  height: 7px;
+  margin: 3px 0 7px;
   border-radius: 3px;
   background: var(--line);
 }
@@ -1458,14 +1584,37 @@ body.home .end .row .proof-card {
     height: 50px;
   }
 
+  body.home .card-phone .phone i {
+    left: 3px;
+    width: 6px;
+    height: 10px;
+    margin-top: -5px;
+  }
+
+  body.home .card-phone .phone i + i {
+    left: 4px;
+    width: 10px;
+    height: 20px;
+    margin-top: -10px;
+  }
+
+  body.home .card-phone .phone i + i + i {
+    left: 5px;
+    width: 14px;
+    height: 30px;
+    margin-top: -15px;
+  }
+
+  body.home .field .box {
+    padding: 6px 9px;
+  }
+
   body.home .field .typed {
-    padding: 6px 2px 6px 8px;
     font-size: 16px;
   }
 
   body.home .field .caret {
-    width: 8px;
-    margin: 22px 0;
+    height: 19px;
   }
 
   body.home .holder .link {
@@ -2356,7 +2505,6 @@ body.hang .shot .avatar {
   flex: none;
   width: 64px;
   height: 64px;
-  background: var(--line);
   border-radius: 50%;
 }
 
@@ -3293,7 +3441,6 @@ body.home .profile .avatar {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.check .profile .bio,
@@ -3795,8 +3942,8 @@ body.why-page .why .heading {
   font-size: min(var(--size-heading), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 12.3));
 }
 
-/* The example post (DESIGN.md, 插圖): a white panel in a thin frame; a plain grey circle for each avatar, a grey bar for
-   each comment's account. */
+/* The example post (DESIGN.md, 插圖): a white panel in a thin frame; an avatar of its own for each account (.avatar), a grey
+   bar for each comment's account. */
 body.why-page .post {
   padding: 20px 22px 16px;
   border: 1px solid var(--line);
@@ -3809,7 +3956,6 @@ body.why-page .post .avatar {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.why-page .post .op {
@@ -3925,7 +4071,6 @@ body.why-page .thread .avatar {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.why-page .thread .bar {

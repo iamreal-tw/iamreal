@@ -689,8 +689,14 @@ describe("the home page", () => {
       const [, ordinalLine, checked, , , account] = copyLines(block("home.md", "現在有幾張", n));
       assert.ok(fan.includes(proofCard({ account: account!.slice(1), checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: Number(/\d+/.exec(ordinalLine!)![0]) }).text), `the fan has the card of ${account}`);
     }
-    // The thread: every comment the same, a small card the only difference (design/DESIGN.md, 插圖).
-    const comments = [...homeSection(page, "reason").matchAll(/<li><span class="avatar"><\/span><div><span class="who"><\/span><p>([^<]*)<\/p><\/div>(.*?)<\/li>/gs)];
+    // The thread: an avatar of its own for every comment, and then every comment the same, a small card the only difference (design/DESIGN.md, 插圖).
+    const comments = [...homeSection(page, "reason").matchAll(/<li><span class="avatar a(\d+)" aria-hidden="true"><\/span><div><span class="who"><\/span><p>([^<]*)<\/p><span class="acts">(?:<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="[^"]*"\/><\/svg>){4}<\/span><\/div>(.*?)<\/li>/gs)].map((c) => [c[0], c[2]!, c[3]!, c[1]!] as const);
+    // Which avatar a comment has goes by where it is in the thread, never by its card: neighbours differ, and those with a card have no avatars of their own.
+    const avatars = comments.map((c) => Number(c[3]));
+    assert.equal(new Set(avatars).size, avatars.length, "no two comments have the same avatar");
+    const author = Number(/<div class="op"><span class="avatar a(\d+)"/.exec(homeSection(page, "reason"))?.[1]);
+    assert.ok(author >= 1 && !avatars.includes(author), "and none has the author's: no comment reads as the author's own");
+    for (const c of comments) assert.equal(c[0].replace(cardFace().text, "").replace(/a\d+"/, 'aN"').replace(c[1], ""), comments[0]![0].replace(/a\d+"/, 'aN"').replace(comments[0]![1], ""), "a comment with a card is drawn as one without, but for the card");
     assert.deepEqual(
       comments.map((c) => c[1]),
       block("home.md", "為什麼", 3),
@@ -702,6 +708,13 @@ describe("the home page", () => {
     assert.ok(copySection("home.md", "為什麼").includes("旁邊有小卡的是第 3、6、9 則"));
     const row = homeSection(page, "end");
     assert.ok(row.split(cardFace().text).length - 1 >= 8, "a row of cards with no words");
+    // The steps' drawings: three arcs on the phone, one whole box about @alice and its caret, the example account's grey avatar, as on the first screen.
+    const steps = homeSection(page, "get");
+    assert.ok(steps.includes('<span class="phone"><i></i><i></i><i></i></span>'));
+    assert.ok(steps.includes('<span class="box"><span class="typed">@alice</span><i class="caret"></i></span>'));
+    // @alice, drawn by itself, has the grey avatar in both places: no colour of a thread's.
+    assert.ok(homeSection(page, "hero").includes('<span class="avatar"></span>'));
+    assert.ok(steps.includes('<span class="avatar" aria-hidden="true"></span><b>@alice</b>'));
   });
 
   test("outside 常見問題, the home page has none of the words GLOSSARY.md keeps off it", async () => {
