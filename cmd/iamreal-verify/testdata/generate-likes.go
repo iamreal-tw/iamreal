@@ -1,11 +1,11 @@
 //go:build ignore
 
-// Writes the end-to-end test data of the ballot log mode, ballots/: a CRL
-// archive signed by throwaway issuer keys, and a test ballot log of 2026-12
-// whose ballots carry real proofs against the roots of those CRLs, with its
-// result file. Run from the repository root:
+// Writes the end-to-end test data of the like log mode, likes/: a CRL
+// archive signed by throwaway issuer keys, and the test like logs of two
+// faces whose likes carry real proofs against the roots of those CRLs,
+// with their like counts file. Run from the repository root:
 //
-//	go run ./cmd/iamreal-verify/testdata/generate-ballots.go -bb <bb> -crs <dir>
+//	go run ./cmd/iamreal-verify/testdata/generate-likes.go -bb <bb> -crs <dir>
 //
 // The CRS directory needs the 2^18-point bn254_g1.dat that bb prove reads.
 // Each run makes new keys, so every file changes. The private keys are not
@@ -30,6 +30,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
@@ -39,8 +41,10 @@ import (
 
 const (
 	testdata = "cmd/iamreal-verify/testdata"
-	dir      = testdata + "/ballots"
-	month    = "2026-12"
+	dir      = testdata + "/likes"
+	// countDate is the date of the like counts file: the recent cards are
+	// those with a like dated 2026-12-14 or later.
+	countDate = "2027-01-12"
 )
 
 // The circuit of each issuer key (spec/record.md, "Accepted circuits").
@@ -61,32 +65,34 @@ var crls = []crlSpec{
 	{"G3-2026122005.crl", "G3", 2026122005, time.Date(2026, 12, 19, 21, 11, 40, 0, time.UTC)},
 }
 
-// ballotSpec is one ballot, in the order the server received them; crl is
-// the index into crls of the CRL whose root it uses, which is also its
+// likeSpec is one like, in the order the server received them; crl is the
+// index into crls of the CRL whose root it uses, which is also its
 // issuer's.
-type ballotSpec struct {
+type likeSpec struct {
 	face string
 	date string
 	crl  int
 }
 
-// Card X (G2) votes for blue-magpie, then changes to leopard-cat; card Y
-// (G3) votes for leopard-cat, then for blue-magpie on 2026-12-25, more than
-// 3 days after B: that ballot is invalid with `root`, and Y's first ballot
-// counts. The count: leopard-cat 2, two cards.
-var ballots = []ballotSpec{
+// Card X (G2) likes blue-magpie on 2026-12-10 and again on 2026-12-12, both
+// before the 30 dates; card Y (G3) likes leopard-cat on 2026-12-20, then
+// blue-magpie on 2026-12-25, more than 3 days after B (invalid with
+// `root`), then blue-magpie again on 2026-12-20, a challenge of an earlier
+// date sent later.
+var likes = []likeSpec{
 	{"blue-magpie", "2026-12-10", 0},
 	{"leopard-cat", "2026-12-20", 1},
-	{"leopard-cat", "2026-12-12", 0},
+	{"blue-magpie", "2026-12-12", 0},
 	{"blue-magpie", "2026-12-25", 1},
+	{"blue-magpie", "2026-12-20", 1},
 }
 
-// The count of the ballots above, written out: the result file's faces
-// and cards.
-const (
-	countFaces = `[{"face":"leopard-cat","votes":2}]`
-	countCards = 2
-)
+// The count of the likes above on countDate, written out: the cards and
+// the recent cards of each face in the like counts file.
+var counted = map[string][2]int{
+	"blue-magpie": {2, 1}, // X and Y; only Y recent
+	"leopard-cat": {1, 1}, // Y
+}
 
 func main() {
 	bb := flag.String("bb", "", "bb 6.0.0")
@@ -101,11 +107,16 @@ func main() {
 	if fi, err := os.Stat(*bb); err != nil || !fi.Mode().IsRegular() {
 		log.Fatalf("bb %q is not a file (see the message of circuits/find-bb.sh)", *bb)
 	}
-	vs, err := verifier.ParseVoteMonth(verifier.Test, month)
-	if err != nil {
-		log.Fatal(err)
+	scopes := map[string]verifier.LikeScope{}
+	for _, l := range likes {
+		ls, err := verifier.NewLikeScope(verifier.Test, l.face)
+		if err != nil {
+			log.Fatal(err)
+		}
+		scopes[l.face] = ls
 	}
-	if work, err = os.MkdirTemp("", "iamreal-ballots-"); err != nil {
+	var err error
+	if work, err = os.MkdirTemp("", "iamreal-likes-"); err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(work)
@@ -174,12 +185,13 @@ func main() {
 	}
 	write(filepath.Join(archive, crl.IndexFileName), crl.FormatIndex(lines))
 
-	// The proofs, by make-proofs.mjs: a record with a face is a ballot.
+	// The proofs, by make-proofs.mjs: a record with like set is a like.
 	type inRecord struct {
 		Circuit   string   `json:"circuit"`
 		Issuer    string   `json:"issuer"`
 		Accounts  []string `json:"accounts"`
-		Face      string   `json:"face"`
+		Like      bool     `json:"like"`
+		Scope     string   `json:"scope"`
 		Challenge string   `json:"challenge"`
 		Revoked   []string `json:"revoked"`
 	}
@@ -188,11 +200,10 @@ func main() {
 		KeyPEM string `json:"key_pem"`
 	}
 	in := struct {
-		Scope   string                       `json:"scope"`
 		Issuers map[string]inIssuer          `json:"issuers"`
 		Cards   map[string]map[string]string `json:"cards"`
 		Records []inRecord                   `json:"records"`
-	}{Scope: vs.String, Issuers: map[string]inIssuer{}, Cards: map[string]map[string]string{}}
+	}{Issuers: map[string]inIssuer{}, Cards: map[string]map[string]string{}}
 	for name, k := range keys {
 		p8, err := x509.MarshalPKCS8PrivateKey(k)
 		if err != nil {
@@ -201,13 +212,13 @@ func main() {
 		in.Issuers[name] = inIssuer{k.N.BitLen(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))}
 		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name])}
 	}
-	for _, b := range ballots {
-		issuer := crls[b.crl].issuer
+	for _, l := range likes {
+		issuer := crls[l.crl].issuer
 		var rev []string
-		for _, s := range revoked[b.crl] {
+		for _, s := range revoked[l.crl] {
 			rev = append(rev, hex.EncodeToString(s))
 		}
-		in.Records = append(in.Records, inRecord{circuits[issuer], issuer, []string{}, b.face, challenge(b.date), rev})
+		in.Records = append(in.Records, inRecord{circuits[issuer], issuer, []string{}, true, scopes[l.face].String, challenge(l.date), rev})
 	}
 	j, _ := json.Marshal(in)
 	write(filepath.Join(work, "input.json"), j)
@@ -232,13 +243,13 @@ func main() {
 		fatal(err)
 	}
 
-	// The ballots, in the order received.
-	var received []*verifier.Ballot
-	for i, spec := range ballots {
+	// The likes of each face, in the order received.
+	received := map[string][]*verifier.Like{}
+	for i, spec := range likes {
 		o := out.Records[i]
 		// The reference tree of circuits/ and crl/ agree on the root.
 		if o.SMTRoot != roots[spec.crl] {
-			fatalf("ballot %d: root %s from circuits/, %s from crl/", i+1, o.SMTRoot, roots[spec.crl])
+			fatalf("like %d: root %s from circuits/, %s from crl/", i+1, o.SMTRoot, roots[spec.crl])
 		}
 		n, ok := new(big.Int).SetString(o.Nullifier, 16)
 		if !ok {
@@ -259,31 +270,45 @@ func main() {
 				vk = c.VKSHA256
 			}
 		}
-		bl := &verifier.Ballot{
-			ScopeString: vs.String, ScopedID: verifier.ScopedIDText(f), Face: spec.face,
+		ls := scopes[spec.face]
+		l := &verifier.Like{
+			ScopeString: ls.String, ScopedID: verifier.ScopedIDText(f),
 			Challenge: in.Records[i].Challenge, Issuer: issuer, SMTRoot: o.SMTRoot,
 			Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
 		}
-		// make-proofs.mjs and verifier/ agree on the ballot code.
-		if o.Code != bl.Code() {
-			fatalf("ballot %d: ballot code %s from make-proofs.mjs, %s from verifier/", i+1, o.Code, bl.Code())
+		// make-proofs.mjs and verifier/ agree on the like code.
+		if o.Code != l.Code() {
+			fatalf("like %d: like code %s from make-proofs.mjs, %s from verifier/", i+1, o.Code, l.Code())
 		}
-		if _, err := verifier.ParseBallotLine(bl.Line(), vs); err != nil {
-			fatalf("ballot %d is not well formed: %v", i+1, err)
+		if _, err := verifier.ParseLikeLine(l.Line(), ls); err != nil {
+			fatalf("like %d is not well formed: %v", i+1, err)
 		}
-		received = append(received, bl)
+		received[spec.face] = append(received[spec.face], l)
 	}
-	// The ballot log directory: one file, and the result file with the
-	// count written out above.
-	files := prooflog.BallotLogFiles(prooflog.SortBallots(received))
-	if len(files) != 1 {
-		fatal("one file expected")
+	// The directory of each like log: one file. The like counts file,
+	// with the numbers written out above, in the order of the scope
+	// strings, which for these two faces is the order of the face IDs.
+	var faces []string
+	for face := range received {
+		faces = append(faces, face)
 	}
-	write(filepath.Join(logDir, files[0].Name), files[0].Data)
-	sum := sha256.Sum256(files[0].Data)
-	result := fmt.Sprintf(`{"scope_string":"%s","ballots":%d,"cards":%d,"faces":%s,"files":[{"name":"%s","sha256":"%s"}]}`+"\n",
-		vs.String, len(received), countCards, countFaces, files[0].Name, hex.EncodeToString(sum[:]))
-	write(filepath.Join(logDir, prooflog.BallotResultFileName), []byte(result))
+	sort.Strings(faces)
+	var entries []string
+	for _, face := range faces {
+		files := prooflog.LikeLogFiles(prooflog.SortLikes(received[face]))
+		if len(files) != 1 {
+			fatal("one file expected")
+		}
+		if err := os.MkdirAll(filepath.Join(logDir, face), 0o755); err != nil {
+			fatal(err)
+		}
+		write(filepath.Join(logDir, face, files[0].Name), files[0].Data)
+		sum := sha256.Sum256(files[0].Data)
+		entries = append(entries, fmt.Sprintf(`{"scope_string":"%s","likes":%d,"cards":%d,"recent":%d,"files":[{"name":"%s","sha256":"%s"}]}`,
+			scopes[face].String, len(received[face]), counted[face][0], counted[face][1], files[0].Name, hex.EncodeToString(sum[:])))
+	}
+	counts := `{"date":"` + countDate + `","days":30,"faces":[` + strings.Join(entries, ",") + "]}\n"
+	write(filepath.Join(logDir, prooflog.LikeCountsFileName), []byte(counts))
 	write(filepath.Join(dir, "circuits-commit"), []byte(out.Commit+"\n"))
 	fmt.Fprintf(os.Stderr, "roots: A %s, B %s\n", roots[0], roots[1])
 }
