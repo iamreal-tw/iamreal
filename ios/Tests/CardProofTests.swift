@@ -41,6 +41,8 @@ final class CardProofTests: XCTestCase {
     private var pagesAsked: [String] = []
     /// What every model of a test asked the server of choosing a face (RecordingFaces), in order.
     private var facesAsked: [String] = []
+    /// Done once, as the next face is being chosen: before the server has its `card-face`.
+    private var whileChoosing: (() -> Void)?
     private var deviceIDStored: String?
     /// The record bodies every model of a test sent.
     private var submitted: [Data] = []
@@ -549,7 +551,10 @@ final class CardProofTests: XCTestCase {
             try await press(name, in: model)
             try await until("the preview") { model.screen.faces?.loading == false }
             XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, before, "a tap only previews")
+            // The reminder's notification pressed meanwhile: the note waits, and the face is chosen.
+            whileChoosing = { model.openedFromReminder() }
             try await press("用這一張", in: model)
+            XCTAssertNil(whileChoosing)
             XCTAssertEqual(model.screen.faces?.kind, .yours)
             XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.dropFirst(before), ["card-face \(code)"])
             XCTAssertEqual(model.screen.faces?.caption, "\(name)\u{3000}島民證明提供")
@@ -1494,7 +1499,13 @@ final class CardProofTests: XCTestCase {
             minApp: { [unowned self] _, _ in self.minApp ?? minApp },
             storePage: storePage,
             kept: keeping ? KeptProofs(store: keptStore, backend: RecordingPages(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in self.pagesAsked.append($0) }) : nil,
-            faces: RecordingFaces(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in self.facesAsked.append($0) }))
+            faces: RecordingFaces(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in
+                self.facesAsked.append($0)
+                if $0.hasPrefix("card-face"), let once = self.whileChoosing {
+                    self.whileChoosing = nil
+                    once()
+                }
+            }))
         if opened { model.open() }
         return model
     }
