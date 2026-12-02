@@ -57,7 +57,6 @@ const DECK = [
   { account: "erin_w", ordinal: 124 },
   { account: "frank", ordinal: 123 },
   { account: "grace.lin", ordinal: 122 },
-  { account: "heidi", ordinal: 121 },
 ] as const;
 
 /** The comments of 為什麼, in their order; `card` for the three with a small card beside them (home.md). */

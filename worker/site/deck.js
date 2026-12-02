@@ -2,15 +2,14 @@
 // (design/copy/home.md). Without this script the deck is three cards fanned
 // out and the row is slid with a finger all the same.
 //
-// The deck: every card has a place and an angle of its own (the style sheet's,
-// by its place in the deck) and stays there. The top one is dragged left or
-// right and, let go far enough, flies off; the cards under it do not move, and
-// one more shows at its own place. A card thrown does not come back. Under the
+// The deck: every card has its place and angle (the style sheet's, by its
+// place in the deck) and stays there, and none changes size. The top one is
+// dragged left or right and, let go far enough, flies off; the cards under it
+// do not move, and the edge of one it hid shows. A card thrown does not come back. Under the
 // last one is the empty card with the button.
 "use strict";
 (() => {
   const THROW_PX = 70;
-  const SHOWN = 3;
 
   const fan = document.querySelector(".fan");
   const box = fan && fan.querySelector(".cards");
@@ -20,10 +19,8 @@
     const lay = () => {
       cards.forEach((card, i) => {
         card.classList.toggle("gone", i < top);
-        card.classList.toggle("under", i >= top + SHOWN);
         card.classList.toggle("top", i === top);
       });
-      fan.classList.toggle("near", top > cards.length - SHOWN);
       fan.classList.toggle("empty", top >= cards.length);
     };
     fan.classList.add("deck");
