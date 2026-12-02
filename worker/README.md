@@ -1391,7 +1391,7 @@ Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根�
 
 | 測試要做的事 | 用法 |
 |---|---|
-| 送 HTTP 請求 | `worker.fetch("/路徑")`，或對 `worker.url` 用一般的 `fetch` |
+| 送 HTTP 請求 | `worker.fetch("/路徑")`：每個請求開一條新的連線，不重用 workerd 可能已經關掉的連線（[#809](https://github.com/iamreal-tw/iamreal/issues/809)）。轉址到同一個 origin 時，照 `fetch` 的規則跟過去；轉址到別的 origin 時丟出錯誤，要帶 `redirect: "manual"` 才會收到 `3xx` 的回應。Worker 沒有接住的例外，也在這裡丟出。也可以對 `worker.url` 用一般的 `fetch` |
 | 觸發排程 | `worker.runSchedule()`，回傳 `outcome`（`ok` 或 `exception`） |
 | 讀 R2 的模擬裡寫出來的檔案 | `worker.files("crl/")`：檔名、內容、`Cache-Control`、寫入時間；清冊差異檔也在裡面（`crl/patches/`），只要原檔和索引時濾掉 |
 | 調時鐘 | `worker.setClock(new Date("…"))` |
