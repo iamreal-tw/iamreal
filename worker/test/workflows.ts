@@ -23,7 +23,7 @@
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, and the one job each of
 // checks-ios.yml, checks-circuits.yml and rerun-ios.yml (the only one whose
-// token can write), must be exactly the ones written here.
+// GITHUB_TOKEN can write), must be exactly the ones written here.
 //
 // What it is not: a replacement for reading every line of a change to
 // these files, which CONTRIBUTING.md requires. It does not see:
@@ -1256,8 +1256,8 @@ export const CACHE_JOBS: YamlMap = {
  *   package (play-upload.sh). Each secret is in the env of the one step that
  *   uses it.
  *
- * Its token reads the code only, like every workflow's (`permissions`), and
- * it has no cache (`cache-mode: none`).
+ * Its token reads the code only, like every other workflow's but
+ * rerun-ios.yml's (`permissions`), and it has no cache (`cache-mode: none`).
  */
 export const UPLOAD_ANDROID_WORKFLOW = "upload-android.yml";
 export const UPLOAD_ANDROID_TEST_WORKFLOW = "upload-android-test.yml";
@@ -1846,7 +1846,7 @@ export const PR_DESCRIPTION_JOBS: YamlMap = {
 /**
  * The workflow that runs the iOS check again, once, when GitHub gave its job
  * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
- * and the one job with a token that can write (`actions: write`, which the
+ * and the one job whose GITHUB_TOKEN can write (`actions: write`, which the
  * API of a re-run needs). That token can also approve, cancel and delete
  * runs, delete caches and artifacts, and start the workflows started by
  * hand, so what runs with it is written here:

@@ -1928,7 +1928,7 @@ for (const [name, { changes, problem }] of Object.entries(PD_CHANGES)) {
   });
 }
 
-// The workflow that runs the iOS check again (rerun-ios.yml, #869): the only one with a token that can write, so what
+// The workflow that runs the iOS check again (rerun-ios.yml, #869): the only one whose GITHUB_TOKEN can write, so what
 // would let it run a pull request's code, hold more, start on something else or run again without end is turned away.
 const RI = "rerun-ios.yml";
 const RI_JOBS_PROBLEM = /^rerun-ios\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;

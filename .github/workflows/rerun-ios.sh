@@ -14,8 +14,12 @@
 # 2. every job of it was cancelled and was on no runner (runner_id 0). A job
 #    that failed was on one;
 # 3. no newer run of checks-ios.yml is there for the same branch of the same
-#    repository: both are in one concurrency group, and the older one, run
-#    again, would cancel the newer.
+#    repository. The runs of one pull request are in one concurrency group,
+#    and the older one, run again, would cancel the newer. The branch stands
+#    for the pull request, whose number the API leaves out of some runs: two
+#    pull requests from one branch count as one, and the older run is then
+#    left as it is. A push in the seconds between this and the re-run is not
+#    seen: the newer run may be cancelled, and is then run again by hand.
 # Otherwise it says why not and changes nothing. A run at its second attempt
 # is never run again, so there is no loop.
 #
@@ -23,7 +27,8 @@
 # "Re-run a workflow",
 # https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-workflow);
 # it goes to curl through a pipe, as its header file (--header @-), never on
-# a command line. GITHUB_API_URL and GITHUB_REPOSITORY are the runner's. curl
+# a command line. GitHub's answer to a re-run it refuses goes to stderr,
+# indented. GITHUB_API_URL and GITHUB_REPOSITORY are the runner's. curl
 # and jq are the runner's. The branch's name, which whoever opened the pull
 # request chose, stays inside jq: it is never printed or put into a command
 # or an address.
@@ -36,10 +41,15 @@ fi
 id=$1
 actions="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions"
 
-# api <curl's arguments>: one call. curl tries again by itself what may pass (a timeout, a 5xx), 3 times at most.
+# api <curl's arguments>: one call.
 api() {
   printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
-    curl --silent --show-error --fail --retry 3 --max-time 30 --header @- --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "$@"
+    curl --silent --show-error --max-time 30 --header @- --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' "$@"
+}
+# read_api <address>: what GitHub answers, which is not nothing. curl tries again by itself what may pass (a timeout, a 5xx), 3 times at most.
+read_api() {
+  local answer
+  answer=$(api --fail --retry 3 "$1") && [ -n "$answer" ] && printf '%s' "$answer"
 }
 stop() {
   echo "::error::$1"
@@ -51,21 +61,25 @@ leave() {
 }
 
 # 1. The run.
-run=$(api "$actions/runs/$id") || stop "could not read run $id from GitHub"
+run=$(read_api "$actions/runs/$id") || stop "could not read run $id from GitHub"
 first=$(printf '%s' "$run" | jq --raw-output 'if .id == null then error("no run") else .path == ".github/workflows/checks-ios.yml" and .event == "pull_request" and .run_attempt == 1 and .status == "completed" and .conclusion == "failure" end') || stop "GitHub's answer for run $id is not a run"
 [ "$first" = true ] || leave "run $id is not a pull request's run of checks-ios.yml that ended as a failure at its first attempt"
 
 # 2. Its jobs.
-jobs=$(api "$actions/runs/$id/attempts/1/jobs?per_page=100") || stop "could not read the jobs of run $id from GitHub"
+jobs=$(read_api "$actions/runs/$id/attempts/1/jobs?per_page=100") || stop "could not read the jobs of run $id from GitHub"
 untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | length > 0 and all(.[]; .conclusion == "cancelled" and .runner_id == 0)') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
 [ "$untaken" = true ] || leave "a runner took a job of run $id"
 
 # 3. No newer run in the same concurrency group.
-runs=$(api "$actions/workflows/checks-ios.yml/runs?event=pull_request&per_page=100") || stop "could not read the runs of checks-ios.yml from GitHub"
+runs=$(read_api "$actions/workflows/checks-ios.yml/runs?event=pull_request&per_page=100") || stop "could not read the runs of checks-ios.yml from GitHub"
 newer=$(printf '%s\n%s' "$run" "$runs" | jq --raw-output --slurp '.[0] as $run | (.[1].workflow_runs // error("no workflow_runs")) | any(.[]; .run_number > $run.run_number and .head_branch == $run.head_branch and .head_repository.id == $run.head_repository.id)') || stop "GitHub's answer for the runs of checks-ios.yml is not a list of runs"
 [ "$newer" = false ] || leave "checks-ios.yml has a newer run than $id for the same branch"
 
-api --request POST "$actions/runs/$id/rerun" > /dev/null || stop "GitHub did not run $id again"
-message="No runner took the iOS check; run again, once: ${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/$id"
+# Asked once: a re-run GitHub began without answering would be refused the second time.
+if ! answer=$(api --fail-with-body --request POST "$actions/runs/$id/rerun"); then
+  printf '%s\n' "$answer" | sed 's/^/  /' >&2
+  stop "GitHub did not say it runs $id again; its answer is above"
+fi
+message="No runner took the iOS check; run again, once: $(printf '%s' "$run" | jq --raw-output .html_url)"
 echo "$message"
 echo "$message" >> "$GITHUB_STEP_SUMMARY"

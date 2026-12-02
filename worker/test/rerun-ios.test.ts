@@ -22,8 +22,9 @@ const RERUN = `POST ${API}/runs/${ID}/rerun`;
 /**
  * A stand-in for curl, put first on PATH: it writes down each call (method,
  * url, arguments, and what it read from stdin) as a line of JSON, and answers
- * with what ANSWERS (JSON, by "METHOD url") says. A call ANSWERS does not
- * have fails as curl does with --fail on an error of the server (22).
+ * with what ANSWERS (JSON, by "METHOD url") says, nothing for null. A call
+ * ANSWERS does not have fails as curl does with --fail on an error of the
+ * server (22), with GitHub's answer when --fail-with-body asks for it.
  */
 const CURL = String.raw`#!/usr/bin/env node
 const fs = require("node:fs");
@@ -34,16 +35,18 @@ const method = args.includes("--request") ? args[args.indexOf("--request") + 1] 
 fs.appendFileSync(process.env.CURL_LOG, JSON.stringify({ call: method + " " + url, args, stdin }) + "\n");
 const answer = JSON.parse(process.env.ANSWERS)[method + " " + url];
 if (answer === undefined) {
+  if (args.includes("--fail-with-body")) process.stdout.write(JSON.stringify({ message: "Resource not accessible by integration" }));
   process.stderr.write("curl: (22) The requested URL returned error: 403\n");
   process.exit(22);
 }
-process.stdout.write(JSON.stringify(answer));
+if (answer !== null) process.stdout.write(JSON.stringify(answer));
 `;
 
 type Fields = Record<string, unknown>;
 
+const HTML_URL = `https://github.com/iamreal-tw/iamreal/actions/runs/${ID}`;
 /** The run whose job no runner took, with the fields the script reads, as GitHub gave them for run 46907508236, attempt 1. */
-const RUN: Fields = { id: Number(ID), path: ".github/workflows/checks-ios.yml", event: "pull_request", status: "completed", conclusion: "failure", run_attempt: 1, run_number: 405, head_branch: "chore/x", head_repository: { id: 1 } };
+const RUN: Fields = { id: Number(ID), path: ".github/workflows/checks-ios.yml", event: "pull_request", status: "completed", conclusion: "failure", run_attempt: 1, run_number: 405, head_branch: "chore/x", head_repository: { id: 1 }, html_url: HTML_URL };
 /** Its job: cancelled, on no runner. */
 const JOB: Fields = { name: "ios", status: "completed", conclusion: "cancelled", runner_id: 0, runner_name: "", steps: [] };
 
@@ -85,7 +88,9 @@ test("rerun-ios.sh: a check no runner took is run again, once", (t) => {
   const r = rerun(t);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(r.calls.map((c) => c.call), [`GET ${RUN_URL}`, `GET ${JOBS_URL}`, `GET ${RUNS_URL}`, RERUN]);
-  assert.match(r.summary, new RegExp(`/actions/runs/${ID}`));
+  assert.ok(r.summary.includes(HTML_URL), r.summary);
+  // Only the reads are tried again by curl: a re-run GitHub took and did not answer would be refused the second time.
+  assert.deepEqual(r.calls.map((c) => c.args.includes("--retry")), [true, true, true, false]);
   for (const c of r.calls) {
     // The token goes to curl through stdin, as a header, never on its command line.
     assert.ok(!c.args.join(" ").includes("ghs_a-token-of-the-test"));
@@ -129,7 +134,7 @@ test("rerun-ios.sh: newer runs of other branches, and older ones of the same, do
 
 test("rerun-ios.sh: when GitHub does not answer, or answers something else, it fails and runs nothing again", (t) => {
   for (const call of [`GET ${RUN_URL}`, `GET ${JOBS_URL}`, `GET ${RUNS_URL}`]) {
-    for (const answer of [undefined, { message: "Not Found" }]) {
+    for (const answer of [undefined, null, { message: "Not Found" }]) {
       const r = rerun(t, { answers: { [call]: answer } });
       const what = `${call} ${JSON.stringify(answer)}`;
       assert.notEqual(r.status, 0, what);
@@ -140,6 +145,7 @@ test("rerun-ios.sh: when GitHub does not answer, or answers something else, it f
   const refused = rerun(t, { answers: { [RERUN]: undefined } });
   assert.notEqual(refused.status, 0);
   assert.match(refused.stdout, /^::error::/m);
+  assert.match(refused.stderr, /Resource not accessible by integration/);
   assert.equal(refused.summary, "");
 });
 
