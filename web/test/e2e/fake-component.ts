@@ -69,11 +69,12 @@ export class FakeComponent {
 
   /**
    * Listens on 127.0.0.1, on a port the system gives (never the real
-   * component's 61161), and returns it: the test build of the page is given
-   * `http://localhost:<port>` as its component. Tests running at once (each
-   * in its own worktree) do not share it.
+   * component's 61161), and returns its origin, `http://localhost:<port>`:
+   * the test build of the page is given it as its component, so it is
+   * started before the page is built. Tests running at once (each in its
+   * own worktree) do not share it.
    */
-  async start(): Promise<number> {
+  async start(): Promise<string> {
     for (;;) {
       const server = this.serve();
       await new Promise<void>((resolve, reject) => {
@@ -83,7 +84,7 @@ export class FakeComponent {
       const port = (server.address() as AddressInfo).port;
       if (port !== REAL_COMPONENT_PORT) {
         this.server = server;
-        return port;
+        return `http://localhost:${port}`;
       }
       await new Promise((r) => server.close(r));
     }

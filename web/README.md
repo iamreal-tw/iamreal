@@ -385,7 +385,7 @@ IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網�
 
 - `pnpm fetch-crs` 是這個目錄的程式唯一對外的連線（`worker/` 的 `pnpm local` 另外讓後端的清冊鏡像抓內政部的清冊）：從 `https://crs.aztec-cdn.foundation/` 下載 2^18 個點的 `g1_compressed.dat` 開頭 8 MiB（SHA-256 `5107a7926d504236331b4872b7218a1ca18921b5358d894822576e1aeb684934`）和 `g2.dat`（128 個位元組，`01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f`）。G1 的雜湊和 `bb` 自己下載、檢查過的兩份副本相同；G2 從 Aztec 的兩個網域下載的相同。頁面執行時從自己的網域拿這兩個檔案。
 - `IAMREAL_BB` 是 `bb` 6.0.0（取得方式見 `verifier/README.md`）。`CHROME` 可以指定 Chrome 的路徑，預設是 macOS 的 Google Chrome。
-- 三套無頭瀏覽器的測試都對本機 workerd 裡的 Worker 跑（`worker/` 測試專用的建置，`worker/README.md`「測試的工具」），用到的埠都由系統給：Worker、它前面的小服務、Chrome 的除錯埠、假元件。所以不同工作樹的測試可以同時跑，不用排隊。同一個工作樹裡照舊一次跑一套：輸出都在這個工作樹的 `test-output/`。上面的時間是 2026-11-21 在一台同時跑著別的測試的 M1 Max 上量的。
+- 三套無頭瀏覽器的測試都對本機 workerd 裡的 Worker 跑（`worker/` 測試專用的建置，`worker/README.md`「測試的工具」），用到的埠都由系統給：Worker、它前面的小服務、Chrome 的除錯埠、假元件。所以不同工作樹的測試可以同時跑。同一個工作樹裡，同一套測試一次只跑一份：每一套的輸出在 `test-output/` 裡固定的目錄，開始時會先清空。上面的時間是 2026-11-21 在一台同時跑著別的測試的 M1 Max 上量的。
 - `pnpm test:e2e` 後面可以接設定，例如 `G3-dip G3-none G2-dip G3-dip-t4`：發證金鑰的大小、頁面是否跨來源隔離、證明的執行緒上限。
 
 ### Node 裡的測試（`pnpm test`）

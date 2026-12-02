@@ -224,9 +224,9 @@ point[31] = 1;
 point[63] = 2;
 writeFileSync(join(crsDir, "bn254_g1.dat"), point);
 
-// The fake component (step 3 above), started first: its address, on a port the system gives (not the real component's 61161), goes into the page's build.
+// 3. The component, before the page: its address goes into the page's build.
 const component = new FakeComponent();
-const COMPONENT = `http://localhost:${await component.start()}`;
+const COMPONENT = await component.start();
 
 console.log("building the page (mode test)");
 const dist = join(out, "dist");

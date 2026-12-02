@@ -147,9 +147,9 @@ const crls = {
 
 // 2. The page and the Worker -------------------------------------------------------
 
-// The fake component, started first: its address, on a port the system gives (not the real component's 61161), goes into the page's build.
+// The fake component, before the page: its address goes into the page's build.
 const component = new FakeComponent();
-const COMPONENT = `http://localhost:${await component.start()}`;
+const COMPONENT = await component.start();
 
 console.log("building the page (mode test)");
 const dist = join(out, "dist");
