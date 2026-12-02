@@ -13,3 +13,6 @@ node_modules/
 
 # OS and editor
 .DS_Store
+
+# wrangler 的本機快取（任何目錄底下）
+.wrangler/
