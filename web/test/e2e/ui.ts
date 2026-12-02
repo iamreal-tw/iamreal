@@ -812,7 +812,7 @@ async function toRead(o: { screenshots?: string } = {}): Promise<void> {
   }
   await page.clickButton(C.common.next);
   await waitStep("read", "step 2");
-  check((await whereText()).includes(stepLine(2)), "step 2: 第 2 步，共 7 步");
+  check((await whereText()).includes(stepLine(2)), "step 2: 第 2 步，共 8 步");
   const list = await items("read");
   check(JSON.stringify(list.map((i) => i.item)) === JSON.stringify(READ_KEYS) && list.every((i) => i.state === "" && i.st === ""), `step 2: the six items, none started ${JSON.stringify(list.map((i) => i.state))}`);
   check(!(await readListShown()), "step 2: before 讀取卡片 is pressed, the list is not on the screen");
@@ -848,7 +848,7 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read-done`);
   await page.clickButton(C.common.next);
   await waitStep("pin", "step 3");
-  check((await whereText()).includes(stepLine(3)), "step 3: 第 3 步，共 7 步");
+  check((await whereText()).includes(stepLine(3)), "step 3: 第 3 步，共 8 步");
   const s3 = await page.text();
   check((await page.text("[data-card-read]")) === [C.pin.card_read, "測試用戶", C.pin.name_note].join("\n"), `step 3: the name, and that it stays here: ${JSON.stringify(await page.text("[data-card-read]"))}`);
   // The test build knows two platforms (test-example too): step 3 does not name one (pinView, ui.test.ts has the one platform).
@@ -878,7 +878,7 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   await watchWorking();
   await confirmPin(PIN);
   const st = await waitAccounts();
-  check((await whereText()).includes(stepLine(4)), "step 4: 第 4 步，共 7 步");
+  check((await whereText()).includes(stepLine(4)), "step 4: 第 4 步，共 8 步");
   check(await pinGone(), "after the first signature, the PIN is nowhere on the page");
   check(!st.main.includes("測試用戶") && !(await page.eval<boolean>(`document.documentElement.outerHTML.includes("測試用戶")`)), "the name is gone after step 3");
   check(componentCount("MakeSignature") === signs + 1, "the first signature");
@@ -1169,6 +1169,7 @@ async function doneSeen(shots?: string, faces?: () => Promise<void>): Promise<Do
     await facesLoaded("your island proof: the faces and the card");
     if (faces) await faces();
     yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
+    if (shots) await sleep(1500); // the mark's animation on the small card, played out
     if (shots) await screenshot(`${shots}-6-your-card`);
     await page.clickButton(C.common.next);
     await waitStep("hang", "下一步: hang it");
@@ -1515,7 +1516,7 @@ async function finish(o: DoneExpected & { button: string; dropFirstSubmission?: 
   } else {
     await page.clickButton(o.button);
     await waitStep("progress", "in progress");
-    check((await whereText()).includes(stepLine(5)), "in progress: still 第 5 步，共 7 步");
+    check((await whereText()).includes(stepLine(5)), "in progress: still 第 5 步，共 8 步");
     check((await page.text()).includes(C.progress.keep_open), "in progress: keep the page open");
     const labels = (await items("progress")).map((i) => i.label);
     check(labels[2] === C.progress.compute, `in progress: computing, what it makes and how long "${labels[2]}"`);
@@ -1608,7 +1609,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check(componentCount() === signs && challengeCount() === 1, "step 4's messages: nothing signed, no challenge but the reading's (#553)");
   await typeRows({ [EXAMPLE]: "", [THREADS]: "alice" });
   const c = await waitConfirm();
-  check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");
+  check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 8 步");
   checkConfirm("first", c, [[THREADS, THREADS_NAME, at("alice"), [K.first]]], C.confirm.button_declare);
   await screenshot("first-5-confirm");
   await finish({
