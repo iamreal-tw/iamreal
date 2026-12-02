@@ -17,8 +17,8 @@ export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "islan
 export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "magpie-pale", "temple", "deer-sand"] as const;
 
 /**
- * The row at the end of the home page, from left to right: one face of a
- * subject (one bear, one magpie, one deer), and no two neighbours alike in
+ * The row at the end of the home page, from left to right: one face of an
+ * animal (one bear, one magpie, one deer), and no two neighbours alike in
  * colour. The row begins at its middle.
  */
 export const ROW_FACES = ["nightmarket", "glass-white", "banquet", "deer-sand", "station", "lily-night", "macaque", "breakfast", "island-gold", "magpie-pale", "lily", "bear-walk", "temple", "fruit", "wetmarket", "island-dark", "salmon", "leopard-cat", "arcade"] as const;
@@ -43,22 +43,13 @@ export interface ExampleFaces {
  * The faces of the example cards, by the list as it is now; null for a list
  * that could not be read, which is as an empty one.
  *
- * The row takes one face of each category in turn, then the next of each:
- * the faces of a category look alike, and in this order they are apart as
- * long as another category has any left.
- * The order of the categories and of the faces in each is the maintainer's
- * (src/faces.ts). Past the last face it begins again. The row is wider than
- * a screen and in its middle, so the card in the middle is the first of the
- * order, the next ones are right of it, and the last ones left of it.
+ * The row is those of `ROW_FACES` that are listed, in its order; with none
+ * of them listed it is the default face, as many times as the caller says.
  */
 export function exampleFaces(now: FacesNow | null): ExampleFaces {
   const listed = new Map((now?.faces ?? []).filter((f) => f.unlistedAt === null).map((f) => [f.code, pictureFaceOf(f)]));
   const defaultFace = listed.get(now?.defaultFace ?? "") ?? ISLAND_FACE;
   const of = (code: string): CardFace => listed.get(code) ?? defaultFace;
-  const categories = (now?.categories ?? []).map((c) => c.faces.filter((code) => listed.has(code)));
-  const turns = Math.max(0, ...categories.map((faces) => faces.length));
-  // A face in two categories has its first turn only. Every face is in one (src/faces.ts).
-  const order = [...new Set(Array.from({ length: turns }, (_, i) => categories.flatMap((faces) => faces.slice(i, i + 1))).flat())];
   return {
     defaultFace,
     fan: { left: of(FAN_FACES.left), front: of(FAN_FACES.front), right: of(FAN_FACES.right) },

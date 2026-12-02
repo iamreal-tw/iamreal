@@ -1637,6 +1637,10 @@ body.home .end .row .cards {
   justify-content: safe center;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* With the script a mouse drags the row (deck.js). */
+body.home .end .row .cards.mouse {
   cursor: grab;
   user-select: none;
 }

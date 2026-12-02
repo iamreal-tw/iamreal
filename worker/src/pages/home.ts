@@ -145,7 +145,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { fac
 <h2 class="heading"><span class="phone-line">只要 3 分鐘，</span><span class="phone-line">就可以取得島民證明</span></h2>
 <ol class="three-steps">
 <li>
-<figure class="pic"><figcaption class="sr">示意：一隻手拿著螢幕上寫著 NFC 的手機，靠著一張紅色的自然人憑證，旁邊是感應的弧線。</figcaption>
+<figure class="pic"><figcaption class="sr">示意：一隻手拿著手機，螢幕上寫著 NFC；手機靠著一張紅色的自然人憑證，旁邊是感應的弧線。</figcaption>
 <div class="draw card-phone" aria-hidden="true">${CARD_PHONE}</div></figure>
 <p class="n">1</p>
 <div><h3>準備自然人憑證</h3>

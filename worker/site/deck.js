@@ -27,36 +27,45 @@
     lay();
 
     let held = null;
+    let pointer = null;
+    let place = "";
     let startX = 0;
     let dx = 0;
     box.addEventListener("pointerdown", (e) => {
       if (top >= cards.length || held !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+      const at = cards[top].getBoundingClientRect();
+      if (e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom) return;
       held = cards[top];
+      pointer = e.pointerId;
+      // The card's own place and angle, which the drag is added to.
+      const own = getComputedStyle(held).transform;
+      place = own === "none" ? "" : own;
       startX = e.clientX;
       dx = 0;
       held.classList.add("drag");
       held.setPointerCapture(e.pointerId);
     });
     box.addEventListener("pointermove", (e) => {
-      if (held === null) return;
+      if (held === null || e.pointerId !== pointer) return;
       dx = e.clientX - startX;
-      held.style.transform = `translate(${dx}px, ${Math.abs(dx) * -0.05}px) rotate(${dx / 18}deg)`;
+      held.style.transform = `translate(${dx}px, ${Math.abs(dx) * -0.05}px) ${place} rotate(${dx / 18}deg)`;
     });
-    const letGo = () => {
-      if (held === null) return;
+    const letGo = (e, thrown) => {
+      if (held === null || e.pointerId !== pointer) return;
       const card = held;
       held = null;
       card.classList.remove("drag");
       card.style.transform = "";
-      if (Math.abs(dx) > THROW_PX) {
+      if (thrown && Math.abs(dx) > THROW_PX) {
         card.classList.add(dx > 0 ? "right-off" : "left-off");
         top += 1;
         lay();
       }
     };
     box.addEventListener("dragstart", (e) => e.preventDefault());
-    box.addEventListener("pointerup", letGo);
-    box.addEventListener("pointercancel", letGo);
+    box.addEventListener("pointerup", (e) => letGo(e, true));
+    // A drag the browser took away throws nothing: the card goes back.
+    box.addEventListener("pointercancel", (e) => letGo(e, false));
     // By the keyboard nothing is dragged: reaching the button shows the empty card.
     const next = fan.querySelector(".next");
     if (next) {
@@ -74,7 +83,10 @@
       row.scrollLeft = (row.scrollWidth - row.clientWidth) / 2;
     };
     middle();
-    addEventListener("load", middle, { once: true });
+    // Once more when the pictures are in, unless the row was slid meanwhile.
+    const begun = row.scrollLeft;
+    addEventListener("load", () => row.scrollLeft === begun && middle(), { once: true });
+    row.classList.add("mouse");
     row.addEventListener("dragstart", (e) => e.preventDefault());
     let from = null;
     row.addEventListener("pointerdown", (e) => {
