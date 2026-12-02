@@ -964,32 +964,26 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
   check(JSON.stringify(c.buttons) === JSON.stringify([C.common.back, button, C.common.cancel]), `${label}: step 5 buttons ${JSON.stringify(c.buttons)}`);
 }
 
-/** What step 6 (hang it) shows; null when there is none (everything withdrawn). */
+/** What step 6 (put it on the profile) shows; null when there is none (everything withdrawn). */
 interface HangSeen {
-  /** Step 6 opened short (a card proof again with one platform). */
-  short: boolean;
-  /** The short step 6: its title, the link, 打開你的島民證明 and why; "" when it was not short. */
-  shortTitle: string;
-  shortLook: string;
-  shortWhy: string;
-  shortLink: string;
-  /** The whole step 6, after 重新放上連結 when it opened short. */
   title: string;
   link: string;
   /** What the QR code holds. */
   qr: string;
-  /** Where 打開你的島民證明 goes. */
-  openProof: string;
   why: string;
-  /** The links to the accounts' profiles: [text, href]. */
-  profiles: [string, string][];
+  /** The headings of the two things, the number and the words. */
+  parts: string[];
+  /** The sentence of the second thing (no demonstration on the web). */
+  pasteSteps: string;
+  /** The links to the accounts' profiles: [text, what a screen reader is told, href]. */
+  profiles: [string, string, string][];
   record: [string, string, string[], boolean, string][];
   /** The section of what the proof log recorded is there. */
   recordShown: boolean;
-  newCard: boolean;
   withdrawnLink: boolean;
   otherCards: string[];
   kindsUnreadable: boolean;
+  buttons: string[];
   where: string;
   /** The first line of step 6 itself (under the line of where in the steps). */
   first: string;
@@ -1023,8 +1017,8 @@ interface DoneSeen {
   finish: FinishSeen;
   /** 上一步 on the last step went back to step 6 as it was left. */
   backToHang: boolean;
-  /** Step 6 opened short: 上一步 of the whole one went back to the short one. */
-  backToShort: boolean;
+  /** 之後再放 went on to the last step too. */
+  laterGoesOn: boolean;
   /** The card's short ID, from the link (or, everything withdrawn, the record's line). */
   sid: string;
   /** The card's ordinal as its page on the server writes it (the number of 第 N 張島民證明); "" when no card is named. */
@@ -1039,19 +1033,20 @@ const recordRows = `[...document.querySelectorAll('dt[data-done-row]')].map((dt)
 })`;
 
 const hangNow = () =>
-  page.eval<Omit<HangSeen, "short" | "shortTitle" | "shortLook" | "shortWhy" | "shortLink">>(`({
+  page.eval<HangSeen>(`({
     title: document.querySelector('[data-step="hang"] h1').innerText,
     link: document.querySelector('[data-link]')?.innerText ?? "",
     qr: document.querySelector('[data-qr]')?.dataset.qr ?? "",
-    openProof: document.querySelector('[data-open-proof]')?.getAttribute("href") ?? "",
     why: document.querySelector('[data-why-hang]')?.innerText ?? "",
-    profiles: [...document.querySelectorAll('a[data-profile]')].map((a) => [a.innerText, a.getAttribute("href")]),
+    parts: [...document.querySelectorAll('.hang-part')].map((e) => e.innerText.replace(/\\s+/g, " ")),
+    pasteSteps: document.querySelector('[data-paste-steps]')?.innerText ?? "",
+    profiles: [...document.querySelectorAll('a[data-profile]')].map((a) => [a.innerText, a.getAttribute("aria-label"), a.getAttribute("href")]),
     record: ${recordRows},
     recordShown: !!document.querySelector('[data-record]'),
-    newCard: !!document.querySelector('[data-new-card]'),
     withdrawnLink: !!document.querySelector('[data-withdrawn-link]'),
     otherCards: [...document.querySelectorAll('[data-other-cards]')].map((e) => e.innerText),
     kindsUnreadable: !!document.querySelector('[data-kinds-unreadable]'),
+    buttons: [...document.querySelectorAll('[data-step="hang"] button')].map((b) => b.textContent),
     where: document.querySelector('[data-where]').innerText,
     first: document.querySelector('[data-step="hang"]').innerText.split("\\n").filter(Boolean)[0],
     main: document.querySelector('main').innerText,
@@ -1074,39 +1069,20 @@ const finishNow = () =>
   })`);
 
 /**
- * After the submission, through every screen there is: step 6 (short, then
- * the whole one after 重新放上連結), 下一步 to the last step, 上一步
- * back to step 6 as it was left. Ends on step 6, or on the last step when
+ * After the submission, through every screen there is: step 6, 我放好了 to
+ * the last step, 上一步 back to step 6 as it was left, 之後再放 to the last
+ * step too and 上一步 again. Ends on step 6, or on the last step when
  * everything was withdrawn. `shots`: the screenshots' prefix.
  */
 async function doneSeen(shots?: string): Promise<DoneSeen> {
   let hang: HangSeen | null = null;
   let backToHang = false;
-  let backToShort = false;
+  let laterGoesOn = false;
   if (await page.eval<boolean>(`!!${step("hang")}`)) {
-    const short = await page.eval<boolean>(`document.querySelector('[data-step="hang"]').dataset.short === "true"`);
-    let s = { shortTitle: "", shortLook: "", shortWhy: "", shortLink: "" };
-    if (short) {
-      s = await page.eval<typeof s>(`({
-        shortTitle: document.querySelector('[data-step="hang"] h1').innerText,
-        shortLook: document.querySelector('.look').innerText,
-        shortWhy: document.querySelector('[data-why-hang]').innerText,
-        shortLink: document.querySelector('[data-link]').innerText,
-      })`);
-      if (shots) await screenshot(`${shots}-6-hang-short`);
-      await page.clickButton(C.hang.rehang);
-      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6");
-      // 上一步 of the whole step: the short one again; then the whole one again, to go on as before.
-      await page.clickButton(C.common.back);
-      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "true" || null`, "上一步: the short step 6 again");
-      backToShort = true;
-      await page.clickButton(C.hang.rehang);
-      await page.waitFor(`document.querySelector('[data-step="hang"]')?.dataset.short === "false" || null`, "重新放上連結: the whole step 6 again");
-    }
-    hang = { short, ...s, ...(await hangNow()) };
+    hang = await hangNow();
     if (shots) await screenshot(`${shots}-6-hang`);
-    await page.clickButton(C.common.next);
-    await waitStep("done", "下一步: the last step");
+    await page.clickButton(C.hang.hung);
+    await waitStep("done", "我放好了: the last step");
   }
   if (shots) await sleep(1500); // the mark's animation, played out
   const finish = await finishNow();
@@ -1114,11 +1090,16 @@ async function doneSeen(shots?: string): Promise<DoneSeen> {
   if (hang) {
     await page.clickButton(C.common.back);
     await waitStep("hang", "上一步: step 6");
-    backToHang = (await page.eval<string>(`document.querySelector('[data-step="hang"]').dataset.short`)) === "false" && (await hangNow()).main === hang.main;
+    backToHang = (await hangNow()).main === hang.main;
+    await page.clickButton(C.hang.later);
+    await waitStep("done", "之後再放: the last step");
+    laterGoesOn = (await finishNow()).main === finish.main;
+    await page.clickButton(C.common.back);
+    await waitStep("hang", "上一步: step 6 again");
   }
   const link = hang?.link ?? "";
   const sid = /^(?:test\.)?iamreal\.tw\/p\/([0-9A-Z]{10})$/.exec(link)?.[1] ?? (/島民編號開頭是 ([0-9A-Z]{10})。/.exec(hang?.main ?? finish.main)?.[1] ?? "");
-  return { hang, finish, backToHang, backToShort, sid, ...(await cardPage(sid)) };
+  return { hang, finish, backToHang, laterGoesOn, sid, ...(await cardPage(sid)) };
 }
 
 /**
@@ -1148,15 +1129,12 @@ interface DoneExpected {
    * differ is what is checked.
    */
   record: [string, string, string[]][] | null;
-  newCard?: boolean;
   withdrawnLink?: boolean;
   otherCards?: string[];
   /** Platforms whose recorded kind is not what step 5 said: the code kind_mismatch under them. */
   mismatch?: string[];
   /** The one platform's name, when the screens speak of one platform. */
   single?: string;
-  /** Step 6 is short: a card proof again with one platform. */
-  short?: boolean;
   /** The page has no ordinal to share: the answer was not read, or the record was found in the card's state. */
   unnumbered?: boolean;
 }
@@ -1203,28 +1181,25 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   if (!check(hang !== null, `${o.label}: step 6`)) return;
   const h = hang!;
   check(h.where.includes(stepLine(6)), `${o.label}: 第 6 步，共 7 步 "${h.where}"`);
-  check(h.main.includes(recorded), `${o.label}: step 6, the day it was recorded, unplug`);
+  // No day it was recorded, no "連結放好了嗎？", no sentence about a new card: two things (card-proof.md, step 6).
+  check(!h.main.includes(recorded) && !h.main.includes(C.done.open_proof), `${o.label}: step 6 has no day it was recorded and no link to the card's page`);
   if (mismatch.length > 0) check(h.first === C.done.mismatch, `${o.label}: the difference, first of all "${h.first}"`);
-  // Short for a card proof again with one platform; 重新放上連結 shows the whole step.
-  check(h.short === !!o.short, `${o.label}: step 6 ${o.short ? "is" : "is not"} short`);
-  if (o.short) {
-    check(h.shortTitle === fill(C.hang.still_there_single, { platform: o.single! }), `${o.label}: the short step 6 asks "${h.shortTitle}"`);
-    check(h.shortLook === fill(C.hang.look, { open_proof: C.done.open_proof }) && h.shortWhy === C.hang.why_single && h.shortLink === h.link, `${o.label}: the short step 6, the link, the card's page, why`);
-  }
   const hangTitle = o.single ? fill(C.hang.title_single, { platform: o.single }) : C.hang.title;
   check(h.title === hangTitle, `${o.label}: step 6's title "${h.title}"`);
-  check(h.why === (o.single ? C.hang.why_single : C.done.anyone), `${o.label}: why hang it "${h.why}"`);
+  check(h.why === (o.single ? C.hang.why_single : C.done.anyone), `${o.label}: why put it on "${h.why}"`);
+  const parts = [`1 ${C.hang.copy}`, `2 ${fill(C.hang.part_paste, { platform: THREADS_NAME })}`];
+  check(JSON.stringify(h.parts) === JSON.stringify(parts), `${o.label}: step 6's two things ${JSON.stringify(h.parts)}`);
+  check(h.pasteSteps === C.hang.paste_steps, `${o.label}: the second thing in one sentence "${h.pasteSteps}"`);
   check(h.link === `${SITE_DOMAIN}/${cardPath(sid)}`, `${o.label}: the link is the card's page ${h.link}`);
   check(h.qr === `https://${SITE_DOMAIN}/hang/${sid}`, `${o.label}: the QR code holds the card's page to hang it from ${h.qr}`);
-  check(h.openProof === `/${cardPath(sid)}`, `${o.label}: 打開你的島民證明 goes to the card's page on this site ${h.openProof}`);
-  const profiles = o.card.filter(([name]) => name === THREADS_NAME).map(([, account]) => [fill(C.done.open_profile, { account, platform: THREADS_NAME }), `https://www.threads.com/${account}`]);
+  const profiles = o.card
+    .filter(([name]) => name === THREADS_NAME)
+    .map(([, account]) => [fill(C.hang.open_threads, { platform: THREADS_NAME }), fill(C.done.open_profile, { account, platform: THREADS_NAME }), `https://www.threads.com/${account}`]);
   check(JSON.stringify(h.profiles) === JSON.stringify(profiles), `${o.label}: the links to the profiles ${JSON.stringify(h.profiles)}`);
-  check(h.newCard === !!o.newCard, `${o.label}: ${o.newCard ? "says" : "does not say"} a new card has a new link`);
   check(h.withdrawnLink === !!o.withdrawnLink, `${o.label}: ${o.withdrawnLink ? "says" : "does not say"} the withdrawn account's link can go`);
   const others = (o.otherCards ?? []).map((a) => fill(C.done.other_cards, { account: a }));
   check(JSON.stringify(h.otherCards) === JSON.stringify(others), `${o.label}: other cards ${JSON.stringify(h.otherCards)}`);
-  const hangLines = h.main.split("\n").filter(Boolean);
-  check(hangLines.at(-1) === C.common.next, `${o.label}: step 6 ends with "${hangLines.at(-1)}"`);
+  check(JSON.stringify(h.buttons) === JSON.stringify([C.hang.copy, C.hang.hung, C.hang.later]), `${o.label}: step 6's buttons ${JSON.stringify(h.buttons)}`);
   // The last step: the card, the call to share, sharing, when to come back; 上一步 and 完成.
   const card = o.single ? o.card.map(([, account]) => ["", account]) : o.card;
   check(JSON.stringify(fin.card) === JSON.stringify(card), `${o.label}: the card lists ${JSON.stringify(fin.card)}`);
@@ -1244,14 +1219,14 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(fin.comeBack && fin.main.includes(C.done.return_title) && fin.main.includes(C.done.return_note), `${o.label}: the last step, when to come back`);
   check(JSON.stringify(fin.buttons) === JSON.stringify([C.common.back, C.finish.done]), `${o.label}: the last step's buttons ${JSON.stringify(fin.buttons)}`);
   check(d!.backToHang, `${o.label}: 上一步 goes back to step 6 as it was left`);
-  if (d!.hang?.short) check(d!.backToShort, `${o.label}: 上一步 of the whole step 6 goes back to the short one`);
+  check(d!.laterGoesOn, `${o.label}: 之後再放 goes on to the last step too`);
   doneScreens++;
   shown.push(sid);
 }
 
 /** From step 6, the last step and its 完成: back to step 1. */
 async function doneAndRestart(): Promise<void> {
-  if (await page.eval<boolean>(`!!${step("hang")}`)) await page.clickButton(C.common.next);
+  if (await page.eval<boolean>(`!!${step("hang")}`)) await page.clickButton(C.hang.hung);
   await waitStep("done", "the last step");
   await page.clickButton(C.finish.done);
 }
@@ -1389,24 +1364,23 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
     title: C.finish.first,
     card: [[THREADS_NAME, at("alice")]],
     record: [[THREADS_NAME, at("alice"), [K.first]]],
-    newCard: true,
     blockClick: true,
     screenshots: "first",
   });
-  // 複製證明連結: the whole https:// address of the card's page, to the clipboard.
+  // 複製連結: the whole https:// address of the card's page, to the clipboard.
   await page.clickButton(C.hang.copy);
   await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.done.copied)}) || null`, "已複製", 5_000).catch(() => undefined);
   const clip = await page.eval<string>(`navigator.clipboard.readText()`).catch((e) => `(${e.message})`);
-  check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製證明連結 copied ${clip}`);
+  check(clip === `https://${SITE_DOMAIN}/${cardPath(shown.at(-1) ?? "")}`, `複製連結 copied ${clip}`);
   check((await buttons()).some((b) => b.text === C.done.copied), "the button says 已複製");
   // Every link of both screens under the header opens a new tab: leaving the page would end it. The last step's header
   // is the link home, in this tab (checkHeader).
   const newTabs = () => page.eval<string[]>(`[...document.querySelectorAll('main .col a')].map((a) => a.target + " " + a.rel)`);
   const hrefs6 = await newTabs();
-  check(hrefs6.length >= 2 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
+  check(hrefs6.length >= 1 && hrefs6.every((h) => h === "_blank noopener noreferrer"), `step 6: every link opens a new tab ${JSON.stringify(hrefs6)}`);
   // The QR code is drawn on the page from what it holds, and nothing is asked of another origin for it.
   check(await page.eval<boolean>(`!!document.querySelector('[data-qr] svg path.qr-dark')?.getAttribute("d")`), "step 6: the QR code is an SVG drawn on the page");
-  await page.clickButton(C.common.next);
+  await page.clickButton(C.hang.hung);
   await waitStep("done", "the last step");
   const hrefs7 = await newTabs();
   check(hrefs7.length >= 1 && hrefs7.every((h) => h === "_blank noopener noreferrer"), `the last step: every link opens a new tab ${JSON.stringify(hrefs7)}`);
@@ -2342,7 +2316,7 @@ await tryStep("one card declares @zoe (account_cards 1): no sentence about other
   check(st.state === "never", `a new card: ${st.state}`);
   await typeRows({ [THREADS]: "zoe" });
   await waitConfirm();
-  await finish({ label: "@zoe, one card", button: C.confirm.button_declare, title: C.finish.first, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], newCard: true });
+  await finish({ label: "@zoe, one card", button: C.confirm.button_declare, title: C.finish.first, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]] });
 });
 await tryStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
   component.card = other.spec();
@@ -2361,7 +2335,6 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
       [EXAMPLE_NAME, "z-1", [K.first]],
       [THREADS_NAME, at("zoe"), [K.first]],
     ],
-    newCard: true,
     otherCards: [at("zoe")],
     screenshots: "other-cards",
   });
@@ -2502,17 +2475,17 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
     title: C.finish.first,
     card: [[THREADS_NAME, at("yui")]],
     record: [[THREADS_NAME, at("yui"), [K.first]]],
-    newCard: true,
     single: THREADS_NAME,
     screenshots: "single",
   });
   // The words of design/copy/card-proof.md, steps 6 and 7, as written there.
   const hangTitle = await page.text("[data-step=\"hang\"] h1");
-  check(hangTitle === "把島民證明放到你的 Threads 個人檔案上", `step 6, one platform: the heading "${hangTitle}"`);
-  check((await page.text("[data-why-hang]")) === "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
-  check((await page.text("[data-new-card]")) === "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。", "step 6: a new card's new link");
-  check((await page.eval<string>("document.title")) === "把島民證明放到你的 Threads 個人檔案上", "step 6: the page's title");
-  await page.clickButton(C.common.next);
+  check(hangTitle === "放到 Threads 個人檔案", `step 6, one platform: the heading "${hangTitle}"`);
+  check((await page.text("[data-why-hang]")) === "把連結貼到個人檔案，大家就看得到。", `step 6, one platform: "${await page.text("[data-why-hang]")}"`);
+  check((await page.text("[data-paste-steps]")) === "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。", "step 6: the second thing in one sentence");
+  check(!(await page.text()).includes("如果你換了新的自然人憑證"), "step 6: no sentence of a new card (#739)");
+  check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 6: the page's title");
+  await page.clickButton("我放好了");
   await waitStep("done", "the last step");
   check((await page.text("[data-step=\"done\"] h1")) === "恭喜你完成島民證明", "the last step: 恭喜你完成島民證明");
   const invite = await page.text("[data-invite]");
@@ -2538,7 +2511,7 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, short: true, screenshots: "single-refresh" });
+  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh" });
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {

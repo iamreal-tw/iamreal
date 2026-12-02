@@ -7,9 +7,9 @@
 // A body with any key beside the eight is `malformed`: a ballot carries no
 // card proof device ID (ADR-0042), and one that came with one is not read
 // as a ballot without it.
-import { type Ballot, ballotFieldsProblem } from "iamreal-protocol/ballot.ts";
+import { type Ballot, ballotFieldsProblem } from "./ballot.ts";
 import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
-import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
+import { voteScopeMonth } from "./vote-scope.ts";
 import { readStrings } from "./json.ts";
 import type { ProofLogKind } from "./settings.ts";
 

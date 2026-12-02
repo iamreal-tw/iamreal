@@ -1,0 +1,142 @@
+{
+  "note": "Retired with spec/ballot.md (ADR-0042, rewritten 2026-12-02). The `vote_scopes` spec/vectors/scope.json had before likes replaced the monthly vote.",
+  "vote_scopes": [
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12:0________",
+      "accepted": true,
+      "month": "2026-12",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f303a32312d363230322d73656361663a6c6165726d6169"
+    },
+    {
+      "ballot_log": "test",
+      "scope_string": "iamreal-test:faces-2026-12:0___",
+      "accepted": true,
+      "month": "2026-12",
+      "scope_packed": "0x005f5f5f303a32312d363230322d73656361663a747365742d6c6165726d6169"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2027-01:0________",
+      "accepted": true,
+      "month": "2027-01",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f303a31302d373230322d73656361663a6c6165726d6169"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2049-12:0________",
+      "accepted": true,
+      "month": "2049-12",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f303a32312d393430322d73656361663a6c6165726d6169"
+    },
+    {
+      "ballot_log": "test",
+      "scope_string": "iamreal-test:faces-2031-10:0___",
+      "accepted": true,
+      "month": "2031-10",
+      "scope_packed": "0x005f5f5f303a30312d313330322d73656361663a747365742d6c6165726d6169"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal-test:faces-2026-12:0___",
+      "accepted": false,
+      "reason": "test vote scope string in a production ballot log"
+    },
+    {
+      "ballot_log": "test",
+      "scope_string": "iamreal:faces-2026-12:0________",
+      "accepted": false,
+      "reason": "production vote scope string in a test ballot log"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-11:0________",
+      "accepted": false,
+      "reason": "a month before 2026-12"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2050-01:0________",
+      "accepted": false,
+      "reason": "a month after 2049-12"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2027-13:0________",
+      "accepted": false,
+      "reason": "month 13"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2027-00:0________",
+      "accepted": false,
+      "reason": "month 00"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2027-1:0_________",
+      "accepted": false,
+      "reason": "month in one digit"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-202612:0_________",
+      "accepted": false,
+      "reason": "no `-` between year and month"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12:1________",
+      "accepted": false,
+      "reason": "another version"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12:00_______",
+      "accepted": false,
+      "reason": "another spelling of the version"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12:0_______",
+      "accepted": false,
+      "reason": "30 bytes"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12:0_________",
+      "accepted": false,
+      "reason": "32 bytes"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:Faces-2026-12:0________",
+      "accepted": false,
+      "reason": "uppercase range"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:vote-2026-12:0_________",
+      "accepted": false,
+      "reason": "another range"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:faces-2026-12-01:0_____",
+      "accepted": false,
+      "reason": "a date, not a month"
+    },
+    {
+      "ballot_log": "production",
+      "scope_string": "iamreal:public:0_______________",
+      "accepted": false,
+      "reason": "the scope string of the production proof log"
+    },
+    {
+      "ballot_log": "test",
+      "scope_string": "iamreal-test:public:0__________",
+      "accepted": false,
+      "reason": "the scope string of a test proof log"
+    }
+  ]
+}

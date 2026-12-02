@@ -117,7 +117,7 @@ final class CardProofTests: XCTestCase {
             XCTAssertTrue(said.contains(expected), "\(expected) not in \(said)")
         }
         XCTAssertTrue(countsSent.contains { $0["event"] == "action" && $0["action"] == "resubmit" })
-        // After the first card proof was done, 複製證明連結 on step 6 and 分享到 Threads on step 8: one each, under its attempt
+        // After the first card proof was done, 複製連結 on step 6 and 分享到 Threads on step 8: one each, under its attempt
         // ID, after its step done. The share sheet beside 分享到 Threads, none (spec/counts.md, "Actions of a card proof").
         let after = countsSent.filter { $0["event"] == "action" && $0["action"]?.hasPrefix("done_") == true }
         XCTAssertEqual(after.map { $0["action"] }, ["done_copy_link", "done_share_threads"])
@@ -285,26 +285,20 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 6)
         let link = "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)"
         XCTAssertEqual(model.screen.texts, [
-            "\(today) 的紀錄已經公開。",
-            "把島民證明放到你的 Threads 個人檔案上",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
+            "放到 Threads 個人檔案",
+            "把連結貼到個人檔案，大家就看得到。",
+            "複製連結",
             link,
-            "複製證明連結",
-            "打開 Threads",
-            "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
+            "複製連結",
+            "到 Threads 貼上",
+            "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "再看一次",
-            "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-            "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。",
-            "連結放好了嗎？打開你的島民證明看看。",
-            "頁面上的個人檔案裡看得到這個連結，就成功了。",
-            "下一步",
+            "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
+            "打開 Threads",
+            "我放好了",
+            "之後再放",
         ])
         await Snapshot.save(model, as: "6-hang")
-        // The two buttons are side by side, above the demonstration.
-        XCTAssertTrue(model.screen.blocks.contains(.sideBySide([
-            Button(label: "複製證明連結", action: .copyLink),
-            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"),
-        ])))
         // The demonstration, with this card's account and the address of its page. It plays when its picture
         // comes onto the screen (the picture then asks for it, as here): its button stops it, at its last
         // frame, and then plays it again.
@@ -335,11 +329,9 @@ final class CardProofTests: XCTestCase {
 
         // The link, copied whole; the card's page, in the browser; the account on Threads.
         let address = backend.origin.appendingPathComponent("p").appendingPathComponent(shortID)
-        try await press("複製證明連結", in: model)
+        try await press("複製連結", in: model)
         XCTAssertEqual(copied, [address.absoluteString])
         XCTAssertTrue(model.screen.texts.contains("已複製"))
-        try await press("打開你的島民證明", in: model)
-        XCTAssertEqual(opened.last, address)
         let (page, response) = try await URLSession.shared.data(from: address)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let html = String(decoding: page, as: UTF8.self)
@@ -356,7 +348,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(opened.last?.absoluteString, "https://www.threads.com/@alice")
 
         // Step 7: the reminder, offered: three months from today, 9:00 in the evening.
-        try await press("下一步", in: model)
+        try await press("我放好了", in: model)
         XCTAssertEqual(model.screen.step, 7)
         let offered = [
             "提醒我更新島民證明",
@@ -372,7 +364,7 @@ final class CardProofTests: XCTestCase {
         model.perform(.showDemo)
         XCTAssertEqual(demonstration(on: model.screen)?.playing, false)
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
-        try await press("下一步", in: model)
+        try await press("我放好了", in: model)
 
         // "設定提醒": the screen to choose the interval and time, where the system is asked (ReminderTests). Nothing is
         // asked or kept from here.
@@ -486,34 +478,21 @@ final class CardProofTests: XCTestCase {
         // The challenge and the record turned away (#420): each is asked again, the card tapped once at step 5.
         try await tooManyAtStepFive(model, button: "更新島民證明")
         XCTAssertFalse(model.holdsPIN)
-        // Step 6, the short one: only whether the link is still there.
+        // Step 6, the same two things as the first time: no short one (#739).
         XCTAssertEqual(model.screen.step, 6)
         let shortID = try XCTUnwrap(shortIDInTheLink(on: model.screen))
-        XCTAssertEqual(model.screen.texts, [
-            "\(CardProofFlow.dateInTaiwan(now)) 的紀錄已經公開。",
-            "你的 Threads 個人檔案上，還有這個連結嗎？",
+        XCTAssertEqual(Array(model.screen.texts.prefix(4)), [
+            "放到 Threads 個人檔案",
+            "把連結貼到個人檔案，大家就看得到。",
+            "複製連結",
             "\(try XCTUnwrap(backend.origin.host))/p/\(shortID)",
-            "打開你的島民證明看看。",
-            "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
-            "重新放上連結",
-            "下一步",
         ])
-        await Snapshot.save(model, as: "6-hang-short")
-        // "重新放上連結": the whole step, still step 6.
-        try await press("重新放上連結", in: model)
-        XCTAssertEqual(model.screen.step, 6)
-        XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
-        XCTAssertTrue(model.screen.texts.contains("複製證明連結"))
-        XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
-        // Its 上一步: the short one again, and 重新放上連結 the whole one again.
-        try await press("上一步", in: model)
-        XCTAssertEqual(model.screen.step, 6)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["重新放上連結", "下一步"])
-        try await press("重新放上連結", in: model)
-        XCTAssertTrue(model.screen.texts.contains("複製證明連結"))
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["我放好了"])
+        XCTAssertEqual(model.screen.links.map(\.label), ["之後再放"])
+        await Snapshot.save(model, as: "6-hang-again")
 
-        // Step 7: the reminder is on, set again from today as last chosen; no way to say no here.
-        try await press("下一步", in: model)
+        // Step 7: the reminder is on, set again from today as last chosen; no way to say no here. 之後再放 goes on as 我放好了 does.
+        try await press("之後再放", in: model)
         XCTAssertEqual(model.screen.step, 7)
         XCTAssertEqual(model.screen.texts, [
             "提醒我更新島民證明",
@@ -629,16 +608,13 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.signatures, 6, "two signatures for each of the three card proofs so far")
         XCTAssertEqual(asked.asked["challenges", default: 0] - challenges, 1, "step 5 asked for a challenge of its own; the tap made again signs the same")
         XCTAssertFalse(model.holdsPIN)
-        // Another account: the whole of step 6, for the new account's profile.
+        // Another account: step 6, for the new account's profile.
         XCTAssertEqual(model.screen.step, 6)
-        XCTAssertTrue(model.screen.texts.contains("把島民證明放到你的 Threads 個人檔案上"))
-        XCTAssertTrue(model.screen.blocks.contains(.sideBySide([
-            Button(label: "複製證明連結", action: .copyLink),
-            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
-        ])))
-        XCTAssertFalse(model.screen.texts.contains { $0.hasPrefix("如果你換了新的自然人憑證") })
+        XCTAssertTrue(model.screen.texts.contains("放到 Threads 個人檔案"))
+        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
+        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"), main: false)))
         // Step 7, asked again (nothing is kept on this phone), and "這次不要": nothing is kept, on to the last step.
-        try await press("下一步", in: model)
+        try await press("我放好了", in: model)
         XCTAssertEqual(model.screen.links.map(\.label), ["這次不要"])
         try await press("這次不要", in: model)
         XCTAssertNil(reminderStore.kept)
@@ -805,10 +781,11 @@ final class CardProofTests: XCTestCase {
 
         try await press("重新放上連結", in: model)
         XCTAssertFalse(model.screen.inSteps)
-        XCTAssertEqual(model.screen.texts.first, "把島民證明放到你的 Threads 個人檔案上")
+        XCTAssertEqual(model.screen.texts.first, "放到 Threads 個人檔案")
         XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("的紀錄已經公開。") })
+        XCTAssertFalse(model.screen.texts.contains("我放好了"), "out of the eight steps: 上一步 and 回到開頭 instead")
         let counted = countsSent.count
-        try await press("複製證明連結", in: model)
+        try await press("複製連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
         // This card proof was not done: no count of the press (spec/counts.md, `done_copy_link`).
         XCTAssertFalse(countsSent.dropFirst(counted).contains { $0["action"] == "done_copy_link" })
@@ -1379,7 +1356,6 @@ final class CardProofTests: XCTestCase {
         func within(_ block: Block) -> [Button] {
             switch block {
             case .button(let button, _), .linked(_, let button, _), .action(let button): return [button]
-            case .sideBySide(let buttons): return buttons
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]
             case .account(let row): return row.preview.map { [$0] } ?? []

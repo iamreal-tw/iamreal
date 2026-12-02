@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
-import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
+import { FONT_SOURCE_DIR, FONT_STYLE_FILE, OG_IMAGE_PATH_FILE, fontSource, ogImagePathModule } from "../scripts/site-files.ts";
 import { cardImagePng } from "../src/pages/card-image.ts";
 import { INTRO, TICK_SVG } from "../src/pages/layout.ts";
 import { ISLAND_FACE, cardFace, proofCard } from "../src/pages/proof-card.ts";
@@ -18,7 +18,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { WORKER_DIR } from "./build.ts";
 import { OG_DESCRIPTION, OG_SITE, OG_TITLE, TITLE_TAG, block, cardImageAltCopy, cardImageOverLine, codeBlocks, copyLines, copySection, faqQuestions, firstMatch, intro, notOnPage, previewOf, squash, testProofLogLine, testSiteCardAddress, visibleText, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_SLICE_PATH, FONT_STYLE_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
 import { readPng } from "./png.ts";
 import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
 
@@ -810,9 +810,9 @@ describe("every page", () => {
 
   test("the pages, the style sheet, the script, the typeface, the link preview's image and the icon take GET and HEAD only; HEAD has the headers of GET", async () => {
     await exampleCards(false);
-    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/nothing", "/pages.css", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/copy.js", "/count.js", FONT_PATH, OG_IMAGE_FILE_PATH, FAVICON_PATH]) {
+    for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/nothing", "/pages.css", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/copy.js", "/count.js", FONT_STYLE_PATH, FONT_SLICE_PATH, OG_IMAGE_FILE_PATH, FAVICON_PATH]) {
       // The style sheet, the scripts, the typeface, the image and the icon are files of Static Assets.
-      const file = path === "/pages.css" || path === "/copy.js" || path === "/count.js" || path === FONT_PATH || path === OG_IMAGE_FILE_PATH || path === FAVICON_PATH;
+      const file = path === "/pages.css" || path === "/copy.js" || path === "/count.js" || path === FONT_STYLE_PATH || path === FONT_SLICE_PATH || path === OG_IMAGE_FILE_PATH || path === FAVICON_PATH;
       const cache = file ? "no-cache" : "public, max-age=60";
       const head = await worker.fetch(path, { method: "HEAD" });
       const found = !["/p/7K2Q9FM4XE", "/nothing", "/threads/@a-b"].includes(path);
@@ -838,9 +838,10 @@ describe("every page", () => {
     checkVisitorHeaders("/pages.css", res, { cache: "no-cache" });
     const css = await res.text();
     assert.equal(css, readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8"));
-    // Nothing of another origin, and no script: the one address is the typeface of this site (test/style-sheet.test.ts).
-    assert.doesNotMatch(css, /@import|https?:|expression\(/i);
-    assert.deepEqual([...css.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), [`"${FONT_PATH}"`]);
+    // Nothing of another origin, and no script: the one address is the typeface's style sheet of this site, which it imports (test/style-sheet.test.ts).
+    assert.doesNotMatch(css, /https?:|expression\(/i);
+    assert.deepEqual([...css.matchAll(/@import\b[^;]*;/g)].map((m) => m[0]), [`@import url("${FONT_STYLE_PATH}");`]);
+    assert.deepEqual([...css.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), [`"${FONT_STYLE_PATH}"`]);
     const etag = res.headers.get("etag");
     assert.match(etag ?? "", /^"[0-9a-f]+"$/);
     const again = await worker.fetch("/pages.css", { headers: { "If-None-Match": etag! } });
@@ -849,19 +850,30 @@ describe("every page", () => {
     assert.deepEqual(await worker.seen(), [], "the Worker's code ran for neither request");
   });
 
-  test("the typeface: the subset of design/fonts/, sent by Static Assets without the Worker, with the pages' headers and an ETag to ask again by", async () => {
+  test("the typeface: the slices of design/fonts/web/ and their style sheet, sent by Static Assets without the Worker, with the pages' headers and an ETag to ask again by", async () => {
     await freshProofLog(worker, { clearedOn: CLEARED_ON });
     await worker.seen();
-    const res = await worker.fetch(FONT_PATH);
-    assert.equal(res.status, 200);
-    assert.match(res.headers.get("content-type") ?? "", /^font\/woff2\b/);
-    checkVisitorHeaders(FONT_PATH, res, { cache: "no-cache" });
-    assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(join(WORKER_DIR, "..", "design", "fonts", "GenRyuMin2TW-B.woff2"))), "the subset of design/fonts/, byte for byte");
+    const style = await worker.fetch(FONT_STYLE_PATH);
+    assert.deepEqual([style.status, style.headers.get("content-type")], [200, "text/css; charset=utf-8"]);
+    checkVisitorHeaders(FONT_STYLE_PATH, style, { cache: "no-cache" });
+    const css = await style.text();
+    assert.equal(css, readFileSync(fontSource(FONT_STYLE_FILE), "utf8"), "the style sheet of design/fonts/web/");
+    // Each @font-face's slice, at the address its relative URL gives under /fonts/.
+    const slices = [...css.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]!);
+    assert.ok(slices.length > 1 && slices.every((s) => /^GenRyuMin2TW-B\.\d{3}\.woff2$/.test(s)), "the check read the slices' addresses");
+    for (const slice of slices) {
+      const res = await worker.fetch(new URL(slice, new URL(FONT_STYLE_PATH, "https://x/")).pathname);
+      assert.equal(res.status, 200, slice);
+      assert.match(res.headers.get("content-type") ?? "", /^font\/woff2\b/);
+      checkVisitorHeaders(slice, res, { cache: "no-cache" });
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(join(FONT_SOURCE_DIR, slice))), `${slice} is the one of design/fonts/web/, byte for byte`);
+    }
+    const res = await worker.fetch(FONT_SLICE_PATH);
     const etag = res.headers.get("etag");
     assert.match(etag ?? "", /^"[0-9a-f]+"$/);
-    const again = await worker.fetch(FONT_PATH, { headers: { "If-None-Match": etag! } });
+    const again = await worker.fetch(FONT_SLICE_PATH, { headers: { "If-None-Match": etag! } });
     assert.equal(again.status, 304);
-    checkVisitorHeaders(`${FONT_PATH} again`, again, { cache: "no-cache" });
+    checkVisitorHeaders(`${FONT_SLICE_PATH} again`, again, { cache: "no-cache" });
     // Nothing else under /fonts/ is a file, and the Worker does not answer for it either.
     assert.equal((await worker.fetch("/fonts/GenRyuMin2TW-R.woff2")).status, 404);
     assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of the requests");
