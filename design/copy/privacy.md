@@ -60,7 +60,7 @@
 第四項只保存一張島民證明。打開 app 時，app 直接顯示保存的內容，不向伺服器取得；你在 app 裡取得或更新島民證明之後、往下拉重新整理時，app 才會將短編號（和第幾張）傳送到伺服器，伺服器不記錄這些請求。點主畫面的島民證明卡時，由瀏覽器打開島民證明頁，和你自己用瀏覽器打開相同。這些內容不會隨使用統計傳送，也不會隨系統的備份存出手機。你可以在設定裡刪除這些內容，刪除之後，app 裡不會留下這張島民證明的任何資料。拿到這支手機並解鎖的人，打開 app 就看得到這張島民證明和它列著的 Threads 帳號。用網頁過卡時，頁面不保存這些內容。
 ```
 
-瀏覽器裡存的東西見 `web/src/storage.ts`（廢止清冊的版本號）、`web/src/counts.ts`（過卡裝置編號）和 ADR-0015。app 存的見 Android 的 `MainActivity.kt`（廢止清冊的版本號）、`reminder/Phone.kt`（提醒），過卡裝置編號存在 `MainActivity.kt`、31 天換新的在 `flow/Counts.kt`，iOS 的 `CRLNumbers.swift`、`Reminder.swift`、`Counts.swift`（過卡裝置編號）、`KeptProof.swift`（島民證明公開的內容，Application Support 裡設了排除備份的檔案）；提醒是手機自己排的通知，不經過維護者（#297）。第四項照 ADR-0016「app 在手機上留下什麼」和 #736 第 6、7 點；app 拿它的兩個請求（`docs/api/card-proof.md`「`POST /api/v1/card-page`」「`POST /api/v1/card-image`」）短編號放在請求的內容裡，不寫連線紀錄（ADR-0022）。「你自己附在回饋裡的除外」：回饋的內文和截圖會送到伺服器，裡面可能有姓名（下方「回饋」）；第 13 段內政部那一條同樣補上。
+瀏覽器裡存的東西見 `web/src/storage.ts`（廢止清冊的版本號）、`web/src/counts.ts`（過卡裝置編號）和 ADR-0015。app 存的見 Android 的 `MainActivity.kt`（廢止清冊的版本號）、`reminder/Phone.kt`（提醒），過卡裝置編號存在 `MainActivity.kt`、31 天換新的在 `flow/Counts.kt`，島民證明公開的內容在 `home/KeptProofs.kt`、`home/StoredProof.kt`（app 自己的偏好設定檔和資料夾裡的一張圖，`AndroidManifest.xml` 設了不進備份），iOS 的 `CRLNumbers.swift`、`Reminder.swift`、`Counts.swift`（過卡裝置編號）、`KeptProof.swift`（島民證明公開的內容，Application Support 裡設了排除備份的檔案）；提醒是手機自己排的通知，不經過維護者（#297）。第四項照 ADR-0016「app 在手機上留下什麼」和 #736 第 6、7 點；app 拿它的兩個請求（`docs/api/card-proof.md`「`POST /api/v1/card-page`」「`POST /api/v1/card-image`」）短編號放在請求的內容裡，不寫連線紀錄（ADR-0022）。「你自己附在回饋裡的除外」：回饋的內文和截圖會送到伺服器，裡面可能有姓名（下方「回饋」）；第 13 段內政部那一條同樣補上。
 
 ## 4. 持卡人：送出並公開的資料
 

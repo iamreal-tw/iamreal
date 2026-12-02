@@ -16,6 +16,10 @@ import tw.iamreal.app.card.SecureChannel
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.home.Got
+import tw.iamreal.app.home.KeptProof
+import tw.iamreal.app.home.KeptProofs
+import tw.iamreal.app.home.KeptStorage
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
@@ -174,9 +178,12 @@ internal class Model(
     deviceIdStore: Counts.Store,
     /** The app's own version as the store shows it (`versionName`). */
     appVersion: String,
+    /** Where the phone keeps the island proof the home screen shows (home/StoredProof.kt). */
+    keptStorage: KeptStorage,
 ) {
     val messages = Messages(copy)
     private val backend = Backend(wiring.site, wiring.data)
+    private val keptProofs = KeptProofs(keptStorage, backend)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "card-proof") }
 
@@ -936,6 +943,7 @@ internal class Model(
                 progressItems = items(4, 4, false)
                 this.done = done
                 dropAll(keepDone = true)
+                keep(done)
                 onDone(done)
                 hangDemo = HangDemoPlayer(hangTimeline)
                 // Everything withdrawn: nothing to hang, to be reminded of or to share.
@@ -955,6 +963,89 @@ internal class Model(
                 progressButton = progressButtonAfter(stop)
             },
         )
+    }
+
+    // The home screen ---------------------------------------------------------------------
+
+    /**
+     * The island proof the phone keeps, and its image (design/copy/app.md, "主畫面"): read from the phone when the app opens,
+     * never asked of the server then (ADR-0016). Null: the home screen is the introduction.
+     */
+    var kept by mutableStateOf<KeptProof?>(keptProofs.kept)
+        private set
+    /** Read in the background as the app opens: not on the thread that draws the screen. */
+    var keptImage by mutableStateOf<ByteArray?>(null)
+        private set
+
+    /** Pulled down: `card-page` is under way. */
+    var refreshing by mutableStateOf(false)
+        private set
+
+    /** What is kept, read and written one at a time, never in the way of a card proof's requests. */
+    private val keeper = Executors.newSingleThreadExecutor { Thread(it, "kept") }.also { it.execute { keptChanged() } }
+
+    private fun keptChanged() = main.post {
+        kept = keptProofs.kept
+        keptImage = keptProofs.image
+    }
+
+    /**
+     * A card proof was done on this phone: the island proof it got is the one kept, without asking (#736, 定了的, 7), and
+     * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
+     */
+    private fun keep(d: CardProof.Done) {
+        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
+        keeper.execute {
+            keptProofs.keep(got)
+            keptChanged()
+            // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
+            keptProofs.afterCardProof()
+            keptChanged()
+        }
+    }
+
+    /** Pulled down on the home screen: what is kept is replaced by what the server says now, or deleted (KeptProofs.refresh). */
+    fun refreshKept() {
+        if (refreshing || kept == null) return
+        refreshing = true
+        keeper.execute {
+            try {
+                keptProofs.refresh()
+            } finally {
+                keptChanged()
+                main.post { refreshing = false }
+            }
+        }
+    }
+
+    /**
+     * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once.
+     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (privacy.md: nothing of it is left in
+     * the app).
+     */
+    fun forgetKept() {
+        // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
+        keptProofs.forget()
+        kept = null
+        keptImage = null
+        hangFromHome = false
+        if (step == Step.DONE) cancel()
+    }
+
+    /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
+    var hangFromHome by mutableStateOf(false)
+        private set
+
+    fun showHangFromHome() {
+        if (kept == null) return
+        hangDemo = HangDemoPlayer(hangTimeline)
+        hangFromHome = true
+    }
+
+    /** 上一步 of step 6 shown from the home screen: the home screen again. */
+    fun backFromHangFromHome() {
+        hangFromHome = false
+        hangDemo = null
     }
 
     // Steps 6 to 8 -----------------------------------------------------------------------
@@ -1090,6 +1181,7 @@ internal class Model(
         name = ""
         status = null
         hangFromLimit = false
+        hangFromHome = false
         accountsMode = AccountsMode.OPEN
         fields.clear()
         rowMessages.clear()
