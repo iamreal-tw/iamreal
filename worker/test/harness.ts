@@ -4,8 +4,8 @@
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
 import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type Server, createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Agent, type Server, createServer, request as httpRequest } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
@@ -592,10 +592,50 @@ interface WorkerAnswer {
   readonly bytes: Buffer;
 }
 
-/** One request to `entry`, on a connection of its own that is closed when the answer is in: the agent of `agent: false` keeps none. */
-function roundTrip(entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+/** How long a connection may have been idle and still be used, as in miniflare's pool. workerd closes an idle one later: after more than 12 s, when it was measured. */
+const IDLE_MS = 1000;
+
+/**
+ * The connections to one Worker. One is used again only when it is sure to be open still: idle for less than `IDLE_MS`
+ * by the clock when the next request is made (a timer, as in miniflare's pool, runs late when a test holds the event
+ * loop, and the request then goes out on a connection workerd has closed: issue #809), and not one whose request had a
+ * body the Worker may not have read, which workerd may close after the answer (issue #827). Not a new one for every
+ * request: each leaves a port in TIME_WAIT, and a busy run uses all the ports up (EADDRNOTAVAIL).
+ */
+class Connections extends Agent {
+  readonly #idleSince = new WeakMap<object, number>();
+  readonly #notAgain = new WeakSet<object>();
+
+  constructor() {
+    super({ keepAlive: true });
+  }
+
+  /** Node asks this when the answer is in: whether to keep the connection. */
+  override keepSocketAlive(socket: Socket): boolean {
+    if (this.#notAgain.has(socket)) return false;
+    this.#idleSince.set(socket, performance.now());
+    return (super.keepSocketAlive as (socket: Socket) => boolean).call(this, socket);
+  }
+
+  /** The connection is closed when the answer on it is in. */
+  closeAfterAnswer(socket: Socket): void {
+    this.#notAgain.add(socket);
+  }
+
+  /** Closes the connections that have been idle for too long: called right before each request. */
+  closeIdle(): void {
+    for (const socket of Object.values(this.freeSockets).flatMap((sockets) => sockets ?? [])) {
+      if (performance.now() - (this.#idleSince.get(socket) ?? 0) >= IDLE_MS) socket.destroy();
+    }
+  }
+}
+
+/** One request to `entry`. */
+function roundTrip(connections: Connections, entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+  connections.closeIdle();
   return new Promise((resolve, reject) => {
-    const req = httpRequest(entry, { method, path, headers, agent: false, ...(signal !== undefined && { signal }) }, (res) => {
+    const req = httpRequest(entry, { method, path, headers, agent: connections, ...(signal !== undefined && { signal }) }, (res) => {
+      if (body !== undefined && (res.statusCode ?? 0) >= 400) connections.closeAfterAnswer(res.socket);
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {
@@ -618,17 +658,16 @@ function decoded(answer: WorkerAnswer): Buffer {
 }
 
 /**
- * A request to the Worker the test harness started at `entry`, on a connection of its own, as android/test/card-proof.ts
- * does (#782). Not wrangler's `server.fetch`: miniflare sends it on a kept-alive connection from a pool of its own,
- * and when workerd has closed that connection the request fails with "fetch failed" (issue #809, as in #735); the pool
- * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
+ * A request to the Worker the test harness started at `entry`, on one of `connections`. Not wrangler's `server.fetch`:
+ * miniflare sends it on a kept-alive connection from a pool of its own, and when workerd has closed that connection the
+ * request fails with "fetch failed" (issue #809, as in #735); nothing a request says changes how the pool keeps them.
  *
  * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
  * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is a
  * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
  * local workerd, is an error.
  */
-async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
   const first = new Request(new URL(input, entry), init);
   let target = new URL(first.url);
   let method = first.method;
@@ -645,13 +684,12 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
       "sec-fetch-mode": "cors",
       "user-agent": "undici",
       ...sent,
-      // As `server.fetch` sent it; the connection is closed all the same when the answer is in (`roundTrip`).
       connection: "keep-alive",
       "mf-original-url": target.href,
       "mf-disable-pretty-error": "true",
       ...(body !== undefined && { "content-length": String(body.length) }),
     };
-    const answer = await roundTrip(entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const answer = await roundTrip(connections, entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
     const bytes = decoded(answer);
     const encoding = answer.headers.get("content-encoding");
     if (encoding !== null) {
@@ -706,8 +744,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
+  const connections = new Connections();
   /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
-  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(url, input, init);
+  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */
@@ -1107,6 +1146,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       },
     },
     async close() {
+      connections.destroy();
       await server.close();
       await moica.close();
       rmSync(dir, { recursive: true, force: true });
