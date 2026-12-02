@@ -184,8 +184,8 @@ test("charset.txt lists each code point once", () => {
 
 test("charset.txt has every character of design/copy/ and the printable ASCII", () => {
   const have = new Set(list);
-  const files = readdirSync(join(DESIGN_DIR, "copy")).sort();
-  assert.ok(files.includes("home.md") && files.includes("card-proof.json") && files.includes("app.json"), "the check read design/copy/");
+  const files = readdirSync(join(DESIGN_DIR, "copy"), { recursive: true, encoding: "utf8" }).filter((f) => /\.(md|json)$/.test(f)).sort();
+  assert.ok(files.includes("home.md") && files.includes(join("privacy", "01-opening.md")) && files.includes("card-proof.json") && files.includes("app.json"), "the check read design/copy/");
   const missing = new Map<string, string[]>();
   const want = new Set<string>();
   for (let c = 0x20; c <= 0x7e; c++) want.add(String.fromCodePoint(c));

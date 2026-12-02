@@ -14,7 +14,7 @@
 //   /verify           how to verify the proof log (design/copy/verify.md)
 //   /check            how to check a proof (design/copy/check.md)
 //   /prepare          what a card proof needs (design/copy/prepare.md)
-//   /privacy          the privacy statement (design/copy/privacy.md)
+//   /privacy          the privacy statement (design/copy/privacy/)
 //   /developers       for developers (design/copy/developers.md)
 //   /why              why a proof (design/copy/why.md)
 //   /how              how it works (design/copy/how.md)
