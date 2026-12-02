@@ -736,24 +736,30 @@ body.proof_log .download a + a {
   overflow-wrap: anywhere;
 }
 
-/* A drawn avatar (design/DESIGN.md, 插圖): a circle, plain grey where the drawing is of one profile's layout (/check,
-   /hang), and of a colour and a pattern of its own where the drawing is of accounts (sketch.ts, `avatar`): ten of
-   them, two colours each, none the red of what can be pressed nor the blue-green of the card. No face. Which one an
-   account has says nothing of it: an account with a card and one without are drawn from the same ten. */
+/* A drawn avatar (design/DESIGN.md, 插圖): a circle with the shape of a person in it, a head over shoulders, no
+   face. Grey where one account is drawn by itself (the profiles, @alice); in a thread each account has a colour of
+   its own, the person in it and a lighter one behind (sketch.ts, `avatar`): ten of them, none the red of what can be
+   pressed nor the blue-green of the card. Which colour an account has says nothing of it: an account with a card and
+   one without are drawn from the same ten. */
 .avatar {
-  background: var(--line);
+  --person: var(--avatar-10-light);
+  --behind: var(--line);
+  background:
+    radial-gradient(circle at 50% 39%, var(--person) 0 17%, transparent 18%),
+    radial-gradient(ellipse 34% 27% at 50% 96%, var(--person) 0 98%, transparent 100%),
+    var(--behind);
 }
 
-.avatar.a1 { background: repeating-linear-gradient(45deg, var(--avatar-1) 0 15%, var(--avatar-1-light) 15% 30%); }
-.avatar.a2 { background: radial-gradient(circle, var(--avatar-2-light) 0 30%, var(--avatar-2) 32%) 0 0 / 50% 50%; }
-.avatar.a3 { background: linear-gradient(135deg, var(--avatar-3) 50%, var(--avatar-3-light) 50%); }
-.avatar.a4 { background: radial-gradient(circle, var(--avatar-4-light) 0 30%, var(--avatar-4) 32%); }
-.avatar.a5 { background: radial-gradient(circle at 50% 115%, var(--avatar-5-light) 0 58%, var(--avatar-5) 60%); }
-.avatar.a6 { background: conic-gradient(var(--avatar-6) 25%, var(--avatar-6-light) 0 50%, var(--avatar-6) 0 75%, var(--avatar-6-light) 0) 0 0 / 50% 50%; }
-.avatar.a7 { background: conic-gradient(var(--avatar-7-light) 0 25%, var(--avatar-7) 0); }
-.avatar.a8 { background: radial-gradient(circle at 32% 32%, var(--avatar-8-light) 0 24%, var(--avatar-8) 26%); }
-.avatar.a9 { background: linear-gradient(var(--avatar-9) 0 34%, var(--avatar-9-light) 34% 66%, var(--avatar-9) 66%); }
-.avatar.a10 { background: radial-gradient(circle, var(--avatar-10) 0 34%, var(--avatar-10-light) 36% 60%, var(--avatar-10) 62%); }
+.avatar.a1 { --person: var(--avatar-1); --behind: var(--avatar-1-light); }
+.avatar.a2 { --person: var(--avatar-2); --behind: var(--avatar-2-light); }
+.avatar.a3 { --person: var(--avatar-3); --behind: var(--avatar-3-light); }
+.avatar.a4 { --person: var(--avatar-4); --behind: var(--avatar-4-light); }
+.avatar.a5 { --person: var(--avatar-5); --behind: var(--avatar-5-light); }
+.avatar.a6 { --person: var(--avatar-6); --behind: var(--avatar-6-light); }
+.avatar.a7 { --person: var(--avatar-7); --behind: var(--avatar-7-light); }
+.avatar.a8 { --person: var(--avatar-8); --behind: var(--avatar-8-light); }
+.avatar.a9 { --person: var(--avatar-9); --behind: var(--avatar-9-light); }
+.avatar.a10 { --person: var(--avatar-10); --behind: var(--avatar-10-light); }
 
 /* Steps and a row of actions; the home page and the page of hanging a proof (hang.md) each set their own below. */
 .actions {
@@ -1302,7 +1308,7 @@ body.home .post {
   background: var(--bg);
 }
 
-/* Each avatar a circle of its own colour and pattern (.avatar, above). */
+/* Each avatar a person of its own colour (.avatar, above). */
 body.home .post .avatar {
   flex: none;
   width: 28px;

@@ -36,21 +36,20 @@ export interface Profile {
   followers?: string | null;
   /** The two buttons under the profile, the left one 編輯個人檔案 marked as where to press with this label (hang.md, 圖 1). */
   edit?: string;
-  /** Which avatar the account has (`avatar`); none for the plain grey circle of a drawing that is of the profile's layout. */
-  avatar?: number;
 }
 
-/** How many avatars there are to draw (site/pages.css, .avatar.a1 to .a10). */
+/** How many colours an avatar of a thread can have (site/pages.css, .avatar.a1 to .a10). */
 export const AVATARS = 10;
 
 /**
- * A drawn avatar of an account, the `n`th of the ten (from 0, counted round;
- * the style sheet's classes count from 1): a
- * circle of a colour and a pattern, no face (design/DESIGN.md, 插圖). Which
- * one an account has says nothing of the account. Hidden from a screen
+ * A drawn avatar: a circle with the shape of a person in it, no face
+ * (design/DESIGN.md, 插圖). With no `n` the grey one, of an account drawn by
+ * itself; with `n` the `n`th of the ten colours an account of a thread has
+ * (from 0, counted round; the style sheet's classes count from 1). Which
+ * colour an account has says nothing of the account. Hidden from a screen
  * reader, as everything drawn is.
  */
-export const avatar = (n: number): Html => html`<span class="avatar a${(n % AVATARS) + 1}" aria-hidden="true"></span>`;
+export const avatar = (n?: number): Html => html`<span class="avatar${n === undefined ? "" : ` a${(n % AVATARS) + 1}`}" aria-hidden="true"></span>`;
 
 /**
  * The avatar of the `i`th account of a thread's comments: three on from the
@@ -63,9 +62,6 @@ export const commentAvatar = (i: number): Html => avatar(i * 3 + 1);
 /** The avatar of the author of an example post. */
 export const AUTHOR_AVATAR = 8;
 
-/** The example account's (@alice's), wherever it is drawn. */
-export const EXAMPLE_AVATAR = 0;
-
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {
   const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}"><span class="link-icon"></span>${p.link.marked === true ? html`<mark>${p.link.address}</mark>` : p.link.address}</p>
@@ -73,7 +69,7 @@ ${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
 `}`;
   return html`<div class="profile">
 <div class="who">${p.name === null ? html`<span class="name blank"></span>` : html`<b class="name">${p.name}</b>`}<span class="handle">${p.account}</span></div>
-${p.avatar === undefined ? html`<span class="avatar"></span>` : avatar(p.avatar)}
+<span class="avatar"></span>
 <span class="bio"></span>
 <span class="bio short"></span>
 ${link}${p.followers === undefined ? html`` : p.followers === null ? html`<span class="followers blank"></span>` : html`<p class="followers">${p.followers}</p>`}

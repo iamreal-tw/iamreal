@@ -8,16 +8,17 @@
 // faq.md has for it, from faq.ts, where the FAQ page reads them too.
 //
 // Every drawing is hidden from a screen reader, which is told it in one
-// sentence instead (home.md). Nothing moves. An avatar is a circle of a colour
-// and a pattern (sketch.ts, `avatar`); which one a comment has does not go by
-// whether a card is beside it. The pages allow no inline style
+// sentence instead (home.md). Nothing moves. An avatar is a circle with a person's
+// shape in it (sketch.ts, `avatar`): grey for @alice, of a colour of its own for
+// each account of the thread, and which colour does not go by whether a card
+// is beside it. The pages allow no inline style
 // (README.md, "頁面送的標頭"): everything is placed by the style sheet.
 import { dayOf } from "iamreal-protocol/date.ts";
 import { type Question, question } from "./faq.ts";
 import { type Html, html, thousands } from "./html.ts";
 import { type Document, INTRO, type Site } from "./layout.ts";
 import { cardFace, proofCard } from "./proof-card.ts";
-import { AUTHOR_AVATAR, EXAMPLE_AVATAR, avatar, commentAvatar, profile } from "./sketch.ts";
+import { AUTHOR_AVATAR, avatar, commentAvatar, profile } from "./sketch.ts";
 
 /** The home page's two numbers (home.md, 現在有幾張). */
 export interface HomeNumbers {
@@ -84,7 +85,7 @@ export function homePage(site: Site, numbers: HomeNumbers): Document {
 <div class="drawing" aria-hidden="true">
 <div class="framed">
 <p class="drawing-title">Threads 個人檔案（示意）</p>
-${profile({ name: null, account: `@${EXAMPLE.account}`, avatar: EXAMPLE_AVATAR, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
+${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
 </div>
 ${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal })}
 </div>
@@ -138,7 +139,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 </li>
 <li>
 <figure class="pic"><figcaption class="sr">示意：一張大頭貼和 @alice，下面是用紅框框起來的連結 iamreal.tw。</figcaption>
-<div class="draw holder" aria-hidden="true">${avatar(EXAMPLE_AVATAR)}<b>@alice</b><span class="link">iamreal.tw</span></div></figure>
+<div class="draw holder" aria-hidden="true">${avatar()}<b>@alice</b><span class="link">iamreal.tw</span></div></figure>
 <p class="n">3</p>
 <div><h3>放到 Threads 個人檔案上</h3>
 <p>把連結貼到個人檔案，大家就看得到。</p></div>

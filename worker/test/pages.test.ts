@@ -708,12 +708,13 @@ describe("the home page", () => {
     assert.ok(copySection("home.md", "為什麼").includes("旁邊有小卡的是第 3、6、9 則"));
     const row = homeSection(page, "end");
     assert.ok(row.split(cardFace().text).length - 1 >= 8, "a row of cards with no words");
-    // The steps' drawings: three arcs on the phone, one whole box about @alice and its caret, the example account's avatar where it is on the first screen.
+    // The steps' drawings: three arcs on the phone, one whole box about @alice and its caret, the example account's grey avatar, as on the first screen.
     const steps = homeSection(page, "get");
     assert.ok(steps.includes('<span class="phone"><i></i><i></i><i></i></span>'));
     assert.ok(steps.includes('<span class="box"><span class="typed">@alice</span><i class="caret"></i></span>'));
-    const own = /<span class="avatar a\d+" aria-hidden="true"><\/span>/.exec(homeSection(page, "hero"))?.[0];
-    assert.ok(own !== undefined && steps.includes(`${own}<b>@alice</b>`), "@alice has one avatar, on the first screen and in the third step");
+    // @alice, drawn by itself, has the grey avatar in both places: no colour of a thread's.
+    assert.ok(homeSection(page, "hero").includes('<span class="avatar"></span>'));
+    assert.ok(steps.includes('<span class="avatar" aria-hidden="true"></span><b>@alice</b>'));
   });
 
   test("outside 常見問題, the home page has none of the words GLOSSARY.md keeps off it", async () => {
