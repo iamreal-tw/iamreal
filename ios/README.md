@@ -55,6 +55,7 @@
 | `App/CRLNumbers.swift` | 每一把發證金鑰用過的最高清冊編號。公開的數字；過卡之後 app 留下來的，除了它只有提醒的四樣、過卡裝置編號和島民證明公開的內容 |
 | `App/KeptProof.swift` | 手機記著的島民證明（ADR-0016「app 在手機上留下什麼」，#736）：最近一次在這支手機上取得的島民證明公開的內容（短編號、帳號、第幾張、上次用自然人憑證確認的日期、卡面、卡的圖和它的版本號），存成 Application Support 裡的 `kept-proof.json`，設 `isExcludedFromBackup`（不進 iCloud 和電腦的備份；`UserDefaults` 會進備份，不能單獨排除）。打開 app 不向後端拿這張島民證明（`config` 照舊拿）；做完一次流程時存下，接著和往下拉時一樣問 `card-page`，圖還沒有或換了版本才拿 `card-image`，短編號都放在請求的內容裡。後端說沒有這一張，或短編號對到的卡片裡沒有記著的第幾張，就刪掉；設定裡「讓這支手機忘記這張島民證明」也是 |
 | `App/HomeScreens.swift`、`App/HomeView.swift` | 主畫面（`design/copy/app.md`「主畫面」），取代過卡的第 1 步：還沒有島民證明時是介紹（圖裡的卡是 `design/screens/proof-og-image.png`，原樣包進 app），有的時候是卡、上次確認是幾天前（超過 90 天換成琥珀色那一句，主要的按鈕換成「更新島民證明」）、分享和次要的幾行；往下拉重新整理（iOS 15 沒有 `refreshable` 的捲動畫面，`PullToRefresh` 自己做），給螢幕閱讀器的是卡上的「重新整理」動作 |
+| `App/Faces.swift`、`App/FaceScreens.swift`、`App/FacesView.swift` | 選卡面（[#729](https://github.com/iamreal-tw/iamreal/issues/729)，#736「定了的」第 19 到 24 點，`design/copy/card-proof.md`「你的島民證明和卡面」）。送出成功後、第 6 步之前是「你的島民證明」：伺服器畫的卡（記著的島民證明的圖）、卡面的名稱和署名、伺服器回的那一排卡面和「看全部」；點一張，卡換成伺服器畫的預覽（`face-preview`，不留），按「下一步」才帶著送出回的許可選卡面（`card-face`），只送一次，什麼都不點就不送。全部拿掉帳號時沒有這一頁。「卡面」頁：卡固定在上面，下面是伺服器回的分類和格狀的清單，最下面一顆按鈕：有許可是「用這一張」，沒有許可（主畫面的「換一張卡面」、許可過了 30 分鐘）是「用自然人憑證確認後換上」，一打開就問一次 `card-page` 這張卡今天的筆數，到上限就寫明天才能換、按鈕不能按，問不到就照常。按了走更新的流程：感應卡片、輸入 PIN 碼，卡片有帳號就不經過第 4 步直接到第 5 步；送出成功後自動用新的許可選挑好的卡面，成功或不成功都落在「你的島民證明」（不成功寫 `app_faces.not_changed`），「下一步」回主畫面。許可、挑的卡面、預覽、縮圖都只在記憶體裡；選了卡面之後再問一次 `card-page`，主畫面的卡和分享的連結換成新的。流程重排（#741）之前，「你的島民證明」不在「第 N 步，共 8 步」裡 |
 | `App/Counts.swift` | 使用統計：過卡裝置編號（換的規則在核心）、一次過卡的嘗試、`CardProofFlow.Stop` 對到表上的原因（見「PIN、憑證、簽章在哪裡」的使用統計那一點） |
 | `App/Reminder.swift` | 過卡提醒：下次提醒的日子怎麼算（間隔是整數週，落在同一個星期幾；選日期；一週後再提醒；每次過卡完成重排），和手機上存的四樣（開關、間隔、時刻、下次提醒的日子，存在偏好設定，關掉就一起刪掉；ADR-0016「app 在手機上留下什麼」） |
 | `App/ReminderScreens.swift`、`App/ReminderPages.swift`、`App/ReminderViews.swift` | 提醒的畫面：日子和時刻的寫法、選間隔和時刻、設定、從通知點進來的第 1 步上面那一段（句子從 `design/copy/app.json` 讀；過卡第 7 步在 `Screens.swift`，句子在 `card-proof.json`）；兩個畫面的按鈕要做的事；系統的通知（`UNUserNotificationCenter`，通知上有「一週後再提醒我」）。通知的權限在持卡人於選間隔和時刻那一頁按「開啟提醒」時才要（第 7 步的「設定提醒」和設定頁的開關都先到那一頁）；系統不允許時什麼都不存，留在那一頁說明，過卡照常完成。點通知打開主畫面；正在過卡（第 2 到 5 步，可能有 PIN 在記憶體裡）時不丟掉，第 1 步上面那一段等回到第 1 步才出現，過完卡就不再出現。app 開著的時候通知照樣跳出來 |
@@ -208,16 +209,17 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 ```
 cd web
-IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts first,refresh,switch,withdraw -- \
+IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts first,refresh,refresh,switch,withdraw -- \
   xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
 ```
 
-那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那四種。
+那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那幾種。腳本也上架兩張測試用的卡面（`測試卡面甲`、`測試卡面乙`，各在一個分類，都在那一排）。
 
 測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
 
 - 同一張卡片新宣告、再次過卡、隔天更換、收回各一次，每個畫面上的每一句話和預期的逐句相同，而且每一句都在 `design/copy/card-proof.md` 裡。第 4 步走的是畫面上的那幾個按鈕：新宣告填欄位，再次過卡按「更新島民證明」，更換按「改成別的帳號」再填，收回按「拿掉 @bob」；欄位空著按「下一步」不往下，「改成別的帳號」的「上一步」和第 5 步的「上一步」回到按下之前的那個畫面
+- 選卡面（#729）：新宣告送出後是「你的島民證明」，那一排是伺服器回的兩張；「看全部」的分類和格子照伺服器回的，「上一步」回來；點一張先拿預覽、不選，按「下一步」才送一次 `card-face`；之後的主畫面記著選的卡面，`card-page`、`card-image` 各再問一次。再次過卡和更換在「你的島民證明」什麼都不點，沒有送 `card-face`。再次過卡之後同一天，從主畫面按「換一張卡面」：卡面頁先問 `card-page`、按鈕是「用自然人憑證確認後換上」，自己的卡面時不能按，挑一張之後按了走感應卡片、輸入 PIN 碼，沒有第 4 步，第 5 步按「更新島民證明」送出後自動選挑好的那一張，「你的島民證明」是新的卡面，「下一步」回主畫面；島民證明頁寫著新的卡面，分享的連結帶新的版本號；同一天已經 3 筆之後再打開卡面頁，寫明天才能換、按鈕不能按。所以證明紀錄是 first、refresh、refresh、switch、withdraw
 - 第 1 步「找附近的戶政事務所」和內政部憑證管理中心的連結交給系統開的網址
 - 第一次感應不送 PIN；第二、第三次感應換成另一張卡時，那張卡沒有收到 PIN，畫面請持卡人換回來，再感應一次就接著做
 - 完成、取消、PIN 不正確之後，記憶體裡沒有 PIN
@@ -247,6 +249,7 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 
 - `Tests/DeviceCoreTests.swift`：從 Swift 呼叫核心，對 `spec/vectors/scope.json`（兩份證明紀錄的場合字串）和 `spec/vectors/min-app.json` 裡 iOS 的每一案（最低版本的四種結果）；連結進來的函式庫的版本等於標頭檔的；Barretenberg 有回應
 - `Tests/BuildTests.swift`：包進去的 `hang.json`、`sense.json` 和 `design/motion/` 的逐位元組相同、主畫面圖裡的卡和 `design/screens/proof-og-image.png` 逐位元組相同；這個 build 是開發用 build（識別碼、網址、場合字串；測試跑在 Debug；Release 和 TestApp 的識別碼、名稱、build 號碼、網址由 `check-app.sh` 看）、測試 app 的組態以 `Config/Test.xcconfig` 為底、編譯條件是測試的環境（所以簽的是上面那一支的場合字串，上線後也是）、App Store 的頁面是正式 app 的而且只有正式 app 會開、只給 iPhone、內建的檔案都在而且就是上表的來源、參數檔的雜湊和網頁版下載時核對的相同、「測試網站」的標示和 app 的名稱在 `design/copy/`、包進去的 `card-proof.json`、`app.json`、字型和程式庫裡的逐位元組相同；`App/` 的原始碼用到的每一句都在 `design/copy/card-proof.json` 或 `app.json`、`app.json` 的每一句都用到了（主畫面上的名稱和 Android 的通知類別除外）、自己沒有寫任何中文的句子；`App/` 的原始碼不寫磁碟（清冊編號、提醒的四樣、過卡裝置編號、島民證明公開的內容除外）
+- `Tests/FacesTests.swift`：不用後端。卡面清單照伺服器回的讀、讀不了的卡面和它在分類、那一排的位置拿掉；「你的島民證明」的卡、名稱和署名、那一排、挑了之後的預覽和轉圈、沒有換成的那一句、拿不到清單或沒有許可時沒有那一排；「卡面」頁的分類照伺服器的順序、選第一個、換分類；有許可是「用這一張」，沒有許可是那一行和「用自然人憑證確認後換上」（沒挑別張不能按），到上限寫明天才能換、不能按；主畫面第一行是「換一張卡面」。從主畫面進卡面頁時問 `card-page`、挑一張拿預覽、沒有送 `card-face`，到上限時按了也不開始過卡
 - `Tests/HomeTests.swift`：不用後端。記著的島民證明的檔設了排除備份、存了再存還是、忘記之後檔不在；檔裡只有島民證明頁上公開的欄位；打開不問後端；往下拉時留記著的第幾張那一張、圖換了版本才拿、拿不到圖時留舊的、後端說沒有或沒有那一張就刪、後端沒回或回的讀不了就留著；做完一次流程時換成新的、全部收回時刪掉；主畫面的介紹、12 天前、今天、超過 90 天（主要的按鈕換成「更新島民證明」）、提醒沒開；分享的字和第 8 步相同；設定的三行只在記著一張時出現；主畫面「島民證明是什麼？」的兩行和 `design/copy/home.md`「兩行介紹」相同
 - `Tests/ReminderTests.swift`：下次提醒的日子（一個月、三個月、六個月、跨月跨年、同一個星期幾、選日期只管這一次、能選的日子、一週後再提醒、每次過卡重排）和手機上存的東西，不靠系統真的發通知（換成記下被叫做什麼的假通知）；關掉提醒後，偏好設定裡沒有留下任何一樣；系統不允許通知時什麼都不存
 - `Tests/CardProofTests.swift`：用假卡片過卡（上面那一節）；收回那一次在讀卡之後讓 `app-backend.ts` 的假內政部發一份新的 G3 清冊、鏡像交給 Worker，再把 Worker 和手機的時鐘撥過 3 分鐘：題目是讀卡時、下載清冊索引之前拿的，Worker 照樣收第二新那份的樹根（#553）；更換那一次在讀卡之後過 3 分鐘才輸入 PIN，第 5 步再拿一個題目、第 3 次感應重做時簽同一個；人太多、停止收過卡那兩段先擋下讀卡時拿的題目，第 5 步才會自己再拿一個；中斷和錯誤的每一種（上面那張表）：三次感應各自的卡片離開、沒有感應到、按了取消，送 PIN 時離開不自動重送，5 分鐘前後、過了 5 分鐘按下確認也不簽、最後一次感應之後不受影響，最低版本的四種結果、沒有 NFC
