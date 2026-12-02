@@ -376,8 +376,10 @@ describe("the proof log knows nothing of a like", () => {
     const lines = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).split("\n").slice(0, -1).map((l) => JSON.parse(l) as { date: string; count: number; fingerprint: string });
     assert.deepEqual(lines.map((l) => [l.date, l.count]), [["2026-12-11", 1], ["2026-12-12", 1]]);
     assert.equal(lines[1]!.fingerprint, lines[0]!.fingerprint);
-    // No file of the public data holds a like: this build publishes no like log.
-    for (const file of await worker.files()) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
+    // The likes are in the like logs that were published at the same time, and in no other file of the public data.
+    const files = await worker.files();
+    assert.equal(files.filter((f) => f.key.startsWith("likes/")).length, 3);
+    for (const file of files.filter((f) => !f.key.startsWith("likes/"))) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
   });
 });
 

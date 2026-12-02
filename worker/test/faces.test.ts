@@ -9,13 +9,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { CHECK_ACCOUNTS } from "../src/face-check.ts";
-import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, POPULAR, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { readPng as readFace } from "../src/png-read.ts";
 import { DARK, darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pages.ts";
-import { block, codeBlocks, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
+import { block, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
 import { readPng } from "./png.ts";
 import { freshProofLog } from "./records.ts";
 
@@ -146,9 +146,7 @@ describe("listing a face", () => {
     assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["nobody"]), "unknown_face");
     assert.equal(await worker.faces.setCategory("Animals", "動物", 1, []), "code");
     assert.equal(await worker.faces.setCategory("popular", "熱門", 0, []), "code", "熱門 is the server's");
-    // The name the server will give the category is the one design/copy/ writes.
-    assert.deepEqual(codeBlocks(copySection("faces.md", "分類「熱門」")), [[POPULAR.name]]);
-    assert.equal(POPULAR.code, "popular");
+    assert.equal(await worker.faces.setCategory("most-liked", "最多人喊水", 0, []), "code", "and so is 最多人喊水");
     assert.equal(await worker.faces.setCategory("birds", "", 3, []), "name");
     assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
     assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");
