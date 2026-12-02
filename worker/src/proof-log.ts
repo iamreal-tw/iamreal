@@ -59,7 +59,7 @@ import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
 import { type Like, likeProblem } from "iamreal-protocol/like.ts";
-import { LIKE_PUBLICATION_TABLES, LikesMeanwhile, type PublishedLikeCounts, likesPublishedOn, publishLikes, publishedLikeCounts } from "./like-publication.ts";
+import { LIKE_PUBLICATION_TABLES, LikeLogsDiffer, LikesMeanwhile, type PublishedLikeCounts, likesPublishedOn, publishLikes, publishedLikeCounts } from "./like-publication.ts";
 import { LIKE_TABLE, RETIRED_BALLOT_TABLES, keepLike, likesOf } from "./like-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
@@ -1998,7 +1998,7 @@ export class ProofLog extends DurableObject<Env> {
         this.#likeRetries.succeeded();
       } catch (e) {
         this.#likeRetries.failedAt(time);
-        logFailure("likes_not_published", e);
+        logFailure(e instanceof LikeLogsDiffer ? "like_logs_differ" : "likes_not_published", e);
       } finally {
         this.#likesMeanwhile = null;
       }

@@ -93,6 +93,12 @@ export class LikesMeanwhile {
 }
 
 /**
+ * The data bucket's `likes.json` lists more likes than the object keeps, or
+ * is not one: it was written by another object. Nothing is then published.
+ */
+export class LikeLogsDiffer extends Error {}
+
+/**
  * Publishes the like logs, counted on the date `day`:
  *
  *   1. each face's like log, one face after the other: its numbers, then
@@ -113,10 +119,17 @@ export class LikesMeanwhile {
  *   recent cards change with the date. A like log with a new like is written
  *   whole: the line goes where its scoped ID puts it.
  * - **One moment for each like log** (`LikesMeanwhile`).
- * - **One file in memory at a time**: 1,000 lines, some 20 MB.
+ * - **One file in memory at a time**: 1,000 lines, some 20 MB. Before each,
+ *   the object takes the requests that came meanwhile, so a submission waits
+ *   for one file, not for the whole like log.
+ * - **A published like is never taken back** (spec/like.md): an object that
+ *   does not keep every like the bucket's `likes.json` lists (one that took
+ *   the place of another, with its table empty) writes nothing over it, and
+ *   throws `LikeLogsDiffer`, until somebody has looked.
  */
 export async function publishLikes(storage: DurableObjectStorage, bucket: FileBucket, likeLog: LikeLog, day: Day, meanwhile: LikesMeanwhile): Promise<void> {
   const sql = storage.sql;
+  await checkPublished(sql, bucket);
   const faces: FaceLikes[] = [];
   for (let scopeString = nextScope(sql, ""); scopeString !== null; scopeString = nextScope(sql, scopeString)) {
     const face = likeScopeFace(likeLog, scopeString);
@@ -134,6 +147,23 @@ export async function publishLikes(storage: DurableObjectStorage, bucket: FileBu
     for (const f of faces) sql.exec("INSERT INTO like_counts (scope_string, likes, cards, recent, files) VALUES (?, ?, ?, ?, ?)", f.scopeString, f.likes, f.count.cards, f.count.recent, JSON.stringify(f.files));
     sql.exec("INSERT OR REPLACE INTO likes_published (id, date) VALUES (1, ?)", formatDay(day));
   });
+}
+
+/** Throws `LikeLogsDiffer` unless the object keeps at least as many likes of each like log as the bucket's `likes.json` lists, if there is one. */
+async function checkPublished(sql: SqlStorage, bucket: FileBucket): Promise<void> {
+  const stored = await bucket.get(LIKE_DIRECTORY + LIKE_COUNTS_FILE_NAME);
+  if (stored === null) return;
+  const text = await stored.text();
+  let faces: { scope_string: string; likes: number }[];
+  try {
+    faces = (JSON.parse(text) as { faces: { scope_string: string; likes: number }[] }).faces.map(({ scope_string, likes }) => ({ scope_string, likes }));
+  } catch {
+    throw new LikeLogsDiffer("the bucket's like counts file is not one");
+  }
+  for (const face of faces) {
+    const { kept } = sql.exec<{ kept: number }>("SELECT COUNT(*) AS kept FROM likes WHERE scope_string = ?", face.scope_string).one();
+    if (!(kept >= face.likes)) throw new LikeLogsDiffer("the bucket's like counts file lists likes the object does not keep");
+  }
 }
 
 /** The first like scope string after `after` that has a like, in the order of `likes.json`; null for none. */
@@ -157,6 +187,7 @@ async function writeLikeLog(sql: SqlStorage, bucket: FileBucket, directory: stri
   const files: LikeLogFile[] = [];
   let last = { scopedId: "", n: 0 };
   for (let before = 0; before < likes; before += LINES_PER_FILE) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const lines: string[] = [];
     const wanted = Math.min(LINES_PER_FILE, likes - before);
     // As many rows more as may have to be left out.

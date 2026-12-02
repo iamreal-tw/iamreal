@@ -285,6 +285,40 @@ describe("what a publication is of", () => {
     assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [2, 2]]);
   });
 
+  test("an object that does not keep the likes the bucket has writes nothing over them, and says so; once `likes/` is emptied it publishes its own", async () => {
+    await like(newCard(), "blue-magpie");
+    await like(newCard(), "blue-magpie");
+    await midnight("2026-12-11");
+    const old = await worker.files("likes/");
+    // Another object, without a like, finds the files of the one before it; a like of its own does not make it their writer.
+    await freshProofLog(worker);
+    for (const f of old) await worker.putFile(f.key, new TextDecoder().decode(f.bytes), f.cacheControl!, f.contentType!);
+    await noon("2026-12-11");
+    await worker.proofLog.holdAlarm(true);
+    await like(newCard(), "blue-magpie");
+    const lines = worker.logLines().length;
+    await midnight("2026-12-12");
+    assert.deepEqual((await worker.files("likes/")).map((f) => [f.key, sha256(new TextDecoder().decode(f.bytes))]), old.map((f) => [f.key, sha256(new TextDecoder().decode(f.bytes))]));
+    assert.equal(worker.logLines().slice(lines).filter((l) => l.includes("like_logs_differ")).length, 1);
+    assert.equal((await numbers()).date, null);
+
+    for (const f of old) await worker.deleteFile(f.key);
+    await worker.setClock(tw("2026-12-12", "00:01:11"));
+    await worker.proofLog.runAlarm();
+    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [1, 1]]);
+  });
+
+  test("the bucket took `likes.json` and its answer was lost: the next try writes it again, and the numbers are given then", async () => {
+    await like(newCard(), "blue-magpie");
+    await worker.proofLog.setBucketFault({ key: "likes/likes.json", how: "put loses its answer" });
+    await midnight("2026-12-11");
+    assert.equal((await numbers()).date, null);
+    await worker.proofLog.setBucketFault(null);
+    await worker.setClock(tw("2026-12-11", "00:01:11"));
+    await worker.proofLog.runAlarm();
+    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-11", [1, 1]]);
+  });
+
   test("while the proof log is paused for its rules' version, the like logs are published", async () => {
     await like(newCard(), "blue-magpie");
     await worker.proofLog.setStoredRulesVersion("another");
