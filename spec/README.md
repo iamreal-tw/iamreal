@@ -51,10 +51,13 @@ ordinal"). `card-channel.json` is read by the tests of `android/` and `ios/`.
 page); Rust reads it when the apps send counts. Rust does not read
 `declaration-summary.json`: the device does not write the summary.
 `like.json`, and `faces` and `like_scopes` of `scope.json`, are read by
-TypeScript (`protocol/`) only, for now: Go and Rust still implement the
-ballots of the monthly vote that likes replaced, and test them against
-copies of the retired vectors in their own directories until they implement
-likes. `like-inputs.json` belongs to `like.md`.
+TypeScript (`protocol/`) and by Rust, which reads the like scope strings
+and like codes only (`codes`, `declaration_codes`): the device makes a
+like, it does not read like logs. Go still implements the ballots of the
+monthly vote that likes replaced, and tests them against copies of the
+retired vectors in its own directory until it implements likes.
+`like-inputs.json` belongs to `like.md`; Rust makes a real proof from each
+of its cases.
 
 `teaching-animation.json` belongs to no document here: it holds the two
 teaching animations of the card proof at given moments, and what it means is

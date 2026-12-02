@@ -20,7 +20,8 @@ use base64::Engine;
 use common::{cases, hex, repo_file, text, unhex, vectors};
 use iamreal_device_checks::field::pack31;
 use iamreal_device_checks::issuers::IssuerName;
-use iamreal_device_checks::scope::ProofLog;
+use iamreal_device_checks::like::like_code;
+use iamreal_device_checks::scope::{ProofLog, like_scope_string};
 use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
@@ -488,10 +489,8 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
         // the card's site in place of the scope string, and its like code
         // with the same challenge in place of the declaration code
         // (tests/like.rs has the other way round).
-        let like_scope =
-            iamreal_device_checks::scope::like_scope_string(card.proof_log, b"blue-magpie")
-                .unwrap();
-        let like_code = iamreal_device_checks::like::like_code(
+        let like_scope = like_scope_string(card.proof_log, b"blue-magpie").unwrap();
+        let code = like_code(
             &like_scope,
             card.challenge.as_bytes(),
             &mut common::TestSha256,
@@ -499,7 +498,7 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
         .unwrap();
         let mut as_like = card.public_inputs.clone();
         as_like[limbs + 3] = pack31(&like_scope);
-        as_like[limbs + 4] = pack31(&like_code);
+        as_like[limbs + 4] = pack31(&code);
         assert_eq!(proof::verify(vk, &as_like, &made), Ok(false), "{label}");
 
         if let Some(bb) = &bb {
@@ -913,8 +912,7 @@ fn the_cards_signatures_get_one_proof() {
         Err(IDC_ERR_REFUSED)
     );
     // Nor a like's (tests/like.rs has the other way round).
-    let scope =
-        iamreal_device_checks::scope::like_scope_string(card.proof_log, b"blue-magpie").unwrap();
+    let scope = like_scope_string(card.proof_log, b"blue-magpie").unwrap();
     let files = &card.files;
     let mut out = empty();
     let code = unsafe {

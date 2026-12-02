@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 2
+#define IDC_ABI_VERSION 3
 
 /* The function did what it is for. */
 #define IDC_OK 0
