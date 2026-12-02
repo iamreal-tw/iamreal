@@ -405,7 +405,8 @@ describe("the connection log holds nothing of a like (ADR-0022, ADR-0042)", () =
     for (let i = 0; i < 5; i++) await wantRefused(bad, 400, "proof");
     await wantRefused(bad, 400, "challenge_attempts");
     await wantRefused(await like(card, BLUE, { smt_root: "0".repeat(63) + "1" }), 400, "root");
-    assert.equal((await send(await like(card, BLUE, { proof: UNVERIFIABLE_PROOF }))).status, 500);
+    const failed = await send(await like(card, BLUE, { proof: UNVERIFIABLE_PROOF }));
+    assert.deepEqual([failed.status, failed.body], [500, { error: "internal" }]);
     await entries(0);
   });
 
@@ -431,12 +432,19 @@ describe("the connection log holds nothing of a like (ADR-0022, ADR-0042)", () =
     assert.ok(!worker.logLines().slice(lines).some((l) => l.includes("connection_log_not_written")));
   });
 
-  test("the live log has no line for a like, kept or refused", async () => {
+  test("the live log has no line for a like, kept or refused; one where the server itself failed has a line with the request ID, the path and the step, and nothing of the like or of where it came from", async () => {
     const lines = worker.logLines().length;
     await wantKept(await like(newCard(), BLUE));
     await wantRefused(await like(newCard(), BLUE, { proof: BAD_PROOF }), 400, "proof");
     await wantRefused(await like(newCard(), GONE), 400, "face_unlisted");
     await entries(0);
     assert.deepEqual(worker.logLines().slice(lines).filter((l) => !l.includes("alarm")), []);
+    const l = await like(newCard(), BLUE, { proof: UNVERIFIABLE_PROOF });
+    const failed = await send(l);
+    assert.equal(failed.status, 500);
+    const [line, ...more] = worker.logLines().slice(lines).filter((x) => !x.includes("alarm"));
+    assert.deepEqual(more, []);
+    assert.deepEqual(JSON.parse(line!.slice(line!.indexOf("{"))), { event: "internal_error", id: failed.requestId, endpoint: "/api/v1/likes", where: "verifier", error: "EngineError" });
+    for (const part of [IP, l.scoped_id, l.challenge, "blue-magpie"]) assert.ok(!line!.includes(part), part);
   });
 });

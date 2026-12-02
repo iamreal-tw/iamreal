@@ -161,6 +161,13 @@ Submits one like: one card's like of one card face.
   do not say where they came from, and hold no body to reproduce the fault
   with. The limit by address still counts (it is a count of the moment and
   keeps nothing).
+- **One line in the live log, only when the server itself fails.** A like
+  answered `500` or `503` because something of the server failed leaves
+  one line in the Worker's live log: the request ID, the path, which step
+  failed and the class of the error. Not the address, not the body. The
+  line is stored nowhere; a maintainer who is reading the live log at that
+  moment sees it, with the request's headers and so its address, as for
+  any request. A like that is kept or refused leaves no line.
 
 **What this does not mean.** When a like arrives, the server reads the
 like, with the face it is of, and the address it came from in the same

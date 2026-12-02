@@ -46,7 +46,7 @@ export interface Entry {
   readonly ip: string | null;
   readonly country: string | null;
   readonly asn: number | null;
-  /** Absent from the entries the back end wrote for ballots and for likes until 2026-12-02, which have neither `seq` nor `body` either; it writes none for a like now (ADR-0022), and those are gone 31 days after. */
+  /** Absent from the entries the back end wrote for ballots and for likes until 2026-12-02, which have neither `seq` nor `body` either; it writes none for a like now (ADR-0022), and those are gone 31 days after: from 2027-01-03 nothing needs this. */
   readonly device_id?: string | null;
   readonly seq?: number;
   readonly error?: string;

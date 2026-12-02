@@ -352,8 +352,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
  *      the limit of a day; then the like is kept.
  *
  * The connection log keeps nothing of a like, kept or refused, at any
- * step (ADR-0022; connection-log.ts): this function is not given the
- * request's notes, so it cannot ask for an entry.
+ * step (ADR-0022; connection-log.ts): this function does not take the
+ * request's notes, which is how `postRecord` asks for an entry.
  *
  * Nothing of the proof log is read or written for a like, and the answer
  * of one that is kept is the same whether the card liked the face before
