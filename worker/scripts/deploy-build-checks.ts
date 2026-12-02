@@ -50,7 +50,7 @@ import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
+import { COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -530,6 +530,10 @@ export interface ConfiguredSite {
   readonly countSha256: string | null;
   /** The SHA-256 of `count.js` there as the commit checked out holds it; null if there is none to read. */
   readonly committedCountSha256: string | null;
+  /** The SHA-256 of `deck.js` there (`DECK_FILE`); null if the file is not there. */
+  readonly deckSha256: string | null;
+  /** The SHA-256 of `deck.js` there as the commit checked out holds it; null if there is none to read. */
+  readonly committedDeckSha256: string | null;
   /** The SHA-256 of `demo.js` there (`DEMO_FILE`); null if the file is not there. */
   readonly demoSha256: string | null;
   /** The SHA-256 of `demo.js` there as the commit checked out holds it; null if there is none to read. */
@@ -608,6 +612,8 @@ export function configuredSites(): Record<string, ConfiguredSite> {
       committedScriptSha256: committedSha256Of("copy.js"),
       countSha256: sha256Of(COUNT_FILE),
       committedCountSha256: committedSha256Of(COUNT_FILE),
+      deckSha256: sha256Of(DECK_FILE),
+      committedDeckSha256: committedSha256Of(DECK_FILE),
       demoSha256: sha256Of(DEMO_FILE),
       committedDemoSha256: committedSha256Of(DEMO_FILE),
       faviconSha256: sha256Of(FAVICON_FILE),
@@ -623,7 +629,7 @@ export function configuredSites(): Record<string, ConfiguredSite> {
 
 /**
  * In every environment, Cloudflare sends the card proof page's files, the
- * style sheet, the copy buttons' script, the icon, the feedback form's script, the typeface and the link preview's image itself, and the Worker's code has no part in what a file
+ * style sheet, the scripts (the copy buttons', the counts', the deck's, the demonstration's player, the feedback form's), the icon, the typeface and the link preview's image itself, and the Worker's code has no part in what a file
  * is sent as (README.md, "Static Assets"):
  *
  *   - their paths are kept out of the Worker's (`RUN_WORKER_FIRST`), and
@@ -665,6 +671,7 @@ export function checkSiteFiles(sites: Readonly<Record<string, ConfiguredSite>>):
       ["pages.css", site.styleSheetSha256, site.committedStyleSheetSha256],
       ["copy.js", site.scriptSha256, site.committedScriptSha256],
       [COUNT_FILE, site.countSha256, site.committedCountSha256],
+      [DECK_FILE, site.deckSha256, site.committedDeckSha256],
       [DEMO_FILE, site.demoSha256, site.committedDemoSha256],
       [FAVICON_FILE, site.faviconSha256, site.committedFaviconSha256],
       [FEEDBACK_SCRIPT_FILE, site.feedbackSha256, site.committedFeedbackSha256],

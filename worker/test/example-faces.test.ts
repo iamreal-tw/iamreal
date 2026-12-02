@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
-import type { Face, FaceFields, FacesNow } from "../src/face-list.ts";
-import { COMMENT_FACES, FAN_FACES, exampleFaces } from "../src/pages/example-faces.ts";
+import { type Face, type FaceFields, type FacesNow, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, faceSmallPath, faceThumbnailPath } from "../src/face-list.ts";
+import { COMMENT_FACES, DECK_FACES, FAN_FACES, ROW_FACES, exampleFaces } from "../src/pages/example-faces.ts";
 import { type CardFace, ISLAND_FACE, cardFace, pictureFaceOf } from "../src/pages/proof-card.ts";
 import { readPng as readFace } from "../src/png-read.ts";
 import { copySection } from "./copy.ts";
@@ -40,6 +40,21 @@ describe("which face goes where", () => {
     for (const code of [...Object.values(FAN_FACES), ...COMMENT_FACES]) assert.ok(written.includes(`\`${code}\``), `home.md names ${code}`);
   });
 
+  test("the deck has seven faces from the top card down, as home.md writes them: its first three are the fan's, in front, right and left, and none is there twice", () => {
+    const every = { all: [...new Set<string>([...DECK_FACES, "lily"])] };
+    const faces = exampleFaces(listOf(every, { usual: "lily" }));
+    assert.deepEqual(names(faces.deck), [...DECK_FACES]);
+    assert.deepEqual(faces.deck.slice(0, 3), [faces.fan.front, faces.fan.right, faces.fan.left]);
+    assert.deepEqual([DECK_FACES.length, new Set(DECK_FACES).size], [7, 7]);
+    // home.md gives them in a row of its table, in this order.
+    const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「現在有幾張」的那一疊卡"))!;
+    assert.deepEqual([...line.split("`deck.js` 沒有載入時")[0]!.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...DECK_FACES]);
+    // One that is not listed is the default face, like any other card; with no list, each is the one this site draws.
+    const some = exampleFaces(listOf({ a: ["lily", "bear-walk", "temple", "deer-sand"] }, { usual: "lily", gone: ["temple"] }));
+    assert.deepEqual(names(some.deck), ["bear-walk", "lily", "lily", "lily", "lily", "lily", "deer-sand"]);
+    for (const nothing of [listOf({}), null]) assert.deepEqual(exampleFaces(nothing).deck, Array(7).fill(ISLAND_FACE));
+  });
+
   test("a face that is not listed, or no longer, is drawn as the default one; with no default, or one that is unlisted, as the one this site draws", () => {
     const some = exampleFaces(listOf({ plants: ["lily", "lily-night"], animals: ["bear-sit", "bear-walk"] }, { usual: "lily", gone: ["bear-walk"] }));
     assert.deepEqual(names([some.fan.left, some.fan.front, some.fan.right]), ["lily-night", "lily", "lily"]);
@@ -54,16 +69,33 @@ describe("which face goes where", () => {
     }
   });
 
-  test("the row takes a listed face of each category in turn, from the card in the middle to the right, each once before any again, and no two neighbours are the same", () => {
-    const all = exampleFaces(listOf(ALL, { usual: "lily" })).endRow(9);
-    assert.deepEqual(names(all), ["lily-night", "island-gold", "bear-walk", "deer-sand", "lily", "island-dark", "bear-sit", "lily-night", "island-gold"]);
-    // An unlisted face has no turn, and one in two categories has one.
-    assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"], b: ["x", "z"] }, { gone: ["y"] })).endRow(4)), ["x", "z", "x", "z"]);
-    for (const categories of [ALL, { a: ["x", "y"], b: ["y", "x"] }, { a: ["x"], b: ["y"] }, { a: ["x", "y", "z"], b: ["z", "y", "x"] }]) {
-      const row = names(exampleFaces(listOf(categories)).endRow(13));
-      assert.ok(row.every((name, i) => i === 0 || name !== row[i - 1]), row.join(" "));
+  test("the row is home.md's list of faces from left to right, whatever the categories are and however many cards are asked for; one that is not listed is left out, and with none of them listed the row is that many cards of the default face", () => {
+    const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「結尾」那一排"))!;
+    assert.deepEqual([...line.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...ROW_FACES], "home.md names the row's faces, in order");
+    assert.ok(line.includes(`由左到右十九張`) && ROW_FACES.length === 19 && new Set(ROW_FACES).size === 19, "nineteen, each once");
+    // In the list's own order, not the categories': the same row from categories the other way round.
+    const all = [...ROW_FACES];
+    const ways: Readonly<Record<string, readonly string[]>>[] = [{ a: all }, { b: all.toReversed().slice(0, 9), a: all.toReversed().slice(9) }];
+    for (const categories of ways) {
+      for (const count of [1, 13, 40]) assert.deepEqual(names(exampleFaces(listOf(categories, { usual: "lily" })).endRow(count)), all);
     }
-    assert.deepEqual(names(exampleFaces(listOf({ a: ["x"] })).endRow(3)), ["x", "x", "x"], "one face is all there is");
+    // A face that is not listed, or no longer, has no card: the row is shorter, and no default face stands in for it.
+    assert.deepEqual(names(exampleFaces(listOf(ALL, { usual: "lily", gone: ["island-gold"] })).endRow(13)), ["deer-sand", "lily-night", "lily", "bear-walk", "island-dark"]);
+    // With none of them listed, the default face as many times as asked; with no default, the one this site draws.
+    assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"] }, { usual: "x" })).endRow(3)), ["x", "x", "x"]);
+    assert.deepEqual(exampleFaces(listOf({ a: ["x", "y"] })).endRow(2), [ISLAND_FACE, ISLAND_FACE]);
+  });
+
+  test("a card of the row shows the whole face, a small card beside a comment the part where its subject is: a picture's thumbnail and the part's own picture, the drawn face in the whole card's view and in the part's", () => {
+    const picture = pictureFaceOf(face("lily"));
+    const [whole, part] = [cardFace(picture, { whole: true }).text, cardFace(picture).text];
+    assert.equal(whole, `<div class="proof-card face-picture ink-dark face-only" aria-hidden="true">\n<img class="face" loading="lazy" src="${faceThumbnailPath(picture.sha256)}" alt="">\n</div>`);
+    assert.equal(part, whole.replace(faceThumbnailPath(picture.sha256), faceSmallPath(picture.sha256)));
+    assert.equal(cardFace(picture, {}).text, part, "the part, unless the whole is asked for");
+    // The face this site draws: the same drawing, seen whole or in part.
+    const drawn = (card: string): string => / viewBox="([^"]*)"/.exec(card)![1]!;
+    assert.deepEqual([drawn(cardFace(ISLAND_FACE, { whole: true }).text), drawn(cardFace().text)], ["0 0 856 540", "365 126 491 310"]);
+    assert.equal(cardFace(ISLAND_FACE, { whole: true }).text.replace(/ viewBox="[^"]*"/, ""), cardFace().text.replace(/ viewBox="[^"]*"/, ""));
   });
 });
 
@@ -85,7 +117,9 @@ describe("the home page and /why with the list's faces", () => {
 
   test("with an empty list, every card has the face this site draws", async () => {
     const { page } = await getPage(worker, "/");
-    assert.equal(page.split('class="proof-card face-island ink-dark').length - 1, 1 + 3 + 3 + 13);
+    // The first screen's, the deck's seven, the three beside comments, and the row's 13 of the default face.
+    assert.equal(page.split('class="proof-card face-island ink-dark').length - 1, 1 + 7 + 3 + 13);
+    assert.equal(small(section(page, "end")).length, 13);
     assert.ok(!page.includes("/face-img/"));
     const why = (await getPage(worker, "/why")).page;
     assert.deepEqual(small(why), Array(9).fill(cardFace().text));
@@ -109,10 +143,14 @@ describe("the home page and /why with the list's faces", () => {
     assert.equal(inFan("left"), `<div class="proof-card face-picture ink-light">\n<img class="face" loading="lazy" src="/face-img/${d}.png" alt="">\n<div class="shade"></div>\n`);
     assert.equal(inFan("front"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n<div class="shade"></div>\n`);
     assert.equal(inFan("right"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "island-gold is not listed: the default face, which has no shade");
-    const by = new Map((await worker.faces.now()).faces.map((f) => [f.code, cardFace(pictureFaceOf(f)).text]));
+    // The four cards under the fan's three have faces that are not listed: the default one.
+    assert.deepEqual([...fan.matchAll(/<img class="face" loading="lazy" src="\/face-img\/([0-9a-f]{64})\.png" alt="">/g)].map((m) => m[1]), [l, l, d, l, l, l, l]);
+    const listed = (await worker.faces.now()).faces;
+    const by = new Map(listed.map((f) => [f.code, cardFace(pictureFaceOf(f)).text]));
+    const whole = new Map(listed.map((f) => [f.code, cardFace(pictureFaceOf(f), { whole: true }).text]));
     assert.deepEqual(small(section(page, "reason")), [by.get("lily"), by.get("bear-sit"), by.get("lily")], "island-dark and deer-sand are not listed");
-    // Card 6 of the 13, the one in the middle, is the first of the order.
-    assert.deepEqual(small(section(page, "end")), Array.from({ length: 13 }, (_, i) => by.get(["lily", "bear-walk", "lily-night", "bear-sit"][(i + 2) % 4]!)));
+    // The row: the faces of its list that are listed, in the list's order, each whole; bear-sit is not one of the row's.
+    assert.deepEqual(small(section(page, "end")), ["lily-night", "lily", "bear-walk"].map((code) => whole.get(code)));
     // /why has the same three, each comment its own in every thread.
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
     assert.deepEqual(threads.map(small), [["lily"], ["lily", "lily", "bear-sit"], ["lily", "bear-sit", "lily", "bear-sit", "lily"]].map((t) => t.map((code) => by.get(code))));
@@ -128,13 +166,24 @@ describe("the home page and /why with the list's faces", () => {
     assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.small.png`)).status, 404);
   });
 
+  test("the whole face a card of the row shows is the list's thumbnail of it: a PNG kept by any cache for a year", async () => {
+    const res = await worker.fetch(faceThumbnailPath(sha256(dark)));
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    const png = await readFace(new Uint8Array(await res.arrayBuffer()), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+    // The whole picture: its field at the top left corner, which the part a small card shows does not reach.
+    assert.deepEqual([...png.rgb.subarray(0, 3)], [...DARK.field]);
+  });
+
   test("a face that is unlisted is no longer on the pages", async () => {
     assert.equal(await worker.faces.unlist("bear-sit"), "done");
-    // Two faces have the dark picture: with bear-sit unlisted, every third card of the row has it, not every second.
-    const shown = small(section((await getPage(worker, "/")).page, "end")).map((card) => card.includes(sha256(dark)));
-    assert.deepEqual(shown, Array.from({ length: 13 }, (_, i) => i % 3 === 2));
+    // The row had none of bear-sit: as before, its one dark picture lily-night's.
+    const shown = async (): Promise<boolean[]> => small(section((await getPage(worker, "/")).page, "end")).map((card) => card.includes(sha256(dark)));
+    assert.deepEqual(await shown(), [true, false, false]);
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
     assert.ok(threads.every((t) => small(t).length > 0 && !t.includes(sha256(dark))), "bear-sit is the default face there now");
+    // A face of the row that is unlisted leaves it: the row is two cards, and no default face in its place.
+    assert.equal(await worker.faces.unlist("lily-night"), "done");
+    assert.deepEqual(await shown(), [false, false]);
   });
 
   test("when the list cannot be read, both pages are there, with the face this site draws", async () => {
