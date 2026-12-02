@@ -1083,6 +1083,8 @@ interface DoneSeen {
   pageOrdinal: string;
   /** The version in the address of the card page's link preview, as the page on the server writes it; "" when it has no image of its own. */
   pageVersion: string;
+  /** The card's face as card-page gives it; "" for the one the Worker draws. */
+  pageFace: string;
 }
 
 const recordRows = `[...document.querySelectorAll('dt[data-done-row]')].map((dt) => {
@@ -1200,10 +1202,13 @@ async function doneSeen(shots?: string, faces?: () => Promise<void>): Promise<Do
  * What the card's page on the server writes: the proof log's, not the
  * answer's. The ordinal, and the version of its link preview's image.
  */
-async function cardPage(sid: string): Promise<{ pageOrdinal: string; pageVersion: string }> {
-  if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return { pageOrdinal: "", pageVersion: "" };
+async function cardPage(sid: string): Promise<{ pageOrdinal: string; pageVersion: string; pageFace: string }> {
+  if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return { pageOrdinal: "", pageVersion: "", pageFace: "" };
   const html = await (await worker.fetch(`/${cardPath(sid)}`)).text();
+  // The card's face as card-page gives it: the one chosen, or the default face ("" for the one the Worker draws).
+  const said = (await (await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ short_id: sid }) })).json()) as { face?: { code?: string } | null };
   return {
+    pageFace: said.face?.code ?? "",
     // On the card (第 N 張), or above the title of a card with no account (第 N 張島民證明): design/copy/proof-page.md sections 1 and 5.
     pageOrdinal: /<p class="(?:card-ordinal">第 ([0-9,]+) 張|ordinal">第 ([0-9,]+) 張島民證明)<\/p>/.exec(html)?.slice(1).find((n) => n !== undefined) ?? "",
     pageVersion: new RegExp(`<meta property="og:image" content="[^"]*/${sid}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1] ?? "",
@@ -1305,7 +1310,11 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
   check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
   check(JSON.stringify(y!.buttons) === JSON.stringify([C.common.next]), `${o.label}: your island proof, 下一步 only ${JSON.stringify(y!.buttons)}`);
-  if (!o.faces) check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === "" && y!.credit === "", `${o.label}: no face picked: the card the Worker draws itself, no name or credit, nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests})`);
+  // No face picked: the card's face as card-page gives it (the default face, or the one the Worker draws with no name or credit).
+  if (!o.faces) {
+    const want = d!.pageFace === "" ? "" : `${faceNamed(d!.pageFace).name}\u3000${faceNamed(d!.pageFace).credit}`;
+    check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === d!.pageFace && y!.credit === want, `${o.label}: no face picked: the card's face as card-page gives it (${d!.pageFace || "the Worker's own"}), nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests}, "${y!.drawn}", "${y!.credit}")`);
+  }
   if (o.chosenOnNext) check(d!.nextRequests === 1, `${o.label}: 下一步 chose the face picked, one request (${d!.nextRequests})`);
   else if (o.faces) check(d!.nextRequests === 0, `${o.label}: 下一步 sent nothing more (${d!.nextRequests})`);
   // The last step: the card, the call to share; 上一步 and 完成.
@@ -1624,7 +1633,8 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   await page.clickButton(C.hang.hung);
   await waitStep("done", "the last step");
   const hrefs7 = await newTabs();
-  check(hrefs7.length >= 1 && hrefs7.every((h) => h === "_blank noopener noreferrer"), `the last step: every link opens a new tab ${JSON.stringify(hrefs7)}`);
+  // The last step has no links of its own: sharing is on your island proof.
+  check(hrefs7.every((h) => h === "_blank noopener noreferrer"), `the last step: every link opens a new tab ${JSON.stringify(hrefs7)}`);
   check(await page.eval<boolean>(`!!document.querySelector('[data-step="done"] [data-proof] svg.logo-animated')`), "the last step: the mark's animation, on the small card");
 });
 
