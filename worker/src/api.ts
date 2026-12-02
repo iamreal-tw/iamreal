@@ -1,5 +1,5 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, card-face, config and counts; ballots (docs/api/ballots.md); the
+// records, card-face, config and counts; likes (docs/api/likes.md); the
 // list of faces, a preview of a card with another face and what a card page
 // says now (#726); and feedback (docs/api/feedback.md).
 //
@@ -10,10 +10,10 @@
 // that is the same for everyone and a cache may keep it, and with it its
 // request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
 // connection log of two kinds of request and no other (ADR-0022): a
-// submission of a record, and a submission of a ballot (ADR-0042), that the
+// submission of a record, and a submission of a like (ADR-0042), that the
 // proof log's object counted, written by connection-log.ts with the IP
-// address it came from, kept 31 days; of a ballot nothing that says which
-// ballot it was. For any other request nothing is written. When the back end itself fails it
+// address it came from, kept 31 days; of a like nothing that says which
+// like it was, or of which card face. For any other request nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
@@ -23,27 +23,25 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { voteScopeMonth } from "./vote-scope.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
-import { monthInTaiwan, readBallot } from "./ballot-submission.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
-import { type CountedSubmission, ballotEntryOf, entryOf, writeEntry } from "./connection-log.ts";
+import { type CountedSubmission, entryOf, likeEntryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { parseJson, readStrings } from "./json.ts";
+import { readLike } from "./like-submission.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
-import { ballotVerifies, recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { likeVerifies, recordVerifies } from "./record-proof.ts";
+import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, type LikeAnswer, type LikeRefusal, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, POPULAR, count, faceThumbnailPath, popularOrder } from "./face-list.ts";
+import { type Face, POPULAR, faceThumbnailPath } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -73,26 +71,26 @@ interface Reply {
 }
 
 /**
- * A ballot the proof log's object counted, as far as the connection log
- * keeps it: that it was one. `postBallot` hands over nothing of the ballot,
- * so no entry can hold any of it (ADR-0042).
+ * A like the proof log's object counted, as far as the connection log keeps
+ * it: that it was one. `postLike` hands over nothing of the like, so no
+ * entry can hold any of it (ADR-0042).
  */
-const COUNTED_BALLOT = "ballot";
+const COUNTED_LIKE = "like";
 
 /**
  * What an endpoint leaves for `api` beside its answer, also when it throws:
  * the submission the proof log's object counted, if the request was one, or
- * that it was a ballot the object counted. Only those requests get an entry
+ * that it was a like the object counted. Only those requests get an entry
  * of the connection log.
  */
 interface Notes {
-  counted?: CountedSubmission | typeof COUNTED_BALLOT;
+  counted?: CountedSubmission | typeof COUNTED_LIKE;
   /**
-   * Called by `postRecord` and `postBallot` the moment the object counted
+   * Called by `postRecord` and `postLike` the moment the object counted
    * the submission. From then on the request is kept alive until its entry
    * is written, also if the client goes away before the answer.
    */
-  count(submission: CountedSubmission | typeof COUNTED_BALLOT): void;
+  count(submission: CountedSubmission | typeof COUNTED_LIKE): void;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
@@ -107,9 +105,7 @@ const MALFORMED = fail(400, "malformed");
  * CRL is too old, while the other issuer key's are taken as ever. `400`
  * otherwise.
  */
-const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | BallotRefusal, number>> = {
-  scope_month: 400,
-  challenge_month: 400,
+const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | LikeRefusal, number>> = {
   paused: 503,
   challenge_unknown: 400,
   challenge_used: 400,
@@ -122,7 +118,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | Ballot
   daily_limit: 400,
 };
 
-const refuse = (code: SubmissionRefusal | RecordRefusal | BallotRefusal): Reply => fail(REFUSAL_STATUS[code], code);
+const refuse = (code: SubmissionRefusal | RecordRefusal | LikeRefusal): Reply => fail(REFUSAL_STATUS[code], code);
 
 /**
  * Where the back end failed, as the one line about it says (`where`):
@@ -141,7 +137,7 @@ const refuse = (code: SubmissionRefusal | RecordRefusal | BallotRefusal): Reply 
  *   card_proofs_switch  the object of the admin's switch that stops taking
  *              card proofs could not be asked (card-proofs-switch.ts)
  *   faces      the list of faces' object could not be asked (whether a
- *              face a card chooses or a ballot names is listed, or for a
+ *              face a card chooses or a like is of is listed, or for a
  *              face, the list or a card's face) or the picture of a face
  *              could not be read (card-faces.ts, faces.ts)
  *   handler    anywhere else
@@ -346,62 +342,58 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
- * `POST /api/v1/ballots`: one ballot of the vote on card faces (ADR-0042;
- * spec/ballot.md). The checks run in the order of docs/api/ballots.md, and
- * the first that fails gives the error:
+ * `POST /api/v1/likes`: one card's like of one card face (ADR-0042;
+ * spec/like.md). The card needs no record in the proof log. The checks run
+ * in the order of docs/api/likes.md, and the first that fails gives the
+ * error:
  *
  *   1. here: the request is read and every field's format checked
- *      (`malformed`, `scope`); the vote scope is the one of the month it is
- *      now in Taiwan (`scope_month`) and the challenge's date is in that
- *      month (`challenge_month`); card proofs are not stopped (`paused`);
- *      the face is listed (`face_unlisted`, asked of the list's object). A
- *      ballot that ends here does not count, and the proof log's object is
- *      not asked;
+ *      (`malformed`, `scope`); card proofs are not stopped (`paused`); the
+ *      face of the like scope is listed (`face_unlisted`, asked of the
+ *      list's object). A like that ends here does not count, and the proof
+ *      log's object is not asked;
  *   2. the proof log's object: the challenge, as for a record; this
  *      submission is counted;
- *   3. here: the ballot's proof verifies (`proof`);
- *   4. the object: the month and the challenge again, the back end's rule
- *      on `smt_root`, the limit of a day; then the ballot is kept.
+ *   3. here: the like's proof verifies (`proof`);
+ *   4. the object: the challenge again, the back end's rule on `smt_root`,
+ *      the limit of a day; then the like is kept.
  *
  * From step 2 on the request is one the connection log keeps, and all it
- * is told is that a ballot was counted: the entry has nothing of the body,
- * whether the ballot was kept or not (connection-log.ts).
+ * is told is that a like was counted: the entry has nothing of the body,
+ * whether the like was kept or not (connection-log.ts).
  *
- * Nothing of the proof log is read or written for a ballot, and the answer
- * says only whether it is the card's first of this vote scope or a change.
+ * Nothing of the proof log is read or written for a like, and the answer
+ * of one that is kept is the same whether the card liked the face before
+ * or not.
  */
-async function postBallot(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
+async function postLike(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   const { kind } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
-  const ballot = readBallot(kind, text);
-  if (typeof ballot === "string") return fail(400, ballot);
-  // A vote scope of another month than this one, the month just over among them: its vote takes no ballot.
-  const month = voteScopeMonth(kind, ballot.scopeString);
-  if (month !== monthInTaiwan(now().getTime())) return refuse("scope_month");
-  // Check 3 of a ballot (spec/ballot.md), which needs nothing but the ballot: no ballot is kept that counting again would not count.
-  const date = parseChallenge(ballot.challenge);
-  if (date === null || formatDay(date).slice(0, 7) !== month) return refuse("challenge_month");
+  const read = readLike(kind, text);
+  if (typeof read === "string") return fail(400, read);
+  const { like, face } = read;
   if (await cardProofsPaused(env)) return refuse("paused");
-  const listed = await askFaces(() => facesOf(env).listed(ballot.face));
+  // Never listed, or unlisted: a face that is not in the list takes no like (#747, 定了的, 12).
+  const listed = await askFaces(() => facesOf(env).listed(face));
   if (listed === null) return fail(400, "face_unlisted");
 
   const proofLog = proofLogOf(env);
-  const begun = await askProofLog(() => proofLog.beginBallot(ballot.challenge));
+  const begun = await askProofLog(() => proofLog.beginLike(like.challenge));
   if (begun !== "ok") return refuse(begun);
-  notes.count(COUNTED_BALLOT);
+  notes.count(COUNTED_LIKE);
 
   let verifies: boolean;
   try {
-    verifies = await ballotVerifies(ballot, ISSUERS, parts.verifier);
+    verifies = await likeVerifies(like, ISSUERS, parts.verifier);
   } catch (e) {
     throw new Internal("verifier", e);
   }
   if (!verifies) return fail(400, "proof");
 
-  const answer = await askProofLog<BallotAnswer>(() => proofLog.acceptBallot(ballot));
+  const answer = await askProofLog<LikeAnswer>(() => proofLog.acceptLike(like));
   if (answer.outcome === "refused") return refuse(answer.code);
-  return { status: 201, body: { kind: answer.kind } };
+  return { status: 201, body: {} };
 }
 
 /**
@@ -581,33 +573,30 @@ const FACES_LIST_CACHE = "public, max-age=300";
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit, the path of its thumbnail on this site and its count of
- * the vote; the categories, in the order they are shown, each with its
- * faces in order, "熱門" first; the faces of the row under "你的島民證明",
- * in order (#736, 定了的, 20); and which month's counts these are, made on
- * which date. An unlisted face is in none of them, and a category with no
- * listed face is left out. The same for everyone, so a cache may keep it.
+ * name, its credit and the path of its thumbnail on this site; the
+ * categories, in the order they are shown, each with its faces in order;
+ * and the faces of the row under "你的島民證明", in order (#736, 定了的,
+ * 20). An unlisted face is in none of them, and a category with no listed
+ * face is left out. The same for everyone, so a cache may keep it.
  *
- * The counts are the ones the proof log's object made last (proof-log.ts,
- * `#dailyBallotCount`), once a day: "熱門" is in their order, and no other
- * category, nor the row, reads them (#747, 定了的, 9).
+ * It gives no number of likes: the two numbers of a face are counted from
+ * the published like logs, once a day (#747, 定了的, 8), which this build
+ * does not publish yet (#799).
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
-  const [now, counts] = await Promise.all([askFaces(() => cardFacesOf(env).now()), askProofLog(() => proofLogOf(env).ballotCounts())]);
+  const now = await askFaces(() => cardFacesOf(env).now());
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
-  const popular = { code: POPULAR.code, name: POPULAR.name, faces: popularOrder(listed, counts.votes, counts.monthBefore) };
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: count(counts.votes, f.code) })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256) })),
       // A category of the maintainer's with the code of 熱門, made before the code was kept (faces.ts, setCategory), is left out.
-      categories: [popular, ...now.categories.filter((c) => c.code !== POPULAR.code).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
+      categories: now.categories.filter((c) => c.code !== POPULAR.code).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) })).filter((c) => c.faces.length > 0),
       row: only(now.row),
-      vote: { month: counts.month, counted_on: counts.countedOn },
     },
   };
 }
@@ -764,8 +753,8 @@ interface Endpoint {
   /**
    * The class its requests are counted in, by where they come from
    * (rate-limit.ts; ADR-0026). The three of a card proof each have their
-   * own, and so have ballots (ADR-0042): sending them does not use up what
-   * a network may send of card proofs. `config`, `fingerprint`, `rebuild`
+   * own, and so have likes (ADR-0042): sending them does not use up what
+   * a network may send of card proofs, nor the reverse. `config`, `fingerprint`, `rebuild`
    * and `faces` are public reads, counted together: anyone may ask them at
    * any time, and two of them ask the proof log's object every time. Counts
    * are a class of their own
@@ -785,7 +774,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
-  ["/api/v1/ballots", { method: "POST", rate: "ballots", handle: postBallot }],
+  ["/api/v1/likes", { method: "POST", rate: "likes", handle: postLike }],
   ["/api/v1/card-face", { method: "POST", rate: "card_face", handle: postCardFace }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
@@ -852,10 +841,10 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       }
     }
   }
-  if (notes.counted === COUNTED_BALLOT) {
-    // The status and, for a ballot that was not kept, the error code: nothing else of the answer, nothing of the request's body.
+  if (notes.counted === COUNTED_LIKE) {
+    // The status and, for a like that was not kept, the error code: nothing else of the answer, nothing of the request's body.
     const error = reply.status === 201 ? null : (reply.body as { error: string }).error;
-    void writeEntry(env.CONNECTION_LOG, ballotEntryOf(request, id, now(), reply.status, error)).then(written);
+    void writeEntry(env.CONNECTION_LOG, likeEntryOf(request, id, now(), reply.status, error)).then(written);
   } else if (notes.counted !== undefined) {
     const seq = reply.status === 201 ? (reply.body as { seq: number }).seq : undefined;
     const end = seq !== undefined ? { status: reply.status, seq } : { status: reply.status, error: (reply.body as { error: string }).error };
