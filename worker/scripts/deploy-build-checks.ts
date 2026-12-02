@@ -50,7 +50,7 @@ import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, FONT_SOURCE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, ogImagePath, siteHeaders } from "./site-files.ts";
+import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, FONT_SOURCE_DIR, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, ogImagePath, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -540,8 +540,8 @@ export interface ConfiguredSite {
   readonly feedbackSha256: string | null;
   /** The SHA-256 of the feedback form's script there as the commit checked out holds it; null if there is none to read. */
   readonly committedFeedbackSha256: string | null;
-  /** The SHA-256 of the typeface there (`FONT_FILE`); null if the file is not there. */
-  readonly fontSha256: string | null;
+  /** The SHA-256 of each file of the typeface there (`FONT_FILES`), by its path; null if the file is not there. */
+  readonly fontSha256s: Readonly<Record<string, string | null>>;
   /** The SHA-256 of the link preview's image there (`OG_IMAGE_FILE`); null if the file is not there. */
   readonly ogImageSha256: string | null;
 }
@@ -612,7 +612,7 @@ export function configuredSites(): Record<string, ConfiguredSite> {
       committedFaviconSha256: committedSha256Of(FAVICON_FILE),
       feedbackSha256: sha256Of(FEEDBACK_SCRIPT_FILE),
       committedFeedbackSha256: committedSha256Of(FEEDBACK_SCRIPT_FILE),
-      fontSha256: sha256Of(FONT_FILE),
+      fontSha256s: Object.fromEntries(FONT_FILES.map((file) => [file, sha256Of(file)])),
       ogImageSha256: sha256Of(OG_IMAGE_FILE),
     };
   }
@@ -633,8 +633,8 @@ export function configuredSites(): Record<string, ConfiguredSite> {
  *     ones the commit checked out holds (`sha256InHead`), so a deploy
  *     uploads the ones that were reviewed, not a change that was not
  *     committed or one a build made, and one git cannot read from HEAD does
- *     not pass; the typeface is the subset of design/fonts/
- *     (`FONT_SOURCE`) and the image is design/screens/og-image.png
+ *     not pass; the typeface's files are the slices of
+ *     design/fonts/web/ and their style sheet (`FONT_SOURCE_DIR`) and the image is design/screens/og-image.png
  *     (`OG_IMAGE_SOURCE`), byte for byte. What is under proof/, which is not in the
  *     repository, is the card proof page's build: `checkProofPages` looks
  *     at it;
@@ -671,7 +671,10 @@ export function checkSiteFiles(sites: Readonly<Record<string, ConfiguredSite>>):
       assert.notEqual(committed, null, message);
       assert.equal(there, committed, message);
     }
-    assert.equal(site.fontSha256, createHash("sha256").update(readFileSync(FONT_SOURCE)).digest("hex"), `${FONT_FILE} of the ${env} environment is the subset of design/fonts/`);
+    for (const file of FONT_FILES) {
+      const source = createHash("sha256").update(readFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)))).digest("hex");
+      assert.equal(site.fontSha256s[file], source, `${file} of the ${env} environment is the one of design/fonts/web/`);
+    }
     assert.equal(site.ogImageSha256, createHash("sha256").update(readFileSync(OG_IMAGE_SOURCE)).digest("hex"), `${OG_IMAGE_FILE} of the ${env} environment is design/screens/og-image.png`);
   }
 }

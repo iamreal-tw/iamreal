@@ -1,25 +1,29 @@
-// The subset of the headings' typeface (design/fonts/README.md), as WOFF2 for
-// the pages and as OpenType for the apps: that each has every character of
-// design/copy/ and of printable ASCII, that each carries its licence, and that
-// the visitors' pages are sent the same file. Read with Node's own Brotli: no
-// package.
+// The headings' typeface (design/fonts/README.md): the fixed list of its
+// characters, design/fonts/charset.txt, has every character of design/copy/
+// and of printable ASCII; the OpenType file the apps carry has exactly the
+// characters of the list, and so have the WOFF2 slices of the pages taken
+// together, each slice the characters its @font-face's unicode-range says;
+// each file carries its licence; and the visitors' pages are sent the same
+// files. Read with Node's own Brotli: no package.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { brotliDecompressSync } from "node:zlib";
-import { FONT_FILE } from "../scripts/site-files.ts";
+import { FONT_FILES, FONT_SOURCE_DIR, FONT_STYLE_FILE } from "../scripts/site-files.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const DESIGN_DIR = join(WORKER_DIR, "..", "design");
-/** The subset as design/fonts/ has it, the one copy that is reviewed. */
-const ORIGINAL = join(DESIGN_DIR, "fonts", "GenRyuMin2TW-B.woff2");
-/** The same subset as OpenType, which the apps carry (android/, ios/). */
+/** The fixed list of the characters the typeface's files have. */
+const CHARSET = join(DESIGN_DIR, "fonts", "charset.txt");
+/** Every character of the list as OpenType, which the apps carry (android/, ios/). */
 const ORIGINAL_OTF = join(DESIGN_DIR, "fonts", "GenRyuMin2TW-B.otf");
+/** The slices' style sheet in design/fonts/web/: one @font-face per slice. */
+const STYLE = join(FONT_SOURCE_DIR, "GenRyuMin2TW-B.css");
 
 /**
  * Characters of design/copy/ that GenRyuMin2 TW itself does not have, so its
- * subset cannot: a page shows them in the system's typeface. Each with where
+ * list cannot: a page shows them in the system's typeface. Each with where
  * it is written.
  */
 const NOT_IN_TYPEFACE: Readonly<Record<string, string>> = {
@@ -27,6 +31,21 @@ const NOT_IN_TYPEFACE: Readonly<Record<string, string>> = {
   "☑": "proof-page.md, the check mark before each of the two facts checked on the day of the last card proof (section 3), drawn on the page (layout.ts, TICK_SVG)",
   "✕": "hang.md, the mark at the top left of the screen of the links in Android's demonstration; check.md, the mark of a wrong domain in the picture of the third thing (第 3 塊)",
 };
+
+/** The code points of design/fonts/charset.txt, in its order: a line `U+<hex>`, then a space and the character unless it is a space. */
+function charset(): number[] {
+  const out: number[] = [];
+  for (const [i, line] of readFileSync(CHARSET, "utf8").split("\n").entries()) {
+    if (line === "" || line.startsWith("#")) continue;
+    const m = /^U\+([0-9A-F]{4,6})(?: (.))?$/u.exec(line);
+    assert.ok(m, `charset.txt line ${i + 1} is U+<code point>, a space and the character: ${JSON.stringify(line)}`);
+    const point = Number.parseInt(m[1]!, 16);
+    if (m[2] === undefined) assert.match(String.fromCodePoint(point), /\s/u, `charset.txt line ${i + 1}: the character after the code point`);
+    else assert.equal(m[2].codePointAt(0), point, `charset.txt line ${i + 1}: the character is the code point's`);
+    out.push(point);
+  }
+  return out;
+}
 
 /** The tables of a WOFF2 file, uncompressed, by tag (https://www.w3.org/TR/WOFF2/). Only tables that are stored as they are can be read. */
 function woff2Tables(file: Buffer): Map<string, Buffer> {
@@ -137,49 +156,89 @@ function nameIds(name: Buffer): Set<number> {
   return out;
 }
 
-const subsets = [
-  { file: "GenRyuMin2TW-B.woff2", tables: woff2Tables(readFileSync(ORIGINAL)) },
-  { file: "GenRyuMin2TW-B.otf", tables: sfntTables(readFileSync(ORIGINAL_OTF)) },
-];
-
-for (const { file: subset, tables } of subsets) {
-  test(`${subset} has every character of design/copy/ and the printable ASCII`, () => {
-    const have = codePoints(tables.get("cmap")!);
-    const files = readdirSync(join(DESIGN_DIR, "copy")).sort();
-    assert.ok(files.includes("home.md") && files.includes("card-proof.json") && files.includes("app.json"), "the check read design/copy/");
-    const missing = new Map<string, string[]>();
-    const want = new Set<string>();
-    for (let c = 0x20; c <= 0x7e; c++) want.add(String.fromCodePoint(c));
-    for (const file of files) {
-      for (const ch of readFileSync(join(DESIGN_DIR, "copy", file), "utf8")) {
-        if (/\p{Cc}/u.test(ch)) continue;
-        want.add(ch);
-        if (!have.has(ch.codePointAt(0)!) && !(ch in NOT_IN_TYPEFACE)) missing.set(ch, [...new Set([...(missing.get(ch) ?? []), file])]);
-      }
+/** Each @font-face of the slices' style sheet: its file and the code points of its unicode-range. */
+function faces(css: string): { file: string; points: Set<number> }[] {
+  return [...css.matchAll(/@font-face \{([^}]*)\}/g)].map((m) => {
+    const body = m[1]!;
+    assert.match(body, /font-family: "GenRyuMin2 TW";/);
+    assert.match(body, /font-weight: 700;/);
+    assert.match(body, /font-display: swap;/);
+    const file = /src: url\("([^"]+)"\) format\("woff2"\);/.exec(body)![1]!;
+    const points = new Set<number>();
+    for (const part of /unicode-range: ([^;]+);/.exec(body)![1]!.split(", ")) {
+      const [from, to = from] = part.replace("U+", "").split("-").map((h) => Number.parseInt(h, 16)) as [number, number?];
+      for (let c = from; c <= to; c++) points.add(c);
     }
-    for (const ch of want) if (!have.has(ch.codePointAt(0)!) && !(ch in NOT_IN_TYPEFACE) && !missing.has(ch)) missing.set(ch, ["printable ASCII"]);
-    assert.deepEqual(Object.fromEntries(missing), {}, "characters not in the subset, by where they are written: run design/fonts/subset.sh (design/fonts/README.md)");
-    for (const ch of Object.keys(NOT_IN_TYPEFACE)) {
-      assert.ok(want.has(ch), `${ch} is still written in design/copy/: take it off NOT_IN_TYPEFACE`);
-      assert.ok(!have.has(ch.codePointAt(0)!), `the subset has ${ch} now: take it off NOT_IN_TYPEFACE`);
-    }
-  });
-
-  test(`${subset} carries the licence: records 13 and 14 of its name table`, () => {
-    const ids = nameIds(tables.get("name")!);
-    assert.ok(ids.has(13), "the licence");
-    assert.ok(ids.has(14), "the licence's URL");
-    assert.ok(ids.has(1), "the check read the name table");
+    return { file, points };
   });
 }
 
-test("the two subsets map the same characters", () => {
-  const [woff2, otf] = subsets.map((s) => [...codePoints(s.tables.get("cmap")!)].sort((a, b) => a - b));
-  assert.ok(woff2!.length > 95, "the check read the cmap tables");
-  assert.deepEqual(otf, woff2);
+const list = charset();
+const slices = faces(readFileSync(STYLE, "utf8"));
+const otfTables = sfntTables(readFileSync(ORIGINAL_OTF));
+
+test("charset.txt lists each code point once", () => {
+  assert.ok(list.length > 4808, "the check read charset.txt");
+  assert.equal(new Set(list).size, list.length);
 });
 
-test("the visitors' pages are sent the subset of design/fonts/, byte for byte", () => {
-  assert.equal(FONT_FILE, "fonts/GenRyuMin2TW-B.woff2");
-  assert.ok(readFileSync(join(WORKER_DIR, "site", FONT_FILE)).equals(readFileSync(ORIGINAL)));
+test("charset.txt has every character of design/copy/ and the printable ASCII", () => {
+  const have = new Set(list);
+  const files = readdirSync(join(DESIGN_DIR, "copy")).sort();
+  assert.ok(files.includes("home.md") && files.includes("card-proof.json") && files.includes("app.json"), "the check read design/copy/");
+  const missing = new Map<string, string[]>();
+  const want = new Set<string>();
+  for (let c = 0x20; c <= 0x7e; c++) want.add(String.fromCodePoint(c));
+  for (const file of files) {
+    for (const ch of readFileSync(join(DESIGN_DIR, "copy", file), "utf8")) {
+      if (/\p{Cc}/u.test(ch)) continue;
+      want.add(ch);
+      if (!have.has(ch.codePointAt(0)!) && !(ch in NOT_IN_TYPEFACE)) missing.set(ch, [...new Set([...(missing.get(ch) ?? []), file])]);
+    }
+  }
+  for (const ch of want) if (!have.has(ch.codePointAt(0)!) && !(ch in NOT_IN_TYPEFACE) && !missing.has(ch)) missing.set(ch, ["printable ASCII"]);
+  assert.deepEqual(Object.fromEntries(missing), {}, "characters not in design/fonts/charset.txt, by where they are written: add them to its section 4 and run design/fonts/subset.sh (design/fonts/README.md)");
+  for (const ch of Object.keys(NOT_IN_TYPEFACE)) {
+    assert.ok(want.has(ch), `${ch} is still written in design/copy/: take it off NOT_IN_TYPEFACE`);
+    assert.ok(!have.has(ch.codePointAt(0)!), `charset.txt has ${ch} now: take it off NOT_IN_TYPEFACE`);
+  }
+});
+
+test("GenRyuMin2TW-B.otf has the characters of charset.txt, no more and no fewer", () => {
+  const sorted = (points: Iterable<number>): number[] => [...points].sort((a, b) => a - b);
+  assert.deepEqual(sorted(codePoints(otfTables.get("cmap")!)), sorted(list), "run design/fonts/subset.sh (design/fonts/README.md)");
+});
+
+test("the slices of web/ have the characters of charset.txt between them, each in one slice, each slice the ones of its unicode-range", () => {
+  assert.ok(slices.length > 1, "the check read the slices' style sheet");
+  const files = readdirSync(FONT_SOURCE_DIR).sort();
+  assert.deepEqual(slices.map((s) => s.file).sort(), files.filter((f) => f.endsWith(".woff2")), "the style sheet has one @font-face for each slice of web/");
+  assert.deepEqual(files.filter((f) => !f.endsWith(".woff2")), ["GenRyuMin2TW-B.css"], "web/ holds the slices and their style sheet");
+  const seen = new Map<number, string>();
+  for (const { file, points } of slices) {
+    const tables = woff2Tables(readFileSync(join(FONT_SOURCE_DIR, file)));
+    assert.deepEqual([...codePoints(tables.get("cmap")!)].sort((a, b) => a - b), [...points].sort((a, b) => a - b), `${file} has the characters of its unicode-range`);
+    for (const c of points) {
+      assert.ok(!seen.has(c), `U+${c.toString(16).toUpperCase()} is in ${seen.get(c)} and in ${file}`);
+      seen.set(c, file);
+    }
+  }
+  assert.deepEqual([...seen.keys()].sort((a, b) => a - b), [...list].sort((a, b) => a - b), "the slices together are charset.txt: run design/fonts/subset.sh (design/fonts/README.md)");
+});
+
+test("every file of the typeface carries the licence: records 13 and 14 of its name table", () => {
+  const files = [{ file: "GenRyuMin2TW-B.otf", tables: otfTables }, ...slices.map(({ file }) => ({ file, tables: woff2Tables(readFileSync(join(FONT_SOURCE_DIR, file))) }))];
+  for (const { file, tables } of files) {
+    const ids = nameIds(tables.get("name")!);
+    assert.ok(ids.has(13), `${file}: the licence`);
+    assert.ok(ids.has(14), `${file}: the licence's URL`);
+    assert.ok(ids.has(1), `${file}: the check read the name table`);
+  }
+});
+
+test("the visitors' pages are sent the files of design/fonts/web/, byte for byte, and pages.css imports their style sheet", () => {
+  assert.deepEqual(FONT_FILES, readdirSync(FONT_SOURCE_DIR).sort().map((f) => `fonts/${f}`));
+  assert.deepEqual(readdirSync(join(WORKER_DIR, "site", "fonts")).sort().map((f) => `fonts/${f}`), FONT_FILES, "site/fonts/ holds the copies and nothing else: run scripts/site-files.ts");
+  for (const file of FONT_FILES) assert.ok(readFileSync(join(WORKER_DIR, "site", file)).equals(readFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)))), `site/${file} is the one of design/fonts/web/: run scripts/site-files.ts`);
+  assert.ok(FONT_FILES.includes(FONT_STYLE_FILE));
 });

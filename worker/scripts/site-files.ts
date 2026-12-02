@@ -8,8 +8,9 @@
 //                    in the data domain the card proof page may connect to,
 //                    so the file is written for one kind of proof log.
 //   site/_redirects  the one address of the card proof page.
-//   site/fonts/      a copy of the headings' typeface, the subset of
-//                    design/fonts/ (design/fonts/README.md), byte for byte.
+//   site/fonts/      a copy of the headings' typeface for the pages, the
+//                    slices of design/fonts/web/ and their style sheet
+//                    (design/fonts/README.md), byte for byte.
 //   site/og-image.png
 //                    a copy of the image of every page's link preview,
 //                    design/screens/og-image.png (design/copy/proof-page.md,
@@ -39,12 +40,12 @@
 // the image's hash in it (`ogImagePathModule`).
 //
 // `node --experimental-strip-types scripts/site-files.ts` writes all of them again,
-// after a change of src/headers.ts, of the subset or of the image.
+// after a change of src/headers.ts, of the slices or of the image.
 //
 // Static Assets also sends site/favicon.ico, the site's icon, which
 // scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`).
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,15 +66,19 @@ const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
  */
 export const RUN_WORKER_FIRST: readonly string[] = ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"];
 
-/**
- * The headings' typeface under site/, where the style sheet loads it from
- * (`/fonts/…`): a copy of design/fonts/GenRyuMin2TW-B.woff2, which this
- * script writes and test/font.test.ts checks byte for byte.
- */
-export const FONT_FILE = "fonts/GenRyuMin2TW-B.woff2";
+/** The headings' typeface for the pages: its slices and their style sheet, in design/fonts/web/ (design/fonts/README.md). */
+export const FONT_SOURCE_DIR = join(SITE_DIR, "..", "..", "design", "fonts", "web");
 
-/** The subset FONT_FILE is a copy of: the one in design/fonts/ (design/fonts/README.md). */
-export const FONT_SOURCE = join(SITE_DIR, "..", "..", "design", "fonts", "GenRyuMin2TW-B.woff2");
+/**
+ * The headings' typeface under site/fonts/, by its path under site/,
+ * sorted: a copy of every file of design/fonts/web/, which this script
+ * writes and test/font.test.ts and a deploy build check byte for byte. The
+ * style sheet (`FONT_STYLE_FILE`) is one of them; pages.css imports it.
+ */
+export const FONT_FILES: readonly string[] = readdirSync(FONT_SOURCE_DIR).sort().map((name) => `fonts/${name}`);
+
+/** The style sheet of the slices under site/, one @font-face each with its unicode-range: pages.css imports it. */
+export const FONT_STYLE_FILE = "fonts/GenRyuMin2TW-B.css";
 
 /**
  * The image of every page's link preview under site/, where the pages'
@@ -245,7 +250,7 @@ export const FAVICON_FILE = "favicon.ico";
  * (deploy.ts, `buildSite`) and checks what the directory then holds
  * (proof-page.ts).
  */
-export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILE, OG_IMAGE_FILE, "pages.css"];
+export const SITE_FILES: readonly string[] = ["_headers", "_redirects", "copy.js", COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, ...FONT_FILES, OG_IMAGE_FILE, "pages.css"];
 
 /** Which proof log a site is of (wrangler.jsonc, `PROOF_LOG_KIND`). */
 export type ProofLogKind = "test" | "production";
@@ -325,13 +330,14 @@ export const SITE_REDIRECTS = `# The card proof page is at /proof and nowhere el
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(SITE_DIR, "_headers"), siteHeaders("test"));
   writeFileSync(join(SITE_DIR, "_redirects"), SITE_REDIRECTS);
-  mkdirSync(join(SITE_DIR, "fonts"), { recursive: true });
-  copyFileSync(FONT_SOURCE, join(SITE_DIR, FONT_FILE));
+  rmSync(join(SITE_DIR, "fonts"), { recursive: true, force: true });
+  mkdirSync(join(SITE_DIR, "fonts"));
+  for (const file of FONT_FILES) copyFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)), join(SITE_DIR, file));
   copyFileSync(OG_IMAGE_SOURCE, join(SITE_DIR, OG_IMAGE_FILE));
   writeFileSync(join(SITE_DIR, DEMO_FILE), demoScript());
   writeFileSync(join(SITE_DIR, COUNT_FILE), countScript());
   writeFileSync(join(SITE_DIR, FEEDBACK_SCRIPT_FILE), feedbackScript());
   writeFileSync(HANG_TIMELINE_FILE, hangTimelineModule());
   writeFileSync(OG_IMAGE_PATH_FILE, ogImagePathModule());
-  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FEEDBACK_SCRIPT_FILE}, ${FONT_FILE} and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE} and ${OG_IMAGE_PATH_FILE}.`);
+  console.log(`Wrote _headers, _redirects, ${DEMO_FILE}, ${COUNT_FILE}, ${FEEDBACK_SCRIPT_FILE}, fonts/ and ${OG_IMAGE_FILE} in ${SITE_DIR}, for a test log's site, and ${HANG_TIMELINE_FILE} and ${OG_IMAGE_PATH_FILE}.`);
 }

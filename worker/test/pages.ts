@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
-import { FONT_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
+import { FONT_FILES, FONT_STYLE_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";
 import type { TestWorker } from "./harness.ts";
@@ -215,8 +215,11 @@ export function checkNavAndFoot(what: string, page: string): void {
 /** The mark of a test log as the pages write it: the sentence of design/copy/test-site.md, its date in an element of its own, which the style sheet keeps on one line. */
 export const testProofLogMark = (date: string): string => `<p class="test-proof-log">${testProofLogLine(date).replace(date, `<time>${date}</time>`)}</p>`;
 
-/** Where the style sheet loads the headings' typeface from: a file of Static Assets. */
-export const FONT_PATH = `/${FONT_FILE}`;
+/** Where the style sheet imports the headings' typeface from: the slices' style sheet, a file of Static Assets. */
+export const FONT_STYLE_PATH = `/${FONT_STYLE_FILE}`;
+
+/** One slice of the typeface, the one of the characters used most (design/fonts/README.md): a file of Static Assets. */
+export const FONT_SLICE_PATH = `/${FONT_FILES.find((f) => f.endsWith(".001.woff2"))!}`;
 
 /** Where the link preview's image is: a file of Static Assets, a copy of design/screens/og-image.png. */
 export const OG_IMAGE_FILE_PATH = "/og-image.png";

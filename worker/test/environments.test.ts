@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { type ConfiguredSite, checkClearedOn, checkCpuLimit, checkSiteFiles, configuredClearedOn, configuredCpuMs, configuredSites, sha256InHead } from "../scripts/deploy-build-checks.ts";
-import { RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "../scripts/site-files.ts";
+import { FONT_FILES, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "../scripts/site-files.ts";
 import { CRL_CATCH_UP_MS, RESERVED_FOR_LARGEST_CRL_MS, ROUND_CPU_MS } from "../src/round-budget.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -145,7 +145,7 @@ test("every environment sends the files of site/ past the Worker, with the heade
       redirects: SITE_REDIRECTS,
       // Without site/proof/, where a deploy builds the card proof page: that build is `configuredProofPages`'s to read
       // (test/proof-page.test.ts), and one left there by a deploy build made on this computer changes nothing here.
-      files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"],
+      files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"],
       // What it uploads is what this commit holds: the two files as they are in HEAD, byte for byte.
       styleSheetSha256: inHead("worker/site/pages.css"),
       committedStyleSheetSha256: inHead("worker/site/pages.css"),
@@ -159,12 +159,12 @@ test("every environment sends the files of site/ past the Worker, with the heade
       committedFaviconSha256: inHead("worker/site/favicon.ico"),
       feedbackSha256: inHead("worker/site/feedback.js"),
       committedFeedbackSha256: inHead("worker/site/feedback.js"),
-      fontSha256: createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "fonts", "GenRyuMin2TW-B.woff2"))).digest("hex"),
+      fontSha256s: Object.fromEntries(FONT_FILES.map((f) => [f, createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "fonts", "web", f.slice("fonts/".length)))).digest("hex")])),
       ogImageSha256: createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "screens", "og-image.png"))).digest("hex"),
     });
   }
   assert.deepEqual(RUN_WORKER_FIRST, ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"]);
-  assert.deepEqual(SITE_FILES, ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"]);
+  assert.deepEqual(SITE_FILES, ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"]);
   checkSiteFiles(sites);
   // Set once, at the top level, which every environment shares.
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
@@ -189,35 +189,37 @@ test("a configuration that runs the Worker for the card proof page's files, lets
     ["no _redirects", { redirects: null }, /_redirects of the test environment/],
     ["another redirect", { redirects: `${SITE_REDIRECTS}/proof/other.html https://example.org/ 302\n` }, /_redirects of the test environment/],
     ["a kind that is none", { kind: "staging" }, /PROOF_LOG_KIND of the test environment/],
-    ["another file beside the ten", { files: [...real.files, "robots.txt"] }, /files of the test environment/],
-    ["no style sheet", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png"], styleSheetSha256: null }, /files of the test environment/],
+    ["another file beside the others", { files: [...real.files, "robots.txt"] }, /files of the test environment/],
+    ["no style sheet", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png"], styleSheetSha256: null }, /files of the test environment/],
     ["a style sheet that is not the one of HEAD: changed and not committed, or changed by the build", { styleSheetSha256: "0".repeat(64) }, /pages\.css of the test environment is the one of HEAD/],
     ["a style sheet that is not in HEAD, or a checkout that is not git's", { committedStyleSheetSha256: null }, /pages\.css of the test environment is the one of HEAD/],
     ["neither there nor in HEAD: null is not taken for the same", { styleSheetSha256: null, committedStyleSheetSha256: null }, /pages\.css of the test environment is the one of HEAD/],
-    ["no script", { files: ["_headers", "_redirects", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"], scriptSha256: null }, /files of the test environment/],
+    ["no script", { files: ["_headers", "_redirects", "count.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"], scriptSha256: null }, /files of the test environment/],
     ["a script that is not the one of HEAD", { scriptSha256: "0".repeat(64) }, /copy\.js of the test environment is the one of HEAD/],
     ["a script that is not in HEAD, or a checkout that is not git's", { committedScriptSha256: null }, /copy\.js of the test environment is the one of HEAD/],
     ["neither there nor in HEAD", { scriptSha256: null, committedScriptSha256: null }, /copy\.js of the test environment is the one of HEAD/],
     ["the counts' script not among the rules: the Worker would answer /count.js", { runWorkerFirst: ["/*", "!/copy.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"] }, /run_worker_first of the test environment/],
-    ["no counts' script", { files: ["_headers", "_redirects", "copy.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"], countSha256: null }, /files of the test environment/],
+    ["no counts' script", { files: ["_headers", "_redirects", "copy.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"], countSha256: null }, /files of the test environment/],
     ["a counts' script that is not the one of HEAD", { countSha256: "0".repeat(64) }, /count\.js of the test environment is the one of HEAD/],
     ["a counts' script that is not in HEAD", { committedCountSha256: null }, /count\.js of the test environment is the one of HEAD/],
     ["the player not among the rules: the Worker would answer /demo.js", { runWorkerFirst: ["/*", "!/copy.js", "!/count.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"] }, /run_worker_first of the test environment/],
-    ["no player", { files: ["_headers", "_redirects", "copy.js", "count.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"], demoSha256: null }, /files of the test environment/],
+    ["no player", { files: ["_headers", "_redirects", "copy.js", "count.js", "favicon.ico", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"], demoSha256: null }, /files of the test environment/],
     ["a player that is not the one of HEAD", { demoSha256: "0".repeat(64) }, /demo\.js of the test environment is the one of HEAD/],
     ["a player that is not in HEAD", { committedDemoSha256: null }, /demo\.js of the test environment is the one of HEAD/],
     ["the icon not among the rules: the Worker would answer /favicon.ico", { runWorkerFirst: ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/feedback.js", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"] }, /run_worker_first of the test environment/],
-    ["no icon", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"], faviconSha256: null }, /files of the test environment/],
+    ["no icon", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "feedback.js", ...FONT_FILES, "og-image.png", "pages.css"], faviconSha256: null }, /files of the test environment/],
     ["an icon that is not the one of HEAD", { faviconSha256: "0".repeat(64) }, /favicon\.ico of the test environment is the one of HEAD/],
     ["an icon that is not in HEAD", { committedFaviconSha256: null }, /favicon\.ico of the test environment is the one of HEAD/],
     ["an icon neither there nor in HEAD", { faviconSha256: null, committedFaviconSha256: null }, /favicon\.ico of the test environment is the one of HEAD/],
     ["the feedback form's script not among the rules: the Worker would answer /feedback.js", { runWorkerFirst: ["/*", "!/copy.js", "!/count.js", "!/demo.js", "!/favicon.ico", "!/fonts/*", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"] }, /run_worker_first of the test environment/],
-    ["no feedback form's script", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "fonts/GenRyuMin2TW-B.woff2", "og-image.png", "pages.css"], feedbackSha256: null }, /files of the test environment/],
+    ["no feedback form's script", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", ...FONT_FILES, "og-image.png", "pages.css"], feedbackSha256: null }, /files of the test environment/],
     ["a feedback form's script that is not the one of HEAD", { feedbackSha256: "0".repeat(64) }, /feedback\.js of the test environment is the one of HEAD/],
     ["a feedback form's script that is not in HEAD", { committedFeedbackSha256: null }, /feedback\.js of the test environment is the one of HEAD/],
-    ["no typeface", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "og-image.png", "pages.css"], fontSha256: null }, /files of the test environment/],
-    ["a typeface that is not the subset of design/fonts/", { fontSha256: "0".repeat(64) }, /GenRyuMin2TW-B\.woff2 of the test environment is the subset of design\/fonts\//],
-    ["no image", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "fonts/GenRyuMin2TW-B.woff2", "pages.css"], ogImageSha256: null }, /files of the test environment/],
+    ["no typeface", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", "og-image.png", "pages.css"], fontSha256s: {} }, /files of the test environment/],
+    ["a slice missing", { files: real.files.filter((f) => f !== "fonts/GenRyuMin2TW-B.001.woff2"), fontSha256s: { ...real.fontSha256s, "fonts/GenRyuMin2TW-B.001.woff2": null } }, /files of the test environment/],
+    ["a slice that is not the one of design/fonts/web/", { fontSha256s: { ...real.fontSha256s, "fonts/GenRyuMin2TW-B.001.woff2": "0".repeat(64) } }, /fonts\/GenRyuMin2TW-B\.001\.woff2 of the test environment is the one of design\/fonts\/web\//],
+    ["the slices' style sheet that is not the one of design/fonts/web/", { fontSha256s: { ...real.fontSha256s, "fonts/GenRyuMin2TW-B.css": "0".repeat(64) } }, /fonts\/GenRyuMin2TW-B\.css of the test environment is the one of design\/fonts\/web\//],
+    ["no image", { files: ["_headers", "_redirects", "copy.js", "count.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "pages.css"], ogImageSha256: null }, /files of the test environment/],
     ["an image that is not design/screens/og-image.png", { ogImageSha256: "0".repeat(64) }, /og-image\.png of the test environment is design\/screens\/og-image\.png/],
   ];
   for (const [name, change, message] of cases) assert.throws(() => checkSiteFiles({ test: { ...real, ...change } }), message, name);
