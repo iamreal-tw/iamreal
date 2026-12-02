@@ -91,7 +91,10 @@ export const TYPE_JSON_LINES = "application/x-ndjson";
  */
 export const TYPE_TEXT = "text/plain; charset=utf-8";
 
-/** The headers an object of the log directory is written with. */
+/** The `Content-Type` of a file that is one JSON value: the like counts file (like-publication.ts). */
+export const TYPE_JSON = "application/json";
+
+/** The headers an object of the data bucket is written with. */
 export interface FileHeaders {
   readonly cacheControl: string;
   readonly contentType: string;

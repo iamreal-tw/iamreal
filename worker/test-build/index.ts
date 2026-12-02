@@ -323,6 +323,10 @@ export class ProofLog extends DeployedProofLog {
           await new Promise((resolve) => setTimeout(resolve, 600));
           return real.put(key, sent, options);
         }
+        if (fault.how === "put waits") {
+          for (const until = Date.now() + 30_000; this.#bucketFault === fault; await new Promise((resolve) => setTimeout(resolve, 20))) if (Date.now() > until) throw new Error("the test did not let this write go on");
+          return real.put(key, sent, options);
+        }
         // The faults below change the bytes or the headers: a stream is read whole first (a test's files are small).
         const value = sent instanceof ReadableStream ? new Uint8Array(await new Response(sent).arrayBuffer()) : sent;
         if (fault.how === "put sends other bytes") return real.put(key, value.subarray(0, -1), options);
