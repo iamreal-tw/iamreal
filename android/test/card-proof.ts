@@ -1038,9 +1038,8 @@ const wholeHang = (_account: string): string[] => [
   say("hang.hung"),
   say("hang.later"),
 ];
-/** What step 6 no longer says (#739): the day it was recorded, the four steps in words, how to look, a new card's link, the short one. */
-const notOnHang = (date: string): string[] => [
-  say("done.recorded_on", { date }),
+/** What step 6 no longer says (#739): the button to the card's page, the words for a card hung before, 下一步. */
+const NOT_ON_HANG = [
   say("done.open_proof"),
   say("hang.rehang"),
   say("common.next"),
@@ -1050,7 +1049,6 @@ const neverAfter = (account: string): string[] => [
   say("done.mismatch"),
   say("done.recorded"),
   say("done.kinds_unreadable"),
-  say("done.recorded_only"),
   say("done.other_cards", { account }),
   say("done.by_phone"),
   say("done.by_phone_scan"),
@@ -1100,7 +1098,7 @@ async function demonstration(record: boolean): Promise<void> {
 /**
  * Step 6 (design/copy/card-proof.md, "6. 掛上去", app), where an account is new or changed: two things (#739). `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
  */
-async function hangStep(o: { name: string; shortId: string; account: string; date: string; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
+async function hangStep(o: { name: string; shortId: string; account: string; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
   const link = `${SITE}/p/${o.shortId}`;
   await demonstration(o.record === true);
   toTop();
@@ -1129,7 +1127,7 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
     check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
-  const absent = [...notOnHang(o.date), say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), say("finish.first"), ...neverAfter(o.account)];
+  const absent = [...NOT_ON_HANG, say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), ...neverAfter(o.account)];
   for (const a of absent) check(!s.includes(a), `step 6 does not say "${a.slice(0, 40)}"`);
   if (o.buttons) {
     // From the top, where the whole button is on the screen: after 打開 Threads above, only its lower edge may show under the
@@ -2658,7 +2656,7 @@ try {
   await facesStep({ name: "first", at: step(5), then: "hang", pick: "dark", design: "card-proof-app-6-faces-phone.png" });
 
   // Step 6: the link on the profile.
-  await hangStep({ name: "first", shortId, account: HANDLE.alice, date: today, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });
+  await hangStep({ name: "first", shortId, account: HANDLE.alice, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });
   // The system's back leaves the app. The process goes on and the app opens again at step 6, but the attempt ID of the card proof
   // that was done went with the app: 複製連結 now sends nothing (spec/counts.md, "Actions of a card proof"; countsChecked: one
   // done_copy_link in all).
@@ -2768,7 +2766,7 @@ try {
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
   await facesStep({ name: "switch", at: step(5), then: "hang", viaPage: "dark" });
   // Another account: step 6 as the first time. 之後再放 goes home as 我放好了 does.
-  await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob, date: tomorrow });
+  await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob });
   press(say("hang.later"));
   await atHome("the home screen, after 之後再放", 10_000);
   const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && n.description === app("home.card_told", { account: HANDLE.bob })), 20_000);
