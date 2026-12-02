@@ -177,7 +177,7 @@ adb shell pm verify-app-links --re-verify tw.iamreal.app   # 改了 assetlinks.j
 
 ## 上傳到 Google Play
 
-正式 app 和測試 app 只從 GitHub Actions 上傳（ADR-0036、ADR-0040）：維護者在 `main` 上手動觸發 [`.github/workflows/upload-android.yml`](../.github/workflows/upload-android.yml)（正式 app，建置 `bundleRelease`）或 [`.github/workflows/upload-android-test.yml`](../.github/workflows/upload-android-test.yml)（測試 app，建置 `bundleTrial`）。測試 app 建最新的 `main`；正式 app 建觸發時給的提交，那個提交要先上傳過測試 app，否則在建置之前就停（「發正式版」）。兩個都跑 `build.gradle.kts` 的 bundle 檢查（「建置時的檢查」）、用上傳金鑰簽章，傳到那個 app 的內部測試。簽章、上傳、版本號怎麼算，見 [`.github/README.md`「上傳 Android 的 app」](../.github/README.md#上傳-android-的-app175)。
+正式 app 和測試 app 只從 GitHub Actions 上傳（ADR-0036、ADR-0040）：維護者在 `main` 上手動觸發 [`.github/workflows/upload-android.yml`](../.github/workflows/upload-android.yml)（正式 app，建置 `bundleRelease`）或 [`.github/workflows/upload-android-test.yml`](../.github/workflows/upload-android-test.yml)（測試 app，建置 `bundleTrial`）。測試 app 建最新的 `main`；正式 app 建觸發時給的提交，那個提交要先上傳過測試 app，否則在建置之前就停（「發正式版」）。兩個都只上傳 commit status `full-flow` 是成功的提交（兩個 app 的完整過卡流程在那個提交上通過，#837；`main` 剛合併了 PR 時，最新的提交要等合併後的測試跑完才能上傳），不是成功的就在建置之前停下（[`.github/README.md`「上傳的提交要有 `full-flow`」](../.github/README.md#上傳的提交要有-full-flow837)）。兩個都跑 `build.gradle.kts` 的 bundle 檢查（「建置時的檢查」）、用上傳金鑰簽章，傳到那個 app 的內部測試。簽章、上傳、版本號怎麼算，見 [`.github/README.md`「上傳 Android 的 app」](../.github/README.md#上傳-android-的-app175)。
 
 版本由兩個 Gradle 屬性給：`-Piamreal.versionName=2026.11.21 -Piamreal.versionCode=42`（`app/build.gradle.kts`）。沒給的時候顯示的版本是 `dev`，build 號碼是那個 build type 範圍裡的第一個：正式 app `1`、測試 app `1000000`；開發用 build 不收這個屬性，固定 `2000000`。
 
@@ -451,6 +451,12 @@ IAMREAL_BB=<bb 6.0.0 的路徑> node --experimental-strip-types test/app-backend
 ```
 
 需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時，用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用）；指定的裝置不是開著的模擬器時，測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見下面「模擬器」）。測試會改模擬器的網路、時鐘和螢幕密度，所以同一台模擬器一次只給一份測試用。拉取請求的檢查不跑這一個（那裡沒有模擬器）。
+
+**這套測試什麼時候跑**（#837）。它不在每個 PR 合併之前跑。合併之後，維護者的電腦每小時在最新的 `main` 上跑它和 iOS 的那一套，把結果寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../.github/full-flow/README.md)。
+
+```
+gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'
+```
 
 它不測的：會讓過卡停下來的每一種情況（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），和真卡片的指令（維護者用真卡片照「真卡片的測試清單」測）。
 
