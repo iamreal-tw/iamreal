@@ -4,16 +4,38 @@ import Foundation
 /// it and every button. CardProofModel makes it; CardProofView draws it
 /// and nothing else, so what a test reads here is what the screen says.
 struct Screen: Equatable {
-    /// 1 to 8: which of the app's eight steps (design/copy/card-proof.md);
-    /// 0 for a screen in the place of step 1 that is none of them: this
-    /// version can no longer do a card proof, this phone cannot read a card.
-    var step: Int
-    /// Says which of the eight steps it is, above it; not the whole of
-    /// step 6 shown from step 4 on a day with 3 records, which is none of them.
-    var inSteps = true
+    /// Which screen it is. The comments here and in the rest of the app
+    /// number them as the headings of design/copy/card-proof.md do: the home
+    /// screen in the place of step 1, reading the card step 2, the PIN step
+    /// 3, the accounts step 4, the confirmation step 5. Which step of how
+    /// many the screen says it is, is the route's to say (Route): `place`.
+    enum Step: Hashable {
+        /// In the place of the home screen: this version can no longer do a
+        /// card proof, this phone cannot read a card.
+        case unavailable
+        case home
+        case read
+        case pin
+        case accounts
+        /// The confirmation, and the record on its way.
+        case confirm
+        /// 你的島民證明.
+        case yours
+        /// 放到 Threads 個人檔案; also from the home screen, and on a day at the limit.
+        case hang
+        /// The page of faces.
+        case faces
+        /// Every account withdrawn, and the server recorded otherwise than step 5 said.
+        case withdrawn
+    }
+
+    var step: Step
+    /// "第 2 步，共 6 步" above the screen; nil on a screen that is none of
+    /// the card proof's steps. The model's to say, which knows the route.
+    var place: Route.Place?
     var blocks: [Block]
     /// The buttons under the blocks, in their order; the last is the way
-    /// on (on step 8, sharing), and the main button of the screen unless
+    /// on, and the main button of the screen unless
     /// `mainButton` is false.
     /// Two side by side, the way on on the right; one under the other where
     /// either's words do not fit on one line in half the width, or where
@@ -21,11 +43,10 @@ struct Screen: Equatable {
     /// components: buttons).
     var buttons: [Button] = []
     /// The screen's main button alone above `buttons`, as wide as the
-    /// screen: step 8's sharing, with 上一步 and 完成 side by side under
-    /// it (design/DESIGN.md, the components: buttons).
+    /// screen: the home screen's sharing (design/DESIGN.md, the components: buttons).
     var top: Button?
     /// Beside `top`, a small square button drawn as the system's share
-    /// symbol; its label is only spoken (step 8's share sheet).
+    /// symbol; its label is only spoken (the home screen's share sheet).
     var beside: Button?
     /// Under the buttons: what is not to read before the way on (step 2's
     /// list while the card is read, so that the buttons do not move when it
@@ -34,10 +55,9 @@ struct Screen: Equatable {
     /// The last of `buttons` is the screen's main button (design/DESIGN.md,
     /// the components: one main button on a screen).
     var mainButton = true
-    /// Under the buttons, as links, in their order: what else can be done
-    /// on step 7.
+    /// Under the buttons, as links, in their order: 之後再放 under 我放好了.
     var links: [Button] = []
-    /// The way out at the very bottom: drops the PIN and goes back to step 1.
+    /// The way out at the very bottom: drops the PIN and goes back to the home screen.
     var cancel: Button?
     /// Above everything, in their order: that this version stops being
     /// able to do a card proof on a day, that the card proof went back to
@@ -45,7 +65,7 @@ struct Screen: Equatable {
     var warnings: [Notice] = []
     /// Above the step, under the warnings: the note of a reminder the app was opened from.
     var notice: Notice?
-    /// On the right of the header: the settings (steps 1 and 8).
+    /// On the right of the header: the settings (the home screen).
     var settings: Button?
 
     /// The home screen, in the place of step 1 (#736, 定了的, 2 to 4): what
@@ -61,15 +81,18 @@ struct Screen: Equatable {
     /// the same title as what the card declares. Nil for the others.
     var accountsMode: Screens.AccountsMode?
 
+    /// How many times the reminder's notification opened the home screen: each is another page, its note on top in
+    /// sight though the home screen was scrolled down. The model's to say.
+    var openedFromReminder = 0
+
     /// Which page a screen is: its step, its title, and on step 4 which
     /// of its pages. Another page is drawn anew, from its top (ScreenView);
-    /// a change on the same page (typing, the progress, 已複製, the
-    /// reminder set from step 7) is not.
+    /// a change on the same page (typing, the progress, 已複製) is not.
     struct Page: Hashable {
-        var step: Int
-        var inSteps: Bool
+        var step: Step
         var title: String
         var accountsMode: Screens.AccountsMode?
+        var openedFromReminder: Int
     }
 
     var page: Page {
@@ -81,7 +104,7 @@ struct Screen: Equatable {
         case nil: break
         }
         if let faces { title = faces.title }
-        return Page(step: step, inSteps: inSteps, title: title, accountsMode: accountsMode)
+        return Page(step: step, title: title, accountsMode: accountsMode, openedFromReminder: openedFromReminder)
     }
 
     /// Every sentence on the screen, in its order: for tests. The
@@ -199,9 +222,11 @@ struct FacePicker: Equatable {
     var above: String?
     /// 你的島民證明, above 下一步: the permit was not taken, choosing again takes a card proof (faces.expired).
     var expired: String?
+    /// 你的島民證明, above its title: what the server recorded is not what step 5 said, or cannot be read.
+    var notes: [Block] = []
 
     var texts: [String] {
-        [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
+        notes.flatMap(\.texts) + [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
             + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
             + (expired.map { [$0] } ?? [])
     }
@@ -247,13 +272,9 @@ enum Block: Equatable {
     /// show it, a little larger and in ink; `notes`: the small lines under
     /// it (step 5 with one platform).
     case printed(String, notes: [String])
-    /// The words above a part of the screen that is not needed.
-    case kicker(String)
-    /// The small card of the last step: the accounts the card declares now.
-    case proofCard(ProofCard)
-    /// One of step 6's two things: its number, and its words.
+    /// One of the two things of 放到 Threads 個人檔案: its number, and its words.
     case part(Int, String)
-    /// The line under step 6's demonstration, one for each of its parts (the
+    /// The line under its demonstration, one for each of its parts (the
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
     case demoLine([String])
@@ -282,7 +303,7 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
-    /// The demonstration of hanging the link (step 6), and its one button.
+    /// The demonstration of hanging the link, and its one button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
@@ -294,9 +315,8 @@ enum Block: Equatable {
     var texts: [String] {
         switch self {
         case .title(let text), .heading(let text), .subheading(let text), .text(let text), .strong(let text),
-             .lead(let text), .small(let text), .kicker(let text), .message(let text), .link(let text), .busy(let text), .declared(let text):
+             .lead(let text), .small(let text), .message(let text), .link(let text), .busy(let text), .declared(let text):
             return [text]
-        case .proofCard(let card): return card.texts
         case .sentences(let lines), .demoLine(let lines): return lines
         case .part(_, let text): return [text]
         case .printed(let sentence, let notes): return [sentence] + notes
@@ -331,26 +351,7 @@ struct SenseDemo: Equatable {
     var played: Bool
 }
 
-/// The small card of the last step (design/DESIGN.md, the components:
-/// the proof card): the service's name, the card's accounts, its short ID.
-struct ProofCard: Equatable {
-    struct Row: Equatable {
-        /// The platform's name; none when the screens speak of one platform.
-        var name: String?
-        var account: String
-    }
-
-    var label: String
-    var rows: [Row]
-    /// The short ID, as the card writes it.
-    var shortID: String
-
-    var texts: [String] {
-        [label] + rows.flatMap { ($0.name.map { [$0] } ?? []) + [$0.account] } + [shortID]
-    }
-}
-
-/// The demonstration of step 6 (design/copy/card-proof.md, the section on
+/// The demonstration of hanging the link (design/copy/card-proof.md, the section on
 /// the demonstrations; design/motion/README.md): five screens side by side,
 /// the app's own and four sketches of Threads, and a camera that goes from
 /// copying the link to the line on the profile. What moves and when is the
@@ -438,8 +439,8 @@ struct Button: Equatable {
 
 /// What a button does. CardProofModel.perform does it.
 enum Action: Equatable {
-    /// From step 1 to step 2.
-    case start
+    /// A card proof, from the home screen, the settings or the page of faces, with what it is for.
+    case start(Intent)
     /// Back one screen.
     case back
     /// Tap 1.
@@ -474,7 +475,7 @@ enum Action: Equatable {
     case signAgain
     /// The same record to the server again.
     case submitAgain
-    /// Drops everything: back to step 1.
+    /// Drops everything: back to the home screen. 取消 and 回到開頭; 我放好了 and 之後再放, once it is done.
     case restart
     /// Drops everything: back to step 2, to read the card again.
     case readAgain
@@ -487,24 +488,20 @@ enum Action: Equatable {
     case openProfile(String)
     /// The platform's composer, the sentence and the card's page filled in.
     case shareOn(String)
-    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept.
+    /// "放到 Threads 個人檔案上" of the home screen: the same screen for the island proof kept.
     case hangKept
     /// The system's share sheet, with the sentence and the card's page.
     case share
     /// The page of the account typed on a platform.
     case preview(String)
     case openSettings
-    /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6
+    /// "重新放上連結" of step 4 on a day at the limit: 放到 Threads 個人檔案
     /// for the accounts the card declares now.
     case hangFromLimit
-    /// From step 6 to step 7.
-    case toRemind
-    /// From step 7 to step 8.
-    case toFinish
-    /// The picture of step 6's demonstration has come onto the screen: it
+    /// The picture of the demonstration of hanging the link has come onto the screen: it
     /// plays, the first time in a card proof.
     case showDemo
-    /// The demonstration of the step (2 or 6) from its start: its button.
+    /// The demonstration on the screen from its start: its button.
     case playDemo
     /// The demonstration at its last frame: its button, or its end.
     case stopDemo
