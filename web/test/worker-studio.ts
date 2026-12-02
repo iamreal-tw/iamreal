@@ -1,7 +1,8 @@
 // The designers' studio in headless Chrome, against its Worker (studio/) in
 // the local workerd (#767): a designer signs up, types the code of the mail,
 // sees the account waiting and logs out, once at a desktop's width and once
-// at a phone's. The browser fills in `Origin` and `Sec-Fetch-Site` itself,
+// at a phone's; then a maintainer opens the review pages (#768), approves
+// one of the two, does not approve the other, and disables the first. The browser fills in `Origin` and `Sec-Fetch-Site` itself,
 // by the studio's own `Referrer-Policy`, and keeps the session's cookie by
 // its own rules: studio/test/studio.test.ts writes those headers and that
 // cookie itself, and cannot see whether a browser's are taken.
@@ -26,6 +27,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -63,7 +65,11 @@ const studio = await startStudio();
 let browser: Browser | undefined;
 try {
   const HOST = "127.0.0.1";
-  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST } });
+  // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
+  const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+  const key = await signingKey("test-key-1");
+  await studio.setAccessCerts(certsOf(key));
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
   // The studio, at the Worker's port.
   const ORIGIN = `http://${HOST}:${studio.url.port}`;
   browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
@@ -168,13 +174,86 @@ try {
     await loads(page, () => page.clickButton("登出"));
   }
 
+  // The review pages (#768). A tab of the maintainer's own, which sends the JWT Access would: the designer's tab sends none.
+  await page.goto(`${ORIGIN}/admin/`);
+  check((await page.text("body")).trim() === "forbidden", "without Access's JWT the review pages answer nothing", await page.text("body"));
+  const reviewer = await browser.newPage();
+  await reviewer.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(new Date()), aud: [REVIEW.aud] }) } });
+  const widthOf = (w: number): Promise<unknown> => reviewer.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+  const shotOf = async (file: string): Promise<void> => {
+    const m = await reviewer.send("Page.getLayoutMetrics");
+    const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
+    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
+    const { data } = await reviewer.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    writeFileSync(join(screens, file), Buffer.from(data, "base64"));
+  };
+  const reviewSideways = (): Promise<number> => reviewer.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  /** The button of the form that is sent to `action` for `email`. */
+  const buttonOf = (action: string, email: string): string => `form[action="${action}"] input[value="${email}"] ~ button`;
+  await studio.mails();
+
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await widthOf(w);
+    await reviewer.goto(`${ORIGIN}/admin/`);
+    must((await reviewer.text("h1")) === "待核准的註冊", `${which}: the page of the sign-ups that wait opens`, await reviewer.text("body"));
+    const main = await reviewer.text("main");
+    check(main.includes("2 個註冊等待核准。") && main.includes("alice@example.com") && main.includes("bob@example.com") && main.includes("30 天後刪除"), `${which}: it lists the two sign-ups`, main);
+    check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
+    await shotOf(`studio-review-signups-${which}.png`);
+  }
+
+  // Approve Alice by the page's own button: the browser's own Origin and Sec-Fetch-Site are taken.
+  await widthOf(DESKTOP);
+  await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/approve", "alice@example.com")));
+  must((await reviewer.eval<string>("location.pathname")) === "/admin/" && (await reviewer.text("main")).includes("1 個註冊等待核准。"), "核准: the browser's own form is taken, and one sign-up waits", await reviewer.text("body"));
+  const approved = await studio.mails();
+  check(approved.length === 1 && approved[0]!.to === "alice@example.com" && approved[0]!.subject === "你的設計師帳號已經核准", "the designer is mailed that the account is approved", JSON.stringify(approved));
+
+  // The designer logs in and waits no more.
+  await width(DESKTOP);
+  await page.goto(`${ORIGIN}/login`);
+  await page.type("#email", "alice@example.com");
+  await loads(page, () => page.clickButton("寄送驗證碼"));
+  await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]?.text ?? "")?.[1] ?? "");
+  await loads(page, () => page.clickButton("登入"));
+  must((await page.text("h1")) === "設計師後台", "after the approval the designer's page waits no more", await page.text("body"));
+  await shot("studio-approved-desktop.png");
+  await width(PHONE);
+  await page.goto(`${ORIGIN}/`);
+  await shot("studio-approved-phone.png");
+
+  // Not approving Bob deletes the sign-up.
+  await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/reject", "bob@example.com")));
+  check((await reviewer.text("main")).includes("現在沒有等待核准的註冊。"), "不核准: the sign-up is gone from the list", await reviewer.text("main"));
+  check(!JSON.stringify(await studio.stored()).includes("bob@example.com"), "and nothing stored holds its email");
+
+  // The designers, then disabling Alice.
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await widthOf(w);
+    await reviewer.goto(`${ORIGIN}/admin/designers`);
+    must((await reviewer.text("h1")) === "設計師", `${which}: the page of the designers opens`, await reviewer.text("body"));
+    check((await reviewer.text("main")).includes("1 位已核准的設計師。已停用的帳號：0 個。"), `${which}: it lists the approved designer`, await reviewer.text("main"));
+    check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
+    await shotOf(`studio-review-designers-${which}.png`);
+  }
+  await reviewer.click('form[action="/admin/designers/disable"] input[type="checkbox"]');
+  await loads(reviewer, () => reviewer.click(buttonOf("/admin/designers/disable", "alice@example.com")));
+  check((await reviewer.text("main")).includes("現在沒有已核准的設計師。已停用的帳號：1 個。"), "停用: the account is gone from the list, and one email is disabled", await reviewer.text("main"));
+  check((await reviewer.eval<number>("document.scripts.length")) === 0 && (await reviewer.eval<string>("document.cookie")) === "", "the review pages have no script and no cookie a page can read");
+  await page.goto(`${ORIGIN}/`);
+  check((await here()) === `${ORIGIN}/login`, "the disabled designer's session is over", await here());
+  await page.type("#email", "alice@example.com");
+  await loads(page, () => page.clickButton("寄送驗證碼"));
+  const told = await studio.mails();
+  check((await page.text("h1")) === "輸入驗證碼" && told.length === 1 && told[0]!.subject === "這個 Email 的設計師帳號已經停用", "logging in again shows the same page as for any email, and the mail says the account is disabled", JSON.stringify(told));
+
   // Everything the pages asked for was the studio's own. (The browser's own pages, chrome:// and chrome-extension://, are not the studio's asking.)
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   const others = [...new Set(asked.map((r) => r.url).filter((u) => !u.startsWith(`${ORIGIN}/`)))];
   check(others.length === 0, "the pages asked for nothing but the studio's own pages and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "POST /login", "POST /login/code", "POST /logout", "POST /signup"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /login", "POST /login/code", "POST /logout", "POST /signup"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();
