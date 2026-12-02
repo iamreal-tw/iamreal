@@ -2,10 +2,10 @@
 // (test/harness.ts), against the words of design/copy/privacy/, one file for
 // each section in the order of its README.md, read the way
 // test/site-pages.test.ts reads the other pages': every line of the sixteen
-// sections in order, then the foot; each section's heading and the id of the
-// one the feedback page links to; the bold and the links the files ask for
-// under their blocks; and the foot's link to it, on this page and on the
-// others.
+// sections in order, then the foot; each section's heading and the ids of the
+// two the feedback page and the designers' studio link to; the bold and the
+// links the files ask for under their blocks; and the foot's link to it, on
+// this page and on the others.
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";

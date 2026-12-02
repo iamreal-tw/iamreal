@@ -6,12 +6,11 @@
 // heading as the page's heading and its code block as the text (a blank line
 // a new paragraph, a line that starts with · an item of a list, the lines of
 // one paragraph on lines of their own). What the copy says under the blocks:
-// the links of sections 6, 8, 13 and 15, the bold of section 2 and the ids of
-// section 12, which the feedback page links to, and of section 16, which the
-// designers' studio links to (design/copy/studio.md), are in those sections'
-// files; the bold of section 4's 要知道的事 and its points is done here. Every
-// page's foot links here (home.md, 頁尾), and so do the apps' settings
-// (design/copy/app.md).
+// the links of sections 6, 8, 13 and 15, the bold of sections 2 and 4, and the
+// ids of section 12, which the feedback page links to, and of section 16,
+// which the designers' studio links to (design/copy/studio.md), are in those
+// sections' files. Every page's foot links here (home.md, 頁尾), and so do the
+// apps' settings (design/copy/app.md).
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { OPENING, TITLE } from "./privacy/01-opening.ts";
@@ -54,9 +53,6 @@ const SECTIONS: readonly Section[] = [
   DESIGNERS,
 ];
 
-/** The paragraph after which a section's points begin in bold (section 4). */
-const BOLD_FROM = "要知道的事：";
-
 /** `text`, each of `links`' words where it appears a link. */
 function linked(text: string, links: Readonly<Record<string, string>>): Html {
   const pieces: Html[] = [];
@@ -85,7 +81,7 @@ function boldFirst(text: string, links: Readonly<Record<string, string>>): Html 
  * The paragraphs of a section: a paragraph whose lines all start with · is items of a list, and lists that follow one another
  * are one list; another paragraph's lines are lines of one paragraph.
  */
-function body({ paragraphs, links = {}, boldPoints = false }: Omit<Section, "heading" | "id">): Html {
+function body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id">): Html {
   const out: Html[] = [];
   let items: Html[] = [];
   let bold = boldPoints;
@@ -103,7 +99,7 @@ function body({ paragraphs, links = {}, boldPoints = false }: Omit<Section, "hea
       continue;
     }
     endList();
-    if (p === BOLD_FROM) {
+    if (p === boldFrom) {
       out.push(html`<p><strong>${p}</strong></p>`);
       bold = true;
       continue;

@@ -9,4 +9,6 @@ export interface Section {
   readonly links?: Readonly<Record<string, string>>;
   /** The first sentence of each point is in bold, from the section's first point on. */
   readonly boldPoints?: boolean;
+  /** This paragraph is in bold, and the first sentence of each point after it. */
+  readonly boldFrom?: string;
 }
