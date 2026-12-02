@@ -388,9 +388,6 @@ internal class Model(
     var hangDemo by mutableStateOf<HangDemoPlayer?>(null)
         private set
 
-    /** Step 6 is the whole one: "重新放上連結" was pressed on the short one. */
-    var hangWhole by mutableStateOf(false)
-        private set
     var single by mutableStateOf<String?>(null)
         private set
 
@@ -940,7 +937,6 @@ internal class Model(
                 this.done = done
                 dropAll(keepDone = true)
                 onDone(done)
-                hangWhole = false
                 hangDemo = HangDemoPlayer(hangTimeline)
                 // Everything withdrawn: nothing to hang, to be reminded of or to share.
                 step = if (done.accounts.isEmpty()) Step.DONE else Step.HANG
@@ -963,11 +959,6 @@ internal class Model(
 
     // Steps 6 to 8 -----------------------------------------------------------------------
 
-    /** "重新放上連結": step 6 still, the whole of it. */
-    fun hangAgain() {
-        hangWhole = true
-    }
-
     /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新放上連結); 上一步 goes back to it. */
     var hangFromLimit by mutableStateOf(false)
         private set
@@ -985,12 +976,7 @@ internal class Model(
         hangDemo = null
     }
 
-    /** "上一步" of the whole step 6, reached from the short one: the short one again. */
-    fun hangShort() {
-        hangWhole = false
-    }
-
-    /** "下一步" of step 6. */
+    /** 我放好了 and 之後再放 of step 6: both go on (nothing checks the profile, ADR-0003). */
     fun toRemind() {
         if (done != null) step = Step.REMIND
     }
@@ -1013,7 +999,7 @@ internal class Model(
     }
 
     /**
-     * 複製證明連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
+     * 複製連結 of step 6 was pressed (spec/counts.md, `done_copy_link`): counted whether or not the clipboard took it, under
      * the attempt ID of the card proof that was done.
      */
     fun copiedLink() {
@@ -1112,7 +1098,6 @@ internal class Model(
         if (!keepDone) {
             done = null
             single = null
-            hangWhole = false
             hangDemo = null
         }
     }
