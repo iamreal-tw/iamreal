@@ -1092,6 +1092,9 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
   const absent = [...notOnHang(o.date), say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), ...neverAfter(o.account)];
   for (const a of absent) check(!s.includes(a), `step 6 does not say "${a.slice(0, 40)}"`);
   if (o.buttons) {
+    // From the top, where the whole button is on the screen: after 打開 Threads above, only its lower edge may show under the
+    // header, and its label, which says 已複製, not at all.
+    toTop();
     emulator.tap(field("hang-copy"));
     await waitText(say("done.copied"), "the button after the link was copied", 10_000);
     check(true, "step 6: 複製連結 turns into 已複製");
