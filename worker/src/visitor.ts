@@ -6,8 +6,10 @@
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
 //   /face-img/….png   the picture of a card's face, as the page of a card
-//                     shows it (faces.ts; README.md, "卡面的清單"), and
-//                     its thumbnail, as the list of faces gives it (api.ts)
+//                     shows it (faces.ts; README.md, "卡面的清單"), its
+//                     thumbnail, as the list of faces gives it (api.ts),
+//                     and the part of it a small card shows (the home page
+//                     and /why, pages/example-faces.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
@@ -55,6 +57,7 @@ import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
 import { LLMS_TXT, developersPage } from "./pages/developers.ts";
+import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
 import { type FaqSite, faqPage } from "./pages/faq.ts";
 import { feedbackPage } from "./pages/feedback.ts";
 import { hangPage, hangWithout } from "./pages/hang.ts";
@@ -64,11 +67,12 @@ import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
-import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, faceThumbnailPath } from "./face-list.ts";
-import { thumbnailOf } from "./faces.ts";
+import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH } from "./face-list.ts";
+import { smallOf, thumbnailOf } from "./face-copies.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
+import type { Pixels } from "./raster.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
 import { verifyPage } from "./pages/verify.ts";
@@ -130,13 +134,14 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face_picture" | "face_thumbnail" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
   if (CARD_IMAGE.test(pathname)) return "card_image";
   if (FACE_PICTURE.test(pathname)) return "face_picture";
   if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
+  if (FACE_SMALL.test(pathname)) return "face_small";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -162,6 +167,9 @@ const FACE_PICTURE = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.png$`);
 
 /** The path of a face's thumbnail, as the list of faces gives it (face-list.ts, `faceThumbnailPath`): /face-img/<SHA-256>.360.png. */
 const FACE_THUMBNAIL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.${THUMBNAIL_WIDTH}\\.png$`);
+
+/** The path of the part of a face a small card shows (face-list.ts, `faceSmallPath`): /face-img/<SHA-256>.small.png. */
+const FACE_SMALL = new RegExp(`^${FACE_IMAGE_DIR}([0-9a-f]{64})\\.small\\.png$`);
 
 /** What a page handler answers, before the headers every answer of its kind has. */
 interface Answer {
@@ -190,11 +198,27 @@ function page(site: Site, status: number, document: Document, counted?: Document
   return { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body, script: d.script === true || d.demo === true || d.feedback === true || d.count !== undefined };
 }
 
-/** `GET /`: the home page, with the proof log's two numbers. */
-async function home(site: Site, parts: VisitorParts): Promise<Answer> {
-  const numbers = await ask(() => parts.pageData.counts(PLATFORM));
+/**
+ * The faces of the example cards (pages/example-faces.ts), by the list as it
+ * is now. They are only how the examples look, so a list that cannot be read
+ * does not keep the page from being answered, as it does the page of a card:
+ * the examples have the face this site draws itself, and one line of the
+ * live log says so.
+ */
+async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<ExampleFaces> {
   try {
-    return page(site, 200, homePage(site, numbers), { page: "home" });
+    return exampleFaces(await parts.faces.now());
+  } catch (e) {
+    console.error(JSON.stringify({ event: "example_faces_not_read", page: kind, error: e instanceof Error ? e.name : "unknown" }));
+    return exampleFaces(null);
+  }
+}
+
+/** `GET /`: the home page, with the proof log's two numbers and the faces of its example cards, asked for at the same time. */
+async function home(site: Site, parts: VisitorParts): Promise<Answer> {
+  const [numbers, faces] = await Promise.all([ask(() => parts.pageData.counts(PLATFORM)), facesOfExamples(parts, "home")]);
+  try {
+    return page(site, 200, homePage(site, numbers, faces), { page: "home" });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -291,17 +315,19 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
 }
 
 /**
- * `GET /face-img/<SHA-256>.360.png`: the thumbnail of a face, as the list of
- * faces gives it (api.ts, `GET /api/v1/faces`): drawn from the copy the pages
- * show when it is asked for, and never stored. What is at an address never
- * changes, so any cache keeps it for a year, and this data centre's cache (the
- * Cache API) too, so that a request there after the first takes it from the
- * cache and it is not drawn again. One whose picture is not in the bucket is
- * the 404 page.
+ * `GET /face-img/<SHA-256>.360.png` and `GET /face-img/<SHA-256>.small.png`:
+ * the thumbnail of a face, as the list of faces gives it (api.ts, `GET
+ * /api/v1/faces`), and the part of it a small card shows (`smallOf`): drawn
+ * (`draw`) from the copy the pages show when it is asked for, and never
+ * stored. What is at an address never changes, so any cache keeps it for a
+ * year, and this data centre's cache (the Cache API) too, so that a request
+ * there after the first takes it from the cache and it is not drawn again.
+ * One whose picture is not in the bucket is the 404 page.
  */
-async function faceThumbnail(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
-  const sha256 = FACE_THUMBNAIL.exec(url.pathname)![1]!;
-  const kept = await keptPng(`${url.origin}${faceThumbnailPath(sha256)}`, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
+async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels) => Promise<Uint8Array>): Promise<Answer> {
+  const sha256 = path.exec(url.pathname)![1]!;
+  // Kept by the address with no query: another query is the same image.
+  const kept = await keptPng(`${url.origin}${url.pathname}`, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
     let copy;
     try {
       copy = await parts.faces.pageCopy(sha256);
@@ -310,7 +336,7 @@ async function faceThumbnail(site: Site, parts: VisitorParts, url: URL): Promise
     }
     if (copy === null) return null;
     try {
-      return await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
+      return await draw(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT));
     } catch (e) {
       throw new Internal("render", e);
     }
@@ -436,7 +462,8 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (kind === "card") answer = await card(site, parts, pathname);
     else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
     else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
-    else if (kind === "face_thumbnail") answer = await faceThumbnail(site, parts, new URL(request.url));
+    else if (kind === "face_thumbnail") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_THUMBNAIL, thumbnailOf);
+    else if (kind === "face_small") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_SMALL, smallOf);
     else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
     else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
     else if (kind === "hang") answer = await hang(site, parts, pathname);
@@ -446,7 +473,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (kind === "prepare") answer = page(site, 200, preparePage(), { page: kind });
     else if (kind === "privacy") answer = page(site, 200, privacyPage(), { page: kind });
     else if (kind === "developers") answer = page(site, 200, developersPage(), { page: kind });
-    else if (kind === "why") answer = page(site, 200, whyPage(), { page: kind });
+    else if (kind === "why") answer = page(site, 200, whyPage(await facesOfExamples(parts, kind)), { page: kind });
     else if (kind === "how") answer = page(site, 200, howPage(), { page: kind });
     // Plain text, the same on every site; kept by a cache as long as a page.
     else if (kind === "llms_txt") answer = { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };

@@ -1,0 +1,53 @@
+// The faces of the example cards on the home page and /why
+// (design/copy/home.md, 示意圖的卡面; #850): faces of the list
+// (src/face-list.ts), a different one in each place, so that a visitor sees
+// at once that a card can look many ways. What is here is which face goes
+// where, by its code; the pictures are the list's.
+//
+// A face named here that is not listed now (not yet, or no longer) is drawn
+// as the default face, and the page is there all the same: with no list at
+// all every card has the face this site draws itself.
+import type { FacesNow } from "../face-list.ts";
+import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
+
+/** The three cards of 現在有幾張: far apart in colour (blue, beige, black), and the one in front is not the default face's lily. */
+export const FAN_FACES = { left: "lily-night", front: "bear-side", right: "island-gold" } as const;
+
+/** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
+export const COMMENT_FACES = ["island-ink", "bear-v", "deer"] as const;
+
+/** The faces of the example cards, each ready to be drawn. */
+export interface ExampleFaces {
+  /** The default face: the first screen's card. */
+  readonly usual: CardFace;
+  readonly fan: Readonly<Record<keyof typeof FAN_FACES, CardFace>>;
+  /** The small card beside a comment, by its turn: the fourth has the first's face again. */
+  comment(turn: number): CardFace;
+  /** The row at the end: `count` cards, no two neighbours with the same face (unless there is one face only). */
+  row(count: number): CardFace[];
+}
+
+/**
+ * The faces of the example cards, by the list as it is now; null for a list
+ * that could not be read, which is as an empty one.
+ *
+ * The row takes one face of each category in turn, then the next of each:
+ * the faces of a category look alike, and in this order neighbours do not.
+ * The order of the categories and of the faces in each is the maintainer's
+ * (src/faces.ts). Past the last face it begins again.
+ */
+export function exampleFaces(now: FacesNow | null): ExampleFaces {
+  const listed = new Map((now?.faces ?? []).filter((f) => f.unlistedAt === null).map((f) => [f.code, pictureFaceOf(f)]));
+  const usual = listed.get(now?.defaultFace ?? "") ?? ISLAND_FACE;
+  const of = (code: string): CardFace => listed.get(code) ?? usual;
+  const categories = (now?.categories ?? []).map((c) => c.faces.filter((code) => listed.has(code)));
+  const turns = Math.max(0, ...categories.map((faces) => faces.length));
+  // A face in two categories has its first turn only.
+  const order = [...new Set(Array.from({ length: turns }, (_, i) => categories.flatMap((faces) => faces.slice(i, i + 1))).flat())];
+  return {
+    usual,
+    fan: { left: of(FAN_FACES.left), front: of(FAN_FACES.front), right: of(FAN_FACES.right) },
+    comment: (turn) => of(COMMENT_FACES[turn % COMMENT_FACES.length]!),
+    row: (count) => Array.from({ length: count }, (_, i) => (order.length === 0 ? usual : of(order[i % order.length]!))),
+  };
+}

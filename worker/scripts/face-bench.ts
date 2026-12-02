@@ -35,12 +35,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type BlockContrast, CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast } from "../src/face-check.ts";
-import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../src/face-list.ts";
+import { pageCopyOf, smallOf } from "../src/face-copies.ts";
+import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceSmallPath } from "../src/face-list.ts";
 import { type WordBlock, cardImagePng } from "../src/pages/card-image.ts";
 import { type Html, html } from "../src/pages/html.ts";
 import { type CardWords, type PictureFace, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
 import { pngSize, readPng } from "../src/png-read.ts";
-import { Canvas, type Pixels, png } from "../src/raster.ts";
+import type { Pixels } from "../src/raster.ts";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 
@@ -90,13 +91,6 @@ export function cutToCard(picture: Pixels): Pixels {
   const rgb = new Uint8Array(width * height * 3);
   for (let y = 0; y < height; y++) rgb.set(picture.rgb.subarray(((y0 + y) * picture.width + x0) * 3, ((y0 + y) * picture.width + x0 + width) * 3), y * width * 3);
   return { width, height, rgb };
-}
-
-/** The copy of a picture the pages show, as the Worker makes it when a face is listed (src/faces.ts, `pageCopyOf`, which this script cannot load: that file is the Worker's own). */
-async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
-  const canvas = new Canvas(PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT, [255, 255, 255]);
-  canvas.picture(picture, 0, 0, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
-  return png(canvas);
 }
 
 export const least = (contrasts: readonly BlockContrast[]): number => Math.min(...contrasts.map((c) => c.contrast));
@@ -183,7 +177,7 @@ ${proofCard(wordsOf(account), { face: faceOf(c) })}
 </div>`,
   );
   const unread = refused.length === 0 ? html`` : html`<p class="note">讀不了的檔（要 8 位元的 PNG）：${refused.join("、")}</p>`;
-  return page("比較牆", html`<h1>卡面工作台</h1><p class="note">${candidates.length} 張候選圖。每張下面是 220 寬（首頁結尾那一排）和 58 寬（留言旁）沒有字的小卡。</p>${accounts}<div class="wall">${cards}</div>${unread}`);
+  return page("比較牆", html`<h1>卡面工作台</h1><p class="note">${candidates.length} 張候選圖。每張下面是 220 寬（首頁結尾那一排）和 58 寬（留言旁）沒有字的小卡，只畫卡面的一塊（design/DESIGN.md「沒有字的小卡」）。</p>${accounts}<div class="wall">${cards}</div>${unread}`);
 }
 
 function one(c: Candidate): string {
@@ -288,8 +282,11 @@ export async function startBench(dir: string, port = 0): Promise<{ readonly url:
     // The picture the card's markup asks for, as the site sends it: the copy the pages show.
     const { candidates } = await all();
     const asked = candidates.find((c) => facePicturePath(c.sha256) === url.pathname);
-    if (asked === undefined) return text("not found", 404);
-    return { status: 200, type: "image/png", body: await copyOf(asked) };
+    if (asked !== undefined) return { status: 200, type: "image/png", body: await copyOf(asked) };
+    // The part of it a small card asks for, drawn from that copy as the Worker draws it (src/visitor.ts).
+    const small = candidates.find((c) => faceSmallPath(c.sha256) === url.pathname);
+    if (small === undefined) return text("not found", 404);
+    return { status: 200, type: "image/png", body: await smallOf(await readPng(await copyOf(small), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) };
   };
 
   const server: Server = createServer((req, res) => {

@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
+import { SMALL_PART } from "../src/face-list.ts";
 import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
 import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
 import { type PsdGroup, type PsdLayer, psd } from "./psd.ts";
@@ -87,6 +88,11 @@ function cornerOutlines(): Outline[] {
 /** The colour of what the corners cut away: the page's white. */
 const CORNER: Colour = colour(TOKENS["--bg"]);
 
+/** The part of a face a small card with no words shows (src/face-list.ts, SMALL_PART), in the template's pixels. */
+export const SMALL_BOX = { x: (SMALL_PART.x / CARD_VIEW.width) * WIDTH, y: (SMALL_PART.y / CARD_VIEW.height) * HEIGHT, width: (SMALL_PART.width / CARD_VIEW.width) * WIDTH, height: (SMALL_PART.height / CARD_VIEW.height) * HEIGHT } as const;
+/** The line that marks it, inside it: in the raspberry no word of the card has. */
+const SMALL_LINE = { width: 5, colour: colour(TOKENS["--you"]) } as const;
+
 /** Draws one part of the template onto a layer. */
 type Draw = (layer: Layer) => void;
 
@@ -102,10 +108,16 @@ const drawGradient =
   (layer) =>
     layer.paint(INKS[ink].gradient.colour, gradientOpacity(ink));
 const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
+const drawSmall: Draw = (layer) => {
+  const { x, y, width, height } = SMALL_BOX;
+  const w = SMALL_LINE.width;
+  layer.fill([roundedRect(x, y, width, height, 0), [...roundedRect(x + w, y + w, width - 2 * w, height - 2 * w, 0)].reverse()], SMALL_LINE.colour);
+};
 
 /** The layers' names, as the artist's tool lists them. */
 export const NAMES = {
   guide: "示意（交稿前關掉）",
+  small: "沒有字的小卡畫的那一塊",
   corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL.radius} mm）`,
   words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
   gradient: { ink: "字後面的漸層（墨色字）", white: "字後面的漸層（白色字）" },
@@ -121,9 +133,12 @@ interface Guide {
   readonly svg: () => string;
 }
 
-/** The guides, the topmost first: the corners; the words, each colour with each account; the gradients. Shown at first: ink words with the short account and their gradient. */
+/** The guides, the topmost first: the part a small card shows; the corners; the words, each colour with each account; the gradients. Shown at first: ink words with the short account and their gradient. */
 function guides(): Guide[] {
-  const out: Guide[] = [{ name: NAMES.corners, id: "corners", visible: true, draw: drawCorners, svg: svgCorners }];
+  const out: Guide[] = [
+    { name: NAMES.small, id: "small-card", visible: true, draw: drawSmall, svg: svgSmall },
+    { name: NAMES.corners, id: "corners", visible: true, draw: drawCorners, svg: svgCorners },
+  ];
   for (const ink of ["ink", "white"] as const) {
     for (const length of ["short", "long"] as const) {
       out.push({ name: NAMES.words[ink][length], id: `words-${ink}-${length}`, visible: ink === "ink" && length === "short", draw: drawWords(ink, ACCOUNTS[length]), svg: () => svgWords(ink, ACCOUNTS[length]) });
@@ -143,6 +158,12 @@ const escape = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<",
 function svgCorners(): string {
   const r = n((RADIUS * WIDTH) / 100);
   return `<path fill="${hex(CORNER)}" fill-rule="evenodd" d="M0 0H${WIDTH}V${HEIGHT}H0Z M${r} 0H${n(WIDTH - Number(r))}A${r} ${r} 0 0 1 ${WIDTH} ${r}V${n(HEIGHT - Number(r))}A${r} ${r} 0 0 1 ${n(WIDTH - Number(r))} ${HEIGHT}H${r}A${r} ${r} 0 0 1 0 ${n(HEIGHT - Number(r))}V${r}A${r} ${r} 0 0 1 ${r} 0Z"/>`;
+}
+
+function svgSmall(): string {
+  const { x, y, width, height } = SMALL_BOX;
+  const w = SMALL_LINE.width;
+  return `<rect x="${n(x + w / 2)}" y="${n(y + w / 2)}" width="${n(width - w)}" height="${n(height - w)}" fill="none" stroke="${hex(SMALL_LINE.colour)}" stroke-width="${w}"/>`;
 }
 
 function svgWords(ink: Ink, account: string): string {
@@ -214,7 +235,7 @@ function flatten(layer: Layer): Uint8Array {
   return out;
 }
 
-/** Each PNG to lay over a drawing: the corners, the words of one colour with one account, and their gradient. */
+/** Each PNG to lay over a drawing: the part a small card shows, the corners, the words of one colour with one account, and their gradient. */
 export const OVERLAYS: Readonly<Record<string, { ink: Ink; length: keyof typeof ACCOUNTS }>> = {
   "face-template-ink-short.png": { ink: "ink", length: "short" },
   "face-template-ink-long.png": { ink: "ink", length: "long" },
@@ -233,7 +254,7 @@ export async function faceTemplateFiles(): Promise<Record<string, Uint8Array>> {
     "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [group, empty], composite }),
     "face-template.svg": new TextEncoder().encode(svg()),
   };
-  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawCorners, drawWords(ink, ACCOUNTS[length]), drawGradient(ink)), DPI);
+  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawSmall, drawCorners, drawWords(ink, ACCOUNTS[length]), drawGradient(ink)), DPI);
   return files;
 }
 

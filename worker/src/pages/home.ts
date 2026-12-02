@@ -10,7 +10,11 @@
 // Every drawing is hidden from a screen reader, which is told it in one
 // sentence instead (home.md). Nothing moves. The pages allow no inline style
 // (README.md, "頁面送的標頭"): everything is placed by the style sheet.
+//
+// The cards have faces of the list, a different one in each place
+// (example-faces.ts).
 import { dayOf } from "iamreal-protocol/date.ts";
+import type { ExampleFaces } from "./example-faces.ts";
 import { type Question, question } from "./faq.ts";
 import { type Html, html, thousands } from "./html.ts";
 import { type Document, INTRO, type Site } from "./layout.ts";
@@ -64,8 +68,10 @@ const ROW_CARDS = 13;
 const BUTTON = html`<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`;
 const AGAIN = html`<p class="again">已經有島民證明了？<a href="/proof" data-count="start_card_proof">更新我的島民證明</a></p>`;
 
-export function homePage(site: Site, numbers: HomeNumbers): Document {
+export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces): Document {
   const declared = thousands(numbers.declared);
+  // The comments with a small card, in their order: which face each has goes by it.
+  const carded = COMMENTS.filter((c) => c.card === true);
   const content = html`<section class="hero">
 <div class="in">
 <div class="copy">
@@ -81,7 +87,7 @@ export function homePage(site: Site, numbers: HomeNumbers): Document {
 <p class="drawing-title">Threads 個人檔案（示意）</p>
 ${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
 </div>
-${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal })}
+${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal }, { face: faces.usual })}
 </div>
 </figure>
 <div class="intro">
@@ -105,7 +111,7 @@ ${AGAIN}
 <figcaption class="sr">三張示意的島民證明卡疊成扇形，卡上的帳號是 @alice、@bob 和 @carol.tw。</figcaption>
 <div class="cards" aria-hidden="true">
 ${FAN.map((c) => html`<div class="${c.at}">
-${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
+${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { face: faces.fan[c.at], lazy: true })}
 </div>`)}
 </div>
 <p class="example">此為示意卡片</p>
@@ -172,7 +178,7 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 <p class="count">428 則留言</p>
 </div></div>
 <ul class="replies">
-${COMMENTS.map((c) => html`<li><span class="avatar"></span><div><span class="who"></span><p>${c.words}</p></div>${c.card === true ? cardFace() : html``}</li>`)}
+${COMMENTS.map((c) => html`<li><span class="avatar"></span><div><span class="who"></span><p>${c.words}</p></div>${c.card === true ? cardFace(faces.comment(carded.indexOf(c))) : html``}</li>`)}
 </ul>
 <p class="rest">還有 419 則</p>
 </div>
@@ -200,7 +206,7 @@ ${AGAIN}
 <figure class="row">
 <figcaption class="sr">一整排示意的島民證明卡。</figcaption>
 <div class="cards" aria-hidden="true">
-${Array.from({ length: ROW_CARDS }, () => cardFace())}
+${faces.row(ROW_CARDS).map(cardFace)}
 </div>
 </figure>
 </section>`;
