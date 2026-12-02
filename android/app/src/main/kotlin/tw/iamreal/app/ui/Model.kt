@@ -1113,12 +1113,9 @@ internal class Model(
         facesPage = true
         val list = c.state.list == null
         val limit = !c.state.permitted(System.currentTimeMillis())
-        if (list || limit) {
-            withFaces(c, run = {
-                if (list) c.list()
-                if (limit) c.askLimit()
-            })
-        }
+        // One after the other, so that the faces do not wait for the limit to be answered.
+        if (list) withFaces(c, run = { c.list() })
+        if (limit) withFaces(c, run = { c.askLimit() })
     }
 
     /**
@@ -1130,10 +1127,9 @@ internal class Model(
         val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null)
         show(c)
         facesPage = true
-        withFaces(c, run = {
-            c.list()
-            c.askLimit()
-        })
+        // One after the other, so that the faces do not wait for the limit to be answered.
+        withFaces(c, run = { c.list() })
+        withFaces(c, run = { c.askLimit() })
     }
 
     /**

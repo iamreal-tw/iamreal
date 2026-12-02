@@ -2144,7 +2144,12 @@ async function facesFromHome(shortId: string): Promise<void> {
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   {
     shot("faces-page-home");
-    await designShot("app-faces-phone.png");
+    if (DESIGN_SCREENS !== undefined) {
+      // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
+      await designSize(STATUS_BAR + 844 + 48);
+      designCapture("app-faces-phone.png", 844);
+      await testSize();
+    }
     const s = wholeScreen();
     shows(s, "the page of faces from the home screen", [say("faces.page_title"), say("app_faces.confirm_first"), say("app_faces.use_after_check")]);
     check(!s.includes(say("faces.use")) && !s.includes(app("settings.open")), "the page of faces without a permit: no 用這一張, no 設定");
@@ -2152,7 +2157,7 @@ async function facesFromHome(shortId: string): Promise<void> {
     const listed = (JSON.parse((await toBackend("GET", "/api/v1/faces")).text) as { categories: { name: string }[] }).categories.map((c) => c.name);
     const tabs = categoryTabs().map((n) => n.description);
     check([FACES.dark, FACES.light].every((f) => listed.includes(f.categoryName)) && JSON.stringify(tabs) === JSON.stringify(listed), `the page of faces: the categories in the server's order: ${JSON.stringify(tabs)}`);
-    check(!find((n) => n.text === say("app_faces.use_after_check"), "the button").enabled, "the page of faces: nothing picked, the button cannot be pressed");
+    check(!field("faces-use").enabled, "the page of faces: nothing picked, the button cannot be pressed");
   }
   check(pages() === before + 1, `the page of faces asked card-page once, for the day's records (${pages() - before})`);
   emulator.tap(find((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
@@ -2164,7 +2169,8 @@ async function facesFromHome(shortId: string): Promise<void> {
   await atHome("the home screen, after the system's back on the page of faces", 10_000);
   press(app("home.faces"));
   await waitText(say("app_faces.use_after_check"), "the page of faces again", 20_000);
-  emulator.tap(find((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
+  // The list is asked for again: its categories come after the page.
+  emulator.tap(await waitNode((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
   emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, `the face ${FACES.light.code}`));
   await waitText(faceLine(FACES.light.name), "the line of the face picked", 20_000);
 
@@ -2205,7 +2211,7 @@ async function facesFromHome(shortId: string): Promise<void> {
   shot("faces-page-limit");
   emulator.tap(find((n) => n.id === `face-${FACES.dark.code}`, `the face ${FACES.dark.code}`));
   await waitText(faceLine(FACES.dark.name), "the line of the face picked", 20_000);
-  check(!find((n) => n.text === say("app_faces.use_after_check"), "the button").enabled, "the card at the day's limit: the page says so before a card is read, and the button cannot be pressed");
+  check(!field("faces-use").enabled, "the card at the day's limit: the page says so before a card is read, and the button cannot be pressed");
   check(pages() === before + 1, "the page of faces asked card-page once");
   emulator.shell("input keyevent KEYCODE_BACK");
   await atHome("the home screen, after the page of faces", 10_000);
