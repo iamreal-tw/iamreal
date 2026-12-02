@@ -49,6 +49,7 @@ import {
   OLD_SOURCES,
   PR_DESCRIPTION_RUN,
   REQUIRED_CHECKS,
+  RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
   UPLOAD_ANDROID_SCRIPTS,
@@ -67,7 +68,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, RERUN_IOS_SCRIPT];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -1926,6 +1927,74 @@ for (const [name, { changes, problem }] of Object.entries(PD_CHANGES)) {
     );
   });
 }
+
+// The workflow that runs the iOS check again (rerun-ios.yml, #869): the only one with a token that can write, so what
+// would let it run a pull request's code, hold more, start on something else or run again without end is turned away.
+const RI = "rerun-ios.yml";
+const RI_JOBS_PROBLEM = /^rerun-ios\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
+const RI_CHECKOUT = "          persist-credentials: false\n";
+const RI_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem: RegExp }>> = {
+  "rerun-ios 1 the pull request's code checked out": {
+    changes: [replace(RI, RI_CHECKOUT, `${RI_CHECKOUT}          ref: \${{ github.event.workflow_run.head_sha }}\n`)],
+    problem: RI_JOBS_PROBLEM,
+  },
+  "rerun-ios 2 a token that can write to the repository": {
+    changes: [replace(RI, "      actions: write\n      contents: read\n", "      actions: write\n      contents: write\n")],
+    problem: RI_JOBS_PROBLEM,
+  },
+  "rerun-ios 3 the write given to the whole workflow": {
+    changes: [replace(RI, "permissions:\n  contents: read\n", "permissions:\n  actions: write\n  contents: read\n")],
+    problem: /^rerun-ios\.yml: permissions is not exactly contents: read/,
+  },
+  "rerun-ios 4 run again without end": {
+    changes: [replace(RI, " && github.event.workflow_run.run_attempt == 1", "")],
+    problem: RI_JOBS_PROBLEM,
+  },
+  "rerun-ios 5 started by the end of another workflow too": {
+    changes: [replace(RI, "      - checks-ios\n", "      - checks-ios\n      - checks\n")],
+    problem: /^rerun-ios\.yml: not triggered by the end of a run of checks-ios only/,
+  },
+  "rerun-ios 6 started by pull_request_target too": {
+    changes: [replace(RI, "on:\n", "on:\n  pull_request_target:\n")],
+    problem: /^rerun-ios\.yml: not triggered by the end of a run of checks-ios only/,
+  },
+  "rerun-ios 7 a secret given to the script": {
+    changes: [replace(RI, "          RUN_ID:", `          TOKEN: ${SECRET}\n          RUN_ID:`)],
+    problem: /^the lines with "secrets" in them are/,
+  },
+  "rerun-ios 8 text of the pull request put into the command": {
+    changes: [replace(RI, '"$RUN_ID"', '"${{ github.event.workflow_run.head_branch }}"')],
+    problem: RI_JOBS_PROBLEM,
+  },
+  "rerun-ios 9 a step more with the token": {
+    changes: [replace(RI, "    steps:\n", "    steps:\n      - run: echo hi\n")],
+    problem: RI_JOBS_PROBLEM,
+  },
+  "rerun-ios 10 a cache restored": {
+    changes: [replace(RI, "cache-mode: none\n", "cache-mode: read\n")],
+    problem: /^rerun-ios\.yml: cache-mode is not none/,
+  },
+  "rerun-ios 11 the write in the iOS check itself": {
+    changes: [replace(I, "permissions:\n  contents: read\n", "permissions:\n  actions: write\n  contents: read\n")],
+    problem: /^checks-ios\.yml: permissions is not exactly contents: read/,
+  },
+};
+
+for (const [name, { changes, problem }] of Object.entries(RI_CHANGES)) {
+  test(`turned away: ${name}`, () => {
+    const files = realFiles();
+    for (const change of changes) change(files);
+    const problems = workflowProblems(files);
+    assert.ok(
+      problems.some((p) => problem.test(p)),
+      `no problem like ${problem}: ${JSON.stringify(problems)}`,
+    );
+  });
+}
+
+test("rerun-ios.yml waits for the workflow by the name checks-ios.yml has", () => {
+  assert.equal((readYaml(realFiles()[I]!) as { name: string }).name, "checks-ios");
+});
 
 test("pr-description.yml's command passes a description that names a ticket and fails one that does not", () => {
   const run = (body: string): number | null => spawnSync("bash", ["-c", PR_DESCRIPTION_RUN], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;

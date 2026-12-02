@@ -1,0 +1,56 @@
+# Runs the iOS check of a pull request again, once, when GitHub had no macOS
+# machine for it: such a job is cancelled after about 15 minutes, before any
+# step (#869; .github/README.md). rerun-ios.sh says what is run again and what
+# is not.
+#
+# This is the one workflow with a token that can write: the API of a re-run
+# needs `actions: write`, which can also approve, cancel and delete runs,
+# delete caches and artifacts, and start the workflows that are started by
+# hand. The checks of a pull request keep a
+# token that can only read; the write is here, apart from them, and only in
+# the one job. It is safe because nothing of a pull request runs or is read
+# here:
+# - workflow_run takes this file from main, and the checkout below, which
+#   names no ref, takes main's commit: never the pull request's code;
+# - it downloads no artifact of the run before and touches no cache;
+# - of the event the script gets the run's id, a number, through env, and it
+#   reads the rest from GitHub's API.
+# A pull request can at most have its own iOS check run a second time. The
+# second attempt is never run again (run_attempt, here and in the script).
+#
+# No secret. worker/test/workflows.ts holds this file's job, exactly, and
+# worker/test/workflows.test.ts checks this file against it.
+name: rerun-ios
+
+on:
+  workflow_run:
+    workflows:
+      - checks-ios
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
+# cache-mode; .github/README.md).
+cache-mode: none
+
+jobs:
+  rerun:
+    # A run whose job no runner took ends as a failure; one replaced by a newer push ends as cancelled.
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the iOS check again when no runner took it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash .github/workflows/rerun-ios.sh "$RUN_ID"
