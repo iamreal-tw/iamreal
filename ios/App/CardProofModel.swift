@@ -196,7 +196,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The island proof kept was forgotten, in the settings open over the home screen or step 8: what step 8 shows of
-    /// it (the account, the link) goes too, and the home screen comes up, as after 完成 (privacy.md: nothing of it is
+    /// it (the account, the link) goes too, and the home screen comes up, as after 完成 (design/copy/privacy/: nothing of it is
     /// left in the app). Over the home screen, its observer has redrawn it already.
     func keptProofForgotten() {
         // The page of faces from the home screen is of the card forgotten too; reset drops the permit with the rest.
@@ -720,7 +720,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The page of faces opened from the home screen is left. Its previews are pictures of the card: left behind,
-    /// they would outlive the island proof when it is forgotten in the settings (privacy.md).
+    /// they would outlive the island proof when it is forgotten in the settings (design/copy/privacy/).
     private func leaveFacesForHome() {
         facesPage = false
         facesFromHome = false

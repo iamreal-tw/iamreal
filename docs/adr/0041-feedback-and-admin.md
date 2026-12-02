@@ -116,7 +116,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 
 ## Consequences
 
-- **隱私權說明和送出回饋的程式在同一個 PR 改**（`design/copy/privacy.md` 的規則）：回饋收什麼、留 90 天、維護者處理時可能把文字和截圖交給 AI 工具（寫明是哪一家）、維護者回覆時往來的信留在 Gmail；「維護者不知道持卡人是誰……都不會離開你的裝置」補上「除非你自己附在回饋裡」；維護者寫成「Opass Chang 與他所信任的維護者」。
+- **隱私權說明和送出回饋的程式在同一個 PR 改**（`design/copy/privacy/README.md` 的規則）：回饋收什麼、留 90 天、維護者處理時可能把文字和截圖交給 AI 工具（寫明是哪一家）、維護者回覆時往來的信留在 Gmail；「維護者不知道持卡人是誰……都不會離開你的裝置」補上「除非你自己附在回饋裡」；維護者寫成「Opass Chang 與他所信任的維護者」。
 - **加一位維護者，就是讓他看得到所有回饋**，包括 email 和截圖。
 - **施工前要在 Cloudflare 上確認的**：Zero Trust 免費方案收幾個人、包不包含 Access 和一次性密碼（2026-11-29 讀的文件都沒寫）；service token 進來時 JWT 用哪個欄位分辨（文件沒寫）；登記寄件的子網域時，加的 DNS 紀錄和 `iamreal.tw` 現在的 null MX、DMARC `p=reject` 會不會衝突，在測試網站先試（2026-12-01 在測試網站登記了 `notify.iamreal.tw`，沒有衝突，`worker/README.md`「寄件的子網域」）。
 - **頁尾的「意見回饋」先拿掉，再關掉 GitHub Discussions**；表單上線時加回頁尾，連到表單。

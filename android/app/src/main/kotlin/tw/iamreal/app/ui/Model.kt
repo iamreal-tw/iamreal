@@ -1258,7 +1258,7 @@ internal class Model(
 
     /**
      * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once
-     * (privacy.md: nothing of it is left in the app).
+     * (design/copy/privacy/: nothing of it is left in the app).
      */
     fun forgetKept() {
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
