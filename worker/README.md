@@ -14,8 +14,8 @@
 | 收使用統計（[使用統計](#使用統計)，ADR-0032、ADR-0039）：`POST /api/v1/counts` 照 `spec/counts.md` 的表收，不合的整筆丟掉；收下的交給專門收使用統計的 Durable Object，每分鐘寫成不公開的儲存桶裡 `count-events/` 底下的一個檔，裡面沒有 IP，留 31 天；每分鐘的明細有上限；每小時公布最舊一檔的日期。送使用統計的客戶端有網頁版的過卡和訪客頁面（[頁面和檔案](#頁面和檔案)「訪客頁面送使用統計」）。加總（[使用統計的加總](#使用統計的加總)）：每天的、每月的、每張島民證明每月一筆、每月送出好幾張卡片的裝置，永久存在 `count-totals/`，裡面沒有 IP 和編號；每小時公布最早一天的加總的日期，外部檢查每小時讀它（[#435](https://github.com/iamreal-tw/iamreal/issues/435)，2026-11-27 打開）。維護者在自己的電腦上產生看數字的那一頁（[維護者看數字的那一頁](#維護者看數字的那一頁)） | 兩個 app 送使用統計（[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；島民證明的「下載 app」和商店的來源參數（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）；這個物件一秒收得了多少還沒量；手機型號的加總（表上還沒有這個欄位） |
 | 連線紀錄（[連線紀錄](#連線紀錄)）：被算了一次的送出一筆各記一個 R2 物件（請求編號、時間、結果、IP、國家代碼、網路業者的編號、過卡裝置編號；成功的加第幾筆，沒成功的加錯誤代碼和內文）；送出水啦不記，收下的水啦和沒收下的水啦都一樣；留 31 天，靠儲存桶的生命週期規則；每小時公布最舊一筆的日期，讓外面看得出規則有沒有在刪；外部檢查每小時讀它（[#53](https://github.com/iamreal-tw/iamreal/issues/53)，2026-11-27 打開）。其他的請求不記。維護者查詢的指令和收到查詢、刪除請求時的做法（[查連線紀錄](#查連線紀錄)） | 帶過卡裝置編號的客戶端現在只有網頁版，兩個 app 還沒有 |
 | 收回饋（[回饋](#回饋)，ADR-0041）：`POST /api/v1/feedback` 收內文（4,000 字內）、選填的 email、裝置欄位和最多三張截圖（PNG 或 JPEG，每張 1 MiB 內，[#613](https://github.com/iamreal-tw/iamreal/issues/613)），存進不公開的儲存桶 `feedback/` 底下，一份一個物件、一張截圖一個物件，沒有 IP、不進連線紀錄；照 IP 的上限另算一類，全站每天存下的份數有上限；每小時公布最舊一份的日期。網頁的表單頁 `/feedback`，每一頁的頁尾連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)）；截圖在瀏覽器裡重新存檔再送，EXIF 跟著拿掉，長邊縮到 2,000 像素。網頁版過卡停在錯誤時（暫停受理、人太多除外），「回報問題」連到表單頁；有請求編號時連到 `/feedback#<請求編號>`，表單頁把它填成內文的第一行，由送的人決定留不留（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）。管理後台（[管理後台](#管理後台)）：在 `test-admin.iamreal.tw` 上，Worker 自己再驗一次 Access 的 JWT；維護者在這裡看回饋的清單和每一份的內容，標記處理狀態、記錄 issue 編號和是否已回覆，也可以提早刪除回饋（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），看得到截圖（#613）；維護者電腦上的 AI 用 service token 讀回饋、改處理狀態，不能提早刪除回饋（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；維護者也在這裡停止和恢復收過卡，每改一次，資料網域的公開檔多一行（[停止和恢復收過卡](#停止和恢復收過卡)，[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。有新的回饋時，排程每小時最多寄一封通知信給維護者，信裡只寫是哪個網站、有幾份新的回饋，以及管理後台的連結（[回饋](#回饋)「通知信」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)） | 兩個 app 的表單（ADR-0041，[#608](https://github.com/iamreal-tw/iamreal/issues/608) 的其他子票）；部署後確認 Gmail 收到第一封通知信（[回饋](#回饋)「通知信」）；儲存桶 `feedback/` 的 90 天生命週期規則由維護者設 |
-| 收水啦（[收水啦](#收水啦)，ADR-0042，[#798](https://github.com/iamreal-tw/iamreal/issues/798)）：`POST /api/v1/likes` 收一張卡片對一張上架中的卡面喊的一聲水啦，不必有島民證明；同一張卡片可以再喊，也可以對別張卡面喊。水啦存在證明紀錄的 Durable Object 裡另一張表，不寫進證明紀錄，表裡沒有時間，也沒有不同卡片、不同卡面之間的先後；連線紀錄不記送出水啦的請求；照 IP 的上限另算一類；同一張卡片對同一張卡面一天收一聲（測試網站照設定）。原本收卡面票選的選票（[#754](https://github.com/iamreal-tw/iamreal/issues/754)）和每天的票數（[#755](https://github.com/iamreal-tw/iamreal/issues/755)）拿掉了 | 每天公布水啦紀錄和兩個數字，取卡面清單的介面回數字和「熱門」「最多人喊水」兩個分類（[#799](https://github.com/iamreal-tw/iamreal/issues/799)）；水啦頁、兩個 app 的喊水啦（#747 的其他子票） |
-| API 的十四個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/likes`（[收水啦](#收水啦)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）、`GET /api/v1/faces`、`POST /api/v1/face-preview`、`POST /api/v1/card-page`、`POST /api/v1/card-image`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)）、`POST /api/v1/card-face`（[選卡面](#選卡面)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `ballots` 回 `paused` | 限流見上面那一列 |
+| 收水啦（[收水啦](#收水啦)，ADR-0042，[#798](https://github.com/iamreal-tw/iamreal/issues/798)）：`POST /api/v1/likes` 收一張卡片對一張上架中的卡面喊的一聲水啦，不必有島民證明；同一張卡片可以再喊，也可以對別張卡面喊。水啦存在證明紀錄的 Durable Object 裡另一張表，不寫進證明紀錄，表裡沒有時間，也沒有不同卡片、不同卡面之間的先後；連線紀錄不記送出水啦的請求；照 IP 的上限另算一類；同一張卡片對同一張卡面一天收一聲（測試網站照設定）。**水啦紀錄每天公布**（[每天公布水啦紀錄和數字](#每天公布水啦紀錄和數字)，[#799](https://github.com/iamreal-tw/iamreal/issues/799)）：台灣時間換日後，把每張有水啦的卡面的水啦紀錄（照匿名編號排序）和數字檔寫到資料網域的 `likes/`；取卡面清單的介面回那一次公布的兩個數字，和照數字排的「熱門」「最多人喊水」兩個分類。原本收卡面票選的選票（[#754](https://github.com/iamreal-tw/iamreal/issues/754)）和每天的票數（[#755](https://github.com/iamreal-tw/iamreal/issues/755)）拿掉了 | 水啦頁、兩個 app 的喊水啦（#747 的其他子票） |
+| API 的十四個介面：`POST /api/v1/challenges`、`POST /api/v1/card-state`、`POST /api/v1/records`、`POST /api/v1/likes`（[收水啦](#收水啦)）、`GET /api/v1/config`、`GET /api/v1/fingerprint`、`GET /api/v1/rebuild`、`POST /api/v1/counts`、`POST /api/v1/feedback`（[回饋](#回饋)）、`GET /api/v1/faces`、`POST /api/v1/face-preview`、`POST /api/v1/card-page`、`POST /api/v1/card-image`（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)）、`POST /api/v1/card-face`（[選卡面](#選卡面)）；存著的規則版本和程式不同時、維護者停止收過卡時（[停止和恢復收過卡](#停止和恢復收過卡)），`challenges`、`records` 和 `likes` 回 `paused` | 限流見上面那一列 |
 | 寫滿 1,000 筆的紀錄檔和它的雜湊清單搬到 R2，讀回來核對過才刪掉 Durable Object 裡的那 1,000 筆（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)） | |
 | 每天台灣時間換日公布證明紀錄：還沒寫滿的最後一檔和它的雜湊清單、當天的卡片狀態檔、指紋檔多一行；那一行寫好之後另外寫當天的宣告總覽（`summary/<日期>.jsonl` 和固定網址的 `summary/latest.jsonl`，有日期的留 7 天，寫不成不擋那一行，`spec/declaration-summary.md`）（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。Go 的 `iamreal-verify` 用預設的讀法獨立驗證寫出來的整個資料網域，通過。測試網站第一次公布是 2026-11-21（空的證明紀錄），獨立驗證通過（[部署後要維護者做的](#每天換日公布證明紀錄)）；清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)） | |
 | 驗證證明和 Poseidon2 的雜湊（[驗證證明](#驗證證明)），在本機的 workerd 裡逐案和原生的 `bb verify` 比對過；送出一筆時用它驗證 | |
@@ -149,6 +149,8 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 | `newest_crls` | 一把發證金鑰最新兩份可用清冊的其中一份，照鏡像上一次交來的（[排程做什麼](#排程做什麼)第三步） | `issuer`、`place`（0 是最新的）、`root`、`crl_number`、`crl_date` |
 | `crl_arrivals` | 一份清冊第一次交給物件的時間 | `issuer`、`crl_number`、`root`、`first_ms` |
 | `likes` | 一張卡片對一張卡面喊的一聲水啦（[收水啦](#收水啦)）。不是證明紀錄的一部分 | `scope_string`（那張卡面的水啦場合字串）、`scoped_id`（卡片在這個水啦場合的匿名編號）、`n`（這個匿名編號在這個水啦場合的第幾聲，從 1 起）、`date`（題目的日期，從那一行讀出來的）、`line`（它在水啦紀錄裡的那一行，含結尾的換行） |
+| `like_counts` | 上一次公布時一份水啦紀錄的數字（[每天公布水啦紀錄和數字](#每天公布水啦紀錄和數字)） | `scope_string`（水啦場合字串）、`likes`（行數）、`cards`（喊過的卡片數）、`recent`（最近 30 天內喊過的卡片數）、`files`（它的每個檔的檔名和 SHA-256，JSON 陣列） |
+| `likes_published` | 上一次公布水啦紀錄的日期，最多一列 | `date`。沒有列就是還沒公布過 |
 | `challenge_uses` | 一個送出過、還沒刪掉的題目第一次送出時當什麼用（[收水啦](#收水啦)） | `challenge`、`use`（`record` 或 `like`）。題目刪掉時跟著刪 |
 | `proof_log` | 整份證明紀錄，只有一列 | `count`（筆數）、`fingerprint`（指紋）、`latest_valid_date`（證明紀錄裡最晚的有效日期）、`rules_version`（卡片狀態是照哪一版規則算的）、`schema_version`（這些表是照哪一版建的） |
 
@@ -158,10 +160,11 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 - `full_files` 是搬檔（[#149](https://github.com/iamreal-tw/iamreal/issues/149)）加的新表，表的版本也沒有變。一檔的 1,000 筆從 `records` 刪掉和這張表多一列是同一個交易，所以每一筆紀錄不是還在 `records`，就是它那一檔列在這裡（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)）。列是連續的：`records_before` 是 0、1000、2000……，`records` 的第一筆緊接在最後一列那一檔之後。
 - `published` 和 `first_day` 是每天公布（[#70](https://github.com/iamreal-tw/iamreal/issues/70)）加的新表，表的版本沒有變。`published` 的列寫了就不改、不刪：一個日期的那一行不會變。它是指紋檔的正本，儲存桶裡的檔每次整個從它寫出來，寫之前先看儲存桶現有的是不是它的開頭（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。
 - `cards_copy` 是換日公布寫卡片狀態檔用的（[#183](https://github.com/iamreal-tw/iamreal/issues/183)），不是一直在的表：公布那一刻建、公布結束就刪，表的版本沒有變（[每天換日公布證明紀錄](#每天換日公布證明紀錄)「同一刻」）。除了公布，沒有程式讀它。
-- `retries` 是失敗後等多久再試（[#181](https://github.com/iamreal-tw/iamreal/issues/181)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上一張空表，等於沒有失敗過。一件定時工作（重建衍生表、搬檔、每天公布、宣告總覽）上一次失敗時有一列：連續失敗了幾次、下一次什麼時候試；成功就刪掉那一列（[過期的題目怎麼刪](#過期的題目怎麼刪)的「失敗後多久再試」）。
+- `retries` 是失敗後等多久再試（[#181](https://github.com/iamreal-tw/iamreal/issues/181)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上一張空表，等於沒有失敗過。一件定時工作（重建衍生表、搬檔、每天公布、宣告總覽、公布水啦紀錄）上一次失敗時有一列：連續失敗了幾次、下一次什麼時候試；成功就刪掉那一列（[過期的題目怎麼刪](#過期的題目怎麼刪)的「失敗後多久再試」）。
 - `crl_arrivals` 是後端收第二新的樹根加時限（[#543](https://github.com/iamreal-tw/iamreal/issues/543)）加的新表，表的版本沒有變。列寫了就不改：同一份清冊再交一次，時間不變。不在最新兩份裡、而且是 7 天前交來的列刪掉；7 天比任何一份清冊能當最新的時間都長（清冊日期加 3 天），所以換回比較舊的兩份時，還找得到它們第一次的時間。在它之前建的物件下一次啟動時補上這張表，存著的最新兩份都當作那一刻才交來：升級那一刻正在進行的過卡，照樣收第二新的樹根。
 - `summary_written` 是宣告總覽（[#665](https://github.com/iamreal-tw/iamreal/issues/665)）加的新表，表的版本沒有變。只有一列：最新寫過宣告總覽的那一行的日期。在它之前建的物件下一次啟動時補上一張空表，等於還沒寫過，接著就寫最新那一行的宣告總覽（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。
 - `likes` 是收水啦（[#798](https://github.com/iamreal-tw/iamreal/issues/798)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上一張空表。列寫了就不改、不刪。表裡有什麼、沒有什麼，見[收水啦](#收水啦)「存什麼」。
+- `like_counts` 和 `likes_published` 是每天公布水啦紀錄（[#799](https://github.com/iamreal-tw/iamreal/issues/799)）加的新表，表的版本沒有變；在它之前建的物件下一次啟動時補上兩張空表，等於還沒公布過，接著的第一次 alarm 就公布。兩張表在 `likes.json` 寫成之後、同一個交易裡整個換掉，別的地方不寫它們。
 - 卡面票選的三張表 `ballots`、`ballot_counts`、`ballots_counted`（[#754](https://github.com/iamreal-tw/iamreal/issues/754)、[#755](https://github.com/iamreal-tw/iamreal/issues/755)）拿掉了：票選沒有在正式網站上線就換成水啦（ADR-0042）。有這三張表的物件下一次啟動時把它們刪掉，測試網站收過的選票跟著刪除（`src/like-table.ts` 的 `RETIRED_BALLOT_TABLES`）。刪掉的是物件現在的儲存；Durable Object 的儲存可以還原到過去 30 天內的時間點，那段時間內仍然還原得出來。`challenge_uses` 裡 `use` 是 `ballot` 的列是那時候留下的，那個題目不能當紀錄用，也不能當水啦用，題目過期之後，下一次刪過期題目的工作執行時跟著刪。
 - `rules_version` 在物件第一次啟動時記下當時程式的版本號；和程式的不同時不收過卡（見下面）。
 
@@ -203,22 +206,22 @@ pnpm local                       # 可加 --port 8080、--data <目錄>
 - 每天公布證明紀錄（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）：上一次公布的日期的隔天，台灣時間零點到期；公布不成時，等一段時間才到期。`paused` 和重建進行中時沒有這件事。
 - 寫宣告總覽（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）：指紋檔最新的一行已經在儲存桶裡、還沒寫它的宣告總覽時到期；寫不成時，等一段時間才到期。`paused` 和重建進行中時沒有這件事。
 
-每天公布永遠有下一次，所以物件啟動過之後通常一直有 alarm，通常最晚是下一個台灣午夜（公布失敗之後等重試時，會晚於午夜，最多晚 1 小時）。三種時候沒有：`paused` 時沒有每天公布這件事，別的工作也都沒事時就沒有 alarm；表的版本和程式不同時物件什麼都不做，也不設 alarm；清空測試的證明紀錄之後被換掉的那個物件不做任何定時的工作，啟動時就把 alarm 刪掉（[清空測試的證明紀錄](#清空測試的證明紀錄)）。物件啟動時（建構子跑完之後）自己設一次 alarm，不等有人來拿題目；之後每一次 alarm 響完都會設下一個。物件平常不會整天沒人叫醒：清冊鏡像每小時把最新的清冊交給它一次（[排程做什麼](#排程做什麼)）。
+每天公布永遠有下一次，所以物件啟動過之後通常一直有 alarm，通常最晚是下一個台灣午夜（公布失敗之後等重試時，會晚於午夜，最多晚 1 小時）。`paused` 時不公布證明紀錄，但照樣每天公布水啦紀錄，所以還是有 alarm。兩種時候沒有：表的版本和程式不同時物件什麼都不做，也不設 alarm；清空測試的證明紀錄之後被換掉的那個物件不做任何定時的工作，啟動時就把 alarm 刪掉（[清空測試的證明紀錄](#清空測試的證明紀錄)）。物件啟動時（建構子跑完之後）自己設一次 alarm，不等有人來拿題目；之後每一次 alarm 響完都會設下一個。物件平常不會整天沒人叫醒：清冊鏡像每小時把最新的清冊交給它一次（[排程做什麼](#排程做什麼)）。
 
 一件工作占著 alarm 不會讓別的晚做，一件工作失敗也不會讓排在它後面的不做，題目每 300 毫秒發一個時到期的工作照樣在幾秒內做：測試用測試專用的建置多塞一件假的工作來確認（`test/api.test.ts`），搬檔本身也測一次（`test/proof-log-files.test.ts`）。過期的題目有沒有被刪，從介面看不出來（過期的題目不管刪了沒有都是不認得），所以這一點是用那件假的工作確認的。
 
-**失敗後多久再試**（`src/proof-log.ts` 的 `Retries`）。重建衍生表、搬檔、每天公布、宣告總覽這四件，失敗後等的時間照同一個規則，各算各的：第一次失敗等 1 分鐘，之後每連續再失敗一次，等的時間加倍，到那一件的上限為止，一直試下去，不停下來等人。成功一次，下一次失敗又從 1 分鐘算起。
+**失敗後多久再試**（`src/proof-log.ts` 的 `Retries`）。重建衍生表、搬檔、每天公布、宣告總覽、公布水啦紀錄這五件，失敗後等的時間照同一個規則，各算各的：第一次失敗等 1 分鐘，之後每連續再失敗一次，等的時間加倍，到那一件的上限為止，一直試下去，不停下來等人。成功一次，下一次失敗又從 1 分鐘算起。
 
 | 工作 | 上限 | 連續失敗時等的時間 | 從第一次失敗算起，嘗試在第幾分鐘 | 要有人處理的失敗，一天最多試幾次 |
 |---|---|---|---|---|
-| 搬檔、每天公布、宣告總覽 | 1 小時 | 1、2、4、8、16、32 分鐘，然後每次 1 小時 | 1、3、7、15、31、63，之後每小時 | 約 24 次 |
+| 搬檔、每天公布、宣告總覽、公布水啦紀錄 | 1 小時 | 1、2、4、8、16、32 分鐘，然後每次 1 小時 | 1、3、7、15、31、63，之後每小時 | 約 24 次 |
 | 重建衍生表 | 5 分鐘 | 1、2、4 分鐘，然後每次 5 分鐘 | 1、3、7、12，之後每 5 分鐘 | 約 288 次 |
 
 - **衍生表的上限比較短**：衍生表沒跟上的時候，首頁、島民證明和送出都回 `500`（[頁面用的衍生表](#頁面用的衍生表)），而維護者排除原因之後，手上沒有辦法叫它馬上再試。上限就是排除原因之後最長還要等多久：衍生表 5 分鐘，搬檔和每天公布 1 小時（這兩件晚一點沒有人看得到）。代價是要有人處理的失敗一天約 288 次嘗試、288 行 `views_not_filled`，每一次都從 R2 重讀到失敗的那一檔為止。
 
 - 第一次等 1 分鐘，是為了避開 R2 一秒只能寫同一個物件一次的限制（[寫滿的紀錄檔搬到 R2](#寫滿的紀錄檔搬到-r2)）。
 - 會自己好的失敗（R2 逾時、暫時的錯誤）幾分鐘內就恢復，不必重啟物件：原因持續了 2 分鐘的，第 3 分鐘那一次就成功；持續了 10 分鐘的，第 15 分鐘那一次。在等的時間到上限之前，原因消失之後最晚再等大約它已經持續的那麼久。
-- 要有人處理的失敗（R2 上的紀錄檔不見或被改過、這一版讀不懂的一筆、儲存桶的指紋檔不是物件的）不會每分鐘整個重做一次：搬檔、每天公布和宣告總覽約一小時之後變成每小時一次，衍生表約十分鐘之後變成每 5 分鐘一次，每次照樣寫一行即時輸出（`views_not_filled`、`full_file_not_moved`、`proof_log_not_published`、`fingerprint_file_differs`、`summary_not_written`）。這些失敗後端不另外往外送（[#413](https://github.com/iamreal-tw/iamreal/issues/413)「通知」）：公布不成的後果是資料網域上沒有今天的那一行和卡片狀態檔，[從外面定時檢查](../.github/README.md#從外面定時檢查53)每小時看一次，沒有就失敗，維護者收到 GitHub 的通知信（[#53](https://github.com/iamreal-tw/iamreal/issues/53)）。衍生表、搬檔、宣告總覽的失敗，這個檢查看不到，只有這一行即時輸出。
+- 要有人處理的失敗（R2 上的紀錄檔不見或被改過、這一版讀不懂的一筆、儲存桶的指紋檔不是物件的）不會每分鐘整個重做一次：搬檔、每天公布、宣告總覽和公布水啦紀錄約一小時之後變成每小時一次，衍生表約十分鐘之後變成每 5 分鐘一次，每次照樣寫一行即時輸出（`views_not_filled`、`full_file_not_moved`、`proof_log_not_published`、`fingerprint_file_differs`、`summary_not_written`、`likes_not_published`、`like_logs_differ`）。這些失敗後端不另外往外送（[#413](https://github.com/iamreal-tw/iamreal/issues/413)「通知」）：公布不成的後果是資料網域上沒有今天的那一行和卡片狀態檔，[從外面定時檢查](../.github/README.md#從外面定時檢查53)每小時看一次，沒有就失敗，維護者收到 GitHub 的通知信（[#53](https://github.com/iamreal-tw/iamreal/issues/53)）。衍生表、搬檔、宣告總覽、公布水啦紀錄的失敗，這個檢查看不到，只有這一行即時輸出。
 - **失敗的次數和下一次的時間存在物件的儲存裡**（`retries` 表），不是記憶體：Cloudflare 上的物件沒事做大約 10 秒就休眠，記憶體裡的東西丟掉，alarm 響時建構子重跑（[Lifecycle of a Durable Object](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)：「After 10 seconds of no incoming request or event, and all the above conditions satisfied, the Durable Object will transition into the hibernated state」「When hibernated, the in-memory state is discarded, so ensure you persist all important information in the Durable Object's storage」，2026-11-21 讀的）。等的時間最短 1 分鐘，記在記憶體的話，沒人用的物件每一次失敗都會是第一次。所以物件重新啟動（休眠後被叫醒、部署、被換掉）之後，照存著的時間繼續等，不會馬上再試；衍生表的重建也一樣，啟動時還沒到時間就不在啟動當下做，等 alarm（[頁面用的衍生表](#頁面用的衍生表)）。測試的 workerd 不會讓物件休眠，所以測試用「兩次嘗試之間讓物件重啟」代替（`test/publication.test.ts`、`test/proof-log-files.test.ts`）。
 - 代價：原因排除後（例如把 R2 的檔放回去、部署了讀得懂那一筆的程式），重新部署也不會讓它馬上再試，最晚要等到下一次的時間：衍生表最長 5 分鐘，搬檔和每天公布最長 1 小時。
 - **存著的時間不會比「現在加上限」更晚**：時鐘曾經跑快時存下的時間，讀的時候拉回到現在加上限，也照這樣存回去；不會卡到時鐘走到那個時間才再試。
@@ -543,13 +546,49 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 - Cloudflare 自己那一份請求的資料（IP、路徑、時間，31 天，抽樣的，ADR-0022）裡，發題目和送出水啦的請求都可能在。它沒有請求的內文，看不出是哪一張卡面；水啦少的日子，時間加上路徑仍然對得出一點。這一份請求的資料維護者讀得到，連維護者也關不掉。後端自己的連線紀錄不記送出水啦（ADR-0022）：如果記了，那一筆會有收下的時間和 IP，水啦少的日子比對筆數就對得出哪幾列是哪個 IP 送的，所以不記。
 - 表存在 Cloudflare 的 Durable Object 裡。它的 SQLite 可以還原到過去 30 天內的任何一個時間點（[Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)），所以持有 Cloudflare 帳號的人，從儲存本身查得出某一列大約是什麼時候寫的，雖然表裡沒有時間；題目表在那些時間點的內容也讀得到。差不多同一個時刻寫入的兩列（兩張卡面的兩聲水啦，或一聲水啦和證明紀錄的一筆），用這個方法看得出時間相近。還原出來的寫入時間，也可以拿去和 Cloudflare 那一份請求的資料對照。後端的程式不做這件事，也沒有存任何讓這件事更容易的欄位；這是不做，不是做不到。
 
-### 還沒做的功能：公布和數字
+### 每天公布水啦紀錄和數字
 
-後端現在只收水啦、存水啦，還不公布。每天公布每張卡面的水啦紀錄和數字檔（`spec/like.md`「The published like logs」）、取卡面清單的介面回兩個數字和「熱門」「最多人喊水」兩個分類，是 [#799](https://github.com/iamreal-tw/iamreal/issues/799)。在那之前，資料儲存桶裡沒有任何一個檔有水啦，取卡面清單的介面也沒有數字（[給客戶端的清單、預覽和現況](#給客戶端的清單預覽和現況)）；收下的水啦留在表裡，第一次公布時就在水啦紀錄裡。
+[`src/like-publication.ts`](src/like-publication.ts)，格式照 [`spec/like.md`](../spec/like.md)「The published like logs」「Counting」「The like counts file」，排序、檔案的寫法和兩個數字怎麼算都是 `protocol/` 的程式。它是證明紀錄的物件的一件定時工作（`src/proof-log.ts` 的 `#dailyLikes`），一次公布寫這些檔到資料儲存桶：
+
+| 檔 | 內容 | `Content-Type` |
+|---|---|---|
+| `likes/<代號>/<16 位數字>.jsonl` | 一張卡面的水啦紀錄，每 1,000 行一個檔，照匿名編號排序；沒有水啦的卡面沒有目錄 | `application/x-ndjson` |
+| `likes/likes.json` | 數字檔：照哪一天算、每張有水啦的卡面的行數、兩個數字、每個檔的 SHA-256 | `application/json` |
+
+都是 `Cache-Control: public, max-age=60`，寫的時候帶 SHA-256，寫完讀回來逐位元組和標頭都核對。
+
+**什麼時候**
+
+- 台灣時間換日後公布一次，和[證明紀錄的公布](#每天換日公布證明紀錄)同一個到期時間，排在同一次 alarm 的最後。數字照公布那一天的台灣日期算，那一天的日期寫在 `likes.json` 的 `date`。
+- 一個日期只公布一次。公布成了之後，同一天 alarm 再響、物件重啟，都不寫任何檔，所以檔案逐位元組不變；那天之後收下的水啦等隔天。
+- 新的物件第一次啟動那天不公布，從隔天開始。在有這件工作之前就啟動過的物件，換成這一版之後第一次 alarm 就公布。
+- 和證明紀錄的公布互不相關：一邊失敗不擋另一邊；`paused`、重建證明紀錄的期間照樣公布水啦紀錄，因為它不讀證明紀錄。
+
+**怎麼寫**
+
+- **一張卡面一張卡面寫，最後才寫 `likes.json`，再把數字存進 `like_counts`。** 取卡面清單的介面讀的是 `like_counts`，所以它回的數字就是上一次公布成的 `likes.json` 裡的，不是即時數的。
+- **沒有新水啦的卡面不重寫檔。** 收下的水啦不改、不刪，所以行數和上次相同就是同樣的行，`likes.json` 沿用上次存的 SHA-256；數字照樣重算，因為最近 30 天會隨日期變。有新水啦的卡面整份重寫：新的一行照匿名編號插在中間，後面每個檔的內容都跟著變。
+- **一份水啦紀錄是同一刻的。** 數字和行數是在一段不等任何東西的程式裡讀的；寫檔途中收下的水啦，記在記憶體裡的一個集合，寫檔時略過，等隔天。這個集合只在公布途中有，不存下來：存下來就看得出哪幾聲是差不多同時收到的。
+- **同時在記憶體裡的只有一個檔**，1,000 行、約 20 MB；每個檔之前讓物件先收等著的請求。算數字時另外要讀那張卡面每一行的匿名編號和日期。
+- **儲存桶裡的水啦比物件存的多，就什麼都不寫。** 公布過的水啦不收回（`spec/like.md`）。開始前先讀儲存桶的 `likes.json`：有一張卡面列的行數比物件存的多，或檔案讀不懂，寫一行 `{"event":"like_logs_differ",…}`，照[失敗後多久再試](#過期的題目怎麼刪)再看。這擋的是換了一個空的物件、儲存桶裡還是舊物件的檔的情況。它只比行數，不比內容：新的物件收的水啦已經比舊的多時擋不到。
+- **失敗**寫一行 `{"event":"likes_not_published",…}`，1 分鐘後重做，連續失敗時間隔加倍到每小時一次。介面上的數字維持前一次公布的。
+
+**檔案和 `likes.json` 有一小段時間對不上。** 檔名每天都相同，沒辦法一次全部換掉：從第一個重寫的檔到 `likes.json` 寫成，通常幾秒；中間失敗的話，到重做成功為止。那段時間下載的人重算出來的和 `likes.json` 不同；快取讓這段時間最多再多 60 秒。`cmd/iamreal-verify/README.md` 寫了這時過幾分鐘再下載一次。
+
+**沒有東西在外面盯著它。** [從外面定時檢查](../.github/README.md#從外面定時檢查53)只看證明紀錄；水啦紀錄公布不成時，看得到的是即時輸出那一行、`likes.json` 的 `date` 停在前一天。
+
+**量到的時間**（2026-12-02，Apple Silicon，本機的 workerd）：一張卡面 5,000 聲水啦（5 個檔，約 100 MB），整次 alarm 2.0 秒，期間一個請求最久等 0.8 秒；隔天沒有新水啦，整次 82 ms。Cloudflare 上還沒量。水啦一直留在物件裡，一行約 20 KB，照一個物件 10 GB 的上限（[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），大約 50 萬聲會碰到；還沒有搬出去的做法。
+
+**測試**：`test/like-publication.test.ts` 從送出水啦到公布的檔和介面的數字，全部經過 Worker；`test/like-publication-verify.test.ts` 公布 1,011 聲，寫第一個檔的途中再收 23 聲，再讓 Go 的 `iamreal-verify -likes` 從公布的檔重算，和 `likes.json` 比對（要有 `go`）。
+
+**部署後要維護者做的**
+
+- WAF 的限流規則 `Per IP: Worker paths (API and pages)` 的排除加資料網域的 `/likes/`，照[維護者的說明](#維護者的說明)「一」的式子（那裡已經寫成加上之後的樣子）。
+- 部署後第一次公布之後，看 `https://test-data.iamreal.tw/likes/likes.json` 的 `date` 是不是當天，再重算一次：`iamreal-verify -proof-log test -data https://test-data.iamreal.tw/ -likes https://test-data.iamreal.tw/likes/`。
 
 ### 清空測試的證明紀錄時
 
-水啦跟著一起清：表在證明紀錄的物件裡，[清空測試的證明紀錄](#清空測試的證明紀錄)是換一個新的物件，新的物件沒有任何水啦。舊的物件還在 Cloudflare 上，連同它存的水啦，之後沒有請求會到它那裡，它也不再做定時的工作。清空那一刻還沒過期的題目和它發出的時間也留在舊的物件裡，不會被刪。
+水啦跟著一起清：表在證明紀錄的物件裡，[清空測試的證明紀錄](#清空測試的證明紀錄)是換一個新的物件，新的物件沒有任何水啦。公布過的檔在儲存桶的 `likes/`，要和 `proof-log/` 一起刪（同一節第 3 步）：不刪的話，新的物件不蓋掉它們（`like_logs_differ`），水啦紀錄就不公布；已經不在新的水啦紀錄裡的卡面，目錄也會一直留著。舊的物件還在 Cloudflare 上，連同它存的水啦，之後沒有請求會到它那裡，它也不再做定時的工作。清空那一刻還沒過期的題目和它發出的時間也留在舊的物件裡，不會被刪。
 
 ## 頁面和檔案
 
@@ -1656,10 +1695,10 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 - 名稱：`Per IP: Worker paths (API and pages)`
 - 比對哪些請求：會跑到 Worker 的每個路徑（介面和頁面），也就是 Static Assets 直接送的檔和資料網域的目錄以外的：
   ```
-  not (http.request.uri.path in {"/copy.js" "/count.js" "/demo.js" "/favicon.ico" "/feedback.js" "/og-image.png" "/pages.css" "/proof"} or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/proof/") or starts_with(http.request.uri.path, "/proof-log/") or starts_with(http.request.uri.path, "/crl/") or starts_with(http.request.uri.path, "/connection-log/") or starts_with(http.request.uri.path, "/count-events/") or starts_with(http.request.uri.path, "/count-totals/") or starts_with(http.request.uri.path, "/feedback/") or starts_with(http.request.uri.path, "/summary/") or starts_with(http.request.uri.path, "/faces/"))
+  not (http.request.uri.path in {"/copy.js" "/count.js" "/demo.js" "/favicon.ico" "/feedback.js" "/og-image.png" "/pages.css" "/proof"} or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/proof/") or starts_with(http.request.uri.path, "/proof-log/") or starts_with(http.request.uri.path, "/crl/") or starts_with(http.request.uri.path, "/connection-log/") or starts_with(http.request.uri.path, "/count-events/") or starts_with(http.request.uri.path, "/count-totals/") or starts_with(http.request.uri.path, "/feedback/") or starts_with(http.request.uri.path, "/summary/") or starts_with(http.request.uri.path, "/faces/") or starts_with(http.request.uri.path, "/likes/"))
   ```
 - **整個 zone 都算**：Free 方案的限流規則只能比對路徑，沒有主機名稱（[availability](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) 的表：Free 只有 Path、Verified Bot，2026-11-27 讀的）。所以這條規則套在 `test.iamreal.tw`、`test-data.iamreal.tw`，和之後的 `iamreal.tw`、`data.iamreal.tw`：正式網站接上來時自動涵蓋，不用改規則。（原本的步驟寫「主機是 `test.iamreal.tw`（正式上線後加 `iamreal.tw`）」，這個方案做不到。）
-- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`、`/faces/`，免得獨立驗證的工具一次下載很多檔、外掛每天下載宣告總覽、任何人讀卡面的清單檔和圖檔時被擋。`/faces/` 是 2026-12-02 上架第一批卡面時加的（[卡面的清單](#卡面的清單)）。**資料網域多一個目錄時，要加進這條規則的排除**
+- **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`、`/faces/`、`/likes/`，免得獨立驗證和重算水啦的工具一次下載很多檔、外掛每天下載宣告總覽、任何人讀卡面的清單檔和圖檔時被擋。`/faces/` 是 2026-12-02 上架第一批卡面時加的（[卡面的清單](#卡面的清單)）。`/likes/` 是每天公布水啦紀錄（[#799](https://github.com/iamreal-tw/iamreal/issues/799)）要加的，規則上還沒加，由維護者設定。**資料網域多一個目錄時，要加進這條規則的排除**
 - **網站上跑 Worker 的路徑不能用和資料網域相同的前綴**：規則不分主機，排除了資料網域的目錄，網站上同一個前綴的路徑也不算進次數，只剩 Worker 裡照 IP 的那一層，而那一層擋不住每次開新連線的來源（上面「這個綁定的性質」）。所以島民證明頁的卡面圖和縮圖在網站的 `/face-img/`，不在 `/faces/`（[#810](https://github.com/iamreal-tw/iamreal/issues/810)）。現在網站上有名字的路徑都不在這些前綴底下（「所有島民證明」頁是 `/proof-log`、意見回饋頁是 `/feedback`，都沒有斜線，照樣算）；網站上這些前綴底下的任何路徑，`GET` 和 `HEAD` 都是「找不到」的頁面（`404`）：跑 Worker、不讀證明紀錄的物件和儲存桶，只算在 Worker 裡照 IP 的「頁面」那一類（其他方法回 `405`，不算）。網站要加跑 Worker 的路徑時，先對照上面資料網域的目錄排除
 - **同一個 zone 的其他網域也落在這些前綴底下**：app 網域除了 `/.well-known/` 以外的每個路徑都回同一頁（測試網站是沒裝 app 時的那一頁，正式網站是 `404`，[app 網域](#app-網域)），所以 `/faces/…`、`/crl/…` 這類路徑也跑 Worker；那一頁不讀證明紀錄的物件和儲存桶，但 app 網域沒有 Worker 裡照 IP 的那一層，落在這些前綴底下的請求兩層都不算。管理後台的網域先檢查 Cloudflare Access 的登入，沒有登入的請求回 `403`。之後同一個 zone 再加跑 Worker 的網域（例如 ADR-0043 的設計師後台）時，也先對照這份排除
 - **Static Assets 的檔排除**：`/proof` 和它底下的檔、`/pages.css`、`/copy.js`、`/count.js`、`/demo.js`、`/feedback.js`、`/fonts/`、`/favicon.ico`、`/og-image.png`。`site/` 多一個不跑 Worker 的檔時（[Static Assets](#static-assets)），也加進排除，不然那個檔的請求也算進這條規則的次數
@@ -2138,7 +2177,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 清單存在自己的 Durable Object `Faces`（[`src/faces.ts`](src/faces.ts)，SQLite），整個環境一個，和證明紀錄的物件分開：
 
-- 清單不是從證明紀錄算出來的。[從證明紀錄重建](#從證明紀錄重建)不會讀它，也不會改它；[清空測試的證明紀錄](#清空測試的證明紀錄)換的是證明紀錄那個物件的名稱，清單的物件不變。清空時只刪資料網域的 `proof-log/`，`faces/` 留著
+- 清單不是從證明紀錄算出來的。[從證明紀錄重建](#從證明紀錄重建)不會讀它，也不會改它；[清空測試的證明紀錄](#清空測試的證明紀錄)換的是證明紀錄那個物件的名稱，清單的物件不變。清空時只刪資料網域的 `proof-log/` 和 `likes/`，`faces/` 留著
 - 一張卡面一筆：代號、名稱、署名、署名的連結、字的顏色（墨色或白色）、加不加漸層、圖檔的 SHA-256、授權（程式庫的授權，或給作者的條款）、是不是政治類、上架的時間、下架的時間。現在沒有規則讀「政治類」，只是記錄下來
 - **上架之後不能改。** 程式裡沒有任何一句會改寫已經上架的卡面的圖、名稱或署名，管理後台也沒有這樣的路徑（`test/admin.test.ts` 檢查帶卡面代號的路徑只有三條：讀圖、下架、重新上架）。要改，就上架一張新的，再把舊的下架。代號用過就不能再給另一張卡面，已經下架的卡面用過的代號也算
 - 分類、「你的島民證明」那一排、預設是哪一張，是清單旁邊的設定，維護者隨時可以改，不寫進公開的清單檔。每一張卡面至少屬於一個分類：會讓某一張卡面不屬於任何分類的修改不會存下
@@ -2179,7 +2218,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 選卡面的畫面和 app 主畫面往下拉重新整理（#736「定了的」第 6、19 到 23、25 點）用四個介面，格式在 [`docs/api/card-proof.md`](../docs/api/card-proof.md)，程式在 [`src/api.ts`](src/api.ts)：
 
-- **`GET /api/v1/faces`**：回現在上架的每一張卡面（代號、名稱、署名、署名的連結、縮圖的路徑）、分類（照順序，各有哪些卡面）和「你的島民證明」那一排。下架的卡面不出現在回應的任何地方；沒有上架中卡面的分類不列出。每個人收到的回應都相同，`Cache-Control: public, max-age=300`。算在照 IP 的「公開的讀取」那一類。回應現在沒有水啦的數字，也沒有照數字排的分類：兩個數字要從公布的水啦紀錄算（#747「定了的」第 8 點），等每天公布水啦紀錄做好之後才有（[#799](https://github.com/iamreal-tw/iamreal/issues/799)）；分類的代號 `popular`（「熱門」，[`design/copy/faces.md`](../design/copy/faces.md)）留給那時候由伺服器產生的分類，維護者的分類不能用
+- **`GET /api/v1/faces`**：回現在上架的每一張卡面（代號、名稱、署名、署名的連結、縮圖的路徑）、分類（照順序，各有哪些卡面）和「你的島民證明」那一排。下架的卡面不出現在回應的任何地方；沒有上架中卡面的分類不列出。每個人收到的回應都相同，`Cache-Control: public, max-age=300`。算在照 IP 的「公開的讀取」那一類。每張卡面帶兩個水啦的數字（喊過的卡片數、最近 30 天內喊過的卡片數），回應另外寫數字是哪一天算的；數字是上一次公布水啦紀錄時算好存下的（[每天公布水啦紀錄和數字](#每天公布水啦紀錄和數字)），所以這個介面也問證明紀錄的物件。最前面兩個分類由伺服器照數字產生，每張上架中的卡面都在裡面：「熱門」（`popular`，照最近 30 天的）和「最多人喊水」（`most-liked`，照全部的），由多到少，一樣多的時候比較晚上架的在前。這兩個代號維護者的分類不能用（`src/face-list.ts`，名稱逐字照 [`design/copy/faces.md`](../design/copy/faces.md)）
 - **縮圖**：本網站的 `/face-img/<SHA-256>.360.png`，寬 360 像素，沒有字，Worker 從寬 1200 像素的那一份縮的。有請求時才畫，不存進儲存桶；收到請求的資料中心在自己的快取（Cache API）存一份，之後同一個資料中心的請求從快取拿，不重畫，`Cache-Control` 和頁面上的圖相同（快取一年）。算在照 IP 的「頁面」那一類
 - **`POST /api/v1/face-preview`**：給短編號和卡面的代號，回那張島民證明換成這張卡面之後的預覽圖（1200 × 630 的 PNG）。和島民證明的預覽圖用相同的畫法：持卡人選了那張卡面之後，島民證明的預覽圖和這個介面回的圖逐像素相同（`test/face-api.test.ts`）。不需要許可，畫進圖裡的都是公開的內容；不寫入任何資料，圖也不保存
 - **`POST /api/v1/card-page`**：給短編號，回這個短編號對到、有 Threads 帳號的每一張卡片（短編號不保證唯一，`GLOSSARY.md`「短編號」），每張是 app 存在手機上的那一組欄位（帳號、第幾張、上次用自然人憑證確認的日期、卡面、卡的圖的版本號）和這張卡片今天的筆數；以及一天的上限。app 留第幾張和它存的相同的那一張（#732）
@@ -2324,7 +2363,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 測試的證明紀錄不定期清空（ADR-0028）：規則或紀錄的格式改了、測試的證明紀錄裡舊的紀錄照新規則讀不懂的時候，或要從空的證明紀錄試某種狀況的時候。這份說明裡碰到這兩種情況要清空的地方：存著的規則版本和程式的不同（`paused`）、表的版本和程式的不同（[兩個版本號](#兩個版本號)）。只有維護者能清；Worker 裡沒有任何清空證明紀錄的介面，正式網站上也就沒有這樣的程式。
 
-**清空是換一個物件，不是刪掉資料。** `PROOF_LOG_OBJECT_NAME` 換成新的名稱之後，後端問的是一個新的、空的 Durable Object；資料儲存桶裡 `proof-log/` 底下的檔由維護者刪掉。原本的那個物件還在 Cloudflare 上，連同它存的紀錄；這些步驟不刪它，之後也沒有請求會到它那裡。
+**清空是換一個物件，不是刪掉資料。** `PROOF_LOG_OBJECT_NAME` 換成新的名稱之後，後端問的是一個新的、空的 Durable Object；資料儲存桶裡 `proof-log/` 和 `likes/` 底下的檔由維護者刪掉。原本的那個物件還在 Cloudflare 上，連同它存的紀錄；這些步驟不刪它，之後也沒有請求會到它那裡。
 
 - **被換掉的物件不再做任何定時的工作。** 物件啟動時比對自己是不是設定指的那一個（`ctx.id.equals(env.PROOF_LOG.idFromName(env.PROOF_LOG_OBJECT_NAME))`，[Durable Object ID](https://developers.cloudflare.com/durable-objects/api/id/)：「`equals` is used to compare equality between two instances of `DurableObjectId`」，2026-11-21 讀的）；不是的話，alarm 響了什麼都不做，也不再設下一次（`src/proof-log.ts` 的 `#replaced`）。沒有這一條的話，它的 alarm 是還當著證明紀錄的時候設的，下一個台灣午夜照樣會響，把舊的證明紀錄的最後一檔、雜湊清單、卡片狀態檔和整份舊的指紋檔寫回同一個儲存桶：在本機照下面的步驟做的時候看到的就是這樣（`test/clearing.test.ts`，拿掉這一條就不過）。那之後新的物件要公布時，儲存桶裡的指紋檔不是它的，照[每天換日公布證明紀錄](#每天換日公布證明紀錄)會停在 `fingerprint_file_differs`。這個比對在 Cloudflare 上還沒看過：下面第 5 步的確認就是在看它。
 - **被換掉的物件每次啟動寫一行即時輸出** `{"event":"proof_log_object_replaced","object":"<它的名稱>"}`（`wrangler tail` 或儀表板的即時紀錄，沒有開保存；名稱是 `ctx.id.name`，拿不到時是 `null`）。真的被換掉的物件最多寫一次：部署之後它的 alarm 響的那一次，啟動時就把 alarm 刪了，之後沒有東西會再叫醒它。兩種例外：部署傳到每個地方的那幾秒，還跑著舊設定的 Worker 可能再問到它，每叫醒它一次多一行；被換掉時本來就沒有 alarm 的物件（表的版本和程式不同的那種）不會被叫醒，一行都不寫。**現任的物件不該寫這一行**；每隔一陣子就看到它，表示比對把現任的物件當成被換掉的了，那時不公布、不搬寫滿的檔、不刪過期的題目，而過卡照收。不看即時輸出也看得出來：指紋檔不再每天多一行，`test/site-check.ts` 有一項看這個（[部署之後不插卡的檢查](#部署之後不插卡的檢查)）。
@@ -2348,7 +2387,8 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
    - `curl -s https://test.iamreal.tw/api/v1/fingerprint` 回 `{"date":null,"count":0,"fingerprint":"000…0"}`（64 個 0）：後端問的是新的物件，它還沒公布過
    - 首頁最上面那一行的日期是新的日期，兩個數字都是 0。頁面最多被快取 60 秒，剛部署完看到舊的，過一兩分鐘再看
    - **從這時候到鏡像的下一輪（整點，最長一小時），過卡送出會回 `crl_stale`**：新的物件不知道任何一份清冊，鏡像每一輪一開始把索引列著的最新清冊交給證明紀錄的物件（[排程做什麼](#排程做什麼)第三步）。發題目、查卡片現況照常
-3. **維護者清空儲存桶的 `proof-log/`。** 在 Cloudflare 的儀表板：R2 → `iamreal-test-data` → 勾「View prefixes as directories」→ 選 `proof-log/` 這個目錄 → Delete（[Delete objects](https://developers.cloudflare.com/r2/objects/delete-objects/)：「Select the objects or folders you want to delete」，2026-11-21 讀的）。`crl/` 和 `faces/`（[卡面的清單](#卡面的清單)）不要選。部署的權杖做不到這一步：它沒有 R2 的權限，連讀儲存桶的資料都被拒絕（[第一次部署量到的](#第一次部署量到的)），這個專案也沒有 R2 的 API 權杖（ADR-0029）。
+3. **維護者清空儲存桶的 `proof-log/` 和 `likes/`。** 在 Cloudflare 的儀表板：R2 → `iamreal-test-data` → 勾「View prefixes as directories」→ 選 `proof-log/` 和 `likes/` 這兩個目錄 → Delete（[Delete objects](https://developers.cloudflare.com/r2/objects/delete-objects/)：「Select the objects or folders you want to delete」，2026-11-21 讀的）。`crl/` 和 `faces/`（[卡面的清單](#卡面的清單)）不要選。部署的權杖做不到這一步：它沒有 R2 的權限，連讀儲存桶的資料都被拒絕（[第一次部署量到的](#第一次部署量到的)），這個專案也沒有 R2 的 API 權杖（ADR-0029）。
+   - `likes/` 是公布的水啦紀錄（[每天公布水啦紀錄和數字](#每天公布水啦紀錄和數字)），還沒公布過就沒有這個目錄。它的檔都只快取 60 秒，不用另外清快取。
    - **在部署之後做，不要在之前。** 部署之前，舊的物件還是證明紀錄的物件：台灣午夜一到它會把剛刪掉的檔再寫出來。
    - **在部署後的第一個台灣午夜之前做完最好。** 新的物件在它第一次啟動那天不公布，隔天的台灣午夜才第一次公布。那時 `proof-log/fingerprints.jsonl` 還是舊的證明紀錄的那一份的話，這一次公布整個不做（`fingerprint_file_differs`），之後每隔一段時間再看一次（最長一小時），到 `proof-log/` 清掉為止；清掉之後的下一次嘗試就公布，不用再部署（`test/clearing.test.ts` 的第二項）。舊的證明紀錄從來沒有公布過（沒有指紋檔）的話不會停，但舊的卡片狀態檔會留到生命週期規則刪掉它。
    - 清完之後：`curl -sI https://test-data.iamreal.tw/proof-log/fingerprints.jsonl` 回 `404`。`-I` 送的是 `HEAD`，這個網域上 `HEAD` 不經過 Cloudflare 的快取（回應是 `cf-cache-status: DYNAMIC`，2026-11-21 看到的），所以刪了馬上就是 `404`；用 `GET` 下載的人最多 60 秒內還會拿到快取著的舊檔
@@ -2392,6 +2432,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 | 第 1 步的 PR 還沒合併 | 沒有變。清空是因為 `paused` 的話，照舊不收過卡，頁面照常 | 合併 |
 | 部署沒有成功 | 用 `GET /api/v1/fingerprint` 看：回的還是舊的證明紀錄的那一行，就是沒有換 | 修好再部署 |
 | 部署了，`proof-log/` 還沒清 | 後端和頁面已經是空的證明紀錄；資料網域上還是舊的證明紀錄的檔，`iamreal-verify` 獨立驗證資料網域看到的是舊的證明紀錄。隔天起不公布，每次嘗試一行 `fingerprint_file_differs` | 做第 3 步 |
+| `proof-log/` 清了，`likes/` 還沒清 | 資料網域上還是舊的水啦紀錄。隔天起水啦紀錄不公布，每次嘗試一行 `like_logs_differ`，取卡面清單的介面的數字都是 0；證明紀錄照常公布 | 刪掉 `likes/` |
 | `proof-log/` 清了，快取還沒清 | 舊的證明紀錄有寫滿的檔時，那幾個網址在快取著它的地方還是舊檔（最長一年）；其餘同下一列 | 做第 4 步 |
 | `proof-log/` 和快取都清了，還沒到午夜 | 資料網域上沒有證明紀錄的檔（`404`），`iamreal-verify` 當成公布了 0 筆、報少了指紋檔 | 等午夜，做第 5 步 |
 
@@ -2809,6 +2850,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/count-totals.ts` | 使用統計的加總：每天、每月、每張島民證明、送出好幾張卡片的裝置，寫進 `count-totals/`；每天的 `devices.json` 和它 31 天的刪除（[使用統計的加總](#使用統計的加總)） |
 | `src/submission.ts` | 讀 `records` 的請求：`malformed`、`scope`、`platform` 各是哪一種 |
 | `src/like-submission.ts` | 讀 `likes` 的請求：`malformed`、`scope` 各是哪一種，場合字串裡的卡面代號 |
+| `src/like-publication.ts` | 每天公布水啦紀錄和數字檔：寫哪些檔、途中收下的水啦怎麼略過、存下的數字；存數字的兩張表 |
 | `src/like-table.ts` | 水啦的表：建表的程式，數一個匿名編號在一個水啦場合的水啦，寫一聲水啦；刪掉卡面票選的三張表 |
 | `src/record-proof.ts` | 從一筆紀錄、一聲水啦的欄位重建公開輸入、交給驗證器 |
 | `src/json.ts` | 讀請求的 JSON，鍵重複就拒絕 |
@@ -2848,6 +2890,8 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `test/api.test.ts` | `challenges`、`card-state`、`config` 和 `/api/` 的外框，整個 Worker 在本機的 workerd 裡 |
 | `test/records.test.ts`、`test/records.ts` | `records` 的每個錯誤代碼和先後順序、題目、清冊、午夜、`201` 的內容（Go 的舊後端的 `api_test.go` 的案例），用只看第一個位元組的驗證器 |
 | `test/likes.test.ts` | `likes` 的每個錯誤代碼、再喊一次和對別張卡面喊、一天的上限、收水啦前後證明紀錄不變、表的一列有哪些欄位、連線紀錄沒有多出任何物件，用只看第一個位元組的驗證器 |
+| `test/like-publication.test.ts` | 每天公布水啦紀錄：檔案、順序、數字檔的位元組和標頭；取卡面清單的介面在公布前後的數字；同一張卡片隔天再喊、31 天前喊過的；兩個分類的順序、下架和重新上架；同一天再跑一次不變、寫檔途中收下的水啦、寫入失敗後重做、儲存桶是別的物件的檔、`paused` |
+| `test/like-publication-verify.test.ts` | Go 的 `iamreal-verify -likes` 從後端公布的檔重算，和數字檔比對（要有 `go`） |
 | `test/likes-real.test.ts` | 帶真的證明的水啦（`cmd/iamreal-verify/testdata/like-proofs/`）從鏡像抓清冊、發題目走到表裡：沒有島民證明的卡片喊得了，同一張卡片對兩張卡面喊的兩行匿名編號不同；換了卡面、匿名編號或題目的同一份證明是 `proof`，過卡的證明當水啦也是 |
 | `test/records-real.test.ts` | `cmd/iamreal-verify/testdata/card-proofs/` 的十三份真的證明，從鏡像抓清冊、發題目走到寫入，用部署的那一個驗證器；寫出來的證明紀錄公布之後，Go 建出來的 `iamreal-verify` 配原生的 `bb` 獨立驗證通過（這一項要設 `IAMREAL_BB`、要有 `go`） |
 | `test/records-storage.test.ts` | 同時送出時序號連續、每筆之間重啟、寫到一半失敗、`paused`、`spec/vectors/record-rules.json` 配 Durable Object 的儲存 |

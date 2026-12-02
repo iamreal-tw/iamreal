@@ -207,9 +207,36 @@ Three more things hold, for the times given:
 
 ## The like logs and the numbers
 
-Not part of this endpoint. The like logs are published once a day, with the
-two numbers of each face, which anyone can count again from them
-([`spec/like.md`](../../spec/like.md), "The published like logs",
-"Counting"). The server does not publish them yet, and the list of faces
-(`card-proof.md`, `GET /api/v1/faces`) gives no number: a like kept now is
-stored and will be in the like log when it is first published.
+Not part of this endpoint. Once a day, when the date in Taiwan changes, the
+server publishes the whole like log of every face that has a like, and the
+like counts file with the two numbers of each, which anyone can count again
+from the like logs ([`spec/like.md`](../../spec/like.md), "The published
+like logs", "Counting"). They are public files
+([`card-proof.md`](card-proof.md), "Public files"):
+
+```
+https://data.iamreal.tw/likes/likes.json
+https://data.iamreal.tw/likes/blue-magpie/0000000000000000.jsonl
+https://data.iamreal.tw/likes/blue-magpie/0000000000001000.jsonl
+```
+
+and the test site's are at the same paths of `https://test-data.iamreal.tw/`.
+How to download them and count them again with a program is in
+[`cmd/iamreal-verify/README.md`](../../cmd/iamreal-verify/README.md).
+
+- **The date of a count is the date it was published on**, in Taiwan. A
+  like kept after that day's publication is in no file and no number until
+  the next one.
+- **The numbers of `GET /api/v1/faces` are those of the `likes.json`
+  published last**, and the response says which date they are of. The
+  server gives no number it counted from the likes as they come in.
+- **The names of the files do not change from day to day.** The server
+  writes the like logs first and `likes.json` last, so while it is
+  publishing, and after a publication that broke off until a later try ends
+  well, the files of a face with new likes are newer than `likes.json`. A
+  copy taken in that time does not match `likes.json`, nor does one put
+  together from caches, which keep each file for up to 60 seconds. Download
+  it again.
+- The like log of a face that was unlisted stays published, and its numbers
+  stay in `likes.json`; the list of faces gives neither while it is
+  unlisted.

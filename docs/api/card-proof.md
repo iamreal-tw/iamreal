@@ -703,9 +703,12 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png"}],
-   "categories":[{"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
-   "row":["black-bear"]}
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","likes":{"cards":412,"recent":128}}],
+   "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
+                 {"code":"most-liked","name":"最多人喊水","faces":["black-bear"]},
+                 {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
+   "row":["black-bear"],
+   "likes":{"date":"2026-12-10","days":30}}
   ```
 
   - `faces`: every face listed now, in ascending order of `code`. `code` is
@@ -715,25 +718,34 @@ new app.
     address, or `null`; `thumbnail` is the path on this site of a picture of
     the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
     thumbnail's path never changes (`Cache-Control: public,
-    max-age=31536000, immutable`).
+    max-age=31536000, immutable`). `likes` has the face's two numbers
+    (ADR-0042): `cards`, how many cards ever liked it, and `recent`, how
+    many liked it in the last 30 days. A card counts once in each, however
+    often it liked the face. Both are 0 for a face nobody liked.
+  - `likes`, beside `faces`: what the numbers are of. `date` is the date in
+    Taiwan they were counted on, `null` before the server first published
+    the like logs (every number is then 0); `days` is how many dates
+    `recent` covers, the last of them `date`. The numbers and the date are
+    those of the like counts file published last
+    ([`likes.md`](likes.md), "The like logs and the numbers"), so they
+    change once a day.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
-    code `popular` is kept for "熱門", a category the server will make from
-    the numbers of likes; no category of the maintainer's has it.
+    first two are made by the server from the numbers, and have every face
+    listed now: `popular`, "熱門", by `recent`, and `most-liked`,
+    "最多人喊水", by `cards`, the largest number first; of faces with the
+    same number, the one listed last is first. No category of the
+    maintainer's has either code.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
-  - **No number of likes yet.** The two numbers of a face (ADR-0042) are
-    counted once a day from the published like logs
-    ([`likes.md`](likes.md), "The like logs and the numbers"), which the
-    server does not publish yet; until it does, this endpoint gives none,
-    and no category in their order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face. It takes no like while it is unlisted
-    ([`likes.md`](likes.md), `face_unlisted`); the likes kept for it stay.
+    ([`likes.md`](likes.md), `face_unlisted`); the likes kept for it stay,
+    and when it is listed again its numbers go on from them.
 - The same for every device: `Cache-Control: public, max-age=300`, so a face
   listed or unlisted shows within five minutes.
-- Errors: `429` `rate_limited`, counted with the public reads ("Rules for
-  every endpoint").
+- Errors: `429` `rate_limited`, counted with the public reads; `503` `busy`
+  ("Rules for every endpoint").
 
 What the device does with it: shows the row and the categories as they are
 given, in that order, with the thumbnails; a code in `categories` or `row`
@@ -858,6 +870,7 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin (ADR-0041, "停止和恢復收過卡"), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause` or `resume`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change: two lines of the same `action` in a row mean that the earlier is such a line, and the later is when the switch changed. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/faces/index.jsonl` | The list of card faces (#687): one line each time a maintainer listed or unlisted a face, oldest first. A listing is `{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"<64 hex>","licence":"repository","political":false}`: `time` is when (UTC, to the second); `code` the face's code, 1 to 40 of `a-z0-9-`; `name` and `credit` its name and who made it; `credit_url` an `https:` address or `""`; `ink` the colour of the words on it, `light` (white) or `dark` (ink); `shade` whether a shade is laid between the picture and the words; `sha256` the SHA-256 of its picture; `licence` is `repository` (this repository's licence) or `face-terms` (the terms for its author); `political` whether it is marked political (no rule reads it yet). An unlisting is `{"time":"…","action":"unlist","code":"black-bear"}`. Read from the first line, the lines give the list as it is now: `list` lists the face of that code, `unlist` unlists it, and a `list` of a code listed before lists it again with the same fields, as a listed face is never changed. The server only adds lines at the end and never changes one. A line is written before the list changes, and the list does not change when it cannot be written; rarely, a line is written while the server could not tell, and the same line follows it when the maintainer tries again. Which categories a face is in and which face is the default are not in this file. No file until the first listing; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. What is at an address never changes, and the file stays when the face is unlisted; `Cache-Control: public, max-age=31536000, immutable`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from |
+| `https://data.iamreal.tw/likes/` | The like logs of the card faces, published whole once a day: `likes/likes.json`, the like counts file, and `likes/<face ID>/<16 digits>.jsonl`, the files of each face that has a like ([`spec/like.md`](../../spec/like.md), "The published like logs"; [`likes.md`](likes.md), "The like logs and the numbers"). `Cache-Control: public, max-age=60`; `Content-Type` is `application/json` for `likes.json` and `application/x-ndjson` for the others. No device reads these files |
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../developers.md)); no device reads these files |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../spec/record-rules.md), "The card state file") |
 

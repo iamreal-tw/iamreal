@@ -166,7 +166,7 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [選項] [-face <卡
 
 ## 重算卡面的水啦
 
-每張卡面有一份水啦的紀錄，列出後端收下的、持卡人對這張卡面喊的水啦。全部卡面的水啦的紀錄每天公布一次，同時公布一份數字檔 `likes.json`，寫出每張有水啦的卡面的兩個數字：喊過水啦的卡片數，和最近 30 天內喊過的卡片數（`spec/like.md`「The published like logs」「The like counts file」）。每天公布的是每一份水啦的紀錄的全部內容，不是只有新增的部分。後端每天公布水啦的紀錄的程式還沒有完成，公布在哪個網址，規格沒有規定，確定之後會寫在這裡。
+每張卡面有一份水啦的紀錄，列出後端收下的、持卡人對這張卡面喊的水啦。全部卡面的水啦的紀錄每天公布一次，同時公布一份數字檔 `likes.json`，寫出每張有水啦的卡面的兩個數字：喊過水啦的卡片數，和最近 30 天內喊過的卡片數（`spec/like.md`「The published like logs」「The like counts file」）。每天公布的是每一份水啦的紀錄的全部內容，不是只有新增的部分。公布在 `https://data.iamreal.tw/likes/`，測試網站的在 `https://test-data.iamreal.tw/likes/`（`docs/api/likes.md`「The like logs and the numbers」）。
 
 重算確認的是：拿到同樣的檔和日期，任何人都算出同樣的兩個數字，算進去的每一行都由一張有效的自然人憑證簽過。重算看不出後端有沒有漏收水啦；持卡人能在公布的紀錄裡找自己的那幾行（`spec/like.md`「Counting」）。
 
@@ -184,10 +184,16 @@ leopard-cat/0000000000000000.jsonl
 指令可以自己下載。`-likes` 給公布的目錄的網址，`-face` 給卡面的代號時，水啦的紀錄只下載 `likes.json` 和那張卡面的目錄裡的檔；清冊存檔照樣從 `-data` 的 `crl/` 下載（見下面「清冊存檔」），用 `-crl-archive` 給本機的存檔就不下載：
 
 ```
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -face blue-magpie -likes <公布的目錄的網址>
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -face blue-magpie -likes https://data.iamreal.tw/likes/
 ```
 
-也可以自己下載 `likes.json` 和那張卡面的目錄裡的每個檔，照上面的排法放在同一個本機的目錄，再把 `-likes` 指向那個目錄，並給 `-face`。不給 `-face` 時，指令重算這些卡面的水啦：數字檔列出的每一張卡面，以及本機的目錄裡有以它的代號為名稱的目錄的每一張卡面；數字檔列出、但目錄裡沒有的卡面當作沒有水啦，和數字檔比對會不同。重算測試網站的水啦時，加上 `-proof-log test`。
+也可以自己下載 `likes.json` 和那張卡面的目錄裡的每個檔，照上面的排法放在同一個本機的目錄，再把 `-likes` 指向那個目錄，並給 `-face`。不給 `-face` 時，指令重算這些卡面的水啦：數字檔列出的每一張卡面，以及本機的目錄裡有以它的代號為名稱的目錄的每一張卡面；數字檔列出、但目錄裡沒有的卡面當作沒有水啦，和數字檔比對會不同。重算測試網站的水啦時，加上 `-proof-log test`，清冊存檔也改從測試網站的資料網域下載：
+
+```
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/ -likes https://test-data.iamreal.tw/likes/
+```
+
+檔名每天都相同，後端先寫每張卡面的檔，最後才寫 `likes.json`。下載時剛好碰到後端在公布（台灣時間零點過後），或前一次公布中斷、還沒重做成功，會拿到新的水啦的紀錄和前一天的 `likes.json`，重算的結果就和數字檔不同。每個檔最多被快取 60 秒，剛公布完也可能拿到一新一舊。這時過幾分鐘再下載一次；一直不同，才是公布的檔有問題。
 
 ### 指令怎麼重算
 
