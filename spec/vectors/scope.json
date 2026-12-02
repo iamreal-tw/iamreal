@@ -1,7 +1,7 @@
 {
   "spec": "scope",
   "status": "draft",
-  "note": "`platforms`: the platform IDs each proof log accepts, each with its display name and its `username` format as the table writes them, and IDs it does not. `usernames`: each against the format of its platform (spec/scope.md, \"The `username` format\"); test-example is a platform of test logs only. `vote_scopes`: vote scope strings each kind of ballot log accepts, with the month, and strings it does not (spec/scope.md, \"Vote scopes\"); no proof log accepts one.",
+  "note": "`platforms`: the platform IDs each proof log accepts, each with its display name and its `username` format as the table writes them, and IDs it does not. `usernames`: each against the format of its platform (spec/scope.md, \"The `username` format\"); test-example is a platform of test logs only. `faces`: face IDs in the format and not (spec/scope.md, \"Face ID\"). `like_scopes`: like scope strings each kind of like log accepts, with the face ID, and strings it does not (spec/scope.md, \"Like scopes\"); no proof log accepts one.",
   "scopes": [
     {
       "proof_log": "production",
@@ -77,157 +77,311 @@
     },
     {
       "proof_log": "production",
-      "scope_string": "iamreal:faces-2026-12:0________",
+      "scope_string": "iamreal:like-blue-magpie:0_____",
       "accepted": false,
-      "reason": "a vote scope string (spec/scope.md, \"Vote scopes\")"
+      "reason": "a like scope string (spec/scope.md, \"Like scopes\")"
     },
     {
       "proof_log": "test",
-      "scope_string": "iamreal-test:faces-2026-12:0___",
+      "scope_string": "iamreal-test:like-blue-magpie:0",
       "accepted": false,
-      "reason": "a vote scope string (spec/scope.md, \"Vote scopes\")"
+      "reason": "a like scope string (spec/scope.md, \"Like scopes\")"
     },
     {
       "proof_log": "test",
-      "scope_string": "iamreal:faces-2026-12:0________",
+      "scope_string": "iamreal:like-blue-magpie:0_____",
       "accepted": false,
-      "reason": "a vote scope string (spec/scope.md, \"Vote scopes\")"
+      "reason": "a like scope string (spec/scope.md, \"Like scopes\")"
+    },
+    {
+      "proof_log": "production",
+      "scope_string": "iamreal-test:like-blue-magpie:0",
+      "accepted": false,
+      "reason": "a like scope string (spec/scope.md, \"Like scopes\")"
     }
   ],
-  "vote_scopes": [
+  "faces": [
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12:0________",
+      "face": "blue-magpie",
+      "valid": true,
+      "note": "11 characters, the longest"
+    },
+    {
+      "face": "leopard-cat",
+      "valid": true
+    },
+    {
+      "face": "a",
+      "valid": true
+    },
+    {
+      "face": "0",
+      "valid": true
+    },
+    {
+      "face": "face-2",
+      "valid": true
+    },
+    {
+      "face": "2-face",
+      "valid": true
+    },
+    {
+      "face": "a--b",
+      "valid": true,
+      "note": "two `-` in a row, not at an end"
+    },
+    {
+      "face": "01234567890",
+      "valid": true
+    },
+    {
+      "face": "",
+      "valid": false,
+      "reason": "empty"
+    },
+    {
+      "face": "blue-magpies",
+      "valid": false,
+      "reason": "12 characters"
+    },
+    {
+      "face": "-",
+      "valid": false,
+      "reason": "`-` alone: the first and the last character are a letter or a digit"
+    },
+    {
+      "face": "-magpie",
+      "valid": false,
+      "reason": "starts with `-`"
+    },
+    {
+      "face": "magpie-",
+      "valid": false,
+      "reason": "ends with `-`"
+    },
+    {
+      "face": "Blue-magpie",
+      "valid": false,
+      "reason": "uppercase"
+    },
+    {
+      "face": "blue_magpie",
+      "valid": false,
+      "reason": "`_`"
+    },
+    {
+      "face": "blue.magpie",
+      "valid": false,
+      "reason": "`.`"
+    },
+    {
+      "face": "blue magpie",
+      "valid": false,
+      "reason": "space"
+    },
+    {
+      "face": "magpie\n",
+      "valid": false,
+      "reason": "trailing line feed"
+    },
+    {
+      "face": "like:blue",
+      "valid": false,
+      "reason": "`:`"
+    },
+    {
+      "face": "藍鵲",
+      "valid": false,
+      "reason": "not ASCII"
+    }
+  ],
+  "like_scopes": [
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:0_____",
       "accepted": true,
-      "month": "2026-12",
-      "scope_packed": "0x005f5f5f5f5f5f5f5f303a32312d363230322d73656361663a6c6165726d6169"
+      "face": "blue-magpie",
+      "scope_packed": "0x005f5f5f5f5f303a65697067616d2d65756c622d656b696c3a6c6165726d6169"
     },
     {
-      "ballot_log": "test",
-      "scope_string": "iamreal-test:faces-2026-12:0___",
+      "like_log": "test",
+      "scope_string": "iamreal-test:like-blue-magpie:0",
       "accepted": true,
-      "month": "2026-12",
-      "scope_packed": "0x005f5f5f303a32312d363230322d73656361663a747365742d6c6165726d6169"
+      "face": "blue-magpie",
+      "note": "the longest face ID under the test name: exactly 31 bytes, no padding",
+      "scope_packed": "0x00303a65697067616d2d65756c622d656b696c3a747365742d6c6165726d6169"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2027-01:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-leopard-cat:0_____",
       "accepted": true,
-      "month": "2027-01",
-      "scope_packed": "0x005f5f5f5f5f5f5f5f303a31302d373230322d73656361663a6c6165726d6169"
+      "face": "leopard-cat",
+      "scope_packed": "0x005f5f5f5f5f303a7461632d647261706f656c2d656b696c3a6c6165726d6169"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2049-12:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-a:0_______________",
       "accepted": true,
-      "month": "2049-12",
-      "scope_packed": "0x005f5f5f5f5f5f5f5f303a32312d393430322d73656361663a6c6165726d6169"
+      "face": "a",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f5f5f5f5f5f5f5f303a612d656b696c3a6c6165726d6169"
     },
     {
-      "ballot_log": "test",
-      "scope_string": "iamreal-test:faces-2031-10:0___",
+      "like_log": "test",
+      "scope_string": "iamreal-test:like-a:0__________",
       "accepted": true,
-      "month": "2031-10",
-      "scope_packed": "0x005f5f5f303a30312d313330322d73656361663a747365742d6c6165726d6169"
+      "face": "a",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f5f5f303a612d656b696c3a747365742d6c6165726d6169"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal-test:faces-2026-12:0___",
+      "like_log": "production",
+      "scope_string": "iamreal:like-0:0_______________",
+      "accepted": true,
+      "face": "0",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f5f5f5f5f5f5f5f303a302d656b696c3a6c6165726d6169"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:like-a--b:0____________",
+      "accepted": true,
+      "face": "a--b",
+      "scope_packed": "0x005f5f5f5f5f5f5f5f5f5f5f5f303a622d2d612d656b696c3a6c6165726d6169"
+    },
+    {
+      "like_log": "test",
+      "scope_string": "iamreal-test:like-face-2:0_____",
+      "accepted": true,
+      "face": "face-2",
+      "scope_packed": "0x005f5f5f5f5f303a322d656361662d656b696c3a747365742d6c6165726d6169"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal-test:like-blue-magpie:0",
       "accepted": false,
-      "reason": "test vote scope string in a production ballot log"
+      "reason": "test like scope string in a production like log"
     },
     {
-      "ballot_log": "test",
-      "scope_string": "iamreal:faces-2026-12:0________",
+      "like_log": "test",
+      "scope_string": "iamreal:like-blue-magpie:0_____",
       "accepted": false,
-      "reason": "production vote scope string in a test ballot log"
+      "reason": "production like scope string in a test like log"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-11:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpies:0____",
       "accepted": false,
-      "reason": "a month before 2026-12"
+      "reason": "a face ID of 12 characters"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2050-01:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-:0________________",
       "accepted": false,
-      "reason": "a month after 2049-12"
+      "reason": "no face ID"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2027-13:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like--magpie:0_________",
       "accepted": false,
-      "reason": "month 13"
+      "reason": "a face ID that starts with `-`"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2027-00:0________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-magpie-:0_________",
       "accepted": false,
-      "reason": "month 00"
+      "reason": "a face ID that ends with `-`"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2027-1:0_________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-Blue-magpie:0_____",
       "accepted": false,
-      "reason": "month in one digit"
+      "reason": "uppercase in the face ID"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-202612:0_________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue_magpie:0_____",
       "accepted": false,
-      "reason": "no `-` between year and month"
+      "reason": "`_` in the face ID"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12:1________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie_:0____",
+      "accepted": false,
+      "reason": "padding before the version"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:1_____",
       "accepted": false,
       "reason": "another version"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12:00_______",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:00____",
       "accepted": false,
       "reason": "another spelling of the version"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12:0_______",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:0____",
       "accepted": false,
       "reason": "30 bytes"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12:0_________",
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:0______",
       "accepted": false,
       "reason": "32 bytes"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:Faces-2026-12:0________",
+      "like_log": "test",
+      "scope_string": "iamreal-test:like-blue-magpie:0_",
+      "accepted": false,
+      "reason": "32 bytes"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:like-blue-magpie:0 ____",
+      "accepted": false,
+      "reason": "space"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:Like-blue-magpie:0_____",
       "accepted": false,
       "reason": "uppercase range"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:vote-2026-12:0_________",
+      "like_log": "production",
+      "scope_string": "iamreal:likes-blue-magpie:0____",
       "accepted": false,
       "reason": "another range"
     },
     {
-      "ballot_log": "production",
-      "scope_string": "iamreal:faces-2026-12-01:0_____",
+      "like_log": "production",
+      "scope_string": "iamreal:like:0_________________",
       "accepted": false,
-      "reason": "a date, not a month"
+      "reason": "no `-` and no face ID"
     },
     {
-      "ballot_log": "production",
+      "like_log": "production",
+      "scope_string": "iamreal:blue-magpie:0__________",
+      "accepted": false,
+      "reason": "a face ID without `like-`"
+    },
+    {
+      "like_log": "production",
+      "scope_string": "iamreal:faces-2026-12:0________",
+      "accepted": false,
+      "reason": "a scope string of the monthly vote, from a draft before ADR-0042 was rewritten"
+    },
+    {
+      "like_log": "production",
       "scope_string": "iamreal:public:0_______________",
       "accepted": false,
       "reason": "the scope string of the production proof log"
     },
     {
-      "ballot_log": "test",
+      "like_log": "test",
       "scope_string": "iamreal-test:public:0__________",
       "accepted": false,
       "reason": "the scope string of a test proof log"

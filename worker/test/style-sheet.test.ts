@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { FONT_STYLE_FILE } from "../scripts/site-files.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -22,7 +23,7 @@ const SHEETS: readonly (readonly [string, string])[] = [
 
 /** The declarations of the rule whose selector is `:root`, by property. */
 function rootValues(text: string): Map<string, string> {
-  const m = /(^|\})\s*:root\s*\{([^}]*)\}/.exec(text);
+  const m = /(^|[};])\s*:root\s*\{([^}]*)\}/.exec(text);
   assert.ok(m, "the style sheet has a :root rule");
   const out = new Map<string, string>();
   for (const decl of m[2]!.split(";")) {
@@ -56,7 +57,7 @@ for (const [which, sheet] of SHEETS) {
   });
 
   test(`${which}: every colour is a token: no colour is written outside :root`, () => {
-    const outside = sheet.replace(/(^|\})\s*:root\s*\{[^}]*\}/, "$1");
+    const outside = sheet.replace(/(^|[};])\s*:root\s*\{[^}]*\}/, "$1");
     assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
   });
 
@@ -88,16 +89,18 @@ test("nothing of the visitors' pages moves by itself in the style sheet: the dem
   assert.ok(!/@keyframes/.test(css), "no @keyframes");
 });
 
-test("the headings' typeface is the subset the site sends, under the name --font-display gives first", () => {
-  const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
-  assert.equal(faces.length, 1);
-  const face = faces[0]!;
+test("the headings' typeface is the slices the site sends, under the name --font-display gives first", () => {
+  // The sheet imports the slices' style sheet, first, and has no @font-face of its own: the one address in it is that file of this site.
+  assert.equal(css.trimStart().indexOf("@import"), 0, "the @import is the sheet's first rule");
+  assert.deepEqual([...css.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), [`"/${FONT_STYLE_FILE}"`]);
+  assert.doesNotMatch(css, /@font-face/);
+  const faces = [...readFileSync(join(WORKER_DIR, "site", FONT_STYLE_FILE), "utf8").matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+  assert.ok(faces.length > 1, "the check read the slices' style sheet");
   const family = /^"([^"]+)"/.exec(tokens["--font-display"]!)![1]!;
-  assert.match(face, new RegExp(`font-family:\\s*"${family}";`));
-  assert.match(face, new RegExp(`font-weight:\\s*${tokens["--weight-heading"]};`));
-  assert.match(face, /src:\s*url\("\/fonts\/GenRyuMin2TW-B\.woff2"\) format\("woff2"\);/);
-  // The one address in the sheet is that file of this site.
-  assert.deepEqual([...css.matchAll(/url\(([^)]*)\)/g)].map((m) => m[1]), ['"/fonts/GenRyuMin2TW-B.woff2"']);
+  for (const face of faces) {
+    assert.match(face, new RegExp(`font-family:\\s*"${family}";`));
+    assert.match(face, new RegExp(`font-weight:\\s*${tokens["--weight-heading"]};`));
+  }
 });
 
 test("how to check a proof is laid out in ink, text, secondary, line, soft, the page's white and, in its pictures only, the highlighter yellow: no teal, no raspberry red, in its pictures either", () => {

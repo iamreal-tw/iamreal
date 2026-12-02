@@ -194,7 +194,7 @@ struct Card {
 }
 
 fn cards() -> Vec<Card> {
-    let v = vectors("ballot-inputs.json");
+    let v = vectors("../../device-core/retired-vectors/ballot-inputs.json");
     let issuers: Vec<(IssuerName, Vec<u8>)> = cases(&v, "issuers")
         .iter()
         .map(|k| {
@@ -398,7 +398,7 @@ fn the_vote_scope_string_is_the_one_of_the_month_in_taiwan() {
 
 #[test]
 fn the_ballot_code_is_the_one_of_the_vectors() {
-    let v = vectors("ballot.json");
+    let v = vectors("../../device-core/retired-vectors/ballot.json");
     for c in cases(&v, "codes") {
         let scope = text(c, "scope_string");
         let log = if scope.starts_with("iamreal-test:") {

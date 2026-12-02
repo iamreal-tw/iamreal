@@ -5,7 +5,7 @@
 // that came with the proof. The proof itself is then the proof verifier's
 // (src/verify.ts).
 import { asciiBytes, limbs } from "iamreal-protocol/bytes.ts";
-import { type Ballot, ballotCode } from "iamreal-protocol/ballot.ts";
+import { type Ballot, ballotCode } from "./ballot.ts";
 import { currentTime, parseChallenge } from "iamreal-protocol/challenge.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";

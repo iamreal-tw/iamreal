@@ -6,18 +6,14 @@
  * in the two lists of what the page is doing (steps 2 and 5), in ink
  * (docs/design/principles.md).
  *
- * Type: headings are in GenRyuMin2 TW, the subset of design/fonts/, which
- * the build bundles into the page's own files (font-src 'self', README.md);
- * the body and the monospace are the system's. Steps 1 to 5 are laid out
- * after design/screens/card-proof-web-*.
+ * Type: headings are in GenRyuMin2 TW, the slices of design/fonts/web/:
+ * the build puts their style sheet (one @font-face per slice, with its
+ * unicode-range) in this one and bundles the slices into the page's own
+ * files (font-src 'self', README.md), and a page downloads only the slices
+ * of the characters it shows. The body and the monospace are the system's.
+ * Steps 1 to 5 are laid out after design/screens/card-proof-web-*.
  */
-@font-face {
-  font-family: "GenRyuMin2 TW";
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  src: url("../../../design/fonts/GenRyuMin2TW-B.woff2") format("woff2");
-}
+@import "../../../design/fonts/web/GenRyuMin2TW-B.css";
 
 :root {
   --bg: #FFFFFF;
