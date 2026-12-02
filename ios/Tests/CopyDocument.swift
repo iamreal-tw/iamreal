@@ -2,12 +2,14 @@ import Foundation
 import XCTest
 @testable import IamrealApp
 
-/// design/copy/card-proof.md, against which a screen's sentences are held.
+/// design/copy/card-proof.md, against which a screen's sentences are held;
+/// with app.md and the home page's two lines (home.md, 兩行介紹), whose
+/// sentences the home screen in the place of step 1 has (app.md, 主畫面).
 struct CopyDocument {
     let text: String
 
     static func load() throws -> CopyDocument {
-        CopyDocument(text: try Repository.text("design/copy/card-proof.md"))
+        CopyDocument(text: try ["card-proof.md", "app.md", "home.md"].map { try Repository.text("design/copy/\($0)") }.joined(separator: "\n"))
     }
 
     /// Every sentence on the screen is one of the document's: with the
@@ -15,7 +17,7 @@ struct CopyDocument {
     /// for a number, it is in the document word for word.
     func check(_ screen: Screen, values: [String: String] = [:], file: StaticString = #filePath, line: UInt = #line) {
         for sentence in screen.texts where !sentence.isEmpty {
-            XCTAssertTrue(contains(sentence, values: values), "not in design/copy/card-proof.md: \(sentence)", file: file, line: line)
+            XCTAssertTrue(contains(sentence, values: values), "not in design/copy/card-proof.md, app.md, home.md: \(sentence)", file: file, line: line)
         }
     }
 

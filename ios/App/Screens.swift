@@ -18,7 +18,7 @@ struct Screens {
     var storePage = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
-    private static let store = "App Store"
+    static let store = "App Store"
 
     typealias Flow = CardProofFlow
 
@@ -38,7 +38,7 @@ struct Screens {
     // Step 1: before starting ------------------------------------------------------------------
 
     /// The way to the app's page in the store; none in a build that opens no such page (the development build, AppEnvironment).
-    private var update: Button? {
+    var update: Button? {
         storePage ? Button(label: copy("app_before.update", ["store": Self.store]), action: .openStore) : nil
     }
 
@@ -73,49 +73,7 @@ struct Screens {
             settings: settingsButton)
     }
 
-    /// `notice`: on top, when the app was opened from the reminder.
-    /// `paused`: the maintainer stopped taking card proofs, as the server's
-    /// config said: said in place of common.next (card-proof.md, step 1).
-    /// `updateFrom`: the day from which this version can no longer do a
-    /// card proof, for a build older than the server's lowest: said above
-    /// everything, and a card proof goes on as usual. `idle`: the card
-    /// proof came back here after five minutes. `busy`: the server turned
-    /// the start away as too many: said right above common.next, which
-    /// stays (card-proof.md, step 1, 人太多的時候). `starting`: common.next
-    /// was pressed and the server has not answered yet.
-    func before(notice: Notice? = nil, paused: Bool = false, updateFrom: String? = nil, idle: Bool = false, busy: Bool = false, starting: Bool = false) -> Screen {
-        // The lowest version first, above the reminder's note too.
-        var warnings: [Notice] = []
-        if let updateFrom {
-            warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
-        }
-        if idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil)) }
-        // No platform table yet: by the platforms the app has its own definition of.
-        var blocks: [Block] = [
-            .title(copy("before.title")),
-            .text(copy("before.prepare_card")),
-            .text(copy("before.citizens_only")),
-        ]
-        // One platform: what the proof says and that it is public is step 5's to say.
-        if Platform.known.count != 1 {
-            blocks += [.text(copy("before.one_proof")), .strong(copy("before.listed_together"))]
-        }
-        // Under common.next, as on the web and Android (card-proof.md, step 1): they can be skipped.
-        let questions: [Block] = [
-            .question(copy("before.why_physical"), [.text(copy("before.why_physical_card")), .text(copy("before.why_physical_mobile"))]),
-            // The two ways out of the card proof's screens: a person without a card cannot go on (card-proof.md, step 1).
-            .question(copy("before.how_to_get"), [
-                .text(copy("before.how_to_get_counter")),
-                .button(Button(label: copy("before.find_office"), action: .findOffice), main: false),
-                .action(Button(label: copy("before.how_to_get_moica"), action: .howToApply)),
-            ]),
-        ]
-        if paused { return Screen(step: 1, blocks: blocks + [.message(copy("before.paused"))] + questions, warnings: warnings, notice: notice, settings: settingsButton) }
-        if busy { blocks.append(.message(copy("before.busy"))) }
-        return Screen(step: 1, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .start, enabled: !starting)], under: questions, warnings: warnings, notice: notice, settings: settingsButton)
-    }
-
-    private var settingsButton: Button { Button(label: appCopy("settings.open"), action: .openSettings) }
+    var settingsButton: Button { Button(label: appCopy("settings.open"), action: .openSettings) }
 
     // The two lists ----------------------------------------------------------------
 
@@ -728,7 +686,7 @@ struct Screens {
     /// demonstration, the line under it that follows it, and the public
     /// page of each account. Step 6's, and 重新放上連結's of step 4 on a
     /// day with 3 records.
-    private func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
+    func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
         var blocks: [Block] = [
             .title(single.map { copy("hang.title_single", ["platform": $0]) } ?? copy("hang.title")),
             .text(single != nil ? copy("hang.why_single") : copy("done.anyone")),
@@ -872,7 +830,7 @@ struct Screens {
     }
 
     /// A whole number with a comma between groups of three digits.
-    private static func thousands(_ n: Int) -> String {
+    static func thousands(_ n: Int) -> String {
         let digits = String(n)
         return digits.enumerated().map { i, c in (i > 0 && (digits.count - i) % 3 == 0 ? "," : "") + String(c) }.joined()
     }

@@ -323,3 +323,24 @@ struct HTTPBackend: Backend, FeedbackBackend {
         return id
     }
 }
+
+/// The kept proof's two requests (docs/api/card-proof.md, `card-page` and
+/// `card-image`), on a session like the card proof's: nothing cached, nothing
+/// stored but what KeptProofs keeps. The short ID is in the body, never in
+/// the address (ADR-0016).
+extension HTTPBackend: CardPageBackend {
+    func cardPage(shortID: String) async throws -> Data {
+        let body = try JSONSerialization.data(withJSONObject: ["short_id": shortID])
+        return try await api("POST", "api/v1/card-page", body: body, expecting: 200)
+    }
+
+    func cardImage(shortID: String, ordinal: Int) async throws -> Data {
+        let body = try JSONSerialization.data(withJSONObject: ["short_id": shortID, "ordinal": ordinal] as [String: Any])
+        let image = try await api("POST", "api/v1/card-image", body: body, expecting: 200)
+        // A PNG, or nothing is kept.
+        guard image.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
+            throw BackendFailure(code: "malformed_response", requestID: nil)
+        }
+        return image
+    }
+}

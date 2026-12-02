@@ -30,6 +30,7 @@ on:
       - design/fonts/**
       - design/motion/**
       - design/tokens.json
+      - design/screens/proof-og-image.png
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs

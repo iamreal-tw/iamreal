@@ -69,6 +69,8 @@ const REQUESTS: Readonly<Record<string, { binding: RateBinding; send: (ip: strin
   faces: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/faces", ip), ok: 200 },
   // Not well formed: counted all the same, before it is read; the proof log is not asked.
   "face-preview": { binding: "RATE_FACE_PREVIEWS", send: (ip) => ask("/api/v1/face-preview", ip, { method: "POST", body: "{" }), ok: 400 },
+  // A card's image is counted with the previews.
+  "card-image": { binding: "RATE_FACE_PREVIEWS", send: (ip) => ask("/api/v1/card-image", ip, { method: "POST", body: "{" }), ok: 400 },
   "card-page": { binding: "RATE_CARD_PAGES", send: (ip) => ask("/api/v1/card-page", ip, { method: "POST", body: "{" }), ok: 400 },
   "the home page": { binding: "RATE_PAGES", send: (ip) => ask("/", ip), ok: 200 },
   "a page that asks the proof log nothing": { binding: "RATE_PAGES", send: (ip) => ask("/faq", ip), ok: 200 },
