@@ -1,4 +1,7 @@
-// Vote scope strings (spec/scope.md, "Vote scopes"; ADR-0042): one scope a
+// Retired with ballot.ts: moved here from protocol/ until the back end takes
+// likes instead (#798), which removes it.
+//
+// Vote scope strings (the former "Vote scopes" of spec/scope.md): one scope a
 // month for the vote on card faces, from 2026-12. A card's scoped ID there
 // is unrelated to its scoped ID in the public proof log and in any other
 // month. No proof log accepts a vote scope string (scope.ts).

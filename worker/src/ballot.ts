@@ -1,15 +1,20 @@
-// The ballot (spec/ballot.md, ADR-0042): the face ID, the ballot code a card
+// Retired: the monthly vote on card faces was replaced by likes (ADR-0042,
+// rewritten 2026-12-02; spec/like.md). spec/ballot.md is gone, and this file
+// was moved here from protocol/ only so that the back end keeps building
+// until it takes likes instead (#798), which removes it.
+//
+// The ballot (the former spec/ballot.md): the face ID, the ballot code a card
 // signs as its second message, the ballot's one line, the checks that make
 // a ballot valid, the ballot log file and its order, the count, and the
 // result file. Like a record, everything written has exactly one spelling.
-import { asciiBytes, byBytes, sha256, sha256Hex } from "./bytes.ts";
-import { encodeBase32 } from "./base32.ts";
-import { parseChallenge } from "./challenge.ts";
-import { type Day, formatDay } from "./date.ts";
-import { P } from "./field.ts";
-import { LINES_PER_FILE, MAX_SEQ, decodeProof, proofLogFileName } from "./record.ts";
-import { MAX_DAYS_AHEAD, ROOT_DAYS_BEFORE } from "./record-rules.ts";
-import { parseScopedId } from "./scoped-id.ts";
+import { asciiBytes, byBytes, sha256, sha256Hex } from "iamreal-protocol/bytes.ts";
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
+import { parseChallenge } from "iamreal-protocol/challenge.ts";
+import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { P } from "iamreal-protocol/field.ts";
+import { LINES_PER_FILE, MAX_SEQ, decodeProof, proofLogFileName } from "iamreal-protocol/record.ts";
+import { MAX_DAYS_AHEAD, ROOT_DAYS_BEFORE } from "iamreal-protocol/record-rules.ts";
+import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { type BallotLog, voteScopeMonth } from "./vote-scope.ts";
 
 /** The version tag of the ballot code. */
