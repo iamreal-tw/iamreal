@@ -166,7 +166,7 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [選項] [-face <卡
 
 ## 重算卡面的水啦
 
-每張卡面有一份水啦的紀錄，列出後端收下的、持卡人對這張卡面喊的水啦。全部卡面的水啦的紀錄每天公布一次，同時公布一份數字檔 `likes.json`，寫出每張有水啦的卡面的兩個數字：喊過水啦的卡片數，和最近 30 天內喊過的卡片數（`spec/like.md`「The published like logs」「The like counts file」）。每天公布的是每一份水啦的紀錄的全部內容，不是只有新增的部分。公布在 `https://data.iamreal.tw/likes/`，測試網站的在 `https://test-data.iamreal.tw/likes/`（`docs/api/likes.md`「The like logs and the numbers」）。
+每張卡面有一份水啦的紀錄，列出後端收下的、持卡人對這張卡面喊的水啦。全部卡面的水啦的紀錄每天公布一次，同時公布一份數字檔 `likes.json`，寫出每張有水啦的卡面的兩個數字：喊過水啦的卡片數，和最近 30 天內喊過的卡片數（`spec/like.md`「The published like logs」「The like counts file」）。每天公布的是每一份水啦的紀錄的全部內容，不是只有新增的部分。水啦的紀錄和數字檔公布在 `https://data.iamreal.tw/likes/`，測試網站的水啦的紀錄和數字檔公布在 `https://test-data.iamreal.tw/likes/`（`docs/api/likes.md`「The like logs and the numbers」）。
 
 重算確認的是：拿到同樣的檔和日期，任何人都算出同樣的兩個數字，算進去的每一行都由一張有效的自然人憑證簽過。重算看不出後端有沒有漏收水啦；持卡人能在公布的紀錄裡找自己的那幾行（`spec/like.md`「Counting」）。
 
@@ -193,7 +193,7 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -face blue-magpie -l
 iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/ -likes https://test-data.iamreal.tw/likes/
 ```
 
-檔名每天都相同，後端先寫每張卡面的檔，最後才寫 `likes.json`。下載時剛好碰到後端在公布（台灣時間零點過後），或前一次公布中斷、還沒重做成功，會拿到新的水啦的紀錄和前一天的 `likes.json`，重算的結果就和數字檔不同。每個檔最多被快取 60 秒，剛公布完也可能拿到一新一舊。這時過幾分鐘再下載一次；一直不同，才是公布的檔有問題。
+檔名每天都相同，後端先寫每張卡面的檔，最後才寫 `likes.json`。下載時剛好碰到後端在公布（台灣時間零點過後），或前一次公布中斷、還沒重做成功，會下載到新的水啦的紀錄和前一次公布的 `likes.json`，重算的結果就和數字檔不同。每個檔最多被快取 60 秒，所以剛公布完時，下載到的檔也可能有些是新的內容，有些還是舊的內容。遇到這種情況時，請過幾分鐘再下載一次。`likes.json` 的 `date` 還不是今天時，後端還沒公布成功，要等到它換成今天的日期再重算；後端連續失敗時，每小時重試一次。`date` 已經是今天、過了幾分鐘重算的結果仍然不同，才表示公布的檔可能有問題。
 
 ### 指令怎麼重算
 

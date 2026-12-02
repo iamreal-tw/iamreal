@@ -148,6 +148,11 @@ Submits one like: one card's like of one card face.
   line. The server stores no time with it, and no order among the likes of
   different cards or of different faces. Only likes that passed every check
   above are kept.
+- **While the like logs are being published, which likes came since it
+  began**: they wait for the next date. The list is of the likes' places in
+  the table, without a time or an order. It is emptied when the publication
+  ends well, seconds later, or, if it keeps failing, when the next date's
+  begins. Comparing the files of two dates says the same to anyone.
 - **Nothing in the proof log.** No record, no card state, no page and no
   published file of the proof log changes when a like is kept or refused.
 - **Nothing in the connection log** (ADR-0022). The server writes no
@@ -230,13 +235,16 @@ How to download them and count them again with a program is in
 - **The numbers of `GET /api/v1/faces` are those of the `likes.json`
   published last**, and the response says which date they are of. The
   server gives no number it counted from the likes as they come in.
+- **A publication that is tried again on the same date writes the same
+  bytes**: it is of the likes kept when the first try of that date began. So
+  nobody learns from the files of two tries which likes came between them.
 - **The names of the files do not change from day to day.** The server
   writes the like logs first and `likes.json` last, so while it is
   publishing, and after a publication that broke off until a later try ends
   well, the files of a face with new likes are newer than `likes.json`. A
-  copy taken in that time does not match `likes.json`, nor does one put
-  together from caches, which keep each file for up to 60 seconds. Download
-  it again.
+  copy taken in that time does not match `likes.json`, and one put
+  together from caches, which keep each file for up to 60 seconds, may not
+  either. Download it again once the `date` of `likes.json` is today's.
 - The like log of a face that was unlisted stays published, and its numbers
   stay in `likes.json`; the list of faces gives neither while it is
   unlisted.

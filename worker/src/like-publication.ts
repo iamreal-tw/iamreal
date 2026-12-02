@@ -4,19 +4,26 @@
 // data bucket under `likes/` from the table of likes (like-table.ts), and
 // the numbers of that file kept, which is what the list of faces gives
 // (api.ts, `GET /api/v1/faces`). When it runs is the proof log's object's
-// (proof-log.ts, `#dailyLikes`); the order of the lines, the spelling of the
-// files and the two numbers are protocol/'s.
+// (proof-log.ts, `#dailyLikes`). The two numbers, the like counts file and
+// the files' names are protocol/'s (`countLikes`, `likeCountsFile`,
+// `likeLogFileName`). The order of the lines is the order of the table's
+// key, and the cut into files is made here, as protocol/'s `likeLogFiles`
+// needs the whole like log in memory; cmd/iamreal-verify reads the result
+// (test/like-publication-verify.test.ts).
 //
 // Nothing here reads or writes anything of the proof log, and nothing it
-// writes says in what order the likes of different cards came.
+// writes says in what order the likes of different cards came, beyond the
+// date each was published on.
+import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { type FaceLikes, LIKE_COUNTS_FILE_NAME, type LikeCount, type LikeLogFile, countLikes, likeCountsFile, likeLogFileName } from "iamreal-protocol/like.ts";
 import { type LikeLog, likeScopeFace } from "iamreal-protocol/like-scope.ts";
 import { LINES_PER_FILE } from "iamreal-protocol/record.ts";
-import { CACHE_DAILY, type FileBucket, TYPE_JSON, TYPE_JSON_LINES, writeAndReadBack } from "./proof-log-files.ts";
+import { CACHE_DAILY, DAILY_JSON_LINES, type FileBucket, TYPE_JSON, writeAndReadBack } from "./proof-log-files.ts";
 
 /** The place in the data bucket of the published like logs: `likes.json`, and a directory for each face that has a like (docs/api/card-proof.md, "Public files"). */
 export const LIKE_DIRECTORY = "likes/";
+const COUNTS_KEY = LIKE_DIRECTORY + LIKE_COUNTS_FILE_NAME;
 
 /**
  * like_counts: one row per like log of the last publication, what
@@ -24,13 +31,25 @@ export const LIKE_DIRECTORY = "likes/";
  * (`likes`), its cards and its recent cards, and its files as a JSON array
  * of `{name, sha256}` in name order.
  *
- * likes_published: at most one row, the date of that publication, which is
- * the date of its count (`YYYY-MM-DD`). No row: the like logs were never
- * published.
+ * like_publication: exactly one row (`id` 1).
  *
- * Both are written whole, in one transaction, once `likes.json` is in the
- * bucket (`publishLikes`); nothing else writes them. They came after the
- * other tables, with SCHEMA_VERSION unchanged (proof-log.ts).
+ *   published  the date of the last publication, which is the date of its
+ *              count (`YYYY-MM-DD`); null if there was none
+ *   moment     the date of the publication that has begun and not ended
+ *              well; null if none
+ *   in_bucket  the SHA-256 of the `likes.json` the object last wrote and
+ *              read back, or found in the bucket as its own; null if none
+ *   writing    the SHA-256 of the `likes.json` it last began to write; null
+ *              once it is known to be in the bucket
+ *
+ * likes_waiting: the likes kept since the publication of `moment` began, by
+ * the key of `likes`. They are in none of its files and wait for the next
+ * date. Empty when no publication has begun: kept longer, it would say
+ * which likes came about the same time. While it is there it says what
+ * anyone sees on the next date, by comparing the files of the two dates.
+ *
+ * They came after the other tables, with SCHEMA_VERSION unchanged
+ * (proof-log.ts).
  */
 export const LIKE_PUBLICATION_TABLES = [
   `CREATE TABLE IF NOT EXISTS like_counts (
@@ -40,11 +59,24 @@ export const LIKE_PUBLICATION_TABLES = [
      recent       INTEGER NOT NULL,
      files        TEXT    NOT NULL
    ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS likes_published (
-     id   INTEGER PRIMARY KEY CHECK (id = 1),
-     date TEXT    NOT NULL
+  `CREATE TABLE IF NOT EXISTS like_publication (
+     id        INTEGER PRIMARY KEY CHECK (id = 1),
+     published TEXT,
+     moment    TEXT,
+     in_bucket TEXT,
+     writing   TEXT
    )`,
+  "INSERT OR IGNORE INTO like_publication (id) VALUES (1)",
+  `CREATE TABLE IF NOT EXISTS likes_waiting (
+     scope_string TEXT    NOT NULL,
+     scoped_id    TEXT    NOT NULL,
+     n            INTEGER NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id, n)
+   ) WITHOUT ROWID`,
 ];
+
+/** The likes of the moment of the publication that has begun: those kept and not waiting for the next date. */
+const OF_THE_MOMENT = "NOT EXISTS (SELECT 1 FROM likes_waiting w WHERE w.scope_string = likes.scope_string AND w.scoped_id = likes.scoped_id AND w.n = likes.n)";
 
 /** The numbers of the last publication: its date, or null if there was none, and the two numbers of each like log by its like scope string. A like log without likes is not there. */
 export interface PublishedLikeCounts {
@@ -52,10 +84,12 @@ export interface PublishedLikeCounts {
   readonly counts: Readonly<Record<string, LikeCount>>;
 }
 
+/** The row of `like_publication`. */
+type Publication = { readonly published: string | null; readonly moment: string | null; readonly in_bucket: string | null; readonly writing: string | null };
+const publicationOf = (sql: SqlStorage): Publication => sql.exec<Publication>("SELECT published, moment, in_bucket, writing FROM like_publication WHERE id = 1").one();
+
 /** The date the like logs were last published on, or null. */
-export function likesPublishedOn(sql: SqlStorage): string | null {
-  return sql.exec<{ date: string }>("SELECT date FROM likes_published WHERE id = 1").toArray()[0]?.date ?? null;
-}
+export const likesPublishedOn = (sql: SqlStorage): string | null => publicationOf(sql).published;
 
 /** The numbers of the last publication. */
 export function publishedLikeCounts(sql: SqlStorage): PublishedLikeCounts {
@@ -63,118 +97,98 @@ export function publishedLikeCounts(sql: SqlStorage): PublishedLikeCounts {
   return { date: likesPublishedOn(sql), counts: Object.fromEntries(rows.map((r) => [r.scope_string, { cards: r.cards, recent: r.recent }])) };
 }
 
-/**
- * The likes kept while a publication runs: the object adds each as it keeps
- * it (proof-log.ts, `acceptLike`), and the publication leaves them out of
- * the like log it is writing, so that the log's files and its numbers are of
- * one moment although requests come in between two files. Only in memory,
- * and only while a publication runs: stored, it would say which likes came
- * about the same time.
- */
-export class LikesMeanwhile {
-  readonly #keys = new Set<string>();
-
-  static #key(scopeString: string, scopedId: string, n: number): string {
-    return `${scopeString} ${scopedId} ${n}`;
-  }
-  add(scopeString: string, scopedId: string, n: number): void {
-    this.#keys.add(LikesMeanwhile.#key(scopeString, scopedId, n));
-  }
-  has(scopeString: string, scopedId: string, n: number): boolean {
-    return this.#keys.has(LikesMeanwhile.#key(scopeString, scopedId, n));
-  }
-  get size(): number {
-    return this.#keys.size;
-  }
-  /** Begins the moment of the next like log: whatever was kept before it is in that log. */
-  clear(): void {
-    this.#keys.clear();
-  }
+/** Called in the transaction that keeps a like (proof-log.ts, `acceptLike`): while a publication has begun and not ended well, the like waits for the next date. */
+export function waitIfPublishing(sql: SqlStorage, scopeString: string, scopedId: string, n: number): void {
+  if (publicationOf(sql).moment !== null) sql.exec("INSERT INTO likes_waiting (scope_string, scoped_id, n) VALUES (?, ?, ?)", scopeString, scopedId, n);
 }
 
-/**
- * The data bucket's `likes.json` lists more likes than the object keeps, or
- * is not one: it was written by another object. Nothing is then published.
- */
+/** The data bucket's `likes.json` is not one this object wrote: another object did. Nothing is then published. */
 export class LikeLogsDiffer extends Error {}
 
 /**
  * Publishes the like logs, counted on the date `day`:
  *
- *   1. each face's like log, one face after the other: its numbers, then
+ *   1. the moment of the publication, if this date has none yet;
+ *   2. each face's like log, one face after the other: its numbers, then
  *      its files;
- *   2. `likes.json`, the like counts file of all of them;
- *   3. the numbers, for the list of faces (`publishedLikeCounts`).
+ *   3. `likes.json`, the like counts file of all of them;
+ *   4. the numbers, for the list of faces (`publishedLikeCounts`).
  *
+ * - **One moment for a date.** It is stored, so a publication that failed
+ *   and is tried again on the same date, also by an object that started
+ *   again, is of the same likes and writes the same bytes; the likes kept
+ *   since wait for the next date (`likes_waiting`). With a moment for each
+ *   try, whoever downloaded the files of two tries would know which likes
+ *   came between them, to the minute (ADR-0042 sorts by scoped ID so that
+ *   nobody does). A date that ended without a publication is given up, and
+ *   the next date takes its own moment.
  * - **`likes.json` is last**, so what it says of a like log is already
  *   there. While the files before it are being written, and after a
- *   publication that broke off until the next try ends well, the files of a
- *   face that has new likes are newer than the `likes.json` of the day
- *   before, and counting again finds them different: the names of the files
- *   do not change from day to day (spec/like.md), so they cannot be put in
- *   place all at once.
+ *   publication that broke off until a later try ends well, the files of a
+ *   face that has new likes are newer than the `likes.json` of the
+ *   publication before, and counting again finds them different: the names
+ *   of the files do not change from day to day (spec/like.md), so they
+ *   cannot be put in place all at once.
  * - **A like log that has no new like is not written again**: a kept like is
  *   never changed or taken away, so as many lines as at the last publication
  *   are the same lines. Its numbers are counted again all the same, as its
  *   recent cards change with the date. A like log with a new like is written
- *   whole: the line goes where its scoped ID puts it.
- * - **One moment for each like log** (`LikesMeanwhile`).
+ *   whole: the line goes where its scoped ID puts it. Without a `likes.json`
+ *   in the bucket every like log is written, as somebody emptied `likes/`.
+ * - **A published like is never taken back** (spec/like.md): if the bucket's
+ *   `likes.json` is not one this object wrote (it took the place of another,
+ *   or its storage was put back to an earlier time), it writes nothing and
+ *   throws `LikeLogsDiffer`, until somebody has looked.
  * - **One file in memory at a time**: 1,000 lines, some 20 MB. Before each,
  *   the object takes the requests that came meanwhile, so a submission waits
  *   for one file, not for the whole like log.
- * - **A published like is never taken back** (spec/like.md): an object that
- *   does not keep every like the bucket's `likes.json` lists (one that took
- *   the place of another, with its table empty) writes nothing over it, and
- *   throws `LikeLogsDiffer`, until somebody has looked.
  */
-export async function publishLikes(storage: DurableObjectStorage, bucket: FileBucket, likeLog: LikeLog, day: Day, meanwhile: LikesMeanwhile): Promise<void> {
+export async function publishLikes(storage: DurableObjectStorage, bucket: FileBucket, likeLog: LikeLog, day: Day): Promise<void> {
   const sql = storage.sql;
-  await checkPublished(sql, bucket);
+  storage.transactionSync(() => {
+    if (publicationOf(sql).moment === formatDay(day)) return;
+    sql.exec("DELETE FROM likes_waiting");
+    sql.exec("UPDATE like_publication SET moment = ? WHERE id = 1", formatDay(day));
+  });
+
+  const stored = await bucket.get(COUNTS_KEY);
+  const inBucket = stored === null ? null : await sha256Hex(new Uint8Array(await stored.arrayBuffer()));
+  const own = publicationOf(sql);
+  if (inBucket !== null && inBucket !== own.in_bucket && inBucket !== own.writing) throw new LikeLogsDiffer("the bucket's like counts file is not one this object wrote");
+
   const faces: FaceLikes[] = [];
   for (let scopeString = nextScope(sql, ""); scopeString !== null; scopeString = nextScope(sql, scopeString)) {
     const face = likeScopeFace(likeLog, scopeString);
     if (face === null) throw new Error("likes: a like scope string is not one of this site");
-    // The moment of this like log: nothing waits between these two.
-    meanwhile.clear();
     const { likes, count } = countOf(sql, scopeString, day);
-    const before = sql.exec<{ likes: number; files: string }>("SELECT likes, files FROM like_counts WHERE scope_string = ?", scopeString).toArray()[0];
-    const files = before?.likes === likes ? (JSON.parse(before.files) as LikeLogFile[]) : await writeLikeLog(sql, bucket, `${LIKE_DIRECTORY}${face}/`, scopeString, likes, meanwhile);
+    const before = inBucket === null ? undefined : sql.exec<{ likes: number; files: string }>("SELECT likes, files FROM like_counts WHERE scope_string = ?", scopeString).toArray()[0];
+    const files = before?.likes === likes ? (JSON.parse(before.files) as LikeLogFile[]) : await writeLikeLog(sql, bucket, `${LIKE_DIRECTORY}${face}/`, scopeString, likes);
     faces.push({ scopeString, likes, count, files });
   }
-  await writeAndReadBack(bucket, LIKE_DIRECTORY + LIKE_COUNTS_FILE_NAME, new TextEncoder().encode(likeCountsFile(likeLog, { date: day, faces })), { cacheControl: CACHE_DAILY, contentType: TYPE_JSON });
+
+  const file = new TextEncoder().encode(likeCountsFile(likeLog, { date: day, faces }));
+  // Before it is written: if its answer is lost, the next try finds it in the bucket and knows it for its own.
+  const sha256 = await sha256Hex(file);
+  sql.exec("UPDATE like_publication SET in_bucket = ?, writing = ? WHERE id = 1", inBucket, sha256);
+  await writeAndReadBack(bucket, COUNTS_KEY, file, { cacheControl: CACHE_DAILY, contentType: TYPE_JSON }, { etag: stored?.etag ?? null });
+
   storage.transactionSync(() => {
     sql.exec("DELETE FROM like_counts");
     for (const f of faces) sql.exec("INSERT INTO like_counts (scope_string, likes, cards, recent, files) VALUES (?, ?, ?, ?, ?)", f.scopeString, f.likes, f.count.cards, f.count.recent, JSON.stringify(f.files));
-    sql.exec("INSERT OR REPLACE INTO likes_published (id, date) VALUES (1, ?)", formatDay(day));
+    sql.exec("DELETE FROM likes_waiting");
+    sql.exec("UPDATE like_publication SET published = ?, moment = NULL, in_bucket = ?, writing = NULL WHERE id = 1", formatDay(day), sha256);
   });
 }
 
-/** Throws `LikeLogsDiffer` unless the object keeps at least as many likes of each like log as the bucket's `likes.json` lists, if there is one. */
-async function checkPublished(sql: SqlStorage, bucket: FileBucket): Promise<void> {
-  const stored = await bucket.get(LIKE_DIRECTORY + LIKE_COUNTS_FILE_NAME);
-  if (stored === null) return;
-  const text = await stored.text();
-  let faces: { scope_string: string; likes: number }[];
-  try {
-    faces = (JSON.parse(text) as { faces: { scope_string: string; likes: number }[] }).faces.map(({ scope_string, likes }) => ({ scope_string, likes }));
-  } catch {
-    throw new LikeLogsDiffer("the bucket's like counts file is not one");
-  }
-  for (const face of faces) {
-    const { kept } = sql.exec<{ kept: number }>("SELECT COUNT(*) AS kept FROM likes WHERE scope_string = ?", face.scope_string).one();
-    if (!(kept >= face.likes)) throw new LikeLogsDiffer("the bucket's like counts file lists likes the object does not keep");
-  }
-}
-
-/** The first like scope string after `after` that has a like, in the order of `likes.json`; null for none. */
+/** The first like scope string after `after` that has a like of the moment, in the order of `likes.json`; null for none. */
 function nextScope(sql: SqlStorage, after: string): string | null {
-  return sql.exec<{ scope_string: string }>("SELECT scope_string FROM likes WHERE scope_string > ? ORDER BY scope_string LIMIT 1", after).toArray()[0]?.scope_string ?? null;
+  return sql.exec<{ scope_string: string }>(`SELECT scope_string FROM likes WHERE scope_string > ? AND ${OF_THE_MOMENT} ORDER BY scope_string LIMIT 1`, after).toArray()[0]?.scope_string ?? null;
 }
 
-/** The number of likes of a like log now, and its two numbers on `day`. Every like kept is a valid one (proof-log.ts, `acceptLike`), and stays so (spec/like.md, "Verifying a like"). */
+/** The number of likes of a like log at the moment, and its two numbers on `day`. Every like kept is a valid one (proof-log.ts, `acceptLike`), and stays so (spec/like.md, "Verifying a like"). */
 function countOf(sql: SqlStorage, scopeString: string, day: Day): { likes: number; count: LikeCount } {
   const likes: { scopedId: string; date: Day; valid: true }[] = [];
-  for (const row of sql.exec<{ scoped_id: string; date: string }>("SELECT scoped_id, date FROM likes WHERE scope_string = ?", scopeString)) {
+  for (const row of sql.exec<{ scoped_id: string; date: string }>(`SELECT scoped_id, date FROM likes WHERE scope_string = ? AND ${OF_THE_MOMENT}`, scopeString)) {
     const date = parseDay(row.date);
     if (date === null) throw new Error("likes: a date is not a date");
     likes.push({ scopedId: row.scoped_id, date, valid: true });
@@ -182,24 +196,20 @@ function countOf(sql: SqlStorage, scopeString: string, day: Day): { likes: numbe
   return { likes: likes.length, count: countLikes(likes, day) };
 }
 
-/** Writes the `likes` lines of a like log, without those kept meanwhile, as its files in `directory`, each read back and compared byte for byte. Returns the files, as `likes.json` lists them. */
-async function writeLikeLog(sql: SqlStorage, bucket: FileBucket, directory: string, scopeString: string, likes: number, meanwhile: LikesMeanwhile): Promise<LikeLogFile[]> {
+/** Writes the `likes` lines a like log has at the moment as its files in `directory`, each read back and compared byte for byte. Returns the files, as `likes.json` lists them. */
+async function writeLikeLog(sql: SqlStorage, bucket: FileBucket, directory: string, scopeString: string, likes: number): Promise<LikeLogFile[]> {
   const files: LikeLogFile[] = [];
   let last = { scopedId: "", n: 0 };
   for (let before = 0; before < likes; before += LINES_PER_FILE) {
     await new Promise((resolve) => setTimeout(resolve, 0));
     const lines: string[] = [];
-    const wanted = Math.min(LINES_PER_FILE, likes - before);
-    // As many rows more as may have to be left out.
-    const rows = sql.exec<{ scoped_id: string; n: number; line: string }>("SELECT scoped_id, n, line FROM likes WHERE scope_string = ? AND (scoped_id, n) > (?, ?) ORDER BY scoped_id, n LIMIT ?", scopeString, last.scopedId, last.n, wanted + meanwhile.size);
-    for (const row of rows) {
-      if (lines.length === wanted || meanwhile.has(scopeString, row.scoped_id, row.n)) continue;
+    for (const row of sql.exec<{ scoped_id: string; n: number; line: string }>(`SELECT scoped_id, n, line FROM likes WHERE scope_string = ? AND (scoped_id, n) > (?, ?) AND ${OF_THE_MOMENT} ORDER BY scoped_id, n LIMIT ?`, scopeString, last.scopedId, last.n, LINES_PER_FILE)) {
       lines.push(row.line);
       last = { scopedId: row.scoped_id, n: row.n };
     }
-    if (lines.length !== wanted) throw new Error("the stored likes are fewer than they were counted");
+    if (lines.length !== Math.min(LINES_PER_FILE, likes - before)) throw new Error("the stored likes are not as many as were counted");
     const name = likeLogFileName(before);
-    files.push({ name, sha256: await writeAndReadBack(bucket, directory + name, new TextEncoder().encode(lines.join("")), { cacheControl: CACHE_DAILY, contentType: TYPE_JSON_LINES }) });
+    files.push({ name, sha256: await writeAndReadBack(bucket, directory + name, new TextEncoder().encode(lines.join("")), DAILY_JSON_LINES) });
   }
   return files;
 }

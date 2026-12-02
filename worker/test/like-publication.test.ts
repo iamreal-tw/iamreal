@@ -14,7 +14,7 @@ import { likeScopeOf } from "iamreal-protocol/like-scope.ts";
 import { codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { GOOD_PROOF, circuitOf, freshProofLog, newCard, publishCrl, tw } from "./records.ts";
+import { freshProofLog, likeBody, newCard, publishCrl, tw } from "./records.ts";
 
 let worker: TestWorker;
 let root: string;
@@ -55,8 +55,7 @@ beforeEach(async () => {
 
 /** A like of `card` for `face`, with a new challenge; it is kept. */
 async function like(card: string, face: FaceCode): Promise<void> {
-  const body = { scope_string: likeScopeOf("test", face), scoped_id: card, challenge: await worker.issueChallenge(), issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
-  const res = await worker.fetch("/api/v1/likes", { method: "POST", body: JSON.stringify(body), headers: { "CF-Connecting-IP": IP } });
+  const res = await worker.fetch("/api/v1/likes", { method: "POST", body: JSON.stringify(await likeBody(worker, card, likeScopeOf("test", face), root)), headers: { "CF-Connecting-IP": IP } });
   assert.equal(res.status, 201, await res.text());
 }
 
@@ -247,7 +246,7 @@ describe("what a publication is of", () => {
     await worker.setClock(tw("2026-12-11", "00:00:10"));
     await worker.proofLog.setBucketFault({ key: "likes/likes.json", how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
-    for (const until = Date.now() + 5_000; Date.now() < until && !(await published()).has("blue-magpie/0000000000000000.jsonl"); ) await new Promise((resolve) => setTimeout(resolve, 20));
+    await worker.proofLog.untilWriteWaits();
     await like(a, "blue-magpie");
     await like(c, "blue-magpie");
     assert.ok(!(await published()).has("likes.json"), "the publication is still going on");
@@ -295,7 +294,8 @@ describe("what a publication is of", () => {
     for (const f of old) await worker.putFile(f.key, new TextDecoder().decode(f.bytes), f.cacheControl!, f.contentType!);
     await noon("2026-12-11");
     await worker.proofLog.holdAlarm(true);
-    await like(newCard(), "blue-magpie");
+    // As many likes as the other object had, and one more: it is the file that is another's, not the number.
+    for (let i = 0; i < 3; i++) await like(newCard(), "blue-magpie");
     const lines = worker.logLines().length;
     await midnight("2026-12-12");
     assert.deepEqual((await worker.files("likes/")).map((f) => [f.key, sha256(new TextDecoder().decode(f.bytes))]), old.map((f) => [f.key, sha256(new TextDecoder().decode(f.bytes))]));
@@ -305,18 +305,75 @@ describe("what a publication is of", () => {
     for (const f of old) await worker.deleteFile(f.key);
     await worker.setClock(tw("2026-12-12", "00:01:11"));
     await worker.proofLog.runAlarm();
-    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [1, 1]]);
+    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [3, 3]]);
   });
 
-  test("the bucket took `likes.json` and its answer was lost: the next try writes it again, and the numbers are given then", async () => {
+  test("a publication tried again on the same date, also by an object that started again, is of the moment of the first try: the files do not say which of two likes of different tries came first", async () => {
+    const [early, between, later] = [newCard(), newCard(), newCard()];
+    await like(early, "blue-magpie");
+    await worker.proofLog.setBucketFault({ key: "likes/likes.json", how: "put fails" });
+    await midnight("2026-12-11");
+    const first = await published();
+    assert.deepEqual([...first.keys()], ["blue-magpie/0000000000000000.jsonl"]);
+
+    await worker.setClock(tw("2026-12-11", "00:00:40"));
+    await like(between, "blue-magpie");
+    await like(between, "leopard-cat");
+    await worker.setClock(tw("2026-12-11", "00:01:11"));
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await published(), first, "the second try failed too, and wrote the same file");
+
+    await like(later, "blue-magpie");
+    await worker.proofLog.restart();
+    await worker.proofLog.holdAlarm(true);
+    await worker.setClock(tw("2026-12-11", "00:03:12"));
+    await worker.proofLog.runAlarm();
+    const { "likes.json": counts, ...logs } = Object.fromEntries(await published());
+    assert.deepEqual([logs, counts!.startsWith('{"date":"2026-12-11",')], [Object.fromEntries(first), true]);
+    assert.deepEqual(await numbers(), { date: "2026-12-11", "blue-magpie": [1, 1], "leopard-cat": [0, 0], "black-bear": [0, 0] });
+
+    await midnight("2026-12-12");
+    assert.deepEqual(await numbers(), { date: "2026-12-12", "blue-magpie": [3, 3], "leopard-cat": [1, 1], "black-bear": [0, 0] });
+  });
+
+  test("the bucket took `likes.json` and its answer was lost: the next try writes the same bytes, whatever was liked in between; on the next date it is still the object's own", async () => {
     await like(newCard(), "blue-magpie");
     await worker.proofLog.setBucketFault({ key: "likes/likes.json", how: "put loses its answer" });
     await midnight("2026-12-11");
+    const first = await published();
+    assert.equal(first.size, 2);
     assert.equal((await numbers()).date, null);
-    await worker.proofLog.setBucketFault(null);
+    await like(newCard(), "blue-magpie");
     await worker.setClock(tw("2026-12-11", "00:01:11"));
     await worker.proofLog.runAlarm();
-    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-11", [1, 1]]);
+    assert.deepEqual(await published(), first);
+    assert.equal((await numbers()).date, null, "its answer was lost again");
+
+    await worker.proofLog.setBucketFault(null);
+    await midnight("2026-12-12");
+    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [2, 2]]);
+  });
+
+  test("a date whose publication never ended well: the next date takes a moment of its own, with what came meanwhile", async () => {
+    await like(newCard(), "blue-magpie");
+    await worker.proofLog.setBucketFault({ key: "likes/likes.json", how: "put fails" });
+    await midnight("2026-12-11");
+    await noon("2026-12-11");
+    await like(newCard(), "blue-magpie");
+    await worker.proofLog.setBucketFault(null);
+    await midnight("2026-12-12");
+    assert.deepEqual([(await numbers()).date, (await numbers())["blue-magpie"]], ["2026-12-12", [2, 2]]);
+  });
+
+  test("`likes/` emptied behind the object's back: the next publication writes every like log again, also one without a new like", async () => {
+    await like(newCard(), "blue-magpie");
+    await like(newCard(), "leopard-cat");
+    await midnight("2026-12-11");
+    const before = (await published()).get("blue-magpie/0000000000000000.jsonl");
+    for (const f of await worker.files("likes/")) await worker.deleteFile(f.key);
+    await midnight("2026-12-12");
+    assert.deepEqual([...(await published()).keys()].sort(), ["blue-magpie/0000000000000000.jsonl", "leopard-cat/0000000000000000.jsonl", "likes.json"]);
+    assert.equal((await published()).get("blue-magpie/0000000000000000.jsonl"), before);
   });
 
   test("while the proof log is paused for its rules' version, the like logs are published", async () => {

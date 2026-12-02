@@ -509,6 +509,8 @@ export interface TestWorker {
      * object starts again.
      */
     setBucketFault(fault: BucketFault): Promise<void>;
+    /** Returns once a write is waiting in the fault "put waits" (test build, `GET /__test/proof-log/bucket-fault`); throws after 20 seconds. */
+    untilWriteWaits(): Promise<void>;
   };
   close(): Promise<void>;
 }
@@ -980,6 +982,13 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       async setBucketFault(fault) {
         const res = await server.fetch("/__test/proof-log/bucket-fault", { method: "PUT", body: JSON.stringify(fault) });
         if (res.status !== 204) throw new Error(`setting the bucket's fault: HTTP ${res.status}`);
+      },
+      async untilWriteWaits() {
+        for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 20))) {
+          const res = await server.fetch("/__test/proof-log/bucket-fault");
+          if (((await res.json()) as { waits: boolean }).waits) return;
+        }
+        throw new Error("no write came to the bucket's fault");
       },
       async breakCard(scopedId) {
         const res = await server.fetch("/__test/proof-log/break-card", { method: "POST", body: JSON.stringify({ scope_string: "iamreal-test:public:0__________", scoped_id: scopedId, mend: false }) });

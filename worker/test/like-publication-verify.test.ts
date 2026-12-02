@@ -19,7 +19,7 @@ import { WORKER_DIR } from "./build.ts";
 import { testIssuerSpki } from "./crls.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { GOOD_PROOF, circuitOf, freshProofLog, newCard, publishCrl, tw } from "./records.ts";
+import { freshProofLog, likeBody, newCard, publishCrl, tw } from "./records.ts";
 
 const FACES = ["blue-magpie", "leopard-cat"] as const;
 
@@ -49,9 +49,8 @@ describe("the like logs the back end published, counted again by Go's iamreal-ve
     let sent = 0;
     /** One like, from an address of its own, so that no limit by address is in the way. */
     const like = async (card: string, face: (typeof FACES)[number]): Promise<void> => {
-      const body = { scope_string: likeScopeOf("test", face), scoped_id: card, challenge: await worker.issueChallenge(), issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
       const ip = `198.18.${sent >> 8}.${sent++ & 255}`;
-      const res = await worker.fetch("/api/v1/likes", { method: "POST", body: JSON.stringify(body), headers: { "CF-Connecting-IP": ip } });
+      const res = await worker.fetch("/api/v1/likes", { method: "POST", body: JSON.stringify(await likeBody(worker, card, likeScopeOf("test", face), root)), headers: { "CF-Connecting-IP": ip } });
       assert.equal(res.status, 201, await res.text());
     };
 
@@ -72,9 +71,7 @@ describe("the like logs the back end published, counted again by Go's iamreal-ve
     const first = "likes/blue-magpie/0000000000000000.jsonl";
     await worker.proofLog.setBucketFault({ key: first, how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
-    // Once this file is in the bucket the publication of the like logs, the alarm's last work, is next.
-    for (const until = Date.now() + 20_000; Date.now() < until && (await worker.files("summary/latest.jsonl")).length === 0; ) await new Promise((resolve) => setTimeout(resolve, 20));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     const sorted = [...cards].sort();
     // Cards that liked before, whose new lines would be right after their old ones: in the first file, and among the
     // last lines, which the second file holds and which are read only after these likes are kept.
