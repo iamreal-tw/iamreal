@@ -21,7 +21,7 @@
 
 | 檔案（`checks/src/`） | 規格 | 內容 |
 |---|---|---|
-| `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035）；卡面的代號的格式和每張卡面的水啦場合字串（ADR-0042）：水啦場合字串由格式和卡面的代號決定，一樣不從後端來 |
+| `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035）；卡面的代號的格式，和每張卡面的水啦場合字串（ADR-0042）：水啦場合字串的格式寫死在這裡，卡面的代號由 app 交進來，不合格式的不給字串 |
 | `challenge.rs` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（唯一的寫法、日期是今天）和原因代碼 |
 | `declaration_code.rs` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
 | `like.rs` | `spec/like.md` | 水啦碼的原文和水啦碼；喊一聲水啦之前的檢查：水啦場合字串是這個網站的、題目是唯一的寫法 |
@@ -316,8 +316,8 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `checks/tests/circuit_inputs.rs`（不需要 Barretenberg）：`circuit-inputs.json` 每一案的每一個電路輸入，和預期的公開輸入（匿名編號取標準答案的，它要 Poseidon2）
 - `prover/tests/witness.rs`：`circuit-inputs.json` 每一案的輸入，`web/circuits/` 的電路都解得出見證；改掉任何一項（日期、宣告碼、場合字串、簽章、樹根、路徑、憑證、發證金鑰）就解不出來
 - `prover/tests/proof.rs`：從 C 函式走，算真的證明。`circuit-inputs.json` 的每一案走完四步、拿查現況的請求、算證明：請求的每一個欄位、匿名編號和標準答案相同；證明配上標準答案的 `public_inputs` 驗得過，改掉後五個公開輸入的任何一個就驗不過；設了 `IAMREAL_BB` 時再用 `bb verify` 拿 `verifier/vk/` 的金鑰驗，並執行 Go 的 `go test ./verifier -run TestDeviceCoreRequests`（`verifier/device_core_test.go`），它把每個請求當成一筆紀錄，照 `spec/proof-verification.md` 重建公開輸入來驗。少任何一步、檔案的雜湊不對、簽章不是這張卡片對這份清單和這個題目簽的、題目不是 session 收下的那一個、題目的日期上檢查不成立，都拿不到證明。題目算過宣告的證明之後，也拿不到一聲水啦的證明；宣告的證明配上水啦場合字串和水啦碼的公開輸入驗不過。算證明時 stderr 沒有任何輸出；Barretenberg 的執行緒數在算完之後等於核心數。帳號和題目取自 `declaration-code.json` 裡宣告碼相同的那一案
-- `checks/tests/like.rs`（不需要 Barretenberg）：`scope.json` 的 `faces`（合格式的代號在兩種水啦紀錄下都有水啦場合字串、讀回來是同一個代號，不合的都沒有）、`like_scopes`（收的水啦場合字串、它的代號和打包值；不收的每一種；沒有證明紀錄收水啦場合字串，另一種水啦紀錄也不收）；`like.json` 的 `codes`（原文、SHA-256、水啦碼、打包值，裝置算出的也相同）、`declaration_codes`（同樣的場合字串和題目算出的宣告碼都不是水啦碼，第一個字元就不同）；喊一聲水啦之前的檢查（沒有月份：任何日期的題目都可以）
-- `prover/tests/like.rs`：從 C 函式走，算真的證明。`idc_like_scope_string` 對 `scope.json` 每一個收的水啦場合字串，不合格式的代號是 `IDC_ERR_INPUT`；`idc_like_code` 對 `like.json` 的每一案；`like-inputs.json` 的每一案（兩種電路各一）走完四步、收下題目、算一聲水啦的證明：七個欄位和標準答案相同，`circuit` 是驗證金鑰的 SHA-256，證明配上標準答案的 `public_inputs`（第一段字是水啦場合字串、第二段是水啦碼）用過卡的驗證金鑰驗得過，改掉後五個公開輸入的任何一個就驗不過，換成證明紀錄的場合字串和宣告碼也驗不過，設了 `IAMREAL_BB` 時再用 `bb verify` 驗；同一個題目不再算第二聲水啦，也不算宣告的證明。沒有通過四步、題目不是收下的那一個、別張卡面的或另一個網站的水啦場合字串、不合格式的代號、證明紀錄的場合字串、簽章對調、別張卡片的簽章，都拿不到證明，題目也不算用掉。`like-inputs.json` 由 `web/test/generate/like-inputs.ts` 產生，產生時 `noir_js` 已經確認電路收它的每一案
+- `checks/tests/like.rs`（不需要 Barretenberg）：`scope.json` 的 `faces`（符合格式的代號在兩種水啦紀錄下都有水啦場合字串、讀回來是同一個代號，不合的都沒有）、`like_scopes`（收的水啦場合字串、它的代號和打包值；不收的每一種；沒有證明紀錄收水啦場合字串，另一種水啦紀錄也不收）；`like.json` 的 `codes`（原文、SHA-256、水啦碼、打包值，裝置算出的也相同）、`declaration_codes`（同樣的場合字串和題目算出的宣告碼都不是水啦碼，第一個字元就不同）；喊一聲水啦之前的檢查（沒有月份：任何日期的題目都可以）
+- `prover/tests/like.rs`：從 C 函式走，算真的證明。`idc_like_scope_string` 對 `scope.json` 每一個收的水啦場合字串，不合格式的代號是 `IDC_ERR_INPUT`；`idc_like_code` 對 `like.json` 的每一案；`like-inputs.json` 的每一案（兩種電路各一）走完四步、收下題目、算一聲水啦的證明：一共七個欄位，其中五個和標準答案相同，`circuit` 是驗證金鑰的 SHA-256，證明配上標準答案的 `public_inputs`（第一段字是水啦場合字串、第二段是水啦碼）用過卡的驗證金鑰驗得過，改掉後五個公開輸入的任何一個就驗不過，換成證明紀錄的場合字串和宣告碼也驗不過，設了 `IAMREAL_BB` 時再用 `bb verify` 驗；同一個題目不再算第二聲水啦，也不算宣告的證明。沒有通過四步、題目不是收下的那一個、別張卡面的或另一個網站的水啦場合字串、不合格式的代號、證明紀錄的場合字串、簽章對調、別張卡片的簽章，都拿不到證明，題目也不算用掉。`like-inputs.json` 由 `web/test/generate/like-inputs.ts` 產生，產生時 `noir_js` 已經確認電路收它的每一案
 - `prover/tests/c_link.rs`：用 `cargo build` 編出靜態函式庫，拿 `include/iamreal_device_core.h` 編 `prover/tests/smoke.c`、連結、執行。標頭檔和函式庫對不上、函式庫裡沒有對外的函式時，這一個會失敗
 
 ## 連結 Barretenberg 時要注意的
