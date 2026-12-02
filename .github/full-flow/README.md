@@ -161,6 +161,7 @@ log 的內容、截圖、環境變數都不寫到 GitHub。
 
 - 有這個程式庫寫入權限的帳號都能寫 commit status（「Users with push access in a repository can create commit statuses for a given SHA」，[Create a commit status](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)）。這個檢查防的是把沒有跑過完整流程的提交上傳給測試者，不防有寫入權限的人自己寫一筆 `success`
 - 維護者的電腦沒有開機、或排程停用時，`main` 的提交不會有結果
+- 中途停止腳本（`kill`）時，正在跑的那一步和腳本啟動的模擬器不會跟著停，要另外停止；這一次不會寫 status，下一次排程重跑同一個提交
 - 腳本只記錄哪一步失敗。失敗的原因要到維護者的電腦上讀 log
 
 ## 測試
