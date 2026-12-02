@@ -13,7 +13,7 @@ struct FaceList: Equatable {
         var credit: String
         /// Where the credit leads, an `https:` address; nil when it leads nowhere.
         var creditURL: URL?
-        /// The path on the site of the face's thumbnail, `/faces/<SHA-256>.360.png`.
+        /// The path on the site of the face's thumbnail, `/face-img/<SHA-256>.360.png`.
         var thumbnail: String
     }
 
@@ -39,11 +39,12 @@ struct FaceList: Equatable {
         (1...40).contains(code.utf8.count) && code.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
     }
 
-    /// A thumbnail's path as the server gives one: `/faces/`, a SHA-256 in
-    /// lowercase hex, `.360.png`. Nothing else is fetched from the site.
+    /// A thumbnail's path as the server gives one: `/face-img/` (until #810,
+    /// `/faces/`), a SHA-256 in lowercase hex, `.360.png`. Nothing else is
+    /// fetched from the site.
     static func isThumbnail(_ path: String) -> Bool {
-        guard path.hasPrefix("/faces/"), path.hasSuffix(".360.png") else { return false }
-        let hash = path.dropFirst("/faces/".count).dropLast(".360.png".count)
+        guard let prefix = ["/face-img/", "/faces/"].first(where: path.hasPrefix), path.hasSuffix(".360.png") else { return false }
+        let hash = path.dropFirst(prefix.count).dropLast(".360.png".count)
         return hash.utf8.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 

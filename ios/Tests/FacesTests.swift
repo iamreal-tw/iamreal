@@ -18,7 +18,7 @@ final class FacesTests: XCTestCase {
         screens = Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw")
     }
 
-    private static let thumb = { (n: Character) in "/faces/\(String(repeating: n, count: 64)).360.png" }
+    private static let thumb = { (n: Character) in "/face-img/\(String(repeating: n, count: 64)).360.png" }
 
     /// Three faces, two categories (one face in both), a row of two; and what the app cannot show, left out.
     static let listBody = Data(#"""
@@ -49,6 +49,8 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(list.row, ["glass-night", "black-bear"])
         XCTAssertNil(FaceList(Data("[]".utf8)))
         XCTAssertFalse(FaceList.isThumbnail("/faces/../api/v1/x.360.png"))
+        XCTAssertTrue(FaceList.isThumbnail("/faces/\(String(repeating: "a", count: 64)).360.png"), "the path before #810")
+        XCTAssertFalse(FaceList.isThumbnail("/face-img/\(String(repeating: "a", count: 64)).png"), "the face's picture, not its thumbnail")
         // A credit leads only to an https: address.
         XCTAssertEqual(list.face("glass-white")?.creditURL, URL(string: "https://example.com/glass"))
         XCTAssertNil(list.face("glass-night")?.creditURL)
