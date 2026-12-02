@@ -3,6 +3,8 @@
 // deployed Worker must not have. Never in the deployed build
 // (test/bundle.test.ts).
 //
+// - Every request's body is read to the end before the Worker gets the
+//   request (`withWholeBody`).
 // - The clock, and the environment's settings. The settings a test replaces
 //   are kept here, in memory, and laid over the environment the Worker and
 //   the object are given. wrangler.jsonc is not touched: the deployed
@@ -712,6 +714,19 @@ const testProofLogOf = (env: Env): DurableObjectStub<ProofLog> => proofLogOf(env
 const json = (value: unknown, status = 200): Response => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 const done = (): Response => new Response(null, { status: 204 });
 
+/**
+ * The request with its body already read to the end. Wrangler's test harness
+ * has a proxy in front of the local workerd, and the two speak HTTP on
+ * connections that are used again. When the Worker answers without having
+ * read a body, workerd may close that connection: the answer is then cut
+ * short, or the next request on the connection fails, "Network connection
+ * lost", a 500 that is not the Worker's (issue #841). The Worker itself still
+ * reads as much of the body as it does when deployed.
+ */
+async function withWholeBody<R extends Request>(request: R): Promise<R> {
+  return request.body === null ? request : (new Request(request, { body: await request.arrayBuffer() }) as R);
+}
+
 export default {
   ...worker,
   /**
@@ -825,7 +840,8 @@ export default {
    *
    * Anything else is the Worker's.
    */
-  async fetch(request, deployedEnv, ctx): Promise<Response> {
+  async fetch(incoming, deployedEnv, ctx): Promise<Response> {
+    const request = await withWholeBody(incoming);
     const { pathname } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
     if (route === "GET /__test/seen") return json(seen.splice(0));
