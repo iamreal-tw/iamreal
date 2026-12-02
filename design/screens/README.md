@@ -116,7 +116,10 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 |---|---|---|
 | `app-reminder-2-schedule-phone.png` | 提醒的間隔和時刻 | 實作版（iOS） |
 | `app-reminder-3-notification-phone.png` | 提醒的通知（示意，不是系統的實際畫面） | 定稿版 |
-| `app-reminder-4-from-notification-phone.png` | 從通知點進來的第 1 步 | 實作版（iOS） |
+| `app-home-intro-phone.png` | 主畫面，還沒有島民證明 | 實作版（iOS） |
+| `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
+| `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
+| `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
 | `app-settings-phone.png` | 設定，提醒開著 | 實作版（iOS） |
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
 | `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |

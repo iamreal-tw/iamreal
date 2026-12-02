@@ -48,6 +48,10 @@ struct Screen: Equatable {
     /// On the right of the header: the settings (steps 1 and 8).
     var settings: Button?
 
+    /// The home screen, in the place of step 1 (#736, 定了的, 2 to 4): what
+    /// it shows above the buttons and under them. Nil on every other screen.
+    var home: Home?
+
     /// Step 4 after "改成別的帳號" or "修改帳號清單": another page under
     /// the same title as what the card declares. Nil for the others.
     var accountsMode: Screens.AccountsMode?
@@ -66,14 +70,87 @@ struct Screen: Equatable {
     var page: Page {
         var title = ""
         for case .title(let text) in blocks { title = text; break }
+        switch home {
+        case .intro(let intro): title = intro.title
+        case .kept: title = "kept"
+        case nil: break
+        }
         return Page(step: step, inSteps: inSteps, title: title, accountsMode: accountsMode)
     }
 
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + under.flatMap(\.texts) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
     }
+}
+
+/// The home screen (#736, 定了的, 2 to 4; design/copy/app.md, 主畫面): the
+/// introduction while no island proof is kept, the card when one is.
+enum Home: Equatable {
+    case intro(HomeIntro)
+    case kept(HomeKept)
+
+    /// The words above the screen's blocks, in their order.
+    var texts: [String] {
+        switch self {
+        case .intro(let intro): return [intro.picture.description, intro.title, intro.lead, intro.needs] + intro.needed
+        case .kept(let kept): return [kept.card.spoken ?? kept.card.label, kept.checked]
+        }
+    }
+
+    /// The rows under the buttons, in their order: each label, and the value after it.
+    var rowTexts: [String] {
+        guard case .kept(let kept) = self else { return [] }
+        return kept.rows.flatMap { [$0.button.label] + ($0.value.map { [$0] } ?? []) }
+    }
+}
+
+/// The picture at the top of the introduction: a sketch of a profile on
+/// Threads, whose link leads down to an island proof card (design/copy/
+/// home.md, 第一屏, the same picture). Fixed examples, the same whoever looks.
+struct IntroPicture: Equatable {
+    /// What VoiceOver reads in the place of the whole picture.
+    var description: String
+    /// The words on the sketch of the profile: what it is, the account, the link.
+    var profile: String
+    var account: String
+    var link: String
+}
+
+/// The home screen with no island proof kept: the introduction. Its button
+/// is the screen's `buttons`, its questions the screen's `under`.
+struct HomeIntro: Equatable {
+    var picture: IntroPicture
+    var title: String
+    var lead: String
+    /// "你需要" and what is needed.
+    var needs: String
+    var needed: [String]
+}
+
+/// The home screen with an island proof kept: the card, how long ago it
+/// was last checked, and under the buttons the other things to do.
+struct HomeKept: Equatable {
+    /// The card's image as the server drew it, a PNG; none until it came.
+    /// Pressed, the card's page opens (`card.action`).
+    var image: Data?
+    var card: Button
+    var checked: String
+    /// More than the three months recommended: the line is amber.
+    var stale: Bool
+    var rows: [HomeRow]
+    /// The service's name, which the card drawn until the image came has under the mark.
+    var name: String
+    /// The name of the action that does what pulling down does, for VoiceOver: one cannot pull down with it.
+    var refresh: String
+}
+
+/// One row under the home screen's buttons: what it does, and on the
+/// right what it is set to (the reminder's next day).
+struct HomeRow: Equatable {
+    var button: Button
+    var value: String?
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
@@ -345,6 +422,8 @@ enum Action: Equatable {
     case openProfile(String)
     /// The platform's composer, the sentence and the card's page filled in.
     case shareOn(String)
+    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept.
+    case hangKept
     /// The system's share sheet, with the sentence and the card's page.
     case share
     /// The page of the account typed on a platform.

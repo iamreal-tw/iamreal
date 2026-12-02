@@ -53,7 +53,7 @@ describe("a permit, and choosing a face with it", () => {
     const chosen = await choose(card, answer.face_permit, "black-bear");
     assert.deepEqual(chosen, { status: 200, body: { card_image_version: versionOf("black-bear", "alice", "2026-11-20", answer.ordinal) } });
     const { page } = await getPage(worker, `/p/${shortOf(card)}`);
-    assert.ok(page.includes(`<img class="face" src="/faces/${darkSha}.png" alt="">`));
+    assert.ok(page.includes(`<img class="face" src="/face-img/${darkSha}.png" alt="">`));
     assert.ok(page.includes(`card.png?v=${chosen.body.card_image_version}`));
     // The link preview at that version is drawn with the picture: its largest spot, at the right of the card (test/faces.test.ts).
     const preview = await worker.fetch(`/p/${shortOf(card)}/card.png?v=${chosen.body.card_image_version}`);
@@ -90,7 +90,7 @@ describe("a permit, and choosing a face with it", () => {
     await worker.proofLog.runAlarm();
     assert.deepEqual((await worker.proofLog.facePermits()).filter((p) => p.scoped_id === card), []);
     assert.deepEqual(await choose(card, second.face_permit, "sika-deer"), refused("permit_expired"));
-    assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/faces/${darkSha}.png`), "the face chosen before it expired stays");
+    assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/face-img/${darkSha}.png`), "the face chosen before it expired stays");
   });
 
   test("a card that withdraws every account gets no permit, and the one it had is of no use", async () => {
@@ -146,7 +146,7 @@ describe("a permit, and choosing a face with it", () => {
     }
     assert.equal((await worker.proofLog.rebuildStatus())!.status, "swapped");
     await worker.proofLog.holdAlarm(false);
-    assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/faces/${darkSha}.png`));
+    assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/face-img/${darkSha}.png`));
   });
 
   test("unlisted, the card that chose the face is drawn with the default one; listed again, with the face", async () => {
@@ -156,7 +156,7 @@ describe("a permit, and choosing a face with it", () => {
     const checked = "2026-11-22";
     assert.equal(await worker.faces.unlist("black-bear"), "done");
     const off = (await getPage(worker, `/p/${shortOf(card)}`)).page;
-    assert.ok(!off.includes(`/faces/${darkSha}.png`) && off.includes(`card.png?v=${versionOf("island", "frank", checked, answer.ordinal)}`));
+    assert.ok(!off.includes(`/face-img/${darkSha}.png`) && off.includes(`card.png?v=${versionOf("island", "frank", checked, answer.ordinal)}`));
     assert.deepEqual(await choose(card, answer.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "nor can it be chosen while it is unlisted");
     assert.equal(await worker.faces.relist("black-bear"), "done");
     assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`card.png?v=${versionOf("black-bear", "frank", checked, answer.ordinal)}`));

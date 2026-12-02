@@ -236,6 +236,8 @@ struct ScheduleView: View {
 struct SettingsView: View {
     @ObservedObject var pages: ReminderPages
     var unscrolled = false
+    /// 讓這支手機忘記這張島民證明 was pressed: its question is up.
+    @State private var asking = false
 
     var body: some View {
         let screen = pages.settings
@@ -261,6 +263,21 @@ struct SettingsView: View {
             Text(screen.title).font(Theme.display(Theme.sizeTitle)).foregroundColor(Theme.ink.color)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 28)
+
+            if let proof = screen.proof {
+                // The island proof kept (#736, 定了的, 8): two card proofs, and forgetting it, which asks first.
+                Parts.label(proof.title).padding(.top, 28)
+                Divider().overlay(Theme.line.color)
+                chevronRow(proof.switchAccount) { pages.changeKeptProof() }
+                chevronRow(proof.withdraw) { pages.changeKeptProof() }
+                chevronRow(proof.forget) { asking = true }
+                    .alert(proof.forgetAsk, isPresented: $asking) {
+                        SwiftUI.Button(proof.forgetConfirm, role: .destructive) { pages.forgetKeptProof() }
+                        SwiftUI.Button(proof.forgetCancel, role: .cancel) {}
+                    } message: {
+                        Text(proof.forgetWhat)
+                    }
+            }
 
             Parts.label(screen.reminder).padding(.top, 28)
             Divider().overlay(Theme.line.color)
@@ -291,20 +308,25 @@ struct SettingsView: View {
                 }
             }
             ForEach(Array(screen.links.enumerated()), id: \.offset) { _, link in
-                Parts.row {
-                    SwiftUI.Button { pages.open(link.opens) } label: {
-                        HStack {
-                            Text(link.label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute.color)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                }
+                chevronRow(link.label) { pages.open(link.opens) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter.value)
         .padding(.bottom, 48)
+    }
+
+    /// A row that opens something: its words, and a chevron on the right.
+    private func chevronRow(_ label: String, action: @escaping () -> Void) -> some View {
+        Parts.row {
+            SwiftUI.Button(action: action) {
+                HStack {
+                    Text(label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute.color)
+                }
+                .contentShape(Rectangle())
+            }
+        }
     }
 }
