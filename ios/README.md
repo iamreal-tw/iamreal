@@ -179,6 +179,7 @@ app 算證明要的檔案都在安裝檔裡，執行時不下載（ADR-0035）�
 | `GenRyuMin2TW-B.otf` | `design/fonts/GenRyuMin2TW-B.otf`：標題用的源流明體 TW 的子集 |
 | `hang.json` | `design/motion/hang.json`：第 6 步示範的時間表，和網頁、Android 讀的是同一個檔，app 沒有另外抄一份 |
 | `sense.json` | `design/motion/sense.json`：第 2 步示範的時間表（app 用其中 iPhone 的那一組） |
+| `proof-og-image.png` | `design/screens/proof-og-image.png`：島民證明頁的連結預覽圖的例子，主畫面介紹的圖裡的那張卡。Xcode 打包時會重新壓縮 PNG，所以 `check-app.sh` 不逐位元組核對它，`Tests/BuildTests.swift` 改核對兩邊解開的像素 |
 | `PrivacyInfo.xcprivacy` | `App/PrivacyInfo.xcprivacy`：privacy manifest（下面「privacy manifest」） |
 
 Xcode 專案直接引用這些位置，不另存一份。核心在用之前還會自己核對電路檔、驗證金鑰、參數檔的 SHA-256（`idc_session_check_artifacts`，算證明時再核對一次）。

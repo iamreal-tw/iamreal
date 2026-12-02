@@ -46,7 +46,7 @@ export interface Entry {
   readonly ip: string | null;
   readonly country: string | null;
   readonly asn: number | null;
-  /** Absent from the entry of a ballot (connection-log.ts, ballotEntryOf), which has neither `seq` nor `body` either. */
+  /** Absent from the entry of a like (connection-log.ts, likeEntryOf), which has neither `seq` nor `body` either. */
   readonly device_id?: string | null;
   readonly seq?: number;
   readonly error?: string;
@@ -66,7 +66,7 @@ export interface Query {
   /** Times as `Date.parse` reads an ISO time with its zone: entries at or after `after`, before `before`. */
   readonly after?: string;
   readonly before?: string;
-  /** `accepted` (it became a record, or a ballot that was kept), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
+  /** `accepted` (it became a record, or a like that was kept), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
   readonly result?: string;
   readonly ip?: string;
   readonly device?: string;

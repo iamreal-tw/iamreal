@@ -11,6 +11,7 @@
 | `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式；`ballots/` 由 `generate-ballots.go` 產生，證明同樣由 `make-proofs.mjs` 產生 |
 | `ballots/` | 另一份資料：合成的一份全部選票（測試的投票場合 2026-12），四張票都帶真的證明，給 `ballots_e2e_test.go` 用；它自己的拋棄式金鑰和清冊存檔，見下面「卡面票選」 |
 | `card-proofs/` | 另一份資料：十三次過卡的請求，每一次都帶真的證明，給 `worker/` 從題目走到證明紀錄的測試（`worker/test/records-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
+| `like-proofs/` | 另一份資料：四聲水啦的請求，每一聲都帶真的證明，加上一份簽了宣告碼、不是水啦的證明，給 `worker/` 收水啦的測試（`worker/test/likes-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
 
 ## 存檔
 
