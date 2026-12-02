@@ -21,10 +21,10 @@
 // brought a ballot. What the back end does not keep is not what it could
 // not have kept: it reads the ballot and the request together when one
 // comes in (ADR-0042, Consequences).
-import { type Ballot, ballotLine, readBallotLine } from "iamreal-protocol/ballot.ts";
+import { type Ballot, ballotLine, readBallotLine } from "./ballot.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type BallotLog, isVoteMonth, voteScopeOf } from "iamreal-protocol/vote-scope.ts";
+import { type BallotLog, isVoteMonth, voteScopeOf } from "./vote-scope.ts";
 
 /**
  * ballots: one row per ballot kept. `scope_string` is its vote scope

@@ -71,46 +71,68 @@ Retiring the scope voids the slots of every platform together (ADR-0017):
 the new version gives every card a new scoped ID, and every cardholder
 declares again on every platform. One platform cannot start over by itself.
 
-## Vote scopes
+## Like scopes
 
-The vote on card faces has one scope a month (ADR-0042). A ballot is made
-like a card proof, with the vote scope string as the first message the card
-signs ([`ballot.md`](ballot.md)).
+A card face has one like scope (ADR-0042). A like is made like a card proof,
+with the like scope string as the first message the card signs
+([`like.md`](like.md)).
 
 ```
-vote_scope_string = name ":faces-" YYYY "-" MM ":0" padding      (exactly 31 bytes)
+like_scope_string = name ":like-" face ":0" padding      (exactly 31 bytes)
 name              = "iamreal" | "iamreal-test"
-YYYY "-" MM       = a month from 2026-12 to 2049-12, MM from 01 to 12
-padding           = "_", up to 31 bytes in total
+padding           = zero or more "_", up to 31 bytes in total
 ```
 
-| Ballot logs | Vote scope string of 2026-12 |
+| Like logs | Like scope string of the face `blue-magpie` |
 |---|---|
-| Production | `iamreal:faces-2026-12:0________` |
-| Test | `iamreal-test:faces-2026-12:0___` |
+| Production | `iamreal:like-blue-magpie:0_____` |
+| Test | `iamreal-test:like-blue-magpie:0` |
 
 - **These are not scopes of a proof log.** The tables of "Accepted scopes"
-  do not list them, so a record in a vote scope string makes its line
-  malformed, in the production log and in a test log. Ballots are kept in
-  ballot logs, one per vote scope ([`ballot.md`](ballot.md)); nothing about
-  a vote is written to a proof log, and someone re-verifying a proof log
-  needs nothing of this section.
-- **One scope a month.** The month is the one in Taiwan. A card's scoped ID
-  in the vote scope of one month is unrelated to its scoped ID in the public
-  proof log and to its scoped ID in any other month
-  ([`scoped-id.md`](scoped-id.md)): a ballot cannot be matched with the
-  card's record, or with the same card's ballot of another month.
-- **The range says what is voted on**, `faces`, and the month. A second kind
-  of vote in the same month gets a range of its own.
-- **Every month from 2026-12 has its vote scope string**, the one the
-  format above gives for it: each month one more is in use, and none is
-  ever removed or respelled (ADR-0042). The table above writes out the
-  first month only. The last is 2049-12, the last month a challenge can be
-  dated in ([`challenge.md`](challenge.md)).
-- A production ballot log holds only ballots in `iamreal:…`, a test ballot
-  log only ballots in `iamreal-test:…`, and each ballot log only the ballots
-  of its one month.
-- In the proof a vote scope string is `scope_packed`, packed as below.
+  do not list them, so a record in a like scope string makes its line
+  malformed, in the production log and in a test log. Likes are kept in
+  like logs, one per like scope ([`like.md`](like.md)); nothing about a like
+  is written to a proof log, and someone re-verifying a proof log needs
+  nothing of this section.
+- **One scope for each card face.** A card's scoped ID in the like scope of
+  one face is unrelated to its scoped ID in the public proof log and to its
+  scoped ID in the like scope of any other face
+  ([`scoped-id.md`](scoped-id.md)): a like cannot be matched with the card's
+  record, or with the same card's like of another face.
+- **The range says what the statement is**, `like`, and the face. Another
+  kind of statement about the same face gets a range of its own; with the
+  same range its scoped IDs would be the same, and the two could be matched.
+- **Every face ID has its like scope string**, the one the format above
+  gives for it. This document does not list them one by one, and does not
+  read the list of card faces: which faces are listed is for the server
+  ([`like.md`](like.md)). A like scope string, once a card has signed it,
+  never changes: a face keeps its ID, and an ID that was used is not given
+  to another face (ADR-0042).
+- **There is no date in a like scope string.** The date of a like is the
+  date of its challenge ([`challenge.md`](challenge.md)).
+- A production like log holds only likes in `iamreal:…`, a test like log
+  only likes in `iamreal-test:…`, and each like log only the likes of its
+  one face.
+- In the proof a like scope string is `scope_packed`, packed as below.
+
+### Face ID
+
+The ID of a card face. This is the one place its format is written; every
+other document refers here.
+
+```
+face = 1 to 11 characters of a-z, 0-9, "-";
+       the first and the last character are a-z or 0-9
+```
+
+So `a`, `face-2` and `blue-magpie` are face IDs, and `-`, `-a`, `a-`, `A`
+and `blue-magpies` (12 characters) are not. A face ID contains no `:`, no
+`_`, no `"`, no `\` and no line feed: the like scope string splits back
+into its parts in only one way, and the like's line relies on that.
+
+11 is what fits: `iamreal-test:like-` and `:0` take 20 of the 31 bytes, so a
+test like scope string with a face ID of 11 characters has no padding. The
+production name is shorter; the limit is the same for both.
 
 ## Platforms
 
@@ -248,9 +270,10 @@ bound to the proof only through the declaration code.
 
 [`vectors/scope.json`](vectors/scope.json): the accepted scope strings with
 their packed values; strings that are not accepted, with the reason, among
-them vote scope strings; `vote_scopes`, the vote scope strings each kind of
-ballot log accepts, with their month and packed value, and strings it does
-not accept;
+them like scope strings; `faces`, face IDs in the format and not, with the
+reason; `like_scopes`, the like scope strings each kind of like log
+accepts, with their face ID and packed value, and strings it does not
+accept;
 platform IDs accepted and not accepted by each proof log, the accepted ones
 with their display name and `username` format; usernames valid and
 invalid for the format of each platform.
