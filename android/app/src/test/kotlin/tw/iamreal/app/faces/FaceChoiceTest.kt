@@ -145,6 +145,18 @@ class FaceChoiceTest {
     }
 
     @Test
+    fun `letting go of the face picked, the card as it is, nothing asked and nothing chosen`() {
+        val c = choice()
+        c.pick("black-bear")
+        val before = server.asked.size
+        c.letGo()
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
+        assertEquals(before, server.asked.size)
+        assertEquals(Chosen.NothingPicked, c.choose())
+    }
+
+    @Test
     fun `a face picked clears the sentence of the last choosing`() {
         server.chooseFails = ServerException("network", 0, null)
         val c = choice()

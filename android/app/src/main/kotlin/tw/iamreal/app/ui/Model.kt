@@ -1140,10 +1140,15 @@ internal class Model(
         })
     }
 
-    /** 上一步 of the page of faces: back to 你的島民證明, or to the home screen. */
+    /**
+     * 上一步 of the page of faces: back to 你的島民證明, the face picked there let go of (card-proof.md, "你的島民證明和卡面"),
+     * or to the home screen.
+     */
     fun closeFaces() {
         facesPage = false
-        if (step == Step.BEFORE) show(null)
+        if (step == Step.BEFORE) return show(null)
+        val c = faceChoice ?: return
+        withFaces(c, run = { c.letGo() })
     }
 
     /**

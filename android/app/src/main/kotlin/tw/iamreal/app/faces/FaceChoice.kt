@@ -122,6 +122,11 @@ class FaceChoice(
         state = state.copy(picked = code, pickedImage = image, failed = null)
     }
 
+    /** The face picked let go of (上一步 of the page of faces): the card as it is, asked of no one. */
+    fun letGo() {
+        state = state.copy(picked = null, pickedImage = null)
+    }
+
     /** The face picked chosen for the card, if one is picked: once. Not chosen, the card as it was, and why. */
     fun choose(): Chosen {
         val code = state.picked ?: return Chosen.NothingPicked
