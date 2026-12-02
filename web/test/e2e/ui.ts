@@ -1391,10 +1391,12 @@ async function chooseFaces(): Promise<void> {
   check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
   check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: 上一步 and 用這一張 ${JSON.stringify(page1.buttons)}`);
   check((await faceShown()).face === "black-bear", `${label}: the page of faces shows the face picked`);
+  // The faces of a category in the server's order.
+  const facesOf = (code: string): string => listed.categories.find((c) => c.code === code)!.faces.join();
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
-  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === "black-bear" || null`, `${label}: ${CATEGORIES[1][1]}`, 5_000);
+  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[1][0]))} || null`, `${label}: ${CATEGORIES[1][1]}`, 5_000);
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
-  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === "glass-night,glass-white" || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
+  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[0][0]))} || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
   await pickFace("glass-night", `${label}, the page of faces`);
   await screenshot("first-6-faces");
@@ -1428,7 +1430,8 @@ async function chooseFaces(): Promise<void> {
 
 /** A face of the row picked and left: 下一步 chooses it (DoneExpected.chosenOnNext). */
 async function pickForNext(): Promise<void> {
-  await pickFace("glass-night", "a face picked for 下一步");
+  // One of the row (ROW), not the card's face now.
+  await pickFace("black-bear", "a face picked for 下一步");
 }
 
 /** The permit is over (the server says permit_expired): faces.expired, the card as it is; 下一步 again goes on. */
@@ -2728,7 +2731,8 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   check((await page.text("[data-step=\"done\"] h1")) === "恭喜你完成島民證明", "the last step: 恭喜你完成島民證明");
   const invite = await page.text("[data-invite]");
   check(/^這是第 [1-9][0-9,]* 張島民證明，感謝你的參與。越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。$/.test(invite), `the last step: "${invite}"`);
-  check((await page.text()).includes("越久沒更新島民證明，說服力越低。每次更新，島民證明上的日期就會變成今天。"), "the last step: why come back");
+  // Why come back is on your island proof now (card-proof.md, the section on your island proof and the faces).
+  check(!(await page.text()).includes("越久沒更新島民證明，說服力越低。每次更新，島民證明上的日期就會變成今天。"), "the last step: why come back is not here");
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {
@@ -2749,7 +2753,7 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: pickForNext, chosenOnNext: "glass-night" });
+  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, title: C.done.refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: pickForNext, chosenOnNext: "black-bear" });
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {
@@ -3132,10 +3136,12 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
     .filter((r) => !popups.has(r.sessionId) && !r.url.startsWith("about:") && new URL(r.url).origin === PAGE_ORIGIN)
     .map((r) => new URL(r.url).pathname)
     .filter((p) => p !== "/favicon.ico");
-  const elsewhere = own.filter((p) => p !== "/proof" && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/"));
+  // The faces' thumbnails too, at the paths the list of faces gives (your island proof).
+  const thumbnails = new Set(((await (await worker.fetch("/api/v1/faces")).json()) as { faces: { thumbnail: string }[] }).faces.map((f) => f.thumbnail));
+  const elsewhere = own.filter((p) => p !== "/proof" && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !thumbnails.has(p));
   check(
     own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/circuits/")) && own.some((p) => p.startsWith("/proof/crs/")) && own.some((p) => p.startsWith("/proof/bb/")) && elsewhere.length === 0,
-    `the page's own requests: /proof and its files under /proof/, the API and the CRLs only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
+    `the page's own requests: /proof and its files under /proof/, the API, the CRLs and the faces' thumbnails only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
   check(
