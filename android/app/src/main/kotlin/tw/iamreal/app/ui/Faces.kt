@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -185,11 +186,12 @@ private fun Tile(m: Model, f: Face, marked: Boolean, modifier: Modifier = Modifi
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val shape = RoundedCornerShape(8.dp)
+        val frame = if (marked) 3.dp else 1.dp
         Box(
             Modifier.fillMaxWidth().aspectRatio(360f / 227).background(Colours.soft, shape)
-                .border(if (marked) 3.dp else 1.dp, if (marked) Colours.ink else Colours.line, shape).padding(if (marked) 3.dp else 1.dp),
+                .border(frame, if (marked) Colours.ink else Colours.line, shape).padding(frame),
         ) {
-            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp - frame)), contentScale = ContentScale.Crop)
         }
         BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

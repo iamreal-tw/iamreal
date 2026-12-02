@@ -32,9 +32,10 @@
 //    the emulator's network off and forwards its port 18169 to the server
 //    (`adb reverse`): the app reaches this server and nothing else.
 // 4. Goes through the eight steps the way a cardholder does (taps and typing,
-//    the screen read with uiautomator), four times with the same card: a
-//    first declaration (the field filled) and a card proof again today
-//    (更新島民證明); the next day another account (改成別的帳號) and its
+//    the screen read with uiautomator), five times with the same card: a
+//    first declaration (the field filled), a card proof again today
+//    (更新島民證明) and one to change the card's face from the home screen
+//    (換一張卡面); the next day another account (改成別的帳號) and its
 //    withdrawal (拿掉 @bob); the back end's clock and the emulator's
 //    are moved a day on. Every sentence it expects on a screen is read from
 //    design/copy/card-proof.json. Twice a card with another certificate is
@@ -861,7 +862,9 @@ async function cardProof(p: Proof): Promise<string> {
   } else if (act.do === "refresh") {
     press(say("accounts.refresh"));
   } else if (act.do === "skipped") {
-    check(!wholeScreen().includes(say("accounts.refresh")), "step 4 did not come: step 5 right after step 3");
+    // 更新島民證明 is on both: step 4 is told by what it alone says.
+    const s = wholeScreen();
+    check(s.includes(step(5)) && ![step(4), say("accounts.refresh_note"), say("accounts.switch")].some((x) => s.includes(x)), "step 4 did not come: step 5 right after step 3");
   } else if (act.do === "withdraw") {
     press(say("accounts.withdraw", { account: `@${p.current}` }));
   } else {
@@ -2149,7 +2152,7 @@ async function facesFromHome(shortId: string): Promise<void> {
     shot("faces-page-home");
     if (DESIGN_SCREENS !== undefined) {
       // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
-      await designSize(STATUS_BAR + 844 + 48);
+      await designSize(STATUS_BAR + 844);
       designCapture("app-faces-phone.png", 844);
       await testSize();
     }
@@ -2323,7 +2326,7 @@ function countsChecked(shortId: string): void {
   for (const [id, cs] of attempts) check(new Set(cs.map((c) => c.device_id)).size === 1 && /^[0-9a-f]{32}$/.test(id), `an attempt's counts carry one device ID (${id})`);
   // Each card proof that was done: every step once, and the three timed steps.
   const done = [...attempts.values()].filter((cs) => cs.some((c) => c.event === "step" && c.step === "done"));
-  check(done.length === 4, `the card proofs that were done sent their step done: ${done.length}`);
+  check(done.length === 5, `the card proofs that were done sent their step done: ${done.length}`);
   for (const cs of done) {
     const steps = cs.filter((c) => c.event === "step").map((c) => c.step as string);
     // `open` is step 1's: a card proof begun again while step 1 stayed (turned away at its start, 8.) has none of its own.
@@ -2569,7 +2572,7 @@ try {
     if (DESIGN_SCREENS !== undefined) await testSize();
   }
 
-  // 4. Four card proofs --------------------------------------------------------------
+  // 4. Five card proofs --------------------------------------------------------------
   const HANDLE = { alice: "@alice", bob: "@bob" };
   /** Step 5's three points when the list is not empty, and the three when it is. */
   const cannotDelete = say("confirm.cannot_delete");
