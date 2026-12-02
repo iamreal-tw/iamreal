@@ -16,9 +16,10 @@
 //    that stands in the place of the data domain (test/e2e/worker-site.ts):
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
-// 5. Clicks through the eight steps like a cardholder (real mouse events,
+// 5. Clicks through the seven steps like a cardholder (real mouse events,
 //    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 6
-//    (你的島民證明; its new tab not opened), 複製連結 and 我放好了 on step 7.
+//    (你的島民證明; its new tab not opened), 複製連結 and 我放好了 on step 7,
+//    which opens the card's page in the same tab.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
 //    Takes screenshots of both at a desktop's and a phone's width. Opens
@@ -183,14 +184,14 @@ try {
   const ORIGIN = site.origin;
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
-  // 5. The eight steps --------------------------------------------------------------
+  // 5. The seven steps --------------------------------------------------------------
   browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
   const page = await browser.newPage();
   await page.send("Page.enable");
   await page.send("Runtime.enable");
   const step = (n: string): string => `document.querySelector('[data-step="${n}"]')`;
   const where = (): Promise<string> => page.text("[data-where]");
-  const stepLine = (n: number): string => C.common.step.replace("{step}", String(n)).replace("{steps}", "8");
+  const stepLine = (n: number): string => C.common.step.replace("{step}", String(n)).replace("{steps}", "7");
   const stopped = `(document.querySelector('[data-list] [data-state="halt"] [data-why]')?.innerText || document.querySelector('[data-message]')?.innerText || "")`;
   /** Waits for a step, or stops with what the page says where it stopped. */
   const waitStep = async (n: string, what: string, ms = 60_000): Promise<void> => {
@@ -244,8 +245,8 @@ try {
   check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
   await page.clickButton(C.hang.copy);
   await page.clickButton(C.hang.hung);
-  await waitStep("done", "step 8");
-  check((await where()).includes(stepLine(8)) && (await page.text()).includes(C.finish.first), "step 8 (完成): 恭喜你完成島民證明");
+  const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState === "complete" && location.pathname) || null`, "the card's page", 30_000);
+  check(landed === `/p/${short}` && (await page.text()).includes("@alice"), `我放好了 opens the card's page in this tab: ${landed}`);
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
   check(records === 2, `the card signed twice (${records})`);
 

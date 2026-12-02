@@ -281,7 +281,8 @@ The two `done_` actions are the only counts sent after the step `done`.
 They carry the attempt ID of the card proof that was done: the device
 keeps it in memory while the cardholder is on the steps that follow
 `done`, and drops it when the cardholder leaves them (back to the
-beginning, or by closing the page or the app) or a new card proof
+beginning, for the proof page that the web opens at the end, or by closing
+the page or the app) or a new card proof
 begins. In an app, the steps that follow `done` are the ones that hang the
 link, remind and share; the button of the system's share sheet beside
 "share to Threads" is not counted. Without

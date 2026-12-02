@@ -136,7 +136,7 @@ code,
 
 /*
  * The mark at the top: the mark, the service's name and the site's, set off by a rule (design/DESIGN.md, the components).
- * On the choice of a way, step 1 and the last step, one link to the home page, laid out as the visitor pages' (worker/site/pages.css).
+ * On the choice of a way and step 1, one link to the home page, laid out as the visitor pages' (worker/site/pages.css).
  */
 .top {
   padding: 0 var(--gutter);
@@ -871,21 +871,9 @@ time {
   font-variant-numeric: tabular-nums;
 }
 
-/* After the submission: step 6 (hang it) and the last step (done and share). No check mark, no green. -- */
+/* After the submission: your island proof (step 6) and hang it (step 7). No check mark, no green. -- */
 
-/* The day the proof log recorded it: above the step's title, the record is made. */
-.recorded {
-  margin-top: 28px;
-  font-size: 15px;
-  line-height: var(--leading-small);
-  color: var(--mute);
-}
-
-.recorded + .small {
-  margin-top: 4px;
-}
-
-/* The small card of the last step, in the manner of the link preview (og-image.png): the mark and the
+/* The small card of your island proof, where the server has no image of it, in the manner of the link preview (og-image.png): the mark and the
    service's name in the display face, the account largest, the short ID under it (design/DESIGN.md, the proof card). */
 .cert {
   max-width: 380px;
@@ -974,7 +962,7 @@ time {
   }
 }
 
-/* Step 6: hang the link on the profile (design/copy/hang.md, part 1). */
+/* Step 7: hang the link on the profile (design/copy/hang.md, part 1). */
 .step h1.hang-title {
   margin-top: 10px;
 }
@@ -1124,17 +1112,7 @@ time {
   color: var(--mute);
 }
 
-/* The last step: the call to share, then when to come back. */
-.invite {
-  margin-top: 24px;
-  font-size: var(--size-lead);
-  line-height: var(--leading-body);
-}
-
-.invite + .invite {
-  margin-top: 6px;
-}
-
+/* Sharing the card's page, then when to come back. */
 .share {
   margin-top: 24px;
 }
@@ -1149,10 +1127,6 @@ time {
   padding-top: 22px;
   font-size: 15px;
   line-height: var(--leading-small);
-}
-
-.unlink {
-  margin-top: 22px;
 }
 
 /* Your island proof and the page of faces (card-proof.md, the section on your island proof and the faces): the card as the server draws it,
@@ -1293,9 +1267,8 @@ time {
   margin-top: 32px;
 }
 
-
 [data-step="hang"] .actions,
-[data-step="done"] .actions {
+[data-step="withdrawn"] .actions {
   margin-top: 40px;
 }
 
@@ -1418,10 +1391,6 @@ time {
 
   .hang {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .invite {
-    font-size: var(--size-lead-phone);
   }
 
   .hang > .hang-phone {

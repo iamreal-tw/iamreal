@@ -4,7 +4,7 @@
 // connection. The clock is node:test's mock of setTimeout.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
-import { API_TIMEOUT_MS, FILE_TIMEOUT_MS, type Fetch, ServerError, dataOriginFetch, getBytes, requestCardState, requestChallenge, requestConfig } from "../src/api.ts";
+import { API_TIMEOUT_MS, FILE_TIMEOUT_MS, type Fetch, ServerError, dataOriginFetch, getBytes, renewPage, requestCardState, requestChallenge, requestConfig } from "../src/api.ts";
 import { dayOf } from "iamreal-protocol/date.ts";
 
 const TODAY = dayOf(2026, 11, 16);
@@ -207,5 +207,32 @@ describe("the data domain's fetch (src/api.ts)", () => {
       assert.throws(() => f(p), `path ${p}`);
     }
     assert.throws(() => f("/crl/index.jsonl", { method: "POST", body: "{}" }));
+  });
+});
+
+describe("a page asked for again before it is opened (src/api.ts)", () => {
+  test("from the server, past what the browser kept, which the answer replaces; no referrer, no redirect", async () => {
+    const calls: [string, RequestInit][] = [];
+    let read = false;
+    await renewPage("/p/7K2Q9FM4XD", (async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return { arrayBuffer: async () => ((read = true), new ArrayBuffer(0)) };
+    }) as unknown as typeof fetch);
+    assert.equal(calls.length, 1);
+    const [url, init] = calls[0]!;
+    assert.equal(url, "/p/7K2Q9FM4XD");
+    assert.equal(init.cache, "reload");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.referrerPolicy, "no-referrer");
+    assert.ok(read, "read to its end");
+  });
+
+  test("the page is opened all the same with no network, or no answer in time", async () => {
+    await renewPage("/p/7K2Q9FM4XD", (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch);
+    await renewPage("/p/7K2Q9FM4XD", (() => new Promise(() => {})) as typeof fetch, 1);
+  });
+
+  test("only a path of this site", async () => {
+    for (const p of ["p/7K2Q9FM4XD", "//elsewhere.example/", "https://elsewhere.example/"]) await assert.rejects(renewPage(p, (async () => new Response("")) as unknown as typeof fetch));
   });
 });

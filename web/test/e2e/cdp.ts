@@ -18,6 +18,8 @@ export interface RequestSeen {
   /** The target that made it: its type and the URL it had when attached. */
   targetType: string;
   targetUrl: string;
+  /** The document it was made for: of a navigation, the page it goes to. */
+  documentUrl: string;
   sessionId: string;
 }
 
@@ -123,7 +125,7 @@ export class Browser {
       void go();
     } else if (method === "Network.requestWillBeSent" && sessionId) {
       const t = this.sessions.get(sessionId);
-      this.requests.push({ url: params.request.url, method: params.request.method, targetType: t?.type ?? "?", targetUrl: t?.url ?? "?", sessionId });
+      this.requests.push({ url: params.request.url, method: params.request.method, targetType: t?.type ?? "?", targetUrl: t?.url ?? "?", documentUrl: params.documentURL ?? "", sessionId });
     } else if (method === "Network.responseReceived" && sessionId) {
       const r = params.response as Json;
       this.responses.push({ url: r.url, status: r.status, headers: lower(r.headers), requestId: params.requestId });
@@ -229,7 +231,8 @@ export class Page {
     })()`);
     if (!sel) throw new Error(`no single button "${text}"`);
     await this.click(sel);
-    await this.eval(`document.querySelector('[data-click="1"]')?.removeAttribute("data-click")`);
+    // The button may lead to another page, with nothing left to clean up.
+    await this.eval(`document.querySelector('[data-click="1"]')?.removeAttribute("data-click")`).catch(() => undefined);
   }
 
   /** Types into the element as keyboard input. */
