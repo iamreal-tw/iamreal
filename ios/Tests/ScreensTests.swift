@@ -55,7 +55,7 @@ final class ScreensTests: XCTestCase {
 
     private func consequence(_ kind: String, _ username: String, switchesLeft: Int? = nil) -> Flow.Consequence {
         let row = Flow.ConsequenceRow(platform: "threads", known: true, kind: kind, username: username, current: "alice", previous: kind == "switch" ? "alice" : nil, switchesLeft: switchesLeft)
-        return Flow.Consequence(accounts: kind == "withdraw" ? [] : [Flow.Account(platform: "threads", username: username)], rows: [row], firstRecord: false, today: "2026-11-16")
+        return Flow.Consequence(accounts: kind == "withdraw" ? [] : [Flow.Account(platform: "threads", username: username)], rows: [row], today: "2026-11-16")
     }
 
     /// A later card proof of the card that declares @alice, recorded as step 5 said.
@@ -63,19 +63,31 @@ final class ScreensTests: XCTestCase {
         let shown = consequence(kind, username, switchesLeft: kind == "switch" ? 3 : nil)
         return Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: shown.accounts, expected: shown.rows,
-            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []),
-            firstRecord: false)
+            answer: Flow.Answer(seq: 139, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: kind, username: username, accountCards: kind == "withdraw" ? 0 : 1)], mismatches: []))
     }
 
     private func declaration() -> (Flow.Consequence, Flow.Done) {
         let row = Flow.ConsequenceRow(platform: "threads", known: true, kind: "first", username: "alice", current: nil, previous: nil, switchesLeft: nil)
         let accounts = [Flow.Account(platform: "threads", username: "alice")]
-        let consequence = Flow.Consequence(accounts: accounts, rows: [row], firstRecord: true, today: "2026-11-16")
+        let consequence = Flow.Consequence(accounts: accounts, rows: [row], today: "2026-11-16")
         let done = Flow.Done(
             date: "2026-11-16", shortID: "7K2Q9FM4XD", accounts: accounts, expected: [row],
-            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []),
-            firstRecord: true)
+            answer: Flow.Answer(seq: 138, recordHash: String(repeating: "3f", count: 32), ordinal: 128, cardImageVersion: "5e3d92c8bbb9", kinds: [Flow.Recorded(platform: "threads", kind: "first", username: "alice", accountCards: 1)], mismatches: []))
         return (consequence, done)
+    }
+
+    /// `screen` with its place in the card proof of `route`, as the model puts it there.
+    private func placed(_ screen: Screen, _ route: Route) -> Screen {
+        var placed = screen
+        placed.place = route.place(of: screen.step)
+        return placed
+    }
+
+    private func route(_ intent: Intent, _ accounts: Route.Accounts, _ outcome: Route.Outcome? = nil) -> Route {
+        var route = Route(intent)
+        route.accounts = accounts
+        route.outcome = outcome
+        return route
     }
 
     /// The screens of a first declaration, by the name of their picture.
@@ -90,9 +102,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
             ("card-proof-app-5-progress-phone", screens.progress(reached: 2, stop: nil)),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
-            ("card-proof-app-7-reminder-phone", screens.remind(.ask(threeMonths), notAfter: nil)),
-            ("card-proof-app-8-done-phone", screens.finish(done, single: "Threads")),
-        ]
+        ].map { ($0, placed($1, route(.get, .fill, .changed))) }
     }
 
     func testEverySentenceOfTheScreensIsInTheDocument() {
@@ -104,24 +114,21 @@ final class ScreensTests: XCTestCase {
     /// Step 4 and step 5 for a card that declares @alice, by the name of a picture.
     private func laterCardProofs() -> [(String, Screen)] {
         [
-            ("card-proof-app-4-accounts-existing-phone", screens.accounts(card(), typed: ["threads": "alice"], errors: [:], message: nil)),
-            ("card-proof-app-4-accounts-switch-phone", screens.accounts(card(), mode: .switching, typed: ["threads": "carol.tw"], errors: [:], message: nil)),
-            ("card-proof-app-5-confirm-refresh-phone", screens.confirm(card(), consequence("refresh", "alice"))),
-            ("card-proof-app-5-confirm-switch-phone", screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3))),
-            ("card-proof-app-5-confirm-withdraw-phone", screens.confirm(card(), consequence("withdraw", "alice"))),
-            ("card-proof-app-7-reminder-on-phone", screens.remind(.on(threeMonths, counted: true), notAfter: nil)),
-            ("card-proof-app-8-done-switch-phone", screens.finish(recorded("switch", "carol.tw"), single: "Threads")),
-            ("card-proof-app-8-withdraw-phone", screens.finish(recorded("withdraw", "alice"), single: "Threads")),
+            ("card-proof-app-4-accounts-existing-phone", placed(screens.accounts(card(), typed: ["threads": "alice"], errors: [:], message: nil), route(.get, .declared))),
+            ("card-proof-app-4-accounts-switch-phone", placed(screens.accounts(card(), mode: .switching, typed: ["threads": "carol.tw"], errors: [:], message: nil), route(.switchAccount, .declared))),
+            ("card-proof-app-5-confirm-refresh-phone", placed(screens.confirm(card(), consequence("refresh", "alice")), route(.update, .skipped, .unchanged))),
+            ("card-proof-app-5-confirm-switch-phone", placed(screens.confirm(card(), consequence("switch", "carol.tw", switchesLeft: 3)), route(.switchAccount, .declared, .changed))),
+            ("card-proof-app-5-confirm-withdraw-phone", placed(screens.confirm(card(), consequence("withdraw", "alice")), route(.withdraw, .declared, .withdrawn))),
+            ("card-proof-app-4-accounts-withdraw-phone", placed(screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil), route(.withdraw, .declared))),
         ]
     }
 
     /// Each screen a button leads to is another page, drawn anew from its
     /// top: nothing of the screen before (a button at the same place) is
     /// carried over to it (ScreenView). A change on the same page is not
-    /// another page: the keyboard stays up while typing, the reminder set
-    /// from step 7 comes back to it.
+    /// another page: the keyboard stays up while typing.
     func testAButtonLeadsToAnotherPageAndAChangeOnThePageDoesNot() {
-        // A card's first declaration, from step 1 to step 8: each screen another page.
+        // A card's first declaration, from the home screen to the link hung: each screen another page.
         let pages = firstDeclaration().map(\.1.page)
         XCTAssertEqual(Set(pages).count, pages.count, pages.map { "\($0)" }.joined(separator: "\n"))
         // Step 4: what the card declares, changing the account, changing the list (上一步 goes from one to the other).
@@ -131,15 +138,13 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(Set([open.page, switching.page, editing.page]).count, 3)
         // Typing, and what is wrong with it, stay on the page.
         XCTAssertEqual(screens.accounts(card(), mode: .switching, typed: ["threads": "c"], errors: ["threads": "x"], message: nil).page, switching.page)
-        // Step 6: copying the link stays on it.
+        // Hanging the link: copying it stays on it.
         let hang = screens.hang(recorded("refresh", "alice"), single: "Threads", copied: false)
         XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, hang.page)
-        // 3 records today: step 4 and the whole step 6 its 重新放上連結 shows, and back with 上一步.
+        // 3 records today: step 4 and the hanging its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
         XCTAssertEqual(screens.hangFromLimit(limit, copied: true).page, screens.hangFromLimit(limit, copied: false).page)
-        // Step 7 with the reminder set is the same page.
-        XCTAssertEqual(screens.remind(.on(threeMonths, counted: true), notAfter: nil).page, screens.remind(.ask(threeMonths), notAfter: nil).page)
         // Step 3 while the card signs.
         XCTAssertEqual(screens.pin(name: "王小明", state: .waiting("x")).page, screens.pin(name: "王小明", state: .waiting(nil)).page)
         // When the card declares no account the app knows, switching shows what the card declares: that page.
@@ -266,6 +271,14 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證確認：今天"))
     }
 
+    /// 拿掉 @alice of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
+    func testStepFourFromWithdrawingInTheSettings() {
+        let screen = screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil)
+        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證確認：12 天前", "拿掉 @alice", "取消"])
+        XCTAssertTrue(screen.texts.filter { $0 == "拿掉 @alice" }.count == 1)
+        document.check(screen)
+    }
+
     func testStepFourToAnotherAccount() {
         let screen = screens.accounts(card(), mode: .switching, typed: ["threads": "carol.tw"], errors: [:], message: nil)
         XCTAssertEqual(screen.texts, [
@@ -353,12 +366,11 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 重新放上連結 of 3 records today: the whole of step 6 for the account the card declares now, out of the eight steps,
+    /// 重新放上連結 of 3 records today: 放到 Threads 個人檔案 for the account the card declares now, none of the steps,
     /// with no record of today (no date, no sentence of a new card), 上一步 back and 回到開頭 (card-proof.md, 今天已經到了一天的上限, app).
-    func testTheWholeStepSixFromThreeRecordsToday() throws {
+    func testHangingTheLinkFromThreeRecordsToday() throws {
         let screen = screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: false)
-        XCTAssertEqual(screen.step, 4)
-        XCTAssertFalse(screen.inSteps, "no 第 N 步，共 8 步")
+        XCTAssertEqual(screen.step, .hang)
         XCTAssertEqual(screen.texts, [
             "放到 Threads 個人檔案",
             "把連結貼到個人檔案，大家就看得到。",
@@ -453,7 +465,7 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
         // Withdrawn before and the same account again: no switch, the button of a first time.
         let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
-        let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], firstRecord: false, today: "2026-11-16"))
+        let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], today: "2026-11-16"))
         XCTAssertEqual(back.buttons.map(\.label), ["上一步", "取得島民證明"])
         XCTAssertFalse(back.texts.contains("帳號不變，日期更新成今天"))
     }
@@ -508,7 +520,7 @@ final class ScreensTests: XCTestCase {
         let kept = row("test-example", false, "refresh", "alice-b", "alice-b")
         let accounts = [Flow.Account(platform: "test-example", username: "alice-b")]
         let withdrawing = screens.confirm(status, Flow.Consequence(
-            accounts: accounts, rows: [kept, row("threads", true, "withdraw", "alice", "alice")], firstRecord: false, today: "2026-11-16"))
+            accounts: accounts, rows: [kept, row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(withdrawing.texts, [
             "確認",
             "按下後，會公開這張卡片的帳號清單：",
@@ -525,12 +537,10 @@ final class ScreensTests: XCTestCase {
             "取消",
         ])
         let unchanged = screens.confirm(status, Flow.Consequence(
-            accounts: accounts + [Flow.Account(platform: "threads", username: "alice")], rows: [kept, row("threads", true, "refresh", "alice", "alice")],
-            firstRecord: false, today: "2026-11-16"))
+            accounts: accounts + [Flow.Account(platform: "threads", username: "alice")], rows: [kept, row("threads", true, "refresh", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(unchanged.buttons.last?.label, "更新島民證明")
         let empty = screens.confirm(status, Flow.Consequence(
-            accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")],
-            firstRecord: false, today: "2026-11-16"))
+            accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
         XCTAssertTrue(empty.texts.contains("拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。"))
@@ -642,7 +652,7 @@ final class ScreensTests: XCTestCase {
     /// leads to a card. A build with no page in the store yet says the same without the button.
     func testTheLowestVersionBeforeTheDayAndFromIt() {
         let soon = inStore.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", idle: true))
-        XCTAssertEqual(soon.step, 1)
+        XCTAssertEqual(soon.step, .home)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
             Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil),
@@ -652,9 +662,9 @@ final class ScreensTests: XCTestCase {
             "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
             "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。",
         ])
-        XCTAssertEqual(soon.buttons.map(\.action), [.start], "a card proof goes on as usual")
+        XCTAssertEqual(soon.buttons.map(\.action), [.start(.get)], "a card proof goes on as usual")
         let stop = inStore.tooOld(from: "2027-03-01")
-        XCTAssertEqual(stop.step, 0, "none of the steps")
+        XCTAssertEqual(stop.step, .unavailable, "none of the steps")
         XCTAssertEqual(stop.texts, [
             "這一版需要更新",
             "從 2027-03-01 起，這一版的島民證明 app 不能取得或更新島民證明。請更新到最新的版本。",
@@ -673,7 +683,7 @@ final class ScreensTests: XCTestCase {
     /// A phone that cannot read a card: in the place of step 1, the other way to a card proof.
     func testAPhoneWithoutNFC() {
         let screen = screens.noNFC()
-        XCTAssertEqual(screen.step, 0)
+        XCTAssertEqual(screen.step, .unavailable)
         XCTAssertEqual(screen.texts, ["這支手機不能感應卡片", "這支手機沒有 NFC，不能用 app 取得或更新島民證明。", "可以用電腦和讀卡機，打開 iamreal.tw 取得或更新島民證明。"])
         // The site's name is the link to it: the one way left.
         XCTAssertEqual(screen.blocks.last, .linked("可以用電腦和讀卡機，打開 ", Button(label: "iamreal.tw", action: .openSite), " 取得或更新島民證明。"))
@@ -718,7 +728,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(Array(asked.texts.dropFirst(2)), screens.home(nil, Self.homeState()).texts)
         let snoozed = reminderScreens.fromNotification(snoozed: ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 15)))
         XCTAssertEqual(snoozed, Notice(text: "會在 2027-02-15（星期一）晚上 9:00 再提醒你。", button: nil))
-        // The settings are on the home screen and step 8 only.
+        // The settings are on the home screen only.
         XCTAssertEqual(screens.home(nil, Self.homeState()).settings, Button(label: "設定", action: .openSettings))
         XCTAssertNil(screens.read(reached: 0, running: false, stop: nil).settings)
     }
@@ -803,7 +813,7 @@ final class ScreensTests: XCTestCase {
 
     /// Two buttons side by side where each one's words fit on one line in half the width (less the space between),
     /// the way on on the right; one under the other where either's do not, and for one or three buttons
-    /// (design/DESIGN.md, the components: buttons). Step 6's pair keeps its first on the left.
+    /// (design/DESIGN.md, the components: buttons). The share sheet's pair keeps its first on the left.
     func testTwoButtonsSideBySideWhereTheirWordsFitInHalfTheWidth() {
         // 342 points: a phone 390 wide less the margins; half is 165.
         XCTAssertEqual(SideBySide.places(ideal: [96, 120], width: 342, firstOnRight: true), SideBySide.Places(left: 1, right: 0))
@@ -872,21 +882,21 @@ final class ScreensTests: XCTestCase {
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
             site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
-        var started = 0, forgotten = 0
-        pages.startCardProof = { started += 1 }
-        pages.keptProofForgotten = { forgotten += 1 }
+        var started: [Intent] = []
+        pages.startCardProof = { started.append($0) }
         pages.openSettings()
         XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
-        pages.changeKeptProof()
-        XCTAssertEqual(started, 1)
+        pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
+        pages.openSettings()
+        pages.changeKeptProof(.withdraw)
+        XCTAssertEqual(started, [.switchAccount, .withdraw])
         pages.openSettings()
         pages.forgetKeptProof()
         XCTAssertNil(store.proof)
-        XCTAssertEqual(forgotten, 1, "the card proof's screen told")
         XCTAssertNil(pages.settings.proof)
-        pages.changeKeptProof()
-        XCTAssertEqual(started, 1, "nothing kept: nothing to change")
+        pages.changeKeptProof(.switchAccount)
+        XCTAssertEqual(started.count, 2, "nothing kept: nothing to change")
     }
 
     func testTheScreensAsTheAppDrawsThem() async throws {
@@ -899,7 +909,7 @@ final class ScreensTests: XCTestCase {
             try Self.save(image, as: name)
         }
         // The reminder's: step 1 from the notification, the schedule
-        // screen, the settings with the reminder on. Step 7 is among the steps above.
+        // screen, the settings with the reminder on.
         var storeScreens: Screens = screens
         storeScreens.storePage = true
         let reminderScreens: [(String, Screen)] = [
@@ -955,7 +965,7 @@ final class ScreensTests: XCTestCase {
         try Self.save(splash, as: "app-splash-phone")
     }
 
-    /// The demonstration of step 6 at moments of its timeline, drawn as the
+    /// The demonstration of hanging the link at moments of its timeline, drawn as the
     /// app draws it, 350 points wide (a phone's screen less the margins),
     /// to web/test-output/app/screens-ios/demo/: what each of its five
     /// screens looks like, with the longest account there is. Every

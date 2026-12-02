@@ -31,6 +31,9 @@ extension Screens {
         var category: String?
         /// The face is being chosen: the buttons wait.
         var choosing = false
+        /// 你的島民證明 only: what to say of the record above the title (yoursNotes) and above 下一步 (yoursRecord).
+        var notes: [Block] = []
+        var record: [Block] = []
     }
 
     /// The face shown: the one picked, or the card's.
@@ -73,8 +76,9 @@ extension Screens {
             picker.all = Button(label: copy("faces.all"), action: .allFaces)
         }
         if state.expired { picker.expired = copy("faces.expired") }
+        picker.notes = state.notes
         let next = Button(label: copy("common.next"), action: .afterYours, enabled: !state.choosing)
-        return Screen(step: 6, inSteps: false, blocks: [], buttons: [next], faces: picker)
+        return Screen(step: .yours, blocks: state.record, buttons: [next], faces: picker)
     }
 
     /// The page of faces: the card on top, the categories and the faces of
@@ -99,6 +103,6 @@ extension Screens {
             use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil)
         }
         let back = Button(label: copy("common.back"), action: .back, enabled: !state.choosing)
-        return Screen(step: 6, inSteps: false, blocks: [], buttons: [back, use], faces: picker)
+        return Screen(step: .faces, blocks: [], buttons: [back, use], faces: picker)
     }
 }

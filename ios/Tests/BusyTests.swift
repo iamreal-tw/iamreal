@@ -167,19 +167,42 @@ final class BusyTests: XCTestCase {
             backend.start = failure
             let card = CountedNoCard()
             let model = model(backend, card)
-            await perform(.start, on: model)
-            XCTAssertEqual(model.screen.step, 1, failure.code)
+            await perform(.start(.get), on: model)
+            XCTAssertEqual(model.screen.step, .home, failure.code)
             XCTAssertEqual(model.screen.blocks.last, .message(copy("before.busy")), "\(failure.code): right above 取得我的島民證明, which stays")
             XCTAssertEqual(model.screen.buttons.map(\.label), [Copy.bundled("app")("home.get")], failure.code)
             // Nothing on the screen reads a card: 取得我的島民證明 is its one button.
-            XCTAssertEqual(model.screen.buttons.map(\.action), [.start], failure.code)
+            XCTAssertEqual(model.screen.buttons.map(\.action), [.start(.get)], failure.code)
             XCTAssertEqual(card.taps, 0, "\(failure.code): no card tapped")
             XCTAssertEqual(backend.asked, [true], failure.code)
             // Pressed again once the server lets it: on to step 2, the sentence gone.
             backend.start = nil
-            await perform(.start, on: model)
-            XCTAssertEqual(model.screen.step, 2, failure.code)
+            await perform(.start(.get), on: model)
+            XCTAssertEqual(model.screen.step, .read, failure.code)
         }
+    }
+
+    /// 拿掉 @alice of the settings, opened while the server has not answered the start yet: what was pressed last is done.
+    func testTheStartIsForWhatWasPressedLast() async throws {
+        let model = model(BusyBackend(), CountedNoCard())
+        model.perform(.start(.get))
+        model.perform(.start(.withdraw))
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 4))
+    }
+
+    /// The reminder's notification pressed while the reading waits for the server: the card proof goes on, as what it was for.
+    func testTheReminderDoesNotTakeTheRouteFromAReadingThatWaits() async throws {
+        let card = CountedNoCard()
+        let model = model(BusyBackend(), card)
+        await perform(.start(.get), on: model)
+        model.perform(.readCard)
+        model.openedFromReminder()
+        while let work = model.work { await work.value }
+        XCTAssertEqual(card.taps, 1)
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 6))
     }
 
     func testTheReadingsConfigTurnedAwayGoesOnWithTheStarts() async throws {
@@ -187,8 +210,8 @@ final class BusyTests: XCTestCase {
         backend.plain = Self.rateLimited
         let card = CountedNoCard()
         let model = model(backend, card)
-        await perform(.start, on: model)
-        XCTAssertEqual(model.screen.step, 2)
+        await perform(.start(.get), on: model)
+        XCTAssertEqual(model.screen.step, .read)
         await perform(.readCard, on: model)
         // On to the card, which never comes here: not a stop of the server.
         XCTAssertEqual(card.taps, 1)
@@ -204,8 +227,8 @@ final class BusyTests: XCTestCase {
         backend.plain = Self.busy
         let card = CountedNoCard()
         let model = model(backend, card)
-        await perform(.start, on: model)
-        XCTAssertEqual(model.screen.step, 2, "no answer to the start: on to step 2")
+        await perform(.start(.get), on: model)
+        XCTAssertEqual(model.screen.step, .read, "no answer to the start: on to step 2")
         await perform(.readCard, on: model)
         XCTAssertEqual(card.taps, 0)
         XCTAssertEqual(why(model.screen), [copy("stops.too_many"), copy("stops.request_id", ["request_id": "0123456789abcdef"])])

@@ -80,11 +80,11 @@ final class FeedbackTests: XCTestCase {
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
             open: { _ in }, copyText: { _ in }, share: { _ in },
             openFeedback: { [weak pages] in pages?.openFeedback(requestID: $0) }))
-        model.perform(.start)
+        model.perform(.start(.get))
         await model.work?.value
         model.perform(.readCard)
         await model.work?.value
-        XCTAssertEqual(model.screen.step, 2)
+        XCTAssertEqual(model.screen.step, .read)
         let texts = model.screen.texts
         let request = try XCTUnwrap(texts.firstIndex(of: copy("stops.request_id", ["request_id": "3f9c2a7e5b1d4c80"])))
         // 回報問題 right under why it stopped and the request ID, above the button.
@@ -101,7 +101,7 @@ final class FeedbackTests: XCTestCase {
         // Back: the card proof's screen, as it was.
         pages.back()
         XCTAssertEqual(pages.pages, [])
-        XCTAssertEqual(model.screen.step, 2)
+        XCTAssertEqual(model.screen.step, .read)
     }
 
     func testAStopThatSaysHowToGoOnHasNoReport() {

@@ -3,7 +3,8 @@
 // with a few shapes on the right, the size a face is taken at; `encodePng`
 // writes any PNG a test needs, the ones a face is not taken as too.
 import { crc32, deflateSync } from "node:zlib";
-import { FACE_HEIGHT, FACE_WIDTH, type FaceFields } from "../src/face-list.ts";
+import { FACE_HEIGHT, FACE_WIDTH } from "../src/face-list.ts";
+import { COMMENT_FACES, DECK_FACES, ROW_FACES } from "../src/pages/example-faces.ts";
 import { Canvas, type Colour, circle, png } from "../src/raster.ts";
 import type { TestWorker } from "./harness.ts";
 
@@ -25,24 +26,33 @@ export const lightPicture = (): Promise<Uint8Array> => picture(LIGHT.field, LIGH
 /** A dark picture of another size than a face's. */
 export const smallPicture = (): Promise<Uint8Array> => picture(DARK.field, DARK.spots, 1712, 1080);
 
-/** The faces listed for the example cards of the home page and /why: the codes home.md names ("示意圖的卡面") and the default one, each a picture of its own colours, on which its words can be read. */
-const EXAMPLE_FACES: readonly { readonly code: string; readonly category: string; readonly ink: FaceFields["ink"]; readonly field: Colour; readonly spots: Colour }[] = [
-  { code: "lily", category: "example-plants", ink: "dark", field: [240, 244, 236], spots: [168, 200, 156] },
-  { code: "lily-night", category: "example-plants", ink: "light", field: [22, 34, 66], spots: [84, 104, 160] },
-  { code: "island-gold", category: "example-taiwan", ink: "light", field: [24, 24, 24], spots: [140, 104, 36] },
-  { code: "island-dark", category: "example-taiwan", ink: "light", field: [40, 48, 52], spots: [84, 100, 104] },
-  { code: "bear-walk", category: "example-animals", ink: "dark", field: [243, 234, 216], spots: [206, 180, 150] },
-  { code: "bear-sit", category: "example-animals", ink: "dark", field: [228, 236, 240], spots: [160, 186, 216] },
-  { code: "deer-sand", category: "example-animals", ink: "dark", field: [240, 222, 190], spots: [222, 172, 124] },
-];
-/** Lists them, with lily the default, and throws if one is not taken. */
+/** The colour of this hue (degrees), saturation and lightness (0 to 1). */
+function hsl(hue: number, saturation: number, lightness: number): Colour {
+  const at = (n: number): number => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (lightness - saturation * Math.min(lightness, 1 - lightness) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [at(0), at(8), at(4)];
+}
+
+/**
+ * Lists every face the example cards of the home page and /why have
+ * (src/pages/example-faces.ts) and makes lily the default one; throws if one
+ * is not taken. Each is a picture of its own colour on which its words can be
+ * read, light and dark in turn along the row, so that neighbours differ.
+ */
 export async function listExampleFaces(worker: TestWorker): Promise<void> {
   const done = (what: string, setting: unknown): void => {
     if (setting !== "done") throw new Error(`${what}: ${JSON.stringify(setting)}`);
   };
-  for (const [i, category] of [...new Set(EXAMPLE_FACES.map((f) => f.category))].entries()) done(category, await worker.faces.setCategory(category, category, i + 1, []));
-  for (const { code, category, ink, field, spots } of EXAMPLE_FACES) {
-    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink, shade: false, licence: "repository", political: false }, [category], await picture(field, spots));
+  const category = "example-faces";
+  done(category, await worker.faces.setCategory(category, category, 1, []));
+  for (const [i, code] of [...new Set<string>([...ROW_FACES, ...DECK_FACES, ...COMMENT_FACES, "lily"])].entries()) {
+    const light = i % 2 === 0;
+    // The golden angle: no two hues of the list are the same, and those that follow each other are far apart.
+    const hue = (i * 137.5) % 360;
+    const drawn = await (light ? picture(hsl(hue, 0.5, 0.9), hsl(hue, 0.45, 0.76)) : picture(hsl(hue, 0.4, 0.15), hsl(hue, 0.35, 0.32)));
+    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: light ? "dark" : "light", shade: false, licence: "repository", political: false }, [category], drawn);
     if (!listing.listed) throw new Error(`${code} was not listed: ${JSON.stringify(listing)}`);
   }
   done("the default face", await worker.faces.setDefault("lily"));

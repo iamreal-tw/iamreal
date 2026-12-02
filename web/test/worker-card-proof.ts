@@ -92,6 +92,7 @@ import { versionsOf } from "iamreal-protocol/versions.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
+import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
@@ -232,6 +233,7 @@ try {
   await page.clickButton(C.confirm.button_declare);
   await waitStep("your-card", "step 6", 180_000);
   check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
+  await facesLoaded(page, "step 6: the faces and the card");
   // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
   // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
   await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);

@@ -161,7 +161,7 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), try Repository.data("design/copy/app.json"))
     }
 
-    /// The timeline of step 6's demonstration is design/motion/hang.json, as it is in the repository: the app has no
+    /// The timeline of the demonstration of hanging the link is design/motion/hang.json, as it is in the repository: the app has no
     /// copy of its own, and what it reads is what the site and the Android app read.
     func testTheBundledTimelineIsTheOneOfTheRepository() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "hang", withExtension: "json"))

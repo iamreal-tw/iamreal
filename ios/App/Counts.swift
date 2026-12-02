@@ -144,10 +144,11 @@ final class Counts {
             _ = counts.send(["event": "action", "action": "resubmit"], attempt: id)
         }
 
-        /// The cardholder pressed `action` on a step after the card proof
-        /// was done: `done_copy_link` or `done_share_threads`
-        /// (spec/counts.md, "Actions of a card proof"), under this card
-        /// proof's attempt ID. Nothing before `done`, after a stop, or for
+        /// The cardholder pressed `action` on a screen after the card proof
+        /// was done (spec/counts.md, "Actions of a card proof"), under this
+        /// card proof's attempt ID: `done_copy_link`. The table also has
+        /// `done_share_threads`, which no screen of this app sends: sharing
+        /// is the home screen's, of no card proof. Nothing before `done`, after a stop, or for
         /// any other action. Each press is one.
         func afterDone(_ action: String) {
             guard !stopped, reached.contains("done"), Counts.actionsAfterDone.contains(action) else { return }

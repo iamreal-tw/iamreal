@@ -150,7 +150,7 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
 
   // The files Static Assets sends.
   const fileHeaders = { ...EVERY_RESPONSE, ...VISITOR_HEADERS, ...TEST_SITE_HEADERS, "Cache-Control": VISITOR_FILE_CACHE };
-  for (const path of ["/pages.css", "/copy.js", "/count.js", "/demo.js", `/${FAVICON_FILE}`, `/${FONT_STYLE_FILE}`, `/${FONT_FILES.find((f) => f.endsWith(".001.woff2"))!}`, `/${OG_IMAGE_FILE}`, OG_IMAGE_PATH]) {
+  for (const path of ["/pages.css", "/copy.js", "/count.js", "/deck.js", "/demo.js", `/${FAVICON_FILE}`, `/${FONT_STYLE_FILE}`, `/${FONT_FILES.find((f) => f.endsWith(".001.woff2"))!}`, `/${OG_IMAGE_FILE}`, OG_IMAGE_PATH]) {
     await check(`GET ${path}`, async () => {
       const res = await file(path);
       await res.arrayBuffer();

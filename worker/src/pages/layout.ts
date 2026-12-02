@@ -33,6 +33,9 @@ export const COUNT_JS_PATH = "/count.js";
 /** Where the player of the demonstration is (site/demo.js, sent by Static Assets): loaded by /hang and /hang/<short ID> only (design/copy/hang.md, 示範). */
 export const DEMO_JS_PATH = "/demo.js";
 
+/** Where the script of the home page's deck of cards is (site/deck.js, sent by Static Assets): loaded by the home page only. */
+export const DECK_JS_PATH = "/deck.js";
+
 /** Where the feedback form's script is (site/feedback.js, sent by Static Assets): loaded by /feedback only (design/copy/feedback.md). */
 export const FEEDBACK_JS_PATH = "/feedback.js";
 
@@ -72,6 +75,8 @@ export interface Document {
   readonly script?: boolean;
   /** True for a page that loads the demonstration's player (`DEMO_JS_PATH`): the two pages of hanging a proof. */
   readonly demo?: boolean;
+  /** True for the page that loads the deck's script (`DECK_JS_PATH`): the home page. */
+  readonly deck?: boolean;
   /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
   readonly feedback?: boolean;
   /**
@@ -230,6 +235,7 @@ ${d.preview === false ? new Html("") : html`<meta property="og:title" content="$
 ${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" defer data-page="${d.count.page}"${d.count.shortId === undefined ? new Html("") : html` data-short-id="${d.count.shortId}"`}></script>
 `}${d.script === true ? html`<script src="${COPY_JS_PATH}" defer></script>
 ` : new Html("")}${d.demo === true ? html`<script src="${DEMO_JS_PATH}" defer></script>
+` : new Html("")}${d.deck === true ? html`<script src="${DECK_JS_PATH}" defer></script>
 ` : new Html("")}${d.feedback === true ? html`<script src="${FEEDBACK_JS_PATH}" defer></script>
 ` : new Html("")}</head>
 <body class="${d.kind}">
