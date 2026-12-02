@@ -14,18 +14,24 @@ record is or how it is verified. It can change without invalidating records.
 
 - Same origin as the page. No cookies, no credentials, no CORS headers.
 - Requests and responses are JSON (`application/json`, UTF-8) unless stated.
-- Responses carry `Cache-Control: no-store`, except the static files.
+- Responses carry `Cache-Control: no-store`, except the static files and
+  the list of faces (`faces`).
 - Every response carries `X-Content-Type-Options: nosniff`.
-- **A request that carries a scoped ID is a `POST` with the scoped ID in the
-  body, never in the URL.**
+- **A request that carries a scoped ID or a short ID is a `POST` with it in
+  the body, never in the URL.** Of a short ID that is so for `face-preview`
+  and `card-page`, which an app sends after the card proof is done: the
+  network the service is reached through keeps the address of a request,
+  and lists no field of its body (ADR-0039, "不動的線").
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in seven
+  itself and an IPv6 address by its /64, and counts them apart in eleven
   classes, so that being over one's limit does not stop the others
-  (ADR-0026): `challenges`; `card-state`; `records`; the public reads
-  `config`, `fingerprint` and `rebuild` together; `counts`; `feedback`
-  ([`feedback.md`](feedback.md)); and the visitors' pages.
+  (ADR-0026): `challenges`; `card-state`; `records`; `ballots`
+  ([`ballots.md`](ballots.md)); `card-face`; the public reads `config`, `fingerprint`,
+  `rebuild` and `faces` together; `counts`; `feedback`
+  ([`feedback.md`](feedback.md)); `face-preview`; `card-page`; and the
+  visitors' pages.
   A request that is answered `429` was not read: it does not count towards
   a challenge's five submissions, and nothing is kept of it. The limits
   are more than a household or an office behind one address uses; they
@@ -44,12 +50,15 @@ record is or how it is verified. It can change without invalidating records.
   `config` answers `503` `busy` too, when it carries the mark of a card
   proof's start and too many card proofs started in this minute (`config`,
   below).
-- **The server keeps a connection log of one kind of request, and of no
-  other** (ADR-0022): a submission of a record (`POST /api/v1/records`)
-  that carried a challenge the server issued and that it counted towards
-  the challenge's five (under `records`: "a submission counts once the
-  challenge passed the first look"). For
-  each it keeps one entry, for 31 days, after which the entry is deleted:
+- **The server keeps a connection log of two kinds of request, and of no
+  other** (ADR-0022): a submission of a record (`POST /api/v1/records`),
+  and a ballot (`POST /api/v1/ballots`), that carried a challenge the
+  server issued and that it counted towards the challenge's five (under
+  `records`: "a submission counts once the challenge passed the first
+  look"). Of a ballot the entry holds less, and nothing of the body:
+  [`ballots.md`](ballots.md), "What the server keeps of a ballot". For
+  each submission of a record it keeps one entry, for 31 days, after which
+  the entry is deleted:
   - the request ID, the time, the HTTP status answered, the IP address the
     request came from, the country code and the AS number of that address,
     and the card proof device ID if the request carried one (`device_id`,
@@ -61,7 +70,8 @@ record is or how it is verified. It can change without invalidating records.
     it takes to reproduce a failed verification.
 
   Nothing is written for any other request: a page, a static file,
-  `config`, `challenges`, `card-state`, `fingerprint`, a count (`counts`,
+  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
+  `face-preview`, `card-page`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a
   submission that was not counted: one that is not well formed, one refused because
@@ -116,7 +126,9 @@ Issues a challenge ([`spec/challenge.md`](../../spec/challenge.md)).
   ([`spec/declaration-code.md`](../../spec/declaration-code.md)).
 - Response `200`: `{"challenge":"2026-11-16.000G40R40M30E209185GR38E1W"}`
 - The server stores the challenge with the time it was issued. It is usable
-  for 10 minutes, for one accepted card proof, and for at most 5 submissions.
+  for 10 minutes, for one accepted card proof or one accepted ballot
+  ([`ballots.md`](ballots.md)), and for at most 5 submissions, all of the
+  kind it was first submitted as.
 - The server writes nothing for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
@@ -288,7 +300,7 @@ Submits one card proof: the card's whole list of accounts.
 - Response `201`:
 
   ```
-  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}]}
+  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"1795321800.6a6a…"}
   ```
 
   `ordinal` is the card's ordinal once the record is applied: the place of
@@ -306,6 +318,15 @@ Submits one card proof: the card's whole list of accounts.
   declares no Threads account, or the short ID resolves to more than one
   card.
 
+  `face_permit` is the permit to choose a face for the card (`card-face`,
+  below), for the 30 minutes after the record was written. It is null when
+  the page of the card's short ID does not draw the card once the record is
+  applied: the card declares no Threads account. A card has one permit at
+  most: a new record of the card ends the one before, whether or not it
+  gives another. The server makes it: the moment it expires, in seconds
+  since the epoch, a `.`, and 32 random bytes in lowercase hex. The device
+  does not read what is in it.
+
   `kinds` has one entry for every platform on which the record has a kind
   ([`spec/record-rules.md`](../../spec/record-rules.md)), in ascending order
   of `platform`; there is at least one. `kind` is `first`, `refresh`,
@@ -322,7 +343,8 @@ Submits one card proof: the card's whole list of accounts.
   this response. The device uses `kinds` to tell the cardholder what was
   recorded, `account_cards` only to say whether other cards declare the
   same account, `ordinal` only in the text it suggests for sharing the
-  link, and `card_image_version` only in the link it suggests for sharing,
+  link, `face_permit` only to choose a face (`card-face`), and
+  `card_image_version` only in the link it suggests for sharing,
   as `?v=` after the card's page: the address changes whenever anything
   drawn on the card does, so a platform that keeps previews by address
   fetches the preview again then; when nothing drawn changed, the address
@@ -345,7 +367,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `platform` | An account of the list is on a platform this proof log does not accept |
   | `503` | `paused` | The server accepts no card proof for now. Nothing is wrong with the request, which was not looked at beyond its format |
   | `400` | `challenge_unknown` | Not issued by this server, or expired |
-  | `400` | `challenge_used` | A card proof was already accepted for it |
+  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a ballot before ([`ballots.md`](ballots.md)): a challenge is a record's or a ballot's, never both |
   | `400` | `challenge_attempts` | Submitted more than 5 times |
   | `400` | `proof` | The record does not verify |
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |
@@ -455,6 +477,48 @@ Submits one card proof: the card's whole list of accounts.
   usable ones with the highest `crl_number`; when the second newest is
   accepted is in [`spec/revocation-tree.md`](../../spec/revocation-tree.md),
   "Who checks what".
+
+## `POST /api/v1/card-face`
+
+Chooses a face for a card, with the permit its last card proof gave
+(`face_permit`, under `records`). From then on the card's page and its link
+preview draw the card with that face. The card can choose again, another
+face or the same, until the permit expires; after that, it chooses only
+with a new card proof. A face is never chosen without the card: the permit
+is given only to a card proof that the card signed (ADR-0006).
+
+- Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
+  `face` is the code of a face of the list (`faces/index.jsonl`, "Public
+  files"). It is read as `card-state` reads its own, with these four keys.
+- Response `200`: `{"card_image_version":"5e3d92c8bbb9"}`: the version of
+  the link preview of the page of the card's short ID with the face, as
+  `card_image_version` under `records`; null when that page has no image of
+  its own. The device puts it in the link it suggests for sharing.
+- The face chosen is not part of the proof log. Nothing of the proof log,
+  its files, its fingerprint or the card state file changes, and a rebuild
+  from the proof log keeps it. The server keeps, for each card that chose
+  one, the code of the face; a face that is taken off the list is drawn as
+  the default face on the cards that chose it, until it is back. Of a
+  permit it keeps the SHA-256, the card and when it expires, until it
+  expires.
+- The server writes nothing else for this request: it has no entry in the
+  connection log ("Rules for every endpoint").
+- Errors, in the order they are looked at:
+
+  | Status | Code | Meaning |
+  |---|---|---|
+  | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
+  | `400` | `permit_expired` | The permit's 30 minutes are over: the moment in it has come. This is looked at first, so a text in the form of a permit whose moment has come is `permit_expired` whether or not the server gave it |
+  | `400` | `permit_unknown` | Not a permit this server gave, or one the card's next card proof ended |
+  | `400` | `permit_card` | The permit is another card's |
+  | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
+  | `429` | `rate_limited` | ("Rules for every endpoint") |
+  | `503` | `busy` | ("Rules for every endpoint") |
+
+What the device does with it: the permit stays in memory, never in
+storage, and is gone once the card proof's flow ends or the app is closed.
+With `permit_unknown` or `permit_expired` the device tells
+the cardholder that changing the face takes another card proof.
 
 ## `GET /api/v1/config`
 
@@ -627,6 +691,140 @@ members of a count and which counts are taken are in
   ("Rules for every endpoint"), and the count is then not read; `405` for
   another method; `500` `internal` when the server's settings are not
   right, as for every endpoint.
+
+## `GET /api/v1/faces`
+
+The faces a card can be drawn with (#687), as the screens of choosing one
+show them: every face of the list with its count of the vote on card faces,
+the categories and the row under "你的島民證明" (#736, 定了的, 19 and 20;
+#747, 定了的, 9 and 11). Which categories there are, in what order, and
+which faces the row has are data the server gives, so they change without a
+new app.
+
+- Response `200`:
+
+  ```json
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png","votes":128}],
+   "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
+                 {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
+   "row":["black-bear"],
+   "vote":{"month":"2026-12","counted_on":"2026-12-10"}}
+  ```
+
+  - `faces`: every face listed now, in ascending order of `code`. `code` is
+    the face's code, 1 to 40 of `a-z0-9-`, which `face-preview` takes;
+    `name` and `credit` are its name and who made it, as the card page
+    writes them; `credit_url` is where the credit leads, an `https:`
+    address, or `null`; `thumbnail` is the path on this site of a picture of
+    the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
+    thumbnail's path never changes (`Cache-Control: public,
+    max-age=31536000, immutable`). `votes` is the face's count of the
+    month `vote.month`: the number of cards whose last ballot of that month
+    names it (`spec/ballot.md`, "Counting"; `ballots.md`), 0 for none.
+  - `categories`: in the order they are shown, each with its code, its
+    name, and the codes of its faces in the order they are shown. A face can
+    be in several. A category with no face listed now is left out. The first
+    is always `popular`, "熱門", which the server makes from the counts:
+    every face of `faces`, by `votes`, the most first; faces with as many,
+    by their count of the month before `vote.month`, the most first; then
+    the face listed most recently first; then by `code`, ascending (#747,
+    定了的, 9). No other category,
+    and not `row`, depends on the counts: they are the maintainer's.
+  - `row`: the codes of the faces of the row under "你的島民證明", in order.
+  - `vote`: which counts these are. `month` is the month (`YYYY-MM`, in
+    Taiwan) the counts are of; `counted_on` the date (`YYYY-MM-DD`, in
+    Taiwan) they were made on, or `null` before the server first made them,
+    when every face has 0.
+  - **The counts are made once a day**, not as ballots come in: at the
+    start of each date in Taiwan, when the proof log is published, the
+    server counts every ballot it has kept so far of the month (`month`
+    then becomes the new date's month: on the first of a month, the counts
+    start again from the ballots of that month). Until then this endpoint
+    gives the counts made the date before. They are the server's own
+    counts: the result anyone can count again is the one published after
+    the month ends (`ballots.md`).
+  - A face that was unlisted is in none of them, `popular` included; the
+    cards that chose it are drawn with the default face. The ballots for it
+    are kept, and are counted again if it is listed again.
+- The same for every device: `Cache-Control: public, max-age=300`, so a face
+  listed or unlisted, or the counts of a new date, show within five minutes.
+- Errors: `429` `rate_limited`, counted with the public reads ("Rules for
+  every endpoint").
+
+What the device does with it: shows the row and the categories as they are
+given, in that order, with the thumbnails; a code in `categories` or `row`
+that is not in `faces` is left out. It decides nothing with it: which face a
+card has is the server's to draw.
+
+- **A field it does not know**, in the response or in a face or a category:
+  the device ignores it. A device made before `votes`, `vote` and `popular`
+  shows "熱門" as one more category, the first, and ignores the rest.
+
+## `POST /api/v1/face-preview`
+
+The card of a card page as it would be with another face of the list (#687,
+定了的, 5): the account, the ordinal and the date are the card's, the face is
+the one named. It is the image the card page's link preview would be with
+that face (`proof-page.md`, section 7, 預覽圖): the server draws a card one
+way only, and the device shows the image it is given. No permit is needed:
+everything drawn is public.
+
+- Request: `{"short_id":"7K2Q9FM4XD","face":"black-bear"}`. The short ID in
+  its one spelling (10 characters of the alphabet of `spec/scoped-id.md`,
+  uppercase; not read leniently as in an address); `face` a code of
+  `faces`. Anything else is `400` `malformed`.
+- Response `200`: the image, `Content-Type: image/png`, 1200 by 630 pixels.
+- Nothing is written: the card keeps its face, and its page and its link
+  preview are as they were. The image is not kept.
+
+  | Status | `error` | When |
+  |---|---|---|
+  | `404` | `face_unknown` | `face` is no face listed now |
+  | `404` | `proof_unknown` | The short ID resolves to no card page with a link preview of its own: no card, several cards, or one with no account on Threads |
+  | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
+
+What the device does with it: shows the image in place of the card until
+the cardholder chooses or picks another. It does not keep it.
+
+## `POST /api/v1/card-page`
+
+What a card page says now, for an app that keeps it on the phone and
+refreshes it when the cardholder pulls down (#736, 定了的, 6), and the
+card's records of today, which the page of faces tells before a card is
+read (#736, 定了的, 23).
+
+- Request: `{"short_id":"7K2Q9FM4XD"}`, the short ID as in `face-preview`.
+  Anything else is `400` `malformed`.
+- Response `200`:
+  `{"account":"alice","ordinal":128,"last_card_proof":"2026-11-06","face":{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null},"card_image_version":"0123456789ab","proofs_today":0,"daily_limit":3}`
+  - `account`: the account on Threads the card gives its place to, without
+    the @.
+  - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../spec/record-rules.md),
+    "The ordinal").
+  - `last_card_proof`: the date of the card's last card proof.
+  - `face`: the face the card is drawn with now, its fields as in `faces`:
+    the one it chose if that is listed, else the default face; `null` for the
+    face the server draws itself.
+  - `card_image_version`: the version of the card page's link preview, as
+    `records` gives it.
+  - `proofs_today`: the card's records dated today (Taiwan's date), out of
+    `daily_limit`, as in `card-state`.
+
+  | Status | `error` | When |
+  |---|---|---|
+  | `404` | `proof_unknown` | As for `face-preview`: the card page is no longer one an app keeps (every account withdrawn, or the proof log cleared) |
+  | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
+  | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
+
+What the device does with it: replaces what it keeps of the card page with
+it; with `proof_unknown`, deletes what it keeps. With `proofs_today` at
+`daily_limit` it says before a card is read that the card can be read again
+tomorrow. An app does not ask it when it is opened: it shows what it keeps,
+and asks only when the cardholder pulls down or opens the page of faces
+(ADR-0016).
+
+- **A field it does not know**: the device ignores it.
 
 ## Public files
 

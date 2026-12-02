@@ -238,10 +238,9 @@ private fun Read(m: Model, outside: Outside) {
         TaskList(c, listOf(c.say("read.server"), c.say("read.certificate"), c.say("read.check"), c.say("read.crl")), m.readItems, m.readMessage, "read-list")
         m.readStop?.let { StopNotes(m, it) }
     }
-    // Before the card is read, "感應卡片" right under the demonstration, where it is seen without scrolling, and the list, all
-    // still to do, under it. Once the list has something to say (where it stopped, why; all done), the list and then the buttons.
-    val tapFirst = m.readButton == ReadButton.TAP
-    if (!tapFirst) list()
+    // "感應卡片" right under the demonstration, where it is seen without scrolling; the list only once it is pressed.
+    val place = readListPlace(m.readButton, m.readBusy)
+    if (place == ReadList.ABOVE) list()
     Actions {
         val wide = Modifier.fillMaxWidth()
         when (m.readButton) {
@@ -261,7 +260,7 @@ private fun Read(m: Model, outside: Outside) {
             }
         }
     }
-    if (tapFirst) list()
+    if (place == ReadList.UNDER) list()
 }
 
 @Composable

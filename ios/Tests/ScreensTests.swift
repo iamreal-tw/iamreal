@@ -748,26 +748,38 @@ final class ScreensTests: XCTestCase {
         document.check(screens.read(reached: 0, running: false, stop: nil, demoPlaying: true))
     }
 
-    /// Before the card is read, "感應卡片" right under the demonstration and the list, all still to do, under the
-    /// buttons; once the list has something to say (where it stopped and why, all done), the list and then the
-    /// buttons (card-proof.md, "2. 讀取卡片", app).
-    func testTheReadingStepHasItsButtonsUnderTheDemonstrationUntilTheListHasSomethingToSay() {
+    /// Before "感應卡片" is pressed, only the words, the demonstration and the buttons: no list (#738). While the card
+    /// is read, "感應卡片" still right under the demonstration and the list under the buttons; once the list has
+    /// something to say (where it stopped and why, all done), the list and then the buttons (card-proof.md,
+    /// "2. 讀取卡片", app).
+    func testTheReadingStepShowsItsListOnlyOnceTheButtonIsPressed() {
         func isList(_ block: Block) -> Bool { if case .items = block { return true } else { return false } }
         func isDemo(_ block: Block) -> Bool { if case .senseDemo = block { return true } else { return false } }
-        for screen in [screens.read(reached: 0, running: false, stop: nil), screens.read(reached: 1, running: true, stop: nil)] {
+        let labels = ["read.server", "read.certificate", "read.check", "read.crl"].map { copy($0) }
+        let before = screens.read(reached: 0, running: false, stop: nil)
+        XCTAssertTrue(before.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(before.blocks)")
+        XCTAssertFalse(before.blocks.contains(where: isList), "no list above the buttons: \(before.blocks)")
+        XCTAssertEqual(before.under, [], "no list under the buttons")
+        XCTAssertEqual(before.buttons.map(\.label), ["上一步", "感應卡片"])
+        XCTAssertEqual(before.texts.last, "感應卡片")
+        // read.certificate is also the step's title.
+        for label in labels where label != copy("read.title") { XCTAssertFalse(before.texts.contains(label), label) }
+        document.check(before)
+        for screen in [screens.read(reached: 0, running: true, stop: nil), screens.read(reached: 1, running: true, stop: nil)] {
             XCTAssertTrue(screen.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(screen.blocks)")
             XCTAssertEqual(screen.under.count, 1)
             XCTAssertTrue(isList(screen.under[0]), "the list under the buttons")
             XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "感應卡片"])
+            // In the order it is drawn: the list's words after the buttons'.
+            let tap = screen.texts.lastIndex(of: "感應卡片")!
+            for label in labels { XCTAssertGreaterThan(screen.texts.lastIndex(of: label) ?? -1, tap, label) }
             document.check(screen)
         }
-        for screen in [screens.read(reached: 1, running: false, stop: .card(.noTap)), screens.read(reached: 4, running: false, stop: nil)] {
+        // Stopped, and all done: the list stays, above the buttons; tapped again, it is there under them.
+        for screen in [screens.read(reached: 0, running: false, stop: .card(.noTap)), screens.read(reached: 1, running: false, stop: .card(.noTap)), screens.read(reached: 4, running: false, stop: nil)] {
             XCTAssertTrue(screen.blocks.last.map(isList) ?? false, "the list above the buttons: \(screen.blocks)")
             XCTAssertEqual(screen.under, [])
         }
-        // In the order it is drawn: the list's words after the buttons'.
-        let before = screens.read(reached: 0, running: false, stop: nil)
-        XCTAssertEqual(Array(before.texts.suffix(6)), ["上一步", "感應卡片", "連線", "讀取卡片", "檢查卡片", "確認這張卡片沒有被停用"])
     }
 
     /// Two buttons side by side where each one's words fit on one line in half the width (less the space between),

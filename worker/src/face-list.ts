@@ -23,6 +23,17 @@ export const FACE_MOST_BYTES = 12 * 1024 * 1024;
 export const PAGE_COPY_WIDTH = 1200;
 export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
+/**
+ * The width of a face's thumbnail in the list of faces (api.ts, `GET
+ * /api/v1/faces`): a client shows three or four in a row on a phone, so
+ * about 120 points wide, at three pixels to a point.
+ */
+export const THUMBNAIL_WIDTH = 360;
+export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
+
+/** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
+export const faceThumbnailPath = (sha256: string): string => `/faces/${sha256}.${THUMBNAIL_WIDTH}.png`;
+
 /** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
 /** The key of the copy of it PAGE_COPY_WIDTH wide, which this object's code makes from it. */
@@ -141,7 +152,7 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
 }
 
 /** An https address, in the one spelling `URL` gives it, with no credentials in it. */
-function isCreditUrl(v: unknown): v is string {
+export function isCreditUrl(v: unknown): v is string {
   if (typeof v !== "string" || new TextEncoder().encode(v).length > CREDIT_URL_MOST) return false;
   try {
     const url = new URL(v);
@@ -183,4 +194,23 @@ export function facesOfLines(text: string): Face[] {
     } else throw new Error(`faces: line ${i + 1} is neither a listing nor an unlisting`);
   }
   return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
+}
+
+/** The code and the name of the category the server makes, "熱門" (#747, 定了的, 9; design/copy/faces.md): no category of the maintainer's has the code. */
+export const POPULAR = { code: "popular", name: "熱門" } as const;
+
+/** The count of the face `code` in `counts`, by code: 0 if it is not there. */
+export const count = (counts: Readonly<Record<string, number>>, code: string): number => (Object.hasOwn(counts, code) ? counts[code]! : 0);
+
+/**
+ * The faces of "熱門" in their order (#747, 定了的, 9): by `votes`, this
+ * month's counts, the most first; of faces with as many, by `monthBefore`,
+ * the month before's, the most first; of those, the face listed last
+ * first; then by code. A face missing from a count has none. Every face of
+ * `faces` is there, and no other.
+ */
+export function popularOrder(faces: readonly Face[], votes: Readonly<Record<string, number>>, monthBefore: Readonly<Record<string, number>>): string[] {
+  return [...faces]
+    .sort((a, b) => count(votes, b.code) - count(votes, a.code) || count(monthBefore, b.code) - count(monthBefore, a.code) || (a.listedAt === b.listedAt ? 0 : a.listedAt < b.listedAt ? 1 : -1) || (a.code < b.code ? -1 : 1))
+    .map((f) => f.code);
 }

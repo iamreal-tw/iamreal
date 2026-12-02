@@ -420,6 +420,9 @@ export function startApp(o: AppOptions): void {
     };
     idle(c.read_card);
     list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null }));
+    // Before read.read_card is pressed, only what to do and the button: a list of things not started is not there to
+    // be pressed instead (card-proof.md, step 2). Once pressed, it stays, through a stop and another try.
+    list.node.hidden = true;
 
     function onRead(pressed: HTMLButtonElement): void {
       // The component's window opens now, in the click (one click, one window).
@@ -432,6 +435,7 @@ export function startApp(o: AppOptions): void {
       pressed.disabled = true;
       back.disabled = true;
       message.show(null);
+      list.node.hidden = false;
       seen = new Set();
       const f = newFlow();
       const render = (): void => list.render(itemStates(READ_ITEMS, seen, { running: true, stoppedAt: null }));
@@ -449,6 +453,7 @@ export function startApp(o: AppOptions): void {
           // A blocked window: nothing reached the card; the same button again.
           message.show(stopMessage(e.stop));
           list.render(itemStates(READ_ITEMS, new Set(), { running: false, stoppedAt: null }));
+          list.node.hidden = true;
           idle(c.read_card);
           return;
         }

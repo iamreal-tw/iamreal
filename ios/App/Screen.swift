@@ -28,7 +28,8 @@ struct Screen: Equatable {
     /// symbol; its label is only spoken (step 8's share sheet).
     var beside: Button?
     /// Under the buttons: what is not to read before the way on (step 2's
-    /// list, all still to do, before the card is read).
+    /// list while the card is read, so that the buttons do not move when it
+    /// comes; step 1's questions).
     var under: [Block] = []
     /// The last of `buttons` is the screen's main button (design/DESIGN.md,
     /// the components: one main button on a screen).

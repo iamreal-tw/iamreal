@@ -53,13 +53,27 @@ export function testdataIssuer(): IssuerKey {
  */
 export const CARD_PROOF_TESTDATA = join(WORKER_DIR, "..", "cmd", "iamreal-verify", "testdata", "card-proofs");
 
-/** The issuer keys of that directory, as the test build takes them. Only their public halves exist. */
-export function cardProofIssuers(): IssuerKey[] {
+/** The issuer keys of a directory of testdata (`issuer-G2.der`, `issuer-G3.der`), as the test build takes them. Only their public halves exist. */
+function issuersIn(directory: string): IssuerKey[] {
   return (["G2", "G3"] as const).map((name) => {
-    const key = createPublicKey({ key: readFileSync(join(CARD_PROOF_TESTDATA, `issuer-${name}.der`)), format: "der", type: "spki" });
+    const key = createPublicKey({ key: readFileSync(join(directory, `issuer-${name}.der`)), format: "der", type: "spki" });
     return { name, modulus: modulusOf(key), bits: SIZES[name] };
   });
 }
+
+/** The issuer keys of that directory. */
+export const cardProofIssuers = (): IssuerKey[] => issuersIn(CARD_PROOF_TESTDATA);
+
+/**
+ * Where cmd/iamreal-verify/testdata/ballots/ is: four ballots with real
+ * proofs in the test vote scope of 2026-12, the CRLs they were made
+ * against, and the public halves of its own two throwaway keys
+ * (cmd/iamreal-verify/testdata/README.md, "卡面票選").
+ */
+export const BALLOT_TESTDATA = join(WORKER_DIR, "..", "cmd", "iamreal-verify", "testdata", "ballots");
+
+/** The issuer keys of that directory. */
+export const ballotIssuers = (): IssuerKey[] => issuersIn(BALLOT_TESTDATA);
 
 /** One DER element: the tag, the length, and the parts as its content. */
 export const der = (tag: number, ...parts: Uint8Array[]): Uint8Array => {

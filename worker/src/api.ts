@@ -1,13 +1,19 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, config and counts; and feedback (docs/api/feedback.md).
+// records, card-face, config and counts; ballots (docs/api/ballots.md); the
+// list of faces, a preview of a card with another face and what a card page
+// says now (#726); and feedback (docs/api/feedback.md).
 //
-// Every answer is JSON with `Cache-Control: no-store` and an `X-Request-Id`
-// of its own (the answer to a count has no body); none sets a cookie or a
-// CORS header. The back end keeps a
-// connection log of one kind of request and no other (ADR-0022): a
-// submission of a record that the proof log's object counted, written by
-// connection-log.ts with the IP address it came from, kept 31 days. For any
-// other request nothing is written. When the back end itself fails it
+// Every answer has an `X-Request-Id` and sets no cookie and no CORS header.
+// An answer is JSON, but for a count's, which has no body, and a preview's,
+// which is a PNG. Every answer is `Cache-Control: no-store` and so has a
+// request ID of its own, but for the list of faces when it is answered:
+// that is the same for everyone and a cache may keep it, and with it its
+// request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
+// connection log of two kinds of request and no other (ADR-0022): a
+// submission of a record, and a submission of a ballot (ADR-0042), that the
+// proof log's object counted, written by connection-log.ts with the IP
+// address it came from, kept 31 days; of a ballot nothing that says which
+// ballot it was. For any other request nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
@@ -17,21 +23,29 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { formatDay } from "iamreal-protocol/date.ts";
+import { parseChallenge } from "iamreal-protocol/challenge.ts";
+import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
-import { lookupScope } from "iamreal-protocol/scope.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
+import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
+import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
+import { monthInTaiwan, readBallot } from "./ballot-submission.ts";
+import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
-import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
+import { type CountedSubmission, ballotEntryOf, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
+import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
-import { recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
-import { cardImageVersion } from "./pages/card-image.ts";
+import { ballotVerifies, recordVerifies } from "./record-proof.ts";
+import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import type { CardsOfShortId } from "./page-data.ts";
+import { type Face, POPULAR, count, faceThumbnailPath, popularOrder } from "./face-list.ts";
+import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
@@ -47,25 +61,38 @@ export const MAX_COUNT_BYTES = 2048;
 /** What an endpoint answers: a status and a JSON body, or with `undefined` no body. */
 interface Reply {
   readonly status: number;
+  /** JSON, or with `image` a PNG. */
   readonly body: unknown;
   readonly allow?: string;
   /** `Retry-After`, in seconds: with a `429`. */
   readonly retryAfter?: number;
+  /** `Cache-Control`, when it is not `no-store`. */
+  readonly cache?: string;
+  /** The body is these bytes, a PNG, and not JSON. */
+  readonly image?: Uint8Array;
 }
 
 /**
+ * A ballot the proof log's object counted, as far as the connection log
+ * keeps it: that it was one. `postBallot` hands over nothing of the ballot,
+ * so no entry can hold any of it (ADR-0042).
+ */
+const COUNTED_BALLOT = "ballot";
+
+/**
  * What an endpoint leaves for `api` beside its answer, also when it throws:
- * the submission the proof log's object counted, if the request was one.
- * Only that request gets an entry of the connection log.
+ * the submission the proof log's object counted, if the request was one, or
+ * that it was a ballot the object counted. Only those requests get an entry
+ * of the connection log.
  */
 interface Notes {
-  counted?: CountedSubmission;
+  counted?: CountedSubmission | typeof COUNTED_BALLOT;
   /**
-   * Called by `postRecord` the moment the object counted the submission.
-   * From then on the request is kept alive until its entry is written,
-   * also if the client goes away before the answer.
+   * Called by `postRecord` and `postBallot` the moment the object counted
+   * the submission. From then on the request is kept alive until its entry
+   * is written, also if the client goes away before the answer.
    */
-  count(submission: CountedSubmission): void;
+  count(submission: CountedSubmission | typeof COUNTED_BALLOT): void;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
@@ -80,7 +107,9 @@ const MALFORMED = fail(400, "malformed");
  * CRL is too old, while the other issuer key's are taken as ever. `400`
  * otherwise.
  */
-const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>> = {
+const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | BallotRefusal, number>> = {
+  scope_month: 400,
+  challenge_month: 400,
   paused: 503,
   challenge_unknown: 400,
   challenge_used: 400,
@@ -93,7 +122,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>
   daily_limit: 400,
 };
 
-const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_STATUS[code], code);
+const refuse = (code: SubmissionRefusal | RecordRefusal | BallotRefusal): Reply => fail(REFUSAL_STATUS[code], code);
 
 /**
  * Where the back end failed, as the one line about it says (`where`):
@@ -111,9 +140,13 @@ const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_
  *              a number
  *   card_proofs_switch  the object of the admin's switch that stops taking
  *              card proofs could not be asked (card-proofs-switch.ts)
+ *   faces      the list of faces' object could not be asked (whether a
+ *              face a card chooses or a ballot names is listed, or for a
+ *              face, the list or a card's face) or the picture of a face
+ *              could not be read (card-faces.ts, faces.ts)
  *   handler    anywhere else
  */
-type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "handler";
+type Where = "settings" | "schema" | "proof_log" | "verifier" | "feedback" | "card_proofs_switch" | "faces" | "handler";
 
 /** A failure of the back end itself. */
 class Internal extends Error {
@@ -259,15 +292,116 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The type is named: left to itself it is inferred from the first member of the union alone.
   const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   if (answer.outcome === "refused") return refuse(answer.code);
-  const { seq, recordHash, ordinal, kinds, page } = answer.record;
-  // The version in the address of the card page's link preview, as the page computes it (visitor.ts), for the link
-  // the device suggests for sharing (spec/records-response.md); none when the page has no image of its own.
-  const image = page === null ? null : cardImageOf(page);
-  const version = image === null ? null : await cardImageVersion(image);
+  const { seq, recordHash, ordinal, kinds, page, facePermit } = answer.record;
+  // The record is written: its answer is a `201` whatever comes of the version, which is then none (the device
+  // suggests the card's page without `?v=`), and one line says so.
+  let version: string | null = null;
+  try {
+    version = page === null ? null : await previewVersion(env, page);
+  } catch (e) {
+    const cause = e instanceof Internal ? e.cause : e;
+    console.error(JSON.stringify({ event: "card_image_version_unknown", error: cause instanceof Error ? cause.name : "unknown" }));
+  }
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })) },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit },
   };
+}
+
+/**
+ * The version in the address of the link preview of the page of a short ID,
+ * as the page computes it (visitor.ts), drawn with the face each card is
+ * drawn with: for the link the device suggests for sharing
+ * (spec/records-response.md). Null when the page has no image of its own.
+ * Asking for the faces fails as `faces`.
+ */
+async function previewVersion(env: Env, page: CardsOfShortId): Promise<string | null> {
+  const faces = await askFaces(() => facesOfCards(cardFacesOf(env), page.cards));
+  const image = cardImageOf(page, faces);
+  return image === null ? null : cardImageVersion(image);
+}
+
+/**
+ * `POST /api/v1/card-face`: chooses a face of the list for a card, with the
+ * permit its last card proof gave (#687, 定了的 3; docs/api/card-proof.md).
+ * The request is read as `card-state` reads its own, with two keys more;
+ * the face is looked up in the list, then the proof log's object checks the
+ * permit and writes the choice (proof-log.ts, `chooseFace`). The answer is
+ * the version of the card page's link preview with the face. Nothing of the
+ * proof log changes, and nothing is kept of the request: it is no
+ * submission, and has no entry in the connection log.
+ */
+async function postCardFace(request: Request, env: Env): Promise<Reply> {
+  const { kind } = settings(env);
+  const text = await readBody(request);
+  if (text === null) return MALFORMED;
+  const fields = readStrings(text, ["scope_string", "scoped_id", "face_permit", "face"]);
+  if (fields === null) return MALFORMED;
+  if (!lookupScope(kind, fields.scope_string)) return MALFORMED;
+  if (parseScopedId(fields.scoped_id) === null) return MALFORMED;
+  const listed = (await askFaces(() => cardFacesOf(env).listed(fields.face))) !== null;
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(fields.scope_string, fields.scoped_id, fields.face_permit, fields.face, listed));
+  if (!choice.chosen) return fail(400, choice.why);
+  return ok({ card_image_version: await previewVersion(env, choice.page) });
+}
+
+/**
+ * `POST /api/v1/ballots`: one ballot of the vote on card faces (ADR-0042;
+ * spec/ballot.md). The checks run in the order of docs/api/ballots.md, and
+ * the first that fails gives the error:
+ *
+ *   1. here: the request is read and every field's format checked
+ *      (`malformed`, `scope`); the vote scope is the one of the month it is
+ *      now in Taiwan (`scope_month`) and the challenge's date is in that
+ *      month (`challenge_month`); card proofs are not stopped (`paused`);
+ *      the face is listed (`face_unlisted`, asked of the list's object). A
+ *      ballot that ends here does not count, and the proof log's object is
+ *      not asked;
+ *   2. the proof log's object: the challenge, as for a record; this
+ *      submission is counted;
+ *   3. here: the ballot's proof verifies (`proof`);
+ *   4. the object: the month and the challenge again, the back end's rule
+ *      on `smt_root`, the limit of a day; then the ballot is kept.
+ *
+ * From step 2 on the request is one the connection log keeps, and all it
+ * is told is that a ballot was counted: the entry has nothing of the body,
+ * whether the ballot was kept or not (connection-log.ts).
+ *
+ * Nothing of the proof log is read or written for a ballot, and the answer
+ * says only whether it is the card's first of this vote scope or a change.
+ */
+async function postBallot(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
+  const { kind } = settings(env);
+  const text = await readBody(request);
+  if (text === null) return MALFORMED;
+  const ballot = readBallot(kind, text);
+  if (typeof ballot === "string") return fail(400, ballot);
+  // A vote scope of another month than this one, the month just over among them: its vote takes no ballot.
+  const month = voteScopeMonth(kind, ballot.scopeString);
+  if (month !== monthInTaiwan(now().getTime())) return refuse("scope_month");
+  // Check 3 of a ballot (spec/ballot.md), which needs nothing but the ballot: no ballot is kept that counting again would not count.
+  const date = parseChallenge(ballot.challenge);
+  if (date === null || formatDay(date).slice(0, 7) !== month) return refuse("challenge_month");
+  if (await cardProofsPaused(env)) return refuse("paused");
+  const listed = await askFaces(() => facesOf(env).listed(ballot.face));
+  if (listed === null) return fail(400, "face_unlisted");
+
+  const proofLog = proofLogOf(env);
+  const begun = await askProofLog(() => proofLog.beginBallot(ballot.challenge));
+  if (begun !== "ok") return refuse(begun);
+  notes.count(COUNTED_BALLOT);
+
+  let verifies: boolean;
+  try {
+    verifies = await ballotVerifies(ballot, ISSUERS, parts.verifier);
+  } catch (e) {
+    throw new Internal("verifier", e);
+  }
+  if (!verifies) return fail(400, "proof");
+
+  const answer = await askProofLog<BallotAnswer>(() => proofLog.acceptBallot(ballot));
+  if (answer.outcome === "refused") return refuse(answer.code);
+  return { status: 201, body: { kind: answer.kind } };
 }
 
 /**
@@ -433,6 +567,132 @@ async function postFeedback(request: Request, env: Env): Promise<Reply> {
   return { status: 204, body: undefined };
 }
 
+/** Asks the faces of cards; a failure is `faces`. */
+async function askFaces<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw new Internal("faces", e);
+  }
+}
+
+/** How long a cache may keep the list of faces, in seconds: a face listed or unlisted shows within five minutes. */
+const FACES_LIST_CACHE = "public, max-age=300";
+
+/**
+ * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
+ * name, its credit, the path of its thumbnail on this site and its count of
+ * the vote; the categories, in the order they are shown, each with its
+ * faces in order, "熱門" first; the faces of the row under "你的島民證明",
+ * in order (#736, 定了的, 20); and which month's counts these are, made on
+ * which date. An unlisted face is in none of them, and a category with no
+ * listed face is left out. The same for everyone, so a cache may keep it.
+ *
+ * The counts are the ones the proof log's object made last (proof-log.ts,
+ * `#dailyBallotCount`), once a day: "熱門" is in their order, and no other
+ * category, nor the row, reads them (#747, 定了的, 9).
+ */
+async function getFaces(_request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  const [now, counts] = await Promise.all([askFaces(() => cardFacesOf(env).now()), askProofLog(() => proofLogOf(env).ballotCounts())]);
+  const listed = now.faces.filter((f) => f.unlistedAt === null);
+  const codes = new Set(listed.map((f) => f.code));
+  const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
+  const popular = { code: POPULAR.code, name: POPULAR.name, faces: popularOrder(listed, counts.votes, counts.monthBefore) };
+  return {
+    status: 200,
+    cache: FACES_LIST_CACHE,
+    body: {
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: count(counts.votes, f.code) })),
+      // A category of the maintainer's with the code of 熱門, made before the code was kept (faces.ts, setCategory), is left out.
+      categories: [popular, ...now.categories.filter((c) => c.code !== POPULAR.code).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
+      row: only(now.row),
+      vote: { month: counts.month, counted_on: counts.countedOn },
+    },
+  };
+}
+
+/** A face of the list as the API gives it (`faces`, `card-page`): its code, name and credit, and where the credit leads or null. */
+const faceJson = (f: Face): { code: string; name: string; credit: string; credit_url: string | null } => ({ code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl === "" ? null : f.creditUrl });
+
+/**
+ * The body of `face-preview` and `card-page`: exactly these keys, each a
+ * string, and `short_id` a short ID in its one spelling, never read
+ * leniently as in an address. Null for anything else, which is `malformed`.
+ */
+async function readShortIdBody<K extends string>(request: Request, keys: readonly ("short_id" | K)[]): Promise<Record<"short_id" | K, string> | null> {
+  const text = await readBody(request);
+  const fields = text === null ? null : readStrings(text, keys);
+  return fields === null || readShortIdInUrl(fields.short_id) !== fields.short_id ? null : fields;
+}
+
+/**
+ * The card page of a short ID as the link preview draws it (pages/proof.ts,
+ * `cardImageOf`), with the face it is drawn with now, and the card's scoped
+ * ID and the date it was read on; null when the short ID resolves to no card
+ * with an account on Threads (none, several, or one withdrawn from every
+ * account), which is the page with no link preview of its own.
+ */
+async function cardPageOf(env: Env, faces: CardFaces, short: string): Promise<{ image: CardImage; scopedId: string; today: Day } | null> {
+  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
+  if (found.cards.length !== 1) return null;
+  const { scopedId } = found.cards[0]!;
+  const face = await askFaces(async () => (await faces.shown(await faces.chosen(scopedId))) ?? ISLAND_FACE);
+  const image = cardImageOf(found, new Map([[scopedId, face]]));
+  return image === null ? null : { image, scopedId, today: found.today };
+}
+
+/**
+ * `POST /api/v1/face-preview`: the link preview's image of the card page of
+ * a short ID as it would be with another face of the list (#687, 定了的, 5):
+ * the account, the ordinal and the date are the card's, the face is the one
+ * named. The short ID is in the body and never in the address (#736,
+ * 定了的, 25; ADR-0039). Nothing is written and nothing is kept: not the
+ * choice, not the image, not the request.
+ */
+async function postFacePreview(request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  const fields = await readShortIdBody(request, ["short_id", "face"]);
+  if (fields === null) return MALFORMED;
+  const faces = cardFacesOf(env);
+  const face = await askFaces(() => faces.listed(fields.face));
+  if (face === null) return fail(404, "face_unknown");
+  const card = await cardPageOf(env, faces, fields.short_id);
+  if (card === null) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, { ...card.image, face }));
+  return { status: 200, body: undefined, image: await cardImagePng(image) };
+}
+
+/**
+ * `POST /api/v1/card-page`: what the card page of a short ID says now, as an
+ * app keeps it (#736, 定了的, 6): the account on Threads, the ordinal, the
+ * last card proof, the face it is drawn with (null for the one the server
+ * draws itself) and the version of its link preview; and the card's records
+ * of today out of the daily limit, which the page of faces says before a
+ * card is read (#736, 定了的, 23). The short ID is in the body and never in
+ * the address, as for a preview.
+ */
+async function postCardPage(request: Request, env: Env): Promise<Reply> {
+  const { kind, dailyLimit } = settings(env);
+  const fields = await readShortIdBody(request, ["short_id"]);
+  if (fields === null) return MALFORMED;
+  const faces = cardFacesOf(env);
+  const card = await cardPageOf(env, faces, fields.short_id);
+  if (card === null) return fail(404, "proof_unknown");
+  const { words, face } = card.image;
+  const listed = isPicture(face) ? (await askFaces(() => faces.now())).faces.find((f) => f.code === face.name) : undefined;
+  const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+  return ok({
+    account: words.account,
+    ordinal: words.ordinal,
+    last_card_proof: formatDay(words.checkedOn),
+    face: listed === undefined ? null : faceJson(listed),
+    card_image_version: await cardImageVersion(card.image),
+    proofs_today: words.checkedOn === card.today ? proofsOnLastDate : 0,
+    daily_limit: dailyLimit,
+  });
+}
+
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
 export interface ApiParts {
   /** Verifies the proof of a submitted record (verify.ts). */
@@ -444,11 +704,17 @@ interface Endpoint {
   /**
    * The class its requests are counted in, by where they come from
    * (rate-limit.ts; ADR-0026). The three of a card proof each have their
-   * own. `config`, `fingerprint` and `rebuild` are public reads, counted
-   * together: anyone may ask them at any time, and two of them ask the
-   * proof log's object every time. Counts are a class of their own
+   * own, and so have ballots (ADR-0042): sending them does not use up what
+   * a network may send of card proofs. `config`, `fingerprint`, `rebuild`
+   * and `faces` are public reads, counted together: anyone may ask them at
+   * any time, and two of them ask the proof log's object every time. Counts
+   * are a class of their own
    * (ADR-0032): a page sends several for one card proof. Feedback is one
-   * too (ADR-0041): each is stored, and for 90 days.
+   * too (ADR-0041): each is stored, and for 90 days. A face's preview and a
+   * card page each have their own (#687, ADR-0026's third layer): a preview
+   * draws an image, and neither is to slow a card proof down. So does
+   * choosing a face (#687): a cardholder may choose again and again for 30
+   * minutes, which must not use up the card proof's own.
    */
   readonly rate: RateClass;
   readonly handle: (request: Request, env: Env, parts: ApiParts, notes: Notes) => Promise<Reply>;
@@ -458,11 +724,16 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
+  ["/api/v1/ballots", { method: "POST", rate: "ballots", handle: postBallot }],
+  ["/api/v1/card-face", { method: "POST", rate: "card_face", handle: postCardFace }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
   ["/api/v1/rebuild", { method: "GET", rate: "public_reads", handle: getRebuild }],
   ["/api/v1/counts", { method: "POST", rate: "counts", handle: postCount }],
   ["/api/v1/feedback", { method: "POST", rate: "feedback", handle: postFeedback }],
+  ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
+  ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
+  ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],
 ]);
 
 /** Whether the API answers for this path: everything under /api/. */
@@ -510,7 +781,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       const cause = e instanceof Internal ? e.cause : e;
       if (isOverloaded(cause)) {
         // The proof log's object, or the admin's switch's, is overloaded: not to be asked again at once (ADR-0026).
-        const object = e instanceof Internal && e.where === "card_proofs_switch" ? "card_proofs_switch" : "proof_log";
+        const object = e instanceof Internal && (e.where === "card_proofs_switch" || e.where === "faces") ? e.where : "proof_log";
         console.error(JSON.stringify({ event: `${object}_overloaded`, id, endpoint: pathname }));
         reply = { ...fail(503, "busy"), retryAfter: RETRY_AFTER_SECONDS };
       } else {
@@ -519,19 +790,23 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       }
     }
   }
-  if (notes.counted !== undefined) {
+  if (notes.counted === COUNTED_BALLOT) {
+    // The status and, for a ballot that was not kept, the error code: nothing else of the answer, nothing of the request's body.
+    const error = reply.status === 201 ? null : (reply.body as { error: string }).error;
+    void writeEntry(env.CONNECTION_LOG, ballotEntryOf(request, id, now(), reply.status, error)).then(written);
+  } else if (notes.counted !== undefined) {
     const seq = reply.status === 201 ? (reply.body as { seq: number }).seq : undefined;
     const end = seq !== undefined ? { status: reply.status, seq } : { status: reply.status, error: (reply.body as { error: string }).error };
     // Not awaited: the answer is the same whether the entry is written or not (connection-log.ts).
     void writeEntry(env.CONNECTION_LOG, entryOf(request, id, now(), notes.counted, end)).then(written);
   }
   const headers = new Headers({
-    ...(reply.body !== undefined && { "Content-Type": "application/json" }),
-    "Cache-Control": "no-store",
+    ...(reply.image !== undefined ? { "Content-Type": "image/png" } : reply.body !== undefined && { "Content-Type": "application/json" }),
+    "Cache-Control": reply.cache ?? "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Request-Id": id,
   });
   if (reply.allow !== undefined) headers.set("Allow", reply.allow);
   if (reply.retryAfter !== undefined) headers.set("Retry-After", String(reply.retryAfter));
-  return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status, headers });
+  return new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
 }

@@ -20,9 +20,10 @@
 // - Every listing and unlisting adds a line to a public file of the data
 //   bucket, FACES_KEY, first (append-line.ts): the list is what the lines,
 //   read from the first, come to (face-list.ts, `facesOfLines`).
-// - Unlisting keeps the row, and whatever says which card chose the face is
-//   not this object's: a card that chose an unlisted face shows the default
-//   one (`shown`), and the face it chose again once that is listed again.
+// - Unlisting keeps the row, and which card chose the face is not this
+//   object's but the proof log's (proof-log.ts, `card_faces`): a card that
+//   chose an unlisted face shows the default one (`shown`), and the face it
+//   chose again once that is listed again.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
 //   time, and they are in no public file.
@@ -32,7 +33,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, POPULAR, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -41,7 +42,7 @@ import { Canvas, type Pixels, png } from "./raster.ts";
 export const FACES_OBJECT = "faces";
 
 /** A face as a card is drawn with it (pages/proof-card.ts). */
-const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade });
+const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
 
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
@@ -150,6 +151,12 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
+  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`), and a ballot may name only such a face (`postBallot`). */
+  listed(code: string): PictureFace | null {
+    const face = this.#face(code);
+    return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
+  }
+
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
   mayAdd(code: string, categories: readonly string[]): ListRefusal | null {
     if (this.#face(code) !== null) return "code_taken";
@@ -256,7 +263,8 @@ export class Faces extends DurableObject<Env> {
   /** Makes the category `code`, or changes it: its name, its place among the categories (they are shown by `position`, then by code), and its faces in order. */
   setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.#set(() => {
-      if (!isCode(code)) throw new NotSet("code");
+      // "熱門" is the server's (face-list.ts, POPULAR): no category of the maintainer's has its code.
+      if (!isCode(code) || code === POPULAR.code) throw new NotSet("code");
       if (!isWords(name, CATEGORY_NAME_MOST) || !Number.isSafeInteger(position)) throw new NotSet("name");
       this.#known(faces);
       this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET name = excluded.name, position = excluded.position", code, name, position);
@@ -315,6 +323,13 @@ async function putOnce(bucket: R2Bucket, key: string, body: Uint8Array): Promise
 export async function pageCopyOf(picture: Pixels): Promise<Uint8Array> {
   const canvas = new Canvas(PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT, [255, 255, 255]);
   canvas.picture(picture, 0, 0, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  return png(canvas);
+}
+
+/** The thumbnail of a face's picture, as the list of faces gives it (api.ts, `GET /api/v1/faces`): THUMBNAIL_WIDTH wide, a PNG, made from the copy the pages show. */
+export async function thumbnailOf(pageCopy: Pixels): Promise<Uint8Array> {
+  const canvas = new Canvas(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, [255, 255, 255]);
+  canvas.picture(pageCopy, 0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
   return png(canvas);
 }
 
