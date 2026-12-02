@@ -7,7 +7,7 @@ import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, wri
 import { type Server, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "../src/circuits.ts";
@@ -149,7 +149,7 @@ interface Bucket {
 }
 
 export interface TestWorker {
-  /** Where the Worker listens; for requests that must go over a real socket. */
+  /** Where the Worker listens: the address the requests of `fetch` are sent to. */
   readonly url: URL;
   readonly moica: FakeMoica;
   /** Sends the Worker an HTTP request. A relative address is the Worker's own. */
@@ -562,45 +562,33 @@ export function withRateLimits(config: string, limits: Readonly<Partial<Record<R
   return out;
 }
 
-/** Headers of a connection, not of a request: node:http writes its own (miniflare drops the same ones). */
-const CONNECTION_HEADERS = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
-const DECODERS: Readonly<Record<string, (bytes: Buffer) => Buffer>> = { gzip: gunzipSync, "x-gzip": gunzipSync, deflate: inflateSync, br: brotliDecompressSync };
+/** Headers node:http writes itself for the request it sends (miniflare drops the same ones from a request). */
+const HEADERS_NODE_WRITES = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
+/** The content codings undici's fetch decodes, as miniflare's `dispatchFetch` gets bodies back. */
+const DECODERS: Readonly<Record<string, (bytes: Buffer) => Buffer>> = {
+  gzip: zlib.gunzipSync,
+  "x-gzip": zlib.gunzipSync,
+  deflate: zlib.inflateSync,
+  br: zlib.brotliDecompressSync,
+  ...("zstdDecompressSync" in zlib && { zstd: (zlib as unknown as { zstdDecompressSync: (bytes: Buffer) => Buffer }).zstdDecompressSync }),
+};
 /** The statuses whose response has no body (Fetch). */
-const NULL_BODY = new Set([101, 103, 204, 205, 304]);
+const NULL_BODY = new Set([204, 205, 304]);
+/** How many redirects fetch follows. */
+const REDIRECTS = 20;
 
-/**
- * A request to the Worker the test harness started at `entry`, on a connection of its own, as android/test/card-proof.ts
- * does (#782). Not wrangler's `server.fetch`: miniflare sends it on a kept-alive connection from a pool of its own,
- * and when workerd has closed that connection the request fails with "fetch failed" (issue #809, as in #735); the pool
- * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
- *
- * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
- * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is
- * thrown here, as miniflare does; a redirect is not followed (send `redirect: "manual"`).
- */
-async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
-  const target = new URL(input, entry);
-  const request = new Request(target, init);
-  const body = request.body === null ? undefined : Buffer.from(await request.arrayBuffer());
-  const headers: Record<string, string> = {
-    accept: "*/*",
-    "accept-encoding": target.protocol === "https:" ? "br, gzip, deflate" : "gzip, deflate",
-    "accept-language": "*",
-    "sec-fetch-mode": "cors",
-    "user-agent": "undici",
-  };
-  request.headers.forEach((value, name) => {
-    if (!CONNECTION_HEADERS.has(name)) headers[name] = value;
-  });
-  // Kept alive for workerd, so that it reads to the end a body it answered without reading (a 404) before it would close
-  // the connection; with "close" it closes at once and the answer is cut short. This side closes the connection when
-  // the answer is in: the agent of `agent: false` keeps none.
-  headers.connection = "keep-alive";
-  headers["mf-original-url"] = target.href;
-  headers["mf-disable-pretty-error"] = "true";
-  if (body !== undefined) headers["content-length"] = String(body.length);
-  const answer = await new Promise<{ status: number; statusText: string; headers: Headers; bytes: Buffer }>((resolve, reject) => {
-    const req = httpRequest(entry, { method: request.method, path: `${target.pathname}${target.search}`, headers, agent: false }, (res) => {
+/** What came back on the connection: the body as workerd sent it. */
+interface WorkerAnswer {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Headers;
+  readonly bytes: Buffer;
+}
+
+/** One request to `entry`, on a connection of its own that is closed when the answer is in: the agent of `agent: false` keeps none. */
+function roundTrip(entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(entry, { method, path, headers, agent: false, ...(signal !== undefined && { signal }) }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {
@@ -613,23 +601,78 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
     req.on("error", reject);
     req.end(body);
   });
-  let bytes = answer.bytes;
-  const encoding = answer.headers.get("content-encoding");
-  if (encoding !== null) {
-    const decode = DECODERS[encoding.toLowerCase()];
-    if (decode === undefined) throw new Error(`${request.method} ${target.href}: a body in ${encoding}, which this harness does not decode`);
-    if (bytes.length > 0) bytes = decode(bytes);
-    answer.headers.delete("content-encoding");
-    answer.headers.set("mf-content-encoding", encoding);
+}
+
+/** The body of `answer` without its content codings, as undici's fetch gives it; a body in a coding it does not know, as it came. */
+function decoded(answer: WorkerAnswer): Buffer {
+  const codings = (answer.headers.get("content-encoding") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter((c) => c !== "");
+  if (answer.bytes.length === 0 || codings.some((c) => DECODERS[c] === undefined)) return answer.bytes;
+  return codings.reduceRight((bytes, c) => DECODERS[c]!(bytes), answer.bytes);
+}
+
+/**
+ * A request to the Worker the test harness started at `entry`, on a connection of its own, as android/test/card-proof.ts
+ * does (#782). Not wrangler's `server.fetch`: miniflare sends it on a kept-alive connection from a pool of its own,
+ * and when workerd has closed that connection the request fails with "fetch failed" (issue #809, as in #735); the pool
+ * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
+ *
+ * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
+ * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is
+ * thrown here, as miniflare does; a redirect to the same origin is followed as fetch follows one, and one to another
+ * origin, which would leave the local workerd, is thrown.
+ */
+async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+  const first = new Request(new URL(input, entry), init);
+  let target = new URL(first.url);
+  let method = first.method;
+  let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
+  const sent: Record<string, string> = {};
+  first.headers.forEach((value, name) => {
+    if (!HEADERS_NODE_WRITES.has(name)) sent[name] = value;
+  });
+  for (let redirects = 0; ; redirects++) {
+    const headers: Record<string, string> = {
+      accept: "*/*",
+      "accept-encoding": target.protocol === "https:" ? "br, gzip, deflate" : "gzip, deflate",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "undici",
+      ...sent,
+      // Kept alive for workerd, so that it reads to the end a body it answered without reading (a 404) before it
+      // would close the connection; with "close" it closes at once and the answer is cut short.
+      connection: "keep-alive",
+      "mf-original-url": target.href,
+      "mf-disable-pretty-error": "true",
+      ...(body !== undefined && { "content-length": String(body.length) }),
+    };
+    const answer = await roundTrip(entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const bytes = decoded(answer);
+    const encoding = answer.headers.get("content-encoding");
+    if (encoding !== null) {
+      answer.headers.delete("content-encoding");
+      answer.headers.set("mf-content-encoding", encoding);
+    }
+    if (answer.status === 500 && answer.headers.has("mf-experimental-error-stack")) {
+      throw new Error(`${method} ${target.href}: the Worker threw\n${bytes.toString("utf8") || (answer.headers.get("mf-experimental-error-stack-payload") ?? "")}`);
+    }
+    const location = answer.headers.get("location");
+    if (first.redirect !== "manual" && [301, 302, 303, 307, 308].includes(answer.status) && location !== null) {
+      const next = new URL(location, target);
+      if (first.redirect === "error" || redirects === REDIRECTS || next.origin !== target.origin) {
+        throw new Error(`${method} ${target.href}: ${answer.status} to ${next.href}, which the harness does not follow (send redirect: "manual")`);
+      }
+      // As fetch does: a 303, and a 301 or 302 to a POST, is followed with a GET and no body.
+      if (answer.status === 303 ? method !== "HEAD" : (answer.status === 301 || answer.status === 302) && method === "POST") {
+        method = "GET";
+        body = undefined;
+        for (const name of ["content-type", "content-language", "content-location", "content-encoding"]) delete sent[name];
+      }
+      target = next;
+      continue;
+    }
+    const noBody = NULL_BODY.has(answer.status) || method === "HEAD";
+    return new Response(noBody ? null : new Uint8Array(bytes), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
   }
-  if (answer.status === 500 && answer.headers.has("mf-experimental-error-stack")) {
-    throw new Error(`${request.method} ${target.href}: the Worker threw\n${bytes.toString("utf8") || (answer.headers.get("mf-experimental-error-stack-payload") ?? "")}`);
-  }
-  if (init.redirect !== "manual" && answer.status >= 300 && answer.status < 400 && answer.headers.has("location")) {
-    throw new Error(`${request.method} ${target.href}: ${answer.status} to ${answer.headers.get("location")}; the harness follows no redirect, send redirect: "manual"`);
-  }
-  const noBody = NULL_BODY.has(answer.status) || request.method === "HEAD";
-  return new Response(noBody ? null : new Uint8Array(bytes), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
 }
 
 /** Builds the test build and starts it in the local workerd, with a fake MOICA that has no CRL yet. */
@@ -660,7 +703,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
-  /** A request to the Worker: every request of the test's goes through here (`toWorker`). */
+  /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
   const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(url, input, init);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
