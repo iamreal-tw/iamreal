@@ -9,7 +9,7 @@
 | `proof-log.jsonl` | 測試的證明紀錄（場合 `iamreal-test:public:0__________`） |
 | `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
 | `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式；`likes/` 由 `generate-likes.go` 產生，證明同樣由 `make-proofs.mjs` 產生 |
-| `likes/` | 另一份資料：合成的兩張卡面的水啦的紀錄（測試網站的寫法），五行都帶真的證明，給 `likes_e2e_test.go` 用；它自己的拋棄式金鑰和清冊存檔，見下面「卡面的水啦」 |
+| `likes/` | 另一份資料：兩張卡面的水啦的紀錄（合成的，用測試網站的寫法），五行都帶真的證明，給 `likes_e2e_test.go` 用；它自己的拋棄式金鑰和清冊存檔，見下面「卡面的水啦」 |
 | `card-proofs/` | 另一份資料：十三次過卡的請求，每一次都帶真的證明，給 `worker/` 從題目走到證明紀錄的測試（`worker/test/records-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
 
 ## 存檔
@@ -50,7 +50,7 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 
 ## 卡面的水啦
 
-`likes/` 是合成的兩張卡面（`blue-magpie`、`leopard-cat`）的水啦的紀錄，用測試網站的寫法（`iamreal-test:like-blue-magpie:0`、`iamreal-test:like-leopard-cat:0`）：兩張卡片、五行，每一行都帶真的證明，不是測試網站收到的水啦。發證金鑰、卡片金鑰和清冊都是當場產生的拋棄式金鑰和合成的資料，和上面的證明紀錄用的不是同一組。
+`likes/` 是兩張卡面（`blue-magpie`、`leopard-cat`）的水啦的紀錄，是合成的資料，用測試網站的寫法（`iamreal-test:like-blue-magpie:0`、`iamreal-test:like-leopard-cat:0`）：兩張卡片、五行，每一行都帶真的證明，不是測試網站收到的水啦。發證金鑰、卡片金鑰和清冊都是當場產生的拋棄式金鑰和合成的資料，和上面的證明紀錄用的不是同一組。
 
 | 檔案 | 內容 |
 |---|---|
@@ -72,7 +72,7 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 | 2 | Y（G3） | `leopard-cat` | 2026-12-20 | B | 有效 |
 | 3 | X | `blue-magpie` | 2026-12-12 | A | 有效，同一張卡片再喊一次 |
 | 4 | Y | `blue-magpie` | 2026-12-25 | B | `root`（B 的日期加 3 天是 12-23） |
-| 5 | Y | `blue-magpie` | 2026-12-20 | B | 有效：日期比上一行早的題目，比較晚送到 |
+| 5 | Y | `blue-magpie` | 2026-12-20 | B | 有效：題目的日期比上一行早，但比較晚收到 |
 
 數字檔的日期是 2027-01-12，最近 30 天從 2026-12-14 算起。`blue-magpie` 喊過的卡片 2 張（X、Y），最近 30 天內 1 張（Y；X 兩次都在 12-14 之前）；`leopard-cat` 喊過的 1 張、最近 30 天內 1 張（Y）。同一張卡片在兩張卡面的匿名編號不同。`likes.json` 裡每張卡面的兩個數字（`cards`、`recent`）是 `generate-likes.go` 寫死的這幾個數字，不是指令算出來的；行數（`likes`）和檔案的 SHA-256 是產生器自己算的。檔案裡的行照匿名編號排，所以行的順序和上表不同。
 
@@ -84,4 +84,4 @@ bb=$(circuits/find-bb.sh)
 go run ./cmd/iamreal-verify/testdata/generate-likes.go -bb "$bb" -crs <通用參數目錄>
 ```
 
-`make-proofs.mjs` 收到 `like` 設為 `true` 的一筆時，把它當成一行水啦：用那一筆的 `scope` 當場合字串，自己照 `spec/like.md` 算水啦碼，讓卡片簽這兩段。`generate-likes.go` 再確認 `make-proofs.mjs` 算的水啦碼和 `verifier` 算出的相同、每一行都是那張卡面格式正確的一行，照匿名編號排序後寫出每張卡面的水啦的紀錄和數字檔。每次執行的金鑰、題目和證明都不同，測試照樣通過。
+`make-proofs.mjs` 收到 `like` 設為 `true` 的一筆時，把它當成一行水啦：用那一筆的 `scope` 當場合字串，自己照 `spec/like.md` 算水啦碼，讓卡片簽場合字串和水啦碼。`generate-likes.go` 再確認 `make-proofs.mjs` 算的水啦碼和 `verifier` 算出的相同、每一行都是那張卡面格式正確的一行，照匿名編號排序後寫出每張卡面的水啦的紀錄和數字檔。每次執行的金鑰、題目和證明都不同，測試照樣通過。

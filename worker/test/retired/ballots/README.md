@@ -1,6 +1,6 @@
-# 每月票選的選票（已經換成水啦）
+# 每月票選的選票（票選已經換成水啦）
 
-每月的卡面票選換成對卡面喊水啦（ADR-0042，`spec/like.md`）之後，Go 的指令改成重算水啦（[#796](https://github.com/iamreal-tw/iamreal/issues/796)），這份帶真的證明的選票從 `cmd/iamreal-verify/testdata/ballots/` 搬到這裡。後端還收選票，`test/ballots-real.test.ts` 還讀它；後端改成收水啦時（[#798](https://github.com/iamreal-tw/iamreal/issues/798)）連同那個測試一起刪掉。產生它的 `generate-ballots.go` 已經在 #796 刪掉，要看的話在這個程式庫的歷史紀錄裡。
+每月的卡面票選換成對卡面喊水啦（ADR-0042，`spec/like.md`）之後，Go 的指令改成重算水啦（[#796](https://github.com/iamreal-tw/iamreal/issues/796)），這份帶真的證明的選票從 `cmd/iamreal-verify/testdata/ballots/` 搬到這裡。後端還收選票，`test/ballots-real.test.ts` 還讀它；後端改成收水啦時（[#798](https://github.com/iamreal-tw/iamreal/issues/798)），這個目錄連同那個測試一起刪掉。產生它的 `generate-ballots.go` 已經在 #796 刪掉，需要時可以在這個程式庫的 Git 歷史裡找到。
 
 這個目錄是合成的一份全部選票，投票場合是測試的 2026-12（`iamreal-test:faces-2026-12:0___`）：兩張卡片、四張票，每一張都帶真的證明，不是測試網站收到的票。發證金鑰、卡片金鑰和清冊都是當場產生的拋棄式金鑰和合成的資料。
 
