@@ -9,14 +9,9 @@
 // - Every change of the switch adds a line to a public file of the data
 //   bucket, PAUSES_KEY: when (UTC), stopped or resumed, and the reason the
 //   maintainer wrote. The line is written first, and the switch changes only
-//   once it is: no change happens without its line. A write that fails or
-//   whose answer does not come may have been done all the same, so the file
-//   is read again: if the line is its last, the switch changes. Only when the
-//   write is done after that reading too (the bucket answers neither in time)
-//   can the file have a line for a change that did not happen; the
-//   maintainer tries again, and the later of two lines alike is when it did.
-// - The file is only added to: it is written only over the object that was
-//   read, with the old lines as they were (`onlyIf`).
+//   once it is: no change happens without its line, and the file is only
+//   added to (append-line.ts says how, and what becomes of a write whose
+//   answer does not come).
 // - Changes are one at a time (`#turning`); reading the switch does not wait
 //   for one.
 // - It is another object than the proof log's, whose name changes when the
@@ -24,6 +19,7 @@
 //   others, which keep nothing (starts.ts, counts.ts).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { appendLine } from "./append-line.ts";
 
 /** The name of the one object (`idFromName`). */
 export const CARD_PROOFS_SWITCH_OBJECT = "card-proofs";
@@ -50,9 +46,6 @@ export type Turned = "turned" | "unchanged" | "not_written";
 
 /** Whether `reason` is one to write: 1 to REASON_MOST characters, not only white space. */
 export const isReason = (reason: string): boolean => reason.trim() !== "" && [...reason].length <= REASON_MOST;
-
-/** How long a read or a write of the bucket is waited for. */
-const BUCKET_MS = 10_000;
 
 const STORED = "paused";
 
@@ -90,43 +83,15 @@ export class CardProofsSwitch extends DurableObject<Env> {
     const paused = action === "pause";
     if (paused === this.#paused) return "unchanged";
     const line = `${JSON.stringify({ time: now().toISOString().slice(0, 19) + "Z", action, reason })}\n`;
-    try {
-      const old = await inTime(this.bucket.get(PAUSES_KEY));
-      const before = old === null ? "" : await inTime(old.text());
-      // Written only over the object that was read, or only if there is still none.
-      const onlyIf = old === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: old.etag };
-      const written = await inTime(this.bucket.put(PAUSES_KEY, before + line, { httpMetadata: { cacheControl: PAUSES_CACHE, contentType: PAUSES_TYPE }, onlyIf }));
-      if (written === null) throw new Error("the file changed in between");
-    } catch (e) {
-      if (!(await this.#endsWith(line))) {
-        console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: e instanceof Error ? e.name : "unknown" }));
-        return "not_written";
-      }
+    const failed = await appendLine(this.bucket, PAUSES_KEY, line, { cacheControl: PAUSES_CACHE, contentType: PAUSES_TYPE });
+    if (failed !== null) {
+      console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: failed.name }));
+      return "not_written";
     }
     await this.ctx.storage.put(STORED, paused);
     this.#paused = paused;
     console.log(JSON.stringify({ event: paused ? "card_proofs_paused" : "card_proofs_resumed", by: "admin" }));
     return "turned";
-  }
-
-  /** Whether the public file ends with `line`: false when it does not, or cannot be read. */
-  async #endsWith(line: string): Promise<boolean> {
-    try {
-      const file = await inTime(this.bucket.get(PAUSES_KEY));
-      return file !== null && (await inTime(file.text())).endsWith(line);
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** `work`, or an error if it does not end in BUCKET_MS. */
-async function inTime<T>(work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("no answer in time")), BUCKET_MS)))]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }
 

@@ -321,7 +321,7 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 		return invalid(CodeChallengeReused, "")
 	}
 	// 3. Its root is recognized for its issuer and date.
-	ok, err := rootRecognized(x.crls, r, d)
+	ok, err := rootRecognized(x.crls, r.Issuer, r.SMTRoot, d)
 	if err != nil {
 		return res, nil, fmt.Errorf("seq %d: %w", r.Seq, err)
 	}
@@ -498,8 +498,10 @@ func applyAll(records []*verifier.Record, r verifier.ProofLog, proofs ProofVerif
 	return x, nil
 }
 
-func rootRecognized(crls CRLArchive, r *verifier.Record, d verifier.Date) (bool, error) {
-	dates, err := crls.CRLDates(r.Issuer, r.SMTRoot)
+// rootRecognized is check 3 of a record, and check 2 of a ballot: root is
+// recognized for issuer and date d.
+func rootRecognized(crls CRLArchive, issuer, root string, d verifier.Date) (bool, error) {
+	dates, err := crls.CRLDates(issuer, root)
 	if err != nil {
 		return false, fmt.Errorf("CRL archive: %w", err)
 	}

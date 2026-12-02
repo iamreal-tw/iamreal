@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/iamreal-tw/iamreal/crl"
-	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -94,7 +93,7 @@ func TestWorkerData(t *testing.T) {
 	srv := httptest.NewServer(http.FileServer(http.Dir(filepath.Join(dir, "data"))))
 	defer srv.Close()
 	var out, errOut bytes.Buffer
-	mk := func(verifier.Config) (prooflog.ProofVerifier, error) { return allVerify{}, nil }
+	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
 	code := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-json", "-data", srv.URL + "/"},
 		&out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return keys, nil })})
 	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {

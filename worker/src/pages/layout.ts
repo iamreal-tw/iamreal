@@ -125,8 +125,26 @@ export const LOGO = (() => {
   );
 })();
 
-/** home.md's 〈需要什麼〉: the one place it is written. The home page shows it once (第一屏). */
-export const NEEDS = "需要實體的自然人憑證，和有 NFC 的手機；或讀卡機和電腦。";
+/**
+ * The check mark (design/DESIGN.md, 記號): a line drawing of a box with
+ * rounded corners and a tick whose upper end leaves the box, in ink, never
+ * filled; hidden from a screen reader, which reads the sentence after it.
+ * The page of a card has it before each fact checked on the day of the last
+ * card proof (proof-page.md, section 3).
+ */
+export const TICK_SVG = new Html(
+  '<svg class="tick" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1" y="3.5" width="11.5" height="11.5" rx="2.5"></rect><path d="M4 9.2 L7.1 12.2 L14.8 1.6"></path></svg>',
+);
+
+/**
+ * home.md's 〈兩行介紹〉: the one place the two lines are written, each its own
+ * paragraph. The page of a card has them under 這是什麼？ (proof-page.md,
+ * section 4) and the home page under its first screen's drawing (home.md, 第一屏).
+ */
+export const INTRO = [
+  "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人。不是 Threads 或政府發的認證。",
+  "一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。",
+] as const;
 
 /** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page, and its one button. */
 const NAV_LINKS = html`<a href="/why">為什麼需要島民證明</a>

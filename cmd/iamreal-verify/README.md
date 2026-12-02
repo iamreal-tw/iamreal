@@ -2,6 +2,8 @@
 
 獨立驗證一份證明紀錄：整份證明紀錄是否成立、每一筆的結果、最後每張卡片和每個帳號的現況。預設直接從網路讀公布在 `https://data.iamreal.tw/` 的證明紀錄和清冊存檔（見「下載」）；也可以給一個紀錄檔案，或公布的紀錄目錄（每 1,000 筆一檔，加上每一檔的雜湊清單和指紋檔 `fingerprints.jsonl`）。讀紀錄目錄時，也拿後端公開的卡片狀態檔和自己算出來的每張卡片逐張比（見「卡片狀態檔」）；從 `-data` 讀時，再把後端公開的宣告總覽，和指令自己從證明紀錄寫出的宣告總覽逐行比對（見「宣告總覽」）。把 `verifier/`（驗證每一筆的證明）、`prooflog/`（紀錄規則）和 `crl/`（清冊存檔，回答樹根是否被承認）接起來。
 
+同一個指令也能重算一個月卡面票選的票數：給它那個月公布的全部選票和結果檔 `result.json`，驗證每一張票、重算票數，再和結果檔逐位元組比對（見「重算卡面票選的票數」）。
+
 ## 讓 AI 程式助理幫你驗證
 
 「如何驗證證明紀錄」那一頁（`design/copy/verify.md` 第 3 塊）給的提示詞，逐字放在這裡，讓人可以對照兩邊有沒有被改過：
@@ -84,22 +86,26 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -dat
 ```
 iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [-data <網址或目錄>] [選項]
 iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊存檔目錄> [選項] <紀錄檔案或紀錄目錄>
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month <YYYY-MM> [選項] -ballots <全部選票的目錄、網址或檔案>
 ```
 
-第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
+第三種重算卡面票選的票數，見「重算卡面票選的票數」。前兩種獨立驗證證明紀錄：第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
 
 | 選項 | 預設 | 說明 |
 |---|---|---|
 | `-bb` | （必填） | `bb` 6.0.0 的路徑。版本不對就不執行 |
 | `-crs` | （必填） | 放 `bn254_g1.dat` 的目錄。SHA-256 不對就不執行 |
-| `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它 |
+| `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它。`-ballots` 時只從這裡讀清冊存檔（見「重算卡面票選的票數」） |
 | `-proof-log` | `production` | 照哪一份證明紀錄的表（接受的場合和平台）：`production`（正式的證明紀錄）或 `test`（測試的證明紀錄） |
 | `-timeout` | `30s` | 一次 `bb verify` 最多跑多久，超過算證明不通過 |
 | `-json` | 關 | 用 JSON 輸出 |
-| `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面） |
+| `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面）。`-ballots` 時沒給就讀 `-data` 的 `crl/`（見「重算卡面票選的票數」） |
 | `-crl-trust-index` | 關 | 只讀索引，不拿清冊檔案重算（見下面） |
 | `-card-state` | （指紋檔最後一行的日期） | 拿哪一天的卡片狀態檔比，寫成 `YYYY-MM-DD`。只能和紀錄目錄或 `-data` 一起用（見「卡片狀態檔」） |
 | `-summary` | （指紋檔最後一行的日期） | 要比對哪一天的宣告總覽，寫成 `YYYY-MM-DD`。只能和 `-data` 一起用（見「宣告總覽」） |
+| `-ballots` | （無） | 重算卡面票選：一個月的全部選票，可以是公布的目錄（本機或網址）、一個檔案，或 `-`（從標準輸入讀）。給了它就不讀證明紀錄（見「重算卡面票選的票數」） |
+| `-month` | （和 `-ballots` 一起時必填） | 全部選票是哪一個月的，寫成 `YYYY-MM`，從 `2026-12` 到 `2049-12` |
+| `-result` | （目錄或網址裡的 `result.json`） | 和 `-ballots` 一起用：用來和重算結果比對的結果檔 |
 
 發證金鑰和接受的電路編在程式裡，沒有選項能換；清冊存檔裡的清冊也只用這兩把發證金鑰驗章。
 
@@ -157,6 +163,57 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 
 **給紀錄檔案、沒給 `-crl-archive` 時**沒有任何樹根被承認：每一筆證明通過、題目沒用過的紀錄都會是 `root`，標準錯誤印一行提醒。
 
+## 重算卡面票選的票數
+
+照規格，卡面票選每個月的全部選票在月份結束之後公布一次，同時公布一份結果檔 `result.json`（`spec/ballot.md`「The published ballot log」）。後端收票和公布全部選票的程式還沒有完成。全部選票公布在哪裡，規格沒有寫；取得那個月的目錄之後，照下面的方法重算。
+
+```
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month 2026-12 -ballots <全部選票的目錄>
+```
+
+- **讀什麼**：`-ballots` 給目錄（本機的目錄，或 `http://`、`https://` 的網址）時，讀同一個目錄裡的 `result.json`，並照檔名讀 `0000000000000000.jsonl`、`0000000000001000.jsonl`……直到下一個檔不在。也可以給一個檔案（或 `-`，從標準輸入讀），內容是全部選票的檔案接在一起；這時要比對的結果檔用 `-result` 給，沒給就不比對。
+- **哪一個月**：`-month` 必填。全部選票裡每一張票的場合字串，都必須是那個月的投票場合字串（`spec/scope.md`「Vote scopes」）。重算測試網站的全部選票時，加上 `-proof-log test`。
+- **清冊存檔**：每一張票的樹根，和證明紀錄裡的每一筆紀錄用同一條規則判斷是否被承認。給了 `-crl-archive` 時用那個目錄；沒給時，讀 `-data`（預設 `https://data.iamreal.tw/`）底下的 `crl/`，和獨立驗證證明紀錄時相同（見「下載」「清冊存檔：完整重算或只信索引」）。`-crl-archive` 和 `-data` 只能給一個。`-crl-trust-index` 照樣可以用。
+- **目錄的檢查**：除了最後一個檔，每個檔都恰好 1,000 行；最後一個檔是 1 到 1,000 行；檔名是這個檔之前的票數，寫成 16 位數字。有一個檔不符合時，目錄壞掉，代碼是 `directory`。讀本機的目錄時，還會列出目錄裡所有 `.jsonl` 檔：中間少了一個檔、或檔名不是前面的票數時，照檔名讀不到的那個檔也讓目錄壞掉。從網址讀時無法列出目錄，所以指令改為下載 `result.json` 檔案清單裡、照檔名沒有讀到的檔：下載得到時，目錄同樣壞掉。
+- **全部選票的檢查**：逐行檢查，第一個失敗的行號和代碼就是結果：`line` 是這一行的寫法不對（包括別的月份、別種場合字串的票），`order` 是這一行的匿名編號小於上一行的。壞掉時不重算，也不比對結果檔。
+- **每一張票**：照 `spec/ballot.md`「Verifying a ballot」依序檢查：證明成立（`proof`），樹根被承認（`root`），題目的日期在那個月裡（`month`）。第一項不通過的檢查，它的代碼就是這張票的代碼；無效的票不算票數。
+- **怎麼算票數**：每個匿名編號只算一次，算它在檔案裡最後一張有效的票。投過票的卡片數，是有一張以上有效票的匿名編號數。
+- **怎麼比對**：指令自己寫出結果檔，和公布的 `result.json` 逐位元組比對。不同時，逐項列出哪裡不同：場合字串（`scope_string`）、票的張數（`ballots`）、卡片數（`cards`）、每張卡面的票數、每個檔的 SHA-256，以及只出現在其中一邊的檔；結果檔讀不成 JSON 時，只印一行 `not a result file: …`。每一項都相同、只有寫法不同時，印出 `the same values, not written exactly as the template`。
+
+文字輸出（`testdata/ballots/` 的測試資料，`-proof-log test`）：
+
+```
+ballot log: valid
+vote scope: iamreal-test:faces-2026-12:0___
+ballots: 4
+
+ballots:
+  1 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  blue-magpie  valid
+  2 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  leopard-cat  valid
+  3 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  leopard-cat  valid
+  4 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  blue-magpie  invalid root
+
+faces:
+  leopard-cat  2
+cards: 2
+
+result.json: the same as the count
+```
+
+每一張票一行：行號、匿名編號、卡面的代號、`valid` 或 `invalid` 和代碼（有說明時加在括號裡）。接著列出每張卡面的票數（沒有票的卡面不列）和投過票的卡片數，最後一行是比對的結果：`the same as the count`、`differs from the count`（下面逐行列出不同的地方）、`missing`（目錄裡沒有 `result.json`），或 `none given, nothing compared`（給檔案、沒給 `-result`）。全部選票壞掉、又有結果檔時，這一行是 `not compared: the ballot log is broken`。`-ballots` 給目錄、沒給 `-result` 時，這一行開頭是 `result.json:`；其他情況開頭是 `result file:`。全部選票壞掉時，第一行是 `ballot log: broken at line 2: order (…)`；目錄裡多出照檔名讀不到的檔時，沒有行號。
+
+`-json` 輸出 `{"valid": true, "scope_string": …, "results": [...], "count": {"cards": …, "faces": [...]}, "result_file": …, "compared": {...}}`：`results` 每一張票是 `line`、`scoped_id`、`face`、`valid`，無效的票另外加上 `reason`；`count` 的形狀和 `spec/vectors/ballot.json` 的 `count` 相同；`result_file` 是指令自己寫出的結果檔；有比對時，`compared` 是 `name`、`same` 和不同的地方 `differences`。壞掉時是 `{"valid": false, "line": 2, "code": "order", "scope_string": …}`。
+
+結束碼：
+
+| 碼 | 意思 |
+|---|---|
+| 0 | 全部選票和目錄都沒有壞掉，而且結果檔和重算的結果逐位元組相同（給檔案、沒給 `-result` 時不比對） |
+| 1 | 全部選票或目錄壞掉、結果檔和重算的結果不同、目錄裡沒有 `result.json`，或完整重算時清冊存檔的索引和清冊檔案不同 |
+| 2 | 沒辦法檢查（選項錯誤，例如沒給 `-month`、和 `-ballots` 一起給了紀錄檔案、`-card-state` 或 `-summary`、同時給了 `-crl-archive` 和 `-data`；讀不到檔案；`bb` 或通用參數不對；驗證器出錯） |
+
+無效的票不會讓結束碼變成 1：無效的票本來就留在全部選票裡，不算票數；結果檔照樣要和重算的結果相同。
+
 ## 輸出
 
 文字輸出（`testdata/` 的測試的證明紀錄，`-proof-log test`）：
@@ -193,6 +250,8 @@ scope iamreal-test:public:0__________
 
 ## 結束碼
 
+下表是獨立驗證證明紀錄時的結束碼；重算卡面票選的票數時的結束碼見「重算卡面票選的票數」。
+
 | 碼 | 意思 |
 |---|---|
 | 0 | 檔案有效，每一筆都有效 |
@@ -217,6 +276,9 @@ IAMREAL_BB=/path/to/bb go test -tags iamrealtest ./cmd/iamreal-verify   # 加上
 - `cardstate_test.go`：5 筆的假紀錄目錄（指紋檔兩行：前一天 3 筆、最後一天 5 筆），卡片狀態檔從 `prooflog/` 算出來的狀態寫出。全部相同時通過，標準輸出和沒有卡片狀態檔時相同；一張卡片的 `switch_count` 不同、少了一張卡片的列時不通過，指出那張卡片和不同的項目；檔案最後多一段沒有 LF 的列報 `line`、同一張卡片兩列報 `order`，都附行號、不比對。`count` 5 的檔裡有 7 筆的列時，超過 `count` 的兩張不同（結束碼 1），訊息寫出列的 `last_seq` 和 `count`；指紋檔那一行說 7 筆、證明紀錄只有 5 筆時，第 6、7 筆的兩張跳過、不算不同（指紋檔的筆數超過證明紀錄另外報）；`-card-state` 指定前一天（3 筆）時，之後才有紀錄的兩張跳過。指紋檔最後一行那天沒有檔時不通過（結束碼 1）；指定的日期在指紋檔沒有那一行（不讀那個檔）、指紋檔同一天有兩行（不讀那個檔，指紋檔的問題照報）、沒有指紋檔時不比、不因此不通過；證明紀錄不成立時不讀。指定的那天沒有檔、日期不存在、和紀錄檔案一起給時結束碼 2。從網址讀時照檔名問到那一天的檔。
 - `summary_test.go`：`-data` 給 5 筆的假資料網域（指紋檔兩行：前一天 3 筆、最後一天 5 筆），宣告總覽用 `prooflog/` 從同樣的紀錄寫出，一張卡片一行。有日期的那一份和 `latest.jsonl` 都相同時通過，各印一行，標準輸出和沒有宣告總覽時相同；有日期的那一份改了一個字元、少了一行（中間的、最後的）、多了一行、最後一行沒有 LF 時不通過（結束碼 1），指出第一個不同的行號，一邊沒有那一行時說是哪一邊，並印出兩邊的那一行，沒有 LF 的那一行另外註明。`latest.jsonl` 還是前一天的宣告總覽、或不在時不比、不因此不通過，印出它是哪一天的；`latest.jsonl` 改了一個字元（不論是當天的還是前一天的宣告總覽改的）時不通過，指出第 1 行；那一天沒有宣告總覽、或用 `-summary` 指定前一天時不讀 `latest.jsonl`。`-summary` 指定前一天（3 筆）時比對那一天的宣告總覽；把 5 筆的宣告總覽當成 3 筆的宣告總覽時，第 4 行不同。預設的那一天沒有宣告總覽、指定的日期在指紋檔沒有那一行（不讀那個檔）、指紋檔同一天有兩行（不讀那個檔）、指紋檔那一行說 7 筆而證明紀錄只有 5 筆時不比、不因此不通過。指定的那天沒有宣告總覽、日期不存在、和紀錄目錄一起給時結束碼 2；給紀錄目錄、沒給 `-summary` 時不比。從網址讀時照檔名問到那一天的宣告總覽和 `latest.jsonl`。
 - `e2e_test.go`：同樣的案例，換成真的驗證器和 `bb`（每一筆的種類見 `testdata/README.md`）。測試的證明是用拋棄式的發證金鑰做的，要經由 `verifier.NewWithIssuers` 注入，這個函式只在建置標籤 `iamrealtest` 下存在（見 `verifier/README.md`「發證金鑰和測試金鑰」），所以要加 `-tags iamrealtest`；沒設 `IAMREAL_BB` 時跳過。另外確認用編進程式的發證金鑰時，三筆都是 `proof`。
+
+- `ballots_test.go`：重算卡面票選。三張卡片、五張票的全部選票（兩張卡片各改票一次），證明是只對它自己那張票成立的替代品，所以改了卡面的票會變成 `proof`。目錄和結果檔都對時結束碼 0，給檔案加 `-result` 時輸出相同，只有最後一行開頭是 `result file:`；改掉一張票、刪掉一行、調換同一個匿名編號的兩張票、檔案沒有照匿名編號排序，各自被指出，結束碼 1。`spec/vectors/ballot.json` 的 `generated_ballot_log`（2,001 張票、三個檔）和它的結果檔：照檔名讀三個檔、結果相同；少了中間的檔、檔名不對、第一個檔只有 999 行、空檔時是 `directory`，從本機的 HTTP 伺服器讀時結果相同，少了中間的檔也一樣是 `directory`；目錄裡沒有 `result.json` 時結束碼 1；沒有任何票時結束碼 0。另外測 JSON 的輸出、選項的錯誤，以及沒給 `-crl-archive` 時讀 `-data` 的 `crl/`。
+- `ballots_e2e_test.go`：`testdata/ballots/` 的全部選票，用真的驗證器和 `bb`（每一張票見 `testdata/README.md`），和 `e2e_test.go` 一樣要加 `-tags iamrealtest`，沒設 `IAMREAL_BB` 時跳過。結果檔相同；改掉一張票的卡面時那一張變成 `proof`，指出 `blue-magpie` 的票數不同；刪掉一行、調換同一個匿名編號的兩張票、沒有照匿名編號排序，也各自被指出；用編進程式的發證金鑰時，四張都是 `proof`。
 
 ### 只在測試建置裡的選項 `-test-issuers`
 

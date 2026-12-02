@@ -6,18 +6,14 @@
  * in the two lists of what the page is doing (steps 2 and 5), in ink
  * (docs/design/principles.md).
  *
- * Type: headings are in GenRyuMin2 TW, the subset of design/fonts/, which
- * the build bundles into the page's own files (font-src 'self', README.md);
- * the body and the monospace are the system's. Steps 1 to 5 are laid out
- * after design/screens/card-proof-web-*.
+ * Type: headings are in GenRyuMin2 TW, the slices of design/fonts/web/:
+ * the build puts their style sheet (one @font-face per slice, with its
+ * unicode-range) in this one and bundles the slices into the page's own
+ * files (font-src 'self', README.md), and a page downloads only the slices
+ * of the characters it shows. The body and the monospace are the system's.
+ * Steps 1 to 5 are laid out after design/screens/card-proof-web-*.
  */
-@font-face {
-  font-family: "GenRyuMin2 TW";
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  src: url("../../../design/fonts/GenRyuMin2TW-B.woff2") format("woff2");
-}
+@import "../../../design/fonts/web/GenRyuMin2TW-B.css";
 
 :root {
   --bg: #FFFFFF;
@@ -837,6 +833,28 @@ strong.heed {
 .sumlist dd code {
   font-size: 16px;
   letter-spacing: 0.06em;
+}
+
+/* One platform: the sentence the card's page will show, printed as it is; the date and the island ID under it (card-proof.md, step 5). */
+.printed {
+  margin: 24px 0 0;
+  padding: 14px 0;
+  border-top: 1.5px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+.printed .said {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+}
+
+.printed .small {
+  margin: 6px 0 0;
+  color: var(--mute);
 }
 
 /* That the accounts will be public: as plain to see as the list (card-proof.md, step 5); an emphasised sentence (design/DESIGN.md, the type). */

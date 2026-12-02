@@ -21,6 +21,7 @@ export interface RecordsResponseResult {
   record_hash: string | null;
   ordinal: number | null;
   card_image_version: string | null;
+  face_permit: string | null;
   kinds: { platform: string; kind: string; username: string; account_cards: number | null }[] | null;
   mismatches: string[];
 }
@@ -35,6 +36,7 @@ export async function recordsResponseResult(c: RecordsResponseCase): Promise<Rec
     record_hash: accepted.recordHash,
     ordinal: accepted.ordinal,
     card_image_version: accepted.cardImageVersion,
+    face_permit: accepted.facePermit,
     kinds: accepted.kinds === null ? null : accepted.kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })),
     mismatches: mismatchesOf(c.rows, accepted.kinds),
   };

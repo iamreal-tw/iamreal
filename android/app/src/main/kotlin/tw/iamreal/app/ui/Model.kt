@@ -50,6 +50,21 @@ internal enum class ItemState { NONE, NOW, DONE, HALT }
 /** The buttons of step 2. */
 internal enum class ReadButton { TAP, TAP_AGAIN, NFC, RESTART, NEXT }
 
+/** Where step 2's list is: not there, under the buttons, or above them. */
+internal enum class ReadList { NONE, UNDER, ABOVE }
+
+/**
+ * Where step 2's list is (design/copy/card-proof.md, "2. 讀取卡片", app). Before 感應卡片 is pressed, and after its panel was
+ * closed with no card read, none: its items, none started, are not there to be pressed instead (#738). While the card is read,
+ * under the buttons, which do not move. Once it has something to say (where it stopped and why, all done), above them, and it
+ * stays there when the card is tapped again.
+ */
+internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
+    button != ReadButton.TAP -> ReadList.ABOVE
+    busy -> ReadList.UNDER
+    else -> ReadList.NONE
+}
+
 /**
  * Which screen of step 4 (design/copy/card-proof.md, "4. 你的帳號"): as it opens (rows to fill, or what the card
  * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several).
@@ -373,7 +388,7 @@ internal class Model(
     var hangDemo by mutableStateOf<HangDemoPlayer?>(null)
         private set
 
-    /** Step 6 is the whole one: "重新掛上連結" was pressed on the short one. */
+    /** Step 6 is the whole one: "重新放上連結" was pressed on the short one. */
     var hangWhole by mutableStateOf(false)
         private set
     var single by mutableStateOf<String?>(null)
@@ -808,7 +823,7 @@ internal class Model(
         choose(listNow(status ?: return))
     }
 
-    /** "收回對 @alice 的宣告" (one platform): the list without it, to step 5. */
+    /** "拿掉 @alice" (one platform): the list without it, to step 5. */
     fun withdraw() {
         choose(listNow(status ?: return).mapValues { "" })
     }
@@ -948,16 +963,16 @@ internal class Model(
 
     // Steps 6 to 8 -----------------------------------------------------------------------
 
-    /** "重新掛上連結": step 6 still, the whole of it. */
+    /** "重新放上連結": step 6 still, the whole of it. */
     fun hangAgain() {
         hangWhole = true
     }
 
-    /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新掛上連結); 上一步 goes back to it. */
+    /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新放上連結); 上一步 goes back to it. */
     var hangFromLimit by mutableStateOf(false)
         private set
 
-    /** 重新掛上連結 of step 4's 今天已經到了一天的上限: the whole of step 6 for the accounts the card declares now. */
+    /** 重新放上連結 of step 4's 今天已經到了一天的上限: the whole of step 6 for the accounts the card declares now. */
     fun showHangFromLimit() {
         if (status == null) return
         hangDemo = HangDemoPlayer(hangTimeline)

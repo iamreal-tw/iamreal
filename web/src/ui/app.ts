@@ -420,6 +420,9 @@ export function startApp(o: AppOptions): void {
     };
     idle(c.read_card);
     list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null }));
+    // Before read.read_card is pressed, only what to do and the button: a list of things not started is not there to
+    // be pressed instead (card-proof.md, step 2). Once pressed, it stays, through a stop and another try.
+    list.node.hidden = true;
 
     function onRead(pressed: HTMLButtonElement): void {
       // The component's window opens now, in the click (one click, one window).
@@ -432,6 +435,7 @@ export function startApp(o: AppOptions): void {
       pressed.disabled = true;
       back.disabled = true;
       message.show(null);
+      list.node.hidden = false;
       seen = new Set();
       const f = newFlow();
       const render = (): void => list.render(itemStates(READ_ITEMS, seen, { running: true, stoppedAt: null }));
@@ -449,6 +453,7 @@ export function startApp(o: AppOptions): void {
           // A blocked window: nothing reached the card; the same button again.
           message.show(stopMessage(e.stop));
           list.render(itemStates(READ_ITEMS, new Set(), { running: false, stoppedAt: null }));
+          list.node.hidden = true;
           idle(c.read_card);
           return;
         }
@@ -860,9 +865,7 @@ export function startApp(o: AppOptions): void {
     const c = COPY.confirm;
     const status = f.cardStatus;
     const single = status === null ? null : onePlatform(status);
-    // The points name the platforms of the screens: the one, or each the device knows of the server's table.
-    const names = status === null ? [] : status.tablePlatforms.map((p) => presentationOf(p)?.name ?? p);
-    const view = confirmView(cq, single, single !== null ? [single] : names);
+    const view = confirmView(cq, single, status?.shortId ?? "");
     const message = messageArea();
     const go = primary(view.button, () => {
       // The component's window for the second signature opens now, in the click.
@@ -890,16 +893,27 @@ export function startApp(o: AppOptions): void {
         { class: "step", attrs: { "data-step": "confirm" } },
         el("h1", {}, c.title),
         el("p", { class: "lead", attrs: { "data-intro": "" } }, view.intro),
-        el(
-          "dl",
-          { class: "sumlist", attrs: { "data-record": "" } },
-          ...rows,
-          pair(el("dt", {}, c.date), el("dd", {}, el("time", {}, view.date))),
-          pair(el("dt", {}, c.short_id_label), el("dd", {}, sentence(c.short_id, { short_id: status?.shortId ?? "" }))),
-        ),
+        // One platform: the sentence the card's page will show, as it is, with the date and the island ID under it.
+        view.printed
+          ? el(
+              "div",
+              { class: "printed", attrs: { "data-record": "" } },
+              el("p", { class: "said", attrs: { "data-sentence": "" } }, say(view.printed.sentence)),
+              el("p", { class: "small", attrs: { "data-dated": "" } }, say(view.printed.dated)),
+              view.printed.unchanged ? el("p", { class: "small", attrs: { "data-unchanged": "" } }, c.unchanged) : null,
+            )
+          : el(
+              "dl",
+              { class: "sumlist", attrs: { "data-record": "" } },
+              ...rows,
+              pair(el("dt", {}, c.date), el("dd", {}, el("time", {}, view.date))),
+              pair(el("dt", {}, c.short_id_label), el("dd", {}, sentence(c.short_id, { short_id: status?.shortId ?? "" }))),
+            ),
+        // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
+        view.linked ? el("p", { class: "public", attrs: { "data-linked": "" } }, ...view.linked.map(say)) : null,
         view.withdrawStays ? el("p", { class: "small", attrs: { "data-withdraw-stays": "" } }, c.withdraw_stays) : null,
         // More than one platform: as plain to see as the list, above the buttons, apart from the points below.
-        // With one, the first sentence says the account is made public.
+        // With one, the sentence printed above says what is made public.
         view.listedTogether ? el("p", { class: "public", attrs: { "data-listed-together": "" } }, c.listed_together) : null,
         // The points; the words that no record can be deleted in bold ink (confirm.cannot_delete).
         // Each point in one element: the list item is a grid of the dot and the words.

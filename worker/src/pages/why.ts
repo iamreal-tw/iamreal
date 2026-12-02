@@ -1,80 +1,116 @@
-// Why a proof (/why): design/copy/why.md. The home page's 為什麼 and the
-// three layers of its 一起能改變什麼, on a page of their own so that the home
-// page can be shortened (#692); until it is, the home page has them too
-// (home.ts, home.md).
+// Why a proof (/why): design/copy/why.md, laid out after design/DESIGN.md and
+// design/screens/why-desktop.png, why-phone.png. Three sections: why, with one
+// example post and the question under it; the one sentence of what we need;
+// what we can change together, with the same thread of comments drawn three
+// times, the three boxes and the button.
 //
 // The page is of the home page's layer (docs/design/principles.md, 首頁和事實頁)
-// and is laid out as the two sections are there: <body> has the home page's
-// class too, so the style sheet's rules of the home page are its rules.
-// Its name, the first line of section 1, is the <h1>, in the look of a kicker;
-// section 2's first line is an <h2> in the same look.
+// but has its own class, why-page, and its own rules in the style sheet: the
+// home page is laid out again on its own (#717).
+//
+// The drawings (design/DESIGN.md, 插圖): avatars are plain grey circles, the
+// accounts grey bars, the small cards faces only (proof-card.ts, cardFace). A
+// comment with no card beside it looks the same as one with a card. What is
+// drawn is hidden from a screen reader; the figure of the three threads is
+// told in one sentence instead (why.md, 3.).
 import { type Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
+import { cardFace } from "./proof-card.ts";
 
 /** The link preview (why.md, 連結被貼出去時的預覽): the <title> is it followed by ｜島民證明. */
 const TITLE = "為什麼需要島民證明？";
 
+/** The example post's comments (why.md, 1.): each an avatar, a grey bar for its account, its words. */
+const COMMENTS = ["現在才知道，震驚到說不出話", "難怪最近越來越亂，原來有人在背後操作", "用 AI 查了一下，錢怎麼流的都查得到，大家自己去看"];
+
+/** The number of comments of each drawn thread; the style sheet gives each row's grey bar its own length. */
+const ROWS = 6;
+
+/** One drawn thread (why.md, 3.): its label, and which of its comments (from 0) have a small card beside them. */
+interface Thread {
+  readonly label: string;
+  readonly cards: readonly number[];
+}
+
+/** The three threads: each one's cards are the one before's and more. */
+const THREADS: readonly Thread[] = [
+  { label: "現在", cards: [2] },
+  { label: "更多人取得", cards: [0, 2, 4] },
+  { label: "再更多", cards: [0, 1, 2, 4, 5] },
+];
+
+/** A drawn piece of the example post, an avatar or the grey bar of an account: empty, hidden from a screen reader. */
+const drawn = (kind: "avatar" | "who"): Html => html`<span class="${kind}" aria-hidden="true"></span>`;
+
+function thread(t: Thread): Html {
+  const rows = Array.from(
+    { length: ROWS },
+    (_, i) => html`<li><span class="avatar"></span><span class="bar"></span><span class="mini">${t.cards.includes(i) ? cardFace() : html``}</span></li>`,
+  );
+  return html`<div class="thread"><p class="label">${t.label}</p>
+<ul>
+${rows}
+</ul></div>`;
+}
+
+function tier(kind: "now" | "later", when: string, name: string, words: string): Html {
+  return html`<div class="tier ${kind}"><p class="when">${when}</p>
+<h3>${name}</h3>
+<p>${words}</p></div>`;
+}
+
 const CONTENT: Html = html`<section class="why">
-<div class="in">
-<div class="split">
+<div class="in split">
 <div class="head">
 <h1 class="kicker">為什麼需要島民證明？</h1>
 <p class="heading"><span class="line">我們看得見聲量，</span><span class="line">卻不一定看得清它的來源。</span></p>
 <p class="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協調操作。AI 只會讓這件事更便宜、更像真人。</p>
-<p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。</p>
+<p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。至少你知道，對面不是誰一口氣開出來的一百個帳號。</p>
 </div>
-<ul class="cases">
-<li class="case">
-<p class="kind">一則「真心推薦」</p>
-<blockquote>救命，這網站到底是在做功德還是怎樣<br>
-居然到現在都沒什麼人推 ○○○<br>
-專門幫你搞定英文搭配詞的神器，十萬多個單字全部免費刷到飽<br>
-單字背一堆但組不起來的真的必試，趁它還沒被大家擠爆前先低調存起來</blockquote>
-<p class="count">428 則留言</p>
-<ul class="comments">
-<li><i aria-hidden="true"></i>真的！我也在用，超好用</li>
-<li><i aria-hidden="true"></i>先存起來 +1</li>
-<li><i aria-hidden="true"></i>早知道就好了，謝分享</li>
-</ul>
-<p class="count"><span class="strip rings short" aria-hidden="true"></span>還有 425 則</p>
-<p class="what">一則像真心推薦的行銷文案，下面一排附和的留言。</p>
-</li>
-<li class="case">
-<p class="kind">一則「大家都不知道的真相」</p>
+<div class="side">
+<figure class="post">
+<div class="op">${drawn("avatar")}<div>
+<p class="kind">一則「大家都不知道的真相」（示意）</p>
 <blockquote>我一直以為大家都知道○○背後是誰在出錢，沒想到知道的人這麼少。</blockquote>
 <p class="count">2,316 則留言</p>
+</div></div>
 <ul class="comments">
-<li><i aria-hidden="true"></i>現在才知道，震驚到說不出話</li>
-<li><i aria-hidden="true"></i>難怪最近越來越亂，原來有人在背後操作</li>
-<li><i aria-hidden="true"></i>用 AI 查了一下，錢怎麼流的都查得到，大家自己去看</li>
+${COMMENTS.map((c) => html`<li>${drawn("avatar")}<span class="said">${drawn("who")}${c}</span></li>`)}
 </ul>
-<p class="count"><span class="strip rings long" aria-hidden="true"></span>還有 2,313 則</p>
-<p class="what">先說「大家都不知道」，再由一群講法各不相同的帳號接力補上「證據」，讓人覺得真相正在被揭開。</p>
-</li>
-</ul>
+<p class="count more">還有 2,313 則</p>
+</figure>
+<p class="ask">看到這樣一串留言，你分得出背後有幾個真的台灣人嗎？</p>
 </div>
-<p class="heading conclusion"><span class="line">我們需要更多可以驗證的資訊，</span><span class="line">而不只是猜測。</span></p>
+</div>
+</section>
+
+<section class="need">
+<div class="in">
+<h2 class="heading"><span class="line">AI 讓假扮真人越來越容易，</span><span class="line">我們需要可以驗證的資訊。</span></h2>
 </div>
 </section>
 
 <section class="together">
 <div class="in">
 <h2 class="kicker">我們一起，能改變什麼？</h2>
-<div class="stack">
-<div class="layer ground"><p class="when"><i></i>現在</p>
-<b>查一個帳號有沒有台灣人背書</b>
-<p>任何人都能查詢一個 Threads 帳號有沒有島民證明背書，也看得到每一張島民證明上次用自然人憑證確認是幾天前。</p></div>
-<div class="layer up"><p class="when">之後</p>
-<b>讓聲量更容易被檢視</b>
-<p>任何人都能用本網站公開的資料開發服務或外掛，分析一則 Threads 貼文的留言裡，有島民證明的帳號比例。</p></div>
-<div class="layer up"><p class="when">願景</p>
-<b>真實台灣人的討論空間</b>
-<p>其他網站可以整合或參考島民證明的技術，開設能驗證參與者持有自然人憑證的討論區，在不透露姓名、身分證字號的情況下，讓一張自然人憑證只能用來註冊一個帳號。</p></div>
+<p class="heading"><span class="line">越多人取得島民證明，</span><span class="line">我們就多一份可以驗證的資訊。</span></p>
+<figure class="grow">
+<p class="sr">同一串留言的示意，畫了三次：現在，六則留言裡有一則的旁邊有島民證明；更多人取得之後，有三則；再更多人取得之後，有五則。</p>
+<div class="threads" aria-hidden="true">
+${THREADS.map(thread)}
 </div>
-<p class="closing">當更多人參與島民證明，它就有機會成為讓網路討論更容易被檢視的共同基礎。</p>
+<figcaption>示意：一則貼文底下的留言。有島民證明的留言越多，代表真正參與討論的台灣人也越多。</figcaption>
+</figure>
+<div class="tiers">
+${tier("now", "現在", "查一個帳號有沒有台灣人背書", "任何人都能查一個 Threads 帳號有沒有島民證明，和它上次用自然人憑證確認是幾天前。")}
+${tier("later", "之後", "讓操作行為更容易被檢視", "任何人都能用公開的資料做服務或外掛，分析留言裡有島民證明的帳號比例。")}
+${tier("later", "願景", "讓網路聲量變得更真實", "我們在意隱私，也在意每一個人的意見。我們希望島民證明能帶來更正向的網路討論環境：就像投票是一人一票，而不是誰講話比較大聲，誰就說了算。")}
+</div>
+<p class="closing"><span class="line">平台不會替我們做這件事。</span><span class="line">我們自己來。</span></p>
+<p class="act"><a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a></p>
 </div>
 </section>`;
 
 export function whyPage(): Document {
-  return { title: TITLE, kind: "home why-page", content: CONTENT };
+  return { title: TITLE, kind: "why-page", content: CONTENT };
 }

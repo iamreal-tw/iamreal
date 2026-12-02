@@ -12,7 +12,9 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
+import { FACES_KEY, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
+import { darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START } from "./records.ts";
 
@@ -24,7 +26,7 @@ const APP = "https://test-app.iamreal.tw";
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state"];
@@ -57,7 +59,7 @@ beforeEach(async () => {
 const maintainer = (): Promise<string> => accessJwt(key, maintainerClaims(time));
 
 /** A request to the admin's domain, with a maintainer's JWT unless `jwt` is given (null for none), sent the way the admin's own page sends a form. */
-async function ask(path: string, init: { method?: string; jwt?: string | null; headers?: Record<string, string>; body?: string; host?: string } = {}): Promise<Response> {
+async function ask(path: string, init: { method?: string; jwt?: string | null; headers?: Record<string, string>; body?: BodyInit; host?: string } = {}): Promise<Response> {
   const jwt = init.jwt === undefined ? await maintainer() : init.jwt;
   const method = init.method ?? "GET";
   const headers: Record<string, string> = {
@@ -97,8 +99,12 @@ async function sendFeedback(message: string, extra: Record<string, unknown> = {}
   return name;
 }
 
-/** A route's path with `name` in it, and the first screenshot. */
-const pathOf = (route: string, name: string): string => route.slice(route.indexOf(" ") + 1).replace("{name}", name).replace("{n}", "1");
+/** The face the routes with `{code}` are asked for, and its category; `readyFor` lists it. */
+const FACE = "admin-face";
+const CATEGORY = "admin";
+
+/** A route's path with `name` in it, the first screenshot, and the face FACE. */
+const pathOf = (route: string, name: string): string => route.slice(route.indexOf(" ") + 1).replace("{name}", name).replace("{n}", "1").replace("{code}", FACE);
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 
 /** The body a route that changes something is sent, to do what it does. */
@@ -108,14 +114,65 @@ const BODIES: Readonly<Record<string, string>> = {
   // Stops, then takes card proofs again: ROUTES has them in this order, and each test leaves the switch as it was.
   "POST /admin/card-proofs/pause": "reason=test",
   "POST /admin/card-proofs/resume": "reason=test",
+  // Not this: a multipart form with a picture and a code of its own each time (`sent`).
+  "POST /admin/faces/list": "",
+  "POST /admin/faces/{code}/unlist": "",
+  "POST /admin/faces/{code}/relist": "",
+  // Another category than FACE's, so that FACE stays in one whatever these do.
+  "POST /admin/face-settings/category": "code=extra&name=%E5%85%B6%E4%BB%96&position=9&faces=",
+  "POST /admin/face-settings/category/remove": "code=extra",
+  "POST /admin/face-settings/row": `faces=${FACE}`,
+  "POST /admin/face-settings/default": "face=",
 };
+
+let pictures: { dark: Uint8Array; light: Uint8Array; small: Uint8Array } | undefined;
+/** The tests' pictures (test/face-pictures.ts), drawn once. */
+const picturesOf = async (): Promise<NonNullable<typeof pictures>> => (pictures ??= { dark: await darkPicture(), light: await lightPicture(), small: await smallPicture() });
+
+let listings = 0;
+/** The form that lists a face, as a browser sends it: its body and its type. A field of `fields` that is undefined is left out; `categories` are the boxes ticked. */
+async function faceForm(fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories: readonly string[] = [CATEGORY]): Promise<{ body: Uint8Array; type: string }> {
+  const form = new FormData();
+  const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: "yes", licence: "repository", political: "no", ...fields };
+  for (const [name, value] of Object.entries(all)) if (value !== undefined) form.append(name, value);
+  for (const category of categories) form.append("category", category);
+  if (picture !== null) form.append("picture", new Blob([(picture ?? (await picturesOf()).dark) as BlobPart], { type: "image/png" }), "face.png");
+  const encoded = new Response(form);
+  return { body: new Uint8Array(await encoded.arrayBuffer()), type: encoded.headers.get("Content-Type")! };
+}
+
+/** What a route that changes something is sent: BODIES' form, or the form that lists a face. */
+const sent = async (route: string): Promise<{ body: string | Uint8Array; type: string }> => (route === "POST /admin/faces/list" ? faceForm() : { body: BODIES[route]!, type: "application/x-www-form-urlencoded" });
+
+/** The same as what a request is made with: nothing for a route that changes nothing; `headers` are sent too. */
+async function sentTo(route: string, headers: Record<string, string> = {}): Promise<{ body?: BodyInit; headers: Record<string, string> }> {
+  if (BODIES[route] === undefined) return { headers };
+  const { body, type } = await sent(route);
+  return { body: body as BodyInit, headers: { ...headers, "Content-Type": type } };
+}
+
+/** Makes the list of faces one that `route` does what it does on: FACE listed in CATEGORY (unlisted, for the route that lists it again), and the category the route that takes one away is sent. */
+async function readyFaces(route: string): Promise<void> {
+  let now = await worker.faces.now();
+  if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
+  if (!now.faces.some((f) => f.code === FACE)) {
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, [CATEGORY], (await picturesOf()).dark);
+    assert.ok(listing.listed, JSON.stringify(listing));
+    now = await worker.faces.now();
+  }
+  const listed = now.faces.find((f) => f.code === FACE)!.unlistedAt === null;
+  if (route === "POST /admin/faces/{code}/relist" ? listed : !listed) await (listed ? worker.faces.unlist(FACE) : worker.faces.relist(FACE));
+  if (route === "POST /admin/face-settings/category/remove" && !now.categories.some((c) => c.code === "extra")) assert.equal(await worker.faces.setCategory("extra", "其他", 9, []), "done");
+}
 
 /**
  * Makes the admin's switch that stops taking card proofs one that `route`
  * turns, if it is one of the two that turn it: a route that turns it the
- * way it is already answers 409.
+ * way it is already answers 409. And the list of faces one that a route of
+ * the faces does what it does on (`readyFaces`).
  */
 async function readyFor(route: string): Promise<void> {
+  if (route.includes("/admin/face")) return readyFaces(route);
   const from = route === "POST /admin/card-proofs/pause" ? "resume" : route === "POST /admin/card-proofs/resume" ? "pause" : null;
   if (from === null) return;
   const res = await ask(`/admin/card-proofs/${from}`, { method: "POST", body: "reason=test" });
@@ -126,7 +183,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "GET /admin/faces": 200, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/row": 303, "POST /admin/face-settings/default": 303 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -147,7 +204,7 @@ describe("every route answers a maintainer", () => {
     test(`${route}: ${ANSWERED[route]}, with the admin's headers`, async () => {
       const name = await sendFeedback("hello", {}, [png]);
       await readyFor(route);
-      const res = await ask(pathOf(route, name), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
+      const res = await ask(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route)) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
       assert.equal(res.headers.get("cache-control"), "no-store");
@@ -199,7 +256,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
       const name = await sendFeedback("hello");
       const before = await worker.connectionLog();
       for (const route of paths) {
-        const res = await ask(pathOf(route, name), { method: methodOf(route), jwt: await jwt(), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
+        const res = await ask(pathOf(route, name), { method: methodOf(route), jwt: await jwt(), ...(await sentTo(route)) });
         assert.equal(res.status, 403, `${route}: ${res.status}`);
         assert.equal(await res.text(), "forbidden\n");
         assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
@@ -231,12 +288,13 @@ describe("a route that changes something takes only what the admin's own page se
         const before = await worker.connectionLog();
         const data = await dataFiles();
         // The header not named is left out, as a browser of another site may.
-        const sent = { "Sec-Fetch-Site": "", Origin: "", ...headers };
+        const from = { "Sec-Fetch-Site": "", Origin: "", ...headers };
+        const form = await sent(route);
         const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, {
           method: "POST",
           redirect: "manual",
-          body: BODIES[route]!,
-          headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": "application/x-www-form-urlencoded", ...Object.fromEntries(Object.entries(sent).filter(([, v]) => v !== "")) },
+          body: form.body as BodyInit,
+          headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": form.type, ...Object.fromEntries(Object.entries(from).filter(([, v]) => v !== "")) },
         });
         assert.equal(res.status, 403);
         assert.deepEqual(await worker.connectionLog(), before);
@@ -245,15 +303,17 @@ describe("a route that changes something takes only what the admin's own page se
     }
     test(`${route}, neither Sec-Fetch-Site nor Origin: 403`, async () => {
       const name = await sendFeedback("hello");
-      const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: BODIES[route]!, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": "application/x-www-form-urlencoded" } });
+      const form = await sent(route);
+      const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: form.body as BodyInit, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": form.type } });
       assert.equal(res.status, 403);
     });
     test(`${route}, only one of the two, and it is this site's: taken`, async () => {
       for (const headers of [{ "Sec-Fetch-Site": "same-origin" }, { Origin: ADMIN_ORIGIN }] as Record<string, string>[]) {
         const name = await sendFeedback("hello");
         await readyFor(route);
-        const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: BODIES[route]!, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": "application/x-www-form-urlencoded", ...headers } });
-        assert.equal(res.status, 303);
+        const form = await sent(route);
+        const res = await worker.fetch(`${ADMIN_ORIGIN}${pathOf(route, name)}`, { method: "POST", redirect: "manual", body: form.body as BodyInit, headers: { "Cf-Access-Jwt-Assertion": await maintainer(), "Content-Type": form.type, ...headers } });
+        assert.equal(res.status, 303, await res.clone().text());
       }
     });
   }
@@ -265,7 +325,7 @@ describe("the admin is on its own domain only", () => {
       test(`${host}: ${route} is 404, with a maintainer's JWT too`, async () => {
         const name = await sendFeedback("hello");
         const before = await worker.connectionLog();
-        const res = await ask(pathOf(route, name), { host, method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
+        const res = await ask(pathOf(route, name), { host, method: methodOf(route), ...(await sentTo(route)) });
         assert.equal(res.status, 404);
         assert.equal(await res.text(), "not found\n");
         assert.deepEqual(await worker.connectionLog(), before);
@@ -297,7 +357,7 @@ describe("the admin is on its own domain only", () => {
 
 describe("the files of Static Assets on the admin's domain", () => {
   // Static Assets does not tell one domain from another: these are sent on the admin's domain too, past the Worker.
-  const FILES = ["/pages.css", "/copy.js", "/count.js", "/demo.js", "/feedback.js", "/favicon.ico", "/og-image.png", "/fonts/GenRyuMin2TW-B.woff2", "/proof", "/proof/index.html"];
+  const FILES = ["/pages.css", "/copy.js", "/count.js", "/demo.js", "/feedback.js", "/favicon.ico", "/og-image.png", "/fonts/GenRyuMin2TW-B.css", "/fonts/GenRyuMin2TW-B.001.woff2", "/proof", "/proof/index.html"];
   test("each is sent with a policy of `sandbox` as well: no page of them runs a script on the admin's origin", async () => {
     await worker.seen();
     for (const path of FILES) {
@@ -631,10 +691,131 @@ describe("the hourly schedule", () => {
   });
 });
 
+describe("the page of faces", () => {
+  const list = async (fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories?: readonly string[]): Promise<Response> => {
+    const form = await faceForm(fields, picture, categories);
+    return ask("/admin/faces/list", { method: "POST", body: form.body as BodyInit, headers: { "Content-Type": form.type } });
+  };
+  const post = (path: string, body = ""): Promise<Response> => ask(path, { method: "POST", body });
+  const facePage = async (): Promise<string> => (await ask("/admin/faces")).text();
+  const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+  before(() => readyFaces("GET /admin/faces"));
+
+  test("a maintainer lists a face with the form: it is on the page with its picture, its name and credit as text, and in the public list file", async () => {
+    const res = await list({ code: "from-the-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", political: "yes", licence: "face-terms" });
+    assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
+    const page = await facePage();
+    assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-the-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
+    assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
+    assert.ok(page.includes("給作者的條款") && page.includes("政治類"));
+    const face = (await worker.faces.now()).faces.find((f) => f.code === "from-the-form")!;
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-the-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, sha256: "", listedAt: "", unlistedAt: null });
+    const picture = await ask("/admin/faces/from-the-form/picture");
+    assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
+    assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
+    assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+  });
+
+  test("a face that does not pass is not listed, and the page says which check it was", async () => {
+    const { light, small } = await picturesOf();
+    const [before, lines] = [(await worker.faces.now()).faces, await listFile()];
+    const refused = async (res: Response, status: number, says: string): Promise<void> => {
+      const page = await res.text();
+      assert.equal(res.status, status, page);
+      assert.ok(page.includes("沒有存下") && page.includes(says), `${says}: ${page.slice(page.indexOf("<main>"))}`);
+    };
+    await refused(await list({}, small), 400, "圖要是 2022 × 1276 像素。");
+    await refused(await list({}, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])), 400, "圖檔不是 PNG。");
+    await refused(await list({}, null), 400, "沒有選圖檔。");
+    await refused(await list({ shade: "no" }, light), 400, "字和後面的圖對比不到 4.5:1：左上角的記號 1.");
+    await refused(await list({ shade: "no" }, light), 400, "帳號名稱 1.");
+    await refused(await list({ code: FACE }), 409, "這個代號已經有卡面用了");
+    await refused(await list({ code: "Not A Code" }), 400, "代號只能是小寫英文");
+    await refused(await list({ political: undefined }), 400, "沒有選是不是政治類。");
+    await refused(await list({ licence: undefined }), 400, "沒有選授權。");
+    await refused(await list({ ink: undefined }), 400, "沒有選字的顏色。");
+    await refused(await list({ shade: undefined }), 400, "沒有選加不加漸層。");
+    await refused(await list({ name: " " }), 400, "名稱要填");
+    await refused(await list({ credit_url: "http://example.com/" }), 400, "署名的連結要是 https://");
+    await refused(await list({}, undefined, []), 400, "至少要勾一個分類");
+    await refused(await list({}, undefined, ["nowhere"]), 400, "至少要勾一個分類");
+    assert.equal((await ask("/admin/faces/list", { method: "POST", body: "code=x" })).status, 400, "not a multipart form");
+    assert.deepEqual([(await worker.faces.now()).faces, await listFile()], [before, lines]);
+  });
+
+  test("no route changes a listed face: the routes with a face's code are its picture, unlisting it and listing it again", async () => {
+    assert.deepEqual(ADMIN_ROUTES.filter((r) => r.path.includes("{code}")).map((r) => `${r.method} ${r.path}`), ["GET /admin/faces/{code}/picture", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist"]);
+    const before = (await worker.faces.now()).faces.find((f) => f.code === FACE)!;
+    for (const route of [`POST /admin/faces/${FACE}`, `POST /admin/faces/${FACE}/name`, `POST /admin/faces/${FACE}/picture`, `PUT /admin/faces/${FACE}/picture`, `POST /admin/faces/${FACE}/credit`, `DELETE /admin/faces/${FACE}`]) {
+      const res = await ask(route.slice(route.indexOf(" ") + 1), { method: methodOf(route), headers: { "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN }, ...(methodOf(route) !== "DELETE" && { body: "name=another&credit=another" }) });
+      assert.equal(res.status, 404, route);
+    }
+    // Listing the same code again, with another name and another picture, changes nothing either.
+    assert.equal((await list({ code: FACE, name: "another" }, (await picturesOf()).light)).status, 409);
+    assert.deepEqual((await worker.faces.now()).faces.find((f) => f.code === FACE), before);
+  });
+
+  test("unlisting and listing again, each once: the page says which it is, and the public list file has a line for each", async () => {
+    const lines = (await listFile()).split("\n").length;
+    assert.equal((await post(`/admin/faces/${FACE}/unlist`)).status, 303);
+    assert.ok((await facePage()).includes(`<code>${FACE}</code> <span class="state state-new">已下架</span>`));
+    const again = await post(`/admin/faces/${FACE}/unlist`);
+    assert.equal(again.status, 409);
+    assert.ok((await again.text()).includes("這張卡面已經下架了。"));
+    assert.equal((await post(`/admin/faces/${FACE}/relist`)).status, 303);
+    assert.ok((await facePage()).includes(`<code>${FACE}</code> <span class="state">上架中</span>`));
+    assert.equal((await post(`/admin/faces/${FACE}/relist`)).status, 409);
+    assert.equal((await post("/admin/faces/nobody/unlist")).status, 404);
+    assert.equal((await listFile()).split("\n").length, lines + 2);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+    await worker.faces.failWrites("before");
+    try {
+      const res = await post(`/admin/faces/${FACE}/unlist`);
+      assert.equal(res.status, 503);
+      assert.ok((await res.text()).includes("公開的清單檔寫不進去"));
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+  });
+
+  test("the settings beside the list: the categories, the row and the default face are set with their forms, and what is wrong is said", async () => {
+    assert.equal((await post("/admin/face-settings/category", "code=birds&name=%E9%B3%A5&position=0&faces=")).status, 303);
+    assert.equal((await post("/admin/face-settings/category", `code=birds&name=%E9%B3%A5%E9%A1%9E&position=0&faces=${FACE}+from-the-form`)).status, 303);
+    assert.equal((await post("/admin/face-settings/row", `faces=from-the-form,${FACE}`)).status, 303);
+    assert.equal((await post("/admin/face-settings/default", `face=${FACE}`)).status, 303);
+    const now = await worker.faces.now();
+    assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", position: 0, faces: [FACE, "from-the-form"] });
+    assert.deepEqual([now.row, now.defaultFace], [["from-the-form", FACE], FACE]);
+    const page = await facePage();
+    assert.ok(page.includes(`<code>${FACE}</code> <span class="state">上架中</span> <span class="state state-done">預設</span>`));
+    assert.ok(page.includes(`name="faces" value="${FACE} from-the-form"`) && page.includes(`name="faces" value="from-the-form ${FACE}"`) && page.includes(`name="face" value="${FACE}"`));
+    assert.ok(page.includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
+    assert.ok(page.includes('name="position" value="0" required'), "a category's form has the position it is kept at");
+    const refused = async (path: string, body: string, says: string): Promise<void> => {
+      const res = await post(path, body);
+      const told = await res.text();
+      assert.ok(res.status === 400 && told.includes(says), `${path} ${body}: ${res.status} ${told.slice(told.indexOf("<main>"))}`);
+    };
+    await refused("/admin/face-settings/category", `code=${CATEGORY}&name=x&position=1&faces=`, "不屬於任何分類");
+    await refused("/admin/face-settings/category/remove", `code=${CATEGORY}`, "不屬於任何分類");
+    await refused("/admin/face-settings/category/remove", "code=nowhere", "沒有這個分類。");
+    await refused("/admin/face-settings/category", "code=birds&name=x&position=first&faces=", "順序要是整數");
+    await refused("/admin/face-settings/category", "code=Birds&name=x&position=1&faces=", "分類的代號");
+    await refused("/admin/face-settings/row", "faces=nobody", "不是清單上的卡面");
+    await refused("/admin/face-settings/default", "face=nobody", "不是清單上的卡面");
+    assert.deepEqual(await worker.faces.now(), now);
+    assert.equal((await post("/admin/face-settings/default", "face=")).status, 303);
+    assert.equal((await worker.faces.now()).defaultFace, null);
+    assert.equal((await post("/admin/face-settings/category/remove", "code=birds")).status, 303);
+  });
+});
+
 describe("the AI, with a service token's JWT", () => {
   const ai = (): Promise<string> => accessJwt(key, serviceTokenClaims(time));
   /** A request of the AI's: its JWT, and none of the headers a browser adds. */
-  async function askAsAi(path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<Response> {
+  async function askAsAi(path: string, init: { method?: string; body?: BodyInit; headers?: Record<string, string> } = {}): Promise<Response> {
     const method = init.method ?? "GET";
     const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await ai(), ...(method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }), ...init.headers };
     return worker.fetch(`${ADMIN_ORIGIN}${path}`, { method, headers, redirect: "manual", ...(init.body !== undefined && { body: init.body }) });
@@ -742,7 +923,7 @@ describe("the AI, with a service token's JWT", () => {
       const data = await dataFiles();
       // As the admin's own page would send it, too: the AI may not, from wherever it is sent.
       for (const headers of [{}, { "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN }] as Record<string, string>[]) {
-        const res = await askAsAi(pathOf(route, name), { method: methodOf(route), headers, ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
+        const res = await askAsAi(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route, headers)) });
         assert.equal(res.status, 403);
         assert.equal(await res.text(), "forbidden\n");
       }
@@ -754,7 +935,7 @@ describe("the AI, with a service token's JWT", () => {
   for (const route of AI_ROUTES) {
     test(`${route}: ${ANSWERED[route]}, with the admin's headers`, async () => {
       const name = await sendFeedback("hello", {}, [png]);
-      const res = await askAsAi(pathOf(route, name), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
+      const res = await askAsAi(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route)) });
       // What changes something is answered with JSON, not sent back to a page.
       assert.equal(res.status, methodOf(route) === "POST" ? 200 : ANSWERED[route], await res.clone().text());
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);

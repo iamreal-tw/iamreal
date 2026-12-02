@@ -131,40 +131,75 @@ func productionModuli() map[string]*big.Int {
 }
 
 func publicInputs(r *Record, issuers map[string]*big.Int) (Circuit, []Field, error) {
-	c, ok := LookupCircuit(r.Circuit)
+	f := proofFields{circuit: r.Circuit, issuer: r.Issuer, smtRoot: r.SMTRoot, challenge: r.Challenge, scopedID: r.ScopedID, scopeString: r.ScopeString}
+	return cardProofInputs(f, DeclarationCodePacked(DeclarationCode(r.ScopeString, r.Accounts, r.Challenge)), issuers)
+}
+
+// proofFields are the fields a record and a ballot share, from which the
+// public inputs of their proof are rebuilt.
+type proofFields struct {
+	circuit, issuer, smtRoot, challenge, scopedID, scopeString string
+}
+
+// cardProofInputs rebuilds the public inputs of a card proof, in the
+// circuit's order, from f and the packed second message the card signed:
+// the declaration code of a record, the ballot code of a ballot. An error is
+// a Rejection.
+func cardProofInputs(f proofFields, code Field, issuers map[string]*big.Int) (Circuit, []Field, error) {
+	c, ok := LookupCircuit(f.circuit)
 	if !ok {
-		return c, nil, reject("circuit %s is not accepted", r.Circuit)
+		return c, nil, reject("circuit %s is not accepted", f.circuit)
 	}
-	if c.Issuer != r.Issuer {
-		return c, nil, reject("circuit %s is not the circuit of issuer %s", c.Name, r.Issuer)
+	if c.Issuer != f.issuer {
+		return c, nil, reject("circuit %s is not the circuit of issuer %s", c.Name, f.issuer)
 	}
-	modulus, ok := issuers[r.Issuer]
+	modulus, ok := issuers[f.issuer]
 	if !ok {
-		return c, nil, reject("unknown issuer %s", r.Issuer)
+		return c, nil, reject("unknown issuer %s", f.issuer)
 	}
 	limbs, err := ModulusLimbs(modulus, c.Limbs)
 	if err != nil {
-		return c, nil, reject("issuer %s: %v", r.Issuer, err)
+		return c, nil, reject("issuer %s: %v", f.issuer, err)
 	}
-	root, err := ParseFieldHex(r.SMTRoot)
+	root, err := ParseFieldHex(f.smtRoot)
 	if err != nil {
 		return c, nil, reject("smt_root: %v", err)
 	}
-	date, err := ParseChallenge(r.Challenge)
+	date, err := ParseChallenge(f.challenge)
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}
-	nullifier, err := ParseScopedID(r.ScopedID)
+	nullifier, err := ParseScopedID(f.scopedID)
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}
-	scope, err := ScopePacked(r.ScopeString)
+	scope, err := ScopePacked(f.scopeString)
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}
-	code := DeclarationCodePacked(DeclarationCode(r.ScopeString, r.Accounts, r.Challenge))
 	inputs := append(limbs, root, currentTimeField(date), nullifier, scope, code)
 	return c, inputs, nil
+}
+
+// BallotPublicInputs rebuilds the public inputs of b's proof (spec/ballot.md,
+// "Verifying a ballot", check 1): those of a record, with the ballot code
+// recomputed from b's scope_string, face and challenge in place of the
+// declaration code. Like PublicInputs, it also returns the circuit after
+// checking that it is accepted and goes with b.Issuer. An error is a
+// Rejection.
+func BallotPublicInputs(b *Ballot) (Circuit, []Field, error) {
+	return ballotInputs(b, productionModuli())
+}
+
+// BallotPublicInputs is the function BallotPublicInputs with the verifier's
+// issuer table.
+func (v *Verifier) BallotPublicInputs(b *Ballot) (Circuit, []Field, error) {
+	return ballotInputs(b, v.issuers)
+}
+
+func ballotInputs(b *Ballot, issuers map[string]*big.Int) (Circuit, []Field, error) {
+	f := proofFields{circuit: b.Circuit, issuer: b.Issuer, smtRoot: b.SMTRoot, challenge: b.Challenge, scopedID: b.ScopedID, scopeString: b.ScopeString}
+	return cardProofInputs(f, BallotCodePacked(b.Code()), issuers)
 }
 
 // EncodePublicInputs writes public inputs the way bb reads them: each a
@@ -188,6 +223,23 @@ func (v *Verifier) VerifyRecord(r *Record) error {
 		return err
 	}
 	proof, err := r.ProofBytes()
+	if err != nil {
+		return reject("%v", err)
+	}
+	return v.VerifyProof(c, proof, inputs)
+}
+
+// VerifyBallot verifies a ballot whose line is well formed: check 1 of
+// spec/ballot.md, "Verifying a ballot", the three steps of verifying a
+// record with the ballot code in place of the declaration code. It returns
+// nil if the proof verifies, a *Rejection if it does not, and any other
+// error if the verifier could not run.
+func (v *Verifier) VerifyBallot(b *Ballot) error {
+	c, inputs, err := v.BallotPublicInputs(b)
+	if err != nil {
+		return err
+	}
+	proof, err := b.ProofBytes()
 	if err != nil {
 		return reject("%v", err)
 	}

@@ -20,11 +20,25 @@
 //   summary_written  one row: the date of the newest line whose
 //                declaration summary was written
 //   view_*       the views: what the visitors' pages read (views.ts)
+//   face_permits the permits to choose a face (face-permits.ts) that have not
+//                expired, one to a card at most
+//   card_faces   the face each card chose (#687, 定了的 2)
+//   ballots      the ballots of the vote on card faces (ballot-table.ts;
+//                ADR-0042): no part of the proof log, and nothing of the
+//                proof log is read or written for one, but the challenge
+//                and the newest CRLs
+//   ballot_counts, ballots_counted
+//                the counts of the vote, made once a day (ballot-table.ts)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
 // at any time. The rules' state (`cards`) cannot: it is kept apart from
 // them, and nothing that decides about a record reads a view.
+//
+// `face_permits` and `card_faces` are neither: they are no part of the proof
+// log and are computed from nothing in it. A rebuild from the proof log
+// (rebuild.ts) does not touch them; clearing the test log, which is a new
+// object, leaves them behind with the old one.
 //
 // Whether a record is valid is never decided here: that is the record rules'
 // (protocol/, applyRecord), called with the state this object keeps. What
@@ -32,6 +46,7 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { type Ballot, ballotProblem } from "./ballot.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
@@ -40,7 +55,12 @@ import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamr
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
+import { voteScopeMonth } from "./vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
+import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";
+import { monthInTaiwan } from "./ballot-submission.ts";
+import { BALLOT_COUNT_TABLES, BALLOT_TABLE, type BallotCounts, ballotCounts, ballotsOf, countBallots, countedOn, keepBallot } from "./ballot-table.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -190,6 +210,23 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * The table came after the others, with SCHEMA_VERSION unchanged: an object
  * made without it gets it when it next starts, with the time of that start
  * for the CRLs it holds then.
+ *
+ * face_permits: the permit to choose a face (face-permits.ts) that the last
+ * card proof of a card gave, if the pages draw that card once the record is
+ * applied (it is in their scope and declares an account on their
+ * platform), until it expires: the permit's SHA-256,
+ * the card (`scope_string`, `scoped_id`) and when it expires
+ * (`expires_ms`, milliseconds since the epoch). Nothing else of the permit,
+ * and nothing of the request or the device. A card has one row at most:
+ * its next record replaces the row, or deletes it when it gives no permit.
+ * Expired rows are deleted (the timed work below). The table came after the
+ * others, with SCHEMA_VERSION unchanged.
+ *
+ * card_faces: the face each card chose (`face`, the code of a face of the
+ * list, faces.ts), by its scope and scoped ID; no row for a card that chose
+ * none. A face that is unlisted keeps its rows: such a card shows the
+ * default face until it is listed again (faces.ts, `shown`). The table came
+ * after the others, with SCHEMA_VERSION unchanged.
  */
 const TABLES: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS challenges (
@@ -258,6 +295,32 @@ const TABLES: readonly string[] = [
   ...VIEW_TABLES,
   // What the last rebuild from the proof log was (rebuild.ts). It came after the others, with SCHEMA_VERSION unchanged.
   REBUILD_STATE_TABLE,
+  `CREATE TABLE IF NOT EXISTS face_permits (
+     scope_string  TEXT    NOT NULL,
+     scoped_id     TEXT    NOT NULL,
+     permit_sha256 TEXT    NOT NULL UNIQUE,
+     expires_ms    INTEGER NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id)
+   ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS face_permits_expires ON face_permits (expires_ms)",
+  `CREATE TABLE IF NOT EXISTS card_faces (
+     scope_string TEXT NOT NULL,
+     scoped_id    TEXT NOT NULL,
+     face         TEXT NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id)
+   ) WITHOUT ROWID`,
+  // The ballots (ballot-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
+  BALLOT_TABLE,
+  // The counts of the vote (ballot-table.ts), which came with the daily counts, with SCHEMA_VERSION unchanged.
+  ...BALLOT_COUNT_TABLES,
+  // What each challenge that was submitted was first submitted as, "record" or "ballot" (`#countSubmission`): a row
+  // from the first submission that counted until the challenge is deleted. It came with the ballots, with
+  // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
+  // next submission.
+  `CREATE TABLE IF NOT EXISTS challenge_uses (
+     challenge TEXT PRIMARY KEY,
+     use       TEXT NOT NULL
+   ) WITHOUT ROWID`,
 ];
 
 /**
@@ -297,6 +360,15 @@ export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used
 /** Why the object does not write a record whose proof verified, in the order of docs/api/card-proof.md. */
 export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
 
+/**
+ * Why the object does not keep a ballot whose proof the Worker verified, in
+ * the order of docs/api/ballots.md.
+ */
+export type BallotRefusal = "paused" | "scope_month" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "challenge_month" | "daily_limit";
+
+/** What became of a ballot: kept, as its card's first of the vote scope (`new`) or a later one (`change`), or refused. */
+export type BallotAnswer = { readonly outcome: "kept"; readonly kind: "new" | "change" } | { readonly outcome: "refused"; readonly code: BallotRefusal };
+
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
 export interface AcceptedKind {
   readonly platform: string;
@@ -322,10 +394,22 @@ export interface Accepted {
    * show.
    */
   readonly page: CardsOfShortId | null;
+  /**
+   * The permit to choose a face (face-permits.ts) this card proof gives, or
+   * null for none: the pages do not draw the card once the record is
+   * applied (no account on their platform, or another scope).
+   */
+  readonly facePermit: string | null;
 }
 
 /** What `accept` answers: the record that was written, or why none was. */
 export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accepted } | { readonly outcome: "refused"; readonly code: RecordRefusal };
+
+/** Why a face is not chosen (docs/api/card-proof.md, `card-face`), in the order they are looked at. */
+export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown";
+
+/** What `chooseFace` answers: the page of the card's short ID once the face is chosen, or why it is not. */
+export type FaceChoice = { readonly chosen: true; readonly page: CardsOfShortId } | { readonly chosen: false; readonly why: FaceChoiceRefusal };
 
 const refused = (code: RecordRefusal): AcceptAnswer => ({ outcome: "refused", code });
 
@@ -740,10 +824,42 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#paused || this.#rebuilding()) return "paused";
     // Before the submission is counted: a record could not be written, and the challenge stays as it was.
     this.#checkViews();
+    return this.#countSubmission(challenge, "record");
+  }
+
+  /**
+   * `beginSubmission` for a ballot (`POST /api/v1/ballots`): the same
+   * challenges, counted the same way and used once. The views are not
+   * looked at: a ballot is not written with them.
+   */
+  beginBallot(challenge: string): "ok" | SubmissionRefusal {
+    this.#checkTables();
+    if (this.#paused || this.#rebuilding()) return "paused";
+    return this.#countSubmission(challenge, "ballot");
+  }
+
+  /**
+   * Counts one submission of a challenge that can be submitted; says why
+   * for one that cannot.
+   *
+   * A challenge is a record's or a ballot's, whichever it was first
+   * submitted as, and never both: submitted as the other, it is
+   * `challenge_used` and not counted. A submission of a record that counted
+   * and was refused is in the connection log with its body, the challenge
+   * and the card's scoped ID of the proof log among it, next to an IP
+   * address and a card proof device ID (ADR-0022); a ballot's line holds
+   * its challenge. One challenge in both would tie that ballot to that
+   * entry (ADR-0042).
+   */
+  #countSubmission(challenge: string, use: "record" | "ballot"): "ok" | Exclude<SubmissionRefusal, "paused"> {
+    const sql = this.ctx.storage.sql;
     const row = this.#challenge(challenge);
     if (row === null) return "challenge_unknown";
     if (row.accepted) return "challenge_used";
-    this.ctx.storage.sql.exec("UPDATE challenges SET submissions = submissions + 1 WHERE challenge = ?", challenge);
+    const first = sql.exec<{ use: string }>("SELECT use FROM challenge_uses WHERE challenge = ?", challenge).toArray()[0];
+    if (first !== undefined && first.use !== use) return "challenge_used";
+    sql.exec("INSERT OR IGNORE INTO challenge_uses (challenge, use) VALUES (?, ?)", challenge, use);
+    sql.exec("UPDATE challenges SET submissions = submissions + 1 WHERE challenge = ?", challenge);
     return row.submissions + 1 > MAX_SUBMISSIONS ? "challenge_attempts" : "ok";
   }
 
@@ -767,20 +883,25 @@ export class ProofLog extends DurableObject<Env> {
    * write, then runs without giving way, and only if the count is still
    * that one; otherwise it starts over. So no two records get the same
    * `seq`, and each is checked against the state the one before it left.
+   *
+   * The permit to choose a face the record gives, if it gives one, is made
+   * before, for the same reason: its SHA-256 gives way too.
    */
   async accept(fields: RecordFields): Promise<AcceptAnswer> {
     this.#checkTables();
     if (this.#paused || this.#rebuilding()) return refused("paused");
     this.#checkViews();
+    const permit = await newFacePermit(now().getTime());
     for (;;) {
       const { count, fingerprint } = this.#proofLogRow();
       const record: ProofLogRecord = { ...fields, seq: count + 1 };
       const hash = await this.hashOf(record);
-      const answer = this.#acceptAt(record, hash, await nextFingerprint(fingerprint, hash));
+      const answer = this.#acceptAt(record, hash, await nextFingerprint(fingerprint, hash), permit);
       if (answer.outcome === "the count moved") continue;
-      // The record that fills a log file: the file is due for the data bucket (`#fullFiles`). The record is
-      // written whatever becomes of that, so its answer waits for the alarm to be set and for nothing more.
-      if (answer.outcome === "written" && answer.record.seq % LINES_PER_FILE === 0) await this.#setAlarmWithoutFailing();
+      // The record that fills a log file: the file is due for the data bucket (`#fullFiles`); a permit is due to be
+      // deleted when it expires (`#expiredFacePermits`). The record is written whatever becomes of that, so its answer
+      // waits for the alarm to be set and for nothing more.
+      if (answer.outcome === "written" && (answer.record.seq % LINES_PER_FILE === 0 || answer.record.facePermit !== null)) await this.#setAlarmWithoutFailing();
       return answer;
     }
   }
@@ -823,7 +944,7 @@ export class ProofLog extends DurableObject<Env> {
    * the transaction, the answer included: a record is never written
    * without its answer, and nothing after the transaction can fail.
    */
-  #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string): AcceptTry {
+  #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string, permit: FacePermit): AcceptTry {
     const sql = this.ctx.storage.sql;
     // A rebuild may have begun while the record was hashed: it reads the records as they are, and none is added under it.
     if (this.#rebuilding()) return refused("paused");
@@ -837,17 +958,11 @@ export class ProofLog extends DurableObject<Env> {
     if (challenge === null) return refused("challenge_unknown");
     if (challenge.accepted) return refused("challenge_used");
 
-    // The back end's rule on the root: the newest CRL of the issuer, at most 3 days old; the second newest only for a
-    // challenge issued before the newest was first told, or at most CRL_SWITCH_GRACE_MS after.
-    const known = this.newestCrls()[record.issuer];
-    const newest = known.map((crl) => ({ root: crl.root, date: crlDay(crl.crlDate) }));
-    if (newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return refused("crl_stale");
-    const secondNewestUntilMs = this.#firstTold(record.issuer, known[0]!) + CRL_SWITCH_GRACE_MS;
-    const acceptable = challenge.issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
-    if (!acceptable.some((crl) => crl.root === record.smtRoot)) return refused("root");
-    // The record rules get the date of each of the two with that root, as anyone re-verifying finds them in the
-    // archive: two CRLs with one root list the same cards, so the second's date lets nothing more through.
-    const crlDates = newest.filter((crl) => crl.root === record.smtRoot).map((crl) => crl.date);
+    // The back end's rule on the root. The record rules get the date of each of the two with that root, as anyone
+    // re-verifying finds them in the archive: two CRLs with one root list the same cards, so the second's date
+    // lets nothing more through.
+    const crlDates = this.#crlDatesOf(record.issuer, record.smtRoot, challenge.issuedMs);
+    if (typeof crlDates === "string") return refused(crlDates);
 
     // The record rules, on the state this object keeps.
     const { card: before, proofsOnLastDate, latestValidDate } = this.ruleState(record.scopeString, record.scopedId);
@@ -879,6 +994,11 @@ export class ProofLog extends DurableObject<Env> {
     // What the record changes in the views, from the states the rules read and left.
     const view = viewOf(record, date, kinds, before, outcome.card);
 
+    // A permit to choose a face, for a card the pages draw: one of their scope with an account on their platform
+    // (#687, 定了的 3; pages/proof.ts). It replaces the card's permit before, which this card proof ends either way.
+    const inPagesScope = record.scopeString === scopeOf(kind);
+    const givesPermit = inPagesScope && (outcome.card.slots.get(PAGES_PLATFORM)?.current ?? null) !== null;
+
     // One transaction: the record with its `seq`, the card's state, the proof log's row, the views, the challenge. The
     // answer counts the cards of each account, and reads the card's ordinal, in the views the record leaves, so it is
     // made in the transaction too: if anything fails, nothing of the record is written.
@@ -888,16 +1008,84 @@ export class ProofLog extends DurableObject<Env> {
       sql.exec("UPDATE proof_log SET count = ?, fingerprint = ? WHERE id = 1", record.seq, fingerprint);
       writeView(sql, view);
       sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", record.challenge);
+      if (givesPermit) sql.exec("INSERT OR REPLACE INTO face_permits (scope_string, scoped_id, permit_sha256, expires_ms) VALUES (?, ?, ?, ?)", record.scopeString, record.scopedId, permit.sha256, permit.expiresMs);
+      else sql.exec("DELETE FROM face_permits WHERE scope_string = ? AND scoped_id = ?", record.scopeString, record.scopedId);
       return {
         seq: record.seq,
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
         kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
         // As pageCards reads it, in the views the record leaves.
-        page: record.scopeString === scopeOf(this.settings.kind) ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
+        page: inPagesScope ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
+        facePermit: givesPermit ? permit.permit : null,
       };
     });
     return { outcome: "written", record: written };
+  }
+
+  /**
+   * The back end's rule on the root of a record or a ballot of `issuer`
+   * whose challenge was issued at `issuedMs`, at this moment: the newest CRL
+   * of the issuer, at most 3 days old (`crl_stale` otherwise); the second
+   * newest only for a challenge issued before the newest was first told, or
+   * at most CRL_SWITCH_GRACE_MS after (`root` for any other root). For a
+   * root it takes, the CRL dates of the newest CRLs with that root.
+   */
+  #crlDatesOf(issuer: IssuerName, smtRoot: string, issuedMs: number): Day[] | "crl_stale" | "root" {
+    const known = this.newestCrls()[issuer];
+    const newest = known.map((crl) => ({ root: crl.root, date: crlDay(crl.crlDate) }));
+    if (newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
+    const secondNewestUntilMs = this.#firstTold(issuer, known[0]!) + CRL_SWITCH_GRACE_MS;
+    const acceptable = issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
+    if (!acceptable.some((crl) => crl.root === smtRoot)) return "root";
+    return newest.filter((crl) => crl.root === smtRoot).map((crl) => crl.date);
+  }
+
+  /**
+   * Keeps a ballot whose proof the Worker verified, if it is one to keep
+   * (docs/api/ballots.md; ADR-0042). `ballot` is in its formats, its scope
+   * string a vote scope string of this site (ballot-submission.ts). In
+   * order: the vote scope is the one of the month it is now in Taiwan; the
+   * challenge again, as for a record; the back end's rule on `smt_root`,
+   * the one of a record; the checks of a ballot (protocol/, ballotProblem),
+   * of which the date in the month of the vote scope is left to fail; the
+   * back end's limit of ballots a card a date.
+   *
+   * Nothing here waits, so no other request runs in between. The ballot and
+   * its challenge's being used are written in one transaction. Nothing of
+   * the proof log is read or written: not the records, the cards' states,
+   * the views or the proof log's row. The ballot is kept without a time
+   * and without the order it came in among other cards' (ballot-table.ts).
+   */
+  acceptBallot(ballot: Ballot): BallotAnswer {
+    this.#checkTables();
+    const no = (code: BallotRefusal): BallotAnswer => ({ outcome: "refused", code });
+    if (this.#paused || this.#rebuilding()) return no("paused");
+    const sql = this.ctx.storage.sql;
+    const { kind, ballotDailyLimit } = this.settings;
+    const month = voteScopeMonth(kind, ballot.scopeString);
+    const date = parseChallenge(ballot.challenge);
+    if (month === null || date === null || (ballot.issuer !== "G2" && ballot.issuer !== "G3")) throw new Error("the ballot's fields are not in their formats");
+    if (month !== monthInTaiwan(now().getTime())) return no("scope_month");
+
+    const challenge = this.#challenge(ballot.challenge);
+    if (challenge === null) return no("challenge_unknown");
+    if (challenge.accepted) return no("challenge_used");
+
+    const crlDates = this.#crlDatesOf(ballot.issuer, ballot.smtRoot, challenge.issuedMs);
+    if (typeof crlDates === "string") return no(crlDates);
+    const problem = ballotProblem(kind, ballot, { verifies: true, crlDates });
+    if (problem === "proof") throw new Error("the checks of a ballot refused what was already checked");
+    if (problem !== null) return no(problem === "month" ? "challenge_month" : problem);
+
+    const before = ballotsOf(sql, ballot.scopeString, ballot.scopedId, formatDay(date));
+    if (before.onDate >= ballotDailyLimit) return no("daily_limit");
+
+    this.ctx.storage.transactionSync(() => {
+      keepBallot(sql, ballot, before.all + 1);
+      sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", ballot.challenge);
+    });
+    return { outcome: "kept", kind: before.all === 0 ? "new" : "change" };
   }
 
   /**
@@ -1009,6 +1197,43 @@ export class ProofLog extends DurableObject<Env> {
     return accountCards(this.ctx.storage.sql, scopeString, platform, username);
   }
 
+  /**
+   * Chooses the face `face` for a card with a permit its last card proof
+   * gave (docs/api/card-proof.md, `card-face`): from then on the card is
+   * drawn with it (`pageFace`). `listed` is whether the face is in the list
+   * now (faces.ts), which the Worker asked. In order: a permit not in the
+   * format of one is `permit_unknown`; one whose moment has come,
+   * `permit_expired`, whether or not its row was deleted (and whether or not
+   * this object gave it); one this object does not have, `permit_unknown`;
+   * one of another card, `permit_card`; a face not listed,
+   * `face_unknown`. The permit stays: the card can choose again until it
+   * expires. Nothing of the proof log changes.
+   */
+  async chooseFace(scopeString: string, scopedId: string, permit: string, face: string, listed: boolean): Promise<FaceChoice> {
+    this.#checkTables();
+    const expiresMs = facePermitExpiresMs(permit);
+    if (expiresMs === null) return { chosen: false, why: "permit_unknown" };
+    if (now().getTime() >= expiresMs) return { chosen: false, why: "permit_expired" };
+    const sha256 = await facePermitSha256(permit);
+    // From here on nothing waits: the row read is the one written against. Its `expires_ms` is the moment in the
+    // permit, whose SHA-256 found it, so it is not looked at again.
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ scope_string: string; scoped_id: string }>("SELECT scope_string, scoped_id FROM face_permits WHERE permit_sha256 = ?", sha256).toArray()[0];
+    if (row === undefined) return { chosen: false, why: "permit_unknown" };
+    if (row.scope_string !== scopeString || row.scoped_id !== scopedId) return { chosen: false, why: "permit_card" };
+    if (!listed) return { chosen: false, why: "face_unknown" };
+    this.#checkViews();
+    sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", scopeString, scopedId, face);
+    return { chosen: true, page: this.#cardsOfShortId(shortId(scopedId)) };
+  }
+
+  /** The code of the face the card of this scoped ID, in the scope the pages show, chose; null for none (card-faces.ts). */
+  pageFace(scopedId: string): string | null {
+    this.#checkTables();
+    const row = this.ctx.storage.sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", scopeOf(this.settings.kind), scopedId).toArray()[0];
+    return row?.face ?? null;
+  }
+
   /** The state of one card and the number of records it was computed at. */
   cardState(scopeString: string, scopedId: string): CardStateAnswer {
     this.#checkTables();
@@ -1083,6 +1308,20 @@ export class ProofLog extends DurableObject<Env> {
     },
     run: (time) => {
       this.ctx.storage.sql.exec("DELETE FROM challenges WHERE issued_ms <= ?", time - CHALLENGE_LIFETIME_MS);
+      // What a challenge was submitted as goes with it, also for one a rebuild deleted (rebuild.ts).
+      this.ctx.storage.sql.exec("DELETE FROM challenge_uses WHERE challenge NOT IN (SELECT challenge FROM challenges)");
+    },
+  };
+
+  /**
+   * Deleting the permits to choose a face that have expired: due when the
+   * first one left expires, and not at all when there is none. So a permit
+   * is kept no longer than it can be used, and a little more.
+   */
+  #expiredFacePermits: TimedWork = {
+    due: () => this.ctx.storage.sql.exec<{ first: number | null }>("SELECT MIN(expires_ms) AS first FROM face_permits").one().first,
+    run: (time) => {
+      this.ctx.storage.sql.exec("DELETE FROM face_permits WHERE expires_ms <= ?", time);
     },
   };
 
@@ -1710,9 +1949,51 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
+  /**
+   * Counting the ballots, once for each date in Taiwan (#747, 定了的, 6):
+   * due when the date after the last count begins (after the date the
+   * object first ran, if it never counted), the same moment as the
+   * publication of the proof log (`#dailyPublication`). An object that ran
+   * before it had this work counts at its first alarm.
+   * The counts are of every ballot kept so far of this month's vote scope
+   * and of the month before's (ballot-table.ts, `countBallots`); the list
+   * of faces reads them until the next date's (`ballotCounts`), never the
+   * ballots themselves.
+   *
+   * A piece of its own, beside the publication of the proof log: whether
+   * one is due, or fails, has no bearing on the other, and the counts are
+   * made while the proof log is paused or rebuilt, as they read nothing of
+   * it. In one alarm it runs after the publication and the summary, as
+   * `timedWork()` lists them, so the counts are of when it runs, ballots
+   * kept since midnight included. Nothing in it waits, so they are of one
+   * moment, and nothing else writes them: no retry.
+   */
+  #dailyBallotCount: TimedWork = {
+    due: () => {
+      const sql = this.ctx.storage.sql;
+      const day = parseDay(countedOn(sql) ?? sql.exec<{ date: string }>("SELECT date FROM first_day WHERE id = 1").one().date);
+      if (day === null) throw new Error("ballots_counted: a date is not a date");
+      return startOfTaiwanDay(day + 1);
+    },
+    run: (time) => {
+      this.ctx.storage.transactionSync(() => countBallots(this.ctx.storage.sql, this.settings.kind, taiwanDay(time)));
+    },
+  };
+
+  /**
+   * The counts of the vote as last made (`#dailyBallotCount`), which the
+   * list of faces gives (api.ts, `GET /api/v1/faces`): of which month, on
+   * which date, each face's count that month and the month before. Before
+   * the object first counts, none, for this month in Taiwan.
+   */
+  ballotCounts(): BallotCounts {
+    this.#checkTables();
+    return ballotCounts(this.ctx.storage.sql, monthInTaiwan(now().getTime()));
+  }
+
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyBallotCount];
   }
 
   /**

@@ -134,7 +134,13 @@ describe("an object that is stopped between every two writes", () => {
       const random = (0x1000 + i).toString(16).padStart(32, "0");
       const s: Submission = { ...(await sub(worker, CARDS[card]!, root, ...accounts)), challenge: await worker.issueChallenge(random) };
       if (restart) await worker.proofLog.restart();
-      answers.push(await submit(worker, s));
+      const answer = await submit(worker, s);
+      // A permit to choose a face is random: what is compared is that there is one, in its form, or none.
+      if (answer.status === 201) {
+        assert.ok(answer.body.face_permit === null || /^[0-9]+\.[0-9a-f]{64}$/.test(answer.body.face_permit), answer.body.face_permit);
+        answer.body.face_permit = answer.body.face_permit === null ? null : "a permit";
+      }
+      answers.push(answer);
       if (restart) await worker.proofLog.restart();
       if (rebuild) {
         assert.equal(await worker.proofLog.beginRebuild(`after-${i}`), true);

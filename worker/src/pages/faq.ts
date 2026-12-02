@@ -1,6 +1,6 @@
 // The questions and answers of design/copy/faq.md, each written once: the
-// FAQ page (/faq) has every one, under its category, the home page eight
-// (design/copy/home.md, 常見問題). The markup is the Go backend's
+// FAQ page (/faq) has every one, in 最多人問的 or under its category, the home
+// page the ones design/copy/home.md (常見問題) lists. The markup is the Go backend's
 // (e159ab9:server/pages/templates/faq.html, faq-answers.html). A blank line in
 // faq.md is a new paragraph; its lines that start with · are a list.
 import { Html, html } from "./html.ts";
@@ -14,7 +14,7 @@ export interface Question {
 }
 
 /**
- * One question as CATEGORIES writes it: its answer, or for an answer that says
+ * One question as MOST_ASKED and CATEGORIES write it: its answer, or for an answer that says
  * something of the site it is on, how it is written with that.
  */
 interface Entry {
@@ -36,22 +36,53 @@ export interface Category {
   readonly questions: readonly Entry[];
 }
 
-/** The four categories of faq.md, in its order. */
+/** The group at the top of faq.md, 最多人問的: five questions, their answers open when the page opens; not in the list of the categories. */
+export const MOST_ASKED: Category = {
+  name: "最多人問的",
+  id: "most-asked",
+  questions: [
+    {
+      id: "personal-data",
+      question: "我的個資會外流嗎？",
+      answer: new Html(`<p><strong>姓名和身分證字號不會，除非你自己寫在回饋裡，或附在截圖裡。</strong>除了這兩種情況，你的姓名、身分證字號、自然人憑證和 PIN 碼都不會離開你的裝置。公開的證明紀錄會記載哪個 Threads 帳號有島民證明，但無法從中查出是哪一張卡片。</p>
+<p><strong>注意：</strong>拿到你的卡片和 PIN 碼的人，查得出這張卡片的島民證明寫過哪些帳號，所以請小心保管卡片。</p>`),
+    },
+    {
+      id: "government",
+      question: "政府會知道我是哪個帳號嗎？",
+      answer: new Html(`<p><strong>從證明紀錄查不出來。</strong>Threads、政府和維護者，都查不出一張島民證明是用哪一張卡片取得的。這也是島民證明只接受實體卡片的原因。</p>
+<p>但你取得或更新島民證明時，連線的 IP 位址會保存 31 天，用於限制請求次數、阻擋濫用及釐清問題。</p>
+<p>從證明紀錄查不出是哪一張卡片，前提是卡片的金鑰（RSA 2048）目前無法破解，所以這並不是永久的保證。</p>`),
+    },
+    {
+      id: "free",
+      question: "這個服務要錢嗎？",
+      answer: new Html(`<p><strong>不用。</strong></p>`),
+    },
+    {
+      id: "not-a-troll",
+      question: "有島民證明，就代表不是網軍嗎？",
+      answer: new Html(`<p><strong>不代表。</strong>島民證明只代表有人用一張真的自然人憑證，表示島民證明上寫的 Threads 帳號是台灣人。島民證明無法阻止台灣人把自己的卡片賣掉，但會讓假帳號的成本變得很高。</p>
+<p>自然人憑證需要本人到戶政事務所申辦，一張 250 元。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；要建立一萬個有島民證明的帳號，得先有一萬張真的卡片。</p>`),
+    },
+    {
+      id: "no-card-yet",
+      question: "我還沒有自然人憑證，怎麼辦？",
+      answer: new Html(`<p><strong>本人帶身分證正本，到任何一間戶政事務所申辦。</strong>滿 18 歲、未受監護宣告就可以申辦，不限戶籍地。申請時要填一個電子郵件信箱。工本費 250 元，當天拿到卡片。</p>`),
+    },
+  ],
+};
+
+/** The four categories of faq.md, in its order, after 最多人問的. */
 export const CATEGORIES: readonly Category[] = [
   {
     name: "關於隱私",
     id: "cat-privacy",
     questions: [
       {
-        id: "personal-data",
-        question: "我的個資會外流嗎？",
-        answer: new Html(`<p>你的姓名、身分證字號、自然人憑證和 PIN 碼都不會離開你的裝置，除非你自己寫在回饋裡，或附在截圖裡。公開的證明紀錄會記載哪個 Threads 帳號有島民證明，但無法從中查出是哪一張卡片。</p>
-<p><strong>注意：</strong>拿到你的卡片和 PIN 碼的人，查得出這張卡片的島民證明寫過哪些帳號，所以請小心保管卡片。</p>`),
-      },
-      {
         id: "account-public",
         question: "我的 Threads 帳號會出現在網站上嗎？",
-        answer: new Html(`<p>會。島民證明上寫的 Threads 帳號是公開的：</p>
+        answer: new Html(`<p><strong>會。</strong>島民證明上寫的 Threads 帳號是公開的：</p>
 <ul class="dots">
 <li>任何人打開你的島民證明，都看得到現在寫的帳號，以及以前寫過、後來改掉或拿掉的帳號。</li>
 <li>任何人輸入帳號名稱，都查得到現在有哪些島民證明寫著它。</li>
@@ -61,37 +92,24 @@ export const CATEGORIES: readonly Category[] = [
 <p>你的姓名和身分證字號不會出現在網站上，從證明紀錄也查不出是哪一張卡片。</p>`),
       },
       {
-        id: "government",
-        question: "政府會知道我是哪個帳號嗎？",
-        answer: new Html(`<p>從證明紀錄查不出來。Threads、政府和維護者，都查不出一張島民證明是用哪一張卡片取得的。這也是島民證明只接受實體卡片的原因。</p>
-<p>但你取得或更新島民證明時，連線的 IP 位址會保存 31 天，用於限制請求次數、阻擋濫用及釐清問題。</p>
-<p>從證明紀錄查不出是哪一張卡片，前提是卡片的金鑰（RSA 2048）目前無法破解，所以這並不是永久的保證。</p>`),
-      },
-      {
         id: "security",
         question: "島民證明服務安全嗎？",
-        answer: new Html(`<p>島民證明的程式碼全部公開在 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>，任何人都能檢查：你的卡片資料是不是真的只留在你的裝置上、伺服器收到了什麼、證明是怎麼算出來的。</p>
-<p>證明紀錄也是公開的。任何人都能用公開的程式獨立驗證每一張島民證明，不必相信我們。</p>
-<p>公開程式碼不代表沒有漏洞。歡迎到 GitHub 回報你發現的問題。</p>
-<p>有三件事要照實告訴你：</p>
-<ul class="dots">
-<li>你的島民編號，是用卡片簽一段固定的文字算出來的，只有拿著卡片的人簽得出來。這把金鑰是卡片上的 RSA 2048 位元金鑰，也就是你用自然人憑證報稅時用的同一把。它目前沒有已知的破解方法，但沒有人能保證永遠如此（例如量子電腦出現突破性進展）。如果多年後卡片的金鑰被破解，手上已經有你憑證的人（例如發卡的內政部），就能查出你的卡片的島民證明寫過哪些 Threads 帳號。只看得到公開的證明紀錄的人，仍然查不出來。</li>
-<li>網頁版讀取卡片和簽章，都透過內政部的讀卡元件，和其他使用自然人憑證的網站一樣。元件經手你的自然人憑證、你輸入的 PIN 碼、要簽的內容和卡片的簽章。這些都在你自己的電腦上：網頁把 PIN 碼交給元件時不經過網路，也不經過伺服器。我們沒有檢查過這個元件會不會留存或送出它們。</li>
-<li>島民證明的演算法由 AI 做過設計層面的檢查，還沒有外部的專家審查過。程式碼和規格都是公開的，你也可以自己檢查。</li>
-</ul>`),
+        answer: new Html(`<p><strong>我們無法保證沒有漏洞，但程式碼和證明紀錄全部公開，任何人都能檢查。</strong>程式碼公開在 <a href="https://github.com/iamreal-tw/iamreal">GitHub</a>；任何人都能用公開的程式獨立驗證每一張島民證明，不必相信我們。</p>
+<p>島民證明的演算法由 AI 做過設計層面的檢查，還沒有外部的專家審查過。歡迎到 GitHub 回報你發現的問題。</p>
+<p>島民證明怎麼運作、無法保證哪些事，寫在<a href="/how">島民證明如何運作</a>。</p>`),
       },
       {
         id: "what-we-see",
         question: "維護者看得到什麼？",
-        answer: new Html(`<p>和證明紀錄裡公開的內容相同：Threads 帳號、島民編號、日期，以及每一筆紀錄的證明。你的姓名、身分證字號、自然人憑證和 PIN 碼都不會傳送到伺服器，除非你自己寫在回饋裡，或附在截圖裡。</p>
-<p>此外，你取得或更新島民證明、送出證明時，伺服器會記錄時間、成功或失敗和 IP 位址，保存 31 天後自動刪除，用於阻擋濫用及釐清問題。</p>
+        answer: new Html(`<p><strong>我們看得到的資料，比證明紀錄裡公開的內容多。</strong>證明紀錄裡公開的內容，包括 Threads 帳號、島民編號、日期和每一筆紀錄的證明。你的姓名、身分證字號、自然人憑證和 PIN 碼都不會傳送到伺服器，除非你自己寫在回饋裡，或附在截圖裡。</p>
+<p>你送出證明時，只要伺服器開始驗證這份證明，就會寫入一筆連線紀錄，包括時間、結果、IP 位址和過卡裝置編號等資料；開始驗證之後沒有成功時，你送出的整份請求內容，包括島民編號、帳號、題目和證明，也原樣記錄在同一筆連線紀錄裡。連線紀錄保存 31 天後自動刪除。本網站透過 Cloudflare 提供服務，Cloudflare 的後台提供我們查閱連線資料，這份資料是抽樣的，其中包含 IP 位址，由 Cloudflare 保存 31 天。連線紀錄和 Cloudflare 的這份資料，我們只用於阻擋濫用及釐清問題；完整的項目見隱私權說明的「連線紀錄」。</p>
 <p>如果你送出回饋，我們看得到你寫的內容、填的 Email 和送出時自動帶上的資料，見隱私權說明的「回饋」。</p>
 <p>網站與 app 也會自動回傳使用統計，例如打開了哪一種頁面、取得或更新島民證明走到哪一步，讓我們知道大家在哪裡卡住。使用統計帶著隨機的編號，最長一個月就會更換，所以維護者認不出一個月以前的你。本網站平常不使用 cookie，頁面上也沒有其他公司的分析或追蹤程式。</p>`),
       },
       {
         id: "threads-knows",
         question: "打開一張島民證明，Threads 會知道嗎？",
-        answer: new Html(`<p>會。</p>
+        answer: new Html(`<p><strong>會。</strong></p>
 <p>如果你在 Threads 裡點連結，網頁是用 Threads 內建的瀏覽器打開的，它是 Meta 的程式，看得到你打開了哪一頁。想避免的話，請複製網址，用你自己的瀏覽器打開。</p>
 <p>此外，島民證明的頁面也會直接嵌入 Threads 帳號的個人檔案，所以 Threads 知道有人從你的 IP 位址看了這個帳號的個人檔案。如果這個瀏覽器已經登入 Threads，Threads 很可能也知道你是哪個帳號，在看哪個個人檔案。</p>`),
       },
@@ -102,53 +120,47 @@ export const CATEGORIES: readonly Category[] = [
     id: "cat-what",
     questions: [
       {
-        id: "not-a-troll",
-        question: "有島民證明，就代表不是網軍嗎？",
-        answer: new Html(`<p>不是。島民證明只代表有人用一張真的自然人憑證，表示島民證明上寫的 Threads 帳號是台灣人。島民證明無法阻止台灣人把自己的卡片賣掉，但會讓假帳號的成本變得很高。</p>
-<p>自然人憑證需要本人到戶政事務所申辦，一張 250 元。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；要建立一萬個有島民證明的帳號，得先有一萬張真的卡片。</p>`),
-      },
-      {
         id: "someone-else",
-        question: "別人可以取得一張寫著我帳號的島民證明嗎？",
-        answer: new Html(`<p>可以，這無法阻止：沒有人檢查帳號是誰的，所以取得島民證明的人不一定是帳號主人。但這對對方幾乎沒有好處：一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；對方用在你的帳號上，就不能同時用在別的帳號上。</p>
-<p>你仍然可以用自己的自然人憑證，替自己的帳號取得一張島民證明，再把它的連結放到 Threads 個人檔案上。其他人可以從你個人檔案上的連結，知道你承認的是哪一張島民證明。</p>`),
+        question: "可以替別人的帳號取得島民證明嗎？",
+        answer: new Html(`<p><strong>可以，這無法阻止：沒有人檢查帳號是誰的，任何持卡人都可以填上任何帳號。</strong>但一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
+<p>所以島民證明要和個人檔案一起看：帳號的個人檔案上有這張島民證明的連結，才代表帳號主人承認它。如果有人替你的帳號取得了一張，你仍然可以用自己的自然人憑證取得另一張，再把它的連結放到 Threads 個人檔案上。</p>`),
       },
       {
         id: "lent-or-sold",
         question: "卡片借人或賣給別人怎麼辦？",
-        answer: new Html(`<p>拿到卡片和 PIN 碼的人，就能產生一筆新的證明紀錄；我們無法判斷使用卡片的人是不是自然人憑證上的那個人。</p>
+        answer: new Html(`<p><strong>拿到卡片和 PIN 碼的人，就能產生一筆新的證明紀錄；我們無法判斷使用卡片的人是不是自然人憑證上的那個人。</strong></p>
 <p>但把自然人憑證交給別人，代價遠遠大過一張島民證明。卡片加上 PIN 碼，就是你在網路上的身分證和印鑑：對方可以用你的名義報稅、查你的財產和所得資料、向政府申辦各種業務，簽署的文件有法律效力。</p>
 <p>別人看島民證明時，還會注意上次用自然人憑證確認是幾天前。卡片掛失之後，就不能再用它更新島民證明。</p>`),
       },
       {
         id: "why-refresh",
         question: "為什麼要定期回來更新？",
-        answer: new Html(`<p>只有用自然人憑證確認的當下，才檢查得到自然人憑證在效期內、不在廢止清冊上。卡片之後遺失、被廢止、到了別人手上，證明紀錄都不會知道，要等下一次用自然人憑證確認。</p>
+        answer: new Html(`<p><strong>只有用自然人憑證確認的當下，才檢查得到自然人憑證在效期內、不在廢止清冊上。</strong>卡片之後遺失、被廢止、到了別人手上，證明紀錄都不會知道，要等下一次用自然人憑證確認。</p>
 <p>有惡意的持卡人可能會反覆辦新卡、替某個帳號取得島民證明、再掛失卡片。掛失的卡片無法再更新島民證明，這些島民證明上次用自然人憑證確認的日期就會停住；一般的持卡人則可以持續更新同一張島民證明。</p>
 <p>我們不會寄信或傳訊息提醒你更新島民證明。提醒只會來自你手機上的島民證明 app，而且是你自己設定的。</p>`),
       },
       {
         id: "lost-card",
         question: "卡片遺失了，我的島民證明怎麼辦？",
-        answer: new Html(`<p>先去掛失。掛失之後，等內政部更新廢止清冊（通常幾小時，最長一天多），那張卡片就不能再用來更新島民證明。</p>
+        answer: new Html(`<p><strong>先去掛失。</strong>掛失之後，等內政部更新廢止清冊（通常幾小時，最長一天多），那張卡片就不能再用來更新島民證明。</p>
 <p>舊的那一張島民證明還會留在證明紀錄裡，沒有人能把它刪除，但它上次用自然人憑證確認的日期會停住，越來越舊。</p>
 <p>補辦的新卡片可以重新取得一張島民證明。記得把 Threads 個人檔案上的連結，換成新的那一張島民證明的連結。</p>`),
       },
       {
         id: "ordinal",
         question: "島民證明上的「第 N 張」是什麼？",
-        answer: new Html(`<p>這張自然人憑證第一次留下有效的紀錄時，它是證明紀錄裡的第幾張卡片。你可以當成「第 N 張開始使用島民證明的卡片」。之後改成別的帳號、拿掉帳號再填回來、更新島民證明，號碼都不變；換了新的自然人憑證會拿到新的號碼。</p>`),
+        answer: new Html(`<p><strong>「第 N 張」代表這張自然人憑證第一次留下有效的紀錄時，是證明紀錄裡的第幾張卡片。</strong>你可以當成「第 N 張開始使用島民證明的卡片」。之後改成別的帳號、拿掉帳號再填回來、更新島民證明，號碼都不變；換了新的自然人憑證會拿到新的號碼。</p>`),
       },
       {
         id: "profile-not-shown",
         question: "島民證明上的個人檔案為什麼顯示不出來？",
-        answer: new Html(`<p>可能是這個帳號不公開、關掉了讓別的網站嵌入的設定、改了名稱，或已經不存在。這幾種情況下，Threads 嵌入的個人檔案顯示的樣子相同，分不出是哪一種。</p>
+        answer: new Html(`<p><strong>可能是這個帳號不公開、關掉了讓別的網站嵌入的設定、改了名稱，或已經不存在。</strong>這幾種情況下，Threads 嵌入的個人檔案顯示的樣子相同，分不出是哪一種。</p>
 <p>這種時候，請直接到 Threads 上看那個帳號的個人檔案有沒有這張島民證明的連結。</p>`),
       },
       {
         id: "renamed",
         question: "我改了 Threads 的名稱，島民證明會跟著改嗎？",
-        answer: new Html(`<p>不會。證明紀錄記載的是你填上的帳號名稱，我們查不到 Threads 上的改動。請回來更新島民證明，把帳號改成新的名稱；這算改成別的帳號，一張自然人憑證在 Threads 終身最多只能改 5 次。每一次改動都會公開記錄。</p>
+        answer: new Html(`<p><strong>不會。</strong>證明紀錄記載的是你填上的帳號名稱，我們查不到 Threads 上的改動。請回來更新島民證明，把帳號改成新的名稱；這算改成別的帳號，一張自然人憑證在 Threads 終身最多只能改 5 次。每一次改動都會公開記錄。</p>
 <p>請留意，你在 Threads 的舊名稱之後可能被別人註冊使用。記得改掉島民證明上的名稱，避免它繼續寫著舊的帳號。</p>`),
       },
     ],
@@ -158,39 +170,20 @@ export const CATEGORIES: readonly Category[] = [
     id: "cat-use",
     questions: [
       {
-        id: "free",
-        question: "這個服務要錢嗎？",
-        answer: new Html(`<p>不用。</p>`),
-      },
-      {
-        id: "no-card-yet",
-        question: "我還沒有自然人憑證，怎麼辦？",
-        answer: new Html(`<p>滿 18 歲，未受監護宣告，本人帶身分證正本，到任何一間戶政事務所申辦，不限戶籍地。申請時要填一個電子郵件信箱。工本費 250 元，當天拿到卡片。</p>`),
-      },
-      {
-        id: "mobile-certificate",
-        question: "為什麼不能用行動自然人憑證？",
-        answer: new Html(`<p>實體卡片的簽章在卡片裡完成，只經過你的裝置。</p>
-<p>行動自然人憑證的簽章要經過內政部的伺服器，內政部查得出是誰在使用；簽章流程還需要輸入身分證字號，我們就得經手不必要的個資。</p>
-<p>而且行動自然人憑證的金鑰每年換一次，換手機也會換。島民編號是從金鑰算出來的，金鑰一換就是新的編號，一個人就能取得好幾張島民證明。</p>
-<p>因此，島民證明只接受實體的卡片。</p>`),
-      },
-      {
-        id: "not-a-citizen",
-        question: "我不是本國國民，可以用嗎？",
-        answer: new Html(`<p>不行。島民證明只接受本國國民的自然人憑證。非本國國民持有的自然人憑證無法用於島民證明。</p>`),
-      },
-      {
-        id: "under-18",
-        question: "我未滿 18 歲，可以用嗎？",
-        answer: new Html(`<p>目前不行。自然人憑證要年滿 18 歲才能申辦。</p>
-<p>我們並不是刻意排除未滿 18 歲的人，而是目前技術上沒有簡單的方式，能證明一位未滿 18 歲的人是台灣人。</p>`),
+        id: "who-can-use",
+        question: "誰可以用？",
+        answer: new Html(`<p><strong>持有一張有效的、本國國民的自然人憑證（實體卡片），就可以用。</strong></p>
+<ul class="dots">
+<li>不是本國國民：不行。非本國國民持有的自然人憑證無法用於島民證明。</li>
+<li>未滿 18 歲：目前不行。自然人憑證要年滿 18 歲才能申辦。</li>
+<li>行動自然人憑證：不行。它的簽章要經過內政部的伺服器，內政部查得出是誰在使用，簽章時還需要輸入身分證字號。它的金鑰每年更換，換手機也會換；金鑰一換就是新的島民編號，一個人就能取得好幾張島民證明。</li>
+</ul>`),
       },
       {
         id: "change-or-remove",
         question: "帳號填錯、想改、想拿掉怎麼辦？",
         answer: ({ dailyLimit }) =>
-          new Html(`<p>帳號填錯或想改成別的帳號：可以回來更新島民證明，改成別的帳號。一張自然人憑證在 Threads 終身最多只能改 5 次，用掉的次數不會恢復；當天發現填錯、當天改掉，也算一次。所有的紀錄都會保存在證明紀錄裡，任何人都能查閱。</p>
+          new Html(`<p><strong>帳號填錯或想改成別的帳號：可以回來更新島民證明，改成別的帳號。</strong>一張自然人憑證在 Threads 終身最多只能改 5 次，用掉的次數不會恢復；當天發現填錯、當天改掉，也算一次。所有的紀錄都會保存在證明紀錄裡，任何人都能查閱。</p>
 <p>想拿掉：可以回來更新島民證明，拿掉帳號，這不算在 5 次裡。拿掉之後再填回同一個帳號，也不算；填別的帳號，算一次。</p>
 <p>同一張自然人憑證，一天最多只能取得或更新島民證明 ${dailyLimit} 次。</p>
 <p>所有的紀錄都會公開，而且無法刪除：這樣任何人才能獨立驗證整份證明紀錄。</p>`),
@@ -198,7 +191,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "how-many",
         question: "一張自然人憑證可以取得幾張島民證明？",
-        answer: new Html(`<p>一張自然人憑證只能取得一張島民證明，上面寫一個 Threads 帳號。你有兩個 Threads 帳號的話，只能選一個。</p>
+        answer: new Html(`<p><strong>一張自然人憑證只能取得一張島民證明，上面寫一個 Threads 帳號。</strong>你有兩個 Threads 帳號的話，只能選一個。</p>
 <p>有些人可能需要改用別的 Threads 帳號，所以一張自然人憑證在 Threads 終身最多只能改 5 次。每一次改動都會留下公開的紀錄，任何人都能查閱。</p>`),
       },
     ],
@@ -210,27 +203,32 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "who",
         question: "誰在做島民證明？",
-        answer: new Html(`<p>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`),
+        answer: new Html(`<p><strong>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。</strong>目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`),
+      },
+      {
+        id: "politics",
+        question: "島民證明有政治立場嗎？",
+        answer: new Html(`<p><strong>島民證明不詢問、也不審查政治立場。</strong>只要持有有效的本國國民自然人憑證，就能取得島民證明；任何政治立場的人都可以使用。</p>`),
       },
       {
         id: "shutdown",
         question: "這個服務倒了怎麼辦？",
-        answer: new Html(`<p>島民證明的網址會打不開，也沒有地方可以取得或更新島民證明，僅此而已。</p>
+        answer: new Html(`<p><strong>島民證明的網址會打不開，也沒有地方可以取得或更新島民證明，僅此而已。</strong></p>
 <p>證明紀錄都是公開的。任何人都可以下載並保存證明紀錄，自己獨立驗證每一筆。原始碼也都是公開的，任何人都能重新架設類似的服務。</p>`),
       },
       {
         id: "request-id",
         question: "回報問題時要附的請求編號是什麼？",
-        answer: new Html(`<p>伺服器回了錯誤時，取得或更新島民證明的畫面會顯示一串請求編號。編號下面有「回報問題」連結，點選後會打開「意見回饋」頁，內容的第一行已經填好這個編號。附上它，我們比較容易找出是哪一次請求出了問題；那一次請求如果寫入了連線紀錄，我們也查得到那一次送出的島民編號和帳號。不想附上，送出前刪除那一行即可。</p>
+        answer: new Html(`<p><strong>伺服器回了錯誤時，取得或更新島民證明的畫面會顯示一串請求編號。</strong>編號下面有「回報問題」連結，點選後會打開「意見回饋」頁，內容的第一行已經填好這個編號。附上它，我們比較容易找出是哪一次請求出了問題；那一次請求如果寫入了連線紀錄，我們也查得到那一次送出的島民編號和帳號。不想附上，送出前刪除那一行即可。</p>
 <p>回饋不會自動帶上請求編號：只有你留在內容裡的編號，我們才收得到。</p>`),
       },
     ],
   },
 ];
 
-/** The question with this id, one whose answer is the same on every site (the home page's eight are). */
+/** The question with this id, one whose answer is the same on every site (the home page's are). */
 export function question(id: string): Question {
-  for (const c of CATEGORIES) for (const q of c.questions) if (q.id === id) return answerOn(q, null);
+  for (const c of [MOST_ASKED, ...CATEGORIES]) for (const q of c.questions) if (q.id === id) return answerOn(q, null);
   throw new Error(`faq: no question ${id}`);
 }
 
@@ -243,28 +241,38 @@ function answerOn(q: Entry, site: FaqSite | null): Question {
 
 /**
  * The FAQ page: under the title the list of the categories, each a link to
- * its category; every question folded, as the home page's are (faq.md, at
- * the top): a <details> with the question's id, the question its <summary>,
- * which opens and closes it without a script. None is open when the page
- * opens. The page loads the copy buttons' script (site/copy.js), which opens
- * the question the address names (/faq#<id>): browsers do not open a
- * <details> that is itself the target. Nothing after the last question but
- * the foot (faq.md, 還沒定的).
+ * its category; then 最多人問的, its five questions open, then each category,
+ * its questions folded as the home page's are (faq.md, at the top). A
+ * question is a <details> with the question's id, the question its
+ * <summary>, which opens and closes it without a script. The page loads the
+ * copy buttons' script (site/copy.js), which opens the question the address
+ * names (/faq#<id>): browsers do not open a <details> that is itself the
+ * target. After the last question the button to a card proof, then the foot
+ * (faq.md, 最後一題下面).
  */
 export function faqPage(site: FaqSite): Document {
+  const questions = (c: Category, open: boolean): Html[] =>
+    c.questions
+      .map((e) => answerOn(e, site))
+      .map((q) => html`<details class="question" id="${q.id}"${open ? new Html(" open") : ""}><summary>${q.question}</summary>
+${q.answer}</details>`);
   const content = html`<h1 class="title">常見問題</h1>
 <div class="faq-body">
 <nav class="categories" aria-label="分類"><ol>
 ${CATEGORIES.map((c) => html`<li><a href="#${c.id}">${c.name}</a></li>`)}
 </ol></nav>
 <div class="faq-questions">
+<section class="category most-asked" id="${MOST_ASKED.id}">
+<h2>${MOST_ASKED.name}</h2>
+${questions(MOST_ASKED, true)}
+</section>
 ${CATEGORIES.map(
   (c) => html`<section class="category" id="${c.id}">
 <h2>${c.name}</h2>
-${c.questions.map((e) => answerOn(e, site)).map((q) => html`<details class="question" id="${q.id}"><summary>${q.question}</summary>
-${q.answer}</details>`)}
+${questions(c, false)}
 </section>`,
 )}
+<p class="ask"><a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a></p>
 </div>
 </div>`;
   return { title: "常見問題", kind: "faq", script: true, content };

@@ -37,17 +37,21 @@ import { isLoopback, networkOf } from "./network.ts";
 export { networkOf };
 
 /** The classes of request that are counted apart. */
-export type RateClass = "challenges" | "card_state" | "records" | "public_reads" | "pages" | "counts" | "feedback";
+export type RateClass = "challenges" | "card_state" | "records" | "ballots" | "card_face" | "public_reads" | "pages" | "counts" | "feedback" | "face_previews" | "card_pages";
 
 /** The binding of each class (wrangler.jsonc, "ratelimits"). */
-const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK">> = {
+const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_BALLOTS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES">> = {
   challenges: "RATE_CHALLENGES",
   card_state: "RATE_CARD_STATE",
   records: "RATE_RECORDS",
+  ballots: "RATE_BALLOTS",
+  card_face: "RATE_CARD_FACE",
   public_reads: "RATE_PUBLIC_READS",
   pages: "RATE_PAGES",
   counts: "RATE_COUNTS",
   feedback: "RATE_FEEDBACK",
+  face_previews: "RATE_FACE_PREVIEWS",
+  card_pages: "RATE_CARD_PAGES",
 };
 
 /** The period of every binding, in seconds, and so what `Retry-After` says. */

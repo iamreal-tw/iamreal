@@ -11,14 +11,16 @@
 | 路徑 | 內容 |
 |---|---|
 | `copy/` | 畫面上的文字，一個流程一份 |
+| `face-template/` | 給畫卡面的人的樣板（PSD、SVG、PNG 疊圖）和說明（`face-template/README.md`） |
 | `DESIGN.md` | 看起來怎麼樣，以及為什麼：兩層的視覺、顏色、字、插圖、線、版面、元件、動態、無障礙、不做的 |
+| `face-terms.md` | 由作者投稿的卡面適用的條款（不適用程式庫的 Apache License 2.0；卡面的圖檔不在程式庫裡），和如何投稿 |
 | `tokens.json` | 顏色、字級、間距的數值；key 是 CSS 變數的名稱 |
 | `motion/` | 教操作的兩段示範的時間表：掛上去（`hang.json`）、感應位置（`sense.json`），和格式的說明（`motion/README.md`） |
 | `screens/` | 每一頁、每一個畫面定稿的截圖，施工後換成實際的截圖 |
-| `fonts/` | 標題用的源流明體 TW 的子集（網頁用 WOFF2、app 用 OpenType）、授權（`OFL.txt`）、重新產生子集的腳本（`fonts/README.md`） |
+| `fonts/` | 標題用的源流明體 TW：固定字表（`charset.txt`）、照字表做的子集（網頁用切片的 WOFF2、app 用 OpenType）、授權（`OFL.txt`）、重新產生子集的腳本（`fonts/README.md`） |
 
 原則在 `docs/design/principles.md`，用詞以根目錄的 `GLOSSARY.md` 為準。改這裡的文字或視覺之前先讀那兩份。三樣對不上時，文字以 `copy/` 為準，數值以 `tokens.json` 為準，截圖只是樣子。
 
 ## 怎麼單獨使用
 
-這個目錄是文字檔、截圖、字型和時間表，不引用其他目錄。唯一的程式是 `fonts/subset.sh`：改了 `copy/` 之後由人手動跑，重新產生字型的子集；部署和建置都不跑它（`fonts/README.md`）。
+這個目錄是文字檔、截圖、字型、時間表和給畫卡面的人的樣板，不引用其他目錄。程式只有 `fonts/subset.sh` 和它執行的 `fonts/subset.py`：字表改了之後由人手動跑 `fonts/subset.sh`，重新產生字型的子集；部署和建置都不跑它們（`fonts/README.md`）。樣板由後端的 `worker/scripts/face-template.ts` 產生，卡上的字和位置改了之後由人手動跑（`face-template/README.md`）。
