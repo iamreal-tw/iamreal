@@ -48,8 +48,8 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(list.categories.first?.faces, ["glass-white", "glass-night", "black-bear"])
         XCTAssertEqual(list.row, ["glass-night", "black-bear"])
         XCTAssertNil(FaceList(Data("[]".utf8)))
-        XCTAssertFalse(FaceList.isThumbnail("/faces/../api/v1/x.360.png"))
-        XCTAssertTrue(FaceList.isThumbnail("/faces/\(String(repeating: "a", count: 64)).360.png"), "the path before #810")
+        XCTAssertFalse(FaceList.isThumbnail("/face-img/../api/v1/x.360.png"))
+        XCTAssertFalse(FaceList.isThumbnail("/faces/\(String(repeating: "a", count: 64)).360.png"), "the path before #810")
         XCTAssertFalse(FaceList.isThumbnail("/face-img/\(String(repeating: "a", count: 64)).png"), "the face's picture, not its thumbnail")
         // A credit leads only to an https: address.
         XCTAssertEqual(list.face("glass-white")?.creditURL, URL(string: "https://example.com/glass"))
