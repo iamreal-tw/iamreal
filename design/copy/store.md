@@ -82,16 +82,16 @@ Google Play 的「完整說明」、App Store 的「描述」。
 原始碼：github.com/iamreal-tw/iamreal
 ```
 
-- 第一段排在最前面：看的人最容易誤會的是這是政府的 app（原則 2）。Google 不讓 app 假稱和政府有關（[Deceptive Behavior](https://support.google.com/googleplay/android-developer/answer/9888077)：「Don't falsely claim affiliation with a government or an established entity when not properly authorized to do so.」）。「個人開發及維護」是 `privacy.md` 第 1 段改成「Opass Chang 與他所信任的維護者」（ADR-0041）之前的寫法；商店頁要不要跟著改，還沒定
+- 第一段排在最前面：看的人最容易誤會的是這是政府的 app（原則 2）。Google 不讓 app 假稱和政府有關（[Deceptive Behavior](https://support.google.com/googleplay/android-developer/answer/9888077)：「Don't falsely claim affiliation with a government or an established entity when not properly authorized to do so.」）。「個人開發及維護」是 `privacy/` 第 1 段改成「Opass Chang 與他所信任的維護者」（ADR-0041）之前的寫法；商店頁要不要跟著改，還沒定
 - 「同一時間只能替一個帳號背書」是 `GLOSSARY.md`「名額」：帳號可以更換（`faq.md`），所以寫「同一時間」
 - 島民證明是「公開的頁面」，不寫「網址」：`GLOSSARY.md`「島民證明」是證明和顯示它的頁面
 - 「需要準備」：本國國民的自然人憑證、行動自然人憑證不能用，和 `prepare.md` 第 2 段相同；第一代的卡片 app 不能用（`card-proof.md` 第 2 步的 app 停止原因）。「大約 3 分鐘」和過卡提醒的通知（`app.md`）相同
 - 「過卡的步驟」是 app 的流程裡要持卡人做事的五步，做的事照 `card-proof.md` 第 2 到 6 步。編號不對到 app 的第幾步，冒號前的小標也不是畫面的名稱：商店頁不是過卡的畫面。app 的畫面和按鈕寫「宣告」，這裡寫「背書」，是有意的（見開頭）。「伺服器驗證證明之後，寫入」照 `docs/api/card-proof.md` 送出那一步：驗證不過的不寫入證明紀錄
-- 「手機上的資料和送出的資料」前兩條和 `privacy.md` 第 2、3 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy.md` 第 2、3 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的四樣（廢止清冊的版本號、提醒、過卡裝置編號、島民證明公開的內容）裡，前三樣不是卡片的資料，第四樣是（`privacy.md` 第 3 段）；廢止清冊的版本號按發證金鑰的代別存，看得出用過的卡片是哪一代發證金鑰簽發的，這一項在「會公開的內容」本來就公開。第四樣只存一張，替家人取得會蓋掉原本存的那一張（#736 第 7 點），所以寫「打開 app 的人看得到」
-- 「會公開的內容」：公開的內容照 `privacy.md` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 碼的人……」是 `privacy.md` 第 4 段「要知道的事」的第一條，app 在第 5 步確認時才講（`card-proof.md`）。商店頁也寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy.md` 第 10 段：只寫「可以收回」，會被讀成收回就是刪除
-- 「不用註冊，沒有廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy.md` 第 13 段）
-- 「我們收到的資料」：IP 位址那一條和 `privacy.md`「重點摘要」的第四條相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy.md` 第 7 段；過卡裝置編號照同一段。同一支手機連得起來那一句和 `privacy.md` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
-- 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy.md` 一起改
+- 「手機上的資料和送出的資料」前兩條和 `privacy/` 第 2、3 段說的是同一件事；PIN 那一句和島民編號那一句照 `privacy/` 第 2、3 段的寫法，「從證明紀錄」照 ADR-0022。家人那一句照 #154 的結論寫成一句事實，不當主打，也不另外警告在家人的手機上輸入 PIN：這和輸入在自己的手機上一樣，看那支手機可不可信。手機上存的四樣（廢止清冊的版本號、提醒、過卡裝置編號、島民證明公開的內容）裡，前三樣不是卡片的資料，第四樣是（`privacy/` 第 3 段）；廢止清冊的版本號按發證金鑰的代別存，看得出用過的卡片是哪一代發證金鑰簽發的，這一項在「會公開的內容」本來就公開。第四樣只存一張，替家人取得會蓋掉原本存的那一張（#736 第 7 點），所以寫「打開 app 的人看得到」
+- 「會公開的內容」：公開的內容照 `privacy/` 第 4 段（底線 5）；證明和題目不寫，看的人看不懂，也不會因為它們改變要不要裝。「取得你的卡片和 PIN 碼的人……」是 `privacy/` 第 4 段「要知道的事」的第一條，app 在第 5 步確認時才講（`card-proof.md`）。商店頁也寫，是因為它會改變要不要裝。「原本的紀錄仍然保留」照 `privacy/` 第 10 段：只寫「可以收回」，會被讀成收回就是刪除
+- 「不用註冊，沒有廣告」：Android 不帶第三方的程式庫、拿掉 `AD_ID`（`android/README.md`「建置時的檢查」），iOS 沒有第三方的套件、不連結 `AdSupport`（`ios/README.md`）。商店自己收的安裝數和當機報告不是 app 裡的程式（`privacy/` 第 13 段）
+- 「我們收到的資料」：IP 位址那一條和 `privacy/`「重點摘要」的第四條相同，那一條會改變要不要過卡。使用統計用「例如」，完整的清單在 `privacy/` 第 7 段；過卡裝置編號照同一段。同一支手機連得起來那一句和 `privacy/` 第 7 段「用自己的手機替家人過卡……」說的是同一件事：家人那一句寫在前面，這裡不寫，就是說得比實際多
+- 這一份改了使用統計、保存期限、手機上存的東西時，和 `privacy/` 一起改
 - 字數：1,572 字（換行也算一個字）；加上下面「上線之前」那一段是 1,640 字
 
 ### 上線之前
@@ -139,9 +139,9 @@ Questions about the app: th33ts@gmail.com
 
 - Google 要「specific instructions for accessing restricted areas of your app」，而且要英文（[Requirements for providing sign in details for review](https://support.google.com/googleplay/android-developer/answer/15748846)）。照票上的三件事寫：要什麼、沒有卡片時看得到哪些畫面、有卡片時每一步做什麼。只描述 app 做什麼，不說它安全、可信
 - 中文的畫面名稱和按鈕照 `card-proof.md`、`app.md` 原樣寫，括號裡是英文：審查人員在畫面上看到的是中文
-- 說到內政部，只寫一件事實：用的是內政部公開的廢止清冊（`privacy.md` 第 13 段「內政部」）
+- 說到內政部，只寫一件事實：用的是內政部公開的廢止清冊（`privacy/` 第 13 段「內政部」）
 - 計算的秒數照 `card-proof.md` 第 5 步的 app 段，Android 寫 10
-- 信箱和 `privacy.md` 第 1 段相同
+- 信箱和 `privacy/` 第 1 段相同
 - 「Before launch……」那一句上線那天拿掉，和完整說明的「上線之前」一起；`{site}` 和完整說明的相同
 
 ### Play 的摘要
