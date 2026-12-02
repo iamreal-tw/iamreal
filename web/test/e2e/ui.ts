@@ -97,6 +97,7 @@ import { type TestKey, hex, makeKey } from "../fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "../fixtures/world.ts";
 import { Browser, Page, sleep } from "./cdp.ts";
 import { RUN_HOURS, anchorOffset, taiwanDate } from "./clock.ts";
+import { facesLoaded } from "./faces.ts";
 import { FakeComponent, type FakeCardSpec } from "./fake-component.ts";
 import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { startWorkerSite } from "./worker-site.ts";
@@ -1132,11 +1133,6 @@ const chosenInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGI
 let chooseBase = 0;
 const chooseRequests = async () => chosenInAll() - chooseBase;
 
-/** Waits until your island proof (or the page of faces) has its list of faces and the big card drawn. */
-async function facesLoaded(what: string): Promise<void> {
-  await page.waitFor(`(document.querySelector('[data-face-row], [data-faces-unavailable], [data-face-grid]') && document.querySelector('[data-face-card]')?.dataset.drawn === document.querySelector('[data-face-card]')?.dataset.face && document.querySelector('[data-face-card]')?.dataset.drawn !== undefined) || null`, what, 30_000);
-}
-
 const yourCardNow = () =>
   page.eval<Omit<YourCardSeen, "chooseRequests">>(`({
     title: document.querySelector('[data-step="your-card"] h1').innerText,
@@ -1196,7 +1192,7 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     lastTimings = await page.eval<[string, number][]>(`performance.getEntriesByType("measure").map((e) => [e.name, Math.round(e.duration)])`);
     await page.eval(`performance.clearResourceTimings()`);
     chooseBase = chosenInAll();
-    await facesLoaded("your island proof: the faces and the card");
+    await facesLoaded(page, "your island proof: the faces and the card");
     if (o.faces) await o.faces();
     yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
     record = await recordNow();
@@ -1414,7 +1410,7 @@ async function chooseFaces(): Promise<void> {
   check((await chooseRequests()) === 0, `${label}: a face pressed is a preview only, nothing sent`);
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all}`);
-  await facesLoaded(`${label}: the page of faces`);
+  await facesLoaded(page, `${label}: the page of faces`);
   const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; sticky: string; buttons: string[] }>(`({
     title: document.querySelector('[data-step="faces"] h1').innerText,
     where: document.querySelector('[data-where]').innerText,
@@ -1446,21 +1442,21 @@ async function chooseFaces(): Promise<void> {
   check((await chooseRequests()) === 0, `${label}: still nothing sent`);
   await page.clickButton(C.faces.use);
   await waitStep("your-card", `${label}: ${C.faces.use}`);
-  await facesLoaded(`${label}: your island proof again`);
+  await facesLoaded(page, `${label}: your island proof again`);
   check((await chooseRequests()) === 1 && (await faceShown()).face === "glass-night", `${label}: ${C.faces.use} chose it, one request; your island proof shows it`);
   // Chosen again, with the same permit.
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all} again`);
-  await facesLoaded(`${label}: the page of faces again`);
+  await facesLoaded(page, `${label}: the page of faces again`);
   await pickFace("glass-white", `${label}, again`);
   await page.clickButton(C.faces.use);
   await waitStep("your-card", `${label}: ${C.faces.use} again`);
-  await facesLoaded(`${label}: your island proof, chosen again`);
+  await facesLoaded(page, `${label}: your island proof, chosen again`);
   check((await chooseRequests()) === 2 && (await faceShown()).face === "glass-white", `${label}: chosen again, a second request`);
   // 上一步 on the page of faces chooses nothing.
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all}, then 上一步`);
-  await facesLoaded(`${label}: the page of faces, 上一步`);
+  await facesLoaded(page, `${label}: the page of faces, 上一步`);
   await page.clickButton(C.common.back);
   await waitStep("your-card", `${label}: 上一步`);
   check((await chooseRequests()) === 2, `${label}: 上一步 sent nothing`);
