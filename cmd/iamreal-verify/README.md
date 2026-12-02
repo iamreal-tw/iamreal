@@ -203,7 +203,28 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -face blue-magpie -l
 文字輸出（`testdata/likes/` 的測試資料，`-proof-log test`）：
 
 ```
-@SAMPLE@
+date: 2027-01-12
+recent since: 2026-12-14
+like logs: 2
+
+blue-magpie: valid
+like scope: iamreal-test:like-blue-magpie:0
+likes: 4
+  1 1W20BSZKJPSGC7NW39VD6Z11KG94HBEZNGRVEVVJYQP9RV4MR4GG  2026-12-25  invalid root
+  2 1W20BSZKJPSGC7NW39VD6Z11KG94HBEZNGRVEVVJYQP9RV4MR4GG  2026-12-20  valid
+  3 DKZ47P1T28GN38636M2XY36MJV9A0P5WR7MKH3Y2PA9AD9AA18J0  2026-12-10  valid
+  4 DKZ47P1T28GN38636M2XY36MJV9A0P5WR7MKH3Y2PA9AD9AA18J0  2026-12-12  valid
+cards: 2
+recent: 1
+
+leopard-cat: valid
+like scope: iamreal-test:like-leopard-cat:0
+likes: 1
+  1 KWAV14KD1ZFW0RG8RM9PDWC3YA6G5KMRK7AC6303HW08BH4N4G00  2026-12-20  valid
+cards: 1
+recent: 1
+
+likes.json: the same as the count
 ```
 
 第一段是重算的日期、最近 30 天從哪一天算起，和重算了幾張卡面。接著每張卡面一段，照場合字串排：開頭是 `valid`、場合字串和行數，然後每一行的行號、匿名編號、日期、`valid` 或 `invalid` 和代碼（有說明時加在括號裡），然後是喊過的卡片數（`cards`）和最近 30 天內喊過的卡片數（`recent`）。水啦的紀錄壞掉時，那張卡面只有一行，例如 `blue-magpie: broken at line 2: order (…)`。最後一行是比對的結果：`the same as the count`、`differs from the count`（下面逐行列出不同的地方）、`missing`（目錄裡沒有 `likes.json`）或 `not compared: a like log is broken`。沒給 `-like-counts` 時，這一行開頭是 `likes.json:`；給了時開頭是 `like counts file:`。
