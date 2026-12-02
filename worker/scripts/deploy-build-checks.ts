@@ -198,6 +198,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/",
   // The admin's list of feedback, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
+  // The designers' studio's review pages, which the admin's bar links to (src/admin/pages.ts; ADR-0043). A link only.
+  "https://${reviewStudioHost}/admin/",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.ts).

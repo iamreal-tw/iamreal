@@ -7,30 +7,32 @@
 //
 // - The bindings are the studio's own and no other (`checkBindings`): the
 //   object of the accounts, the mail, the two per-IP limits and the
-//   settings. So nothing of the back end is bound: not the proof log's
+//   settings (`REVIEW` among them once an environment has it). So nothing of the back end is bound: not the proof log's
 //   object, not the public data's bucket, not the connection log's.
 // - The configuration (`checkConfiguration`): each environment's studio is
 //   on the domain written here and belongs to the site written here; its
 //   mail binding sends from the one address of the setting, on the subdomain
-//   onboarded for sending; the daily limits of codes are numbers; there is
-//   no build command, no route, no workers.dev address, no service binding
-//   and no secret store.
+//   onboarded for sending; the daily limits of codes are numbers; the one
+//   schedule is the hourly one; the review pages' Access application, if it
+//   is set, is not the back end's admin's; there is no build command, no
+//   route, no workers.dev address, no service binding and no secret store.
 // - The build holds nothing of the test build (`checkNothingOfTheTestBuild`)
 //   and no address but its own and the site's, and asks no host for
-//   anything (`checkAddresses`).
+//   anything but the Access team domain for its keys (`checkAddresses`).
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig } from "wrangler";
 import { type BuildContents, bindingsIn, readBuild, urlsIn } from "../../worker/scripts/deploy-build-checks.ts";
-import { CODE_LIMIT_SETTINGS, codeLimitsOf, studioSettingProblem } from "../src/setting.ts";
+import { CODE_LIMIT_SETTINGS, codeLimitsOf, reviewSettingProblem, studioSettingProblem } from "../src/setting.ts";
 
 /** The period of the per-IP limits, in seconds: src/limits.ts has the same number, which it cannot be read from here (that file is the Worker's runtime's). test/config.test.ts holds the two to each other. */
 export const RETRY_AFTER_SECONDS = 60;
 
 const STUDIO_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WRANGLER_CONFIG = join(STUDIO_DIR, "wrangler.jsonc");
+const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
 
 /** The studio of each environment there is: its domain, the site it belongs to, its Worker's name. An environment that is not here is not deployed. */
 export const STUDIOS: Readonly<Record<string, { readonly host: string; readonly site: string; readonly worker: string }>> = {
@@ -52,13 +54,28 @@ export const BINDINGS: Readonly<Record<string, string>> = {
   CODES_PER_DAY: "Environment Variable",
 };
 
-/** The studio's bindings are BINDINGS and no other: nothing of the back end, and nothing a later change slipped in. (A secret set on the Worker with `wrangler secret` is not in the configuration and is not seen here.) */
-export function checkBindings(wranglerOutput: string): void {
-  assert.deepEqual(bindingsIn(wranglerOutput), BINDINGS, "the deploy build's bindings");
+/** The setting of the review pages, which an environment has once its Access application is made: a binding more, when wrangler.jsonc has it. */
+export const REVIEW_BINDING: Readonly<Record<string, string>> = { REVIEW: "Environment Variable" };
+
+/** Whether the environment `env` of `config` sets `REVIEW`. */
+const hasReview = (config: Readonly<Record<string, unknown>>, env: string): boolean => ((config.env as Record<string, { vars?: Record<string, unknown> }> | undefined)?.[env]?.vars ?? {}).REVIEW !== undefined;
+
+/** The studio's bindings are BINDINGS (and `REVIEW`, if the environment built sets it) and no other: nothing of the back end, and nothing a later change slipped in. (A secret set on the Worker with `wrangler secret` is not in the configuration and is not seen here.) */
+export function checkBindings(wranglerOutput: string, review = hasReview(configuredStudio(), "test")): void {
+  assert.deepEqual(bindingsIn(wranglerOutput), review ? { ...BINDINGS, ...REVIEW_BINDING } : BINDINGS, "the deploy build's bindings");
+}
+
+/** The one schedule: every hour, the mail of new sign-ups (src/notice.ts). */
+export const CRONS: readonly string[] = ["0 * * * *"];
+
+/** The AUD and the team domain of the back end's admin's Access application in each environment of its wrangler.jsonc (worker/src/admin/setting.ts). */
+export function backEndAdmins(): Record<string, { readonly team_domain?: unknown; readonly aud?: unknown }> {
+  const envs = (experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env ?? {}) as Record<string, { vars?: { ADMIN?: { team_domain?: unknown; aud?: unknown } } }>;
+  return Object.fromEntries(Object.entries(envs).map(([name, env]) => [name, env.vars?.ADMIN ?? {}]));
 }
 
 /** The keys an environment's block may have, and the top level's. */
-const ENV_KEYS = ["durable_objects", "name", "preview_urls", "ratelimits", "send_email", "vars", "workers_dev"];
+const ENV_KEYS = ["durable_objects", "name", "preview_urls", "ratelimits", "send_email", "triggers", "vars", "workers_dev"];
 const TOP_KEYS = ["compatibility_date", "env", "main", "migrations", "send_metrics"];
 
 /** wrangler.jsonc as it is written, not as wrangler fills it in. */
@@ -67,7 +84,7 @@ export function configuredStudio(): Record<string, unknown> {
 }
 
 /** The problems of a configuration (see the top of this file); empty if none. */
-export function configurationProblems(config: Readonly<Record<string, unknown>>): string[] {
+export function configurationProblems(config: Readonly<Record<string, unknown>>, admins: Readonly<Record<string, { readonly team_domain?: unknown; readonly aud?: unknown }>> = backEndAdmins()): string[] {
   const out: string[] = [];
   const extra = (o: Record<string, unknown>, allowed: readonly string[]): string[] => Object.keys(o).filter((k) => !allowed.includes(k));
   const top = extra(config, TOP_KEYS);
@@ -83,7 +100,22 @@ export function configurationProblems(config: Readonly<Record<string, unknown>>)
     if (env.name !== want.worker) p(`the Worker's name is not ${want.worker}`);
     if (env.workers_dev !== false || env.preview_urls !== false) p("workers_dev and preview_urls are not both false");
     const vars = (env.vars ?? {}) as Record<string, unknown>;
-    if (Object.keys(vars).sort().join() !== ["STUDIO", ...Object.values(CODE_LIMIT_SETTINGS)].sort().join()) p(`the vars are ${Object.keys(vars).join(", ")}`);
+    if (Object.keys(vars).filter((k) => k !== "REVIEW").sort().join() !== ["STUDIO", ...Object.values(CODE_LIMIT_SETTINGS)].sort().join()) p(`the vars are ${Object.keys(vars).join(", ")}`);
+    if (JSON.stringify(env.triggers) !== JSON.stringify({ crons: CRONS })) p(`triggers is not the one schedule ${CRONS.join()}`);
+    // The review pages' Access application (README.md, "審核頁"), once it is made. Of the same team as the back
+    // end's admin, whose maintainers log in to both, and never the same application: with one AUD for both, a JWT
+    // a maintainer sent the admin would be taken here too, and the back end, which sees every such JWT, could read
+    // the designers' emails with it.
+    if (vars.REVIEW !== undefined) {
+      const review = vars.REVIEW as Record<string, unknown>;
+      const wrong = reviewSettingProblem(review);
+      if (wrong !== null) p(wrong);
+      else {
+        const all = Object.values(admins);
+        if (all.some((a) => a.aud === review.aud)) p("REVIEW.aud is the AUD of the back end's admin: the review pages have an Access application of their own");
+        if (admins[name]?.team_domain !== review.team_domain) p("REVIEW.team_domain is not the team domain of the back end's admin in this environment");
+      }
+    }
     const studio = vars.STUDIO as Record<string, unknown> | undefined;
     const problem = studioSettingProblem(studio);
     if (problem !== null) p(problem);
@@ -111,7 +143,7 @@ export function checkConfiguration(config: Readonly<Record<string, unknown>> = c
 }
 
 /** What only the test build holds. */
-export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "/__test/", "setTestClock", "testClock", "test-build", "mailsTaken"];
+export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "/__test/", "setTestClock", "testClock", "test-build", "mailsTaken", "setTestAccessCerts", "testAccessCerts"];
 
 export function checkNothingOfTheTestBuild(b: BuildContents): void {
   for (const s of NOT_DEPLOYED) assert.ok(!b.code.includes(s), `the deploy build contains ${JSON.stringify(s)}`);
@@ -123,12 +155,16 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * from the setting (`checkConfiguration` holds its two domains). The code
  * names no other host, and asks none for anything.
  */
-export const ADDRESSES: readonly string[] = ["https://${setting.host}", "https://${setting.site}/privacy#designers"];
+export const ADDRESSES: readonly string[] = ["https://${setting.host}", "https://${setting.site}/privacy", "https://${setting.site}/privacy#designers"];
 
 export function checkAddresses(b: BuildContents): void {
-  assert.deepEqual(urlsIn(b.code), ADDRESSES, "the addresses the deploy build names");
-  // The one `fetch(` of the build is the handler's own, `async fetch(request, env)`.
-  assert.ok(!/(?<!async )\bfetch\(/.test(b.code), "the deploy build asks no host for anything: it calls no fetch(");
+  assert.deepEqual([...urlsIn(b.code)].sort(), [...ADDRESSES].sort(), "the addresses the deploy build names");
+  // Besides the handler's own `async fetch(request, env)`, the build calls fetch( once: for the keys of the Access
+  // team domain (src/target.ts, `accessCerts`), at the path written in worker/src/access-jwt.ts under a team domain
+  // that is Cloudflare's (src/setting.ts, TEAM_DOMAIN). It asks no other host for anything.
+  const calls = b.code.match(/(?<!async )\bfetch\([^)]*\)/g) ?? [];
+  assert.deepEqual(calls, ['fetch(url, { headers: { Accept: "application/json" } })'], "the deploy build's one fetch( is the one for the Access team domain's keys");
+  assert.equal(b.code.split("/cdn-cgi/access/certs").length - 1, 1, "and the one address it is given is the team domain's certs");
 }
 
 /**

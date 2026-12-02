@@ -168,7 +168,7 @@ describe("signing up and logging in", () => {
     assert.match(page, /<dd>alice@example\.com<\/dd>/);
     assert.match(page, /<dd>Alice<\/dd>/);
     assert.match(page, /<dd>@alice<\/dd>/);
-    assert.deepEqual((await studio.stored()).accounts, [{ email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime() }]);
+    assert.deepEqual((await studio.stored()).accounts, [{ email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime(), told: 0 }]);
 
     const out = await post("/logout", {}, { cookie: token });
     assert.equal(out.status, 303);
