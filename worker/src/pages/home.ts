@@ -17,7 +17,7 @@ import { type Question, question } from "./faq.ts";
 import { type Html, html, thousands } from "./html.ts";
 import { type Document, INTRO, type Site } from "./layout.ts";
 import { cardFace, proofCard } from "./proof-card.ts";
-import { EXAMPLE_AVATAR, avatar, avatarOf, profile } from "./sketch.ts";
+import { AUTHOR_AVATAR, EXAMPLE_AVATAR, avatar, commentAvatar, profile } from "./sketch.ts";
 
 /** The home page's two numbers (home.md, 現在有幾張). */
 export interface HomeNumbers {
@@ -60,7 +60,7 @@ const COMMENTS: readonly { readonly words: string; readonly card?: true }[] = [
 ];
 
 /** The row of small outlines under a comment, where a thread has its actions (like, reply, repost, share): shapes only, no count and no name. */
-const ACTS = html`<span class="acts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5C2 9.5 2.5 3.5 6 3.5c1.2 0 2 1 2 1.5 0-.5.8-1.5 2-1.5 3.5 0 4 6-2 10Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 0 2.600 10.300l2.900.700-.700-2.900A5.5 5.5 0 0 0 8 2.5Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H11M9.5 2.5 11 4 9.5 5.5M12 9v1.5a1.5 1.5 0 0 1-1.5 1.5H5m1.5 1.5L5 12l1.5-1.5"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 2.5 2.5 7l4 1.5 1.5 4ZM6.5 8.5l7-6"/></svg></span>`;
+const ACTS = html`<span class="acts"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5C2 9.5 2.5 3.5 6 3.5c1.2 0 2 1 2 1.5 0-.5.8-1.5 2-1.5 3.5 0 4 6-2 10Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5a5.5 5.5 0 1 0 2.6 10.3l2.9.7-.7-2.9A5.5 5.5 0 0 0 8 2.5Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H11M9.5 2.5 11 4 9.5 5.5M12 9v1.5a1.5 1.5 0 0 1-1.5 1.5H5m1.5 1.5L5 12l1.5-1.5"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 2.5 2.5 7l4 1.5 1.5 4ZM6.5 8.5l7-6"/></svg></span>`;
 
 /** How many cards the row under 結尾 has: more than the widest window shows, so that both ends run off it. */
 const ROW_CARDS = 13;
@@ -171,13 +171,13 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal })}
 <figure class="thread">
 <figcaption class="sr">示意：一則「真心推薦」的貼文，下面有九則留言，其中三則留言旁邊有一張島民證明卡。</figcaption>
 <div class="post" aria-hidden="true">
-<div class="op">${avatar(0)}<div>
+<div class="op">${avatar(AUTHOR_AVATAR)}<div>
 <p class="kind">一則「真心推薦」（示意）</p>
 <p class="said">救命，這網站到底是在做功德還是怎樣<br>居然到現在都沒什麼人推 ○○○<br>十萬多個單字全部免費刷到飽</p>
 <p class="count">428 則留言</p>
 </div></div>
 <ul class="replies">
-${COMMENTS.map((c, i) => html`<li>${avatarOf(i)}<div><span class="who"></span><p>${c.words}</p>${ACTS}</div>${c.card === true ? cardFace() : html``}</li>`)}
+${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<div><span class="who"></span><p>${c.words}</p>${ACTS}</div>${c.card === true ? cardFace() : html``}</li>`)}
 </ul>
 <p class="rest">還有 419 則</p>
 </div>

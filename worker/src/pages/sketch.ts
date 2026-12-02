@@ -40,22 +40,31 @@ export interface Profile {
   avatar?: number;
 }
 
-/** How many avatars there are to draw (site/pages.css, .avatar.a1 to .a8). */
-export const AVATARS = 8;
+/** How many avatars there are to draw (site/pages.css, .avatar.a1 to .a10). */
+export const AVATARS = 10;
 
 /**
- * A drawn avatar of an account, the `n`th of the eight (counted round): a
+ * A drawn avatar of an account, the `n`th of the ten (from 0, counted round;
+ * the style sheet's classes count from 1): a
  * circle of a colour and a pattern, no face (design/DESIGN.md, 插圖). Which
  * one an account has says nothing of the account. Hidden from a screen
  * reader, as everything drawn is.
  */
 export const avatar = (n: number): Html => html`<span class="avatar a${(n % AVATARS) + 1}" aria-hidden="true"></span>`;
 
-/** The avatars of a row of accounts, the `i`th's: three on from the one before, so that neighbours differ and no eight in a row repeat. */
-export const avatarOf = (i: number): Html => avatar(i * 3 + 1);
+/**
+ * The avatar of the `i`th account of a thread's comments: three on from the
+ * one before, so that no two of nine comments have the same one, and none of
+ * them the author's (AUTHOR_AVATAR): a comment with the author's avatar
+ * would read as the author answering their own post.
+ */
+export const commentAvatar = (i: number): Html => avatar(i * 3 + 1);
+
+/** The avatar of the author of an example post. */
+export const AUTHOR_AVATAR = 8;
 
 /** The example account's (@alice's), wherever it is drawn. */
-export const EXAMPLE_AVATAR = 4;
+export const EXAMPLE_AVATAR = 0;
 
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {

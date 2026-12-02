@@ -104,8 +104,12 @@
   --avatar-6-light: #F4C5A6;
   --avatar-7: #5F6B7A;
   --avatar-7-light: #B4BDC8;
-  --avatar-8: #C98FA2;
-  --avatar-8-light: #F6E3E8;
+  --avatar-8: #A8795A;
+  --avatar-8-light: #E6D2BF;
+  --avatar-9: #8A8F3C;
+  --avatar-9-light: #D9DCA6;
+  --avatar-10: #4A4A4A;
+  --avatar-10-light: #B0B0B0;
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -733,21 +737,23 @@ body.proof_log .download a + a {
 }
 
 /* A drawn avatar (design/DESIGN.md, 插圖): a circle, plain grey where the drawing is of one profile's layout (/check,
-   /hang), and of a colour and a pattern of its own where the drawing is of accounts (sketch.ts, `avatar`): eight of
+   /hang), and of a colour and a pattern of its own where the drawing is of accounts (sketch.ts, `avatar`): ten of
    them, two colours each, none the red of what can be pressed nor the blue-green of the card. No face. Which one an
-   account has says nothing of it: an account with a card and one without are drawn from the same eight. */
+   account has says nothing of it: an account with a card and one without are drawn from the same ten. */
 .avatar {
   background: var(--line);
 }
 
 .avatar.a1 { background: repeating-linear-gradient(45deg, var(--avatar-1) 0 15%, var(--avatar-1-light) 15% 30%); }
-.avatar.a2 { background: radial-gradient(circle, var(--avatar-2-light) 0 28%, var(--avatar-2) 30%) 0 0 / 34% 34%; }
+.avatar.a2 { background: radial-gradient(circle, var(--avatar-2-light) 0 30%, var(--avatar-2) 32%) 0 0 / 50% 50%; }
 .avatar.a3 { background: linear-gradient(135deg, var(--avatar-3) 50%, var(--avatar-3-light) 50%); }
 .avatar.a4 { background: radial-gradient(circle, var(--avatar-4-light) 0 30%, var(--avatar-4) 32%); }
 .avatar.a5 { background: radial-gradient(circle at 50% 115%, var(--avatar-5-light) 0 58%, var(--avatar-5) 60%); }
 .avatar.a6 { background: conic-gradient(var(--avatar-6) 25%, var(--avatar-6-light) 0 50%, var(--avatar-6) 0 75%, var(--avatar-6-light) 0) 0 0 / 50% 50%; }
 .avatar.a7 { background: conic-gradient(var(--avatar-7-light) 0 25%, var(--avatar-7) 0); }
 .avatar.a8 { background: radial-gradient(circle at 32% 32%, var(--avatar-8-light) 0 24%, var(--avatar-8) 26%); }
+.avatar.a9 { background: linear-gradient(var(--avatar-9) 0 34%, var(--avatar-9-light) 34% 66%, var(--avatar-9) 66%); }
+.avatar.a10 { background: radial-gradient(circle, var(--avatar-10) 0 34%, var(--avatar-10-light) 36% 60%, var(--avatar-10) 62%); }
 
 /* Steps and a row of actions; the home page and the page of hanging a proof (hang.md) each set their own below. */
 .actions {
@@ -1173,20 +1179,13 @@ body.home .card-phone .phone {
 body.home .card-phone .phone i {
   position: absolute;
   top: 50%;
-  left: 7px;
-  width: 12px;
-  height: 18px;
-  margin-top: -9px;
-  border: 2px solid var(--ink);
-  border-width: 0 2px 0 0;
-  border-radius: 0 50% 50% 0;
-}
-
-body.home .card-phone .phone i {
   left: 4px;
   width: 9px;
   height: 14px;
   margin-top: -7px;
+  border: 2px solid var(--ink);
+  border-width: 0 2px 0 0;
+  border-radius: 0 50% 50% 0;
 }
 
 body.home .card-phone .phone i + i {
@@ -3894,8 +3893,8 @@ body.why-page .why .heading {
   font-size: min(var(--size-heading), calc((100vw - 4 * var(--gutter) - var(--column-gap)) / 2 / 12.3));
 }
 
-/* The example post (DESIGN.md, 插圖): a white panel in a thin frame; a plain grey circle for each avatar, a grey bar for
-   each comment's account. */
+/* The example post (DESIGN.md, 插圖): a white panel in a thin frame; an avatar of its own for each account (.avatar), a grey
+   bar for each comment's account. */
 body.why-page .post {
   padding: 20px 22px 16px;
   border: 1px solid var(--line);
