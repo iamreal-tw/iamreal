@@ -2502,6 +2502,7 @@ async function reminderFromHome(shortId: string): Promise<void> {
   await waitText(app("reminder.save"), "the screen of the interval and the time, the reminder on");
   shows(wholeScreen(), "the screen of the interval and the time, the reminder on,", [next(12), app("reminder.save"), app("reminder.cancel"), app("reminder.turn_off")]);
   shot("reminder-schedule-on");
+  await designShot("app-reminder-2-schedule-on-phone.png");
   press(app("reminder.cancel"));
   await atHome("the home screen, the reminder left as it was", 10_000);
   check(!reminderStored().includes(shortId) && !reminderStored().includes("alice"), "the reminder's file has no short ID and no account");
