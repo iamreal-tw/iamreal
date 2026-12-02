@@ -78,6 +78,36 @@ func TestWorkerData(t *testing.T) {
 	if dir == "" {
 		t.Skip("IAMREAL_WORKER_DATA is not set: worker/test/publication-verify.test.ts sets it")
 	}
+	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url} })
+}
+
+// TestWorkerLikes counts the likes again from everything the back end
+// published (worker/test/like-publication-verify.test.ts): the directory
+// named by IAMREAL_WORKER_LIKES is laid out as TestWorkerData's, with the
+// like logs and the like counts file under data/likes/. The command is given
+// `-proof-log test -data <the URL of data/> -likes <the URL of data/likes/>`
+// and nothing else, as cmd/iamreal-verify/README.md tells anyone to run it.
+// It is skipped without the variable.
+//
+// The likes carry placeholder proofs, so the proof verifier is the fake one,
+// which accepts every like; the like logs' lines and order, the roots, the
+// two numbers and the comparison with the like counts file are the command's
+// own.
+func TestWorkerLikes(t *testing.T) {
+	dir := os.Getenv("IAMREAL_WORKER_LIKES")
+	if dir == "" {
+		t.Skip("IAMREAL_WORKER_LIKES is not set: worker/test/like-publication-verify.test.ts sets it")
+	}
+	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url, "-likes", url + "likes/"} })
+}
+
+// runOnWorkerData serves dir's data/ from a local HTTP server and runs the
+// command as a test log's, with the arguments `args` gives for that server's
+// URL (which ends in a slash), the fake verifier that accepts every proof
+// and the issuer keys of dir's issuers/. It writes verify.json, verify.txt
+// and verify.code to dir.
+func runOnWorkerData(t *testing.T, dir string, args func(url string) []string) {
+	t.Helper()
 	var keys []crl.NamedKey
 	for _, name := range []string{"G2", "G3"} {
 		der, err := os.ReadFile(filepath.Join(dir, "issuers", "issuer-"+name+".der"))
@@ -94,7 +124,7 @@ func TestWorkerData(t *testing.T) {
 	defer srv.Close()
 	var out, errOut bytes.Buffer
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-json", "-data", srv.URL + "/"},
+	code := run(append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-json"}, args(srv.URL+"/")...),
 		&out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return keys, nil })})
 	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {

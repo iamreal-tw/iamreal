@@ -4,6 +4,7 @@
 // for how long: the sweep of the accounts' object.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { minuteWithRoom } from "../../worker/test/harness.ts";
 import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 
 const START = new Date(Date.UTC(2026, 11, 1, 3, 4, 5, 678));
@@ -41,6 +42,8 @@ const post = (path: string, fields: Record<string, string>, from: string | null)
 const askCode = (email: string, from: string | null): Promise<Response> => post("/login", { email }, from);
 
 describe("the per-IP limits", () => {
+  beforeEach(minuteWithRoom);
+
   test("the studio's requests: over the limit, the page of too many requests, 429 with Retry-After", async () => {
     for (let i = 0; i < 12; i++) assert.equal((await get("/login", ip(1))).status, 200, `request ${i + 1}`);
     const res = await get("/login", ip(1));

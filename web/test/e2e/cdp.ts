@@ -51,6 +51,9 @@ export class Browser {
       "--no-default-browser-check",
       "--disable-extensions",
       "--disable-sync",
+      // Chrome gives a hidden tab's process a low priority: on a busy computer (two tests at once) it got no turn for
+      // seconds. The tests have several tabs and wait on hidden ones.
+      "--disable-renderer-backgrounding",
       "--window-size=1280,900",
       ...(o.args ?? []),
       "about:blank",

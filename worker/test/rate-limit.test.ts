@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
 import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
-import { type RateBinding, type TestWorker, startWorker, withRateLimits } from "./harness.ts";
+import { type RateBinding, type TestWorker, minuteWithRoom, startWorker, withRateLimits } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard, publishG3, sub } from "./records.ts";
 
 const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_LIKES: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
@@ -25,12 +25,7 @@ before(async () => {
 });
 after(() => worker.close());
 
-// The local workerd counts in fixed minutes of the clock: a test that fills a class and then expects 429 must
-// not have the minute change in between. No test here takes seconds, so each starts with ten of them left.
-beforeEach(async () => {
-  const left = 60_000 - (Date.now() % 60_000);
-  if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
-});
+beforeEach(minuteWithRoom);
 
 /** A network no other test used: its counts start at zero. */
 let networks = 0;
@@ -232,6 +227,7 @@ describe("the limits are settings", () => {
   test("another Worker, started with another number for one class, stops that class at that number", async () => {
     const other = await startWorker({ rateLimits: { RATE_PUBLIC_READS: 2 } });
     try {
+      await minuteWithRoom(); // again: starting a Worker takes seconds
       const ip = "203.0.113.200";
       assert.deepEqual([(await other.fetch("/api/v1/config", { headers: { "CF-Connecting-IP": ip } })).status, (await other.fetch("/api/v1/config", { headers: { "CF-Connecting-IP": ip } })).status], [200, 200]);
       assert.equal((await other.fetch("/api/v1/config", { headers: { "CF-Connecting-IP": ip } })).status, 429);

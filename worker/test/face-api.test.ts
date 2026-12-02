@@ -52,19 +52,25 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; no number of likes; kept by a cache", async () => {
+  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; the two categories of the server first; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
     assert.match(res.headers.get("X-Request-Id") ?? "", /^[0-9a-f]{16}$/);
     const [d, l] = [sha256(dark), sha256(light)];
-    assert.deepEqual(await res.json(), {
+    // The numbers of likes, and the date they are of, are test/like-publication.test.ts's: nobody likes a face here.
+    const { likes, ...list } = (await res.json()) as { likes: { date: string | null; days: number } };
+    assert.deepEqual([Object.keys(likes), likes.days], [["date", "days"], 30]);
+    const none = { cards: 0, recent: 0 };
+    assert.deepEqual(list, {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png` },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png` },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png` },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, likes: none },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, likes: none },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, likes: none },
       ],
       categories: [
+        { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
+        { code: "most-liked", name: "最多人喊水", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],

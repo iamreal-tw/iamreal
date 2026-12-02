@@ -415,7 +415,8 @@ describe("POST /api/v1/challenges", () => {
   });
 
   test("the request carries nothing: a body, whatever it is, is not read", async () => {
-    for (const body of ['{"platform":"threads"}', "not JSON", "x".repeat(70_000)]) {
+    // The long one is more than the connection takes by itself: without `withWholeBody` (test-build/index.ts) most of these fail (issue #841).
+    for (const body of ['{"platform":"threads"}', "not JSON", "x".repeat(70_000), "x".repeat(1_000_000)]) {
       const res = await worker.fetch("/api/v1/challenges", { method: "POST", body });
       assert.equal(res.status, 200);
       assert.deepEqual(Object.keys((await jsonOf(res)) as object), ["challenge"]);
@@ -431,6 +432,13 @@ describe("POST /api/v1/challenges", () => {
     assert.deepEqual(await worker.proofLog.knownChallenges(), before);
   });
 });
+
+const MINUTE = 60_000;
+/** The object set its alarm `minutes` ahead. Not "it is that far from now": what the test did since may have taken any time (issue #841). */
+async function alarmIsAhead(worker: TestWorker, minutes: number, what: string): Promise<void> {
+  const wait = await worker.proofLog.alarmWait();
+  assert.ok(wait !== null && wait.least <= minutes * MINUTE && minutes * MINUTE <= wait.most, `${what}: the alarm was set ${wait?.least} to ${wait?.most} ms ahead, not ${minutes} minutes`);
+}
 
 describe("the challenges the proof log's object keeps", () => {
   const ISSUED = tw("2026-11-20T23:55:00");
@@ -499,8 +507,7 @@ describe("the challenges the proof log's object keeps", () => {
       assert.equal(known.length, 15);
       for (const c of last) assert.ok(known.includes(c));
       // And the object keeps nothing older: its alarm is set for when the round of minute 112 expires, 2 minutes ahead.
-      const alarm = await worker.proofLog.alarmInMs();
-      assert.ok(alarm !== null && alarm > 110_000 && alarm <= 120_000, `the alarm is ${alarm} ms ahead`);
+      await alarmIsAhead(worker, 2, "after the last round");
     } finally {
       await worker.close();
     }
@@ -511,15 +518,13 @@ describe("the challenges the proof log's object keeps", () => {
     try {
       // Noon in Taiwan: an object that has only started has its alarm 12 hours ahead (README.md, "每天換日公布證明紀錄").
       await worker.setClock(tw("2026-11-20T12:00:00"));
-      const midnight = await worker.proofLog.alarmInMs();
-      assert.ok(midnight !== null && midnight > 11.9 * 3600_000 && midnight <= 12 * 3600_000, `the alarm is ${midnight} ms ahead`);
+      await alarmIsAhead(worker, 12 * 60, "with no challenge issued");
       await issue(worker);
-      const wait = await worker.proofLog.alarmInMs();
-      assert.ok(wait !== null && wait > 9 * 60_000 && wait <= 10 * 60_000, `the alarm is ${wait} ms ahead`);
-      // A second challenge does not move it.
+      await alarmIsAhead(worker, 10, "with one issued");
+      const first = await worker.proofLog.alarmWait();
+      // A second challenge does not move it. (`most` is counted from `setClock`: the same for the same alarm.)
       await issue(worker);
-      const later = await worker.proofLog.alarmInMs();
-      assert.ok(later !== null && later <= wait, `the alarm moved from ${wait} to ${later} ms ahead`);
+      assert.equal((await worker.proofLog.alarmWait())?.most, first?.most);
     } finally {
       await worker.close();
     }
@@ -528,14 +533,8 @@ describe("the challenges the proof log's object keeps", () => {
 
 describe("the object's timed work shares its one alarm", () => {
   const START = tw("2026-11-20T12:00:00");
-  const MINUTE = 60_000;
   const DAY = 24 * 60 * MINUTE;
   const at = (minutes: number): Date => new Date(START.getTime() + minutes * MINUTE);
-  /** The alarm is `minutes` ahead, give or take the seconds the test itself took. */
-  async function alarmIsAhead(worker: TestWorker, minutes: number, what: string): Promise<void> {
-    const wait = await worker.proofLog.alarmInMs();
-    assert.ok(wait !== null && wait > (minutes - 0.5) * MINUTE && wait <= minutes * MINUTE, `${what}: the alarm is ${wait} ms ahead, not ${minutes} minutes`);
-  }
 
   test("other work that already holds the alarm, far ahead, does not keep an expired challenge: the alarm moves to the challenge's 10 minutes", async () => {
     const worker = await startWorker();
@@ -608,8 +607,10 @@ describe("the object's timed work shares its one alarm", () => {
       await worker.setClock(START);
       await issue(worker);
       await worker.proofLog.setExtraWork(START, DAY);
-      // Nothing is asked of the object while its alarm rings, a second from now, so nothing but the alarm's own handler sets the next.
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      // The alarm rings a second from now. The object is only asked whether it has, which sets no alarm, so nothing but the alarm's own handler sets the next.
+      for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 100))) {
+        if ((await worker.proofLog.extraWorkRuns()).length > 0 && (await worker.proofLog.alarmWait()) !== null) break;
+      }
       assert.deepEqual(await worker.proofLog.extraWorkRuns(), [START]);
       await alarmIsAhead(worker, 10, "once the alarm rang by itself");
     } finally {
@@ -617,17 +618,14 @@ describe("the object's timed work shares its one alarm", () => {
     }
   });
 
-  test("challenges issued more often than the alarm's least wait do not keep pushing the alarm away: work that is due runs within seconds", async () => {
+  test("challenges issued more often than the alarm's least wait do not keep pushing the alarm away: work that is due runs while they are being issued", async () => {
     const worker = await startWorker();
     try {
       await worker.setClock(START);
       await issue(worker);
-      // Work that is due now, while a challenge is issued every 300 ms for three seconds: each of them sets the alarm.
+      // Work that is due now, while a challenge is issued every 300 ms, each of which would set the alarm, until the work has run: no second passes without one, so an alarm each of them pushed away would not ring.
       await worker.proofLog.setExtraWork(START, DAY);
-      for (let i = 0; i < 10; i++) {
-        await issue(worker);
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
+      for (const until = Date.now() + 20_000; Date.now() < until && (await worker.proofLog.extraWorkRuns()).length === 0; await new Promise((resolve) => setTimeout(resolve, 300))) await issue(worker);
       assert.deepEqual(await worker.proofLog.extraWorkRuns(), [START]);
       // The alarm is then the challenges' own again.
       await alarmIsAhead(worker, 10, "once the other work ran");

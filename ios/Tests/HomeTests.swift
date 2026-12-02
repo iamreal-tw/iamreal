@@ -214,8 +214,8 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(screen.top?.label, "分享到 Threads")
         XCTAssertEqual(screen.top?.action, .shareOn("threads"))
         XCTAssertEqual(screen.beside?.action, .share)
-        XCTAssertEqual(kept.rows.map(\.button.label), ["更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"])
-        XCTAssertEqual(kept.rows.map(\.value), [nil, nil, "2027-02-08"])
+        XCTAssertEqual(kept.rows.map(\.button.label), ["換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"])
+        XCTAssertEqual(kept.rows.map(\.value), [nil, nil, nil, "2027-02-08"])
         XCTAssertEqual(screens.home(Self.alice, state(Day(2026, 11, 6))).home.flatMap { if case .kept(let k) = $0 { k.checked } else { nil } }, "上次用自然人憑證確認：今天")
     }
 
@@ -226,7 +226,7 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(kept.checked, "上次用自然人憑證確認是 100 天前，超過建議的三個月")
         XCTAssertNil(screen.top)
         XCTAssertEqual(screen.buttons.map(\.label), ["更新島民證明"])
-        XCTAssertEqual(kept.rows.map(\.button.label), ["分享到 Threads", "放到 Threads 個人檔案上", "提醒我更新"])
+        XCTAssertEqual(kept.rows.map(\.button.label), ["分享到 Threads", "換一張卡面", "放到 Threads 個人檔案上", "提醒我更新"])
         XCTAssertEqual(kept.rows.last?.value, "沒開")
         // On, and its day passed with no next one yet: nothing on the right.
         guard case .kept(let passed) = screens.home(Self.alice, Screens.HomeState(reminderOn: true, reminder: nil, today: Day(2026, 11, 18))).home else { return XCTFail() }

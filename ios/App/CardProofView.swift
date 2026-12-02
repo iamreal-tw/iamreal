@@ -52,7 +52,9 @@ struct ScreenView: View {
             header
             // Another page is another view, from its top: nothing of the page before (a button at the same
             // place, how far it was scrolled) carries over to it.
-            if unscrolled {
+            if let faces = screen.faces, faces.kind == .page {
+                facesPage(faces).id(screen.page)
+            } else if unscrolled {
                 content(viewport: viewport).id(screen.page)
                 Spacer(minLength: 0)
             } else {
@@ -128,6 +130,18 @@ struct ScreenView: View {
                 .frame(minHeight: max(0, viewport - Self.contentTop - 16), alignment: .top)
             } else {
                 warningsAndNotice
+                if let faces = screen.faces {
+                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle)
+                    FacesView.Card(faces: faces).padding(.top, 20)
+                    FacesView.Caption(faces: faces)
+                    FacesView.Row(faces: faces, perform: perform)
+                    if let expired = faces.expired {
+                        Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 28)
+                    }
+                }
                 if case .kept(let kept) = screen.home {
                     KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
                     Text(kept.checked)
@@ -153,6 +167,47 @@ struct ScreenView: View {
         .padding(.bottom, Self.contentBottom)
         .coordinateSpace(name: "content")
         .onPreferenceChange(MainButtonFrame.self) { frame in mainButtonFrame?(frame) }
+    }
+
+    /// The page of faces (#736, 定了的, 19): the card fixed on top, which
+    /// does not move as the categories and the faces under it are scrolled,
+    /// and the button at the bottom with what pressing it takes above it.
+    private func facesPage(_ faces: FacePicker) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                warningsAndNotice
+                display(faces.title, Theme.sizeTitle, Theme.leadingTitle)
+                FacesView.Card(faces: faces).padding(.top, 16)
+                FacesView.Caption(faces: faces)
+                FacesView.Tabs(faces: faces, perform: perform).padding(.top, 16)
+            }
+            .padding(.horizontal, Theme.gutter.value)
+            .padding(.top, Self.contentTop)
+            .padding(.bottom, 12)
+            // The card is what the page is for: it is as wide as the page, and gets smaller only on a phone
+            // that would not leave the list its least height.
+            .layoutPriority(1)
+            Divider().overlay(Theme.line.color)
+            ScrollView {
+                FacesView.Grid(faces: faces, perform: perform)
+                    .padding(.horizontal, Theme.gutter.value)
+                    .padding(.vertical, 16)
+            }
+            .frame(minHeight: 150)
+            Divider().overlay(Theme.line.color)
+            VStack(alignment: .leading, spacing: 0) {
+                if let above = faces.above {
+                    Text(above).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
+                        .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                buttonRows
+            }
+            .padding(.horizontal, Theme.gutter.value)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+        }
     }
 
     /// The picture's height: what the viewport leaves under the rest of the introduction, no more than the
@@ -194,7 +249,7 @@ struct ScreenView: View {
                         self.button(button, main: screen.mainButton && index == screen.buttons.count - 1)
                     }
                 }
-                .padding(.top, screen.top == nil ? 36 : SideBySide.spacing)
+                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil ? 0 : 12) : 36)
                 .background(GeometryReader { place in
                     Color.clear.preference(key: MainButtonFrame.self, value: place.frame(in: .named("content")))
                 })
