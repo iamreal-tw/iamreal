@@ -570,8 +570,8 @@ export function withRateLimits(config: string, limits: Readonly<Partial<Record<R
   return out;
 }
 
-/** Headers node:http writes itself for the request it sends (miniflare drops the same ones from a request). */
-const HEADERS_NODE_WRITES = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
+/** The headers of a request that are not passed on: node:http or `toWorker` writes its own. */
+const NOT_PASSED_ON = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
 /** The content codings undici's fetch decodes, as miniflare's `dispatchFetch` gets bodies back. */
 const DECODERS: Readonly<Record<string, (bytes: Buffer) => Buffer>> = {
   gzip: zlib.gunzipSync,
@@ -666,8 +666,9 @@ function decoded(answer: WorkerAnswer): Buffer {
  * miniflare sends it on a kept-alive connection from a pool of its own, and when workerd has closed that connection the
  * request fails with "fetch failed" (issue #809, as in #735); nothing a request says changes how the pool keeps them.
  *
- * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
- * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is a
+ * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds to
+ * every request (not those it adds to a conditional or a range request). A body workerd encoded comes back decoded, its
+ * encoding in `MF-Content-Encoding`; an exception the Worker did not catch is a
  * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
  * local workerd, is an error.
  */
@@ -678,7 +679,7 @@ async function toWorker(connections: Connections, entry: URL, input: string, ini
   let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
   const sent: Record<string, string> = {};
   first.headers.forEach((value, name) => {
-    if (!HEADERS_NODE_WRITES.has(name)) sent[name] = value;
+    if (!NOT_PASSED_ON.has(name)) sent[name] = value;
   });
   for (let redirects = 0; ; redirects++) {
     const headers: Record<string, string> = {
@@ -749,7 +750,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
   const connections = new Connections(url);
-  /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
+  /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
   const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
