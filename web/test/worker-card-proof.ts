@@ -387,7 +387,8 @@ try {
         playing: demo.dataset.playing,
         button: demo.querySelector("[data-demo-button]").textContent,
         marked: [...document.querySelectorAll("[data-step].now")].map((e) => e.dataset.step),
-        at: row.getAnimations().length === 0 ? -1 : Number(row.getAnimations()[0].currentTime),
+        // In whole milliseconds: Chrome has given the end, 20700, as 20699.999999999996.
+        at: row.getAnimations().length === 0 ? -1 : Math.round(Number(row.getAnimations()[0].currentTime)),
         still: [...document.querySelectorAll("figure.sketch")].filter(shown).length,
       };
     })()`);
