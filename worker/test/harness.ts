@@ -319,6 +319,14 @@ export interface TestWorker {
     /** How many milliseconds from now the object's alarm is set for, or null if it has none (test build, `GET /__test/proof-log/alarm`). */
     alarmInMs(): Promise<number | null>;
     /**
+     * How long the object meant to wait when it set its alarm, or null if it
+     * has none. Once set, the test's clock stands still, and the alarm goes by the real
+     * one, so this is known only to within the real time since `setClock`:
+     * the wait is between `least` and `most`, however slow the test is. For
+     * an alarm the object set after the last `setClock`.
+     */
+    alarmWait(): Promise<{ readonly least: number; readonly most: number } | null>;
+    /**
      * Gives the object a second piece of timed work next to its own: due at
      * `due` on the object's clock, and after each run due again `everyMs`
      * later (test build, `PUT /__test/proof-log/extra-work`). It is kept in
@@ -684,6 +692,16 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
   }
 }
 
+/**
+ * Waits, if need be, until the real minute has ten seconds left. The local workerd counts the per-IP limits in fixed
+ * minutes of the real clock, so a test that fills a class and then expects 429 fails when the minute changes in between
+ * (issue #841). Called right before such a test's requests, which take less than that.
+ */
+export async function minuteWithRoom(): Promise<void> {
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
+}
+
 /** Builds the test build and starts it in the local workerd, with a fake MOICA that has no CRL yet. */
 export async function startWorker(options: StartOptions = {}): Promise<TestWorker> {
   const moica = await FakeMoica.start();
@@ -727,6 +745,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   };
   /** Every challenge `POST /api/v1/challenges` has given out through this object. */
   const issued: string[] = [];
+  /** When the test last set the clock, by the real one (`alarmWait`). */
+  let clockSetAt = Date.now();
   const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
     const res = await send(input, init);
     if (res.status === 200 && init?.method === "POST" && input === "/api/v1/challenges") {
@@ -740,6 +760,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   /** Runs the alarm of the object the settings name, or of the one named `name`; answers the HTTP status. */
   const alarmStatus = async (name: string | null): Promise<number> =>
     (await send(`/__test/proof-log/alarm${name === null ? "" : `?object=${encodeURIComponent(name)}`}`, { method: "POST" })).status;
+  /** When the object's alarm is set for, by the real clock, or null. */
+  const alarmTime = async (): Promise<number | null> => {
+    const res = await send("/__test/proof-log/alarm");
+    if (res.status !== 200) throw new Error(`reading the alarm: HTTP ${res.status}`);
+    return ((await res.json()) as { alarm: number | null }).alarm;
+  };
   const runAlarmOf = async (name: string | null): Promise<void> => {
     const status = await alarmStatus(name);
     if (status !== 204) throw new Error(`running the alarm${name === null ? "" : ` of ${name}`}: HTTP ${status}`);
@@ -785,6 +811,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return out;
     },
     async setClock(time) {
+      clockSetAt = Date.now();
       const res = await send("/__test/clock", { method: "PUT", body: String(time.getTime()) });
       if (res.status !== 204) throw new Error(`setting the clock: HTTP ${res.status}`);
     },
@@ -964,10 +991,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       },
       runAlarm: () => runAlarmOf(null),
       async alarmInMs() {
-        const res = await send("/__test/proof-log/alarm");
-        if (res.status !== 200) throw new Error(`reading the alarm: HTTP ${res.status}`);
-        const { alarm } = (await res.json()) as { alarm: number | null };
+        const alarm = await alarmTime();
         return alarm === null ? null : alarm - Date.now();
+      },
+      async alarmWait() {
+        const alarm = await alarmTime();
+        return alarm === null ? null : { least: alarm - Date.now(), most: alarm - clockSetAt };
       },
       async setStoredSchemaVersion(to) {
         const res = await send("/__test/proof-log/schema-version", { method: "PUT", body: JSON.stringify({ to }) });
