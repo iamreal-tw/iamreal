@@ -9,6 +9,8 @@
 //
 //   1. The settings are in their form, or 500.
 //   2. Its host is the studio's, or 404: the Worker answers on no other.
+//      A path under /admin/ is the review pages', which go on from here by
+//      their own order (review/index.ts): Access's JWT, their own routes.
 //   3. It is within the per-IP limit of the studio's requests (limits.ts), or
 //      the page of too many requests, 429.
 //   4. Its method and path are a route of STUDIO_ROUTES (routes.ts), or 404.
@@ -22,6 +24,9 @@
 //
 // STUDIO_ROUTES is every path there is, and ANSWERS has an answer for each
 // and no other; test/studio.test.ts goes through each of them.
+//
+// Every hour the schedule (wrangler.jsonc, "triggers") sends the maintainers
+// the mail of new sign-ups, if there are any (notice.ts).
 import { now } from "#target";
 import type { Signup } from "./account.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
@@ -30,6 +35,8 @@ import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
 import { LINK_MOST, NAME_MOST, accountPage, codePage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { noticeNewSignups } from "./notice.ts";
+import { isReviewPath, review } from "./review/index.ts";
 import { type RouteKey, STUDIO_ROUTES, type StudioRoute } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
@@ -128,7 +135,8 @@ const routeOf = (method: string, pathname: string): StudioRoute | null => STUDIO
  * studio's own page that sent it. `Sec-Fetch-Site` is `same-origin` if it is
  * there, `Origin` is the request's own origin if it is there, and at least
  * one of the two is there: every browser sends both with a form's POST. A
- * login is by a cookie the browser sends with a form another site makes it
+ * login is by a cookie (the designer's session, or the one Access set for a
+ * maintainer on the review pages) the browser sends with a form another site makes it
  * send too (`SameSite=Lax` keeps it off such a POST, and this holds without
  * it); and the forms before the login must not be another site's to send
  * either, or it could log a designer in to an account of its own.
@@ -150,6 +158,7 @@ export default {
     }
     const url = new URL(request.url);
     if (url.hostname !== setting.host) return text(404, "not found\n");
+    if (isReviewPath(url.pathname)) return review(request, env, setting, fromThisSite);
     if (!(await withinLimit(env, "studio", request))) return tooMany(setting);
     const route = routeOf(request.method, url.pathname);
     if (route === null) return text(404, "not found\n");
@@ -161,5 +170,14 @@ export default {
       console.error(JSON.stringify({ event: "internal_error", where: "route", error: e instanceof Error ? e.name : "unknown" }));
       return text(500, "internal error\n");
     }
+  },
+
+  async scheduled(_controller, env): Promise<void> {
+    const setting: unknown = (env as { STUDIO?: unknown }).STUDIO;
+    if (!isStudioSetting(setting)) {
+      console.error(JSON.stringify({ event: "internal_error", where: "settings" }));
+      return;
+    }
+    await noticeNewSignups(env, setting, now());
   },
 } satisfies ExportedHandler<Env>;

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 import { bindingsIn, readBuild } from "../../worker/scripts/deploy-build-checks.ts";
-import { BINDINGS, MAIL_FROM, NOT_DEPLOYED, RETRY_AFTER_SECONDS, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { BINDINGS, MAIL_FROM, NOT_DEPLOYED, REVIEW_BINDING, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
@@ -34,11 +34,36 @@ describe("the studio's configuration", () => {
       d1_databases: [{ binding: "DB", database_id: "0" }],
       secrets_store_secrets: [{ binding: "SECRET", store_id: "0", secret_name: "x" }],
       routes: [{ pattern: "iamreal.tw/studio/*", zone_name: "iamreal.tw" }],
-      triggers: { crons: ["0 * * * *"] },
+      triggers: { crons: ["0 * * * *", "*/5 * * * *"] },
+      queues: { producers: [{ binding: "QUEUE", queue: "q" }] },
     };
     for (const [key, value] of Object.entries(more)) assert.notDeepEqual(configurationProblems(changed((t) => (t[key] = value))), [], key);
     assert.notDeepEqual(configurationProblems(changed((t) => t.durable_objects.bindings.push({ name: "PROOF_LOG", class_name: "ProofLog", script_name: "iamreal-test" }))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.durable_objects.bindings[0].script_name = "iamreal-test"))), []);
+  });
+
+  test("the one schedule is the hourly one: none, or another, is a problem", () => {
+    assert.notDeepEqual(configurationProblems(changed((t) => delete t.triggers)), []);
+    assert.notDeepEqual(configurationProblems(changed((t) => (t.triggers = { crons: ["* * * * *"] }))), []);
+  });
+
+  test("the review pages' Access application, once it is set, is one of their own: of the admin's team, never of the admin's AUD", () => {
+    const admins = { test: { team_domain: "https://example-team.cloudflareaccess.com", aud: "cd".repeat(32) } };
+    const review = { team_domain: admins.test.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+    const withReview = (r: Record<string, unknown>): string[] => configurationProblems(changed((t) => (t.vars.REVIEW = r)), admins);
+    assert.deepEqual(withReview(review), []);
+    assert.notDeepEqual(withReview({ ...review, aud: admins.test.aud }), [], "the admin's own AUD: a JWT sent to the admin would be taken by the review pages");
+    assert.notDeepEqual(withReview({ ...review, team_domain: "https://another-team.cloudflareaccess.com" }), []);
+    assert.notDeepEqual(withReview({ ...review, team_domain: "https://example.com" }), [], "keys of a host that is not Cloudflare Access's");
+    assert.notDeepEqual(withReview({ ...review, aud: "short" }), []);
+    assert.notDeepEqual(withReview({ ...review, notify_to: "not an address" }), []);
+    assert.notDeepEqual(withReview({ team_domain: review.team_domain, aud: review.aud }), []);
+    assert.notDeepEqual(withReview({ ...review, host: "test-admin.iamreal.tw" }), []);
+    // The back end's own configuration: an AUD of any of its environments is refused.
+    const backEnd = backEndAdmins();
+    assert.match(String(backEnd.test?.aud), /^[0-9a-f]{64}$/);
+    assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain, aud: backEnd.test!.aud }))), []);
+    assert.deepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain }))), []);
   });
 
   test("a build command, or any other key at the top, is a problem", () => {
@@ -121,6 +146,18 @@ describe("the deploy build", () => {
     assert.deepEqual(bindings, BINDINGS);
     for (const backEnds of ["PROOF_LOG", "DATA", "CONNECTION_LOG", "COUNTS", "STARTS", "CARD_PROOFS_SWITCH", "FEEDBACK_MAIL"]) assert.equal(bindings[backEnds], undefined, backEnds);
     assert.deepEqual(Object.values(bindings).filter((kind) => /R2|Service|KV|D1|Queue/.test(kind)), []);
+  });
+
+  test("with the setting REVIEW its bindings are the same and that one more", () => {
+    checkBindings(output, false);
+    assert.throws(() => checkBindings(output, true));
+    assert.deepEqual(Object.keys(REVIEW_BINDING), ["REVIEW"]);
+  });
+
+  test("asks one host for anything: the Access team domain, for its keys", () => {
+    const { code } = readBuild(dir);
+    assert.equal((code.match(/(?<!async )\bfetch\(/g) ?? []).length, 1);
+    assert.ok(code.includes("/cdn-cgi/access/certs"));
   });
 
   test("holds nothing of the test build, and nothing of the back end's code", () => {

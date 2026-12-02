@@ -14,6 +14,7 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   CODES_PER_EMAIL_PER_DAY: string;
   CODES_PER_NETWORK_PER_DAY: string;
   CODES_PER_DAY: string;
+  REVIEW?: { team_domain: string; aud: string; notify_to: string };
 };
 
 /** The studio's origin in the test environment. */
@@ -33,6 +34,8 @@ export interface Stored {
   readonly codes: Record<string, unknown>[];
   readonly sessions: Record<string, unknown>[];
   readonly sends: Record<string, unknown>[];
+  readonly disabled: Record<string, unknown>[];
+  readonly kept: Record<string, unknown>[];
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
@@ -55,6 +58,12 @@ export interface TestStudio {
   mails(): Promise<Mail[]>;
   /** From now on every mail fails (true), or is taken (false). */
   failMail(fails: boolean): Promise<void>;
+  /** From now on the Access team domain's certs are `certs`: the keys the review pages trust (src/review/access.ts). */
+  setAccessCerts(certs: unknown): Promise<void>;
+  /** The addresses the review pages asked for the team domain's certs at since this was last asked. */
+  accessCertsAsked(): Promise<string[]>;
+  /** Runs the hourly schedule at the clock's time. */
+  scheduled(): Promise<void>;
   /** Runs the accounts' object's sweep at the clock's time, as its daily alarm does. */
   sweep(): Promise<void>;
   stored(): Promise<Stored>;
@@ -110,6 +119,13 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
     mails: async () => (await (await door("mail", {}, 200)).json()) as Mail[],
     async failMail(fails) {
       await door("mail", { method: "PUT", body: String(fails) }, 204);
+    },
+    async setAccessCerts(certs) {
+      await door("access-certs", { method: "PUT", body: JSON.stringify(certs) }, 204);
+    },
+    accessCertsAsked: async () => (await (await door("access-certs", {}, 200)).json()) as string[],
+    async scheduled() {
+      await door("scheduled", { method: "POST" }, 204);
     },
     async sweep() {
       await door("sweep", { method: "POST" }, 204);

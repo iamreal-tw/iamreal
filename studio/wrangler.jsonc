@@ -14,7 +14,7 @@
   // wrangler sends Cloudflare no usage report.
   "send_metrics": false,
   // The accounts' Durable Object keeps its state in SQLite (src/accounts.ts): the accounts, the
-  // codes and the sessions, as hashes, and the day's counts of codes sent.
+  // codes and the sessions, as hashes, the day's counts of codes sent, and the hashes of disabled emails.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
   "env": {
     // The test site's studio (ADR-0028).
@@ -23,6 +23,8 @@
       // Only the custom domain test-studio.iamreal.tw (STUDIO below), which is set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
+      // Every hour: the mail that tells the maintainers of new sign-ups, if there are any (src/notice.ts).
+      "triggers": { "crons": ["0 * * * *"] },
       // ACCOUNTS: the one object that keeps the accounts (src/accounts.ts). Not public: nothing
       // reads it but this Worker.
       "durable_objects": {
@@ -53,6 +55,11 @@
         //   privacy statement. The studio asks it for nothing.
         // - "mail_from": the address the mails are sent from, the one the binding MAIL allows.
         "STUDIO": { "host": "test-studio.iamreal.tw", "site": "test.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
+        // REVIEW is not set yet: the review pages (src/review/; README.md, "審核頁") need an Access
+        // application of their own, which the maintainer makes in the dashboard, and its AUD is written
+        // here then, as "REVIEW": { "team_domain", "aud", "notify_to" } (src/setting.ts). Until then every
+        // path under /admin/ is 404 and no mail of new sign-ups is sent.
+        //
         // How many mails of a code are sent in a day (Taiwan's) at most (src/accounts.ts): to one email,
         // from one network, and by the whole studio. Plain digits, 0 to 100000. Starting values for
         // the maintainer to set (README.md, "限流"); the whole studio's is under the 3,000 mails a
