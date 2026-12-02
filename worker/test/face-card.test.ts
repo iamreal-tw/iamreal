@@ -10,11 +10,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } from "../src/face-check.ts";
-import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "../src/pages/card-image.ts";
-import { ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
+import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
+import { smallOf } from "../src/face-copies.ts";
+import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
+import { CARD_VIEW, ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
+import { readPng } from "./png.ts";
 
 const SHA = "ab".repeat(32);
 const face = (ink: "dark" | "light", shade: boolean): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", creditUrl: "" } });
@@ -50,8 +53,33 @@ test("the card of a picture has the picture from this site as its face, the shad
     assert.ok(!card.includes("test-face"), "the face's code is no class of the page");
   }
   assert.equal(facePicturePath(SHA), `/face-img/${SHA}.png`);
-  // A card with no words has no shade either.
-  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" src="/face-img/${SHA}.png" alt="">\n</div>`);
+  // A card far down a page: its picture is asked for when it is about to be seen, and nothing else is different.
+  assert.equal(proofCard(WORDS, { face: face("light", true), lazy: true }).text, proofCard(WORDS, { face: face("light", true) }).text.replace('<img class="face" ', '<img class="face" loading="lazy" '));
+});
+
+test("a small card with no words shows the part of the face where its subject is, from this site, with no shade", async () => {
+  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" loading="lazy" src="/face-img/${SHA}.small.png" alt="">\n</div>`);
+  assert.equal(faceSmallPath(SHA), `/face-img/${SHA}.small.png`);
+  // The part is in the card's proportions, inside the card, right of its middle, between the words at the top right and the line of a long account.
+  const { x, y, width, height } = SMALL_PART;
+  assert.ok(Math.abs(width / height - CARD_VIEW.width / CARD_VIEW.height) < 0.002);
+  assert.equal(x + width, CARD_VIEW.width, "to the card's right edge");
+  const { lines } = layCardWords({ ...WORDS, account: CHECK_ACCOUNTS[1]! }, 0, 0, CARD_VIEW.width);
+  const signed = lines.find((l) => l.text.endsWith("簽署"))!;
+  const account = lines.find((l) => l.text === `@${CHECK_ACCOUNTS[1]}`)!;
+  assert.ok(signed.baseline < y, "under the two lines at the top right");
+  assert.ok(y + height < account.baseline - account.size * 0.7, "above a long account");
+  // The whole island of the face this site draws is in it: its dots, whole.
+  for (const dot of islandDots()) assert.ok(dot.x - CARD_VIEW.dot >= x && dot.x + CARD_VIEW.dot <= x + width && dot.y - CARD_VIEW.dot >= y && dot.y + CARD_VIEW.dot <= y + height, `${dot.x}, ${dot.y}`);
+  // The picture of the part: what is in it and nothing of the rest, from edge to edge.
+  const red: Colour = [200, 30, 30];
+  const marked = picture(DARK_FIELD, (c) => c.fill([roundedRect(x, y, width, height, 0)], red));
+  const small = readPng(await smallOf(marked));
+  assert.deepEqual([small.width, small.height], [440, 278]);
+  for (const [px, py] of [[2, 2], [437, 2], [2, 275], [437, 275], [220, 139]] as const) assert.equal(hexOf([small.rgb[(py * 440 + px) * 3]!, small.rgb[(py * 440 + px) * 3 + 1]!, small.rgb[(py * 440 + px) * 3 + 2]!]), hexOf(red), `${px}, ${py}`);
+  // A spot at the middle of its right edge is at the middle of the small picture's.
+  const spotted = readPng(await smallOf(picture(DARK_FIELD, (c) => c.fill([roundedRect(846, y + height / 2 - 5, 10, 10, 0)], red))));
+  assert.equal(hexOf([spotted.rgb[(139 * 440 + 436) * 3]!, spotted.rgb[(139 * 440 + 436) * 3 + 1]!, spotted.rgb[(139 * 440 + 436) * 3 + 2]!]), hexOf(red));
 });
 
 test("the line that credits a face: its name and credit escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {

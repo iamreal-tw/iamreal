@@ -72,7 +72,7 @@ pnpm face-bench --dir <候選圖的目錄>   # 可加 --port 61880
 | 連結預覽圖 | `cardImagePng`（`src/pages/card-image.ts`），後端實際畫的那一張 |
 | 字讀不讀得到 | `faceContrast`（`src/face-check.ts`），上架時跑的同一個檢查：六塊字各自最低的對比，墨色字和白色字都量 |
 
-- `/` 是比較牆：每一張候選圖一張卡，下面是 220 寬和 58 寬沒有字的小卡；可以換四種長度的帳號
+- `/` 是比較牆：每一張候選圖一張卡，下面是 220 寬和 58 寬沒有字的小卡（只畫卡面的一塊，和網站相同）；可以換四種長度的帳號
 - `/one?f=<檔名>` 是一張候選圖：幾種大小的卡、四種帳號、連結預覽圖、對比的表
 - 圖不是卡的比例時，取中間裁成卡的比例。圖旁邊可以放 `<檔名>.json` 指定 `{"ink": "dark" 或 "light", "shade": true 或 false}`；沒有的話，字用對比比較高的那一種顏色，加字後面的漸層
 - 只聽 `127.0.0.1`，不在部署的 Worker 裡，不寫任何檔案，不碰儲存桶和卡面清單。上架照舊走管理後台（[卡面的清單](#卡面的清單)）
@@ -622,7 +622,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 | 網址 | 內容 | 從哪裡來 |
 |---|---|---|
-| `/` | 首頁（`design/copy/home.md`） | Worker 產生，兩個數字問證明紀錄 |
+| `/` | 首頁（`design/copy/home.md`） | Worker 產生，兩個數字問證明紀錄，示意圖的卡面問卡面的清單（[首頁和 `/why` 的示意圖](#首頁和-why-的示意圖)） |
 | `/p/<短編號>` | 島民證明（`design/copy/proof-page.md`） | Worker 產生，問證明紀錄 |
 | `/p/<短編號>/card.png?v=<版本號>` | 這張島民證明的連結預覽圖（[每一張島民證明的預覽圖](#每一張島民證明的預覽圖)），PNG | Worker 畫，問證明紀錄；這個資料中心的快取有就不重畫 |
 | `/threads/@<名稱>` | 查詢頁（`design/copy/account-page.md`） | Worker 產生，名稱合 Threads 的格式才問證明紀錄 |
@@ -634,7 +634,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/privacy` | 隱私權說明（`design/copy/privacy.md`）；每一頁的頁尾和兩個 app 的設定頁連到這裡 | Worker 產生，不問證明紀錄 |
 | `/feedback` | 意見回饋（`design/copy/feedback.md`，[回饋](#回饋)）；每一頁的頁尾連到這裡。不送使用統計，只載入表單的程式 `/feedback.js` | Worker 產生，不問證明紀錄 |
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
-| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
+| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
 | `/how` | 島民證明如何運作（`design/copy/how.md`）：卡片簽署了什麼、裝置上算了什麼、寫進證明紀錄的有哪些、任何人能驗證哪兩件事、島民證明無法保證的事；首頁的「怎麼做到的」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
 | `/llms.txt` | 給 AI 程式助理的索引（`design/copy/developers.md`「llms.txt」，格式照 <https://llmstxt.org/>）：純文字（`text/plain; charset=utf-8`），每個網站都是同一份，寫正式網站的網址；不是頁面，不送使用統計。由 Worker 送、不放 Static Assets，所以 WAF 的限流規則照樣算它，不用加排除 | Worker 產生，不問證明紀錄 |
 | `/hang` | 掛上去，沒有帶著一張島民證明時（`design/copy/hang.md`「沒有帶著島民證明時」）；`/hang/<短編號>` 對不到一張有 Threads 帳號的島民證明時轉到這裡 | Worker 產生，不問證明紀錄 |
@@ -672,7 +672,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
   - 請求是 `POST /api/v1/counts`，`credentials: "omit"`、`referrerPolicy: "no-referrer"`、`keepalive`：點了連結離開頁面時也送得出去；不等回應、失敗不重送。頁面本來就是 `Referrer-Policy: no-referrer`，使用統計的請求不帶這一頁的網址
   - 擋掉這支程式時頁面照常顯示，只是數不到（`web/test/worker-card-proof.ts` 擋掉它看過）
   - `site/count.js` 由 `scripts/site-files.ts` 寫出，提交進版控：`protocol/src/families.ts`（去掉型別），`protocol/src/counts.ts` 的三個值（造訪編號的鍵名 `VISIT_ID_KEY`、編號的格式 `COUNT_ID`、來源的格式 `SOURCE`），再接 `count/visitor.js`。`test/count-script.test.ts` 檢查版控裡的那一份就是這樣寫出來的，並在假的頁面裡跑它，看送出的每一筆都是表上收的；在真的瀏覽器裡對本機的 Worker 跑一次是 `web/test/worker-card-proof.ts`
-- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
+- **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西；例外是首頁和 `/why` 讀不到卡面的清單時寫的一行（[首頁和 `/why` 的示意圖](#首頁和-why-的示意圖)），和限流的綁定出錯時寫的一行（[限流](#限流)）。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`face_picture`、`face_thumbnail`、`face_small`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`why`、`how`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
 
 ### 每一張島民證明的預覽圖
 
@@ -1727,7 +1727,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
   ```
 - **整個 zone 都算**：Free 方案的限流規則只能比對路徑，沒有主機名稱（[availability](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) 的表：Free 只有 Path、Verified Bot，2026-11-27 讀的）。所以這條規則套在 `test.iamreal.tw`、`test-data.iamreal.tw`，和之後的 `iamreal.tw`、`data.iamreal.tw`：正式網站接上來時自動涵蓋，不用改規則。（原本的步驟寫「主機是 `test.iamreal.tw`（正式上線後加 `iamreal.tw`）」，這個方案做不到。）
 - **資料網域的目錄排除**：`/proof-log/`、`/crl/`、`/connection-log/`、`/count-events/`、`/count-totals/`、`/feedback/`、`/summary/`、`/faces/`、`/likes/`，免得獨立驗證和重算水啦的工具一次下載很多檔、外掛每天下載宣告總覽、任何人讀卡面的清單檔和圖檔時被擋。`/faces/` 是 2026-12-02 上架第一批卡面時加的（[卡面的清單](#卡面的清單)）。`/likes/` 是每天公布水啦紀錄（[#799](https://github.com/iamreal-tw/iamreal/issues/799)）要加的，規則上還沒加，由維護者設定。**資料網域多一個目錄時，要加進這條規則的排除**
-- **網站上跑 Worker 的路徑不能用和資料網域相同的前綴**：規則不分主機，排除了資料網域的目錄，網站上同一個前綴的路徑也不算進次數，只剩 Worker 裡照 IP 的那一層，而那一層擋不住每次開新連線的來源（上面「這個綁定的性質」）。所以島民證明頁的卡面圖和縮圖在網站的 `/face-img/`，不在 `/faces/`（[#810](https://github.com/iamreal-tw/iamreal/issues/810)）。現在網站上有名字的路徑都不在這些前綴底下（「所有島民證明」頁是 `/proof-log`、意見回饋頁是 `/feedback`，都沒有斜線，照樣算）；網站上這些前綴底下的任何路徑，`GET` 和 `HEAD` 都是「找不到」的頁面（`404`）：跑 Worker、不讀證明紀錄的物件和儲存桶，只算在 Worker 裡照 IP 的「頁面」那一類（其他方法回 `405`，不算）。網站要加跑 Worker 的路徑時，先對照上面資料網域的目錄排除
+- **網站上跑 Worker 的路徑不能用和資料網域相同的前綴**：規則不分主機，排除了資料網域的目錄，網站上同一個前綴的路徑也不算進次數，只剩 Worker 裡照 IP 的那一層，而那一層擋不住每次開新連線的來源（上面「這個綁定的性質」）。所以島民證明頁的卡面圖、縮圖和小卡的圖在網站的 `/face-img/`，不在 `/faces/`（[#810](https://github.com/iamreal-tw/iamreal/issues/810)）。現在網站上有名字的路徑都不在這些前綴底下（「所有島民證明」頁是 `/proof-log`、意見回饋頁是 `/feedback`，都沒有斜線，照樣算）；網站上這些前綴底下的任何路徑，`GET` 和 `HEAD` 都是「找不到」的頁面（`404`）：跑 Worker、不讀證明紀錄的物件和儲存桶，只算在 Worker 裡照 IP 的「頁面」那一類（其他方法回 `405`，不算）。網站要加跑 Worker 的路徑時，先對照上面資料網域的目錄排除
 - **同一個 zone 的其他網域也落在這些前綴底下**：app 網域除了 `/.well-known/` 以外的每個路徑都回同一頁（測試網站是沒裝 app 時的那一頁，正式網站是 `404`，[app 網域](#app-網域)），所以 `/faces/…`、`/crl/…` 這類路徑也跑 Worker；那一頁不讀證明紀錄的物件和儲存桶，但 app 網域沒有 Worker 裡照 IP 的那一層，落在這些前綴底下的請求兩層都不算。管理後台的網域先檢查 Cloudflare Access 的登入，沒有登入的請求回 `403`。之後同一個 zone 再加跑 Worker 的網域（例如 ADR-0043 的設計師後台）時，也先對照這份排除
 - **Static Assets 的檔排除**：`/proof` 和它底下的檔、`/pages.css`、`/copy.js`、`/count.js`、`/demo.js`、`/feedback.js`、`/fonts/`、`/favicon.ico`、`/og-image.png`。`site/` 多一個不跑 Worker 的檔時（[Static Assets](#static-assets)），也加進排除，不然那個檔的請求也算進這條規則的次數
 - 照什麼算：IP，完整的位址（Free 方案只能照 IP；IPv6 的 /64 由 Worker 那一層管）
@@ -2242,6 +2242,17 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 - **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`src/pages/card-image.ts` 的 `REVERSED_MARK`；`design/tokens.json` 的 `--mark-light-*`）
 - **預覽圖**：[`src/pages/card-image.ts`](src/pages/card-image.ts) 讀寬 1200 像素的那一份，縮到卡在圖上的大小（每個像素取它蓋到的原圖範圍的平均），畫上漸層，照卡的圓角切掉四個角，再用和程式畫的那一張卡面相同的程式畫字和記號，所以字和記號的位置相同（`test/face-card.test.ts` 比對兩種卡面畫出來的每一個字的外框）。版本號的 `face` 那一行是卡面的代號；卡面上架之後不會變，所以代號相同，圖就相同。程式畫的那一張卡面的像素沒有變，`DRAWING` 沒有加
 
+### 首頁和 `/why` 的示意圖
+
+首頁和 `/why` 的示意圖用清單裡不同的卡面（[#850](https://github.com/iamreal-tw/iamreal/issues/850)）。哪一張放哪裡寫在 [`design/copy/home.md`](../design/copy/home.md)「示意圖的卡面」，程式是 [`src/pages/example-faces.ts`](src/pages/example-faces.ts)：只寫卡面的代號，圖從清單來。
+
+- **指定的卡面不在清單裡、已經下架**：那一張用預設的卡面。清單是空的，就都用程式畫的那一張
+- **讀不到清單**：首頁和 `/why` 照常回 `200`，卡都用程式畫的那一張，即時的輸出寫一行 `{"event":"example_faces_not_read","page":"home","error":"Error"}`。島民證明頁讀不到清單時仍然不顯示卡（`500`；清單的物件撐不住時是 `503`）：那裡的卡面是持卡人選的，畫成別的樣子就是錯的；示意圖不是
+- **每次請求都讀清單**，Worker 裡不另外存一份：上架、下架之後的下一個請求就是新的。首頁同時問證明紀錄的物件和清單的物件，等比較慢的那一個；`/why` 原本不問任何物件，現在問清單的物件一次。兩頁的 `Cache-Control` 不變（瀏覽器快取 60 秒）
+- **小卡的圖**：沒有字的小卡只畫卡面的一塊（`design/DESIGN.md`「沒有字的小卡」），範圍是 [`src/face-list.ts`](src/face-list.ts) 的 `SMALL_PART`。網址是 `/face-img/<SHA-256>.small.png`，440 × 278 像素，Worker 從寬 1200 像素的那一份裁切、縮小（[`src/face-copies.ts`](src/face-copies.ts)），快取和縮圖相同（下一節「縮圖」）。不用縮圖來裁：縮圖寬 360 像素，裁下來只剩約 206 像素寬，結尾那一排的小卡會糊。程式畫的那一張卡面不用圖，SVG 的 `viewBox` 是同一塊
+- **第一屏以外的圖都是 `loading="lazy"`**，快要看到時瀏覽器才要
+- **算在限流裡的次數**：每一張圖的請求都算在照 IP 的「頁面」那一類。清單裡有 21 張卡面時，第一次打開首頁、從頭捲到尾，是 18 個圖的請求，加上首頁自己 1 個；之後瀏覽器的快取還在時（最長一年），不再要同樣的圖
+
 ### 給客戶端的清單、預覽和現況
 
 選卡面的畫面和 app 主畫面往下拉重新整理（#736「定了的」第 6、19 到 23、25 點）用四個介面，格式在 [`docs/api/card-proof.md`](../docs/api/card-proof.md)，程式在 [`src/api.ts`](src/api.ts)：
@@ -2298,9 +2309,9 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 1. 圖檔不在程式庫裡。每一張先轉成 2022 × 1276 的 PNG（8 位元 RGB，不交錯）；原稿是 1712 × 1080 的要先放大（例如 `sips -z 1276 2022 原稿.png --out 放大.png`），尺寸不對的圖檔不會上架
 2. 登入管理後台（測試網站是 `https://test-admin.iamreal.tw/admin/faces`），在「分類」先加分類：例如代號 `begonia`、名稱「海棠花玻璃」，和代號 `animals`、名稱「台灣的動物」
-3. 在「上架一張卡面」逐張上傳：選圖檔，填代號（定了不能改；第一批的代號列在這些步驟後面）、名稱、署名（第一批是「島民證明提供」），選字的顏色和加不加漸層（第一批都加），授權選「程式庫的授權」，政治類選「不是」，勾分類，按「上架」
+3. 在「上架一張卡面」逐張上傳：選圖檔，填代號（定了不能改；第一批的代號列在這些步驟後面）、名稱、署名（第一批是「島民證明提供」），選字的顏色和加不加漸層，授權選「程式庫的授權」，政治類選「不是」，勾分類，按「上架」
 4. 不合格時頁面會說是哪一項。對比不到 4.5:1 的，頁面列出是哪一塊、量到多少；換字的顏色或換圖之後再上傳一次。沒有上架成功的卡面不佔用代號（唯一的例外見[公開的清單檔](#公開的清單檔)最後一段）
-5. 十張都上架之後，在「預設的卡面」填白色海棠花玻璃那一張的代號，在「你的島民證明那一排」填要顯示的代號和順序
+5. 都上架之後，在「預設的卡面」填要當預設的那一張的代號，在「你的島民證明那一排」填要顯示的代號和順序
 6. 每個分類有一欄「卡面的代號，照顯示的順序，用空白隔開」：上架時勾了這個分類的卡面照上架的先後排在裡面。要換順序就改這一欄，按「存這個分類」；每一張卡面都要至少在一個分類裡：改完之後，如果有卡面不在任何分類裡，就無法儲存
 7. 測試網站和正式網站各有自己的清單，兩邊各做一次
 
@@ -2873,7 +2884,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |
 | `src/page-data.ts` | 頁面讀證明紀錄的介面 `PageData`，和問 Durable Object 的那一個實作 |
 | `src/views.ts` | 頁面用的衍生表：建表、一筆紀錄寫什麼、清空和照一串紀錄重寫、頁面的查詢、數有幾張卡片宣告同一個帳號 |
-| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`face-credit.ts`（島民證明頁上卡面的名稱和署名那一行）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的八題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
+| `src/pages/` | 把資料變成 HTML：`html.ts`（跳脫）、`layout.ts`（每一頁的外框、導覽列、頁尾、測試的證明紀錄的標示、程式的 `<script>`）、`home.ts`、`proof.ts`（島民證明）、`proof-card.ts`（島民證明卡：卡上的字和預設的卡面，卡面可以換）、`face-credit.ts`（島民證明頁上卡面的名稱和署名那一行）、`example-faces.ts`（首頁和 `/why` 的示意圖各用哪一張卡面）、`account.ts`（查詢頁）、`proof-log-page.ts`（「所有島民證明」頁和 `?after=` 的讀法）、`record-words.ts`（一筆紀錄做了什麼的寫法：島民證明頁的紀錄寫帳號，「所有島民證明」頁的清單同樣的種類不寫帳號）、`faq.ts`（常見問題，首頁的六題也讀它）、`verify.ts`、`hang.ts`、`not-found.ts`（找不到這一頁） |
 | `count/` | 訪客頁面的使用統計的原始檔 `visitor.js`；送出去的是 `site/count.js` |
 | `demo/` | 掛上去的示範的播放程式的原始檔 `player.js`；送出去的是 `site/demo.js` |
 | `site/` | Static Assets 的檔案，Cloudflare 直接送：`pages.css`、`copy.js`、`count.js`、`demo.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 在版控裡，`proof/` 放 `web/` 的建置 |

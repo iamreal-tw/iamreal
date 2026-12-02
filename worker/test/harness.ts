@@ -212,6 +212,8 @@ export interface TestWorker {
     relist(code: string): Promise<Relisting>;
     /** From now on the card of this scoped ID chose this face, or with null none: what #725 is to let a card holder do. */
     choose(scopedId: string, code: string | null): Promise<void>;
+    /** From now on every call to the object is turned away as overloaded, or, with false, none is. */
+    overload(overloaded: boolean): Promise<void>;
     /** From now on every write of the object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. */
     failWrites(fails: false | "before" | "after"): Promise<void>;
   };
@@ -930,6 +932,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         async choose(scopedId, code) {
           const res = await send("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
           if (res.status !== 204) throw new Error(`choosing a face: HTTP ${res.status}`);
+        },
+        async overload(overloaded) {
+          const res = await send("/__test/faces-overloaded", { method: "PUT", body: String(overloaded) });
+          if (res.status !== 204) throw new Error(`setting the overload of the faces' object: HTTP ${res.status}`);
         },
         async failWrites(fails) {
           const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
