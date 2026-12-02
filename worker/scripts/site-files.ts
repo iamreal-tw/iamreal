@@ -43,7 +43,10 @@
 // after a change of src/headers.ts, of the slices or of the image.
 //
 // Static Assets also sends site/favicon.ico, the site's icon, which
-// scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`).
+// scripts/favicon.ts draws and this script does not touch (`FAVICON_FILE`),
+// and two scripts written by hand, which it does not touch either:
+// site/copy.js, the copy buttons', and site/deck.js, the home page's deck of
+// example cards and its row (`DECK_FILE`).
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -275,7 +278,7 @@ const visitorFile = (path: string, every: Readonly<Record<string, string>>): str
  *   not there is a file, so a 404, a redirect and a 405 under /proof have
  *   them too. On Cloudflare the 404 and the redirect were seen to; the
  *   405 needs a file to be there (README.md, "Static Assets").
- * - /pages.css, /copy.js, /count.js, /demo.js, /favicon.ico, /feedback.js, /fonts/* and /og-image.png: the visitors' pages' headers
+ * - /pages.css, /copy.js, /count.js, /deck.js, /demo.js, /favicon.ico, /feedback.js, /fonts/* and /og-image.png: the visitors' pages' headers
  *   (`VISITOR_HEADERS`), and `VISITOR_FILE_CACHE` in place of the
  *   Cache-Control Static Assets sends by itself (taken off with "!", then
  *   set: two values would be joined). The script's policy has no
