@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
-import { OG_IMAGE_PATH_FILE, ogImagePathModule } from "../scripts/site-files.ts";
+import { FONT_SOURCE_DIR, FONT_STYLE_FILE, OG_IMAGE_PATH_FILE, fontSource, ogImagePathModule } from "../scripts/site-files.ts";
 import { cardImagePng } from "../src/pages/card-image.ts";
 import { INTRO, TICK_SVG } from "../src/pages/layout.ts";
 import { ISLAND_FACE, cardFace, proofCard } from "../src/pages/proof-card.ts";
@@ -853,12 +853,11 @@ describe("every page", () => {
   test("the typeface: the slices of design/fonts/web/ and their style sheet, sent by Static Assets without the Worker, with the pages' headers and an ETag to ask again by", async () => {
     await freshProofLog(worker, { clearedOn: CLEARED_ON });
     await worker.seen();
-    const fontsDir = join(WORKER_DIR, "..", "design", "fonts", "web");
     const style = await worker.fetch(FONT_STYLE_PATH);
     assert.deepEqual([style.status, style.headers.get("content-type")], [200, "text/css; charset=utf-8"]);
     checkVisitorHeaders(FONT_STYLE_PATH, style, { cache: "no-cache" });
     const css = await style.text();
-    assert.equal(css, readFileSync(join(fontsDir, "GenRyuMin2TW-B.css"), "utf8"), "the style sheet of design/fonts/web/");
+    assert.equal(css, readFileSync(fontSource(FONT_STYLE_FILE), "utf8"), "the style sheet of design/fonts/web/");
     // Each @font-face's slice, at the address its relative URL gives under /fonts/.
     const slices = [...css.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]!);
     assert.ok(slices.length > 1 && slices.every((s) => /^GenRyuMin2TW-B\.\d{3}\.woff2$/.test(s)), "the check read the slices' addresses");
@@ -867,7 +866,7 @@ describe("every page", () => {
       assert.equal(res.status, 200, slice);
       assert.match(res.headers.get("content-type") ?? "", /^font\/woff2\b/);
       checkVisitorHeaders(slice, res, { cache: "no-cache" });
-      assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(join(fontsDir, slice))), `${slice} is the one of design/fonts/web/, byte for byte`);
+      assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(join(FONT_SOURCE_DIR, slice))), `${slice} is the one of design/fonts/web/, byte for byte`);
     }
     const res = await worker.fetch(FONT_SLICE_PATH);
     const etag = res.headers.get("etag");

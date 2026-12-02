@@ -50,7 +50,7 @@ import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
-import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, FONT_SOURCE_DIR, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, ogImagePath, siteHeaders } from "./site-files.ts";
+import { COUNT_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -634,7 +634,7 @@ export function configuredSites(): Record<string, ConfiguredSite> {
  *     uploads the ones that were reviewed, not a change that was not
  *     committed or one a build made, and one git cannot read from HEAD does
  *     not pass; the typeface's files are the slices of
- *     design/fonts/web/ and their style sheet (`FONT_SOURCE_DIR`) and the image is design/screens/og-image.png
+ *     design/fonts/web/ and their style sheet (`fontSource`) and the image is design/screens/og-image.png
  *     (`OG_IMAGE_SOURCE`), byte for byte. What is under proof/, which is not in the
  *     repository, is the card proof page's build: `checkProofPages` looks
  *     at it;
@@ -672,7 +672,7 @@ export function checkSiteFiles(sites: Readonly<Record<string, ConfiguredSite>>):
       assert.equal(there, committed, message);
     }
     for (const file of FONT_FILES) {
-      const source = createHash("sha256").update(readFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)))).digest("hex");
+      const source = createHash("sha256").update(readFileSync(fontSource(file))).digest("hex");
       assert.equal(site.fontSha256s[file], source, `${file} of the ${env} environment is the one of design/fonts/web/`);
     }
     assert.equal(site.ogImageSha256, createHash("sha256").update(readFileSync(OG_IMAGE_SOURCE)).digest("hex"), `${OG_IMAGE_FILE} of the ${env} environment is design/screens/og-image.png`);

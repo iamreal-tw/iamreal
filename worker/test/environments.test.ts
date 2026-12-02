@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { type ConfiguredSite, checkClearedOn, checkCpuLimit, checkSiteFiles, configuredClearedOn, configuredCpuMs, configuredSites, sha256InHead } from "../scripts/deploy-build-checks.ts";
-import { FONT_FILES, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "../scripts/site-files.ts";
+import { FONT_FILES, RUN_WORKER_FIRST, fontSource, SITE_FILES, SITE_REDIRECTS, siteHeaders } from "../scripts/site-files.ts";
 import { CRL_CATCH_UP_MS, RESERVED_FOR_LARGEST_CRL_MS, ROUND_CPU_MS } from "../src/round-budget.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -159,7 +159,7 @@ test("every environment sends the files of site/ past the Worker, with the heade
       committedFaviconSha256: inHead("worker/site/favicon.ico"),
       feedbackSha256: inHead("worker/site/feedback.js"),
       committedFeedbackSha256: inHead("worker/site/feedback.js"),
-      fontSha256s: Object.fromEntries(FONT_FILES.map((f) => [f, createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "fonts", "web", f.slice("fonts/".length)))).digest("hex")])),
+      fontSha256s: Object.fromEntries(FONT_FILES.map((f) => [f, createHash("sha256").update(readFileSync(fontSource(f))).digest("hex")])),
       ogImageSha256: createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "screens", "og-image.png"))).digest("hex"),
     });
   }

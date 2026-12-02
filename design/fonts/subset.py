@@ -1,7 +1,7 @@
 # Writes the subsets of GenRyuMin2 TW Bold that charset.txt lists; subset.sh
 # downloads what it reads and runs it (README.md).
 #
-#   python subset.py <source .otf> <slicing strategy> <directory of charset.txt>
+#   python subset.py <source .otf> <slicing strategy> <design/fonts/>
 #
 # - GenRyuMin2TW-B.otf: every character of charset.txt in one OpenType file,
 #   as the source is, for the apps (Android's text stack reads no WOFF2).
@@ -37,7 +37,8 @@ def charset(path: Path) -> list[int]:
         if line == "" or line.startswith("#"):
             continue
         m = LINE.fullmatch(line)
-        if m is None or (m[2] is not None and ord(m[2]) != int(m[1], 16)):
+        bare_ok = m is not None and (m[2] is not None or chr(int(m[1], 16)).isspace())
+        if m is None or not bare_ok or (m[2] is not None and ord(m[2]) != int(m[1], 16)):
             sys.exit(f"{path}:{n}: not a line of U+<code point> <character>: {line!r}")
         out.append(int(m[1], 16))
     if len(set(out)) != len(out):
@@ -82,36 +83,37 @@ def write(source: Path, points: set[int], out: Path, flavor: str | None) -> None
 
 
 def main() -> None:
-    source, strategy, here = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    chars = charset(here / "charset.txt")
+    source, strategy, fonts_dir = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    chars = charset(fonts_dir / "charset.txt")
     have = TTFont(source).getBestCmap()
     absent = [c for c in chars if c not in have]
     if absent:
         sys.exit("charset.txt lists characters GenRyuMin2 TW does not have: " + " ".join(f"U+{c:04X}" for c in absent))
     wanted = set(chars)
 
-    write(source, wanted, here / f"{STEM}.otf", None)
+    write(source, wanted, fonts_dir / f"{STEM}.otf", None)
 
-    web = here / "web"
+    web = fonts_dir / "web"
     web.mkdir(exist_ok=True)
     for old in web.glob(f"{STEM}.*.woff2"):
         old.unlink()
     placed: set[int] = set()
-    cut: list[tuple[str, list[int]]] = []
+    # (the slice's number, its code points), the number as the file names it
+    kept_slices: list[tuple[str, list[int]]] = []
     for priority, points in enumerate(slices(strategy), 1):
-        mine = [c for c in points if c in wanted and c not in placed]
-        placed.update(mine)
-        if mine:
-            cut.append((f"{priority:03d}", mine))
+        ours = [c for c in points if c in wanted and c not in placed]
+        placed.update(ours)
+        if ours:
+            kept_slices.append((f"{priority:03d}", ours))
     rest = [c for c in chars if c not in placed]
     if rest:
-        cut.insert(0, ("000", rest))
+        kept_slices.insert(0, ("000", rest))
 
-    faces = ["/* Written by design/fonts/subset.sh from charset.txt: change that and run it, not this file. */\n"]
-    for name, points in cut:
+    rules = ["/* Written by design/fonts/subset.sh from charset.txt: change that and run it, not this file. */\n"]
+    for name, points in kept_slices:
         file = f"{STEM}.{name}.woff2"
         write(source, set(points), web / file, "woff2")
-        faces.append(
+        rules.append(
             "@font-face {\n"
             f'  font-family: "{FAMILY}";\n'
             "  font-weight: 700;\n"
@@ -121,8 +123,8 @@ def main() -> None:
             f"  unicode-range: {unicode_range(points)};\n"
             "}\n"
         )
-    (web / f"{STEM}.css").write_text("".join(faces), encoding="utf-8")
-    print(f"{len(wanted)} characters: {STEM}.otf, and {len(cut)} slices in web/")
+    (web / f"{STEM}.css").write_text("".join(rules), encoding="utf-8")
+    print(f"{len(wanted)} characters: {STEM}.otf, and {len(kept_slices)} slices in web/")
 
 
 main()

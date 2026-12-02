@@ -80,6 +80,9 @@ export const FONT_FILES: readonly string[] = readdirSync(FONT_SOURCE_DIR).sort()
 /** The style sheet of the slices under site/, one @font-face each with its unicode-range: pages.css imports it. */
 export const FONT_STYLE_FILE = "fonts/GenRyuMin2TW-B.css";
 
+/** The file of design/fonts/web/ a file of `FONT_FILES` is a copy of. */
+export const fontSource = (file: string): string => join(FONT_SOURCE_DIR, file.slice("fonts/".length));
+
 /**
  * The image of every page's link preview under site/, where the pages'
  * og:image points to (src/pages/layout.ts): a copy of
@@ -332,7 +335,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(SITE_DIR, "_redirects"), SITE_REDIRECTS);
   rmSync(join(SITE_DIR, "fonts"), { recursive: true, force: true });
   mkdirSync(join(SITE_DIR, "fonts"));
-  for (const file of FONT_FILES) copyFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)), join(SITE_DIR, file));
+  for (const file of FONT_FILES) copyFileSync(fontSource(file), join(SITE_DIR, file));
   copyFileSync(OG_IMAGE_SOURCE, join(SITE_DIR, OG_IMAGE_FILE));
   writeFileSync(join(SITE_DIR, DEMO_FILE), demoScript());
   writeFileSync(join(SITE_DIR, COUNT_FILE), countScript());

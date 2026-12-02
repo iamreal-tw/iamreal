@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { brotliDecompressSync } from "node:zlib";
-import { FONT_FILES, FONT_SOURCE_DIR, FONT_STYLE_FILE } from "../scripts/site-files.ts";
+import { FONT_FILES, FONT_SOURCE_DIR, FONT_STYLE_FILE, fontSource } from "../scripts/site-files.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const DESIGN_DIR = join(WORKER_DIR, "..", "design");
@@ -19,7 +19,7 @@ const CHARSET = join(DESIGN_DIR, "fonts", "charset.txt");
 /** Every character of the list as OpenType, which the apps carry (android/, ios/). */
 const ORIGINAL_OTF = join(DESIGN_DIR, "fonts", "GenRyuMin2TW-B.otf");
 /** The slices' style sheet in design/fonts/web/: one @font-face per slice. */
-const STYLE = join(FONT_SOURCE_DIR, "GenRyuMin2TW-B.css");
+const STYLE = fontSource(FONT_STYLE_FILE);
 
 /**
  * Characters of design/copy/ that GenRyuMin2 TW itself does not have, so its
@@ -239,6 +239,6 @@ test("every file of the typeface carries the licence: records 13 and 14 of its n
 test("the visitors' pages are sent the files of design/fonts/web/, byte for byte, and pages.css imports their style sheet", () => {
   assert.deepEqual(FONT_FILES, readdirSync(FONT_SOURCE_DIR).sort().map((f) => `fonts/${f}`));
   assert.deepEqual(readdirSync(join(WORKER_DIR, "site", "fonts")).sort().map((f) => `fonts/${f}`), FONT_FILES, "site/fonts/ holds the copies and nothing else: run scripts/site-files.ts");
-  for (const file of FONT_FILES) assert.ok(readFileSync(join(WORKER_DIR, "site", file)).equals(readFileSync(join(FONT_SOURCE_DIR, file.slice("fonts/".length)))), `site/${file} is the one of design/fonts/web/: run scripts/site-files.ts`);
+  for (const file of FONT_FILES) assert.ok(readFileSync(join(WORKER_DIR, "site", file)).equals(readFileSync(fontSource(file))), `site/${file} is the one of design/fonts/web/: run scripts/site-files.ts`);
   assert.ok(FONT_FILES.includes(FONT_STYLE_FILE));
 });
