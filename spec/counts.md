@@ -282,16 +282,18 @@ They carry the attempt ID of the card proof that was done: the device
 keeps it in memory while the cardholder is on the steps that follow
 `done`, and drops it when the cardholder leaves them (back to the
 beginning, for the proof page that the web opens at the end, or by closing
-the page or the app) or a new card proof
-begins. In an app, the steps that follow `done` are the ones that hang the
-link, remind and share; the button of the system's share sheet beside
-"share to Threads" is not counted. Without
-them nothing says whether cardholders take the link anywhere; with the
-attempt ID, they say it of the card proofs that were done. They carry no
-short ID, no account, and no ID but the card proof's own. They count a
-button pressed, not a link pasted or a post made: the server reads
-nothing of Threads (ADR-0003). Opening a proof page is not joined to
-them: it is a visitor's `page` (ADR-0039).
+the page or the app) or a new card proof begins. In an app, the steps
+that follow `done` are the card with its faces and the one that hangs
+the link. The home screen comes after them: the attempt ID is dropped
+there, and "share to Threads", which is on the home screen, is not
+counted. Only an app from before its card proof ended on the home
+screen sends `done_share_threads`. Without them nothing says whether
+cardholders take the link anywhere; with the attempt ID, they say it
+of the card proofs that were done. They carry no short ID, no account,
+and no ID but the card proof's own. They count a button pressed, not a
+link pasted or a post made: the server reads nothing of Threads
+(ADR-0003). Opening a proof page is not joined to them: it is a
+visitor's `page` (ADR-0039).
 
 ### Actions of a visitor
 
