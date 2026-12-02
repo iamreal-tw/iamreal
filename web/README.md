@@ -238,7 +238,7 @@ PIN 錯（元件回 `ret_code` `0x76100006`、`last_error` `0xA0`）時，畫面
 | 送出的結果 | `POST /api/v1/records` | 狀態碼 `201` 就是記下了：`seq`、`record_hash` 讀不懂、或內容根本不是 JSON 物件，當成「記下了、讀不出每個平台記成什麼」；`kinds` 讀不懂也一樣；讀得懂就和第 5 步說的逐個平台比（「送出後比對」）；只顯示 | `src/api.ts` 的 `submitRecord`、`src/flow.ts` 的 `done` |
 | 什麼時候回答 | 每個請求 | 每個請求有時間上限，連回應的內容一起算；到了就中斷請求，當成沒有回應（`network`），和連不上走同一條路。設定、現況、題目、送出 30 秒（`API_TIMEOUT_MS`：都是小的 JSON，後端從記憶體回答或驗一份證明）；清冊的索引和清冊、電路檔、通用參數 5 分鐘（`FILE_TIMEOUT_MS`：讀卡時一起下載的 G2 清冊 16.9 MB、通用參數 8 MiB、電路檔 0.8 MB 約 26 MB，5 分鐘容得下約 0.7 Mbit/s；都在第一次簽章之前，沒有任何祕密在等它們）。兩次簽章之間的 5 分鐘不靠這些上限，見「PIN 經過哪些程式」 | `src/api.ts` 的 `withTimeout` |
 | 卡面的清單 | `GET /api/v1/faces` | 一張卡面要有代號（`[a-z0-9-]{1,40}`）、名稱和署名（1 到 200 個字元）、縮圖是這個網站的路徑（`/` 開頭、不是 `//`、只有一般的字元）；讀不懂的那一張略過。署名的網址只收 `https:`，其他的當成沒有連結。分類和那一排只留清單裡有的代號、去掉重複；沒有卡面的分類略過；分類的順序和名稱照後端的。清單拿不到或是空的：「現在無法載入卡面的清單。」 | `src/api.ts` 的 `requestFaces` |
-| 這張卡現在的卡面、預覽圖的版本號 | `POST /api/v1/card-page` | 卡面照清單的那一套讀，讀不懂當成後端自己畫的那一張；版本號是 1 到 64 個十六進位字元，否則沒有版本號 | `src/api.ts` 的 `requestCardPage` |
+| 這張卡現在的卡面、預覽圖的版本號 | `POST /api/v1/card-page` | 短編號可能對到幾張卡，取送出的結果裡第幾張（`ordinal`）的那一張；送出的結果沒有第幾張時，只有一張才取；取不到當成不知道卡面，放第 8 步的小卡。卡面照清單的那一套讀，讀不懂當成後端自己畫的那一張；版本號是 1 到 64 個十六進位字元，否則沒有版本號 | `src/api.ts` 的 `requestCardPage` |
 | 卡面的預覽 | `POST /api/v1/face-preview` | 狀態碼 `200` 而且 `Content-Type: image/png`，否則當成拿不到；畫在 `<canvas>` 上，不存 | `src/api.ts` 的 `requestFacePreview`、`src/ui/app.ts` 的 `bigCard` |
 | 換卡面的結果 | `POST /api/v1/card-face` | 新的版本號（同上）；沒有就是讀不懂的回應（`malformed_response`）。`permit_expired`、`permit_unknown` 是許可過期 | `src/api.ts` 的 `chooseFace` |
 | 錯誤代碼 | 每個介面 | 只收 `[a-z_]{1,40}`，其他寫成 `http_狀態碼`；只回給呼叫的程式。送出時，沒有回應、`429`、`crl_stale` 以外的 5xx（`internal`）可以用 `resubmit()` 原封不動再送；其他代碼（包括 `503` `crl_stale`）結束流程 | `src/api.ts`、`src/flow.ts` 的 `submit` |

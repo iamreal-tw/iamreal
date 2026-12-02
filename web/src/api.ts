@@ -542,10 +542,19 @@ export interface CardPage {
   cardImageVersion: string | null;
 }
 
-/** `POST /api/v1/card-page`, the short ID in the body. */
-export async function requestCardPage(fetchFn: Fetch, shortId: string): Promise<CardPage> {
+/**
+ * `POST /api/v1/card-page`, the short ID in the body. A short ID is not
+ * certain to be one card's: the card is the one of `ordinal`, which is one
+ * card's. With no ordinal (the submission's answer had none), the only card;
+ * of several it cannot be told, which is `malformed_response`, as is an
+ * answer without the card.
+ */
+export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: number | null): Promise<CardPage> {
   const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
-  return { face: readCardFace(b.face), cardImageVersion: imageVersionOf(b.card_image_version) };
+  const cards = (Array.isArray(b.cards) ? b.cards : []).filter(isObject).filter((c) => ordinal === null || c.ordinal === ordinal);
+  const card = cards.length === 1 ? cards[0] : undefined;
+  if (card === undefined) throw unreadable(b, 200);
+  return { face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version) };
 }
 
 /**

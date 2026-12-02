@@ -1205,10 +1205,8 @@ async function doneSeen(shots?: string, faces?: () => Promise<void>): Promise<Do
 async function cardPage(sid: string): Promise<{ pageOrdinal: string; pageVersion: string; pageFace: string }> {
   if (sid === "" || !/^[0-9A-Z]{10}$/.test(sid)) return { pageOrdinal: "", pageVersion: "", pageFace: "" };
   const html = await (await worker.fetch(`/${cardPath(sid)}`)).text();
-  // The card's face as card-page gives it: the one chosen, or the default face ("" for the one the Worker draws).
-  const said = (await (await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ short_id: sid }) })).json()) as { face?: { code?: string } | null };
   return {
-    pageFace: said.face?.code ?? "",
+    pageFace: (await cardFaceNow(sid)).face ?? "",
     // On the card (第 N 張), or above the title of a card with no account (第 N 張島民證明): design/copy/proof-page.md sections 1 and 5.
     pageOrdinal: /<p class="(?:card-ordinal">第 ([0-9,]+) 張|ordinal">第 ([0-9,]+) 張島民證明)<\/p>/.exec(html)?.slice(1).find((n) => n !== undefined) ?? "",
     pageVersion: new RegExp(`<meta property="og:image" content="[^"]*/${sid}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1] ?? "",
@@ -1310,7 +1308,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   check(JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
   check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
   check(JSON.stringify(y!.buttons) === JSON.stringify([C.common.next]), `${o.label}: your island proof, 下一步 only ${JSON.stringify(y!.buttons)}`);
-  // No face picked: the card's face as card-page gives it (the default face, or the one the Worker draws with no name or credit).
+  // No face picked: the card's face as card-page gives it (the one the card chose in an earlier card proof, or the one the Worker draws, with no name or credit).
   if (!o.faces) {
     const want = d!.pageFace === "" ? "" : `${faceNamed(d!.pageFace).name}\u3000${faceNamed(d!.pageFace).credit}`;
     check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === d!.pageFace && y!.credit === want, `${o.label}: no face picked: the card's face as card-page gives it (${d!.pageFace || "the Worker's own"}), nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests}, "${y!.drawn}", "${y!.credit}")`);
@@ -1344,8 +1342,13 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
 
 /** The card page as the Worker says it now (docs/api/card-proof.md, card-page): its face's code and its link preview's version. */
 async function cardFaceNow(sid: string): Promise<{ face: string | null; version: string }> {
-  const b = (await (await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: sid }) })).json()) as { face: { code: string } | null; card_image_version: string };
-  return { face: b.face?.code ?? null, version: b.card_image_version };
+  const r = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: sid }) });
+  // No card of the short ID with an account on Threads: no card page to ask about.
+  if (r.status === 404) return { face: null, version: "" };
+  const b = (await r.json()) as { cards: { face: { code: string } | null; card_image_version: string }[] };
+  // An answer of another form fails here, not as a card with no face.
+  if (b.cards.length !== 1) throw new Error(`card-page: ${b.cards.length} cards of ${sid}`);
+  return { face: b.cards[0]!.face?.code ?? null, version: b.cards[0]!.card_image_version };
 }
 
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({

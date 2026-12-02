@@ -74,15 +74,32 @@ describe("the list of faces (GET /api/v1/faces)", () => {
 });
 
 describe("the short ID goes in the body, never in the address (#736, 定了的, 25)", () => {
+  const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: null };
+  const card = (ordinal: number, face: unknown, version: string) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
+  const cards = (...list: unknown[]) => server(() => json(200, { cards: list, daily_limit: 3 }));
+  const isMalformed = (e: unknown) => e instanceof ServerError && e.code === "malformed_response";
+
   test("card-page: the face the card has, and the version", async () => {
-    const s = server(() => json(200, { account: "alice", ordinal: 128, last_card_proof: "2026-11-16", face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: null }, card_image_version: "0123456789ab", proofs_today: 1, daily_limit: 3 }));
-    assert.deepEqual(await requestCardPage(s.fetch, SHORT), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: null }, cardImageVersion: "0123456789ab" });
+    const s = cards(card(128, bear, "0123456789ab"));
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: null }, cardImageVersion: "0123456789ab" });
     assert.deepEqual(s.asked, [{ path: "/api/v1/card-page", method: "POST", body: JSON.stringify({ short_id: SHORT }) }]);
   });
 
   test("card-page: the face the server draws itself is null", async () => {
-    const s = server(() => json(200, { face: null, card_image_version: "0123456789ab" }));
-    assert.equal((await requestCardPage(s.fetch, SHORT)).face, null);
+    assert.equal((await requestCardPage(cards(card(128, null, "0123456789ab")).fetch, SHORT, 128)).face, null);
+  });
+
+  test("card-page: of several cards of the short ID, the one of the ordinal", async () => {
+    const two = cards(card(7, null, "aa"), card(128, bear, "bb"));
+    assert.equal((await requestCardPage(two.fetch, SHORT, 128)).cardImageVersion, "bb");
+    assert.equal((await requestCardPage(two.fetch, SHORT, 7)).face, null);
+  });
+
+  test("card-page: with no ordinal the only card; of several, and with no such card, malformed", async () => {
+    assert.equal((await requestCardPage(cards(card(128, bear, "bb")).fetch, SHORT, null)).face?.code, "black-bear");
+    await assert.rejects(requestCardPage(cards(card(7, null, "aa"), card(128, bear, "bb")).fetch, SHORT, null), isMalformed);
+    await assert.rejects(requestCardPage(cards(card(7, null, "aa")).fetch, SHORT, 128), isMalformed);
+    await assert.rejects(requestCardPage(server(() => json(200, { face: bear, card_image_version: "bb" })).fetch, SHORT, null), isMalformed);
   });
 
   test("face-preview: a PNG; its errors by code", async () => {

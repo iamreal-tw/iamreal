@@ -137,7 +137,7 @@ export async function cardProofsPaused(): Promise<boolean | null> {
  */
 export const cardFaces = {
   list: (): Promise<FaceList> => requestFaces(sameOriginFetch),
-  cardPage: (shortId: string): Promise<CardPage> => requestCardPage(sameOriginFetch, shortId),
+  cardPage: (shortId: string, ordinal: number | null): Promise<CardPage> => requestCardPage(sameOriginFetch, shortId, ordinal),
   preview: (shortId: string, face: string): Promise<Blob> => requestFacePreview(sameOriginFetch, shortId, face),
   choose: (d: Done, permit: string, face: string): Promise<string> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
 };

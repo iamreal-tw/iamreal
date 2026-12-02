@@ -1047,7 +1047,7 @@ export function startApp(o: AppOptions): void {
 
   function facesOf(d: Done, single: string | null): Faces {
     const st: Faces = { done: d, single, permit: d.facePermit, current: undefined, cardPage: Promise.resolve(), list: null, listed: Promise.resolve(), picked: null, images: new Map(), category: 0 };
-    st.cardPage = cardFaces.cardPage(d.shortId).then(
+    st.cardPage = cardFaces.cardPage(d.shortId, d.ordinal).then(
       (page) => void (st.current = page.face),
       () => void (st.current = null),
     );
