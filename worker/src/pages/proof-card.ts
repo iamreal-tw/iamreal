@@ -247,9 +247,11 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 /**
  * The face alone, with no words and no mark: for a small card beside a
  * comment or in a row of cards (the home page, /why), too small for its
- * words to be read. Not the whole face but the part where its subject is
- * (face-list.ts, SMALL_PART): the whole one so small cannot be told from
- * another (#850). The shade comes with the words, so there is none (#687,
+ * words to be read. Beside a comment, not the whole face but the part where
+ * its subject is (face-list.ts, SMALL_PART): the whole one so small cannot be
+ * told from another (#850). With `whole`, for the row at the end of the home
+ * page, whose cards are large enough: the whole face, a picture's from the
+ * list's thumbnail of it (#851). The shade comes with the words, so there is none (#687,
  * 定了的, 13). Every one is far down its page, so a picture is asked for
  * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
