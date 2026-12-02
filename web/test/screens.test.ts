@@ -21,6 +21,14 @@ test("the pages and the steps of the web card proof the README lists are the one
   assert.deepEqual(Object.keys(CARD_PROOF).sort(), filesOf("card-proof"));
 });
 
+test("the screens of the apps the README lists are named in the tests that take them", () => {
+  for (const [group, source] of [["ios", "ios/Tests/ScreensTests.swift"], ["android", "android/test/card-proof.ts"]] as const) {
+    const text = readFileSync(join(SCREENS_DIR, "..", "..", source), "utf8");
+    const named = (file: string): boolean => [file, file.slice(0, -".png".length), file.slice(0, -"-phone.png".length)].some((n) => text.includes(JSON.stringify(n)));
+    assert.deepEqual(filesOf(group).filter((f) => !named(f)), [], source);
+  }
+});
+
 test("git keeps the screens no workflow takes, and ignores the others", () => {
   const kept = listed().filter((l) => l.group === null || l.group === "android").map((l) => l.file).sort();
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.png"], { cwd: SCREENS_DIR, encoding: "utf8" }).split("\0").filter((f) => f !== "");

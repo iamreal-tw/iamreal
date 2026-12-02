@@ -30,13 +30,15 @@
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
 
-- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，在 PR 上留一則留言連過去。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
-- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。改到畫面的 PR 才會觸發，所以最近一次成功的就是現在的樣子。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
+- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，檢查通過後在 PR 上留一則留言連過去（從 fork 開的 PR 沒有留言，從檢查的頁面進去看）。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
+- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
 
   ```
   gh run download --repo iamreal-tw/iamreal --name screens-web --dir design/screens \
-    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')"
   ```
+
+  iPhone app 的換成 `screens-ios`、`checks-ios.yml`，`--dir` 指到別的目錄：它也有和 Android 同名的圖，會蓋掉版控裡的
 - **自己電腦上的**：在 `web/` 跑 `pnpm screens`，寫到這個目錄
 
 Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一個只換圖的 PR。
@@ -62,7 +64,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 
-這裡的表就是清單：指令照表拍，少一張就失敗；表和程式對不上時 `web/test/screens.test.ts` 失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
+這裡的表就是清單：指令照表拍，少一張就失敗。訪客的頁面、網頁的過卡流程、兩個 app 的表和拍的程式對不上時，`web/test/screens.test.ts` 也失敗。加一個畫面：在表裡加一列，在 `web/test/screens.ts` 寫它怎麼拍。
 
 ### 訪客的頁面
 
@@ -145,7 +147,6 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
-| `card-proof-app-1-before-phone.png` | 第 1 步：開始之前 | 實作版（Android） |
 | `card-proof-app-1-paused-phone.png` | 第 1 步：維護者停止收過卡時，那一句在「下一步」的位置 | 實作版（Android） |
 | `card-proof-app-1-busy-phone.png` | 第 1 步：按「下一步」時人太多（`config?start` 回 `503` `busy`），那一句在「下一步」上面 | 實作版（Android） |
 | `card-proof-app-2-read-iphone-phone.png` | 第 2 步：讀取卡片，iPhone 感應位置的示範（停在卡片貼好的那一格） | 實作版（iOS） |

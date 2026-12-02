@@ -147,8 +147,8 @@ jobs:
         run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   # Says on the pull request where its screens are: one comment, changed in
-  # place on each push. The one job of a pull request's checks whose token can
-  # write, and only to pull requests: it checks out nothing, runs no code of
+  # place on each push. The one job of this file whose token can write, and
+  # only to pull requests: it checks out nothing, runs no code of
   # the pull request, and takes nothing from the job above but that it passed.
   # A pull request from a fork has a token that can only read, so it gets no
   # comment; its screens are on the run's page.

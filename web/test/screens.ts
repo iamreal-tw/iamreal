@@ -283,8 +283,11 @@ const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Pro
   maintainer: (out) => node(join(repo, "worker"), ["test/maintainer-page-browser.ts", join(out, "maintainer-page-desktop.png")]),
   ios: (out, lastRun) => {
     const destination = process.env.IAMREAL_IOS_DESTINATION ?? "platform=iOS Simulator,name=iPhone 17";
+    const taken = join(web, "test-output", "app", "screens-ios");
+    // What an earlier run left is not what this one takes.
+    if (!lastRun) rmSync(taken, { recursive: true, force: true });
     if (!lastRun) run(join(repo, "ios"), "xcodebuild", ["-project", "IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", destination, "-derivedDataPath", "build", "-only-testing:IamrealAppTests/ScreensTests", "test"]);
-    copy("ios", join(web, "test-output", "app", "screens-ios"), out);
+    copy("ios", taken, out);
   },
   android: (out) => {
     const dir = mkdtempSync(join(tmpdir(), "iamreal-screens-android-"));

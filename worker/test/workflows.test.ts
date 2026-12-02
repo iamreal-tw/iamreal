@@ -118,6 +118,13 @@ const replace =
     assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
     files[file] = files[file]!.replace(from, to);
   };
+/** The file without everything from `from` on. */
+const cutFrom =
+  (file: string, from: string): Change =>
+  (files) => {
+    assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
+    files[file] = files[file]!.slice(0, files[file]!.indexOf(from));
+  };
 const addFile =
   (file: string, text: string): Change =>
   (files) => {
@@ -128,6 +135,8 @@ const addFile =
 const CANCEL_ON_PR = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
 /** The permissions of the job that comments on the pull request, as written there. */
 const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
+const UPLOAD_SCREENS_WEB =
+  "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: screens-web\n          path: ${{ runner.temp }}/screens-web\n          if-no-files-found: error\n";
 const COMMENT_STEP = "      - name: Comment on the pull request\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
@@ -278,6 +287,11 @@ const CHANGES: Record<string, Change[]> = {
   "412 the job that comments under another name": [replace(B, "  comment-web:\n", "  comment:\n")],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
   "414 an upload of an artifact in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: worker-build\n          path: ${{ runner.temp }}/worker-build\n          if-no-files-found: error\n      - run: go build ./...")],
+  "415 checks-browser.yml without the job that comments": [cutFrom(B, "\n  # Says on the pull request where its screens are")],
+  "416 checks-ios.yml without the job that comments": [cutFrom(I, "\n  # Says on the pull request where its screens are")],
+  "417 the browser job without the upload of the screens": [replace(B, UPLOAD_SCREENS_WEB, "")],
+  "418 the browser job taking other screens": [replace(B, "pnpm screens web --last-run", "pnpm screens pages")],
+  "419 an upload given nothing in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n      - run: go build ./...")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
   "131 checks-browser.yml also on merge_group": [replace(B, "on:\n", `on:\n${MERGE_GROUP}`)],

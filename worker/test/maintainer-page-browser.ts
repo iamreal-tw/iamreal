@@ -81,5 +81,6 @@ try {
 } finally {
   chrome.kill();
   await new Promise((r) => setTimeout(r, 300));
-  rmSync(dir, { recursive: true, force: true });
+  // Chrome may still be writing its profile.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

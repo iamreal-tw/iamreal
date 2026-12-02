@@ -12,8 +12,10 @@
 // that use them; upload-ios.yml, upload-ios-test.yml: the distribution
 // certificate and the profile in the env of the two steps that use them, the
 // App Store Connect key in the last step);
-// every action is one of a short list at a fixed commit, and a pull
-// request's checks can only read. It is a whitelist: the files are read by
+// every action is one of a short list at a fixed commit, and what runs a
+// pull request's code can only read (the jobs that comment on it with the
+// link to its screens can write to pull requests, and run none of its code:
+// `screensComment`). It is a whitelist: the files are read by
 // a reader of a small part of YAML (below) and anything outside that part
 // is a problem, and the deploy workflow's two jobs, the device-core and
 // android jobs of checks.yml, the jobs of cache.yml, the jobs of
@@ -21,8 +23,9 @@
 // upload-ios.yml and of upload-ios-test.yml (the production app's with a
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
-// and the profile, and the key in its last step only), the two jobs of reverify.yml, and the one job each of
-// checks-ios.yml and checks-circuits.yml, must be exactly the ones written
+// and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
+// checks-circuits.yml, the two of checks-ios.yml, and the job of
+// checks-browser.yml that comments, must be exactly the ones written
 // here.
 //
 // What it is not: a replacement for reading every line of a change to
@@ -427,16 +430,28 @@ const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/pr
 /**
  * The screens (#859): the browser tests and the iOS check keep the screens
  * they take as an artifact, on a pull request and, after a merge, on main
- * (design/screens/README.md). `screensArtifact` is what each workflow's
- * upload is given, exactly.
+ * (design/screens/README.md). For each: the job that takes them, what the
+ * comment on the pull request calls them, and the directory kept.
  */
-const screensArtifact = (kind: "web" | "ios"): YamlMap => ({ name: `screens-${kind}`, path: kind === "web" ? "${{ runner.temp }}/screens-web" : "web/test-output/app/screens-ios", "if-no-files-found": "error" });
+const SCREENS = {
+  web: { job: "browser", what: "Screens of the website", path: "${{ runner.temp }}/screens-web" },
+  ios: { job: "ios", what: "Screens of the iPhone app", path: "web/test-output/app/screens-ios" },
+} as const;
+type Screens = keyof typeof SCREENS;
+/** What the upload of the screens is given, exactly. */
+const screensArtifact = (kind: Screens): YamlMap => ({ name: `screens-${kind}`, path: SCREENS[kind].path, "if-no-files-found": "error" });
+/** The steps at the end of the browser job, exactly: what takes the website's screens, and their upload. */
+const SCREENS_WEB_TAKE: YamlMap = {
+  name: "The screens of design/screens/README.md, with the ones the tests above took",
+  "working-directory": "web",
+  run: 'pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"',
+};
 /** On a pull request that changes one of the paths, on a push to main that does, and by hand (an artifact is kept for 90 days). */
 const screensOn = (paths: readonly string[]): Yaml => ({ pull_request: { paths: [...paths] }, push: { branches: ["main"], paths: [...paths] }, workflow_dispatch: null });
 /**
- * The job that says on a pull request where its screens are, exactly. It is
- * the one job of a pull request's checks with a token that can write, so it
- * has what a job with such a token must have: no checkout, no action, no code
+ * The job that says on a pull request where its screens are, exactly. The
+ * two of them are the only jobs of a pull request's checks with a token that
+ * can write, so each has what a job with such a token must have: no checkout, no action, no code
  * of the pull request; nothing the job before it made, only that it passed;
  * and permission for pull requests alone ("If you specify the access for any
  * of these permissions, all of those that are not specified are set to
@@ -447,8 +462,8 @@ const screensOn = (paths: readonly string[]): Yaml => ({ pull_request: { paths: 
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$MARK $BODY"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$MARK $BODY"; fi';
-const screensComment = (kind: "web" | "ios", needs: string, what: string): YamlMap => ({
-  needs,
+const screensComment = (kind: Screens): YamlMap => ({
+  needs: SCREENS[kind].job,
   if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
@@ -460,7 +475,7 @@ const screensComment = (kind: "web" | "ios", needs: string, what: string): YamlM
         GH_TOKEN: "${{ github.token }}",
         NUMBER: "${{ github.event.pull_request.number }}",
         MARK: `<!-- screens-${kind} -->`,
-        BODY: `${what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
+        BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
       },
       run: SCREENS_COMMENT_RUN,
     },
@@ -1756,9 +1771,10 @@ export function requiredCheckProblems(name: string, job: YamlMap): string[] {
  * decides which of them a pull request runs (#206). checks-browser.yml, checks-ios.yml and
  * checks-circuits.yml do not run in the merge queue (#180).
  *
- * `screens`: the workflow keeps the screens it takes as this artifact, has
- * this one more job, which comments on the pull request (`screensComment`),
- * and runs on main too, where no run is cancelled.
+ * `screens`: which screens the workflow keeps: its job ends with their upload
+ * (the iOS job, written out, has it elsewhere), it has one more job, which
+ * comments on the pull request (`screensComment`), and it runs on main too,
+ * where no run is cancelled.
  */
 const PULL_REQUEST_RULES: Readonly<
   Record<
@@ -1771,7 +1787,7 @@ const PULL_REQUEST_RULES: Readonly<
       readonly runsOn?: string;
       readonly envRequired?: true;
       readonly requiredChecks?: readonly string[];
-      readonly screens?: { readonly artifact: YamlMap; readonly job: string; readonly comment: YamlMap };
+      readonly screens?: Screens;
     }
   >
 > = {
@@ -1786,7 +1802,7 @@ const PULL_REQUEST_RULES: Readonly<
     env: { IAMREAL_BB: BB_PATH },
     jobEnv: { CHROME: "/usr/bin/google-chrome" },
     group: "checks-browser-${{ github.event.pull_request.number || github.ref }}",
-    screens: { artifact: screensArtifact("web"), job: "comment-web", comment: screensComment("web", "browser", "Screens of the website") },
+    screens: "web",
   },
   "checks-circuits.yml": {
     on: { pull_request: { paths: [...CIRCUITS_PATHS] } },
@@ -1797,7 +1813,7 @@ const PULL_REQUEST_RULES: Readonly<
     on: screensOn(IOS_PATHS),
     env: { DEVELOPER_DIR: IOS_DEVELOPER_DIR },
     group: "checks-ios-${{ github.event.pull_request.number || github.ref }}",
-    screens: { artifact: screensArtifact("ios"), job: "comment-ios", comment: screensComment("ios", IOS_JOB, "Screens of the iPhone app") },
+    screens: "ios",
     runsOn: IOS_RUNNER,
     // Without DEVELOPER_DIR the runner's default Xcode builds the app.
     envRequired: true,
@@ -2048,16 +2064,19 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     const required = rules.requiredChecks;
     if (required !== undefined && !same(Object.keys(doc.jobs).sort(), [...required, CHANGES_JOB].sort())) p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, and ${CHANGES_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
     if (required !== undefined) for (const x of pathsProblems(checkPaths)) p(x);
+    const screens = rules.screens;
+    if (screens !== undefined && !same(Object.keys(doc.jobs), [SCREENS[screens].job, `comment-${screens}`])) p(`the jobs are not exactly the one that takes the screens and the one that comments: ${Object.keys(doc.jobs).join(", ")}`);
     for (const [name, whole] of Object.entries(doc.jobs)) {
       const j = (s: string): number => p(`job ${name}: ${s}`);
       if (!isMap(whole)) {
         j("not a map");
         continue;
       }
-      if (rules.screens !== undefined && name === rules.screens.job) {
-        if (!same(whole, rules.screens.comment)) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
+      if (screens !== undefined && name === `comment-${screens}`) {
+        if (!same(whole, screensComment(screens))) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
+      if (screens === "web" && !same((Array.isArray(whole.steps) ? whole.steps : []).slice(-2), [SCREENS_WEB_TAKE, { uses: uses("actions/upload-artifact"), with: screensArtifact("web") }])) j("does not end with the two steps that take the screens and keep them");
       let job = whole;
       if (required !== undefined && name === CHANGES_JOB) {
         // Exactly the job written above: one action, GitHub's checkout, then the script, with the lists of this file.
@@ -2098,7 +2117,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
           const action = Object.keys(ACTIONS).find((a) => s.uses === uses(a));
           if (!action) sp(`an action not in the list: ${JSON.stringify(s.uses)}`);
           else if (action === "actions/upload-artifact" || action === "actions/download-artifact") {
-            if (action !== "actions/upload-artifact" || !same(s.with, rules.screens?.artifact)) sp(`${action}, other than the upload of the screens in test/workflows.ts`);
+            if (action !== "actions/upload-artifact" || screens === undefined || !same(s.with, screensArtifact(screens))) sp(`${action}, other than the upload of the screens in test/workflows.ts`);
           } else if (action in WITH) {
             if (!same(s.with, WITH[action])) sp(`${action} is not given exactly ${JSON.stringify(WITH[action])}`);
           } else {
