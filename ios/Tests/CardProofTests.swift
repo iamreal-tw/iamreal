@@ -666,8 +666,14 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, 8)
         XCTAssertEqual(title(of: model.screen), "島民證明已更新")
         XCTAssertEqual(proofCard(on: model.screen)?.rows, [ProofCard.Row(name: nil, account: "@alice")])
-        try await press("完成", in: model)
+        // Forgotten in the settings over step 8, in place of 完成: the account and the link go with it (privacy.md).
+        model.keptProofForgotten()
         XCTAssertEqual(model.screen.step, 1)
+        // The introduction: its picture's example is @alice too, but no line is the account, and no proof card.
+        guard case .intro = model.screen.home else { return XCTFail("not the introduction: \(model.screen.texts)") }
+        XCTAssertFalse(model.screen.texts.contains("@alice"), "\(model.screen.texts)")
+        XCTAssertFalse(model.screen.texts.contains("島民證明已更新"))
+        XCTAssertNil(proofCard(on: model.screen))
     }
 
     /// Before the second and the third tap the cardholder picks up another
