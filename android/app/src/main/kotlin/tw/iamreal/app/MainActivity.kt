@@ -69,7 +69,7 @@ import java.time.LocalTime
  * Besides it, the settings and the reminder's interval and time
  * ([ReminderModel]). What the app stores is the highest CRL numbers it used
  * ([StoredCrlNumbers]), the card proof device ID ([StoredDeviceId]), the
- * reminder's four things (reminder/), and the public content of the one
+ * reminder's four things or the mark that it was asked about (reminder/), and the public content of the one
  * island proof the home screen shows (home/; ADR-0016).
  */
 class MainActivity : ComponentActivity() {
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         val model = model(applicationContext)
         val reminder = reminder(applicationContext)
         // A card proof completed: the reminder that is on comes again from today.
-        model.onDone = { reminder.cardProofDone() }
+        model.onDone = { done -> reminder.cardProofDone(done.validUntil.takeIf { done.accounts.isNotEmpty() }) }
         // The system forgets alarms when the app is stopped by force: set again whenever the app opens.
         Phone.reminders(applicationContext).rearm(Phone.now())
         val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

@@ -2,6 +2,7 @@ package tw.iamreal.app.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.home.KeptProof
@@ -18,8 +19,10 @@ class HomeViewTest {
     private val card = Copy(File(dir, "card-proof.json").readText())
     private val alice = KeptProof("7K2Q9FM4XD", "alice", 1284, LocalDate.parse("2026-11-06"), null, "0123456789ab")
 
-    private fun on(today: String, kept: KeptProof = alice, reminder: LocalDate? = null, reminderOn: Boolean = reminder != null, paused: Boolean = false) =
-        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", reminderOn, paused)
+    private val off = HomeReminder(on = false, day = null, ask = false, expires = null)
+
+    private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false) =
+        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", paused)
 
     @Test
     fun `12 days on, the date line, and 分享到 Threads is the main button`() {
@@ -58,8 +61,23 @@ class HomeViewTest {
     @Test
     fun `the reminder's row says the next day, or that it is off`() {
         assertEquals("沒開", on("2026-11-18").rows.last().value)
-        assertEquals("2027-02-08", on("2026-11-18", reminder = LocalDate.parse("2027-02-08")).rows.last().value)
-        assertEquals("on, and its day has come: nothing written", null, on("2026-11-18", reminder = null, reminderOn = true).rows.last().value)
+        assertEquals("2027-02-08", on("2026-11-18", reminder = off.copy(on = true, day = LocalDate.parse("2027-02-08"))).rows.last().value)
+        assertEquals("on, and its day has come: nothing written", null, on("2026-11-18", reminder = off.copy(on = true)).rows.last().value)
+    }
+
+    @Test
+    fun `not asked yet, the question is in the place of the reminder's row`() {
+        val v = on("2026-11-18", reminder = off.copy(ask = true))
+        assertEquals(listOf(HomeAction.FACES, HomeAction.UPDATE, HomeAction.HANG), v.rows.map { it.action })
+        assertEquals(HomeAsk("三個月後提醒你更新島民證明？", yes = "開啟提醒", no = "不用"), v.ask)
+        assertNull("answered, the row", on("2026-11-18").ask)
+    }
+
+    @Test
+    fun `without an island proof, the reminder's row only while it is on`() {
+        assertNull(remindRowWithoutProof(app, off))
+        assertNull("nothing is asked without an island proof", remindRowWithoutProof(app, off.copy(ask = true)))
+        assertEquals(HomeRow(HomeAction.REMIND, "提醒我更新", "2027-02-08"), remindRowWithoutProof(app, off.copy(on = true, day = LocalDate.parse("2027-02-08"))))
     }
 
     @Test

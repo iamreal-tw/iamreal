@@ -337,6 +337,10 @@ final class CardProofModel: ObservableObject {
         case .useFace: useFace()
         case .afterYours: run { await self.afterYours() }
         case .adjustReminder: deps.openSchedule()
+        case .answerReminder(let open):
+            // The screen follows the reminder: its row in the place of the question.
+            deps.reminders.answered()
+            if open { deps.openSchedule() }
         case .hangFromLimit:
             guard screen.step == .accounts, let status, status.dailyLimit else { return }
             hangingFromLimit = true
@@ -398,12 +402,9 @@ final class CardProofModel: ObservableObject {
         case .snoozed(let settings): notice = reminderScreens.fromNotification(snoozed: settings)
         }
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
-        // On, and its day passed with no next one yet: nothing written (app.md, 主畫面).
-        var reminder: String?
-        if let settings = deps.reminders.settings, !deps.reminders.notified { reminder = reminderScreens.when.day(settings.next) }
         let state = Screens.HomeState(
             notice: notice, paused: paused, updateFrom: updateFrom, idle: idle, withdrawn: withdrawnNote, busy: startTurnedAway, starting: starting != nil,
-            reminderOn: deps.reminders.settings != nil, reminder: reminder, today: Self.taiwanDay(deps.flow.clock()))
+            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()))
         return screens.home(deps.kept?.proof, state)
     }
 
@@ -1141,7 +1142,8 @@ final class CardProofModel: ObservableObject {
             self.route = route
             fromReminder = nil
             // Set again from today, as last chosen.
-            await deps.reminders.cardProofDone()
+            await deps.reminders.cardProofDone(
+                validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             finished = (done, single)
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
             if let kept = deps.kept, kept.keep(done) {

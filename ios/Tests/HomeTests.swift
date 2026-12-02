@@ -172,8 +172,8 @@ final class HomeTests: XCTestCase {
 
     // MARK: The screen
 
-    private func state(_ today: Day = Day(2026, 11, 18), reminder: String? = nil, paused: Bool = false) -> Screens.HomeState {
-        Screens.HomeState(paused: paused, reminderOn: reminder != nil, reminder: reminder, today: today)
+    private func state(_ today: Day = Day(2026, 11, 18), reminder: HomeReminder = HomeReminder(), paused: Bool = false) -> Screens.HomeState {
+        Screens.HomeState(paused: paused, reminder: reminder, today: today)
     }
 
     func testWithoutAProofTheHomeScreenIsTheIntroduction() throws {
@@ -205,7 +205,7 @@ final class HomeTests: XCTestCase {
     }
 
     func testAProofKeptIsShownWithHowLongAgo() {
-        let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: "2027-02-08"))
+        let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: HomeReminder(on: true, day: "2027-02-08")))
         guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
         XCTAssertEqual(kept.checked, "上次用自然人憑證確認：12 天前")
         XCTAssertFalse(kept.stale)
@@ -229,11 +229,42 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(kept.rows.map(\.button.label), ["分享到 Threads", "換一張卡面", "放到 Threads 個人檔案上", "提醒我更新"])
         XCTAssertEqual(kept.rows.last?.value, "沒開")
         // On, and its day passed with no next one yet: nothing on the right.
-        guard case .kept(let passed) = screens.home(Self.alice, Screens.HomeState(reminderOn: true, reminder: nil, today: Day(2026, 11, 18))).home else { return XCTFail() }
+        guard case .kept(let passed) = screens.home(Self.alice, state(reminder: HomeReminder(on: true))).home else { return XCTFail() }
         XCTAssertEqual(passed.rows.last?.value, nil)
         // Ninety days is still within.
         guard case .kept(let ninety) = screens.home(Self.alice, state(Day(2027, 2, 4))).home else { return XCTFail() }
         XCTAssertFalse(ninety.stale)
+    }
+
+    /// Until it is answered, whether to turn the reminder on is asked in the place of its row (#736, 定了的, 5).
+    func testTheReminderIsAskedAboutInThePlaceOfItsRow() {
+        let screen = screens.home(Self.alice, state(reminder: HomeReminder(ask: true)))
+        guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
+        XCTAssertEqual(kept.ask?.texts, ["三個月後提醒你更新島民證明？", "開啟提醒", "不用"])
+        XCTAssertEqual(kept.ask?.yes.action, .answerReminder(open: true))
+        XCTAssertEqual(kept.ask?.no.action, .answerReminder(open: false))
+        XCTAssertEqual(kept.rows.map(\.button.label), ["換一張卡面", "更新島民證明", "放到 Threads 個人檔案上"])
+        XCTAssertEqual(screen.top?.label, "分享到 Threads", "the screen's main button stays")
+        guard case .kept(let answered) = screens.home(Self.alice, state()).home else { return XCTFail("not the card") }
+        XCTAssertNil(answered.ask)
+        XCTAssertEqual(answered.rows.last?.texts, ["提醒我更新", "沒開"])
+    }
+
+    func testACertificateThatEndsFirstIsSaidOnce() {
+        for reminder in [HomeReminder(ask: true, expires: "E"), HomeReminder(on: true, day: "2027-02-08", expires: "E")] {
+            XCTAssertEqual(screens.home(Self.alice, state(reminder: reminder)).texts.filter { $0 == "E" }.count, 1)
+        }
+    }
+
+    /// No island proof kept and the reminder on: its row is under the introduction; off, there is none, and nothing is asked.
+    func testTheIntroductionHasTheReminderOnlyWhileItIsOn() {
+        let on = screens.home(nil, state(reminder: HomeReminder(on: true, day: "2027-02-08")))
+        XCTAssertEqual(Array(on.texts.suffix(2)), ["提醒我更新", "2027-02-08"])
+        for reminder in [HomeReminder(), HomeReminder(ask: true)] {
+            let off = screens.home(nil, state(reminder: reminder))
+            XCTAssertFalse(off.texts.contains("提醒我更新"))
+            XCTAssertFalse(off.texts.contains(appCopy("home.remind_ask")))
+        }
     }
 
     func testSharingTheKeptProof() {
@@ -243,8 +274,8 @@ final class HomeTests: XCTestCase {
 
     func testTheSettingsHaveTheProofsRowsOnlyWhenOneIsKept() {
         let reminders = ReminderScreens(appCopy: appCopy)
-        XCTAssertNil(reminders.settings(nil, notified: false, version: "dev").proof)
-        let proof = reminders.settings(nil, notified: false, version: "dev", kept: Self.alice).proof
+        XCTAssertNil(reminders.settings(version: "dev").proof)
+        let proof = reminders.settings(version: "dev", kept: Self.alice).proof
         XCTAssertEqual(proof?.title, "這支手機記著的島民證明")
         XCTAssertEqual(proof?.switchAccount, "改成別的帳號")
         XCTAssertEqual(proof?.withdraw, "拿掉 @alice")

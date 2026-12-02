@@ -91,7 +91,8 @@ enum Interval: Int, CaseIterable {
 
 /// What the phone keeps of the reminder, and nothing else (ADR-0016, "app
 /// 在手機上留下什麼"): that it is on, the interval, the time, the next
-/// reminder's day. There is none while it is off.
+/// reminder's day. There is none while it is off; then only the mark that
+/// the home screen's question was answered.
 struct ReminderSettings: Equatable {
     var interval: Interval
     var time: TimeOfDay
@@ -104,6 +105,9 @@ protocol ReminderStore {
     func save(_ settings: ReminderSettings)
     /// Deletes all of them.
     func clear()
+    /// The mark that the reminder was asked about (or turned on once): the home screen does not ask again.
+    var asked: Bool { get }
+    func markAsked()
 }
 
 /// The system's notifications.
@@ -125,6 +129,12 @@ final class Reminders {
     private(set) var settings: ReminderSettings? {
         didSet { if settings != oldValue { observers.forEach { $0() } } }
     }
+    /// The home screen's question was answered, or the reminder was on once.
+    private var asked: Bool
+    /// The last day the certificate of the last card proof is valid: in
+    /// memory only, for the sentence of one that ends before the reminder's
+    /// day. None until a card proof is done, and after one that withdrew everything.
+    private var validUntil: Day?
     private var observers: [() -> Void] = []
 
     /// `changed` is called whenever the settings change: the screens that
@@ -145,7 +155,28 @@ final class Reminders {
         self.clock = clock
         self.calendar = calendar
         settings = store.load()
+        asked = store.asked
     }
+
+    /// The home screen is to ask whether to turn the reminder on, in the place of its row.
+    var ask: Bool { settings == nil && !asked }
+
+    /// The home screen's question was answered, whatever the answer: never asked again.
+    func answered() {
+        guard !asked else { return }
+        store.markAsked()
+        asked = true
+        observers.forEach { $0() }
+    }
+
+    /// The day of the next reminder; none while it is off, or when it came and waits for the next card proof.
+    var comes: Day? { notified ? nil : settings?.next }
+
+    /// The last day of the certificate, when it ends before `day`, the day of a reminder.
+    func certificateEnds(before day: Day) -> Day? { validUntil.flatMap { $0 < day ? $0 : nil } }
+
+    /// The phone forgot the island proof: the certificate is not told of any more.
+    func forgetCertificate() { validUntil = nil }
 
     var today: Day { Day(clock(), calendar: calendar) }
 
@@ -186,8 +217,11 @@ final class Reminders {
     }
 
     /// After a card proof: the reminder, if it is on, comes again after
-    /// the interval last chosen, from today.
-    func cardProofDone() async {
+    /// the interval last chosen, from today. `validUntil`: the last day of
+    /// its card's certificate, none when it is not known or the card has no
+    /// account any more.
+    func cardProofDone(validUntil: Day? = nil) async {
+        self.validUntil = validUntil
         guard let settings else { return }
         await set(ReminderSettings(interval: settings.interval, time: settings.time, next: settings.interval.after(today)))
     }
@@ -199,10 +233,12 @@ final class Reminders {
         await set(ReminderSettings(interval: settings.interval, time: settings.time, next: today.adding(days: 7)))
     }
 
-    /// Takes the reminder away and deletes everything kept of it.
+    /// Takes the reminder away and deletes everything kept of it but the mark that it was asked about.
     func turnOff() {
         notifier.cancel()
         store.clear()
+        store.markAsked()
+        asked = true
         settings = nil
     }
 
@@ -214,7 +250,7 @@ final class Reminders {
 }
 
 /// The settings, kept in the app's preferences: four values, all deleted
-/// when the reminder is turned off.
+/// when the reminder is turned off; and the mark that it was asked about.
 struct StoredReminder: ReminderStore {
     private let defaults: UserDefaults
 
@@ -228,6 +264,7 @@ struct StoredReminder: ReminderStore {
         static let time = "reminder-time"
         static let next = "reminder-next"
         static let all = [on, interval, time, next]
+        static let asked = "reminder-asked"
     }
 
     func load() -> ReminderSettings? {
@@ -250,4 +287,8 @@ struct StoredReminder: ReminderStore {
     func clear() {
         for key in Key.all { defaults.removeObject(forKey: key) }
     }
+
+    var asked: Bool { defaults.bool(forKey: Key.asked) }
+
+    func markAsked() { defaults.set(true, forKey: Key.asked) }
 }

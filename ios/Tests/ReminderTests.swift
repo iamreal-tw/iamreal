@@ -122,14 +122,79 @@ final class ReminderTests: XCTestCase {
         XCTAssertEqual(notifier.scheduled, [])
     }
 
-    func testTurningTheReminderOffLeavesNothing() async {
+    func testTurningTheReminderOffLeavesOnlyThatItWasAskedAbout() async {
         let reminders = reminders()
         await reminders.turnOn(interval: .weeks12, time: .evening)
         reminders.turnOff()
         XCTAssertNil(store.kept)
+        XCTAssertTrue(store.asked)
+        XCTAssertFalse(reminders.ask)
         XCTAssertNil(reminders.settings)
         XCTAssertEqual(notifier.cancelled, 1)
         XCTAssertEqual(notifier.scheduled, [])
+    }
+
+    /// The home screen asks until it is answered, and never again: not in the app opened again either.
+    func testTheReminderIsAskedAboutUntilAnswered() async {
+        let first = reminders()
+        XCTAssertTrue(first.ask)
+        await first.cardProofDone()
+        XCTAssertTrue(first.ask, "a card proof answers nothing")
+        XCTAssertTrue(reminders().ask)
+        var told = 0
+        first.observe { told += 1 }
+        first.answered()
+        first.answered()
+        XCTAssertEqual(told, 1)
+        XCTAssertFalse(first.ask)
+        XCTAssertFalse(reminders().ask)
+        XCTAssertNil(store.kept)
+        XCTAssertEqual(notifier.asked, 0)
+    }
+
+    /// Asked about, the certificate is held against three months from today; on, against the next reminder; off, against nothing.
+    func testACertificateThatEndsBeforeTheReminder() async {
+        let reminders = reminders()
+        let screens = ReminderScreens(appCopy: Copy.bundled("app"))
+        let sentence = Copy.bundled("app")("reminder.expires", ["valid_until": "2027-02-07"])
+        XCTAssertNil(screens.home(reminders).expires, "no card proof done: not known")
+        await reminders.cardProofDone(validUntil: Day(2027, 2, 8))
+        XCTAssertNil(screens.home(reminders).expires, "valid on the reminder's day")
+        await reminders.cardProofDone(validUntil: Day(2027, 2, 7))
+        XCTAssertEqual(screens.home(reminders), HomeReminder(on: false, day: nil, ask: true, expires: sentence))
+        reminders.answered()
+        XCTAssertEqual(screens.home(reminders), HomeReminder(on: false, day: nil, ask: false, expires: nil))
+        // The screen of the interval and the time, with the day it would set.
+        let pages = pages(reminders)
+        pages.openSchedule()
+        XCTAssertEqual(pages.schedule.expires, sentence)
+        pages.choose(.interval(.weeks4))
+        XCTAssertNil(pages.schedule.expires)
+        await reminders.turnOn(interval: .weeks12, time: .evening)
+        XCTAssertEqual(screens.home(reminders), HomeReminder(on: true, day: "2027-02-08", ask: false, expires: sentence))
+        // Its day came: no day, and nothing to hold the certificate against.
+        now = Self.at(2027, 2, 9)
+        XCTAssertEqual(screens.home(reminders), HomeReminder(on: true, day: nil, ask: false, expires: nil))
+        now = Self.at(2026, 11, 16)
+        // Withdrawn from every account: the card is not told of any more.
+        await reminders.cardProofDone(validUntil: nil)
+        XCTAssertNil(screens.home(reminders).expires)
+    }
+
+    /// 關閉提醒 of the screen of the interval and the time, there only while the reminder is on.
+    func testTheReminderIsTurnedOffWhereItIsChanged() async {
+        let reminders = reminders()
+        let pages = pages(reminders)
+        pages.openSchedule()
+        XCTAssertNil(pages.schedule.turnOff)
+        await pages.confirm()
+        XCTAssertEqual(pages.pages, [])
+        pages.openSchedule()
+        XCTAssertEqual(pages.schedule.turnOff, "關閉提醒")
+        pages.turnOff()
+        XCTAssertEqual(pages.pages, [])
+        XCTAssertNil(store.kept)
+        XCTAssertFalse(reminders.ask)
     }
 
     func testWhenTheSystemSaysNoNothingIsKept() async {
@@ -230,7 +295,7 @@ final class ReminderTests: XCTestCase {
         XCTAssertEqual(store.kept?.next, Day(2026, 11, 27))
     }
 
-    /// The settings as the phone keeps them: turned off, none of them is left.
+    /// The settings as the phone keeps them: turned off, none of them is left, only that it was asked about.
     func testThePhoneKeepsNoSettingOnceTheReminderIsOff() async throws {
         let name = "reminder-tests"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -243,7 +308,8 @@ final class ReminderTests: XCTestCase {
         // Read back as kept.
         XCTAssertEqual(StoredReminder(defaults: defaults).load(), ReminderSettings(interval: .weeks26, time: TimeOfDay(hour: 8, minute: 5), next: Day(2027, 5, 17)))
         reminders.turnOff()
-        XCTAssertTrue(defaults.persistentDomain(forName: name)?.isEmpty ?? true, "\(defaults.persistentDomain(forName: name) ?? [:])")
+        XCTAssertEqual(defaults.persistentDomain(forName: name) as? [String: Bool], ["reminder-asked": true])
+        XCTAssertTrue(StoredReminder(defaults: defaults).asked)
         XCTAssertNil(StoredReminder(defaults: defaults).load())
     }
 }
@@ -254,6 +320,8 @@ final class MemoryReminderStore: ReminderStore {
     func load() -> ReminderSettings? { kept }
     func save(_ settings: ReminderSettings) { kept = settings }
     func clear() { kept = nil }
+    private(set) var asked = false
+    func markAsked() { asked = true }
 }
 
 /// A notifier that sends nothing: it writes down what it was asked.

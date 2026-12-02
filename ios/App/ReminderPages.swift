@@ -2,8 +2,7 @@ import Foundation
 import UserNotifications
 
 /// The screens over the card proof: the settings, the screen to choose
-/// the reminder's interval and time (from the home screen or the
-/// settings), and the feedback (from the settings, or 回報問題 of a card
+/// the reminder's interval and time (from the home screen), and the feedback (from the settings, or 回報問題 of a card
 /// proof that stopped). What they show is `schedule`, `settings` and
 /// `feedback`; what their buttons do is here.
 @MainActor
@@ -60,9 +59,7 @@ final class ReminderPages: ObservableObject {
         picked = deps.reminders.pickable.lowerBound
         let offered = deps.reminders.offered
         schedule = screens.schedule(choice: .interval(offered.interval), time: offered.time, next: offered.next, pickable: deps.reminders.pickable, on: false, refused: false)
-        settings = screens.settings(nil, notified: false, version: deps.version)
-        drawSettings()
-        deps.reminders.observe { [weak self] in self?.drawSettings() }
+        settings = screens.settings(version: deps.version, kept: deps.kept?.proof)
         deps.kept?.observe { [weak self] in self?.drawSettings() }
     }
 
@@ -76,6 +73,7 @@ final class ReminderPages: ObservableObject {
     /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.
     func forgetKeptProof() {
         deps.kept?.forget()
+        deps.reminders.forgetCertificate()
     }
 
     var serviceName: String { deps.serviceName }
@@ -94,22 +92,6 @@ final class ReminderPages: ObservableObject {
 
     func openSettings() {
         pages = [.settings]
-        drawSettings()
-    }
-
-    /// Draws the settings again: shown again, the reminder may have come since.
-    func refreshSettings() {
-        drawSettings()
-    }
-
-    /// The switch: on opens the schedule screen, where it is turned on; off
-    /// takes the reminder away and deletes what was kept.
-    func setOn(_ on: Bool) {
-        if on {
-            openSchedule()
-        } else {
-            deps.reminders.turnOff()
-        }
     }
 
     /// The feedback, on top of what is showing (the settings, or the card
@@ -133,8 +115,7 @@ final class ReminderPages: ObservableObject {
     func openPrivacy() { deps.open(deps.site.appendingPathComponent("privacy")) }
 
     private func drawSettings() {
-        let reminders = deps.reminders
-        settings = screens.settings(reminders.settings, notified: reminders.notified, version: deps.version, kept: deps.kept?.proof)
+        settings = screens.settings(version: deps.version, kept: deps.kept?.proof)
     }
 
     // The schedule screen -----------------------------------------------------------------
@@ -187,6 +168,12 @@ final class ReminderPages: ObservableObject {
         }
     }
 
+    /// 關閉提醒: the reminder is taken away, what was kept of it deleted, and the home screen is back.
+    func turnOff() {
+        deps.reminders.turnOff()
+        back()
+    }
+
     func back() {
         if pages.popLast() == .feedback { feedback = nil }
     }
@@ -199,7 +186,7 @@ final class ReminderPages: ObservableObject {
 
     private func drawSchedule() {
         schedule = screens.schedule(
-            choice: choice, time: time, next: next, pickable: pickable,
+            choice: choice, time: time, next: next, certificateEnds: deps.reminders.certificateEnds(before: next), pickable: pickable,
             on: deps.reminders.settings != nil, refused: refused)
     }
 }

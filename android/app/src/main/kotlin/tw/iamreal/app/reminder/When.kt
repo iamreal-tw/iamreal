@@ -19,7 +19,4 @@ class When(private val copy: Copy) {
         val hour = (time.hour % 12).let { if (it == 0) 12 else it }
         return "${copy.say(part)} $hour:${time.minute.toString().padStart(2, '0')}"
     }
-
-    /** `三個月`. */
-    fun interval(interval: Interval): String = copy.say("interval.${interval.name.lowercase()}")
 }

@@ -16,7 +16,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * The reminder on the phone: its four things in the app's own preferences, the system's alarm, the
+ * The reminder on the phone: its four things, or the mark that it was asked about, in the app's own preferences, the system's alarm, the
  * notification. All of it on the phone; no server is asked for anything (issue #93).
  */
 internal object Phone {
@@ -69,7 +69,7 @@ internal object Phone {
 
 /**
  * The four things in the app's own preferences (`shared_prefs/reminder.xml`). Turned off, the file
- * holds nothing. Not in a backup (AndroidManifest.xml, allowBackup).
+ * holds only the mark that it was asked about. Not in a backup (AndroidManifest.xml, allowBackup).
  */
 private class PreferencesStorage(context: Context) : Storage {
     private val preferences = context.getSharedPreferences("reminder", Context.MODE_PRIVATE)
