@@ -234,7 +234,7 @@ IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts fi
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。拉取請求的檢查（`.github/workflows/checks-ios.yml`）沒有跑這一段。
 
-**這套測試什麼時候跑**（#837）。它不在每個 PR 合併之前跑。合併之後，維護者的電腦每小時在最新的 `main` 上跑它和 Android 的那一套（`android/test/card-proof.ts`），把結果寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（下面「上傳到 TestFlight」）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次：[`.github/full-flow/README.md`](../.github/full-flow/README.md)。
+**這套測試什麼時候跑**（#837）。它不在每個 PR 合併之前跑。合併之後，維護者的電腦每小時在最新的 `main` 上跑它和 Android 的那一套（`android/test/card-proof.ts`），把結果寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（下面「上傳到 TestFlight」）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'

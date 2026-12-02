@@ -296,16 +296,16 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 腳本用 GitHub 的 API 讀那個提交的 commit status（[List commit statuses for a reference](https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference)），取 `full-flow` 最新的一筆（`id` 最大的）。下面兩種情況都會停，`build` 和 `upload` 不會跑：
 
-1. 那個提交沒有 `full-flow`：訊息是「… has no full-flow status」。這個提交還沒有跑過；等排程跑完，或手動跑一次（`full-flow/README.md`「怎麼手動跑」）
+1. 那個提交沒有 `full-flow`：訊息是「… has no full-flow status」。這個提交還沒有跑過這兩套測試；等排程跑完，或手動跑一次（`full-flow/README.md`「怎麼手動跑」）
 2. 最新的一筆不是 `success`：訊息是「full-flow is failure on …, not success」（或 `error`、`pending`）。從通過的提交上傳
 
-給腳本的不是完整的提交編號、GitHub 的 API 不回答、回答不是一份 status 的清單時，也停下，各有自己的訊息。
+給腳本的不是完整的提交編號、GitHub 的 API 不回答、回答不是一份 status 的清單時，腳本也會停下，各有自己的訊息。
 
-- **測試 app 的上傳要等 `main` 最新的提交跑完。** 測試 app 建的是觸發時 `main` 最新的提交。排程每小時跑一次，兩套測試跑完約一小時；`main` 剛合併了 PR 時，最新的提交還沒有 `full-flow`，上傳會在第一個工作停下。等那個提交跑完再觸發，或手動跑一次
-- **檢查的工作拿得到什麼。** 沒有 secret。權杖能讀程式和 commit status（`permissions` 的 `contents: read`、`statuses: read`；正式 app 的 `tested` 另有 `actions: read`），經由管線交給 `curl`，不出現在命令列。status 的內容是寫它的人給的：錯誤訊息只印 GitHub 定義的四種 `state`，不印它的說明和連結
+- **測試 app 的上傳要等 `main` 最新的提交跑完測試。** 測試 app 建的是觸發時 `main` 最新的提交。排程每小時跑一次，兩套測試跑完約一小時；`main` 剛合併了 PR 時，最新的提交還沒有 `full-flow`，上傳會在第一個工作停下。等那個提交的測試跑完再觸發，或手動跑一次
+- **檢查的工作能取得什麼。** 這個工作沒有 secret。權杖能讀程式和 commit status（`permissions` 的 `contents: read`、`statuses: read`；正式 app 的 `tested` 另有 `actions: read`），經由管線交給 `curl`，不出現在命令列。status 的內容是寫它的人給的：錯誤訊息只印 GitHub 定義的四種 `state`，不印它的說明和連結
 - **這個檢查防什麼。** 防的是把沒有跑過完整流程、或跑了沒有通過的提交上傳給測試者。commit status 是有這個程式庫寫入權限的帳號寫的；有寫入權限的人自己寫一筆 `success`，這個檢查擋不住
 - **`worker/test/workflows.ts` 擋下的改動**：測試 app 的 `build` 不等 `full-flow`、沒有 `full-flow` 這個工作；正式 app 的 `tested` 少了檢查的那一步、檢查的是輸入而不是前一步交出來的提交；檢查失敗了還往下跑；檢查的工作的權杖能寫 commit status。腳本的測試在 `worker/test/full-flow-commit.test.ts`（「在本機檢查」）
-- **合併後才驗得到的**：GitHub 的 API 對這個權杖的回答。四個工作流程各在一個有 `full-flow` 成功的提交上觸發一次，再在一個沒有的提交上觸發一次，看它停在第一個工作
+- **合併後才驗得到的事項**：GitHub 的 API 對這個權杖的回答。四個工作流程各在一個 `full-flow` 成功的提交上觸發一次，再在一個沒有 `full-flow` 的提交上觸發一次，確認工作流程停在第一個工作
 
 ## 每天的獨立驗證（#421）
 

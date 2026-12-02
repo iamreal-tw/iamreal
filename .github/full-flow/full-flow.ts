@@ -38,7 +38,8 @@
 // What it reads from the environment:
 //   IAMREAL_BB                        the bb 6.0.0 app-backend.ts verifies the proofs with (required)
 //   ANDROID_HOME, JAVA_HOME           as for android/'s build
-//   ANDROID_SERIAL                    the emulator the Android test uses, emulator-<port>
+//   ANDROID_SERIAL                    the emulator the Android test uses, emulator-<port>; the steps get it as
+//                                     IAMREAL_EMULATOR too, the name android/test/emulator.ts reads
 //   IAMREAL_FULL_FLOW_AVD             an AVD to start on ANDROID_SERIAL's port for the Android test when no
 //                                     emulator with that serial is running, and to stop after it
 //   IAMREAL_FULL_FLOW_IOS_DESTINATION xcodebuild's -destination (default: the simulator named iPhone 17)
@@ -401,6 +402,9 @@ function avdEmulator(env: NodeJS.ProcessEnv): Emulator | undefined {
   };
 }
 
+/** What the steps run with: the environment, and the emulator named for the Android test under the name it reads. */
+export const stepEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => (env.ANDROID_SERIAL === undefined || env.IAMREAL_EMULATOR !== undefined ? env : { ...env, IAMREAL_EMULATOR: env.ANDROID_SERIAL });
+
 async function main(args: string[]): Promise<number> {
   const unknown = args.filter((a) => a !== "--force" && a !== "--dry-run");
   if (unknown.length > 0) {
@@ -427,6 +431,7 @@ async function main(args: string[]): Promise<number> {
     force: args.includes("--force"),
     dryRun: args.includes("--dry-run"),
     stepTimeout: minutes * 60_000,
+    env: stepEnv(env),
   });
   return result.outcome === "failure" ? 1 : 0;
 }

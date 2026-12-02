@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ABOUT, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, steps } from "../../.github/full-flow/full-flow.ts";
+import { ABOUT, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, stepEnv, steps } from "../../.github/full-flow/full-flow.ts";
 
 const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.com" } }).trim();
 
@@ -301,6 +301,14 @@ test("full-flow: what goes into an issue from this computer and from commits", (
   assert.equal(merged("0123456789abcdef0123456789abcdef01234567\tMerge pull request #831 from iamreal-tw/chore/ci-retries"), "#831");
   assert.equal(merged("0123456789abcdef0123456789abcdef01234567\tThanks @alice for `x` <!-- y -->"), "01234567 Thanks alice for x !-- y --");
   assert.equal(marker("abc", [{ name: "android", what: "", state: "failed", log: "" }, { name: "ios", what: "", state: "failed", log: "" }]), "<!-- full-flow abc android,ios -->");
+});
+
+test("full-flow: the emulator named by ANDROID_SERIAL reaches the Android test under the name it reads", () => {
+  assert.deepEqual(stepEnv({ ANDROID_SERIAL: "emulator-5580", X: "y" }), { ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5580", X: "y" });
+  assert.deepEqual(stepEnv({ ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5554" }), { ANDROID_SERIAL: "emulator-5580", IAMREAL_EMULATOR: "emulator-5554" });
+  assert.deepEqual(stepEnv({ X: "y" }), { X: "y" });
+  // The test reads that name.
+  assert.match(readFileSync(join(import.meta.dirname, "..", "..", "android", "test", "emulator.ts"), "utf8"), /process\.env\.IAMREAL_EMULATOR|IAMREAL_EMULATOR: emulator/);
 });
 
 test("full-flow: the real steps are each app's flow as its README has it, each after what it needs", () => {
