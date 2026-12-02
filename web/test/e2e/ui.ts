@@ -1391,10 +1391,11 @@ async function chooseFaces(): Promise<void> {
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
   check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
-  // The categories as the server gives them: 熱門 first, made from the counts (#747), then the maintainer's.
+  // The categories as the server gives them, in its order: the maintainer's, after any the server makes itself (熱門, from #799).
   const listed = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] };
   const tabs = listed.categories.map((c, i) => [c.name, i === 0]);
-  check(listed.categories.length === CATEGORIES.length + 1 && JSON.stringify(listed.categories.slice(1).map((c) => [c.code, c.name])) === JSON.stringify(CATEGORIES), `${label}: the server's categories ${JSON.stringify(listed.categories)}`);
+  const maintainers = listed.categories.filter((c) => CATEGORIES.some(([code]) => code === c.code));
+  check(JSON.stringify(maintainers.map((c) => [c.code, c.name])) === JSON.stringify(CATEGORIES), `${label}: the server's categories ${JSON.stringify(listed.categories)}`);
   check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
   check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
   check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);

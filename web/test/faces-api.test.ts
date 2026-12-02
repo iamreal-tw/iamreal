@@ -20,7 +20,7 @@ function server(res: () => Response): { fetch: Fetch; asked: { path: string; met
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200, headers: { "Content-Type": "image/png" } });
 
-const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/faces/${"a".repeat(64)}.360.png`, ...o });
+const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
   test("the faces, the categories and the row, as given", async () => {
@@ -44,7 +44,7 @@ describe("the list of faces (GET /api/v1/faces)", () => {
   test("a face that cannot be read is left out, and so is a code that is not one of the faces; a field not known is ignored", async () => {
     const s = server(() =>
       json(200, {
-        faces: [face("ok", { votes: 3 }), face("Bad Code"), face("no-thumb", { thumbnail: "https://elsewhere.example/x.png" }), face("slashes", { thumbnail: "//elsewhere.example/x.png" }), { code: "no-name", credit: "x", thumbnail: "/faces/x.png" }],
+        faces: [face("ok", { votes: 3 }), face("Bad Code"), face("no-thumb", { thumbnail: "https://elsewhere.example/x.png" }), face("slashes", { thumbnail: "//elsewhere.example/x.png" }), { code: "no-name", credit: "x", thumbnail: "/face-img/x.png" }],
         categories: [{ code: "a", name: "A", faces: ["ok", "gone"] }, { code: "empty", name: "E", faces: ["gone"] }],
         row: ["gone", "ok", "ok"],
         hot: ["ok"],
