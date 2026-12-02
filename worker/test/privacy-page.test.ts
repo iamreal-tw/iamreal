@@ -118,7 +118,7 @@ describe("the privacy statement", () => {
     assert.match(section(4), /「要知道的事：」是粗體，每一條的開頭一句也是/);
     const four = lines(4);
     const after = four.slice(four.indexOf("要知道的事：")).filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
-    assert.equal(after.length, 4, "section 4 has four points after 要知道的事");
+    assert.equal(after.length, 5, "section 4 has five points after 要知道的事");
     const bold = [...points(2).map(firstSentence), "要知道的事：", ...after.map(firstSentence)];
     assert.deepEqual([...page.matchAll(/<strong>([^<]*)<\/strong>/g)].map((m) => m[1]), bold, "these, and nothing else, in bold");
   });

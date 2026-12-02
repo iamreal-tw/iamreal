@@ -20,9 +20,11 @@
 
 · 同一張卡片宣告的帳號，會列在同一張島民證明上。更換帳號時，證明紀錄中前後的帳號屬於同一個島民編號，看得出是同一張卡片。
 
+· 公開的證明紀錄等於一份「有自然人憑證的 Threads 帳號」的名單。名單上的帳號可能成為詐騙的目標。我們不會私訊你，也不會向你要 PIN 碼。
+
 · 卡片展期之後，發證金鑰可能從第二代變成第三代。證明紀錄中同一個島民編號的發證金鑰換了代，就看得出這張卡片在那段期間展期過。內政部知道誰在什麼時候展期。
 
 · 匿名性仰賴現有的加密技術。查不出島民編號屬於哪一張卡片，是因為卡片上的 RSA 金鑰目前沒有已知的破解方法；沒有人能保證永遠如此。
 ```
 
-「要知道的事：」是粗體，每一條的開頭一句也是。紀錄的欄位見 `spec/record.md`；卡面的選擇和許可見 `worker/src/proof-log.ts`（`card_faces`、`face_permits`）、`worker/src/face-permits.ts` 和 `docs/api/card-proof.md`「`POST /api/v1/card-face`」；一張卡片一個島民編號、不分平台見 ADR-0017；匿名的期限見 ADR-0004。
+「要知道的事：」是粗體，每一條的開頭一句也是。紀錄的欄位見 `spec/record.md`；卡面的選擇和許可見 `worker/src/proof-log.ts`（`card_faces`、`face_permits`）、`worker/src/face-permits.ts` 和 `docs/api/card-proof.md`「`POST /api/v1/card-face`」；一張卡片一個島民編號、不分平台見 ADR-0017；匿名的期限見 ADR-0004；名單和詐騙那一條見 #736 第 31 點，常見問題「我的 Threads 帳號會出現在網站上嗎？」寫同一件事。
