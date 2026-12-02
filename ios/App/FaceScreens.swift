@@ -60,14 +60,14 @@ extension Screens {
     }
 
     /// "你的島民證明", after the record was sent: the card, a row of faces
-    /// and 看全部, 下一步. Without a permit (none was given) there is no row.
+    /// and 看全部, 下一步. With the permit's 30 minutes over the row stays:
+    /// the page of faces then says what changing the face takes.
     func yours(_ state: FaceState) -> Screen {
-        var picker = picker(.yours, state, codes: state.permit ? state.list?.row ?? [] : [])
-        if state.permit, state.list != nil {
+        var picker = picker(.yours, state, codes: state.list?.row ?? [])
+        if state.list != nil {
             picker.pick = copy("faces.pick")
             picker.all = Button(label: copy("faces.all"), action: .allFaces)
         }
-        if !state.permit { picker.unavailable = nil }
         let next = Button(label: copy("common.next"), action: .afterYours, enabled: !state.choosing)
         return Screen(step: 6, inSteps: false, blocks: [], buttons: [next], faces: picker)
     }

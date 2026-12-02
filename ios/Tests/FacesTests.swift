@@ -96,7 +96,7 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screens.yours(state).faces?.notChanged, copy("app_faces.not_changed"))
     }
 
-    func testWithoutAListOrAPermitThereIsNoRowAndNextStays() throws {
+    func testWithoutAListThereIsNoRowAndNextStays() throws {
         var state = try state()
         state.list = nil
         state.listFailed = true
@@ -105,10 +105,10 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(screen.faces?.pick)
         XCTAssertEqual(screen.faces?.tiles, [])
         XCTAssertEqual(screen.buttons.map(\.action), [.afterYours])
+        // The permit's 30 minutes over: the row stays, the page says what changing the face takes then.
         screen = screens.yours(try self.state(permit: false))
-        XCTAssertNil(screen.faces?.pick)
-        XCTAssertEqual(screen.faces?.tiles, [])
-        XCTAssertNil(screen.faces?.unavailable)
+        XCTAssertEqual(screen.faces?.pick, copy("faces.pick"))
+        XCTAssertEqual(screen.faces?.tiles.map(\.code), ["glass-night", "black-bear"])
     }
 
     // MARK: The page of faces
