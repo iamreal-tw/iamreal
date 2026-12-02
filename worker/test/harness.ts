@@ -7,6 +7,7 @@ import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, wri
 import { Agent, type Server, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
@@ -592,62 +593,65 @@ interface WorkerAnswer {
   readonly bytes: Buffer;
 }
 
-/** How long a connection may have been idle and still be used, as in miniflare's pool. workerd closes an idle one later: after more than 12 s, when it was measured. */
+/** How long a connection may have been idle and still be used, as in miniflare's pool. workerd closes an idle one later: after 5 s, says miniflare; one was still open after 12 s when it was measured. */
 const IDLE_MS = 1000;
 
 /**
- * The connections to one Worker. One is used again only when it is sure to be open still: idle for less than `IDLE_MS`
- * by the clock when the next request is made (a timer, as in miniflare's pool, runs late when a test holds the event
- * loop, and the request then goes out on a connection workerd has closed: issue #809), and not one whose request had a
- * body the Worker may not have read, which workerd may close after the answer (issue #827). Not a new one for every
- * request: each leaves a port in TIME_WAIT, and a busy run uses all the ports up (EADDRNOTAVAIL).
+ * The connections to the Worker at `entry`. One is used again only when it was idle for less than `IDLE_MS` by the clock
+ * when the next request is made: a timer, as in miniflare's pool, runs late when a test holds the event loop, and the
+ * request then goes out on a connection workerd has closed (issue #809). Not a new one for every request: each leaves a
+ * port in TIME_WAIT, and a busy run uses all the ports up (EADDRNOTAVAIL).
  */
 class Connections extends Agent {
-  readonly #idleSince = new WeakMap<object, number>();
-  readonly #notAgain = new WeakSet<object>();
+  readonly #entry: URL;
+  readonly #idleSince = new WeakMap<Socket, number>();
+  readonly #closeAfterAnswer = new WeakSet<Socket>();
 
-  constructor() {
+  constructor(entry: URL) {
     super({ keepAlive: true });
+    this.#entry = entry;
   }
 
   /** Node asks this when the answer is in: whether to keep the connection. */
   override keepSocketAlive(socket: Socket): boolean {
-    if (this.#notAgain.has(socket)) return false;
+    if (this.#closeAfterAnswer.has(socket)) return false;
     this.#idleSince.set(socket, performance.now());
+    // It answers a boolean (Node's documentation); @types/node has void.
     return (super.keepSocketAlive as (socket: Socket) => boolean).call(this, socket);
   }
 
-  /** The connection is closed when the answer on it is in. */
-  closeAfterAnswer(socket: Socket): void {
-    this.#notAgain.add(socket);
-  }
-
-  /** Closes the connections that have been idle for too long: called right before each request. */
-  closeIdle(): void {
-    for (const socket of Object.values(this.freeSockets).flatMap((sockets) => sockets ?? [])) {
-      if (performance.now() - (this.#idleSince.get(socket) ?? 0) >= IDLE_MS) socket.destroy();
+  #closeIdle(): void {
+    const now = performance.now();
+    for (const socket of Object.values(this.freeSockets).flatMap((sockets) => (sockets ?? []) as Socket[])) {
+      if (now - (this.#idleSince.get(socket) ?? 0) >= IDLE_MS) socket.destroy();
     }
   }
-}
 
-/** One request to `entry`. */
-function roundTrip(connections: Connections, entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
-  connections.closeIdle();
-  return new Promise((resolve, reject) => {
-    const req = httpRequest(entry, { method, path, headers, agent: connections, ...(signal !== undefined && { signal }) }, (res) => {
-      if (body !== undefined && (res.statusCode ?? 0) >= 400) connections.closeAfterAnswer(res.socket);
-      const chunks: Buffer[] = [];
-      res.on("data", (c: Buffer) => chunks.push(c));
-      res.on("end", () => {
-        const out = new Headers();
-        for (let i = 0; i < res.rawHeaders.length; i += 2) out.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
-        resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? "", headers: out, bytes: Buffer.concat(chunks) });
+  /** One request and its answer. */
+  async roundTrip(method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+    // A whole turn of the event loop (the second one comes after a poll), so that a close that arrived while a test held
+    // the loop is seen before a connection is chosen.
+    await setImmediate();
+    await setImmediate();
+    this.#closeIdle();
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(this.#entry, { method, path, headers, agent: this, ...(signal !== undefined && { signal }) }, (res) => {
+        // The Worker refuses some requests before it reads their body (a 404, a 429), and workerd may then close the
+        // connection (issue #827). Which ones were read cannot be seen from here.
+        if (body !== undefined && (res.statusCode ?? 0) >= 400) this.#closeAfterAnswer.add(res.socket);
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          const out = new Headers();
+          for (let i = 0; i < res.rawHeaders.length; i += 2) out.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+          resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? "", headers: out, bytes: Buffer.concat(chunks) });
+        });
+        res.on("error", reject);
       });
-      res.on("error", reject);
+      req.on("error", reject);
+      req.end(body);
     });
-    req.on("error", reject);
-    req.end(body);
-  });
+  }
 }
 
 /** The body of `answer` without its content codings, as undici's fetch gives it; a body in a coding it does not know, as it came. */
@@ -689,7 +693,7 @@ async function toWorker(connections: Connections, entry: URL, input: string, ini
       "mf-disable-pretty-error": "true",
       ...(body !== undefined && { "content-length": String(body.length) }),
     };
-    const answer = await roundTrip(connections, entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const answer = await connections.roundTrip(method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
     const bytes = decoded(answer);
     const encoding = answer.headers.get("content-encoding");
     if (encoding !== null) {
@@ -744,7 +748,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
-  const connections = new Connections();
+  const connections = new Connections(url);
   /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
   const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
   let settings: TestSettings = {};
