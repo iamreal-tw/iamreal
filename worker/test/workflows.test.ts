@@ -19,6 +19,7 @@ import {
   ACTIONS,
   ANDROID_CACHES,
   ANDROID_SDK_PARTS,
+  APT_INSTALL_LIBCXX,
   BB_AMD64_LINUX_SHA256,
   CACHE_KEY_FILES,
   BROWSER_PATHS,
@@ -33,16 +34,20 @@ import {
   DEVICE_CORE_CACHES,
   EVERY_CHECK_PATHS,
   GRADLE_BUILD,
+  GRADLE_STEP_ENV,
+  GRADLE_CACHES_STEP,
   GRADLE_DISTRIBUTION_SHA256,
   GRADLE_RETRY_SCRIPT,
   GRADLE_VERSION,
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  PR_DESCRIPTION_RUN,
   REQUIRED_CHECKS,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
   UPLOAD_ANDROID_SCRIPTS,
+  WAIT_FOR_GITHUB,
   WORKFLOW_FILES,
   type Yaml,
   matchesPaths,
@@ -240,7 +245,7 @@ const CHANGES: Record<string, Change[]> = {
   "121 a job of checks.yml other than device-core and android without the check of bb": [replace(C, "\n  android:\n", "\n  android-2:\n")],
   "122 the android job running a Gradle that is not the wrapper": [replace(C, `run: ${GRADLE_BUILD}`, 'run: JAVA_HOME="$JAVA_HOME_17_X64" gradle build')],
   "123 the android job running the wrapper with something more": [replace(C, `run: ${GRADLE_BUILD}`, `run: ${GRADLE_BUILD} --init-script x.gradle`)],
-  "124 the android job running the wrapper of another directory": [replace(C, `        working-directory: android\n        run: ${GRADLE_BUILD}`, `        working-directory: web\n        run: ${GRADLE_BUILD}`)],
+  "124 the android job running the wrapper of another directory": [replace(C, "        working-directory: android\n        env:\n          GRADLE_CACHE_RESTORED:", "        working-directory: web\n        env:\n          GRADLE_CACHE_RESTORED:")],
   "125 one more step in the android job": [replace(C, "      - name: gradlew build\n", "      - run: sudo snap install zig\n      - name: gradlew build\n")],
   "126 the android job without the parameter files' script": [replace(C, "        working-directory: device-core\n        run: ./fetch-crs.sh", "        working-directory: device-core\n        run: curl -o vendor/crs/bn254_g2.dat https://example.com/g2.dat")],
   "127 the android job running the wrapper without the retry of gradle-retry.sh": [replace(C, `run: ${GRADLE_BUILD}`, 'run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon build')],
@@ -257,6 +262,14 @@ const CHANGES: Record<string, Change[]> = {
   "138 a secret in the env at the top of checks.yml, which a merge group's run would be given": [replace(C, '  WRANGLER_HIDE_BANNER: "true"\n', `  WRANGLER_HIDE_BANNER: "true"\n  T: ${SECRET}\n`)],
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
   "140 checks-ios.yml also on merge_group": [replace(I, "on:\n", `on:\n${MERGE_GROUP}`)],
+  // Downloads that fail (#825): apt-get and the runner's network are tried again, and Gradle is told whether its cache was restored.
+  "141 a job of checks.yml installing libc++ with one try of apt-get": [replace(C, `run: ${APT_INSTALL_LIBCXX}\n      - name: Install the Rust of rust-toolchain.toml\n`, "run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev\n      - name: Install the Rust of rust-toolchain.toml\n")],
+  "142 the android job not telling gradle-retry.sh whether Gradle's cache was restored": [replace(C, `        env:\n          GRADLE_CACHE_RESTORED: ${GRADLE_STEP_ENV.GRADLE_CACHE_RESTORED}\n`, "")],
+  "143 the android job telling gradle-retry.sh the cache was restored, whatever was": [replace(C, `GRADLE_CACHE_RESTORED: ${GRADLE_STEP_ENV.GRADLE_CACHE_RESTORED}\n`, 'GRADLE_CACHE_RESTORED: "true"\n')],
+  "144 the android job telling gradle-retry.sh about another cache": [replace(C, `        id: ${GRADLE_CACHES_STEP}\n        with:\n          path: ~/.gradle/caches\n`, "        with:\n          path: ~/.gradle/caches\n"), replace(C, "        with:\n          path: ~/.gradle/wrapper\n", `        id: ${GRADLE_CACHES_STEP}\n        with:\n          path: ~/.gradle/wrapper\n`)],
+  "145 an env on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        env:\n          RUSTFLAGS: -A warnings\n")],
+  "146 an id on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        id: fmt\n")],
+  "147 checks-ios.yml checking out before the runner reaches github.com": [replace(I, `      - name: Wait until the runner reaches github.com\n        run: ${WAIT_FOR_GITHUB}\n`, "")],
   // Skipping by path (#206): a required check runs through the changes job, always in the merge queue, and fails when that job fails.
   "200 a required check that does not go through the changes job": [replace(C, GO_HEAD, "  go:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n")],
   "201 a required check that does not need the changes job, whose result and output are then empty": [replace(C, GO_JOB, "  go:\n")],
@@ -1781,3 +1794,56 @@ for (const [name, { changes, problem }] of Object.entries(WATCH_CHANGES)) {
     );
   });
 }
+
+// The check that a description names a ticket (pr-description.yml, #826): what would let the description run as a
+// command, run on something else, or hold a secret or a write token is turned away; and the command itself.
+const PD = "pr-description.yml";
+const PD_JOBS_PROBLEM = /^pr-description\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
+const PD_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem: RegExp }>> = {
+  "pr-description 1 the description written into the command": {
+    changes: [replace(PD, "run: printf '%s' \"$PR_BODY\"", "run: printf '%s' \"${{ github.event.pull_request.body }}\"")],
+    problem: PD_JOBS_PROBLEM,
+  },
+  "pr-description 2 pull_request_target, which has secrets and a token that writes": {
+    changes: [replace(PD, "on:\n  pull_request:\n", "on:\n  pull_request_target:\n")],
+    problem: /^pr-description\.yml: not triggered by pull_request types/,
+  },
+  "pr-description 3 also on a push": {
+    changes: [replace(PD, "on:\n", "on:\n  push:\n    branches:\n      - main\n")],
+    problem: /^pr-description\.yml: not triggered by pull_request types/,
+  },
+  "pr-description 4 a token that can write": {
+    changes: [replace(PD, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
+    problem: /^pr-description\.yml: permissions is not exactly contents: read/,
+  },
+  "pr-description 5 a secret given to the check": {
+    changes: [replace(PD, "          MESSAGE:", `          TOKEN: ${SECRET}\n          MESSAGE:`)],
+    problem: /^the lines with "secrets" in them are/,
+  },
+  "pr-description 6 a failing check that does not fail the job": {
+    changes: [replace(PD, "      - name: The description names a ticket\n", "      - name: The description names a ticket\n        continue-on-error: true\n")],
+    problem: PD_JOBS_PROBLEM,
+  },
+  "pr-description 7 the pattern loosened to any word": {
+    changes: [replace(PD, "(closes|fixes|resolves|refs)", "(closes|fixes|resolves|refs|see)")],
+    problem: PD_JOBS_PROBLEM,
+  },
+};
+
+for (const [name, { changes, problem }] of Object.entries(PD_CHANGES)) {
+  test(`turned away: ${name}`, () => {
+    const files = realFiles();
+    for (const change of changes) change(files);
+    const problems = workflowProblems(files);
+    assert.ok(
+      problems.some((p) => problem.test(p)),
+      `no problem like ${problem}: ${JSON.stringify(problems)}`,
+    );
+  });
+}
+
+test("pr-description.yml's command passes a description that names a ticket and fails one that does not", () => {
+  const run = (body: string): number | null => spawnSync("bash", ["-c", PR_DESCRIPTION_RUN], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
+  for (const body of ["Closes #826", "x\n\nrefs #12\n", "FIXES: #3", "Resolves #9", "Fixes  #4"]) assert.equal(run(body), 0, body);
+  for (const body of ["", "no ticket", "Closes 826", "Disrefs #1", "see #826", "Closes #"]) assert.equal(run(body), 1, body);
+});

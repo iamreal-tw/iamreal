@@ -48,7 +48,7 @@ func threeRecords(t *testing.T) []byte {
 type allVerify struct{}
 
 func (allVerify) VerifyRecord(*verifier.Record) error { return nil }
-func (allVerify) VerifyBallot(*verifier.Ballot) error { return nil }
+func (allVerify) VerifyLike(*verifier.Like) error     { return nil }
 
 type everyRoot struct{}
 

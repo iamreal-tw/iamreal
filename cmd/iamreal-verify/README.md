@@ -2,7 +2,7 @@
 
 獨立驗證一份證明紀錄：整份證明紀錄是否成立、每一筆的結果、最後每張卡片和每個帳號的現況。預設直接從網路讀公布在 `https://data.iamreal.tw/` 的證明紀錄和清冊存檔（見「下載」）；也可以給一個紀錄檔案，或公布的紀錄目錄（每 1,000 筆一檔，加上每一檔的雜湊清單和指紋檔 `fingerprints.jsonl`）。讀紀錄目錄時，也拿後端公開的卡片狀態檔和自己算出來的每張卡片逐張比（見「卡片狀態檔」）；從 `-data` 讀時，再把後端公開的宣告總覽，和指令自己從證明紀錄寫出的宣告總覽逐行比對（見「宣告總覽」）。把 `verifier/`（驗證每一筆的證明）、`prooflog/`（紀錄規則）和 `crl/`（清冊存檔，回答樹根是否被承認）接起來。
 
-同一個指令也能重算一個月卡面票選的票數：給它那個月公布的全部選票和結果檔 `result.json`，驗證每一張票、重算票數，再和結果檔逐位元組比對（見「重算卡面票選的票數」）。
+同一個指令也能重算卡面的水啦：給它公布的水啦的紀錄和數字檔 `likes.json`，指令驗證每一行，重算每張卡面的兩個數字（喊過水啦的卡片數、最近 30 天內喊過的卡片數），再和數字檔逐位元組比對（見「重算卡面的水啦」）。
 
 ## 讓 AI 程式助理幫你驗證
 
@@ -86,26 +86,27 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -dat
 ```
 iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [-data <網址或目錄>] [選項]
 iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊存檔目錄> [選項] <紀錄檔案或紀錄目錄>
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month <YYYY-MM> [選項] -ballots <全部選票的目錄、網址或檔案>
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [選項] [-face <卡面的代號>] -likes <水啦的紀錄的目錄或網址>
 ```
 
-第三種重算卡面票選的票數，見「重算卡面票選的票數」。前兩種獨立驗證證明紀錄：第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
+第三種重算卡面的水啦，見「重算卡面的水啦」。前兩種獨立驗證證明紀錄：第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
 
 | 選項 | 預設 | 說明 |
 |---|---|---|
 | `-bb` | （必填） | `bb` 6.0.0 的路徑。版本不對就不執行 |
 | `-crs` | （必填） | 放 `bn254_g1.dat` 的目錄。SHA-256 不對就不執行 |
-| `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它。`-ballots` 時只從這裡讀清冊存檔（見「重算卡面票選的票數」） |
+| `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它。`-likes` 時只從這裡讀清冊存檔（見「重算卡面的水啦」） |
 | `-proof-log` | `production` | 照哪一份證明紀錄的表（接受的場合和平台）：`production`（正式的證明紀錄）或 `test`（測試的證明紀錄） |
 | `-timeout` | `30s` | 一次 `bb verify` 最多跑多久，超過算證明不通過 |
 | `-json` | 關 | 用 JSON 輸出 |
-| `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面）。`-ballots` 時沒給就讀 `-data` 的 `crl/`（見「重算卡面票選的票數」） |
+| `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面）。`-likes` 時沒給就讀 `-data` 的 `crl/`（見「重算卡面的水啦」） |
 | `-crl-trust-index` | 關 | 只讀索引，不拿清冊檔案重算（見下面） |
 | `-card-state` | （指紋檔最後一行的日期） | 拿哪一天的卡片狀態檔比，寫成 `YYYY-MM-DD`。只能和紀錄目錄或 `-data` 一起用（見「卡片狀態檔」） |
 | `-summary` | （指紋檔最後一行的日期） | 要比對哪一天的宣告總覽，寫成 `YYYY-MM-DD`。只能和 `-data` 一起用（見「宣告總覽」） |
-| `-ballots` | （無） | 重算卡面票選：一個月的全部選票，可以是公布的目錄（本機或網址）、一個檔案，或 `-`（從標準輸入讀）。給了它就不讀證明紀錄（見「重算卡面票選的票數」） |
-| `-month` | （和 `-ballots` 一起時必填） | 全部選票是哪一個月的，寫成 `YYYY-MM`，從 `2026-12` 到 `2049-12` |
-| `-result` | （目錄或網址裡的 `result.json`） | 和 `-ballots` 一起用：用來和重算結果比對的結果檔 |
+| `-likes` | （無） | 重算卡面的水啦：公布的水啦的紀錄所在的目錄（本機的目錄，或 `http://`、`https://` 的網址），裡面有數字檔 `likes.json` 和每張有水啦的卡面一個目錄。給了它就不讀證明紀錄（見「重算卡面的水啦」） |
+| `-face` | （數字檔列出的和有目錄的卡面，見「重算卡面的水啦」） | 和 `-likes` 一起用：只重算這張卡面的水啦，寫卡面的代號，例如 `blue-magpie`。指令只檢查代號的格式，不知道有哪些卡面 |
+| `-date` | （數字檔的 `date`） | 和 `-likes` 一起用：照哪一天重算，寫成 `YYYY-MM-DD` |
+| `-like-counts` | （目錄或網址裡的 `likes.json`） | 和 `-likes` 一起用：用來和重算結果比對的數字檔 |
 
 發證金鑰和接受的電路編在程式裡，沒有選項能換；清冊存檔裡的清冊也只用這兩把發證金鑰驗章。
 
@@ -163,56 +164,91 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month <YYYY-MM> [�
 
 **給紀錄檔案、沒給 `-crl-archive` 時**沒有任何樹根被承認：每一筆證明通過、題目沒用過的紀錄都會是 `root`，標準錯誤印一行提醒。
 
-## 重算卡面票選的票數
+## 重算卡面的水啦
 
-照規格，卡面票選每個月的全部選票在月份結束之後公布一次，同時公布一份結果檔 `result.json`（`spec/ballot.md`「The published ballot log」）。後端收票和公布全部選票的程式還沒有完成。全部選票公布在哪裡，規格沒有寫；取得那個月的目錄之後，照下面的方法重算。
+每張卡面有一份水啦的紀錄，列出後端收下的、持卡人對這張卡面喊的水啦。全部卡面的水啦的紀錄每天公布一次，同時公布一份數字檔 `likes.json`，寫出每張有水啦的卡面的兩個數字：喊過水啦的卡片數，和最近 30 天內喊過的卡片數（`spec/like.md`「The published like logs」「The like counts file」）。每天公布的是每一份水啦的紀錄的全部內容，不是只有新增的部分。水啦的紀錄和數字檔公布在 `https://data.iamreal.tw/likes/`，測試網站的水啦的紀錄和數字檔公布在 `https://test-data.iamreal.tw/likes/`（`docs/api/likes.md`「The like logs and the numbers」）。
 
-```
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -month 2026-12 -ballots <全部選票的目錄>
-```
+重算確認的是：拿到同樣的檔和日期，任何人都算出同樣的兩個數字，算進去的每一行都由一張有效的自然人憑證簽過。重算看不出後端有沒有漏收水啦；持卡人能在公布的紀錄裡找自己的那幾行（`spec/like.md`「Counting」）。
 
-- **讀什麼**：`-ballots` 給目錄（本機的目錄，或 `http://`、`https://` 的網址）時，讀同一個目錄裡的 `result.json`，並照檔名讀 `0000000000000000.jsonl`、`0000000000001000.jsonl`……直到下一個檔不在。也可以給一個檔案（或 `-`，從標準輸入讀），內容是全部選票的檔案接在一起；這時要比對的結果檔用 `-result` 給，沒給就不比對。
-- **哪一個月**：`-month` 必填。全部選票裡每一張票的場合字串，都必須是那個月的投票場合字串（`spec/scope.md`「Vote scopes」）。重算測試網站的全部選票時，加上 `-proof-log test`。
-- **清冊存檔**：每一張票的樹根，和證明紀錄裡的每一筆紀錄用同一條規則判斷是否被承認。給了 `-crl-archive` 時用那個目錄；沒給時，讀 `-data`（預設 `https://data.iamreal.tw/`）底下的 `crl/`，和獨立驗證證明紀錄時相同（見「下載」「清冊存檔：完整重算或只信索引」）。`-crl-archive` 和 `-data` 只能給一個。`-crl-trust-index` 照樣可以用。
-- **目錄的檢查**：除了最後一個檔，每個檔都恰好 1,000 行；最後一個檔是 1 到 1,000 行；檔名是這個檔之前的票數，寫成 16 位數字。有一個檔不符合時，目錄壞掉，代碼是 `directory`。讀本機的目錄時，還會列出目錄裡所有 `.jsonl` 檔：中間少了一個檔、或檔名不是前面的票數時，照檔名讀不到的那個檔也讓目錄壞掉。從網址讀時無法列出目錄，所以指令改為下載 `result.json` 檔案清單裡、照檔名沒有讀到的檔：下載得到時，目錄同樣壞掉。
-- **全部選票的檢查**：逐行檢查，第一個失敗的行號和代碼就是結果：`line` 是這一行的寫法不對（包括別的月份、別種場合字串的票），`order` 是這一行的匿名編號小於上一行的。壞掉時不重算，也不比對結果檔。
-- **每一張票**：照 `spec/ballot.md`「Verifying a ballot」依序檢查：證明成立（`proof`），樹根被承認（`root`），題目的日期在那個月裡（`month`）。第一項不通過的檢查，它的代碼就是這張票的代碼；無效的票不算票數。
-- **怎麼算票數**：每個匿名編號只算一次，算它在檔案裡最後一張有效的票。投過票的卡片數，是有一張以上有效票的匿名編號數。
-- **怎麼比對**：指令自己寫出結果檔，和公布的 `result.json` 逐位元組比對。不同時，逐項列出哪裡不同：場合字串（`scope_string`）、票的張數（`ballots`）、卡片數（`cards`）、每張卡面的票數、每個檔的 SHA-256，以及只出現在其中一邊的檔；結果檔讀不成 JSON 時，只印一行 `not a result file: …`。每一項都相同、只有寫法不同時，印出 `the same values, not written exactly as the template`。
-
-文字輸出（`testdata/ballots/` 的測試資料，`-proof-log test`）：
+公布的目錄裡有數字檔，和每張有水啦的卡面一個目錄，目錄的名稱是卡面的代號；沒有水啦的卡面沒有目錄，數字檔也不列。一張卡面的水啦的紀錄每 1,000 行切成一個檔，檔名是這個檔之前的行數，寫成 16 位數字：
 
 ```
-ballot log: valid
-vote scope: iamreal-test:faces-2026-12:0___
-ballots: 4
+likes.json
+blue-magpie/0000000000000000.jsonl
+blue-magpie/0000000000001000.jsonl
+leopard-cat/0000000000000000.jsonl
+```
 
-ballots:
-  1 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  blue-magpie  valid
-  2 1B75C14F946KD94S9HY2MADPE5573EY1CT1AWANPC6PVP0EDB4M0  leopard-cat  valid
-  3 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  leopard-cat  valid
-  4 50PCNVJKP4DP260ZXCH1SJRGJ5Q6QAKBDFFZS44CMVWAZZAS94J0  blue-magpie  invalid root
+### 下載一張卡面的水啦的紀錄
 
-faces:
-  leopard-cat  2
+指令可以自己下載。`-likes` 給公布的目錄的網址，`-face` 給卡面的代號時，水啦的紀錄只下載 `likes.json` 和那張卡面的目錄裡的檔；清冊存檔照樣從 `-data` 的 `crl/` 下載（見下面「清冊存檔」），用 `-crl-archive` 給本機的存檔就不下載：
+
+```
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -face blue-magpie -likes https://data.iamreal.tw/likes/
+```
+
+也可以自己下載 `likes.json` 和那張卡面的目錄裡的每個檔，照上面的排法放在同一個本機的目錄，再把 `-likes` 指向那個目錄，並給 `-face`。不給 `-face` 時，指令重算這些卡面的水啦：數字檔列出的每一張卡面，以及本機的目錄裡有以它的代號為名稱的目錄的每一張卡面；數字檔列出、但目錄裡沒有的卡面當作沒有水啦，和數字檔比對會不同。重算測試網站的水啦時，加上 `-proof-log test`，清冊存檔也改從測試網站的資料網域下載：
+
+```
+iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/ -likes https://test-data.iamreal.tw/likes/
+```
+
+檔名每天都相同，後端先寫每張卡面的檔，最後才寫 `likes.json`。下載時剛好碰到後端在公布（台灣時間零點過後），或前一次公布中斷、還沒重做成功，會下載到新的水啦的紀錄和前一次公布的 `likes.json`，重算的結果就和數字檔不同。每個檔最多被快取 60 秒，所以剛公布完時，下載到的檔也可能有些是新的內容，有些還是舊的內容；這時指令也可能回報一張卡面的水啦的紀錄壞掉（`order` 或 `directory`）。遇到這些情況時，請先看 `likes.json` 的 `date`：
+
+- 是今天（台灣的日期）：過幾分鐘再下載一次。重算的結果仍然不同，或仍然回報壞掉，表示公布的檔可能有問題。
+- 還不是今天：後端今天還沒公布成功。後端失敗後 1 分鐘重試，連續失敗時間隔加倍，最長每小時一次；等 `date` 換成今天的日期再重算。`date` 超過一天沒有換，表示公布停了，請開 issue 告訴我們。
+
+### 指令怎麼重算
+
+- **讀什麼**：`-likes` 給的目錄裡的 `likes.json`，和每張卡面的目錄裡的 `0000000000000000.jsonl`、`0000000000001000.jsonl`……，照檔名讀到下一個檔不在為止。要比對的數字檔也可以另外用 `-like-counts` 給。數字檔列出、但沒有目錄的卡面，當作沒有任何水啦。從網址讀時無法列出目錄，所以不給 `-face` 時，指令只重算數字檔列出的卡面。
+- **哪一天**：兩個數字都照同一個日期算。沒給 `-date` 時，用數字檔的 `date`。給了和數字檔不同的日期時，數字檔一定和重算的結果不同。
+- **清冊存檔**：每一行的樹根，和證明紀錄裡的每一筆紀錄用同一條規則判斷是否被承認。給了 `-crl-archive` 時用那個目錄；沒給時，讀 `-data`（預設 `https://data.iamreal.tw/`）底下的 `crl/`，和獨立驗證證明紀錄時相同（見「下載」「清冊存檔：完整重算或只信索引」）。`-crl-archive` 和 `-data` 只能給一個。`-crl-trust-index` 照樣可以用。
+- **目錄的檢查**：檔名從 `0000000000000000.jsonl` 起，每個檔的檔名都是這個檔之前的行數，中間不能缺檔；除了最後一個檔，每個檔都恰好 1,000 行，最後一個位元組是換行，一行不會切在兩個檔之間；最後一個檔是 1 到 1,000 行。有一個檔不符合時，那張卡面的目錄壞掉，代碼是 `directory`。本機有那張卡面的目錄、裡面卻沒有任何 `.jsonl` 檔時，目錄同樣壞掉：沒有水啦的卡面沒有目錄。讀本機的目錄時，指令也列出目錄裡所有的 `.jsonl` 檔，照檔名讀不到的檔同樣會讓目錄壞掉。從網址讀時，指令改為下載數字檔列出、照檔名沒有讀到的檔，下載得到時，目錄同樣壞掉。
+- **水啦的紀錄的檢查**：逐行檢查，第一個失敗的行號和代碼就是結果：`line` 是這一行的寫法不對（包括別張卡面的行，以及和 `-proof-log` 不是同一種的行：重算正式的水啦時出現測試的行，或反過來），`order` 是這一行的匿名編號小於上一行的。同一個匿名編號的幾行排在一起，彼此的先後不檢查。壞掉的水啦的紀錄不重算，有一份壞掉時也不比對數字檔。
+- **每一行**：照 `spec/like.md`「Verifying a like」依序檢查：證明成立（`proof`），樹根被承認（`root`）。第一項不通過的檢查，它的代碼就是這一行的代碼。無效的行不算進數字。
+- **怎麼算兩個數字**：喊過的卡片數，是有效的行裡不同的匿名編號的個數。最近 30 天內喊過的卡片數，是有效的行裡，題目的日期在重算的日期往前第 29 天或更晚的匿名編號數；日期在重算的日期之後的行也算。同一個匿名編號喊過幾次，在兩個數字裡都只算一次。
+- **怎麼比對**：沒給 `-face` 時，指令自己寫出整份數字檔，和公布的數字檔逐位元組比對。給了 `-face` 時，只比對數字檔的日期、`days`，以及數字檔裡那張卡面的一段，是否和指令寫出的逐位元組相同；那張卡面沒有任何水啦時，數字檔不應該列出它。指令不知道有哪些卡面：代號打錯、但格式正確時，會當成沒有任何水啦的卡面，數字檔沒列它就算相同。不同時，逐項列出哪裡不同：日期（`date`）、`days`、每張卡面的行數（`likes`）、喊過的卡片數（`cards`）、最近 30 天內喊過的卡片數（`recent`）、每個檔的 SHA-256，以及只出現在其中一邊的卡面或檔；數字檔讀不成 JSON 時，只印一行 `not a like counts file: …`。每一項都相同、只有寫法不同時，印出 `the same values, not written exactly as the template`。
+
+文字輸出（`testdata/likes/` 的測試資料，`-proof-log test`）：
+
+```
+date: 2027-01-12
+recent since: 2026-12-14
+like logs: 2
+
+blue-magpie: valid
+like scope: iamreal-test:like-blue-magpie:0
+likes: 4
+  1 1W20BSZKJPSGC7NW39VD6Z11KG94HBEZNGRVEVVJYQP9RV4MR4GG  2026-12-25  invalid root
+  2 1W20BSZKJPSGC7NW39VD6Z11KG94HBEZNGRVEVVJYQP9RV4MR4GG  2026-12-20  valid
+  3 DKZ47P1T28GN38636M2XY36MJV9A0P5WR7MKH3Y2PA9AD9AA18J0  2026-12-10  valid
+  4 DKZ47P1T28GN38636M2XY36MJV9A0P5WR7MKH3Y2PA9AD9AA18J0  2026-12-12  valid
 cards: 2
+recent: 1
 
-result.json: the same as the count
+leopard-cat: valid
+like scope: iamreal-test:like-leopard-cat:0
+likes: 1
+  1 KWAV14KD1ZFW0RG8RM9PDWC3YA6G5KMRK7AC6303HW08BH4N4G00  2026-12-20  valid
+cards: 1
+recent: 1
+
+likes.json: the same as the count
 ```
 
-每一張票一行：行號、匿名編號、卡面的代號、`valid` 或 `invalid` 和代碼（有說明時加在括號裡）。接著列出每張卡面的票數（沒有票的卡面不列）和投過票的卡片數，最後一行是比對的結果：`the same as the count`、`differs from the count`（下面逐行列出不同的地方）、`missing`（目錄裡沒有 `result.json`），或 `none given, nothing compared`（給檔案、沒給 `-result`）。全部選票壞掉、又有結果檔時，這一行是 `not compared: the ballot log is broken`。`-ballots` 給目錄、沒給 `-result` 時，這一行開頭是 `result.json:`；其他情況開頭是 `result file:`。全部選票壞掉時，第一行是 `ballot log: broken at line 2: order (…)`；目錄裡多出照檔名讀不到的檔時，沒有行號。
+第一段是重算的日期、最近 30 天從哪一天算起，和重算了幾張卡面。接著每張卡面一段，照場合字串排：開頭是 `valid`、場合字串和行數，然後每一行的行號、匿名編號、日期、`valid` 或 `invalid` 和代碼（有說明時加在括號裡），然後是喊過的卡片數（`cards`）和最近 30 天內喊過的卡片數（`recent`）。水啦的紀錄壞掉時，那張卡面只有一行，例如 `blue-magpie: broken at line 2: order (…)`。最後一行是比對的結果：`the same as the count`、`differs from the count`（下面逐行列出不同的地方）、`missing`（目錄裡沒有 `likes.json`）或 `not compared: a like log is broken`。沒給 `-like-counts` 時，這一行開頭是 `likes.json:`；給了時開頭是 `like counts file:`。
 
-`-json` 輸出 `{"valid": true, "scope_string": …, "results": [...], "count": {"cards": …, "faces": [...]}, "result_file": …, "compared": {...}}`：`results` 每一張票是 `line`、`scoped_id`、`face`、`valid`，無效的票另外加上 `reason`；`count` 的形狀和 `spec/vectors/ballot.json` 的 `count` 相同；`result_file` 是指令自己寫出的結果檔；有比對時，`compared` 是 `name`、`same` 和不同的地方 `differences`。壞掉時是 `{"valid": false, "line": 2, "code": "order", "scope_string": …}`。
+`-json` 輸出 `{"date": …, "days": 30, "faces": [...], "like_counts_file": …, "compared": {...}}`：`faces` 每張卡面是 `face`、`scope_string`、`valid`，有效的卡面另外有 `likes`、`results`、`cards`、`recent`，`results` 每一行是 `line`、`scoped_id`、`date`、`valid`，無效的行另外加上 `reason`；壞掉的卡面是 `"valid": false, "line": 2, "code": "order"`。`like_counts_file` 是指令自己寫出的數字檔，只在沒給 `-face` 而且有比對時出現；有比對時，`compared` 是 `name`、`same` 和不同的地方 `differences`。
 
 結束碼：
 
 | 碼 | 意思 |
 |---|---|
-| 0 | 全部選票和目錄都沒有壞掉，而且結果檔和重算的結果逐位元組相同（給檔案、沒給 `-result` 時不比對） |
-| 1 | 全部選票或目錄壞掉、結果檔和重算的結果不同、目錄裡沒有 `result.json`，或完整重算時清冊存檔的索引和清冊檔案不同 |
-| 2 | 沒辦法檢查（選項錯誤，例如沒給 `-month`、和 `-ballots` 一起給了紀錄檔案、`-card-state` 或 `-summary`、同時給了 `-crl-archive` 和 `-data`；讀不到檔案；`bb` 或通用參數不對；驗證器出錯） |
+| 0 | 每一份水啦的紀錄和目錄都沒有壞掉，而且數字檔和重算的結果相同 |
+| 1 | 有一份水啦的紀錄或目錄壞掉、數字檔和重算的結果不同、目錄裡沒有 `likes.json`，或完整重算時清冊存檔的索引和清冊檔案不同 |
+| 2 | 沒辦法檢查（選項錯誤，例如 `-face` 不合卡面代號的格式、`-likes` 不是目錄或網址、和 `-likes` 一起給了紀錄檔案、`-card-state` 或 `-summary`、同時給了 `-crl-archive` 和 `-data`；沒有 `likes.json` 又沒給 `-date`；讀不到檔案；`bb` 或通用參數不對；驗證器出錯） |
 
-無效的票不會讓結束碼變成 1：無效的票本來就留在全部選票裡，不算票數；結果檔照樣要和重算的結果相同。
+無效的行不會讓結束碼變成 1：無效的行本來就留在水啦的紀錄裡，不算進數字；數字檔照樣要和重算的結果相同。
 
 ## 輸出
 
@@ -250,7 +286,7 @@ scope iamreal-test:public:0__________
 
 ## 結束碼
 
-下表是獨立驗證證明紀錄時的結束碼；重算卡面票選的票數時的結束碼見「重算卡面票選的票數」。
+下表是獨立驗證證明紀錄時的結束碼；重算卡面的水啦時的結束碼見「重算卡面的水啦」。
 
 | 碼 | 意思 |
 |---|---|
@@ -277,8 +313,8 @@ IAMREAL_BB=/path/to/bb go test -tags iamrealtest ./cmd/iamreal-verify   # 加上
 - `summary_test.go`：`-data` 給 5 筆的假資料網域（指紋檔兩行：前一天 3 筆、最後一天 5 筆），宣告總覽用 `prooflog/` 從同樣的紀錄寫出，一張卡片一行。有日期的那一份和 `latest.jsonl` 都相同時通過，各印一行，標準輸出和沒有宣告總覽時相同；有日期的那一份改了一個字元、少了一行（中間的、最後的）、多了一行、最後一行沒有 LF 時不通過（結束碼 1），指出第一個不同的行號，一邊沒有那一行時說是哪一邊，並印出兩邊的那一行，沒有 LF 的那一行另外註明。`latest.jsonl` 還是前一天的宣告總覽、或不在時不比、不因此不通過，印出它是哪一天的；`latest.jsonl` 改了一個字元（不論是當天的還是前一天的宣告總覽改的）時不通過，指出第 1 行；那一天沒有宣告總覽、或用 `-summary` 指定前一天時不讀 `latest.jsonl`。`-summary` 指定前一天（3 筆）時比對那一天的宣告總覽；把 5 筆的宣告總覽當成 3 筆的宣告總覽時，第 4 行不同。預設的那一天沒有宣告總覽、指定的日期在指紋檔沒有那一行（不讀那個檔）、指紋檔同一天有兩行（不讀那個檔）、指紋檔那一行說 7 筆而證明紀錄只有 5 筆時不比、不因此不通過。指定的那天沒有宣告總覽、日期不存在、和紀錄目錄一起給時結束碼 2；給紀錄目錄、沒給 `-summary` 時不比。從網址讀時照檔名問到那一天的宣告總覽和 `latest.jsonl`。
 - `e2e_test.go`：同樣的案例，換成真的驗證器和 `bb`（每一筆的種類見 `testdata/README.md`）。測試的證明是用拋棄式的發證金鑰做的，要經由 `verifier.NewWithIssuers` 注入，這個函式只在建置標籤 `iamrealtest` 下存在（見 `verifier/README.md`「發證金鑰和測試金鑰」），所以要加 `-tags iamrealtest`；沒設 `IAMREAL_BB` 時跳過。另外確認用編進程式的發證金鑰時，三筆都是 `proof`。
 
-- `ballots_test.go`：重算卡面票選。三張卡片、五張票的全部選票（兩張卡片各改票一次），證明是只對它自己那張票成立的替代品，所以改了卡面的票會變成 `proof`。目錄和結果檔都對時結束碼 0，給檔案加 `-result` 時輸出相同，只有最後一行開頭是 `result file:`；改掉一張票、刪掉一行、調換同一個匿名編號的兩張票、檔案沒有照匿名編號排序，各自被指出，結束碼 1。`spec/vectors/ballot.json` 的 `generated_ballot_log`（2,001 張票、三個檔）和它的結果檔：照檔名讀三個檔、結果相同；少了中間的檔、檔名不對、第一個檔只有 999 行、空檔時是 `directory`，從本機的 HTTP 伺服器讀時結果相同，少了中間的檔也一樣是 `directory`；目錄裡沒有 `result.json` 時結束碼 1；沒有任何票時結束碼 0。另外測 JSON 的輸出、選項的錯誤，以及沒給 `-crl-archive` 時讀 `-data` 的 `crl/`。
-- `ballots_e2e_test.go`：`testdata/ballots/` 的全部選票，用真的驗證器和 `bb`（每一張票見 `testdata/README.md`），和 `e2e_test.go` 一樣要加 `-tags iamrealtest`，沒設 `IAMREAL_BB` 時跳過。結果檔相同；改掉一張票的卡面時那一張變成 `proof`，指出 `blue-magpie` 的票數不同；刪掉一行、調換同一個匿名編號的兩張票、沒有照匿名編號排序，也各自被指出；用編進程式的發證金鑰時，四張都是 `proof`。
+- `likes_test.go`：重算卡面的水啦。兩張卡面：`blue-magpie` 三張卡片、四行（一張卡片喊了兩次），`leopard-cat` 一行；證明是只對它自己那一行成立的替代品，所以改了日期的行會變成 `proof`。目錄和數字檔都對時結束碼 0；只放 `likes.json` 和一張卡面的目錄、加上 `-face` 時也是；用 `-like-counts` 給數字檔時輸出相同，只有最後一行開頭是 `like counts file:`；`-date` 給別的日期時，指出日期和最近 30 天的數字不同。改掉一行、刪掉一行、調換同一個匿名編號的兩行、沒有照匿名編號排序，不論有沒有 `-face`，都各自被指出，結束碼 1。數字檔列出、但沒有目錄的卡面，和有目錄、但數字檔沒列的卡面，各自被指出；數字檔沒列、也沒有目錄的卡面，用 `-face` 重算時結束碼 0；不是卡面的代號的目錄不讀，在標準錯誤印一行。`spec/vectors/like.json` 的 `generated_like_log`（2,001 行、三個檔）和它的數字檔：照檔名讀三個檔、結果相同；少了中間的檔、檔名不對、第一個檔只有 999 行、空檔時是 `directory`；從本機的 HTTP 伺服器讀時結果相同（有沒有 `-face` 都一樣），少了中間的檔也一樣是 `directory`；目錄裡沒有 `likes.json` 時結束碼 1，沒有 `likes.json` 又沒給 `-date` 時結束碼 2；沒有任何水啦時結束碼 0。另外測 JSON 的輸出、選項的錯誤、測試的水啦的紀錄用 `-proof-log test` 讀（不加時那一行是 `line`），以及沒給 `-crl-archive` 時讀 `-data` 的 `crl/`。
+- `likes_e2e_test.go`：`testdata/likes/` 的水啦的紀錄，用真的驗證器和 `bb`（每一行見 `testdata/README.md`），和 `e2e_test.go` 一樣要加 `-tags iamrealtest`，沒設 `IAMREAL_BB` 時跳過。數字檔相同；只放一張卡面的目錄、加上 `-face` 時也相同。改掉一行的日期時那一行變成 `proof`，指出兩個數字不同；刪掉一行、調換同一個匿名編號的兩行、沒有照匿名編號排序，也各自被指出；用編進程式的發證金鑰時，五行都是 `proof`。
 
 ### 只在測試建置裡的選項 `-test-issuers`
 

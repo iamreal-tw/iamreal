@@ -5,15 +5,16 @@
 // test/likes-real.test.ts has real proofs, and with them what only a real
 // card shows: that one card's scoped IDs in two like scopes differ.
 //
-// What the back end keeps of a like is pinned exactly, in the table of likes
-// and in the connection log: a column or a key more is a failure.
+// What the back end keeps of a like is pinned exactly: the row of the table
+// of likes, where a column more is a failure, and nothing in the connection
+// log.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { readLikeLine } from "iamreal-protocol/like.ts";
 import { likeScopeOf } from "iamreal-protocol/like-scope.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { BAD_PROOF, GOOD_PROOF, TEST_SCOPE, UNVERIFIABLE_PROOF, cardState, checkProofLog, circuitOf, freshProofLog, newCard, publishCrl, sub, submit, tw } from "./records.ts";
+import { BAD_PROOF, GOOD_PROOF, type LikeBody, TEST_SCOPE, UNVERIFIABLE_PROOF, cardState, checkProofLog, circuitOf, freshProofLog, likeBody, newCard, publishCrl, sub, submit, tw } from "./records.ts";
 
 const BLUE = likeScopeOf("test", "blue-magpie");
 const LEOPARD = likeScopeOf("test", "leopard-cat");
@@ -51,17 +52,6 @@ async function december(settings: Parameters<typeof freshProofLog>[1] = {}): Pro
 }
 beforeEach(() => december());
 
-/** The body of `POST /api/v1/likes` (docs/api/likes.md). */
-interface LikeBody {
-  readonly scope_string: string;
-  readonly scoped_id: string;
-  readonly challenge: string;
-  readonly issuer: string;
-  readonly smt_root: string;
-  readonly circuit: string;
-  readonly proof: string;
-}
-
 interface Sent {
   readonly status: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,7 +67,7 @@ const send = (l: LikeBody, more: Record<string, unknown> = {}): Promise<Sent> =>
 
 /** A like of the face of `scope` under the scoped ID `card`, with a new challenge. */
 async function like(card: string, scope: string, more: Partial<LikeBody> = {}): Promise<LikeBody> {
-  return { scope_string: scope, scoped_id: card, challenge: await worker.issueChallenge(), issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF, ...more };
+  return { ...(await likeBody(worker, card, scope, root)), ...more };
 }
 
 /** A like that is kept is answered `201` and an empty object, the first of its card and any later one alike. */
@@ -236,7 +226,8 @@ describe("a like is refused, each with its own code, and nothing is kept", () =>
     const l = await like(newCard(), BLUE, { proof: BAD_PROOF });
     await wantRefused(l, 400, "proof");
     assert.deepEqual(await submit(worker, { ...(await sub(worker, newCard(), root, "threads:bob")), challenge: l.challenge }), { status: 400, body: { error: "challenge_used" } });
-    const found = await entries(3);
+    // The two card proofs' entries, and none of the like or of the record refused for the like's challenge.
+    const found = await entries(2);
     assert.ok(!found.some((f) => f.text.includes(l.challenge)), "no entry holds the like's challenge");
     await wantKept({ ...l, proof: GOOD_PROOF });
   });
@@ -374,80 +365,45 @@ describe("the proof log knows nothing of a like", () => {
     const lines = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).split("\n").slice(0, -1).map((l) => JSON.parse(l) as { date: string; count: number; fingerprint: string });
     assert.deepEqual(lines.map((l) => [l.date, l.count]), [["2026-12-11", 1], ["2026-12-12", 1]]);
     assert.equal(lines[1]!.fingerprint, lines[0]!.fingerprint);
-    // No file of the public data holds a like: this build publishes no like log.
-    for (const file of await worker.files()) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
+    // The likes are in the like logs that were published at the same time, and in no other file of the public data.
+    const files = await worker.files();
+    assert.equal(files.filter((f) => f.key.startsWith("likes/")).length, 3);
+    for (const file of files.filter((f) => !f.key.startsWith("likes/"))) assert.ok(!new TextDecoder().decode(file.bytes).includes(":like-"), file.key);
   });
 });
 
-describe("the connection log of a like (ADR-0022, ADR-0042)", () => {
-  const KEPT_KEYS = ["request_id", "time", "result", "ip", "country", "asn"];
-  const REFUSED_KEYS = ["request_id", "time", "result", "error", "ip", "country", "asn"];
-
-  test("a like that is kept: the request ID, the time, 201, where it came from, and no other key; no scoped ID, face ID, scope string or challenge", async () => {
-    const l = await like(newCard(), BLUE);
-    const sent = await send(l);
-    assert.equal(sent.status, 201);
-    const [object] = await entries(1);
-    assert.deepEqual(Object.keys(object!.entry), KEPT_KEYS);
-    assert.deepEqual([object!.entry.request_id, object!.entry.time, object!.entry.result, object!.entry.ip], [sent.requestId, tw("2026-12-10", "12:00:00").toISOString(), 201, IP]);
-    for (const part of [l.scoped_id, "blue-magpie", l.scope_string, "like-", l.challenge, l.smt_root, "device"]) assert.ok(!object!.text.includes(part), part);
-    assert.equal(object!.key, `connection/2026-12-10/${object!.entry.time as string}-${sent.requestId}.json`);
-  });
-
-  test("a like that was counted and not kept: the same and the error code; no body", async () => {
-    const card = newCard();
-    await wantKept(await like(card, LEOPARD));
-    await entries(1);
-    await worker.emptyConnectionLog();
-    const cases: [LikeBody, string][] = [
-      [await like(card, BLUE, { proof: BAD_PROOF }), "proof"],
-      [await like(card, BLUE, { smt_root: "0".repeat(63) + "1" }), "root"],
-      [await like(card, BLUE, { proof: UNVERIFIABLE_PROOF }), "internal"],
-    ];
-    for (const [l] of cases) await send(l);
-    const found = await entries(3);
-    for (const [l, code] of cases) {
-      const object = found.find((f) => f.entry.error === code)!;
-      assert.ok(object !== undefined, code);
-      assert.deepEqual(Object.keys(object.entry), REFUSED_KEYS, code);
-      assert.deepEqual([object.entry.error, object.entry.ip], [code, IP]);
-      for (const part of [l.scoped_id, "blue-magpie", "like-", l.challenge, l.smt_root, "device", "body"]) assert.ok(!object.text.includes(part), `${code}: ${part}`);
-      assert.ok(object.text.length < 300, `${code}: ${object.text.length} bytes`);
-    }
-  });
-
-  test("a second like of a face that is over the day's limit: its entry says `daily_limit`, and not of which face or which card", async () => {
-    await december({ likeDailyLimit: "1" });
-    const card = newCard();
-    await wantKept(await like(card, BLUE));
-    await entries(1);
-    await worker.emptyConnectionLog();
-    const l = await like(card, BLUE);
-    await wantRefused(l, 400, "daily_limit");
-    const [object] = await entries(1);
-    assert.deepEqual(Object.keys(object!.entry), REFUSED_KEYS);
-    for (const part of [l.scoped_id, "blue-magpie", "like-", l.challenge]) assert.ok(!object!.text.includes(part), part);
-  });
-
-  test("a card's likes of two faces, and a later like of the first: the entries have the same keys and no word in common but where they came from", async () => {
+describe("the connection log holds nothing of a like (ADR-0022, ADR-0042)", () => {
+  test("likes that are kept, of two faces and of the next date: the connection log has no object more than before", async () => {
+    // An entry of a card proof from the same address, to see that the log is being written at all.
+    assert.equal((await submit(worker, await sub(worker, newCard(), root, "threads:alice"))).status, 201);
+    const before = await entries(1);
     const card = newCard();
     await wantKept(await like(card, BLUE));
     await worker.setClock(tw("2026-12-10", "12:01:00"));
     await wantKept(await like(card, LEOPARD));
     await worker.setClock(tw("2026-12-11", "12:02:00"));
     await wantKept(await like(card, BLUE));
-    const found = await entries(3);
-    for (const object of found) {
-      assert.deepEqual(Object.keys(object.entry), KEPT_KEYS);
-      assert.deepEqual({ ...object.entry, request_id: 0, time: 0 }, { ...found[0]!.entry, request_id: 0, time: 0 });
-    }
+    assert.equal((await worker.proofLog.likes()).length, 3);
+    assert.deepEqual(await entries(1), before);
   });
 
-  test("a like the object did not count leaves no entry: malformed, another scope, an unlisted face, a challenge that is unknown or used", async () => {
+  test("likes that were counted and not kept (`proof`, `root`, `internal`, `daily_limit`, `challenge_attempts`): no object, so no body either", async () => {
+    await december({ likeDailyLimit: "1" });
+    const card = newCard();
+    await wantKept(await like(card, LEOPARD));
+    await wantRefused(await like(card, LEOPARD), 400, "daily_limit");
+    const bad = await like(card, BLUE, { proof: BAD_PROOF });
+    for (let i = 0; i < 5; i++) await wantRefused(bad, 400, "proof");
+    await wantRefused(bad, 400, "challenge_attempts");
+    await wantRefused(await like(card, BLUE, { smt_root: "0".repeat(63) + "1" }), 400, "root");
+    const failed = await send(await like(card, BLUE, { proof: UNVERIFIABLE_PROOF }));
+    assert.deepEqual([failed.status, failed.body], [500, { error: "internal" }]);
+    await entries(0);
+  });
+
+  test("likes the object did not count: no object", async () => {
     const kept = await like(newCard(), BLUE);
     await wantKept(kept);
-    await entries(1);
-    await worker.emptyConnectionLog();
     const l = await like(newCard(), BLUE);
     await sendText("{");
     await send(l, { device_id: "0123456789abcdef0123456789abcdef" });
@@ -458,20 +414,28 @@ describe("the connection log of a like (ADR-0022, ADR-0042)", () => {
     await entries(0);
   });
 
-  test("the bucket takes no write: the like is kept and answered all the same", async () => {
+  test("the bucket takes no write: nothing is asked of it for a like, which is kept and answered all the same", async () => {
+    const lines = worker.logLines().length;
     await worker.failConnectionLog(true);
     await wantKept(await like(newCard(), BLUE));
     await worker.failConnectionLog(false);
     await entries(0);
-    assert.ok(worker.logLines().some((l) => l.includes("connection_log_not_written")));
+    assert.ok(!worker.logLines().slice(lines).some((l) => l.includes("connection_log_not_written")));
   });
 
-  test("the live log has no line for a like, kept or refused", async () => {
+  test("the live log has no line for a like, kept or refused; one where the server itself failed has a line with the request ID, the path and the step, and nothing of the like or of where it came from", async () => {
     const lines = worker.logLines().length;
     await wantKept(await like(newCard(), BLUE));
     await wantRefused(await like(newCard(), BLUE, { proof: BAD_PROOF }), 400, "proof");
     await wantRefused(await like(newCard(), GONE), 400, "face_unlisted");
-    await entries(2);
+    await entries(0);
     assert.deepEqual(worker.logLines().slice(lines).filter((l) => !l.includes("alarm")), []);
+    const l = await like(newCard(), BLUE, { proof: UNVERIFIABLE_PROOF });
+    const failed = await send(l);
+    assert.equal(failed.status, 500);
+    const [line, ...more] = worker.logLines().slice(lines).filter((x) => !x.includes("alarm"));
+    assert.deepEqual(more, []);
+    assert.deepEqual(JSON.parse(line!.slice(line!.indexOf("{"))), { event: "internal_error", id: failed.requestId, endpoint: "/api/v1/likes", where: "verifier", error: "EngineError" });
+    for (const part of [IP, l.scoped_id, l.challenge, "blue-magpie"]) assert.ok(!line!.includes(part), part);
   });
 });

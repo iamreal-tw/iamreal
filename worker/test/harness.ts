@@ -4,9 +4,10 @@
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
 import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type Server, createServer } from "node:http";
+import { type Server, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "../src/circuits.ts";
@@ -148,7 +149,7 @@ interface Bucket {
 }
 
 export interface TestWorker {
-  /** Where the Worker listens; for requests that must go over a real socket. */
+  /** Where the Worker listens: the address the requests of `fetch` are sent to. */
   readonly url: URL;
   readonly moica: FakeMoica;
   /** Sends the Worker an HTTP request. A relative address is the Worker's own. */
@@ -509,6 +510,8 @@ export interface TestWorker {
      * object starts again.
      */
     setBucketFault(fault: BucketFault): Promise<void>;
+    /** Returns once a write is waiting in the fault "put waits" (test build, `GET /__test/proof-log/bucket-fault`); throws after 20 seconds. */
+    untilWriteWaits(): Promise<void>;
   };
   close(): Promise<void>;
 }
@@ -568,6 +571,119 @@ export function withRateLimits(config: string, limits: Readonly<Partial<Record<R
   return out;
 }
 
+/** Headers node:http writes itself for the request it sends (miniflare drops the same ones from a request). */
+const HEADERS_NODE_WRITES = new Set(["connection", "keep-alive", "transfer-encoding", "content-length", "host", "expect"]);
+/** The content codings undici's fetch decodes, as miniflare's `dispatchFetch` gets bodies back. */
+const DECODERS: Readonly<Record<string, (bytes: Buffer) => Buffer>> = {
+  gzip: zlib.gunzipSync,
+  "x-gzip": zlib.gunzipSync,
+  deflate: zlib.inflateSync,
+  br: zlib.brotliDecompressSync,
+  ...("zstdDecompressSync" in zlib && { zstd: (zlib as unknown as { zstdDecompressSync: (bytes: Buffer) => Buffer }).zstdDecompressSync }),
+};
+/** The statuses whose response has no body (Fetch). */
+const NULL_BODY = new Set([204, 205, 304]);
+/** How many redirects fetch follows. */
+const REDIRECTS = 20;
+
+/** What came back on the connection: the body as workerd sent it. */
+interface WorkerAnswer {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Headers;
+  readonly bytes: Buffer;
+}
+
+/** One request to `entry`, on a connection of its own that is closed when the answer is in: the agent of `agent: false` keeps none. */
+function roundTrip(entry: URL, method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(entry, { method, path, headers, agent: false, ...(signal !== undefined && { signal }) }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => {
+        const out = new Headers();
+        for (let i = 0; i < res.rawHeaders.length; i += 2) out.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+        resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? "", headers: out, bytes: Buffer.concat(chunks) });
+      });
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+/** The body of `answer` without its content codings, as undici's fetch gives it; a body in a coding it does not know, as it came. */
+function decoded(answer: WorkerAnswer): Buffer {
+  const codings = (answer.headers.get("content-encoding") ?? "").split(",").map((c) => c.trim().toLowerCase()).filter((c) => c !== "");
+  if (answer.bytes.length === 0 || codings.some((c) => DECODERS[c] === undefined)) return answer.bytes;
+  return codings.reduceRight((bytes, c) => DECODERS[c]!(bytes), answer.bytes);
+}
+
+/**
+ * A request to the Worker the test harness started at `entry`, on a connection of its own, as android/test/card-proof.ts
+ * does (#782). Not wrangler's `server.fetch`: miniflare sends it on a kept-alive connection from a pool of its own,
+ * and when workerd has closed that connection the request fails with "fetch failed" (issue #809, as in #735); the pool
+ * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
+ *
+ * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
+ * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is
+ * thrown here, as miniflare does; a redirect to the same origin is followed as fetch follows one, and one to another
+ * origin, which would leave the local workerd, is thrown.
+ */
+async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+  const first = new Request(new URL(input, entry), init);
+  let target = new URL(first.url);
+  let method = first.method;
+  let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
+  const sent: Record<string, string> = {};
+  first.headers.forEach((value, name) => {
+    if (!HEADERS_NODE_WRITES.has(name)) sent[name] = value;
+  });
+  for (let redirects = 0; ; redirects++) {
+    const headers: Record<string, string> = {
+      accept: "*/*",
+      "accept-encoding": target.protocol === "https:" ? "br, gzip, deflate" : "gzip, deflate",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "undici",
+      ...sent,
+      // Kept alive for workerd, so that it reads to the end a body it answered without reading (a 404) before it
+      // would close the connection; with "close" it closes at once and the answer is cut short.
+      connection: "keep-alive",
+      "mf-original-url": target.href,
+      "mf-disable-pretty-error": "true",
+      ...(body !== undefined && { "content-length": String(body.length) }),
+    };
+    const answer = await roundTrip(entry, method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const bytes = decoded(answer);
+    const encoding = answer.headers.get("content-encoding");
+    if (encoding !== null) {
+      answer.headers.delete("content-encoding");
+      answer.headers.set("mf-content-encoding", encoding);
+    }
+    if (answer.status === 500 && answer.headers.has("mf-experimental-error-stack")) {
+      throw new Error(`${method} ${target.href}: the Worker threw\n${bytes.toString("utf8") || (answer.headers.get("mf-experimental-error-stack-payload") ?? "")}`);
+    }
+    const location = answer.headers.get("location");
+    if (first.redirect !== "manual" && [301, 302, 303, 307, 308].includes(answer.status) && location !== null) {
+      const next = new URL(location, target);
+      if (first.redirect === "error" || redirects === REDIRECTS || next.origin !== target.origin) {
+        throw new Error(`${method} ${target.href}: ${answer.status} to ${next.href}, which the harness does not follow (send redirect: "manual")`);
+      }
+      // As fetch does: a 303, and a 301 or 302 to a POST, is followed with a GET and no body.
+      if (answer.status === 303 ? method !== "HEAD" : (answer.status === 301 || answer.status === 302) && method === "POST") {
+        method = "GET";
+        body = undefined;
+        for (const name of ["content-type", "content-language", "content-location", "content-encoding"]) delete sent[name];
+      }
+      target = next;
+      continue;
+    }
+    const noBody = NULL_BODY.has(answer.status) || method === "HEAD";
+    return new Response(noBody ? null : new Uint8Array(bytes), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+  }
+}
+
 /** Builds the test build and starts it in the local workerd, with a fake MOICA that has no CRL yet. */
 export async function startWorker(options: StartOptions = {}): Promise<TestWorker> {
   const moica = await FakeMoica.start();
@@ -596,12 +712,14 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
+  /** A request to the Worker (`toWorker`): every request of the test's goes through here, `fetch` below too, which also keeps the challenges it is given. */
+  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(url, input, init);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */
   const replaced = new Set<string>();
   const setSettings = async (next: TestSettings): Promise<void> => {
-    const res = await server.fetch("/__test/settings", { method: "PUT", body: JSON.stringify(next) });
+    const res = await send("/__test/settings", { method: "PUT", body: JSON.stringify(next) });
     if (res.status !== 204) throw new Error(`replacing the settings: HTTP ${res.status}`);
     replaced.add(proofLogObject().name);
     settings = next;
@@ -610,7 +728,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   /** Every challenge `POST /api/v1/challenges` has given out through this object. */
   const issued: string[] = [];
   const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
-    const res = (await server.fetch(input, init as never)) as unknown as Response;
+    const res = await send(input, init);
     if (res.status === 200 && init?.method === "POST" && input === "/api/v1/challenges") {
       const body = (await res.clone().json()) as { challenge?: unknown };
       if (typeof body.challenge === "string") issued.push(body.challenge);
@@ -621,7 +739,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
 
   /** Runs the alarm of the object the settings name, or of the one named `name`; answers the HTTP status. */
   const alarmStatus = async (name: string | null): Promise<number> =>
-    (await server.fetch(`/__test/proof-log/alarm${name === null ? "" : `?object=${encodeURIComponent(name)}`}`, { method: "POST" })).status;
+    (await send(`/__test/proof-log/alarm${name === null ? "" : `?object=${encodeURIComponent(name)}`}`, { method: "POST" })).status;
   const runAlarmOf = async (name: string | null): Promise<void> => {
     const status = await alarmStatus(name);
     if (status !== 204) throw new Error(`running the alarm${name === null ? "" : ` of ${name}`}: HTTP ${status}`);
@@ -667,18 +785,18 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return out;
     },
     async setClock(time) {
-      const res = await server.fetch("/__test/clock", { method: "PUT", body: String(time.getTime()) });
+      const res = await send("/__test/clock", { method: "PUT", body: String(time.getTime()) });
       if (res.status !== 204) throw new Error(`setting the clock: HTTP ${res.status}`);
     },
     logLines: () => server.getLogs().map((l) => l.message),
     async seen() {
-      const res = await server.fetch("/__test/seen");
+      const res = await send("/__test/seen");
       if (res.status !== 200) throw new Error(`asking what reached the Worker: HTTP ${res.status}`);
       return (await res.json()) as string[];
     },
     async issueChallenge(randomHex) {
       if (randomHex !== undefined) {
-        const set = await server.fetch("/__test/proof-log/next-random", { method: "PUT", body: randomHex });
+        const set = await send("/__test/proof-log/next-random", { method: "PUT", body: randomHex });
         if (set.status !== 204) throw new Error(`setting the next challenge's bytes: HTTP ${set.status}`);
       }
       const res = await fetch("/api/v1/challenges", { method: "POST" });
@@ -686,12 +804,12 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return ((await res.json()) as { challenge: string }).challenge;
     },
     async setVerifier(which) {
-      const res = await server.fetch("/__test/verifier", { method: "PUT", body: which });
+      const res = await send("/__test/verifier", { method: "PUT", body: which });
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
     },
     async verify(circuit, proof, publicInputs) {
       const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
-      const res = await server.fetch("/__test/verify", { method: "POST", body: JSON.stringify({ circuit, proof: hex(proof), publicInputs: publicInputs.map(hex) }) });
+      const res = await send("/__test/verify", { method: "POST", body: JSON.stringify({ circuit, proof: hex(proof), publicInputs: publicInputs.map(hex) }) });
       if (res.status !== 200) throw new Error(`verifying: HTTP ${res.status} ${await res.text()}`);
       return ((await res.json()) as { verified: boolean }).verified;
     },
@@ -723,7 +841,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return out;
     },
     async ringCounts() {
-      const res = await server.fetch("/__test/counts/alarm", { method: "POST" });
+      const res = await send("/__test/counts/alarm", { method: "POST" });
       if (res.status !== 204) throw new Error(`ringing the counts' alarm: HTTP ${res.status} ${await res.text()}`);
     },
     faces: (() => {
@@ -743,21 +861,21 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
         relist: (code) => door<Relisting>("/relist", { method: "POST", body: code }),
         async choose(scopedId, code) {
-          const res = await server.fetch("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
+          const res = await send("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
           if (res.status !== 204) throw new Error(`choosing a face: HTTP ${res.status}`);
         },
         async failWrites(fails) {
-          const res = await server.fetch("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
+          const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
           if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
         },
       };
     })(),
     async setAccessCerts(certs) {
-      const res = await server.fetch("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
+      const res = await send("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
       if (res.status !== 204) throw new Error(`setting the Access certs: HTTP ${res.status}`);
     },
     async accessCertsAsked() {
-      const res = await server.fetch("/__test/access-certs");
+      const res = await send("/__test/access-certs");
       if (res.status !== 200) throw new Error(`reading what was asked of the Access certs: HTTP ${res.status}`);
       return (await res.json()) as string[];
     },
@@ -776,32 +894,32 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       }
     },
     async failConnectionLog(fails) {
-      const res = await server.fetch("/__test/connection-log-fault", { method: "PUT", body: String(fails) });
+      const res = await send("/__test/connection-log-fault", { method: "PUT", body: String(fails) });
       if (res.status !== 204) throw new Error(`setting the connection log's fault: HTTP ${res.status}`);
     },
     async failFeedbackMail(fails) {
-      const res = await server.fetch("/__test/feedback-mail", { method: "PUT", body: String(fails) });
+      const res = await send("/__test/feedback-mail", { method: "PUT", body: String(fails) });
       if (res.status !== 204) throw new Error(`setting the mail binding's fault: HTTP ${res.status}`);
     },
     async feedbackMails() {
-      const res = await server.fetch("/__test/feedback-mail");
+      const res = await send("/__test/feedback-mail");
       if (res.status !== 200) throw new Error(`reading the mails taken: HTTP ${res.status}`);
       return (await res.json()) as Record<string, unknown>[];
     },
     async overloadProofLog(overloaded) {
-      const res = await server.fetch("/__test/proof-log-overloaded", { method: "PUT", body: String(overloaded) });
+      const res = await send("/__test/proof-log-overloaded", { method: "PUT", body: String(overloaded) });
       if (res.status !== 204) throw new Error(`setting the proof log's overload: HTTP ${res.status}`);
     },
     async overloadCardProofsSwitch(overloaded) {
-      const res = await server.fetch("/__test/card-proofs-switch-overloaded", { method: "PUT", body: String(overloaded) });
+      const res = await send("/__test/card-proofs-switch-overloaded", { method: "PUT", body: String(overloaded) });
       if (res.status !== 204) throw new Error(`setting the switch's overload: HTTP ${res.status}`);
     },
     async failCardProofsSwitchWrites(fails) {
-      const res = await server.fetch("/__test/card-proofs-switch/fail-writes", { method: "PUT", body: String(fails) });
+      const res = await send("/__test/card-proofs-switch/fail-writes", { method: "PUT", body: String(fails) });
       if (res.status !== 204) throw new Error(`setting the switch's failing writes: HTTP ${res.status}`);
     },
     async newestCrls() {
-      const res = await server.fetch("/__test/newest-crls");
+      const res = await send("/__test/newest-crls");
       if (res.status !== 200) throw new Error(`asking the proof log's object: HTTP ${res.status} ${await res.text()}`);
       return (await res.json()) as NewestCrls;
     },
@@ -812,7 +930,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       restart: () => worker.evictDurableObject("PROOF_LOG" as never, { name }),
       runAlarm: () => runAlarmOf(name),
       async hasAlarm() {
-        const res = await server.fetch(`/__test/proof-log/alarm?object=${encodeURIComponent(name)}`);
+        const res = await send(`/__test/proof-log/alarm?object=${encodeURIComponent(name)}`);
         if (res.status !== 200) throw new Error(`reading the alarm of ${name}: HTTP ${res.status}`);
         return ((await res.json()) as { alarm: number | null }).alarm !== null;
       },
@@ -820,51 +938,51 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     proofLog: {
       restart: () => worker.evictDurableObject("PROOF_LOG" as never, proofLogObject()),
       async dropNewestCrls() {
-        const res = await server.fetch("/__test/proof-log/drop-newest-crls", { method: "POST" });
+        const res = await send("/__test/proof-log/drop-newest-crls", { method: "POST" });
         if (res.status !== 204) throw new Error(`dropping the table of the newest CRLs: HTTP ${res.status}`);
       },
       async makeBallotTables() {
-        const res = await server.fetch("/__test/proof-log/make-ballot-tables", { method: "POST" });
+        const res = await send("/__test/proof-log/make-ballot-tables", { method: "POST" });
         if (res.status !== 204) throw new Error(`making the tables of the monthly vote: HTTP ${res.status}`);
       },
       async dropCrlArrivals() {
-        const res = await server.fetch("/__test/proof-log/drop-crl-arrivals", { method: "POST" });
+        const res = await send("/__test/proof-log/drop-crl-arrivals", { method: "POST" });
         if (res.status !== 204) throw new Error(`dropping the table of when each CRL was first told: HTTP ${res.status}`);
       },
       async setNewestCrls(newest) {
-        const res = await server.fetch("/__test/proof-log/newest-crls", { method: "PUT", body: JSON.stringify(newest) });
+        const res = await send("/__test/proof-log/newest-crls", { method: "PUT", body: JSON.stringify(newest) });
         if (res.status !== 204) throw new Error(`telling the newest CRLs: HTTP ${res.status}`);
       },
       async setExtraWork(due, everyMs) {
-        const res = await server.fetch("/__test/proof-log/extra-work", { method: "PUT", body: JSON.stringify({ due: due.getTime(), every: everyMs }) });
+        const res = await send("/__test/proof-log/extra-work", { method: "PUT", body: JSON.stringify({ due: due.getTime(), every: everyMs }) });
         if (res.status !== 204) throw new Error(`setting the extra work: HTTP ${res.status}`);
       },
       async extraWorkRuns() {
-        const res = await server.fetch("/__test/proof-log/extra-work");
+        const res = await send("/__test/proof-log/extra-work");
         if (res.status !== 200) throw new Error(`reading the extra work: HTTP ${res.status}`);
         return ((await res.json()) as { runs: number[] }).runs.map((ms) => new Date(ms));
       },
       runAlarm: () => runAlarmOf(null),
       async alarmInMs() {
-        const res = await server.fetch("/__test/proof-log/alarm");
+        const res = await send("/__test/proof-log/alarm");
         if (res.status !== 200) throw new Error(`reading the alarm: HTTP ${res.status}`);
         const { alarm } = (await res.json()) as { alarm: number | null };
         return alarm === null ? null : alarm - Date.now();
       },
       async setStoredSchemaVersion(to) {
-        const res = await server.fetch("/__test/proof-log/schema-version", { method: "PUT", body: JSON.stringify({ to }) });
+        const res = await send("/__test/proof-log/schema-version", { method: "PUT", body: JSON.stringify({ to }) });
         if (res.status !== 204) throw new Error(`changing the stored schema version: HTTP ${res.status}`);
       },
       async setStoredRulesVersion(to) {
-        const res = await server.fetch("/__test/proof-log/rules-version", { method: "PUT", body: JSON.stringify({ to }) });
+        const res = await send("/__test/proof-log/rules-version", { method: "PUT", body: JSON.stringify({ to }) });
         if (res.status !== 204) throw new Error(`changing the stored rules version: HTTP ${res.status}`);
       },
       async failWritesTo(what) {
-        const res = await server.fetch("/__test/proof-log/fail-writes", { method: "PUT", body: JSON.stringify({ what }) });
+        const res = await send("/__test/proof-log/fail-writes", { method: "PUT", body: JSON.stringify({ what }) });
         if (res.status !== 204) throw new Error(`making writes fail: HTTP ${res.status} ${await res.text()}`);
       },
       async applyRuleEvent(event) {
-        const res = await server.fetch("/__test/proof-log/rule-event", { method: "POST", body: JSON.stringify(event) });
+        const res = await send("/__test/proof-log/rule-event", { method: "POST", body: JSON.stringify(event) });
         if (res.status !== 200) throw new Error(`applying a rule event: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as { valid: boolean; reason?: string; kinds?: { platform: string; kind: string }[] };
       },
@@ -883,7 +1001,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             // Placeholder bytes: no proof for the real verifier, and rejected by the stand-in (first byte 1).
             proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(14655)]).toString("base64"),
           };
-          const res = await server.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
+          const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };
           if (error === "proof" || error === "challenge_attempts") known.push(challenge);
           else if (error !== "challenge_unknown") throw new Error(`asking whether a challenge is known: HTTP ${res.status} ${error}`);
@@ -891,106 +1009,113 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         return known.sort();
       },
       async writeCard(card) {
-        const res = await server.fetch("/__test/proof-log/card", { method: "PUT", body: JSON.stringify(card) });
+        const res = await send("/__test/proof-log/card", { method: "PUT", body: JSON.stringify(card) });
         if (res.status !== 204) throw new Error(`writing a card: HTTP ${res.status}`);
       },
       async writeCards(cards) {
-        const res = await server.fetch("/__test/proof-log/cards", { method: "PUT", body: JSON.stringify(cards) });
+        const res = await send("/__test/proof-log/cards", { method: "PUT", body: JSON.stringify(cards) });
         if (res.status !== 204) throw new Error(`writing cards: HTTP ${res.status}`);
       },
       async cardsCopy(what) {
-        const res = await server.fetch("/__test/proof-log/cards-copy", { method: "POST", body: JSON.stringify({ what }) });
+        const res = await send("/__test/proof-log/cards-copy", { method: "POST", body: JSON.stringify({ what }) });
         if (res.status !== 204) throw new Error(`the copy of the card state table: HTTP ${res.status} ${await res.text()}`);
       },
       async ruleState(scopeString, scopedId) {
-        const res = await server.fetch("/__test/proof-log/rule-state", { method: "POST", body: JSON.stringify({ scope_string: scopeString, scoped_id: scopedId }) });
+        const res = await send("/__test/proof-log/rule-state", { method: "POST", body: JSON.stringify({ scope_string: scopeString, scoped_id: scopedId }) });
         if (res.status !== 200) throw new Error(`reading the rule state: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as RuleStateAnswer;
       },
       async views() {
-        const res = await server.fetch("/__test/proof-log/views");
+        const res = await send("/__test/proof-log/views");
         if (res.status !== 200) throw new Error(`reading the views: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as StoredViews;
       },
       async pagePlans(question) {
-        const res = await server.fetch("/__test/proof-log/page-plans", { method: "POST", body: JSON.stringify(question) });
+        const res = await send("/__test/proof-log/page-plans", { method: "POST", body: JSON.stringify(question) });
         if (res.status !== 200) throw new Error(`reading the plans of the pages' reads: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as PagePlans;
       },
       async viewsFilled() {
-        const res = await server.fetch("/__test/proof-log/views-filled", { method: "POST" });
+        const res = await send("/__test/proof-log/views-filled", { method: "POST" });
         if (res.status !== 204) throw new Error(`waiting for the views: HTTP ${res.status}`);
       },
       async clearViews() {
-        const res = await server.fetch("/__test/proof-log/views", { method: "DELETE" });
+        const res = await send("/__test/proof-log/views", { method: "DELETE" });
         if (res.status !== 204) throw new Error(`clearing the views: HTTP ${res.status}`);
       },
       async forgetOrdinals() {
-        const res = await server.fetch("/__test/proof-log/view-ordinals", { method: "DELETE" });
+        const res = await send("/__test/proof-log/view-ordinals", { method: "DELETE" });
         if (res.status !== 204) throw new Error(`emptying view_ordinals: HTTP ${res.status}`);
       },
       async stored() {
-        const res = await server.fetch("/__test/proof-log/stored");
+        const res = await send("/__test/proof-log/stored");
         if (res.status !== 200) throw new Error(`reading the stored proof log: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as StoredProofLog;
       },
       async likes() {
-        const res = await server.fetch("/__test/proof-log/likes");
+        const res = await send("/__test/proof-log/likes");
         if (res.status !== 200) throw new Error(`reading the stored likes: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as Record<string, unknown>[];
       },
       async kept() {
-        const res = await server.fetch("/__test/proof-log/kept");
+        const res = await send("/__test/proof-log/kept");
         if (res.status !== 200) throw new Error(`reading what the proof log keeps: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as KeptRecords;
       },
       async beginRebuild(token) {
-        const res = await server.fetch("/__test/proof-log/rebuild", { method: "POST", body: JSON.stringify({ token }) });
+        const res = await send("/__test/proof-log/rebuild", { method: "POST", body: JSON.stringify({ token }) });
         if (res.status !== 200) throw new Error(`beginning a rebuild: HTTP ${res.status} ${await res.text()}`);
         return ((await res.json()) as { begun: boolean }).begun;
       },
       async holdAlarm(hold) {
-        const res = await server.fetch("/__test/proof-log/alarm-held", { method: "PUT", body: String(hold) });
+        const res = await send("/__test/proof-log/alarm-held", { method: "PUT", body: String(hold) });
         if (res.status !== 204) throw new Error(`holding the alarm: HTTP ${res.status}`);
       },
       async rebuildStatus() {
-        const res = await server.fetch("/__test/proof-log/rebuild");
+        const res = await send("/__test/proof-log/rebuild");
         if (res.status !== 200) throw new Error(`reading the rebuild: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as Awaited<ReturnType<TestWorker["proofLog"]["rebuildStatus"]>>;
       },
       async tables() {
-        const res = await server.fetch("/__test/proof-log/tables");
+        const res = await send("/__test/proof-log/tables");
         if (res.status !== 200) throw new Error(`reading the object's tables: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as string[];
       },
       async facePermits() {
-        const res = await server.fetch("/__test/proof-log/face-permits");
+        const res = await send("/__test/proof-log/face-permits");
         if (res.status !== 200) throw new Error(`reading the permits: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as Record<string, unknown>[];
       },
       async setHashDelay(ms) {
-        const res = await server.fetch("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });
+        const res = await send("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });
         if (res.status !== 204) throw new Error(`setting the wait before a hash: HTTP ${res.status}`);
       },
       async hashes() {
-        const res = await server.fetch("/__test/proof-log/hash-delay");
+        const res = await send("/__test/proof-log/hash-delay");
         if (res.status !== 200) throw new Error(`reading the number of hashes: HTTP ${res.status}`);
         return ((await res.json()) as { hashes: number }).hashes;
       },
       async setBucketFault(fault) {
-        const res = await server.fetch("/__test/proof-log/bucket-fault", { method: "PUT", body: JSON.stringify(fault) });
+        const res = await send("/__test/proof-log/bucket-fault", { method: "PUT", body: JSON.stringify(fault) });
         if (res.status !== 204) throw new Error(`setting the bucket's fault: HTTP ${res.status}`);
       },
+      async untilWriteWaits() {
+        for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 20))) {
+          const res = await server.fetch("/__test/proof-log/bucket-fault");
+          if (((await res.json()) as { waits: boolean }).waits) return;
+        }
+        throw new Error("no write came to the bucket's fault");
+      },
       async breakCard(scopedId) {
-        const res = await server.fetch("/__test/proof-log/break-card", { method: "POST", body: JSON.stringify({ scope_string: "iamreal-test:public:0__________", scoped_id: scopedId, mend: false }) });
+        const res = await send("/__test/proof-log/break-card", { method: "POST", body: JSON.stringify({ scope_string: "iamreal-test:public:0__________", scoped_id: scopedId, mend: false }) });
         if (res.status !== 204) throw new Error(`breaking a card's row: HTTP ${res.status}`);
       },
       async mendCard(scopedId) {
-        const res = await server.fetch("/__test/proof-log/break-card", { method: "POST", body: JSON.stringify({ scope_string: "iamreal-test:public:0__________", scoped_id: scopedId, mend: true }) });
+        const res = await send("/__test/proof-log/break-card", { method: "POST", body: JSON.stringify({ scope_string: "iamreal-test:public:0__________", scoped_id: scopedId, mend: true }) });
         if (res.status !== 204) throw new Error(`mending a card's row: HTTP ${res.status}`);
       },
       async breakTables() {
-        const res = await server.fetch("/__test/proof-log/break", { method: "POST" });
+        const res = await send("/__test/proof-log/break", { method: "POST" });
         if (res.status !== 204) throw new Error(`breaking the tables: HTTP ${res.status}`);
       },
     },

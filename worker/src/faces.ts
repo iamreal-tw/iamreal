@@ -11,6 +11,10 @@
 //   the picture in the data bucket under its SHA-256, and only then adds the
 //   face to the list. What does not pass is not listed, and the answer says
 //   which check it was.
+// - A face's code is a face ID (spec/scope.md, "Face ID"): it is in the
+//   face's like scope string. A code that a face of the list has, listed or
+//   unlisted, is never another face's; a face listed with no code gets one
+//   the server makes.
 // - A listed face is never changed: no method here writes its picture, name
 //   or credit again. To change one, a maintainer lists a new face and
 //   unlists the old one.
@@ -33,7 +37,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, POPULAR, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isWords, listLine, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Relisting, type Setting, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isServerCategory, isWords, listLine, unusedCode, wrongField } from "./face-list.ts";
 import type { PictureFace } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import { Canvas, type Pixels, png } from "./raster.ts";
@@ -157,6 +161,11 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
   }
 
+  /** A code no face of the list has, for a face that is listed with none (face-list.ts, `generatedCode`). */
+  freshCode(): string {
+    return unusedCode((code) => this.#face(code) !== null);
+  }
+
   /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
   mayAdd(code: string, categories: readonly string[]): ListRefusal | null {
     if (this.#face(code) !== null) return "code_taken";
@@ -263,8 +272,8 @@ export class Faces extends DurableObject<Env> {
   /** Makes the category `code`, or changes it: its name, its place among the categories (they are shown by `position`, then by code), and its faces in order. */
   setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.#set(() => {
-      // "熱門" is the server's (face-list.ts, POPULAR): no category of the maintainer's has its code.
-      if (!isCode(code) || code === POPULAR.code) throw new NotSet("code");
+      // "熱門" and "最多人喊水" are the server's (face-list.ts): no category of the maintainer's has the code of either.
+      if (!isCode(code) || isServerCategory(code)) throw new NotSet("code");
       if (!isWords(name, CATEGORY_NAME_MOST) || !Number.isSafeInteger(position)) throw new NotSet("name");
       this.#known(faces);
       this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET name = excluded.name, position = excluded.position", code, name, position);
@@ -336,16 +345,19 @@ export async function thumbnailOf(pageCopy: Pixels): Promise<Uint8Array> {
 /**
  * Lists a face: the one action that does (see the top of this file). The
  * fields are a maintainer's, as they were typed; `file` is the picture as
- * it was uploaded, which is stored byte for byte. In order: the fields, the
+ * it was uploaded, which is stored byte for byte. A face with no code gets
+ * one no face of the list has, and the answer gives it. In order: the fields, the
  * code and the categories, the file's size and what it is, the words'
  * contrast on it, the two files in the bucket, the line and the row.
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
   const faces = facesOf(env);
   const bucket = env.DATA;
-  const wrong = wrongField(fields);
+  // No code, or an empty one: the server makes one, which the answer gives with the face.
+  const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
+  const wrong = wrongField(typed);
   if (wrong !== null) return { listed: false, why: wrong };
-  const face = fields as FaceFields;
+  const face = typed as FaceFields;
   const early = await faces.mayAdd(face.code, categories);
   if (early !== null) return { listed: false, why: early };
   if (file.length > FACE_MOST_BYTES) return { listed: false, why: "too_large" };

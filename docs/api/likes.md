@@ -148,32 +148,38 @@ Submits one like: one card's like of one card face.
   line. The server stores no time with it, and no order among the likes of
   different cards or of different faces. Only likes that passed every check
   above are kept.
+- **While the like logs are being published, which likes came since it
+  began**: they wait for the next date. The list is of the likes' places in
+  the table, without a time or an order. It is emptied when the publication
+  ends well: soon after it began if the first try does, up to hours later
+  if it has to be tried again. If none of that date's tries ends well, it
+  is emptied when the next date's publication begins. After a publication
+  that ended well, anyone comparing its files with the next date's learns
+  the same; until then, the list says more than the public files do.
 - **Nothing in the proof log.** No record, no card state, no page and no
   published file of the proof log changes when a like is kept or refused.
-- **One entry in the connection log** (ADR-0022) for a like that was
-  counted towards its challenge's five, kept for 31 days:
-
-  ```
-  {"request_id":"…","time":"…","result":201,"ip":"…","country":"TW","asn":3462}
-  ```
-
-  and for one that was counted and not kept, the error code too:
-
-  ```
-  {"request_id":"…","time":"…","result":400,"error":"proof","ip":"…","country":"TW","asn":3462}
-  ```
-
-  These are all the keys. The entry has nothing of the body, also when the
-  like was refused: no scoped ID, no scope string and so no face ID, no
-  challenge, no proof; and no card proof device ID, which the request does
-  not carry. Nothing in it says which like of which like log the request
-  brought, and its request ID is stored nowhere else. A like that was not
-  counted (the codes before `challenge_unknown`, and `challenge_unknown`,
-  `challenge_used` and `challenge_attempts` themselves) leaves no entry,
-  like a submission of a record that was not counted. No entry of the
-  connection log holds the challenge of a like: a challenge that was
-  submitted as a like is refused as a record before that submission is
-  counted.
+- **Nothing in the connection log** (ADR-0022). The server writes no
+  entry for a like: not for one it kept, not for one it refused at any
+  step, and so no body of a refused like either. The connection log holds
+  submissions of records only. An entry with the time a like was kept and
+  the address it came from would be the shortest way from a line of a like
+  log back to an address: on a date with few likes, the entries and the
+  lines could be matched by counting. What the maintainer gives up is told
+  in ADR-0022: when likes are abused or go wrong, the server's own records
+  do not say where they came from, and hold no body to reproduce the fault
+  with. The limit by address still counts (it is a count of the moment and
+  keeps nothing).
+- **One line in the live log, only when the server itself fails.** A like
+  answered `500` or `503` because something of the server failed leaves
+  one line in the Worker's live log: the request ID, the path, and for a
+  `500` which step failed and the class of the error. Not the address, not
+  the body. (A failure of the limit by address writes a line with the name
+  of the class of requests and no request ID.) The server's code writes no
+  line for a like that is kept or refused. The live log is not stored.
+- **While a maintainer is reading the live log, every request is shown**,
+  not only one that failed: its path, its time and its headers, with the
+  address among them, for a like as for any request. Not the body, so not
+  which face. This is seen at that moment and kept nowhere.
 
 **What this does not mean.** When a like arrives, the server reads the
 like, with the face it is of, and the address it came from in the same
@@ -181,28 +187,19 @@ request. It does not keep the two together; that is something it does not
 do, not something it could not do (ADR-0042, "Consequences"). The same
 holds for one device that likes several faces in a row: the server reads
 each like with the same address, and does not keep which likes those were.
-Four more things hold, for the times given:
+Three more things hold, for the times given:
 
-- The entry's time is exact, and a like has a date. An entry of a like and
-  an entry of a card proof from one address within minutes of each other,
-  or the entries of several likes from one address, are all in the
-  connection log; none says which like or which face.
-- **When few likes come, the entries and the rows can be matched by
-  counting.** An entry says that a like was kept (`201`) and when; a row
-  has its date. If the server kept one like with a date, or every like of
-  that date came from one address, whoever reads both the connection log
-  and the table knows which address sent which rows, with nothing else. The
-  more likes of a date from different addresses, the less this tells.
-  ADR-0042 ("Consequences") says the same of what the public can guess on
-  a date with few likes.
 - The server keeps each challenge with the millisecond it was issued,
   until the challenge has expired and is deleted: 10 minutes, and until
   the deletion next runs. A like's line holds its challenge, so for that
   long the server's storage says when the challenge of a kept like was
-  issued, and that the challenges of two likes of different faces were
-  issued close together. The request that issued it is not in the server's
-  connection log; the network's own sample of requests (ADR-0022) may hold
-  it, as it may hold the request of the like.
+  issued, and that the challenges of two likes of different faces, or of a
+  like and a record, were issued close together.
+- Cloudflare keeps its own data of requests (address, path and time, for
+  31 days, a sample; ADR-0022), which the maintainer can read and cannot
+  turn off. The request that issued a challenge and the request of a like
+  may both be in it. It has no body, so it does not say which face; on a
+  date with few likes, the time and the path still tell something.
 - The server's storage is Cloudflare's. A Durable Object's SQLite storage
   can be restored to any point of the last 30 days
   ([Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)),
@@ -210,19 +207,47 @@ Four more things hold, for the times given:
   itself, about when a row of the table was written, though the table
   stores no time, and could read the challenges as they were at any of
   those points. Rows written about the same moment, of the like logs of
-  different faces or of a like and a record, could be told to be so.
-  An entry of the connection log has its time and its address: while both
-  last (31 days for the entry, 30 for a point of the storage), whoever
-  holds the account could set the time a row was written beside the times
-  of the entries and tell which entry brought the row. The server's code
-  does not do this and stores nothing that would make it easier; it is
-  something not done, not something that cannot be done.
+  different faces or of a like and a record, could be told to be so; and
+  the time a row was written could be set beside Cloudflare's data of
+  requests. The server's code does not do this and stores nothing that
+  would make it easier; it is something not done, not something that
+  cannot be done.
 
 ## The like logs and the numbers
 
-Not part of this endpoint. The like logs are published once a day, with the
-two numbers of each face, which anyone can count again from them
-([`spec/like.md`](../../spec/like.md), "The published like logs",
-"Counting"). The server does not publish them yet, and the list of faces
-(`card-proof.md`, `GET /api/v1/faces`) gives no number: a like kept now is
-stored and will be in the like log when it is first published.
+Not part of this endpoint. Once a day, when the date in Taiwan changes, the
+server publishes the whole like log of every face that has a like, and the
+like counts file with the two numbers of each, which anyone can count again
+from the like logs ([`spec/like.md`](../../spec/like.md), "The published
+like logs", "Counting"). They are public files
+([`card-proof.md`](card-proof.md), "Public files"):
+
+```
+https://data.iamreal.tw/likes/likes.json
+https://data.iamreal.tw/likes/blue-magpie/0000000000000000.jsonl
+https://data.iamreal.tw/likes/blue-magpie/0000000000001000.jsonl
+```
+
+and the test site's are at the same paths of `https://test-data.iamreal.tw/`.
+How to download them and count them again with a program is in
+[`cmd/iamreal-verify/README.md`](../../cmd/iamreal-verify/README.md).
+
+- **The date of a count is the date it was published on**, in Taiwan. A
+  like kept after that day's publication is in no file and no number until
+  the next one.
+- **The numbers of `GET /api/v1/faces` are those of the `likes.json`
+  published last**, and the response says which date they are of. The
+  server gives no number it counted from the likes as they come in.
+- **A publication that is tried again on the same date writes the same
+  bytes**: it is of the likes kept when the first try of that date began. So
+  nobody learns from the files of two tries which likes came between them.
+- **The names of the files do not change from day to day.** The server
+  writes the like logs first and `likes.json` last, so while it is
+  publishing, and after a publication that broke off until a later try ends
+  well, the files of a face with new likes are newer than `likes.json`. A
+  copy taken in that time does not match `likes.json`, and one put
+  together from caches, which keep each file for up to 60 seconds, may not
+  either. Download it again once the `date` of `likes.json` is today's.
+- The like log of a face that was unlisted stays published, and its numbers
+  stay in `likes.json`; the list of faces gives neither while it is
+  unlisted.
