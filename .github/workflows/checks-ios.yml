@@ -17,6 +17,12 @@
 # and ios/build-core.sh gets Barretenberg's static library and the CRS from
 # device-core/'s two scripts, which check each SHA-256 before use.
 #
+# The first step waits until the runner reaches github.com, 30 tries at most
+# with 10 seconds between: a runner has started before its DNS answered, and
+# the checkout failed its three tries within 32 seconds (run 46790218906,
+# #825). The two scripts that download have curl try again
+# (.github/README.md).
+#
 # A workflow skipped by `paths` reports no check (.github/README.md).
 name: checks-ios
 
@@ -58,6 +64,8 @@ jobs:
     # About 1.7 times the 26 minutes it took once it also archived the test app (#496; .github/README.md).
     timeout-minutes: 45
     steps:
+      - name: Wait until the runner reaches github.com
+        run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
