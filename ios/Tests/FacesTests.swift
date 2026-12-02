@@ -24,8 +24,8 @@ final class FacesTests: XCTestCase {
     static let listBody = Data(#"""
     {"faces":[
       {"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3},
-      {"code":"glass-night","name":"海棠花玻璃・夜晚","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("b"))"},
-      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("c"))"},
+      {"code":"glass-night","name":"海棠花玻璃・夜晚","credit":"島民證明提供","credit_url":"http://example.com/night","thumbnail":"\#(thumb("b"))"},
+      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":"https://example.com/glass","thumbnail":"\#(thumb("c"))"},
       {"code":"Bad Code","name":"不收","credit":"","credit_url":null,"thumbnail":"\#(thumb("d"))"},
       {"code":"elsewhere","name":"別的網站","credit":"","credit_url":null,"thumbnail":"https://example.com/x.png"}
     ],
@@ -49,6 +49,10 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(list.row, ["glass-night", "black-bear"])
         XCTAssertNil(FaceList(Data("[]".utf8)))
         XCTAssertFalse(FaceList.isThumbnail("/faces/../api/v1/x.360.png"))
+        // A credit leads only to an https: address.
+        XCTAssertEqual(list.face("glass-white")?.creditURL, URL(string: "https://example.com/glass"))
+        XCTAssertNil(list.face("glass-night")?.creditURL)
+        XCTAssertNil(list.face("black-bear")?.creditURL)
     }
 
     // MARK: 你的島民證明
@@ -88,6 +92,31 @@ final class FacesTests: XCTestCase {
         faces = try XCTUnwrap(screens.yours(state).faces)
         XCTAssertFalse(faces.loading)
         XCTAssertEqual(faces.image, Data([2]))
+    }
+
+    func testACreditWithAnAddressIsALinkTheRestOfTheLineIsNot() throws {
+        var state = try state()
+        state.picked = "glass-white"
+        let faces = try XCTUnwrap(screens.yours(state).faces)
+        XCTAssertEqual(faces.caption, "海棠花玻璃・白\u{3000}島民證明提供")
+        XCTAssertEqual(faces.credit, "島民證明提供")
+        XCTAssertEqual(faces.creditURL, URL(string: "https://example.com/glass"))
+        let line = FacesView.Caption.linked(try XCTUnwrap(faces.caption), faces.credit, faces.creditURL)
+        let links = line.runs.compactMap { run in run.link.map { (String(line[run.range].characters), $0) } }
+        XCTAssertEqual(links.map(\.0), ["島民證明提供"])
+        XCTAssertEqual(links.map(\.1), [URL(string: "https://example.com/glass")!])
+        // No address: no link.
+        XCTAssertNil(try XCTUnwrap(screens.yours(try self.state()).faces).creditURL)
+    }
+
+    func testAPermitNotTakenIsSaidAboveNext() throws {
+        var state = try state()
+        XCTAssertNil(screens.yours(state).faces?.expired)
+        state.expired = true
+        let screen = screens.yours(state)
+        XCTAssertEqual(screen.faces?.expired, copy("faces.expired"))
+        XCTAssertTrue(screen.texts.contains(copy("faces.expired")))
+        XCTAssertEqual(screen.buttons.map(\.action), [.afterYours])
     }
 
     func testNotChangedIsSaidUnderTheCard() throws {

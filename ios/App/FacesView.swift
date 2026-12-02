@@ -31,7 +31,7 @@ enum FacesView {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(faces.caption.map { "\(faces.account)，\($0)" } ?? faces.account)
+            .accessibilityLabel([faces.account, faces.caption].compactMap { $0 }.joined(separator: ", "))
         }
 
         private var drawn: some View {
@@ -60,7 +60,8 @@ enum FacesView {
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 if let caption = faces.caption {
-                    Text(caption).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                    Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                        .tint(Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let notChanged = faces.notChanged {
@@ -70,6 +71,16 @@ enum FacesView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)
+        }
+
+        /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.
+        static func linked(_ caption: String, _ credit: String?, _ url: URL?) -> AttributedString {
+            var text = AttributedString(caption)
+            if let credit, let url, let range = text.range(of: credit, options: .backwards) {
+                text[range].link = url
+                text[range].underlineStyle = .single
+            }
+            return text
         }
     }
 
@@ -88,6 +99,14 @@ enum FacesView {
                         }
                     }
                     .aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        if let badge = tile.badge {
+                            Text(badge).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.bg.color)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Theme.ink.color).clipShape(Capsule())
+                                .padding(6)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
@@ -96,7 +115,7 @@ enum FacesView {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(tile.name)
+            .accessibilityLabel([tile.name, tile.badge].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
         }
     }

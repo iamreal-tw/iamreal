@@ -11,6 +11,8 @@ struct FaceList: Equatable {
         var code: String
         var name: String
         var credit: String
+        /// Where the credit leads, an `https:` address; nil when it leads nowhere.
+        var creditURL: URL?
         /// The path on the site of the face's thumbnail, `/faces/<SHA-256>.360.png`.
         var thumbnail: String
     }
@@ -45,6 +47,12 @@ struct FaceList: Equatable {
         return hash.utf8.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
+    /// A credit's address as the server gives one: `https:`, or nothing.
+    static func creditURL(_ value: Any?) -> URL? {
+        guard let text = value as? String, let url = URL(string: text), url.scheme == "https", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     /// The list in `body`; nil when it cannot be read. A face that is not
     /// one the app can show is left out, and with it its place in the
     /// categories and the row, as a code that is in no face; a category
@@ -60,7 +68,7 @@ struct FaceList: Equatable {
                   let credit = face["credit"] as? String,
                   let thumbnail = face["thumbnail"] as? String, Self.isThumbnail(thumbnail)
             else { return nil }
-            return Face(code: code, name: name, credit: credit, thumbnail: thumbnail)
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail)
         }
         let known = Set(self.faces.map(\.code))
         categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in
@@ -112,13 +120,5 @@ extension HTTPBackend: FaceBackend {
         let body = try JSONSerialization.data(withJSONObject: ["scope_string": card.scopeString, "scoped_id": card.scopedID, "face_permit": permit, "face": face])
         let answer = try await post("api/v1/card-face", body)
         return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["card_image_version"] as? String
-    }
-
-    /// A PNG, or a failure: nothing else is shown as a card.
-    static func png(_ data: Data) throws -> Data {
-        guard data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
-            throw BackendFailure(code: "malformed_response", requestID: nil)
-        }
-        return data
     }
 }

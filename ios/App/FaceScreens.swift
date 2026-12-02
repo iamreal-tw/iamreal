@@ -21,6 +21,8 @@ extension Screens {
         var preview: Data?
         /// Choosing the face picked did not go through: the card is as it was.
         var notChanged = false
+        /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
+        var expired = false
         /// A permit to choose a face is in memory: the page's button chooses at once.
         var permit = false
         /// The card's records today and the limit of a day, as the server last said them.
@@ -32,9 +34,9 @@ extension Screens {
     }
 
     /// The face shown: the one picked, or the card's.
-    private func shownFace(_ state: FaceState) -> (code: String?, name: String?, credit: String?) {
-        if let picked = state.picked, let face = state.list?.face(picked) { return (picked, face.name, face.credit) }
-        return (state.face?.code, state.face?.name, state.face?.credit)
+    private func shownFace(_ state: FaceState) -> (code: String?, name: String?, credit: String?, creditURL: URL?) {
+        if let picked = state.picked, let face = state.list?.face(picked) { return (picked, face.name, face.credit, face.creditURL) }
+        return (state.face?.code, state.face?.name, state.face?.credit, FaceList.creditURL(state.face?.creditURL))
     }
 
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
@@ -53,6 +55,8 @@ extension Screens {
             name: copy("common.service_name"),
             loading: state.picked != nil && state.preview == nil,
             caption: caption,
+            credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
+            creditURL: shown.creditURL,
             notChanged: state.notChanged ? copy("app_faces.not_changed") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
@@ -68,6 +72,7 @@ extension Screens {
             picker.pick = copy("faces.pick")
             picker.all = Button(label: copy("faces.all"), action: .allFaces)
         }
+        if state.expired { picker.expired = copy("faces.expired") }
         let next = Button(label: copy("common.next"), action: .afterYours, enabled: !state.choosing)
         return Screen(step: 6, inSteps: false, blocks: [], buttons: [next], faces: picker)
     }

@@ -300,6 +300,14 @@ struct HTTPBackend: Backend, FeedbackBackend {
         try await api("POST", path, body: body, expecting: 200)
     }
 
+    /// A PNG, or a failure: nothing else is shown as a card.
+    static func png(_ data: Data) throws -> Data {
+        guard data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
+            throw BackendFailure(code: "malformed_response", requestID: nil)
+        }
+        return data
+    }
+
     private func file(_ path: String) async throws -> Data {
         let (data, response) = try await send(URLRequest(url: publicFiles.appendingPathComponent(path)))
         guard response.statusCode == 200 else {

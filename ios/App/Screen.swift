@@ -180,6 +180,9 @@ struct FacePicker: Equatable {
     var loading: Bool
     /// The name and the credit of the face shown, one line; none for the face the server draws itself.
     var caption: String?
+    /// The credit at the end of the caption, and where it leads: the credit is a link then.
+    var credit: String?
+    var creditURL: URL?
     /// Under the card: the face was not changed (app_faces.not_changed).
     var notChanged: String?
     /// "選一張卡面" and 看全部 above the row (yours); nil without a list.
@@ -194,10 +197,13 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
+    /// 你的島民證明, above 下一步: the permit was not taken, choosing again takes a card proof (faces.expired).
+    var expired: String?
 
     var texts: [String] {
         [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
             + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
+            + (expired.map { [$0] } ?? [])
     }
 }
 
@@ -208,6 +214,8 @@ struct FaceTile: Equatable {
     var thumbnail: Data?
     var picked: Bool
     var action: Action
+    /// A small label on the thumbnail; its place is kept, none in this batch (#736, 定了的, 21).
+    var badge: String? = nil
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.

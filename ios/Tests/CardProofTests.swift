@@ -539,6 +539,26 @@ final class CardProofTests: XCTestCase {
         XCTAssertNil(model.screen.faces?.notChanged)
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供")
         XCTAssertEqual(keptStore.proof?.face?.code, "test-light")
+
+        // The permit's 30 minutes run out with the page up: 用這一張 draws the page as it is without one, and
+        // reads no card; back on 你的島民證明, 下一步 with a face picked says choosing again takes a card proof.
+        try await press("看全部", in: model)
+        XCTAssertEqual(model.screen.buttons.last?.label, "用這一張")
+        try await press("第一類", in: model)
+        try await press("測試卡面甲", in: model)
+        try await until("the preview") { model.screen.faces?.loading == false }
+        now = now.addingTimeInterval(31 * 60)
+        let tapsBefore = card.taps.count
+        try await press("用這一張", in: model)
+        XCTAssertEqual(model.screen.faces?.kind, .page)
+        XCTAssertEqual(model.screen.buttons.last?.label, "用自然人憑證確認後換上")
+        XCTAssertEqual(card.taps.count, tapsBefore)
+        XCTAssertFalse(facesAsked.contains("card-face test-dark"), "no permit: nothing chosen")
+        try await press("上一步", in: model)
+        try await press("下一步", in: model)
+        XCTAssertEqual(model.screen.faces?.expired, "要換卡面，請再用自然人憑證確認一次。")
+        XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "the card as it was")
+        await Snapshot.save(model, as: "yours-expired")
         try await press("下一步", in: model)
         guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
         // The card's page has the face; the link shared has its image's version.

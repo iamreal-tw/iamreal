@@ -151,6 +151,13 @@ final class CardProofModel: ObservableObject {
     private var previews: [String: Data] = [:]
     /// Choosing the face picked did not go through.
     private var notChanged = false
+    /// It did not because the permit was not taken: choosing again takes a card proof.
+    private var permitLapsed = false
+    /// The face chosen, while the kept island proof does not have its image yet: the card is shown with its preview.
+    private var chosen: String?
+    /// The kept island proof asked for once the record was written; choosing a face waits for it, so its answer
+    /// cannot come after the one asked for once the face was chosen and put the face before back.
+    private var keptRefreshing: Task<KeptProofs.Refreshed, Never>?
     /// The face is being chosen.
     private var choosing = false
     /// The page of faces is up: over 你的島民證明, or from the home screen.
@@ -695,6 +702,9 @@ final class CardProofModel: ObservableObject {
         picked = nil
         previews = [:]
         notChanged = false
+        permitLapsed = false
+        chosen = nil
+        keptRefreshing = nil
         choosing = false
         facesPage = false
         facesFromHome = false
@@ -1108,7 +1118,7 @@ final class CardProofModel: ObservableObject {
             finished = (done, single)
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
             if let kept = deps.kept, kept.keep(done) {
-                Task { await kept.refresh() }
+                keptRefreshing = Task { await kept.refresh() }
             }
             // Everything withdrawn: nothing to hang, to be reminded of or to share, no face to choose.
             if done.accounts.isEmpty {
@@ -1167,7 +1177,13 @@ final class CardProofModel: ObservableObject {
         state.picked = picked
         state.preview = picked.flatMap { previews[$0] }
         state.notChanged = notChanged
+        state.expired = permitLapsed
         state.permit = permitNow != nil
+        if let chosen, state.face?.code != chosen, let face = faceList?.face(chosen) {
+            state.face = KeptProof.Face(code: face.code, name: face.name, credit: face.credit, creditURL: face.creditURL?.absoluteString)
+            // Its preview, or none: never the card with the face before under the name of the new one.
+            state.image = previews[chosen]
+        }
         state.today = faceToday
         state.category = faceCategory
         state.choosing = choosing
@@ -1218,6 +1234,8 @@ final class CardProofModel: ObservableObject {
         guard previews[code] == nil, let backend = deps.faces else { return }
         Task {
             let image = try? await backend.facePreview(shortID: card.shortID, face: code)
+            // The card may have changed while the server drew it (another card proof, the kept one forgotten).
+            guard faceCard?.shortID == card.shortID else { return }
             if let image { previews[code] = image } else if picked == code { picked = nil }
             redraw()
         }
@@ -1235,6 +1253,7 @@ final class CardProofModel: ObservableObject {
             guard flow == nil, screen.home != nil, deps.kept?.proof != nil else { return }
             facesFromHome = true
             picked = nil
+            previews = [:]
             notChanged = false
         }
         facesPage = true
@@ -1242,10 +1261,18 @@ final class CardProofModel: ObservableObject {
         faceToday = nil
         loadFaces()
         redraw()
-        guard permitNow == nil, let kept = deps.kept else { return }
+        guard permitNow == nil else { return }
+        askToday()
+    }
+
+    /// The card's records today, for the page of faces without a permit. Not had: the page says nothing of
+    /// today, and the card proof's own screens stop at the limit.
+    private func askToday() {
+        guard let kept = deps.kept else { return }
         Task {
-            // Not asked for: the page says nothing of today, and the card proof's own screens stop at the limit.
-            if await kept.refresh() == .kept, facesPage { faceToday = kept.today }
+            let today = await kept.askToday()
+            guard facesPage else { return }
+            faceToday = today
             redraw()
         }
     }
@@ -1255,6 +1282,14 @@ final class CardProofModel: ObservableObject {
     /// island proof starts, and chooses the face once it is done.
     private func useFace() {
         guard facesPage, !choosing else { return }
+        // The permit's 30 minutes ran out with the page up: it is drawn again as it is without one, its
+        // button saying what it takes, before any card is read.
+        if permit != nil, permitNow == nil {
+            permit = nil
+            redraw()
+            askToday()
+            return
+        }
         if permitNow != nil {
             run {
                 if let face = self.picked { await self.choose(face) }
@@ -1296,28 +1331,34 @@ final class CardProofModel: ObservableObject {
         guard let backend = deps.faces, let permit = permitNow else {
             self.permit = nil
             picked = nil
-            notChanged = true
+            permitLapsed = true
             redraw()
             return false
         }
         choosing = true
+        notChanged = false
+        permitLapsed = false
         redraw()
         do {
             let version = try await backend.chooseFace(permit.card, permit: permit.value, face: face)
-            finished?.done.answer.cardImageVersion = version
-            notChanged = false
+            if let version { finished?.done.answer.cardImageVersion = version }
             // The card is shown with the face picked until the kept proof has its new image.
+            _ = await keptRefreshing?.value
+            keptRefreshing = nil
             await deps.kept?.refresh()
+            chosen = face
             choosing = false
             picked = nil
             redraw()
             return true
         } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
             self.permit = nil
-        } catch {}
+            permitLapsed = true
+        } catch {
+            notChanged = true
+        }
         choosing = false
         picked = nil
-        notChanged = true
         redraw()
         return false
     }

@@ -201,7 +201,7 @@
     "all": "看全部",
     "page_title": "卡面",
     "use": "用這一張",
-    "unavailable": "現在拿不到卡面的清單。",
+    "unavailable": "現在無法載入卡面的清單。",
     "expired": "要換卡面，請再用自然人憑證確認一次。"
   },
   "done": {
@@ -357,7 +357,7 @@
   "app_faces": {
     "confirm_first": "換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。",
     "use_after_check": "用自然人憑證確認後換上",
-    "not_changed": "沒有換成你挑的卡面，可以再選一次。",
+    "not_changed": "沒有換成你選的卡面，可以再選一次。",
     "daily_limit": "這張自然人憑證今天已經確認 {count} 次，明天才能換卡面。"
   },
   "app_done": {

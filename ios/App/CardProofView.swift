@@ -135,6 +135,12 @@ struct ScreenView: View {
                     FacesView.Card(faces: faces).padding(.top, 20)
                     FacesView.Caption(faces: faces)
                     FacesView.Row(faces: faces, perform: perform)
+                    if let expired = faces.expired {
+                        Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 28)
+                    }
                 }
                 if case .kept(let kept) = screen.home {
                     KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
