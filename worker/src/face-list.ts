@@ -71,10 +71,10 @@ const KEPT_CODES: readonly string[] = ["island"];
 export const isFaceCode = (code: unknown): code is string => typeof code === "string" && isFaceId(code) && !KEPT_CODES.includes(code);
 
 /** The letters and digits of a code the server makes, and how many of them follow its `d-`. */
-const MADE_OF = "abcdefghijklmnopqrstuvwxyz0123456789";
-const MADE_LENGTH = 8;
-/** The largest number of whole runs of MADE_OF in a byte's 256 values, times its length: a byte from there on is not used, so that every character is as likely as another. */
-const EVEN_BELOW = Math.floor(256 / MADE_OF.length) * MADE_OF.length;
+const GENERATED_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const GENERATED_LENGTH = 8;
+/** The largest number of whole runs of GENERATED_ALPHABET in a byte's 256 values, times its length: a byte from there on is not used, so that every character is as likely as another. */
+const EVEN_BELOW = Math.floor(256 / GENERATED_ALPHABET.length) * GENERATED_ALPHABET.length;
 
 /**
  * A code for a face that is listed with none (#786): `d-` and 8 lowercase
@@ -83,9 +83,9 @@ const EVEN_BELOW = Math.floor(256 / MADE_OF.length) * MADE_OF.length;
  */
 export function generatedCode(random: (bytes: number) => Uint8Array = (bytes) => crypto.getRandomValues(new Uint8Array(bytes))): string {
   let made = "";
-  while (made.length < MADE_LENGTH) {
-    for (const byte of random(2 * MADE_LENGTH)) {
-      if (byte < EVEN_BELOW && made.length < MADE_LENGTH) made += MADE_OF[byte % MADE_OF.length];
+  while (made.length < GENERATED_LENGTH) {
+    for (const byte of random(2 * GENERATED_LENGTH)) {
+      if (byte < EVEN_BELOW && made.length < GENERATED_LENGTH) made += GENERATED_ALPHABET[byte % GENERATED_ALPHABET.length];
     }
   }
   return `d-${made}`;
