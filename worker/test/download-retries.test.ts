@@ -49,10 +49,10 @@ function runLine(line: string, failing: string, failures: number, only = "") {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-test("APT_INSTALL_LIBCXX: apt-get that works is run once, update then install, each stopped after five minutes", () => {
+test("APT_INSTALL_LIBCXX: apt-get that works is run once, update then install, each stopped after two minutes", () => {
   const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 0);
   assert.equal(r.status, 0);
-  assert.deepEqual(r.calls, ["timeout 300", "apt-get update", "timeout 300", "apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev"]);
+  assert.deepEqual(r.calls, ["timeout 120", "apt-get update", "timeout 120", "apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev"]);
   assert.equal(r.stdout, "");
 });
 

@@ -369,18 +369,19 @@ export const GRADLE_BUILD = gradlewThroughRetry("build");
  * tell the script nothing, so they run Gradle with the network, as before.
  */
 export const GRADLE_CACHES_STEP = "gradle-caches";
-export const GRADLE_CACHE_RESTORED = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CACHES_STEP}.outputs.cache-hit }}` };
+export const GRADLE_STEP_ENV = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CACHES_STEP}.outputs.cache-hit }}` };
 /**
  * How a job installs libc++ (#825): apt-get, run again when it fails, four
  * times at most with a wait of 30, 60 and 90 seconds between, each apt-get
- * stopped after five minutes (on 2026-12-01 Ubuntu's archive answered 503
- * after three minutes, run 46674066913). Written in the step itself, not in
+ * stopped after two minutes, so that four tries end well inside the job's
+ * 30 minutes (on 2026-12-01 Ubuntu's archive answered 503 after three
+ * minutes, run 46674066913; an apt-get that works takes under half a minute). Written in the step itself, not in
  * a script of the repository: the production app's upload runs this step on
  * a commit older than main (testedParts, below), which would not have the
- * script. test/workflows.test.ts runs the line, with apt-get replaced.
+ * script. test/download-retries.test.ts runs the line, with apt-get replaced.
  */
 export const APT_INSTALL_LIBCXX =
-  'for attempt in 1 2 3 4; do sudo timeout 300 apt-get update && sudo timeout 300 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
+  'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
 /**
  * The first step of the iOS check (#825): it waits until the runner reaches
  * github.com, 30 tries of 10 seconds at most with 10 seconds between. A
@@ -612,7 +613,7 @@ const ANDROID_SETUP: readonly YamlMap[] = [
   { name: "Install the parts of the Android SDK that android/app/build.gradle.kts names", run: ANDROID_SDK_PARTS },
   { name: "Get the parameter files", "working-directory": "device-core", run: "./fetch-crs.sh" },
 ];
-const ANDROID_BUILD: readonly YamlMap[] = [...ANDROID_SETUP, { name: "gradlew build", "working-directory": "android", env: GRADLE_CACHE_RESTORED, run: GRADLE_BUILD }];
+const ANDROID_BUILD: readonly YamlMap[] = [...ANDROID_SETUP, { name: "gradlew build", "working-directory": "android", env: GRADLE_STEP_ENV, run: GRADLE_BUILD }];
 /**
  * The last step of cache.yml's android job, before actions/cache saves after
  * the job: Gradle's lock files and gc.properties out of ~/.gradle/caches.
@@ -1919,7 +1920,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         // One step has an id and one an env (#825): the one that restores Gradle's caches, and the one that runs Gradle and is told whether they were restored.
         if (s.id !== undefined && !(s.id === GRADLE_CACHES_STEP && same(s.with, ANDROID_CACHES.gradleCaches))) sp("an id, on a step other than the one that restores Gradle's caches, or another id than the one in test/workflows.ts");
-        if (s.env !== undefined && !(s.run === GRADLE_BUILD && same(s.env, GRADLE_CACHE_RESTORED))) sp("an env, on a step other than the one that runs Gradle, or another env than the one in test/workflows.ts");
+        if (s.env !== undefined && !(s.run === GRADLE_BUILD && same(s.env, GRADLE_STEP_ENV))) sp("an env, on a step other than the one that runs Gradle, or another env than the one in test/workflows.ts");
         if ((s.uses === undefined) === (s.run === undefined)) sp("not exactly one of uses and run");
         if (s["working-directory"] !== undefined && !["protocol", "worker", "studio", "web", "device-core", "android", "ios", "circuits"].includes(s["working-directory"] as string)) sp("a working directory other than protocol, worker, studio, web, device-core, android, ios, circuits");
         if (s.uses !== undefined) {

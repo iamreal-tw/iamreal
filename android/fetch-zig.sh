@@ -36,6 +36,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
   --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
+  --speed-limit 1024 --speed-time 60 \
   --output "$tmp/$archive" "https://ziglang.org/download/$VERSION/$archive"
 if command -v sha256sum >/dev/null 2>&1; then
   got=$(sha256sum "$tmp/$archive")
