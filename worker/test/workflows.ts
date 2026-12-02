@@ -915,17 +915,30 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
  * https://docs.github.com/en/actions/concepts/security/script-injections).
  */
 export const TESTED_COMMIT_SCRIPT = "tested-commit.sh";
+/**
+ * The script that stops an upload unless the commit to upload has the commit
+ * status "full-flow", success (#837): the full card proof flow of both apps
+ * passed on it, on the maintainer's computer, after it was merged
+ * (.github/full-flow/README.md). Every upload has it before its build: the
+ * production app's as the second step of "tested", for the commit that step
+ * handed on; the test app's as a first job of its own, "full-flow", for the
+ * commit the run builds (GITHUB_SHA). The job's token may read the statuses
+ * (`statuses: read`) and nothing more than the code besides.
+ */
+export const FULL_FLOW_COMMIT_SCRIPT = "full-flow-commit.sh";
 const TESTED_JOB = "tested";
+const FULL_FLOW_JOB = "full-flow";
 const productionUploadOn = (testWorkflow: string): Yaml => ({
   workflow_dispatch: { inputs: { commit: { description: `The commit of main to build, one that ${testWorkflow} uploaded the test app from`, required: "true", type: "string" } } },
 });
+const ONLY_FROM_MAIN: YamlMap = { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' };
 const testedJob = (testWorkflow: string): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
-  permissions: { actions: "read", contents: "read" },
+  permissions: { actions: "read", contents: "read", statuses: "read" },
   outputs: { commit: "${{ steps.tested.outputs.commit }}" },
   steps: [
-    { name: "Only from main", run: 'test "$GITHUB_REF" = refs/heads/main' },
+    ONLY_FROM_MAIN,
     { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0" } },
     {
       name: `The commit is in main's history, and ${testWorkflow} uploaded the test app from it`,
@@ -933,13 +946,35 @@ const testedJob = (testWorkflow: string): YamlMap => ({
       env: { COMMIT: "${{ inputs.commit }}", GH_TOKEN: "${{ github.token }}" },
       run: `bash .github/workflows/${TESTED_COMMIT_SCRIPT} ${testWorkflow} "$COMMIT"`,
     },
+    {
+      name: "The full card proof flow of both apps passed on the commit",
+      env: { COMMIT: "${{ steps.tested.outputs.commit }}", GH_TOKEN: "${{ github.token }}" },
+      run: `bash .github/workflows/${FULL_FLOW_COMMIT_SCRIPT} "$COMMIT"`,
+    },
   ],
 });
+/** The first job of a test app's upload, which builds main as it is: the commit of the run. */
+const FULL_FLOW_JOB_OF_TEST_UPLOAD: YamlMap = {
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": "5",
+  permissions: { contents: "read", statuses: "read" },
+  steps: [
+    ONLY_FROM_MAIN,
+    step("actions/checkout"),
+    {
+      name: "The full card proof flow of both apps passed on this commit",
+      env: { GH_TOKEN: "${{ github.token }}" },
+      run: `bash .github/workflows/${FULL_FLOW_COMMIT_SCRIPT} "$GITHUB_SHA"`,
+    },
+  ],
+};
 /** The build job's checkout, in a production app's upload: the commit "tested" handed on. */
 const TESTED_CHECKOUT: YamlMap = { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: `\${{ needs.${TESTED_JOB}.outputs.commit }}` } };
-/** The first job and the build job's start, for an upload that builds a tested commit (`tested`: the test app's upload workflow), or none. */
+/** The first job and the build job's start: for an upload that builds a tested commit (`tested`: the test app's upload workflow), "tested"; for a test app's, "full-flow". */
 const testedParts = (tested: string | undefined): { first: YamlMap; needs: YamlMap; checkout: YamlMap } =>
-  tested === undefined ? { first: {}, needs: {}, checkout: step("actions/checkout") } : { first: { [TESTED_JOB]: testedJob(tested) }, needs: { needs: TESTED_JOB }, checkout: TESTED_CHECKOUT };
+  tested === undefined
+    ? { first: { [FULL_FLOW_JOB]: FULL_FLOW_JOB_OF_TEST_UPLOAD }, needs: { needs: FULL_FLOW_JOB }, checkout: step("actions/checkout") }
+    : { first: { [TESTED_JOB]: testedJob(tested) }, needs: { needs: TESTED_JOB }, checkout: TESTED_CHECKOUT };
 
 /**
  * The two workflows that upload the iPhone app to App Store Connect (#176,
@@ -1491,6 +1526,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
   ".github/workflows/**",
+  ".github/full-flow/**",
   "circuits/**",
 ];
 /**
@@ -1875,10 +1911,11 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   );
   if (!same(secretLines, SECRET_LINES)) problems.push(`the lines with "secrets" in them are ${JSON.stringify(secretLines)}`);
 
-  // Every line that mentions `uses`: an action of the list, at its commit, with its version.
+  // Every line that mentions `uses`: an action of the list, at its commit, with its version. (The word, not the
+  // letters: `statuses: read` is a job's permission to read the commit statuses, #837.)
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
-      if (!/uses/.test(l) || /^ *#/.test(l)) continue;
+      if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);

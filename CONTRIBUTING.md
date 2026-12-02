@@ -95,5 +95,8 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
 - 動到 `device-core/` 或 `spec/vectors/` 時：在 `device-core/` 跑 `cargo fmt --check`、`cargo clippy --locked --release --all-targets -- -D warnings`、`cargo test --locked --release`（要設 `BB_LIB_DIR`，見 `device-core/README.md`）
 - 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）
 - 動到 `android/`、`device-core/`、`spec/vectors/`、`design/copy/app.md`、`design/copy/app.json`、`design/copy/card-proof.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `android/` 跑 `./gradlew build`（要先在 `device-core/` 跑 `./fetch-crs.sh`，見 `android/README.md`）
-- 動到 `android/` 的畫面或流程、`device-core/` 或 `design/copy/card-proof.json` 時：跑模擬器上的過卡測試 `android/test/card-proof.ts`（由 `web/test/app-backend.ts` 帶起來，要一個開著的模擬器和 `IAMREAL_BB`；和別的工作樹同時跑時，用 `ANDROID_SERIAL` 指定自己的那一台；指令見 `android/README.md`「模擬器上過一次卡」）
+- 兩個 app 在模擬器上的完整過卡流程（Android 的 `android/test/card-proof.ts`、iOS 的 `CardProofTests`，都由 `web/test/app-backend.ts` 帶起來）在合併之後跑，不在每個 PR 合併之前跑（#837）：維護者的電腦定時在最新的 `main` 上跑這兩套，結果寫成那個提交的 commit status `full-flow`，失敗時開一張 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（`.github/full-flow/README.md`）。動到過卡核心的 PR 例外，照舊在合併之前跑這兩套，結果列在「Evidence」（要開著的模擬器和 `IAMREAL_BB`；指令見 `android/README.md`「模擬器上過一次卡」、`ios/README.md`「用假卡片過卡」）。過卡核心是讀卡、PIN、算證明、送出的程式：
+  - `device-core/`
+  - `android/jni/`、`android/build-native.sh`，和 `android/app/src/main/kotlin/tw/iamreal/app/` 的 `card/`、`core/`、`flow/`、`backend/`、`Wiring.kt`、`ui/Model.kt`
+  - `ios/App/` 的 `Card.swift`、`CardChannel.swift`、`GpkiCard.swift`、`NFCCard.swift`、`DeviceCore.swift`、`Bridge.h`、`CardProofFlow.swift`、`CardProofModel.swift`、`Backend.swift`、`CRLNumbers.swift`
 - 動到畫面時：桌機和手機寬度的截圖
