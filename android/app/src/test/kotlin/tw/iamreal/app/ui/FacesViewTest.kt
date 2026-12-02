@@ -19,9 +19,9 @@ import java.io.File
 class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
-        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/faces/b.png"},""" +
-            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/m.png"},""" +
-            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/g.png"}],""" +
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/face-img/b.png"},""" +
+            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/m.png"},""" +
+            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png"}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
             """"row":["glass-white","black-bear"]}""").toByteArray(),
     )

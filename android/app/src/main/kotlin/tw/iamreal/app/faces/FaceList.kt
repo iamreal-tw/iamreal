@@ -36,7 +36,7 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
                 val code = f.getString("code")
                 val thumbnail = f.getString("thumbnail")
                 val url = if (f.isNull("credit_url")) null else f.getString("credit_url").takeIf { it.startsWith("https://") }
-                if (!CODE.matches(code) || !thumbnail.startsWith("/faces/") || ".." in thumbnail) null else Face(code, f.getString("name"), f.getString("credit"), url, thumbnail)
+                if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) null else Face(code, f.getString("name"), f.getString("credit"), url, thumbnail)
             }
             val byCode = faces.associateBy { it.code }
             val codes = { a: org.json.JSONArray -> (0 until a.length()).mapNotNull { byCode[a.getString(it)] } }

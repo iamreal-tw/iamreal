@@ -224,7 +224,7 @@ class FakeFaces : FaceServer {
     override fun faces(): ByteArray {
         asked += "faces"
         if (listFails) throw ServerException("network", 0, null)
-        return """{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"/faces/b.360.png"}],"categories":[],"row":["black-bear"]}""".toByteArray()
+        return """{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/b.360.png"}],"categories":[],"row":["black-bear"]}""".toByteArray()
     }
 
     override fun facePreview(shortId: String, face: String): ByteArray {

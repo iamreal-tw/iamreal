@@ -111,9 +111,9 @@ class Backend(private val site: String, private val data: String) : FaceServer {
         API_TIMEOUT_MS, MAX_ANSWER,
     )
 
-    /** A face's thumbnail, by the path the list gives (`/faces/…`): a PNG, the same for every card. */
+    /** A face's thumbnail, by the path the list gives (`/face-img/…`): a PNG, the same for every card. */
     fun thumbnail(path: String): ByteArray {
-        require(path.startsWith("/faces/") && ".." !in path)
+        require(path.startsWith("/face-img/") && ".." !in path)
         return request("GET", "$site$path", null, API_TIMEOUT_MS, MAX_IMAGE)
     }
 
