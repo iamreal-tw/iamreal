@@ -1,14 +1,14 @@
-// Verifying a record (spec/record.md, "Verifying a record"), and a ballot
-// (spec/ballot.md, "Verifying a ballot"): the circuit its `circuit` and
+// Verifying a record (spec/record.md, "Verifying a record"), and a like
+// (spec/like.md, "Verifying a like"): the circuit its `circuit` and
 // `issuer` name, and every public input rebuilt from its own fields
 // (spec/proof-verification.md, "Public inputs"). None is taken from anything
 // that came with the proof. The proof itself is then the proof verifier's
 // (src/verify.ts).
 import { asciiBytes, limbs } from "iamreal-protocol/bytes.ts";
-import { type Ballot, ballotCode } from "iamreal-protocol/ballot.ts";
 import { currentTime, parseChallenge } from "iamreal-protocol/challenge.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";
+import { type Like, likeCode } from "iamreal-protocol/like.ts";
 import { type RecordFields, decodeProof } from "iamreal-protocol/record.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "./circuits.ts";
@@ -18,7 +18,7 @@ import type { ProofVerifier } from "./verify.ts";
 /** The public inputs of a circuit after the limbs of the issuer key's modulus: `smt_root`, `current_time`, `nullifier`, `scope_packed`, `declaration_code_packed`. */
 const INPUTS_AFTER_MODULUS = 5;
 
-/** What a record and a ballot have alike: the fields every public input but the last is rebuilt from. */
+/** What a record and a like have alike: the fields every public input but the last is rebuilt from. */
 type ProvenFields = Pick<RecordFields, "scopeString" | "scopedId" | "challenge" | "issuer" | "smtRoot" | "circuit">;
 
 /**
@@ -66,23 +66,23 @@ export async function recordVerifies(fields: RecordFields, issuers: readonly Iss
   return verifier.verify(statement.circuit, proof, statement.inputs);
 }
 
-/** `publicInputsOf` for a ballot: the last public input is the ballot code, recomputed from the ballot's scope string, face and challenge. */
-export async function ballotPublicInputsOf(ballot: Ballot, issuers: readonly IssuerKey[]): Promise<{ circuit: CircuitName; inputs: Uint8Array[] } | null> {
-  return statementOf(ballot, await ballotCode(ballot.scopeString, ballot.face, ballot.challenge), issuers);
+/** `publicInputsOf` for a like: the last public input is the like code, recomputed from the like's scope string and challenge. */
+export async function likePublicInputsOf(like: Like, issuers: readonly IssuerKey[]): Promise<{ circuit: CircuitName; inputs: Uint8Array[] } | null> {
+  return statementOf(like, await likeCode(like.scopeString, like.challenge), issuers);
 }
 
 /**
- * Whether the ballot's proof verifies: check 1 of a ballot (spec/ballot.md,
- * "Verifying a ballot"), the three steps of a record with the ballot code,
- * recomputed from the ballot's scope string, face and challenge, in place
- * of the declaration code. A ballot code begins with `V` and a declaration
- * code with `D`, so the proof of a record is never the proof of a ballot.
- * `ballot` is in its formats (protocol/, ballotFieldsProblem). Rejects when
- * the verifier could not run, as `recordVerifies` does.
+ * Whether the like's proof verifies: check 1 of a like (spec/like.md,
+ * "Verifying a like"), the three steps of a record with the like code,
+ * recomputed from the like's scope string and challenge, in place of the
+ * declaration code. A like code begins with `L` and a declaration code with
+ * `D`, so the proof of a record is never the proof of a like. `like` is in
+ * its formats (protocol/, likeFieldsProblem). Rejects when the verifier
+ * could not run, as `recordVerifies` does.
  */
-export async function ballotVerifies(ballot: Ballot, issuers: readonly IssuerKey[], verifier: ProofVerifier): Promise<boolean> {
-  const statement = await ballotPublicInputsOf(ballot, issuers);
-  const proof = decodeProof(ballot.proof);
+export async function likeVerifies(like: Like, issuers: readonly IssuerKey[], verifier: ProofVerifier): Promise<boolean> {
+  const statement = await likePublicInputsOf(like, issuers);
+  const proof = decodeProof(like.proof);
   if (statement === null || proof === null) return false;
   return verifier.verify(statement.circuit, proof, statement.inputs);
 }

@@ -1,7 +1,7 @@
 package verifier_test
 
-// Tests against spec/vectors/ballot.json (face IDs, ballot codes, lines) and
-// the vote scopes of spec/vectors/scope.json.
+// Tests against testdata/retired/ballot.json, no longer in spec/vectors/, (face IDs, ballot codes, lines) and
+// the vote scopes of testdata/retired/vote-scopes.json.
 
 import (
 	"crypto/sha256"
@@ -32,7 +32,7 @@ func TestVectorsVoteScopes(t *testing.T) {
 			Reason      string `json:"reason"`
 		} `json:"vote_scopes"`
 	}
-	loadVectors(t, "scope.json", &v)
+	loadVectors(t, "../../verifier/testdata/retired/vote-scopes.json", &v)
 	for _, c := range v.VoteScopes {
 		t.Run(fmt.Sprintf("%s/%q", c.BallotLog, c.ScopeString), func(t *testing.T) {
 			r := proofLogOf(t, c.BallotLog)
@@ -72,7 +72,7 @@ func TestVectorsBallotFaces(t *testing.T) {
 			Reason string `json:"reason"`
 		} `json:"faces"`
 	}
-	loadVectors(t, "ballot.json", &v)
+	loadVectors(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for _, c := range v.Faces {
 		t.Run(fmt.Sprintf("%q", c.Face), func(t *testing.T) {
 			if got := verifier.ValidFace(c.Face); got != c.Valid {
@@ -99,7 +99,7 @@ func TestVectorsBallotCodes(t *testing.T) {
 			DeclarationCode string          `json:"declaration_code"`
 		} `json:"declaration_codes"`
 	}
-	loadVectors(t, "ballot.json", &v)
+	loadVectors(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for _, c := range v.Codes {
 		t.Run(c.Label, func(t *testing.T) {
 			if got := string(verifier.BallotPreimage(c.ScopeString, c.Face, c.Challenge)); got != c.Preimage {
@@ -154,7 +154,7 @@ func TestVectorsBallotLines(t *testing.T) {
 			Reason      string `json:"reason"`
 		} `json:"malformed_lines"`
 	}
-	loadVectors(t, "ballot.json", &v)
+	loadVectors(t, "../../verifier/testdata/retired/ballot.json", &v)
 	for i, c := range v.Well {
 		t.Run(fmt.Sprintf("well formed %d", i+1), func(t *testing.T) {
 			vs := voteScopeOf(t, c.BallotLog, c.ScopeString)

@@ -209,9 +209,9 @@ class MainActivity : ComponentActivity() {
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
                         Step.BEFORE -> if (model.hangFromHome) model.backFromHangFromHome() else finish()
-                        // Step 6 cannot go back past it: step 5 has submitted. The whole step 6 reached from the short one goes back to
-                        // the short one, as its 上一步. From the last step of a card proof that withdrew everything, no way back either.
-                        Step.HANG -> if (model.hangWhole) model.hangShort() else finish()
+                        // Step 6 cannot go back past it: step 5 has submitted. From the last step of a card proof that withdrew
+                        // everything, no way back either.
+                        Step.HANG -> finish()
                         Step.REMIND -> model.backToHang()
                         Step.DONE -> if (!model.backFromDone()) finish()
                         Step.READ -> model.backToBefore()

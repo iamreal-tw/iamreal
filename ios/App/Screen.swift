@@ -109,8 +109,12 @@ enum Block: Equatable {
     case kicker(String)
     /// The small card of the last step: the accounts the card declares now.
     case proofCard(ProofCard)
-    /// Steps to follow, numbered from 1.
-    case steps([String])
+    /// One of step 6's two things: its number, and its words.
+    case part(Int, String)
+    /// The line under step 6's demonstration, one for each of its parts (the
+    /// two buttons, the four steps, the result): the screen shows the one the
+    /// demonstration is at. Not read out: the demonstration reads its whole sentence.
+    case demoLine([String])
     /// A sentence with a link in it: the words before, the link, the words after.
     case linked(String, Button, String)
     /// Points, each with a dot before it; `bold`: the words among them
@@ -136,9 +140,6 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
-    /// Buttons side by side, the first the screen's main button; one
-    /// under the other where they do not fit side by side.
-    case sideBySide([Button])
     /// The demonstration of hanging the link (step 6), and its one button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
@@ -154,7 +155,8 @@ enum Block: Equatable {
              .lead(let text), .small(let text), .kicker(let text), .message(let text), .link(let text), .busy(let text), .declared(let text):
             return [text]
         case .proofCard(let card): return card.texts
-        case .steps(let lines), .sentences(let lines): return lines
+        case .sentences(let lines), .demoLine(let lines): return lines
+        case .part(_, let text): return [text]
         case .printed(let sentence, let notes): return [sentence] + notes
         case .linked(let before, let link, let after): return [before + link.label + after]
         case .points(let points, _): return points
@@ -166,7 +168,6 @@ enum Block: Equatable {
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
-        case .sideBySide(let buttons): return buttons.map(\.label)
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }
@@ -349,8 +350,6 @@ enum Action: Equatable {
     /// The page of the account typed on a platform.
     case preview(String)
     case openSettings
-    /// "重新放上連結": the whole of step 6 in the place of the short one.
-    case rehang
     /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6
     /// for the accounts the card declares now.
     case hangFromLimit

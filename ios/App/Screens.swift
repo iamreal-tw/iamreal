@@ -430,7 +430,6 @@ struct Screens {
     /// `demoPlaying`, `demoPlayed` as for step 6.
     func hangFromLimit(_ status: Flow.CardStatus, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let blocks = hangWhole(Self.hangable(status), shortID: status.shortID, single: Self.onePlatform(status), copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-            + hungYet
         return Screen(
             step: 4, inSteps: false, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: copy("accounts.restart"), action: .restart)],
@@ -691,44 +690,21 @@ struct Screens {
         return .linked(before, Button(label: copy("done.open_proof"), action: .openProof), after)
     }
 
-    /// Step 6 asks only whether the link is still there (card-proof.md,
-    /// step 6, the short one): a card proof again, with one platform,
-    /// recorded as step 5 said.
-    func hangIsShort(_ done: Flow.Done, single: String?) -> Bool {
-        single != nil && !done.accounts.isEmpty && !done.firstRecord && done.answer.mismatches.isEmpty && recordedUnchanged(done)
-    }
-
-    /// Step 6: the link to the card's page, to put on the profile
-    /// (card-proof.md, step 6 and its "app"). `single`: the one platform's
-    /// name, as step 5 decided it. `copied`: the link was copied. `whole`:
-    /// the whole step also where the short one would do ("重新放上連結"
-    /// was pressed), with 上一步 back to the short one. The same parts as the web page's, but for
-    /// what only the page has: the QR code, and "現在可以拔出卡片。" (the
-    /// panel said the card can be taken away when it signed). In the
-    /// order of the page a phone opens to hang it: the link, the two
-    /// buttons side by side, the demonstration, the four steps.
-    /// `demoPlaying`: the demonstration is playing; `demoPlayed`: it has
-    /// played in this card proof.
-    func hang(_ done: Flow.Done, single: String?, copied: Bool, whole: Bool = false, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+    /// Step 6: put the link on the profile, two things (card-proof.md,
+    /// step 6 and its "app"): copy the link, and paste it on Threads.
+    /// `single`: the one platform's name, as step 5 decided it. `copied`:
+    /// the link was copied. The same screen for every card proof that
+    /// leaves an account: no short one for a card proof again (#739). The
+    /// web page's parts but the QR code and its sentence in one line.
+    /// Nothing checks that the link is on the profile (ADR-0003): 我放好了
+    /// and 之後再放 both go on. `demoPlaying`: the demonstration is
+    /// playing; `demoPlayed`: it has played in this card proof.
+    func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let kinds = done.answer.kinds
-        let link = Block.link(address(done.shortID))
         var blocks = mismatch(done)
-        blocks.append(.text(copy("done.recorded_on", ["date": done.date])))
         if kinds == nil { blocks.append(.text(copy("done.kinds_unreadable"))) }
-        if !whole, hangIsShort(done, single: single), let single {
-            blocks += [
-                .title(copy("hang.still_there_single", ["platform": single])),
-                link,
-                openingTheProof("hang.look"),
-                .text(copy("hang.why_single")),
-            ]
-            return Screen(
-                step: 6, blocks: blocks,
-                buttons: [Button(label: copy("hang.rehang"), action: .rehang), Button(label: copy("common.next"), action: .toRemind)])
-        }
         blocks += hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-        // A new card's new link, a withdrawn account's link, the other cards that declare an account.
-        if done.firstRecord { blocks.append(.small(copy("hang.new_card"))) }
+        // The rare cases: a withdrawn account's link, the other cards that declare an account.
         let withdrew = kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
         if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
         blocks += (kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
@@ -736,46 +712,48 @@ struct Screens {
                 ? Platform.handle(kind.platform, kind.username) : kind.username
             return Block.small(copy("done.other_cards", ["account": account]))
         }
-        blocks += hungYet
         blocks += record(done, single: single)
-        // Reached from the short one by "重新放上連結": back to it, beside the way on (card-proof.md, step 6, the short one).
-        let back = whole && hangIsShort(done, single: single) ? [Button(label: copy("common.back"), action: .back)] : []
-        // One main button a screen (design/DESIGN.md): copying the link, here.
-        return Screen(step: 6, blocks: blocks, buttons: back + [Button(label: copy("common.next"), action: .toRemind)], mainButton: false)
+        return Screen(
+            step: 6, blocks: blocks,
+            buttons: [Button(label: copy("hang.hung"), action: .toRemind)],
+            links: [Button(label: copy("hang.later"), action: .toRemind)])
     }
 
     /// The card's page, as the screens write it: without the scheme.
     private func address(_ shortID: String) -> String { "\(host)/p/\(shortID)" }
 
-    /// How to tell the link is on the profile: under the whole of step 6.
-    private var hungYet: [Block] { [openingTheProof("done.hung"), .text(copy("done.hung_done"))] }
-
-    /// The whole of step 6 from its title to its four steps, for
-    /// `accounts` on platforms the app knows and the card's page
-    /// (card-proof.md, step 6, app): the title, why, the link, copying it
-    /// and beside it the public page of each account, the demonstration,
-    /// the four steps. Step 6's, and 重新放上連結's of step 4 on a day
-    /// with 3 records.
+    /// Step 6 from its title to its second thing, for `accounts` on
+    /// platforms the app knows and the card's page (card-proof.md, step 6,
+    /// app): the title, why; 1, the link and copying it; 2, the
+    /// demonstration, the line under it that follows it, and the public
+    /// page of each account. Step 6's, and 重新放上連結's of step 4 on a
+    /// day with 3 records.
     private func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
         var blocks: [Block] = [
             .title(single.map { copy("hang.title_single", ["platform": $0]) } ?? copy("hang.title")),
             .text(single != nil ? copy("hang.why_single") : copy("done.anyone")),
+            .part(1, copy("hang.copy")),
             .link(address(shortID)),
+            .button(Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink), main: false),
+            .part(2, copy("hang.part_paste", ["platform": single ?? Platform.threads.name])),
         ]
-        // Copying the link, and beside it the public page of each account of the card on a platform the app
-        // knows: the order of the demonstration's first screen, which is this one.
-        let profiles = accounts.compactMap { account in
-            Platform.of(account.platform).map { platform in
-                // The short words, so that the two fit side by side; VoiceOver reads whose profile it opens.
-                Button(
-                    label: copy("hang.open_threads", ["platform": platform.name]),
-                    action: .openProfile(account.platform),
-                    spoken: copy("done.open_profile", ["account": Platform.handle(account.platform, account.username), "platform": platform.name]))
-            }
+        if let demo = hangDemo(accounts, shortID: shortID, playing: demoPlaying, played: demoPlayed) {
+            blocks.append(.demo(demo))
+            blocks.append(.demoLine([
+                copy("hang.demo_buttons", ["platform": Platform.threads.name]),
+                copy("done.step_edit"), copy("done.step_link"), copy("done.step_add"), copy("done.step_paste"),
+                copy("hang.demo_result"),
+            ]))
         }
-        blocks.append(.sideBySide([Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink)] + profiles))
-        if let demo = hangDemo(accounts, shortID: shortID, playing: demoPlaying, played: demoPlayed) { blocks.append(.demo(demo)) }
-        blocks.append(.steps([copy("done.step_edit"), copy("done.step_link"), copy("done.step_add"), copy("done.step_paste")]))
+        // The public page of each account of the card on a platform the app knows: the short words, and VoiceOver
+        // reads whose profile it opens.
+        for account in accounts {
+            guard let platform = Platform.of(account.platform) else { continue }
+            blocks.append(.button(Button(
+                label: copy("hang.open_threads", ["platform": platform.name]),
+                action: .openProfile(account.platform),
+                spoken: copy("done.open_profile", ["account": Platform.handle(account.platform, account.username), "platform": platform.name])), main: false))
+        }
         return blocks
     }
 

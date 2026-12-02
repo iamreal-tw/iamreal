@@ -42,9 +42,9 @@
 //    made with is held there: no PIN goes, the PIN typed is dropped, and
 //    the tap is not offered again. At the end the app's storage holds
 //    nothing of a card proof but the card proof device ID.
-//    After the submission each step does one thing: step 6 hangs the link
-//    (the whole of it, or for a card proof again only whether the link is
-//    still there), step 7 is the reminder, step 8 is done and the
+//    After the submission each step does one thing: step 6 puts the link
+//    on the profile (two things, the same for a card proof again), step 7
+//    is the reminder, step 8 is done and the
 //    invitation to share. The withdrawal goes from step 5 to step 8.
 // 5. The reminder (issue #297): step 7 offers it (這次不要, then 設定提醒 and 開啟提醒 on the screen it opens),
 //    the screen of its interval and time, the card proofs after it set it
@@ -84,9 +84,9 @@
 //    a scoped ID; each card proof that was done sent every step of the
 //    table once, and how long the CRL, the tree and the proof took; the
 //    interruptions above were sent as their reasons, and a card that left
-//    as an action with its tap; 複製證明連結 and 分享到 Threads after the
+//    as an action with its tap; 複製連結 and 分享到 Threads after the
 //    first card proof was done one count each, under its attempt ID, and
-//    the share symbol none, nor 複製證明連結 once the app was left with the
+//    the share symbol none, nor 複製連結 once the app was left with the
 //    system's back and opened again; every submission carried the card proof
 //    device ID the counts carry.
 //
@@ -965,23 +965,37 @@ const backHome = async (): Promise<void> => {
   await atHome("the app again, still at the home screen", 10_000);
 };
 
-/** The sentence of step 6 that opens the card's page, and the short step 6's. */
-const HUNG = say("done.hung", { open_proof: say("done.open_proof") });
+/** Step 7's link back to the card's page on the day the card is at its limit (step 4). */
 const LOOK = say("hang.look", { open_proof: say("done.open_proof") });
 const WHY = say("hang.why_single");
-/** The button of step 6 that opens the profile: its short words, beside 複製證明連結. A screen reader reads done.open_profile, with the account. */
+/** The button of step 6 that opens the profile: its short words. A screen reader reads done.open_profile, with the account. */
 const OPEN = say("hang.open_threads", { platform: THREADS });
-/** What only the whole step 6 has. */
-const wholeHang = (_account: string): string[] => [
-  say("hang.title_single", { platform: THREADS }),
-  say("hang.copy"),
-  OPEN,
+/** The lines under step 6's demonstration, one for each of its parts; the screen shows the one it is at. */
+const DEMO_LINES = [
+  say("hang.demo_buttons", { platform: THREADS }),
   say("done.step_edit"),
   say("done.step_link"),
   say("done.step_add"),
   say("done.step_paste"),
-  HUNG,
-  say("done.hung_done"),
+  say("hang.demo_result"),
+];
+/** What step 6 says (design/copy/card-proof.md, "6. 掛上去", app): two things, then 我放好了 and 之後再放. */
+const wholeHang = (_account: string): string[] => [
+  say("hang.title_single", { platform: THREADS }),
+  WHY,
+  say("hang.copy"),
+  say("hang.part_paste", { platform: THREADS }),
+  OPEN,
+  say("hang.hung"),
+  say("hang.later"),
+];
+/** What step 6 no longer says (#739): the day it was recorded, the four steps in words, how to look, a new card's link, the short one. */
+const notOnHang = (date: string): string[] => [
+  say("done.recorded_on", { date }),
+  say("done.unplug"),
+  say("done.open_proof"),
+  say("hang.rehang"),
+  say("common.next"),
 ];
 /** What no step after the submission says when the server's answer was read and is what step 5 said, nor anything of the web's QR code and computer. */
 const neverAfter = (account: string): string[] => [
@@ -1037,80 +1051,50 @@ async function demonstration(record: boolean): Promise<void> {
 }
 
 /**
- * Step 6 (design/copy/card-proof.md, "6. 掛上去", app). `short`: a card proof again, asked only whether the link is still there, then
- * 重新放上連結 for the whole of it. `newCard`: the card's first record. `buttons`: presses what opens something outside the app.
- * Leaves the whole step 6 on the screen.
+ * Step 6 (design/copy/card-proof.md, "6. 掛上去", app): the same two things for every card proof that leaves an account, a card proof
+ * again too (#739). `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
  */
-async function hangStep(o: { name: string; shortId: string; account: string; date: string; short: boolean; newCard: boolean; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
+async function hangStep(o: { name: string; shortId: string; account: string; date: string; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
   const link = `${SITE}/p/${o.shortId}`;
-  const recorded = say("done.recorded_on", { date: o.date });
-  if (o.short) {
-    shot(`step-6-${o.name}-short`);
-    await designShot("card-proof-app-6-hang-short-phone.png");
-    const s = wholeScreen();
-    shows(s, "step 6, the short one,", [step(6), recorded, say("hang.still_there_single", { platform: THREADS }), link, LOOK, WHY, say("hang.rehang"), say("common.next")]);
-    {
-      const now = visible();
-      const rehang = now.find((n) => n.text === say("hang.rehang"));
-      const next = now.find((n) => n.text === say("common.next"));
-      check(rehang !== undefined && next !== undefined && Math.abs(rehang.y - next.y) < 40 && rehang.x < next.x, `step 6, the short one: 下一步 on the right, the way to the whole step on its left (${rehang?.x},${rehang?.y} and ${next?.x},${next?.y})`);
-    }
-    for (const a of [...wholeHang(o.account), say("hang.new_card"), say("common.back"), ...neverAfter(o.account)]) check(!s.includes(a), `step 6, the short one, does not say "${a.slice(0, 40)}"`);
-    press(LOOK);
-    await sleep(4_000);
-    check(onTop().includes(`dat=http://${link}`), "step 6, the short one: 打開你的島民證明 opens the card's page in the browser");
-    await backToApp(6);
-    press(say("hang.rehang"));
-    await waitText(say("hang.copy"), "the whole step 6, after 重新放上連結", 10_000);
-    // 上一步 goes back to the short one, and the way to the whole step is there again.
-    press(say("common.back"));
-    await waitText(say("hang.rehang"), "the short step 6 again, after 上一步", 10_000);
-    check(!textsOf(visible()).includes(say("hang.copy")), "step 6: 上一步 of the whole step goes back to the short one");
-    press(say("hang.rehang"));
-    await waitText(say("hang.copy"), "the whole step 6, again", 10_000);
-  }
   await demonstration(o.record === true);
   toTop();
   shot(`step-6-${o.name}`);
   if (o.design !== undefined) await designShot(o.design);
   const s = wholeScreen();
-  shows(s, "step 6", [step(6), recorded, ...wholeHang(o.account), WHY, link, say("app_demo.replay"), say("common.next"), ...(o.newCard ? [say("hang.new_card")] : [])]);
-  // The words drawn in the demonstration are not read: a screen reader gets its one sentence, and the four steps in words.
+  shows(s, "step 6", [step(6), ...wholeHang(o.account), link, say("app_demo.replay")]);
+  // The words drawn in the demonstration, and the line under it, are not read: a screen reader gets its one sentence.
   check(!s.includes(say("app_demo_hang.found")) && !s.includes(say("app_demo_hang.row_bio")), "step 6: what is drawn in the demonstration is not read");
+  check(!DEMO_LINES.some((x) => s.includes(x)), "step 6: the line under the demonstration is not read");
   {
-    // The two buttons side by side, above the demonstration.
-    // All three as one look at the screen has them, from the step's top: the picture starts under the buttons, and may go on below the screen.
+    // 1 above 2: copying the link above the demonstration, the profile's button under it.
+    // One look at the screen from the step's top: 複製連結 and the top of the demonstration. 打開 Threads is under it.
     toTop();
     const now = visible();
-    const copy = now.find((n) => n.text === say("hang.copy"));
-    const open = now.find((n) => n.text === OPEN);
+    const copy = now.find((n) => n.id === "hang-copy");
     const picture = now.find((n) => n.id === "hang-demo");
-    if (check(copy !== undefined && open !== undefined && picture !== undefined, "step 6: the two buttons and the top of the demonstration are on the screen together")) {
-      check(Math.abs(copy!.y - open!.y) < 40 && copy!.x < open!.x, `step 6: 複製證明連結 and 打開 Threads are side by side (${copy!.x},${copy!.y} and ${open!.x},${open!.y})`);
-      check(copy!.bottom < picture!.top && open!.bottom < picture!.top, "step 6: the two buttons are above the demonstration");
-      const told = say("done.open_profile", { account: o.account, platform: THREADS });
-      check(open!.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open!.description}")`);
+    if (check(copy !== undefined && picture !== undefined, "step 6: 複製連結 and the top of the demonstration are on the screen together")) {
+      check(copy!.bottom < picture!.top, "step 6: 複製連結 is above the demonstration");
     }
+    // Scrolled to 打開 Threads: the demonstration, where it is still on the screen, ends above it.
+    const open = find((n) => n.text === OPEN, "打開 Threads");
+    const demo = visible().find((n) => n.id === "hang-demo");
+    check(demo === undefined || open.top >= demo.bottom - 1, "step 6: 打開 Threads is under the demonstration");
+    const told = say("done.open_profile", { account: o.account, platform: THREADS });
+    check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
-  // 上一步 only where the whole step was reached from the short one: back to it.
-  if (o.short) check(s.includes(say("common.back")), "step 6, reached from the short one, has 上一步");
-  const absent = [...(o.short ? [] : [say("common.back")]), say("hang.rehang"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), ...(o.newCard ? [] : [say("hang.new_card")]), ...neverAfter(o.account)];
+  const absent = [...notOnHang(o.date), say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), ...neverAfter(o.account)];
   for (const a of absent) check(!s.includes(a), `step 6 does not say "${a.slice(0, 40)}"`);
   if (o.buttons) {
-    press(say("hang.copy"));
+    emulator.tap(field("hang-copy"));
     await waitText(say("done.copied"), "the button after the link was copied", 10_000);
-    check(true, "step 6: 複製證明連結 turns into 已複製");
+    check(true, "step 6: 複製連結 turns into 已複製");
     press(OPEN);
     await sleep(2_000);
     check(onTop().includes(`dat=https://www.threads.com/${o.account}`), `step 6: 打開 ${o.account} 的 Threads 個人檔案 opens https://www.threads.com/${o.account} outside the app`);
     await backToApp(6);
-    press(HUNG);
-    await sleep(4_000);
-    const browser = onTop();
-    check(browser.includes(`dat=http://${link}`) && !new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(browser), "step 6: 打開你的島民證明 opens the card's page in the browser");
-    await backToApp(6);
   }
+  toTop();
 }
 
 /** Step 7 with a reminder that is on (design/copy/card-proof.md, "7. 提醒"): the day it was set again for, 下一步, no 這次不要. `date`: the day of the card proof. */
@@ -2020,13 +2004,15 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with step 8's text");
   await backHome();
 
-  // 放到 Threads 個人檔案上: the whole of step 6 for the account kept, no step of the 8; 上一步 back to the home screen.
+  // 放到 Threads 個人檔案上: step 6 for the account kept, no step of the 8; 上一步 back to the home screen in place of 我放好了 and
+  // 之後再放, which lead on to step 7.
   press(app("home.hang"));
   await waitText(say("hang.open_threads", { platform: THREADS }), "step 6 from the home screen", 10_000);
   {
     const s = wholeScreen();
-    shows(s, "step 6 from the home screen,", [...wholeHang(o.account), say("common.back")]);
-    check(![step(6), say("common.next")].some((x) => s.includes(x)), "step 6 from the home screen: no step of the 8, no 下一步");
+    const onward = [say("hang.hung"), say("hang.later")];
+    shows(s, "step 6 from the home screen,", [...wholeHang(o.account).filter((x) => !onward.includes(x)), say("common.back")]);
+    check(![step(6), say("common.next"), ...onward].some((x) => s.includes(x)), "step 6 from the home screen: no step of the 8, no 下一步, 我放好了 or 之後再放");
   }
   press(say("common.back"));
   await atHome("the home screen, after 上一步", 10_000);
@@ -2166,7 +2152,7 @@ function countsChecked(shortId: string): void {
     check(JSON.stringify(timed) === JSON.stringify(["crl", "proved", "tree"]), `and how long the CRL, the tree and the proof took: ${timed.join(",")}`);
     check(!cs.some((c) => c.event === "stop"), "and no stop");
   }
-  // After the first card proof was done: 複製證明連結 on step 6 and 分享到 Threads on step 8, one each, under its attempt ID, after
+  // After the first card proof was done: 複製連結 on step 6 and 分享到 Threads on step 8, one each, under its attempt ID, after
   // its step done; the share symbol beside 分享到 Threads, none (spec/counts.md, "Actions of a card proof").
   const after = countsSent.filter((c) => c.event === "action" && typeof c.action === "string" && c.action.startsWith("done_"));
   const first = done.find((cs) => cs.includes(after[0]!));
@@ -2174,7 +2160,7 @@ function countsChecked(shortId: string): void {
     JSON.stringify(after.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
       first !== undefined &&
       after.every((c) => first.indexOf(c) > first.findIndex((d) => d.event === "step" && d.step === "done")),
-    `after the first card proof was done, 複製證明連結 and 分享到 Threads sent one count each, under its attempt ID: ${after.map(text).join(" ")}`,
+    `after the first card proof was done, 複製連結 and 分享到 Threads sent one count each, under its attempt ID: ${after.map(text).join(" ")}`,
   );
   // The interruptions of 6. and the stops of 7., by their codes; a card that left as an action, with its tap.
   const said = new Set(countsSent.map((c) => (c.event === "action" ? `action:${c.action}:${c.tap}` : c.event === "stop" || c.event === "retry" ? `${c.event}:${c.reason}` : "")));
@@ -2206,9 +2192,9 @@ async function reminderOffered(shortId: string): Promise<void> {
   }
   // 上一步: step 6 as it was left; then on again.
   press(say("common.back"));
-  await waitText(say("hang.copy"), "step 6 again, from step 7", 10_000);
+  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 again, from step 7", 10_000);
   check(textsOf(visible()).includes(step(6)), "step 7: 上一步 goes back to step 6");
-  press(say("common.next"));
+  press(say("hang.hung"));
   await waitText(step(7), "step 7 again");
   // 這次不要: nothing stored, on to step 8.
   press(say("app_reminder.skip"));
@@ -2433,8 +2419,8 @@ try {
   });
 
   // Step 6, the whole of it: the card's first record. Then the reminder, offered; then step 8.
-  await hangStep({ name: "first", shortId, account: HANDLE.alice, date: today, short: false, newCard: true, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });
-  press(say("common.next"));
+  await hangStep({ name: "first", shortId, account: HANDLE.alice, date: today, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });
+  press(say("hang.hung"));
   await reminderOffered(shortId);
   press(say("common.next"));
   const ordinal = await finishStep({ name: "first", shortId, account: HANDLE.alice, title: say("finish.first"), design: "card-proof-app-8-done-phone.png", store: "phone-4-done.png" });
@@ -2464,7 +2450,7 @@ try {
   emulator.shell("input keyevent KEYCODE_BACK");
   await backToApp(8);
   // The system's back from step 8 to 7 to 6, and from 6 out of the app. The process goes on and the app opens again at step 6,
-  // but the attempt ID of the card proof that was done went with the app: 複製證明連結 now sends nothing (spec/counts.md,
+  // but the attempt ID of the card proof that was done went with the app: 複製連結 now sends nothing (spec/counts.md,
   // "Actions of a card proof"; countsChecked: one done_copy_link in all).
   emulator.shell("input keyevent KEYCODE_BACK");
   await waitText(step(7), "step 7, after the system's back on step 8", 10_000);
@@ -2475,11 +2461,11 @@ try {
   check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(onTop()), "step 6: the system's back leaves the app");
   await backToApp(6);
   const countedBefore = countsSent.length;
-  press(say("hang.copy"));
+  emulator.tap(field("hang-copy"));
   await waitText(say("done.copied"), "the button after the link was copied, in the app opened again", 10_000);
   await sleep(2_000);
-  check(!countsSent.slice(countedBefore).some((c) => c.event === "action"), "step 6 in the app opened again: 複製證明連結 sends no count");
-  press(say("common.next"));
+  check(!countsSent.slice(countedBefore).some((c) => c.event === "action"), "step 6 in the app opened again: 複製連結 sends no count");
+  press(say("hang.hung"));
   await waitText(step(7), "step 7 again", 10_000);
   press(say("common.next"));
   await waitText(step(8), "step 8 again", 10_000);
@@ -2501,9 +2487,9 @@ try {
     date: today,
   });
   check(again === shortId, "the same card has the same short ID");
-  // Step 6 asks only whether the link is still there; step 7 shows the reminder set again; step 8 says it was updated.
-  await hangStep({ name: "again", shortId, account: HANDLE.alice, date: today, short: true, newCard: false });
-  press(say("common.next"));
+  // Step 6, the same two things as the first time; 之後再放 goes on as 我放好了 does: step 7 shows the reminder set again; step 8 says it was updated.
+  await hangStep({ name: "again", shortId, account: HANDLE.alice, date: today });
+  press(say("hang.later"));
   await remindOn("again", today);
   press(say("common.next"));
   await finishStep({ name: "again", shortId, account: HANDLE.alice, title: say("done.refresh") });
@@ -2544,8 +2530,8 @@ try {
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
   // Another account: the whole step 6 (not a new card), the reminder from the new day, and step 8 names the account.
-  await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob, date: tomorrow, short: false, newCard: false });
-  press(say("common.next"));
+  await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob, date: tomorrow });
+  press(say("hang.hung"));
   await remindOn("switch", tomorrow);
   press(say("common.next"));
   await finishStep({ name: "switch", shortId: switched, account: HANDLE.bob, title: say("finish.switched", { account: HANDLE.bob }), design: "card-proof-app-8-done-switch-phone.png" });
