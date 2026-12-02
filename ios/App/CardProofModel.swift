@@ -103,8 +103,6 @@ final class CardProofModel: ObservableObject {
     private var finished: (done: CardProofFlow.Done, single: String?)?
     /// Which of the steps after the record was sent is up.
     private var after = After.hang
-    /// "重新放上連結" was pressed: step 6 is the whole one.
-    private var rehanging = false
     /// "重新放上連結" of step 4 on a day with 3 records: the whole of step 6 is up, for the accounts the card declares now.
     private var hangingFromLimit = false
     /// The demonstration of step 6 is playing; it has played in this card proof.
@@ -260,9 +258,6 @@ final class CardProofModel: ObservableObject {
         case .openSettings: deps.openSettings()
         case .report(let requestID): deps.openFeedback(requestID)
         case .adjustReminder: deps.openSchedule()
-        case .rehang:
-            rehanging = true
-            redraw()
         case .hangFromLimit:
             guard finished == nil, screen.step == 4, let status, status.dailyLimit else { return }
             hangingFromLimit = true
@@ -513,7 +508,7 @@ final class CardProofModel: ObservableObject {
     private func afterSending(_ finished: (done: CardProofFlow.Done, single: String?)) -> Screen {
         switch after {
         case .hang:
-            return screens.hang(finished.done, single: finished.single, copied: copied, whole: rehanging, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+            return screens.hang(finished.done, single: finished.single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         case .remind:
             let reminders = deps.reminders
             let reminder: DoneReminder
@@ -573,7 +568,6 @@ final class CardProofModel: ObservableObject {
         consequence = nil
         finished = nil
         after = .hang
-        rehanging = false
         hangingFromLimit = false
         demoPlaying = false
         demoPlayed = false
@@ -608,11 +602,7 @@ final class CardProofModel: ObservableObject {
             consequence = nil
             // The screen the button was pressed on, its field as it was typed.
             screen = accounts(status)
-        // The whole step 6 reached from the short one: the short one again. Nothing goes back past step 6.
-        case 6:
-            guard rehanging else { return }
-            rehanging = false
-            redraw()
+        // Nothing goes back past step 6: step 5 has submitted.
         // After the record was sent nothing touches the card: back one step.
         case 7: show(.hang)
         case 8: show(.remind)

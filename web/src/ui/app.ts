@@ -1012,9 +1012,9 @@ export function startApp(o: AppOptions): void {
   /**
    * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces,
    * steps 6 and 8). Everything withdrawn: straight to the last step, nothing
-   * to show, hang or share. Otherwise your island proof, then step 6 (short
-   * for a card proof again with one platform). The card proof is over: the
-   * engine holds nothing, and going back between the steps after it asks
+   * to show, hang or share. Otherwise your island proof, then step 7. The
+   * card proof is over: the engine holds nothing, and going back between the
+   * steps after it asks
    * nothing of the card.
    */
   function doneScreen(d: Done, single: string | null): void {
@@ -1245,7 +1245,7 @@ export function startApp(o: AppOptions): void {
     const next = primary(COPY.common.next, () =>
       choosePicked(st, next, message, redraw, () => {
         const view = doneView(st.done, st.single);
-        hangScreen(view, view.short);
+        hangScreen(view);
       }),
     );
     show(
@@ -1325,7 +1325,7 @@ export function startApp(o: AppOptions): void {
     redraw();
   }
 
-  /** The day the proof log recorded it, that the card can come out, and when the kinds could not be read, that sentence. */
+  /** On the last step when everything was withdrawn: the day the proof log recorded it, that the card can come out, and when the kinds could not be read, that sentence. */
   function recordedLines(view: DoneView): HTMLElement[] {
     return [
       el("p", { class: "recorded", attrs: { "data-recorded-on": "" } }, say(view.recordedOn), COPY.done.unplug),
@@ -1367,52 +1367,42 @@ export function startApp(o: AppOptions): void {
     };
   }
 
-  /** done.open_proof as a link to the card's page, in a sentence (done.hung, hang.look). */
-  const openProofIn = (template: string, view: DoneView): (string | HTMLElement)[] =>
-    parts(template, { open_proof: COPY.done.open_proof }).map((p) => (p.placeholder === null ? p.text : newTab(view.proofPath, { "data-open-proof": "" }, p.text)));
-
   /**
-   * Step 7: hang the link on the profile (hang.md, part 1; card-proof.md, step 6). `short`: only
-   * whether the link is still there; hang.rehang shows the whole step.
-   * `fromShort`: the whole step, reached by hang.rehang: common.back goes
-   * back to the short one (card-proof.md, step 6, its short version).
+   * Step 7 (card-proof.md, step 6; hang.md, part 1): put the link on the profile, two things: copy the link, and paste
+   * it on the platform. A phone that scans the QR code does both on the page it opens. The same screen for every card
+   * proof that leaves an account: no short one for a card proof again (#739).
    */
-  function hangScreen(view: DoneView, short: boolean, fromShort = false): void {
+  function hangScreen(view: DoneView): void {
     const t = COPY.done;
     const h = COPY.hang;
     const { note, record } = recordParts(view);
-    const linkbox = el("div", { class: "linkbox" }, el("span", { class: "id", attrs: { "data-link": "" } }, view.link));
-    // One main button a screen (design/DESIGN.md): hang.copy on the whole step 6, common.next on the short one.
-    const toFinish = (): void => finishScreen(view, () => hangScreen(view, short, fromShort));
-    let body: (HTMLElement | null)[];
-    if (short) {
-      body = [
-        el("h1", { class: "hang-title" }, say(view.stillThere!)),
-        linkbox,
-        el("p", { class: "look" }, ...openProofIn(h.look, view)),
-        el("p", { class: "why", attrs: { "data-why-hang": "" } }, say(view.why)),
-        actions(secondary(h.rehang, () => hangScreen(view, false, true)), primary(COPY.common.next, toFinish)),
-      ];
-    } else {
-      const copy = primary(h.copy, () => {
-        // Pressed is counted, whether or not the clipboard took it.
-        pageCounts().action("done_copy_link");
-        // The whole https:// address, so that a profile turns it into a link.
-        navigator.clipboard.writeText(view.url).then(
-          () => replace(copy, t.copied),
-          () => undefined,
-        );
-      });
-      const qr = qrSvg(view.hangUrl);
-      // The link is written beside it, in the other column: the code is not read out.
-      qr.setAttribute("aria-hidden", "true");
-      // Under the link: a new card's new link, a withdrawn account's link, the other cards that declare an account.
-      const notes = [
-        view.newCard ? el("p", { class: "small", attrs: { "data-new-card": "" } }, h.new_card) : null,
-        view.withdrawnLink ? el("p", { class: "small", attrs: { "data-withdrawn-link": "" } }, t.withdrawn_link) : null,
-        ...view.otherCards.map((oc) => el("p", { class: "small", attrs: { "data-other-cards": "" } }, say(oc))),
-      ];
-      body = [
+    const toFinish = (): void => finishScreen(view, () => hangScreen(view));
+    // One main button a screen (design/DESIGN.md): hang.hung. Copying is the first of the two things, a second button.
+    const copy = secondary(h.copy, () => {
+      // Pressed is counted, whether or not the clipboard took it.
+      pageCounts().action("done_copy_link");
+      // The whole https:// address, so that a profile turns it into a link.
+      navigator.clipboard.writeText(view.url).then(
+        () => replace(copy, t.copied),
+        () => undefined,
+      );
+    });
+    const qr = qrSvg(view.hangUrl);
+    // The link is written beside it, in the other column: the code is not read out.
+    qr.setAttribute("aria-hidden", "true");
+    // The rare cases, under the two things: a withdrawn account's link, the other cards that declare an account.
+    const notes = [
+      view.withdrawnLink ? el("p", { class: "small", attrs: { "data-withdrawn-link": "" } }, t.withdrawn_link) : null,
+      ...view.otherCards.map((oc) => el("p", { class: "small", attrs: { "data-other-cards": "" } }, say(oc))),
+    ];
+    const part = (n: number, title: string | DocumentFragment): HTMLElement => el("h4", { class: "hang-part" }, el("span", { class: "n" }, String(n)), title);
+    show(
+      HANG_STEP,
+      el(
+        "section",
+        { class: "step", attrs: { "data-step": "hang" } },
+        note,
+        view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, t.kinds_unreadable) : null,
         el("h1", { class: "hang-title" }, say(view.hangTitle)),
         el("p", { class: "why", attrs: { "data-why-hang": "" } }, say(view.why)),
         el(
@@ -1423,20 +1413,25 @@ export function startApp(o: AppOptions): void {
             "div",
             { class: "hang-computer" },
             el("h3", {}, t.on_computer),
-            linkbox,
-            copy,
-            // The sentence in one element: a button is a flex box, and each of its children would be an item of its own.
-            ...view.profiles.map((pr) => newTab(pr.url, { class: "btn ghost", "data-profile": "" }, el("span", {}, say(pr.text)))),
-            el("ol", { class: "hang-steps" }, el("li", {}, t.step_edit), el("li", {}, t.step_link), el("li", {}, t.step_add), el("li", {}, t.step_paste)),
+            el("div", { class: "hang-thing", attrs: { "data-hang-copy": "" } }, part(1, h.copy), el("div", { class: "linkbox" }, el("span", { class: "id", attrs: { "data-link": "" } }, view.link)), copy),
+            el(
+              "div",
+              { class: "hang-thing", attrs: { "data-hang-paste": "" } },
+              part(2, say(view.pasteTitle)),
+              // No demonstration in the card proof's page (it is on the page the QR code opens): the steps in one sentence.
+              el("p", { class: "small", attrs: { "data-paste-steps": "" } }, h.paste_steps),
+              // The short words on the button; a screen reader is told whose profile it opens.
+              ...view.profiles.map((pr) => newTab(pr.url, { class: "btn ghost", "data-profile": "", "aria-label": fill(pr.told.template, pr.told.values) }, say(pr.label))),
+            ),
           ),
         ),
         ...notes,
-        el("div", { class: "hung" }, el("p", { class: "hung-ask" }, ...openProofIn(t.hung, view)), el("p", {}, t.hung_done)),
         ...record,
-        fromShort ? actions(secondary(COPY.common.back, () => hangScreen(view, true)), secondary(COPY.common.next, toFinish)) : actionsEnd(secondary(COPY.common.next, toFinish)),
-      ];
-    }
-    show(HANG_STEP, el("section", { class: "step", attrs: { "data-step": "hang", "data-short": String(short) } }, note, ...recordedLines(view), ...body));
+        // Nothing checks that the link is on the profile (ADR-0003): both go on.
+        actionsEnd(primary(h.hung, toFinish)),
+        actionsEnd(textButton(h.later, toFinish)),
+      ),
+    );
   }
 
   /** The small card the page draws itself: the list after this record and the short ID. */

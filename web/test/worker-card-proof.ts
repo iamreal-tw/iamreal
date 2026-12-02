@@ -18,7 +18,7 @@
 //    other request to the Worker as it is.
 // 5. Clicks through the eight steps like a cardholder (real mouse events,
 //    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 6
-//    (你的島民證明; its new tab not opened) and 複製證明連結 on step 7.
+//    (你的島民證明; its new tab not opened), 複製連結 and 我放好了 on step 7.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
 //    Takes screenshots of both at a desktop's and a phone's width. Opens
@@ -244,7 +244,7 @@ try {
   const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
   check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
   await page.clickButton(C.hang.copy);
-  await page.clickButton(C.common.next);
+  await page.clickButton(C.hang.hung);
   await waitStep("done", "step 8");
   check((await where()).includes(stepLine(8)) && (await page.text()).includes(C.finish.first), "step 8 (完成): 恭喜你完成島民證明");
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
@@ -647,7 +647,7 @@ try {
   check(
     JSON.stringify(afterDone.map((c) => c.action).sort()) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
       afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
-    `分享到 Threads on step 6 and 複製證明連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+    `分享到 Threads on step 6 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
   );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);

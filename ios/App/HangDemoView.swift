@@ -24,7 +24,8 @@ struct HangDemoView: View {
     let demo: HangDemo
     let timeline: HangTimeline
     var perform: (Action) -> Void
-    /// Which of the written steps the demonstration is at, 1 to 4; 0 when at none.
+    /// Which part the demonstration is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the
+    /// steps, 5 the result; 5 when stopped or played out (the last frame), 0 before it has played.
     @Binding var step: Int
     /// The one moment to draw, in seconds, whatever plays: for pictures of it.
     var moment: Double?
@@ -81,7 +82,7 @@ struct HangDemoView: View {
             if started == nil { started = Date() }
         } else {
             started = nil
-            step = 0
+            step = demo.played ? 5 : 0
         }
     }
 
@@ -95,8 +96,7 @@ struct HangDemoView: View {
         }
         for event in timeline.events where event.do == "step" {
             guard await wait(until: event.at) else { return }
-            // The two buttons (0) and the result (5) are none of the four steps.
-            step = (1...4).contains(event.step ?? 0) ? event.step ?? 0 : 0
+            step = event.step ?? step
         }
         guard await wait(until: timeline.duration) else { return }
         perform(.stopDemo)

@@ -693,19 +693,12 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.equal(title(same, null, "Threads"), "這次的紀錄已經公開");
   });
 
-  test("step 6 is short for a card proof again with one platform: the question, the link, the card's page", () => {
+  test("step 6 is the same two things for a card proof again: no short one", () => {
     const same = [crow({ kind: "refresh", username: "alice", current: "alice" })];
-    const v = doneView(done(same, [k("threads", "refresh", "alice")]), "Threads");
-    assert.equal(v.short, true);
-    assert.equal(t(v.stillThere!), "你的 Threads 個人檔案上，還有這個連結嗎？");
-    assert.equal(t(v.why), "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。");
-    // The whole step: anything else, more than one platform, the kinds not read, what was recorded differs.
-    const sw = [crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 4 })];
-    assert.equal(doneView(done(sw, [k("threads", "switch", "carol.tw")]), "Threads").short, false);
-    assert.equal(doneView(done(same, [k("threads", "refresh", "alice")]), null).short, false);
-    assert.equal(doneView(done(same, null), "Threads").short, false);
-    assert.equal(doneView(done(same, [k("threads", "switch", "alice")], { mismatches: ["threads"] }), "Threads").short, false);
-    assert.equal(doneView(done(sw, [k("threads", "switch", "carol.tw")]), "Threads").stillThere, null);
+    const again = doneView(done(same, [k("threads", "refresh", "alice")]), "Threads");
+    const first = doneView(done([crow({ kind: "first", username: "alice" })], [k("threads", "first", "alice")]), "Threads");
+    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], ["放到 Threads 個人檔案", "把連結貼到個人檔案，大家就看得到。", "到 Threads 貼上"]);
+    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], [t(first.hangTitle), t(first.why), t(first.pasteTitle)]);
   });
 
   test("the last step: the card's ordinal, then the invitation to share; without an ordinal, the invitation alone", () => {
@@ -732,7 +725,6 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       ],
     );
     assert.equal(t(v.shortIdLine), "這張卡片的島民編號開頭是 7K2Q9FM4XD。");
-    assert.equal(v.newCard, false);
     assert.equal(v.withdrawnLink, false);
     assert.deepEqual(v.otherCards, []);
   });
@@ -743,18 +735,20 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     assert.deepEqual([t(several.hangTitle), t(several.why)], [COPY.hang.title, COPY.done.anyone]);
     assert.deepEqual(several.card, [{ name: "Threads", account: "@alice", raw: false }]);
     const one = doneView(done(expected, [k("threads", "first", "alice")]), "Threads");
-    assert.deepEqual([t(one.hangTitle), t(one.why)], ["把島民證明放到你的 Threads 個人檔案上", "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。"]);
+    assert.deepEqual([t(one.hangTitle), t(one.why)], ["放到 Threads 個人檔案", "把連結貼到個人檔案，大家就看得到。"]);
     assert.deepEqual(one.card, [{ name: null, account: "@alice", raw: false }]);
     assert.equal(t(one.recordedOn), "2026-11-16 的紀錄已經公開。");
   });
 
-  test("where the links go: the QR code to /hang/ on the build's site, 打開你的島民證明 to the card's page on this one, each account's profile, Threads' page to post the link from", () => {
+  test("where the links go: the QR code to /hang/ on the build's site, each account's profile, Threads' page to post the link from", () => {
     const expected = [crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }), crow({ kind: "first", username: "alice" })];
     const v = doneView(done(expected, [k("test-example", "first", "a-b"), k("threads", "first", "alice")]));
     assert.equal(v.hangUrl, "https://iamreal.tw/hang/7K2Q9FM4XD");
-    assert.equal(v.proofPath, "/p/7K2Q9FM4XD");
     // test-example has no public page.
-    assert.deepEqual(v.profiles.map((p) => [t(p.text), p.url]), [["打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
+    // The short words on the button, whose profile told to a screen reader.
+    assert.deepEqual(v.profiles.map((p) => [t(p.label), t(p.told), p.url]), [["打開 Threads", "打開 @alice 的 Threads 個人檔案", "https://www.threads.com/@alice"]]);
+    // More than one platform: the second thing is pasting on Threads, the platform its steps are of.
+    assert.equal(t(v.pasteTitle), "到 Threads 貼上");
     // The sentence with the card's ordinal and its Threads account, and on the line under it the card's page with its preview's version.
     const text = encodeURIComponent("我取得了第 128 張島民證明，表示 Threads 的 @alice 是台灣人。\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=5e3d92c8bbb9");
     assert.deepEqual(
@@ -792,7 +786,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     // No version in the answer (the page has no image of its own, or the answer was lost): the card's page alone.
     assert.equal(sharedLink({ cardImageVersion: null }), "https://iamreal.tw/p/7K2Q9FM4XD");
     const v = doneView(done(expected, [k("threads", "first", "alice")]));
-    assert.deepEqual([v.link, v.url, v.proofPath], ["iamreal.tw/p/7K2Q9FM4XD", "https://iamreal.tw/p/7K2Q9FM4XD", "/p/7K2Q9FM4XD"]);
+    assert.deepEqual([v.link, v.url], ["iamreal.tw/p/7K2Q9FM4XD", "https://iamreal.tw/p/7K2Q9FM4XD"]);
   });
 
   test("the record's line: the list, or with one platform the account", () => {
@@ -802,10 +796,6 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     // Everything withdrawn, one platform or not: the line of a withdrawal.
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
     assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
-  });
-
-  test("the card's first record: the sentence about a new card", () => {
-    assert.equal(doneView(done([crow({ kind: "first", username: "alice" })], [k("threads", "first", "alice")], { firstRecord: true })).newCard, true);
   });
 
   test("an account withdrawn, the list not empty: its link can be taken down; the withdrawn account in the record", () => {
