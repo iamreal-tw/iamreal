@@ -96,7 +96,7 @@ internal class ReminderModel(
     var fromNotification by mutableStateOf(false)
         private set
 
-    /** After "一週後再提醒我" on step 1: the reminder it set. */
+    /** After "一週後再提醒我" on the home screen: the reminder it set. */
     var snoozed by mutableStateOf<Plan?>(null)
         private set
 
@@ -221,7 +221,7 @@ internal class ReminderModel(
         picked = false
     }
 
-    /** "一週後再提醒我" on step 1. */
+    /** "一週後再提醒我" on the home screen. */
     fun snooze() {
         snoozed = reminders.snooze(today())
         plan = reminders.plan
@@ -239,7 +239,7 @@ internal class ReminderModel(
     fun at(day: LocalDate, time: LocalTime): String = words.day(day) + words.time(time)
 }
 
-/** Above step 1, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). */
+/** Above the home screen, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). */
 @Composable
 internal fun FromReminder(r: ReminderModel) {
     if (!r.fromNotification) return

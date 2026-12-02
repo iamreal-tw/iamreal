@@ -3,7 +3,6 @@ package tw.iamreal.app.ui
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Platforms
-import tw.iamreal.app.flow.Presentation
 import tw.iamreal.app.flow.Stop
 
 /**
@@ -608,7 +607,7 @@ internal class Messages(private val c: Copy) {
         fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
         /**
-         * The sentence that is shared (card-proof.md, "8. 完成和分享"): the card's [ordinal] when the server gave one, and
+         * The sentence that is shared (card-proof.md, "分享到 Threads"): the card's [ordinal] when the server gave one, and
          * its [account] on the platform named [platform], as the card writes it. `c` is card-proof.json.
          */
         fun shareText(c: Copy, platform: String, account: String, ordinal: Long?): String {

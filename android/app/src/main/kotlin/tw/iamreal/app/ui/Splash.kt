@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * What the app shows when it opens, before step 1 (design/copy/app.md,
+ * What the app shows when it opens, before the home screen (design/copy/app.md,
  * "啟動畫面"; design/screens/app-splash-phone.png): the mark in the middle,
  * and at the bottom the name and the site, a thin line between them, as
  * beside the name in the pages' header. The words are app.json's.

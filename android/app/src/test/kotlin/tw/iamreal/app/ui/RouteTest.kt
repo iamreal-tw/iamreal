@@ -73,6 +73,11 @@ class RouteTest {
     }
 
     @Test
+    fun `an update the server recorded as another account, the two screens left of six`() {
+        assertEquals(listOf(5 to 6, 6 to 6), listOf(Step.FACES, Step.HANG).map { at(it, Purpose.Update, throughAccounts = false, ending = Ending.HANG) })
+    }
+
+    @Test
     fun `updated or withdrawn from the three choices, the count says what is left`() {
         assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Get, ending = Ending.FACES) })
         assertEquals(4 to 4, at(Step.CONFIRM, Purpose.Get, ending = Ending.CONFIRM))

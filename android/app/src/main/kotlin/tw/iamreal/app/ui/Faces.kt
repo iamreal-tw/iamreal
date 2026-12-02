@@ -113,7 +113,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
 /**
  * The page of faces: the card fixed at the top, which a scroll of the list does not move; the categories, one line that
  * scrolls sideways, the first one open; the faces of the one open, in a grid; at the bottom the one button, the line above
- * it (Model.useFace). [top] stands above it on the home screen, as above step 1.
+ * it (Model.useFace). [top] stands above it on the home screen.
  */
 @Composable
 internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {

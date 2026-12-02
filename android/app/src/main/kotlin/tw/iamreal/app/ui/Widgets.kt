@@ -163,7 +163,7 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
 }
 
 /**
- * A square button as tall as a button, drawn as Android's share symbol (three dots joined by two lines): step 8's share sheet.
+ * A square button as tall as a button, drawn as Android's share symbol (three dots joined by two lines): the home screen's share sheet.
  * `description`: what a screen reader reads, as the button has no words.
  */
 @Composable

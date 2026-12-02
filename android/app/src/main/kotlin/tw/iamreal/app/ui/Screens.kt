@@ -1,7 +1,6 @@
 package tw.iamreal.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -68,7 +66,7 @@ internal class Outside(
 )
 
 /**
- * The home screen in place of step 1 (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
+ * The home screen (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
  * (design/copy/card-proof.md), one screen each, laid out after design/screens/card-proof-app-*, and the panel of a tap
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
  * the site but step 6, whose links are the card's own page and the platform's, and the home screen's card, which
@@ -88,7 +86,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             // The page of faces, over 你的島民證明 or over the home screen: its card stays at its top, so it scrolls by itself.
             val facesPage = m.facesPage && (m.step == Step.FACES || (m.step == Step.HOME && m.gate == null))
             val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !facesPage
-            // What stands above the home screen, as it stood above step 1.
+            // What stands above the home screen.
             val top = @Composable {
                 // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
                 m.notice?.let { Problem(it) }
@@ -99,7 +97,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                 // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
                 FromReminder(r)
             }
-            // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
+            // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
             if (home) key(m.kept == null) { Home(m, r, outside, top) }
             if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
@@ -162,10 +160,10 @@ internal const val MOICA = "https://moica.nat.gov.tw/rac.html"
 /** The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: on Android, Google Play). */
 private const val STORE = "Google Play"
 
-/** The room above a screen that stands in the place of step 1, where the step bar is not (design/screens/app-update-required-phone.png). */
+/** The room above a screen that stands in the place of the home screen, where the step bar is not (design/screens/app-update-required-phone.png). */
 private val GATE_TOP = 56.dp
 
-/** Above step 1 while this version still does card proofs and will not from [from] on (design/copy/card-proof.md, "1. 開始之前", app). */
+/** Above the home screen while this version still does card proofs and will not from [from] on (design/copy/card-proof.md, "1. 開始之前", app). */
 @Composable
 private fun UpdateSoon(m: Model, from: String, outside: Outside) {
     val c = m.copy
@@ -179,7 +177,7 @@ private fun UpdateSoon(m: Model, from: String, outside: Outside) {
     }
 }
 
-/** In place of step 1 from the date the minimum version starts on: nothing of a card proof can be reached. */
+/** In place of the home screen from the date the minimum version starts on: nothing of a card proof can be reached. */
 @Composable
 private fun TooOld(m: Model, from: String, outside: Outside) {
     val c = m.copy
@@ -192,7 +190,7 @@ private fun TooOld(m: Model, from: String, outside: Outside) {
 }
 
 /**
- * In place of step 1 on a phone without NFC: nothing of a card proof can be reached. The site's name is a link to it: the app
+ * In place of the home screen on a phone without NFC: nothing of a card proof can be reached. The site's name is a link to it: the app
  * cannot go on, so this screen links out (card-proof.md, step 1, "app").
  */
 @Composable

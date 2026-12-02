@@ -59,7 +59,8 @@ internal class Place(val step: Int, val steps: Int)
  */
 internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, ending: Ending?, declares: Boolean, dailyLimit: Boolean): Place? {
     val short = purpose != Purpose.Get && purpose != Purpose.Switch
-    val confirm = if (throughAccounts) 4 else 3
+    // An update the server recorded as another account is counted as one, though the accounts were no screen of it.
+    val confirm = if (throughAccounts || ending == Ending.HANG) 4 else 3
     val last = when (ending) {
         Ending.CONFIRM -> confirm
         Ending.FACES -> confirm + 1

@@ -64,7 +64,7 @@ internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
  */
 internal enum class AccountsMode { OPEN, SWITCH, EDIT, WITHDRAW }
 
-/** What stands in the place of step 1: a phone that cannot read a card, or a version of the app that can no longer do a card proof. */
+/** What stands in the place of the home screen: a phone that cannot read a card, or a version of the app that can no longer do a card proof. */
 internal enum class Gate { NO_NFC, TOO_OLD }
 
 /** The buttons under step 5's list when it stopped. RETRY: the server turned a request away as too many, and it is sent again. */
@@ -196,12 +196,12 @@ internal class Model(
         override val model: String = Build.MODEL ?: ""
     })
 
-    /** The counts of the card proof to come or under way (flow/Counts.kt); its first count is `open`, as step 1 shows. */
+    /** The counts of the card proof to come or under way (flow/Counts.kt); its first count is `open`, as the home screen shows. */
     private var attempt: Counts.Attempt? = null
 
     /**
-     * Step 1 shows: the first screen of a card proof (spec/counts.md, `open`). A new attempt, unless the one there has not
-     * begun: the cardholder came back to step 1 without a card read.
+     * The home screen shows: the first screen of a card proof (spec/counts.md, `open`). A new attempt, unless the one there has not
+     * begun: the cardholder came back to the home screen without a card read.
      */
     private fun opened() {
         if (attempt?.begun != false) attempt = counts.attempt().also { it.step("open") }
@@ -216,7 +216,7 @@ internal class Model(
         private set
 
     /**
-     * The maintainer stopped taking card proofs, as the server's config last said (docs/api/card-proof.md, `paused`): step 1
+     * The maintainer stopped taking card proofs, as the server's config last said (docs/api/card-proof.md, `paused`): the home screen
      * says so in place of its button. Until the config answers, and when it does not: false, and step 2 asks again. Written on
      * the main thread only; the Model is made there, so the first answer finds [config] set.
      */
@@ -224,14 +224,14 @@ internal class Model(
         private set
 
     /**
-     * What the minimum app version of the server's config last said of this build (spec/min-app.md; ADR-0035): step 1
+     * What the minimum app version of the server's config last said of this build (spec/min-app.md; ADR-0035): the home screen
      * says from which date this version can no longer do a card proof, or is replaced when it no longer can. Until the
      * config answers, and when it does not or cannot be read: [MinApp.Ok], and step 2 asks again and stops there.
      */
     var minApp by mutableStateOf<MinApp>(MinApp.Ok)
         private set
 
-    /** Whether this phone can read a card at all; a phone without NFC has step 1 replaced. True until the card says otherwise. */
+    /** Whether this phone can read a card at all; a phone without NFC has the home screen replaced. True until the card says otherwise. */
     var hasNfc by mutableStateOf(true)
         private set
 
@@ -256,7 +256,7 @@ internal class Model(
             return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true)
         }
 
-    /** What stands in the place of step 1 (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
+    /** What stands in the place of the home screen (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
     val gate: Gate?
         get() = when {
             !hasNfc -> Gate.NO_NFC
@@ -264,7 +264,7 @@ internal class Model(
             else -> null
         }
 
-    /** Above step 1: why the card proof came back to it. */
+    /** Above the home screen: why the card proof came back to it. */
     var notice by mutableStateOf<String?>(null)
         private set
 
@@ -275,19 +275,19 @@ internal class Model(
     var withdrawn by mutableStateOf<List<String>>(emptyList())
         private set
 
-    /** Step 1's 下一步 was pressed, and the server has not answered yet ([start]). */
+    /** The home screen's button was pressed, and the server has not answered yet ([start]). */
     var starting by mutableStateOf(false)
         private set
 
     /**
-     * The server turned the start away as too many (`config?start`, docs/api/card-proof.md): step 1 says so above its 下一步,
+     * The server turned the start away as too many (`config?start`, docs/api/card-proof.md): the home screen says so above its button,
      * which stays, to be pressed again (design/copy/card-proof.md, "1. 開始之前", 人太多的時候).
      */
     var startTurnedAway by mutableStateOf(false)
         private set
 
     /**
-     * What `config` answered when step 1's 下一步 was last pressed: the card proofs that follow without step 1 (再感應一次卡片, step 3's
+     * What `config` answered when the home screen's button was last pressed: the card proofs that follow without the home screen (再感應一次卡片, step 3's
      * 上一步) fall back on it when the server turns their `config` away as too many.
      */
     private var startConfig: ByteArray? = null
@@ -395,7 +395,7 @@ internal class Model(
     /** The server turned the submission away as too many: step 5's 再試一次 sends the same record again. */
     private var submitTurnedAway = false
 
-    // Steps 6 to 8
+    // After the submission
     var done by mutableStateOf<CardProof.Done?>(null)
         private set
 
@@ -411,7 +411,7 @@ internal class Model(
     val domain: String get() = wiring.domain
 
     /**
-     * Step 3's sentences that speak of the card's accounts: as on step 1, by the platforms the app knows; with one, they name it
+     * Step 3's sentences that speak of the card's accounts: as on the home screen, by the platforms the app knows; with one, they name it
      * (card-proof.md, step 3).
      */
     fun pinSays(key: String, single: String): String =
@@ -444,7 +444,7 @@ internal class Model(
             it.run()
             val said = try { CardProof.pausedIn(it.get()) == true } catch (e: ExecutionException) { false }
             // An answer that did not come, or a clock the core does not take, says nothing of the version: what the last answer
-            // said stands, and step 2 stops there. A field that cannot be read leaves step 1 as usual: step 2 says so.
+            // said stands, and step 2 stops there. A field that cannot be read leaves the home screen as usual: step 2 says so.
             val version = try { CardProof.minApp(it.get(), wiring.appBuild, System.currentTimeMillis()) } catch (e: ExecutionException) { null } catch (e: Stop) { null }
             // Not when it was asked again meanwhile: the later answer says.
             main.post {
@@ -489,7 +489,7 @@ internal class Model(
             override val crlNumbers = this@Model.crlNumbers
             override val counts = this@Model.counts
 
-            // The one step 1 opened, unless a card was read for it: a card proof started again from step 2 is another.
+            // The one the home screen opened, unless a card was read for it: a card proof started again from step 2 is another.
             override val attempt = this@Model.attempt?.takeIf { !it.begun } ?: this@Model.counts.attempt().also { this@Model.attempt = it }
         }, started).also { flow = it }
     }
@@ -545,15 +545,20 @@ internal class Model(
         }
     }
 
-    // Step 1 ---------------------------------------------------------------------------
+    // The start ---------------------------------------------------------------------------
 
     /**
      * 下一步: the start of a card proof, `config` asked with its mark ([CardProof.begin]) before step 2. Turned away as too many,
-     * step 1 stays and says so; card proofs stopped, step 1 says that in place of 下一步. No answer: on to step 2, which asks again.
+     * the home screen stays and says so; card proofs stopped, the home screen says that in place of its button. No answer: on to step 2, which asks again.
      */
     fun start(purpose: Purpose) {
-        // Nothing of a card proof from a screen that stands in the place of step 1.
-        if (gate != null || starting) return
+        // Nothing of a card proof from a screen that stands in the place of the home screen.
+        if (gate != null) return
+        // Pressed again from the settings before the server answered: the same start, for what was pressed last.
+        if (starting) {
+            this.purpose = purpose
+            return
+        }
         dropAll()
         this.purpose = purpose
         notice = null
@@ -573,6 +578,9 @@ internal class Model(
             },
             { stop ->
                 starting = false
+                // Why is said on the home screen; what was opened over it meanwhile would hide it.
+                if (hangFromHome) backFromHangFromHome()
+                if (facesPage) closeFaces()
                 when {
                     stop.tooMany -> startTurnedAway = true
                     stop.code == "server" && stop.values["code"] == "paused" -> paused = true
@@ -583,7 +591,7 @@ internal class Model(
 
     // Step 2 ---------------------------------------------------------------------------
 
-    /** Step 2 with nothing read: [begun], the card proof step 1 began; otherwise a new one, which falls back on the start's config. */
+    /** Step 2 with nothing read: [begun], the card proof the home screen began; otherwise a new one, which falls back on the start's config. */
     private fun toRead(begun: CardProof? = null) {
         if (begun == null) {
             dropAll()
@@ -593,6 +601,8 @@ internal class Model(
         facesPage = false
         faceChoice = null
         faces = null
+        hangFromHome = false
+        hangDemo = null
         senseDemo = SenseDemoPlayer(senseJson)
         readItems = items(4, 0, false)
         readMessage = null
@@ -602,13 +612,13 @@ internal class Model(
         step = Step.READ
     }
 
-    /** Step 1 in front again: asks the server whether card proofs are stopped, or resumed, meanwhile, and what its minimum app version is now. */
+    /** The home screen in front again: asks the server whether card proofs are stopped, or resumed, meanwhile, and what its minimum app version is now. */
     fun checkConfig() {
         if (step == Step.HOME) askConfigAgain()
     }
 
     /**
-     * Step 1 asks the server for its config each time it opens, as the web page does (design/copy/card-proof.md, step 1: the
+     * The home screen asks the server for its config each time it opens, as the web page does (design/copy/card-proof.md, step 1: the
      * maintainer stopping card proofs is said before a card is read); the card proof that follows uses that answer. Not while an
      * answer is still to come.
      */
@@ -1211,6 +1221,8 @@ internal class Model(
     private fun keptChanged() = main.post {
         kept = keptProofs.kept
         keptImage = keptProofs.image
+        // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
+        if (kept == null && hangFromHome) backFromHangFromHome()
     }
 
     /**
@@ -1279,7 +1291,7 @@ internal class Model(
         hangDemo = null
     }
 
-    // Steps 6 to 8 -----------------------------------------------------------------------
+    // After the submission --------------------------------------------------------------------
 
     /** Step 4's 今天已經到了一天的上限 showed the whole of step 6 (重新放上連結); 上一步 goes back to it. */
     var hangFromLimit by mutableStateOf(false)
@@ -1323,7 +1335,7 @@ internal class Model(
     /**
      * The app was left (its activity finished) while this process goes on: the attempt of a card proof that was done is
      * dropped, so 複製連結 after done is not counted when the app is opened again (spec/counts.md, "Actions of a card
-     * proof"). The screen stays; the next card proof begins a new attempt at step 1, as it would.
+     * proof"). The screen stays; the next card proof begins a new attempt at the home screen, as it would.
      */
     fun leftApp() {
         if (attempt?.done == true) attempt = null
@@ -1354,8 +1366,8 @@ internal class Model(
     }
 
     /**
-     * A tap that found what stands in the place of step 1: this build went past the server's minimum version since step 1
-     * asked, or the phone has no NFC. Everything is dropped, back to step 1, which is replaced ([gate]). False for any other stop.
+     * A tap that found what stands in the place of the home screen: this build went past the server's minimum version since the home screen
+     * asked, or the phone has no NFC. Everything is dropped, back to the home screen, which is replaced ([gate]). False for any other stop.
      */
     private fun replacesStepOne(stop: Stop): Boolean {
         when {
@@ -1371,7 +1383,7 @@ internal class Model(
 
     /**
      * The PIN has been on the phone for [CardProof.IDLE_MS], typed or waiting for the last tap: dropped with the card proof, back
-     * to step 1, with the reason. Not in the middle of a tap that began in time: that tap is made.
+     * to the home screen, with the reason. Not in the middle of a tap that began in time: that tap is made.
      */
     fun checkIdle() {
         if (panel != null) return
