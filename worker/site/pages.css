@@ -1374,10 +1374,14 @@ body.home .card-phone .id-card {
   stroke: none;
 }
 
-body.home .card-phone .on-card {
-  stroke: var(--bg);
-  stroke-width: 2.4;
-  opacity: 0.85;
+body.home .card-phone .chip {
+  fill: var(--mark);
+  stroke: none;
+}
+
+body.home .card-phone .on-chip {
+  stroke: var(--you);
+  stroke-width: 1;
 }
 
 body.home .card-phone .phone,
