@@ -8,8 +8,8 @@
 // but has its own class, why-page, and its own rules in the style sheet: the
 // home page is laid out again on its own (#717).
 //
-// The drawings (design/DESIGN.md, 插圖): avatars are circles of a colour and a
-// pattern each (sketch.ts, `avatar`), whichever comment has a card, the
+// The drawings (design/DESIGN.md, 插圖): avatars are a person's shape, of a
+// colour each (sketch.ts, `avatar`), whichever comment has a card, the
 // accounts grey bars, the small cards faces only (proof-card.ts, cardFace). A
 // comment with no card beside it looks the same as one with a card. What is
 // drawn is hidden from a screen reader; the figure of the three threads is

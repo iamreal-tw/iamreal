@@ -2518,7 +2518,6 @@ body.hang .shot .avatar {
   flex: none;
   width: 64px;
   height: 64px;
-  background: var(--line);
   border-radius: 50%;
 }
 
