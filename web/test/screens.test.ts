@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CARD_PROOF, PAGES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
+import { ANDROID_RECORDS, CARD_PROOF, PAGES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
 
 const filesOf = (group: string | null): string[] => listed().filter((l) => l.group === group).map((l) => l.file).sort();
 
@@ -27,6 +27,10 @@ test("the screens of the apps the README lists are named in the tests that take 
     const named = (file: string): boolean => [file, file.slice(0, -".png".length), file.slice(0, -"-phone.png".length)].some((n) => text.includes(JSON.stringify(n)));
     assert.deepEqual(filesOf(group).filter((f) => !named(f)), [], source);
   }
+});
+
+test("the Android card proof test is run with the records android/README.md gives", () => {
+  assert.ok(readFileSync(join(SCREENS_DIR, "..", "..", "android", "README.md"), "utf8").includes(`\n  ${ANDROID_RECORDS} -- node --experimental-strip-types ../android/test/card-proof.ts\n`));
 });
 
 test("git keeps the screens no workflow takes, and ignores the others", () => {

@@ -35,6 +35,7 @@ import {
   DEVICE_CORE_CACHES,
   DEVICE_CORE_SOURCES,
   EVERY_CHECK_PATHS,
+  FULL_FLOW_COMMIT_SCRIPT,
   GRADLE_BUILD,
   GRADLE_STEP_ENV,
   GRADLE_CACHES_STEP,
@@ -67,7 +68,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -405,6 +406,8 @@ for (const [label, cp] of [
 // The upload of the iPhone app (#176): the key in the upload job's last step only, the job that
 // runs the repository's code without it, started by hand only.
 const U = "upload-ios.yml";
+const FULL_FLOW_STEP_NAME = "      - name: The full card proof flow of both apps passed on the commit\n";
+const FULL_FLOW_STEP = `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ steps.tested.outputs.commit }}\n          GH_TOKEN: \${{ github.token }}\n        run: bash .github/workflows/full-flow-commit.sh "$COMMIT"\n`;
 const IOS_KEY_ENV = "        env:\n          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}\n";
 const IOS_ARCHIVE_STEP = "      - name: Archive the production app and check it\n";
 const IOS_UNPACK_STEP = "      - name: Unpack the archive\n";
@@ -452,14 +455,21 @@ Object.assign(CHANGES, {
   "ios-upload 23 the build job building main as it is now, not the tested commit": [replace(U, "          ref: ${{ needs.tested.outputs.commit }}\n", "")],
   "ios-upload 24 the commit checked against the Android test app's uploads": [replace(U, "tested-commit.sh upload-ios-test.yml", "tested-commit.sh upload-android-test.yml")],
   "ios-upload 25 the build not waiting for the commit to be checked": [replace(U, "  build:\n    needs: tested\n", "  build:\n")],
+  // The full flow of both apps passed on the commit (#837).
+  "ios-upload 26 the commit's full-flow status not checked": [replace(U, FULL_FLOW_STEP, "")],
+  "ios-upload 27 the full-flow status of the commit as given, not the one the step before checked": [replace(U, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ steps.tested.outputs.commit }}\n`, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ inputs.commit }}\n`)],
+  "ios-upload 28 going on when the commit has no full-flow status": [replace(U, FULL_FLOW_STEP_NAME, `${FULL_FLOW_STEP_NAME}        continue-on-error: true\n`)],
 });
 
 // The upload of the iPhone's test app (#484): the same rules, its own group, the test app archived with its build numbers.
 const UT = "upload-ios-test.yml";
+const FULL_FLOW_NEEDED = "  build:\n    needs: full-flow\n";
+const FULL_FLOW_TEST_STEP_NAME = "      - name: The full card proof flow of both apps passed on this commit\n";
+const FULL_FLOW_TEST_RUN = '        run: bash .github/workflows/full-flow-commit.sh "$GITHUB_SHA"\n';
 const IOS_TEST_ARCHIVE = './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"';
 Object.assign(CHANGES, {
   "ios-test-upload 1 triggered by a push to main too": [replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
-  "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    runs-on: xcode-27\n", "  build:\n    runs-on: xcode-27\n    environment: app-test\n")],
+  "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    needs: full-flow\n    runs-on: xcode-27\n", "  build:\n    needs: full-flow\n    runs-on: xcode-27\n    environment: app-test\n")],
   "ios-test-upload 3 the key given to the step that archives": [replace(UT, "      - name: Archive the test app and check it\n        working-directory: ios\n", `      - name: Archive the test app and check it\n        working-directory: ios\n${IOS_KEY_ENV}`)],
   "ios-test-upload 4 the upload job outside the environment": [replace(UT, "    environment: app-test\n", "")],
   "ios-test-upload 5 the production app archived": [replace(UT, IOS_TEST_ARCHIVE, './archive.sh "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"')],
@@ -469,6 +479,11 @@ Object.assign(CHANGES, {
   "ios-test-upload 8 the upload job checking out the repository": [
     replace(UT, IOS_UNPACK_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${IOS_UNPACK_STEP}`),
   ],
+  // The full flow of both apps passed on the commit it builds (#837).
+  "ios-test-upload 12 the build not waiting for the full-flow status": [replace(UT, FULL_FLOW_NEEDED, "  build:\n")],
+  "ios-test-upload 13 going on when the commit has no full-flow status": [replace(UT, FULL_FLOW_TEST_STEP_NAME, `${FULL_FLOW_TEST_STEP_NAME}        continue-on-error: true\n`)],
+  "ios-test-upload 14 the full-flow job's token able to write a status": [replace(UT, "      statuses: read\n", "      statuses: write\n")],
+  "ios-test-upload 15 the full-flow status of another commit": [replace(UT, FULL_FLOW_TEST_RUN, '        run: bash .github/workflows/full-flow-commit.sh "$(git rev-parse HEAD~1)"\n')],
   "ios-test-upload 10 the signed app's associated domains not checked": [
     replace(UT, ` && test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$RUNNER_TEMP/entitlements.plist")" = applinks:test-app.iamreal.tw && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
   ],  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
@@ -863,6 +878,27 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
   "279 the first job going on when the check fails": {
     changes: [replace(A, "        id: tested\n", "        id: tested\n        continue-on-error: true\n")],
     problem: UPLOAD_JOBS_PROBLEM,
+  },
+  // The full flow of both apps passed on the commit (#837).
+  "281 upload-android.yml not checking the commit's full-flow status": {
+    changes: [replace(A, FULL_FLOW_STEP, "")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "282 the first job's token able to write a status": {
+    changes: [replace(A, "      statuses: read\n", "      statuses: write\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "283 the test app's build not waiting for the full-flow status": {
+    changes: [replace(T, FULL_FLOW_NEEDED, "  build:\n")],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
+  },
+  "284 the test app's upload going on when the commit has no full-flow status": {
+    changes: [replace(T, FULL_FLOW_TEST_RUN, FULL_FLOW_TEST_RUN.replace("\n", " || true\n"))],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
+  },
+  "285 the test app's upload without the full-flow job": {
+    changes: [replace(T, FULL_FLOW_NEEDED, "  build:\n"), replace(T, "  full-flow:\n", "  unused:\n")],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
   },
   "280 the test app's upload built from a commit given by whoever starts it": {
     changes: [replace(T, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from\n        required: true\n        type: string\n")],

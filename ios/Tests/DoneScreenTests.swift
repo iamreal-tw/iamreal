@@ -124,9 +124,8 @@ final class DoneScreenTests: XCTestCase {
         ])
         guard case .demo = screen.blocks[one + 4], case .demoLine = screen.blocks[one + 5] else { return XCTFail("the demonstration, then its line: \(screen.blocks)") }
         XCTAssertEqual(screen.blocks[one + 6], .button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"), main: false))
-        // No day it was recorded, no link to the card's page, no sentence of a new card.
+        // No link to the card's page.
         XCTAssertTrue(inline(screen).allSatisfy { !$0.main && $0.action != .openProof })
-        XCTAssertFalse(screen.texts.contains(copy("done.recorded_on", ["date": "2026-11-16"])))
         // 我放好了 the main button, 之後再放 a link under it: both to the home screen. No way back: the record was sent.
         XCTAssertTrue(screen.mainButton)
         XCTAssertEqual(screen.buttons, [Button(label: "我放好了", action: .restart)])

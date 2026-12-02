@@ -15,11 +15,14 @@
 # worker/test/workflows.ts holds this file's three jobs, exactly, and
 # worker/test/workflows.test.ts checks this file against them.
 #
-# "tested" has no secret; its token may read the code and the runs. It stops
-# when the run is not on main, then, in a checkout of main with its whole
-# history, tested-commit.sh stops unless the commit is in main's history and
-# a run of upload-android-test.yml on main succeeded on it, each with its own
-# message, and hands the commit's whole SHA on.
+# "tested" has no secret; its token may read the code, the runs and the
+# commit statuses. It stops when the run is not on main, then, in a checkout
+# of main with its whole history, tested-commit.sh stops unless the commit is
+# in main's history and a run of upload-android-test.yml on main succeeded on
+# it, each with its own message, and hands the commit's whole SHA on. Then
+# full-flow-commit.sh stops unless that commit has the commit status
+# "full-flow", success (#837): the full card proof flow of both apps passed
+# on it after it was merged (.github/full-flow/README.md).
 #
 # "build" has no secret. It stops first when the run is not on main, and
 # checks out the commit "tested" handed on. It
@@ -73,6 +76,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      statuses: read
     outputs:
       commit: ${{ steps.tested.outputs.commit }}
     steps:
@@ -88,6 +92,11 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/workflows/tested-commit.sh upload-android-test.yml "$COMMIT"
+      - name: The full card proof flow of both apps passed on the commit
+        env:
+          COMMIT: ${{ steps.tested.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/full-flow-commit.sh "$COMMIT"
 
   build:
     needs: tested

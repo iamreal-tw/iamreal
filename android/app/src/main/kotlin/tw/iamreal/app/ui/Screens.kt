@@ -1,7 +1,6 @@
 package tw.iamreal.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -68,10 +66,10 @@ internal class Outside(
 )
 
 /**
- * The home screen in place of step 1 (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
+ * The home screen (design/copy/app.md, "主畫面"; ui/Home.kt), and the steps after it
  * (design/copy/card-proof.md), one screen each, laid out after design/screens/card-proof-app-*, and the panel of a tap
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
- * the site but steps 6 and 8, whose links are the card's own page and the platform's, and the home screen's card, which
+ * the site but step 6, whose links are the card's own page and the platform's, and the home screen's card, which
  * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
  * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1). A
  * face's credit with a link, on 你的島民證明 and the page of faces, is that link, as on the card's page (proof-page.md, 署名).
@@ -82,24 +80,27 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
-            // The settings from the home screen and the last step (design/copy/app.md, "設定"): not while a card proof is under way.
-            val settings = (m.step == Step.BEFORE && !m.hangFromHome && !m.facesPage) || m.step == Step.DONE
+            // The settings from the home screen only (design/copy/app.md, "設定"): not while a card proof is under way.
+            val settings = m.step == Step.HOME && !m.hangFromHome && !m.facesPage
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
             // The page of faces, over 你的島民證明 or over the home screen: its card stays at its top, so it scrolls by itself.
-            val facesPage = m.facesPage && (m.step == Step.FACES || (m.step == Step.BEFORE && m.gate == null))
-            val home = m.step == Step.BEFORE && m.gate == null && !m.hangFromHome && !facesPage
-            // What stands above the home screen, as it stood above step 1.
+            val facesPage = m.facesPage && (m.step == Step.FACES || (m.step == Step.HOME && m.gate == null))
+            val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !facesPage
+            // What stands above the home screen.
             val top = @Composable {
                 // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
                 m.notice?.let { Problem(it) }
+                // A card proof withdrew everything, and came back here (design/copy/app.md, "主畫面").
+                if (m.withdrawn.isNotEmpty()) Withdrawn(m.withdrawn)
                 // The minimum version's sentence is above everything, the reminder's too (design/screens/app-update-soon-phone.png).
                 (m.minApp as? MinApp.Until)?.let { UpdateSoon(m, it.from, outside) }
                 // Opened from the reminder's notification (design/screens/app-reminder-4-from-notification-phone.png).
                 FromReminder(r)
             }
-            // The home screen in place of step 1 (design/copy/app.md, "主畫面"): it scrolls by itself.
-            if (home) key(m.kept == null) { Home(m, r, outside, top) }
-            if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.BEFORE) top else ({}))
+            // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
+            // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to.
+            if (home) key(m.kept == null, r.openings) { Home(m, r, outside, top) }
+            if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
@@ -107,14 +108,14 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
-                    val gate = if (m.step == Step.BEFORE) m.gate else null
-                    // Out of the 8 steps: the whole of step 6 from step 4's daily limit, or from the home screen.
-                    if (m.step != Step.BEFORE && !m.hangFromLimit) {
-                        StepBar(m.copy, m.step.number)
+                    val gate = if (m.step == Step.HOME) m.gate else null
+                    // Out of the count: the whole of step 6 from step 4's daily limit, or from the home screen.
+                    m.place?.takeUnless { m.hangFromLimit }?.let {
+                        StepBar(m.copy, it)
                         Spacer(Modifier.height(6.dp))
                     }
                     when (m.step) {
-                        Step.BEFORE -> when (gate) {
+                        Step.HOME -> when (gate) {
                             Gate.NO_NFC -> NoNfc(m, outside)
                             Gate.TOO_OLD -> TooOld(m, (m.minApp as MinApp.TooOld).from, outside)
                             null -> HangFromHome(m, outside)
@@ -126,14 +127,22 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.PROGRESS -> Progress(m)
                         Step.FACES -> YourProof(m, r.app, outside)
                         Step.HANG -> Hang(m, outside)
-                        Step.REMIND -> RemindStep(r, m.copy, m.done?.validUntil, back = { m.backToHang() }, next = { m.toDone() })
-                        Step.DONE -> Finish(m, outside)
+                        Step.WITHDRAWN -> WithdrawnOtherwise(m)
                     }
                 }
             }
         }
         m.panel?.let { TapPanel(m, it) }
     }
+}
+
+/** Above the home screen: every account was withdrawn, and the link on the profile can be taken down; the frame of the reminder's note. */
+@Composable
+private fun Withdrawn(lines: List<String>) = Column(
+    Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("home-withdrawn"),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    for ((n, line) in lines.withIndex()) Body(line, strong = n == 0)
 }
 
 /**
@@ -152,10 +161,10 @@ internal const val MOICA = "https://moica.nat.gov.tw/rac.html"
 /** The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: on Android, Google Play). */
 private const val STORE = "Google Play"
 
-/** The room above a screen that stands in the place of step 1, where the step bar is not (design/screens/app-update-required-phone.png). */
+/** The room above a screen that stands in the place of the home screen, where the step bar is not (design/screens/app-update-required-phone.png). */
 private val GATE_TOP = 56.dp
 
-/** Above step 1 while this version still does card proofs and will not from [from] on (design/copy/card-proof.md, "1. 開始之前", app). */
+/** Above the home screen while this version still does card proofs and will not from [from] on (design/copy/card-proof.md, "1. 開始之前", app). */
 @Composable
 private fun UpdateSoon(m: Model, from: String, outside: Outside) {
     val c = m.copy
@@ -169,7 +178,7 @@ private fun UpdateSoon(m: Model, from: String, outside: Outside) {
     }
 }
 
-/** In place of step 1 from the date the minimum version starts on: nothing of a card proof can be reached. */
+/** In place of the home screen from the date the minimum version starts on: nothing of a card proof can be reached. */
 @Composable
 private fun TooOld(m: Model, from: String, outside: Outside) {
     val c = m.copy
@@ -182,7 +191,7 @@ private fun TooOld(m: Model, from: String, outside: Outside) {
 }
 
 /**
- * In place of step 1 on a phone without NFC: nothing of a card proof can be reached. The site's name is a link to it: the app
+ * In place of the home screen on a phone without NFC: nothing of a card proof can be reached. The site's name is a link to it: the app
  * cannot go on, so this screen links out (card-proof.md, step 1, "app").
  */
 @Composable
@@ -244,7 +253,7 @@ private fun Read(m: Model, outside: Outside) {
         when (m.readButton) {
             ReadButton.TAP -> {
                 Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !m.readBusy) { m.tapToRead() }
-                Button(c.say("common.back"), wide, enabled = !m.readBusy) { m.backToBefore() }
+                Button(c.say("common.back"), wide, enabled = !m.readBusy) { m.backToHome() }
             }
             ReadButton.TAP_AGAIN -> Button(c.say("app_read.tap_again"), wide, primary = true) { m.tapToRead() }
             ReadButton.NFC -> {
@@ -254,7 +263,7 @@ private fun Read(m: Model, outside: Outside) {
             ReadButton.RESTART -> Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
             ReadButton.NEXT -> {
                 Button(c.say("common.next"), wide, primary = true) { m.toPin() }
-                Button(c.say("common.back"), wide) { m.backToBefore() }
+                Button(c.say("common.back"), wide) { m.backToHome() }
             }
         }
     }
@@ -308,6 +317,7 @@ private fun Accounts(m: Model, outside: Outside) {
     val status = m.status ?: return
     when (m.accountsMode) {
         AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status), outside)
+        AccountsMode.WITHDRAW -> m.messages.withdrawView(status)?.let { WithdrawAccount(m, it) }
         AccountsMode.EDIT -> FillAccounts(m, m.messages.editListView(status), outside)
         AccountsMode.OPEN -> when (val view = m.messages.accountsView(status)) {
             is Messages.FillView -> FillAccounts(m, view, outside)
@@ -338,7 +348,7 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
 
 /**
  * The whole of step 6 for the accounts the card declares now, from step 4's 今天已經到了一天的上限 by 重新放上連結: no new record,
- * so no date and no step of the 8; 上一步 back to step 4, 回到開頭 to step 1 (design/copy/card-proof.md, "今天已經到了一天的上限").
+ * so no date and no step; 上一步 back to step 4, 回到開頭 to the home screen (design/copy/card-proof.md, "今天已經到了一天的上限").
  */
 @Composable
 private fun HangFromLimit(m: Model, outside: Outside) {
@@ -355,7 +365,7 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 
 /**
  * Step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案上" (design/copy/app.md,
- * "主畫面"): no new record, so no date and no step of the 8; 上一步 back to the home screen.
+ * "主畫面"): no new record, so no date and no step; its two buttons both back to the home screen.
  */
 @Composable
 private fun HangFromHome(m: Model, outside: Outside) {
@@ -363,7 +373,14 @@ private fun HangFromHome(m: Model, outside: Outside) {
     val kept = m.kept ?: return
     val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
     HangWhole(m, outside, view.title, view.why, view.pasteTitle, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
-    Actions { Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backFromHangFromHome() } }
+    Hung(c) { m.backFromHangFromHome() }
+}
+
+/** The end of step 6: one main button a screen (design/DESIGN.md), 我放好了; 之後再放 a quiet line under it. Nothing checks the profile (ADR-0003): both do [onClick]. */
+@Composable
+private fun Hung(c: Copy, onClick: () -> Unit) {
+    Actions { Button(c.say("hang.hung"), Modifier.fillMaxWidth().testTag("hang-hung"), primary = true, onClick = onClick) }
+    TextButton(c.say("hang.later"), Modifier.testTag("hang-later"), onClick = onClick)
 }
 
 /** The card declares accounts: what it declares and when it last did, "更新島民證明", and the other things to do. */
@@ -371,16 +388,7 @@ private fun HangFromHome(m: Model, outside: Outside) {
 private fun DeclaredAccounts(m: Model, view: Messages.DeclaredView, outside: Outside) {
     val c = m.copy
     Title(view.title)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Body(view.declaredNow)
-        for (a in view.current) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (a.name != null) BasicText(a.name, Modifier.width(120.dp).alignByBaseline(), style = TextStyle(color = Colours.mute, fontSize = 15.sp, lineHeight = 1.6.em))
-                BasicText(a.account, Modifier.weight(1f).alignByBaseline().testTag("current-${a.platform}"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightAccount))
-            }
-        }
-        view.last?.let { Small(it) }
-    }
+    DeclaredNow(view.declaredNow, view.current, view.last)
     view.dailyLimit?.let { return DailyLimit(m, it, outside) }
     // Why the list cannot be signed as it is: there is no row here to write it under.
     for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
@@ -394,6 +402,30 @@ private fun DeclaredAccounts(m: Model, view: Messages.DeclaredView, outside: Out
     }
     Rule(Modifier.padding(top = 8.dp))
     TextButton(c.say("common.cancel")) { m.cancel() }
+}
+
+/** What the card declares now, and when it last did. */
+@Composable
+private fun DeclaredNow(declaredNow: String, current: List<Messages.Declared>, last: String?) = Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Body(declaredNow)
+    for (a in current) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (a.name != null) BasicText(a.name, Modifier.width(120.dp).alignByBaseline(), style = TextStyle(color = Colours.mute, fontSize = 15.sp, lineHeight = 1.6.em))
+            BasicText(a.account, Modifier.weight(1f).alignByBaseline().testTag("current-${a.platform}"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightAccount))
+        }
+    }
+    last?.let { Small(it) }
+}
+
+/** Opened with 拿掉 @alice of the settings: what the card declares, and that one thing to do. */
+@Composable
+private fun WithdrawAccount(m: Model, view: Messages.WithdrawView) {
+    Title(view.title)
+    DeclaredNow(view.declaredNow, view.current, view.last)
+    for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
+    Actions { Button(view.withdraw, Modifier.fillMaxWidth(), primary = true) { m.withdraw() } }
+    Rule(Modifier.padding(top = 22.dp))
+    TextButton(m.copy.say("common.cancel")) { m.cancel() }
 }
 
 /** A row of step 4: its platform, the field and "預覽", or the account as it is; what is said of it under it. */
@@ -588,24 +620,6 @@ private fun StopNotes(m: Model, stop: PastStop) {
     if (stop.report) Link(m.copy.say("stops.report"), Modifier.testTag("report"), size = 15.sp) { m.report(stop.requestId) }
 }
 
-/** The card's proof in small (design/DESIGN.md, "證明卡"): the mark, its accounts, how its short ID begins. No red: it is not the card. */
-@Composable
-private fun SmallCard(c: Copy, accounts: List<Pair<String?, String>>, shortId: String, modifier: Modifier = Modifier) = Column(
-    modifier.background(Colours.bg, RoundedCornerShape(Type.radiusPanel)).border(1.5.dp, Colours.ink, RoundedCornerShape(Type.radiusPanel)).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Logo(Modifier.size(24.dp), animated = true)
-        BasicText(c.say("done.proof"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
-    }
-    Spacer(Modifier.height(4.dp))
-    for ((name, account) in accounts) {
-        if (name != null) BasicText(name, style = TextStyle(color = Colours.mute, fontSize = Type.sizeSmall))
-        BasicText(account, Modifier.testTag("proof-account"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = 1.2.em, fontWeight = Type.weightAccount))
-    }
-    ShortId(c.say("confirm.short_id_label") + " " + c.say("confirm.short_id", "short_id" to shortId), shortId, size = Type.sizeSmall, colour = Colours.text)
-}
-
 /**
  * A sentence of the body with `link` in it as a link, in red and underlined; the rest is the text's (design/DESIGN.md, links):
  * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the feedback form's line of the
@@ -637,7 +651,7 @@ private fun ProofLink(link: String) =
 
 /** What the proof log recorded, as the server says it: shown only where that is not what step 5 said. */
 @Composable
-private fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
+internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
     if (!view.showRecord) return
     Stress(c.say("done.recorded"), Modifier.padding(top = 20.dp))
     Body(d.date)
@@ -657,24 +671,18 @@ private fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 
 /**
  * Step 6: put the link on the profile, two things (design/copy/card-proof.md, "6. 掛上去", app): copy the link, and paste it on
- * Threads. The same screen for every card proof that leaves an account: no short one for a card proof again (#739). No way back
- * to step 5: it has submitted. Nothing checks that the link is on the profile (ADR-0003): 我放好了 and 之後再放 both go on.
+ * Threads. Only where an account is new or changed ([Ending]). No way back to step 5: it has submitted. Nothing checks that the
+ * link is on the profile (ADR-0003): 我放好了 and 之後再放 both end the card proof. Where what was recorded is not what step 5 said,
+ * 你的島民證明 has said so.
  */
 @Composable
 private fun Hang(m: Model, outside: Outside) {
     val c = m.copy
     val d = m.done ?: return
     val view = m.messages.done(d, m.single)
-
-    // What the proof log recorded is not what step 5 said: first of all, above the title.
-    view.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
-    view.kindsUnreadable?.let { Body(it) }
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
     HangWhole(m, outside, view.hangTitle, view.why, view.pasteTitle, view.profiles, view.demoLines, account, view.notes, d.shortId)
-    Recorded(c, d, view)
-    // One main button a screen (design/DESIGN.md): 我放好了; 之後再放 a quiet line under it.
-    Actions { Button(c.say("hang.hung"), Modifier.fillMaxWidth().testTag("hang-hung"), primary = true) { m.toRemind() } }
-    TextButton(c.say("hang.later"), Modifier.testTag("hang-later")) { m.toRemind() }
+    Hung(c) { m.finish() }
 }
 
 /**
@@ -739,50 +747,18 @@ private fun HangPart(n: Int, words: String) {
 }
 
 /**
- * Step 8: done, and the invitation to share (design/copy/card-proof.md, "8. 完成和分享", app). A card proof that withdrew everything
- * comes here from step 5: its date, that the link can be taken down, and no way back.
+ * Everything withdrawn, and the server recorded otherwise than step 5 said (design/copy/card-proof.md, the rare cases): nothing
+ * else is left to say it, so one screen more, out of the count, then the home screen.
  */
 @Composable
-private fun Finish(m: Model, outside: Outside) {
+private fun WithdrawnOtherwise(m: Model) {
     val c = m.copy
     val d = m.done ?: return
     val view = m.messages.done(d, m.single)
-    val wide = Modifier.fillMaxWidth()
-    if (view.withdrawAll) {
-        view.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
-        Title(view.title)
-        Body(view.recordedOn)
-        view.kindsUnreadable?.let { Body(it) }
-        Body(view.unlink)
-        Recorded(c, d, view)
-        Actions { Button(c.say("finish.done"), wide, primary = true) { m.cancel() } }
-        return
-    }
-    val url = m.proofUrl(d.shortId)
-    Title(view.title)
-    // At most 260 wide, in the middle of the screen, as on iOS (design/DESIGN.md, the components: the proof card).
-    Box(wide.padding(top = 8.dp), contentAlignment = Alignment.Center) { SmallCard(c, view.card, d.shortId, Modifier.widthIn(max = 260.dp).fillMaxWidth()) }
-    // The card's ordinal, where the answer had one, and the invitation: one paragraph. Sharing is asked for, not required.
-    Body(view.invite, Modifier.padding(top = 8.dp))
-    if (view.shares.isNotEmpty()) {
-        // The platform's composer, the text filled in; beside it the system's share sheet with the same text (card-proof.md, step 8, app).
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // One main button a screen (design/DESIGN.md): the first platform's, were there more than one.
-            for ((n, share) in view.shares.withIndex()) {
-                Button(share.label, Modifier.weight(1f), primary = n == 0) {
-                    m.sharedOn(share.platform.platform)
-                    outside.open(share.platform.newPostUrl(view.shared(share, url)))
-                }
-            }
-            // Not counted: which app the sheet hands it to is the phone's, and the press alone is no count of the table.
-            ShareSymbol(c.say("app_done.share_other")) { outside.share(view.shared(view.shares[0], url)) }
-        }
-    }
-    // Under it, 上一步 and 完成 side by side as the two buttons of a step, 完成 on the right (design/DESIGN.md, the components: buttons).
-    SideBySide(Modifier.fillMaxWidth().padding(top = if (view.shares.isEmpty()) 20.dp else 12.dp), firstOnRight = true) {
-        Button(c.say("finish.done"), wide) { m.cancel() }
-        Button(c.say("common.back"), wide) { m.backFromDone() }
-    }
+    view.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
+    Title(c.say("done.withdraw_all"))
+    Recorded(c, d, view)
+    Actions { Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true) { m.finish() } }
 }
 
 /** The panel of a tap, from the bottom of the screen (design/copy/card-proof.md, "app：感應的面板"). */

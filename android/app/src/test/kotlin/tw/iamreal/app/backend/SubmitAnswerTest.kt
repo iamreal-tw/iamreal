@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
 /**
  * The answer to a submission (#264): a `201` is a record in the proof log whatever follows it
  * (spec/records-response.md). A body cut short, or longer than the app reads (1 MiB), is no bytes, not a
- * failure: the done screen then says only that the proof log recorded the card proof (`done.recorded_only`,
+ * failure: 你的島民證明 then says that what was recorded could not be read (`done.kinds_unreadable`,
  * which the vectors' empty body gives: AnswerTest, DoneViewTest). Against a server on this computer that
  * answers one request with bytes written by hand, so the body can stop where a network would cut it.
  */

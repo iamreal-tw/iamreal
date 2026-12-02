@@ -21,7 +21,7 @@ class ConfirmViewTest {
         Row(platform, known, kind, username, current, previous, switchesLeft)
 
     private fun list(vararg rows: Row) =
-        Consequence(rows.filter { it.kind != "withdraw" }.map { it.platform to it.username }, rows.toList(), false, "2026-11-16", ByteArray(0))
+        Consequence(rows.filter { it.kind != "withdraw" }.map { it.platform to it.username }, rows.toList(), "2026-11-16", ByteArray(0))
 
     private val one = Status("7K2Q9FM4XD", "2026-11-04", 12, listOf(Slot("threads", true, "alice", "alice", 0, 5)), listOf("threads"), false, 3, "2026-11-16")
     private val several = Status(
