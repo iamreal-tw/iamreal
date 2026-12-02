@@ -33,6 +33,8 @@ interface RealLike {
   /** Whose card it is: one card for each issuer key. */
   readonly card: "G2" | "G3";
   readonly face: string;
+  /** The card signed a declaration code in place of the like code: no like. */
+  readonly declaration: boolean;
   readonly body: Body;
 }
 
@@ -42,7 +44,7 @@ const BLUE = likeScopeOf("test", "blue-magpie");
 const LEOPARD = likeScopeOf("test", "leopard-cat");
 /** The like of `card` for `face` dated `date`. */
 const likeOf = (card: string, face: string, date: string): RealLike => {
-  const found = likes.find((l) => l.card === card && l.face === face && l.at.startsWith(date));
+  const found = likes.find((l) => !l.declaration && l.card === card && l.face === face && l.at.startsWith(date));
   assert.ok(found !== undefined, `${card} ${face} ${date}`);
   return found;
 };
@@ -135,6 +137,21 @@ describe("likes with real proofs, from the challenge to the table of likes", () 
       assert.equal(await worker.verify(statement.circuit, proof, withCode(declared)), false, `the declaration code of ${JSON.stringify(accounts)}`);
     }
     assert.equal(await worker.verify(statement.circuit, proof, withCode(asciiBytes(`D${code.slice(1)}`))), false, "the same code with D for L");
+  });
+
+  test("a proof whose card signed a declaration code in the like scope, with this Worker's issuer key and a root it takes: it verifies with that declaration code, and sent as a like it is `proof` and nothing is kept", async () => {
+    const declared = likes.find((l) => l.declaration);
+    assert.ok(declared !== undefined);
+    const fields = fieldsOf(declared.body);
+    const statement = await likePublicInputsOf(fields, likeIssuers());
+    assert.ok(statement !== null);
+    const proof = decodeProof(fields.proof)!;
+    const code = await declarationCode(fields.scopeString, [], fields.challenge);
+    assert.equal(await worker.verify(statement.circuit, proof, [...statement.inputs.slice(0, -1), fieldBytes(pack31(code))]), true, "with the declaration code the card signed");
+    assert.equal(await worker.verify(statement.circuit, proof, statement.inputs), false, "with the like code the back end computes");
+    const before = await worker.proofLog.likes();
+    assert.deepEqual(await sendAt(declared), [400, { error: "proof" }]);
+    assert.deepEqual(await worker.proofLog.likes(), before);
   });
 
   test("the proof of a card proof is not the proof of a like: sent as one, with its own scoped ID, issuer, root and circuit, it is `proof`; and a like's proof writes no record", async () => {

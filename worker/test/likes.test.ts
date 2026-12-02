@@ -278,6 +278,19 @@ describe("a like is refused, each with its own code, and nothing is kept", () =>
     const res = await worker.fetch("/api/v1/ballots", { method: "POST", body: "{}", headers: { "CF-Connecting-IP": IP } });
     assert.deepEqual([res.status, await res.json()], [404, { error: "not_found" }]);
   });
+
+  test("an object that took ballots drops their three tables when it next starts, with the ballots a test site kept; its likes and everything else stay", async () => {
+    const kept = await like(newCard(), BLUE);
+    await wantKept(kept);
+    const tables = await worker.proofLog.tables();
+    assert.ok(tables.includes("likes") && !tables.some((t) => t.startsWith("ballot")), tables.join(", "));
+    await worker.proofLog.makeBallotTables();
+    assert.deepEqual((await worker.proofLog.tables()).filter((t) => t.startsWith("ballot")), ["ballot_counts", "ballots", "ballots_counted"]);
+    await worker.proofLog.restart();
+    assert.deepEqual(await worker.proofLog.tables(), tables);
+    assert.deepEqual((await worker.proofLog.likes()).map((r) => r.scoped_id), [kept.scoped_id]);
+    await wantKept(await like(newCard(), BLUE));
+  });
 });
 
 describe("the limit of a day (ADR-0042: the back end's policy)", () => {

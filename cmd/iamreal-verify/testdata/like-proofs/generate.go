@@ -62,21 +62,28 @@ var crls = map[string]crlSpec{
 	"G3": {"B-G3.crl", "G3", 2026121005, time.Date(2026, 12, 9, 21, 11, 40, 0, time.UTC)},
 }
 
-// The likes, in the order the test sends them. at is the back end's clock
-// (Taiwan time) when it issues the challenge and gets the like.
+// The likes. at is the back end's clock (Taiwan time) when it issues the
+// challenge and gets the like; the test sends them in an order of its own.
 type likeSpec struct {
 	at     string
 	issuer string // whose card: one card for each issuer key
 	face   string
+	// declaration: the card signs a declaration code (of no account) in
+	// place of the like code, in the like scope: not a like.
+	declaration bool
 }
 
 // The G2 card likes two faces on one date, and the first of them again the
-// next date; the G3 card likes the first face.
+// next date; the G3 card likes the first face. The last is no like: the G3
+// card signs, in the like scope of the second face, the declaration code of
+// an empty list in place of the like code. Its proof verifies with that
+// code as the last public input, and the back end refuses it as a like.
 var likes = []likeSpec{
-	{"2026-12-10T10:00:00+08:00", "G2", "blue-magpie"},
-	{"2026-12-10T10:05:00+08:00", "G2", "leopard-cat"},
-	{"2026-12-11T09:00:00+08:00", "G2", "blue-magpie"},
-	{"2026-12-10T10:10:00+08:00", "G3", "blue-magpie"},
+	{"2026-12-10T10:00:00+08:00", "G2", "blue-magpie", false},
+	{"2026-12-10T10:05:00+08:00", "G2", "leopard-cat", false},
+	{"2026-12-11T09:00:00+08:00", "G2", "blue-magpie", false},
+	{"2026-12-10T10:10:00+08:00", "G3", "blue-magpie", false},
+	{"2026-12-10T10:15:00+08:00", "G3", "leopard-cat", true},
 }
 
 // The file worker/test/likes-real.test.ts reads.
@@ -85,7 +92,10 @@ type like struct {
 	Random string `json:"random"` // the 16 random bytes of the challenge, in hex
 	Card   string `json:"card"`   // whose card it is: the issuer key's name
 	Face   string `json:"face"`
-	Body   body   `json:"body"` // the request body of POST /api/v1/likes
+	// Declaration is true for the one whose card signed a declaration code
+	// in place of the like code.
+	Declaration bool `json:"declaration"`
+	Body        body `json:"body"` // the request body of POST /api/v1/likes
 }
 
 // body is the request body of POST /api/v1/likes: the fields of a like
@@ -176,6 +186,7 @@ func main() {
 		Issuer    string   `json:"issuer"`
 		Scope     string   `json:"scope"`
 		Like      bool     `json:"like"`
+		Accounts  []string `json:"accounts"`
 		Challenge string   `json:"challenge"`
 		Revoked   []string `json:"revoked"`
 	}
@@ -209,7 +220,7 @@ func main() {
 		for _, s := range revoked[l.issuer] {
 			rev = append(rev, hex.EncodeToString(s))
 		}
-		in.Records = append(in.Records, inRecord{circuits[l.issuer], l.issuer, scopeOf(l.face), true,
+		in.Records = append(in.Records, inRecord{circuits[l.issuer], l.issuer, scopeOf(l.face), !l.declaration, []string{},
 			date + "." + verifier.EncodeBase32(randoms[i]), rev})
 	}
 	j, _ := json.Marshal(in)
@@ -260,7 +271,7 @@ func main() {
 			}
 		}
 		rec := in.Records[i]
-		result = append(result, like{l.at, hex.EncodeToString(randoms[i]), l.issuer, l.face, body{
+		result = append(result, like{l.at, hex.EncodeToString(randoms[i]), l.issuer, l.face, l.declaration, body{
 			ScopeString: rec.Scope, ScopedID: verifier.ScopedIDText(f), Challenge: rec.Challenge, Issuer: l.issuer,
 			SMTRoot: o.SMTRoot, Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
 		}})

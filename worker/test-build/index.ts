@@ -485,6 +485,22 @@ export class ProofLog extends DeployedProofLog {
     this.ctx.storage.sql.exec("DROP TABLE newest_crls");
   }
 
+  /**
+   * Makes the three tables of the monthly vote on card faces, as the build
+   * that took ballots made them, with a ballot and a count in them: the
+   * object is then as one a test site ran before likes replaced the vote
+   * (src/like-table.ts, RETIRED_BALLOT_TABLES).
+   */
+  testMakeBallotTables(): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE ballots (scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, n INTEGER NOT NULL, face TEXT NOT NULL, date TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY (scope_string, scoped_id, n)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE ballot_counts (month TEXT NOT NULL, face TEXT NOT NULL, votes INTEGER NOT NULL, PRIMARY KEY (month, face)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE ballots_counted (id INTEGER PRIMARY KEY CHECK (id = 1), date TEXT NOT NULL)");
+    sql.exec("INSERT INTO ballots VALUES ('iamreal-test:faces-2026-12:0___', 'x', 1, 'blue-magpie', '2026-12-01', 'a ballot')");
+    sql.exec("INSERT INTO ballot_counts VALUES ('2026-12', 'blue-magpie', 1)");
+    sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
+  }
+
   /** Drops the table of when each CRL was first told: the object is then as one made by a build that did not have it yet. */
   testDropCrlArrivals(): void {
     this.ctx.storage.sql.exec("DROP TABLE crl_arrivals");
@@ -729,6 +745,9 @@ export default {
    * - `PUT /__test/proof-log/fail-writes` with `{what}`, a table, or
    *   `challenges.accepted`, or null: every write to it fails from now on,
    *   or none does.
+   * - `POST /__test/proof-log/make-ballot-tables` makes the three tables of
+   *   the monthly vote, with a row in each, as an object of a build that
+   *   took ballots has them.
    * - `POST /__test/proof-log/drop-newest-crls` drops the table of the newest
    *   CRLs, and `POST /__test/proof-log/drop-crl-arrivals` the table of when
    *   each was first told, as on an object made before the build had it.
@@ -956,6 +975,10 @@ export default {
     }
     if (route === "POST /__test/proof-log/drop-newest-crls") {
       await testProofLogOf(env).testDropNewestCrls();
+      return done();
+    }
+    if (route === "POST /__test/proof-log/make-ballot-tables") {
+      await testProofLogOf(env).testMakeBallotTables();
       return done();
     }
     if (route === "POST /__test/proof-log/drop-crl-arrivals") {

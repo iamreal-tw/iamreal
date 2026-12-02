@@ -99,8 +99,9 @@ Submits one like: one card's like of one card face.
 
   | Status | Code | When |
   |---|---|---|
-  | `400` | `malformed` | The body is not one JSON object with exactly the seven keys, each a string, or a field other than `scope_string` is not in its format |
+  | `400` | `malformed` | The body is not one JSON object with exactly the seven keys, each a string |
   | `400` | `scope` | `scope_string` is not a like scope string of this site: the scope string of a proof log, a test site's on the production site or the reverse, another spelling, a face ID outside its format |
+  | `400` | `malformed` | A field other than `scope_string` is not in its format |
   | `503` | `paused` | The maintainer has stopped taking card proofs; no like is taken either |
   | `400` | `face_unlisted` | The face of the like scope is not in the list of card faces now: never listed, or unlisted |
   | `400` | `challenge_unknown` | The server did not issue the challenge, or issued it 10 minutes ago or more |
@@ -120,6 +121,11 @@ Submits one like: one card's like of one card face.
   is no longer in the list and the like was not sent; for `daily_limit`,
   that the card already liked this face today and can like it again
   tomorrow.
+
+- **A face unlisted while a like is on its way.** The list is asked once,
+  before the proof is verified. A like of a face that is unlisted in the
+  moment between that and the like being kept, the second or so the
+  verification takes, is still kept.
 
 - **The limit of a day.** The server keeps one like of one scoped ID, which
   is one card's of one face, with one date, the date of the challenge; a
@@ -175,12 +181,20 @@ request. It does not keep the two together; that is something it does not
 do, not something it could not do (ADR-0042, "Consequences"). The same
 holds for one device that likes several faces in a row: the server reads
 each like with the same address, and does not keep which likes those were.
-Three more things hold, for the times given:
+Four more things hold, for the times given:
 
 - The entry's time is exact, and a like has a date. An entry of a like and
   an entry of a card proof from one address within minutes of each other,
   or the entries of several likes from one address, are all in the
   connection log; none says which like or which face.
+- **When few likes come, the entries and the rows can be matched by
+  counting.** An entry says that a like was kept (`201`) and when; a row
+  has its date. If the server kept one like with a date, or every like of
+  that date came from one address, whoever reads both the connection log
+  and the table knows which address sent which rows, with nothing else. The
+  more likes of a date from different addresses, the less this tells.
+  ADR-0042 ("Consequences") says the same of what the public can guess on
+  a date with few likes.
 - The server keeps each challenge with the millisecond it was issued,
   until the challenge has expired and is deleted: 10 minutes, and until
   the deletion next runs. A like's line holds its challenge, so for that

@@ -441,6 +441,13 @@ export interface TestWorker {
      * this.
      */
     dropCrlArrivals(): Promise<void>;
+    /**
+     * Makes the three tables of the monthly vote on card faces, with a row
+     * in each (test build, `POST /__test/proof-log/make-ballot-tables`): the
+     * object is then as one of a build that took ballots. `restart()` after
+     * this.
+     */
+    makeBallotTables(): Promise<void>;
     /** Tells the object these newest CRLs, as the CRL mirror does (test build, `PUT /__test/proof-log/newest-crls`). */
     setNewestCrls(newest: NewestCrls): Promise<void>;
     /**
@@ -815,6 +822,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       async dropNewestCrls() {
         const res = await server.fetch("/__test/proof-log/drop-newest-crls", { method: "POST" });
         if (res.status !== 204) throw new Error(`dropping the table of the newest CRLs: HTTP ${res.status}`);
+      },
+      async makeBallotTables() {
+        const res = await server.fetch("/__test/proof-log/make-ballot-tables", { method: "POST" });
+        if (res.status !== 204) throw new Error(`making the tables of the monthly vote: HTTP ${res.status}`);
       },
       async dropCrlArrivals() {
         const res = await server.fetch("/__test/proof-log/drop-crl-arrivals", { method: "POST" });
