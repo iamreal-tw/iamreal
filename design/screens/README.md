@@ -86,7 +86,7 @@
 
 ### app 的過卡流程
 
-Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 `android/README.md`「模擬器上過一次卡」）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名和「畫面」欄的第幾步是 `design/copy/card-proof.md` 的段落；畫面上寫的是第幾步、共幾步，照那一次過卡的路線（同一份的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，`ios/README.md`「截圖」：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
+Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 `android/README.md`「模擬器上過一次卡」）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名和「畫面」欄寫的第幾步，指的是 `design/copy/card-proof.md` 的段落編號（「你的島民證明」沒有編號，檔名和第 6 步放在一起）；Android 實作版的截圖上寫的第幾步、共幾步，則照那一次過卡經過的畫面計算（同一份文件的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，`ios/README.md`「截圖」：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -98,11 +98,11 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-3-pin-phone.png` | 第 3 步：輸入 PIN 碼 | 實作版（iOS） |
 | `card-proof-app-3-busy-phone.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
 | `card-proof-app-4-accounts-phone.png` | 第 4 步：你的帳號 | 實作版（Android） |
-| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「拿掉 @bob」來，只有這一件事 | 實作版（Android） |
+| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「拿掉 @bob」進來，只有拿掉帳號這一個選擇 | 實作版（Android） |
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
 | `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
-| `card-proof-app-6-faces-phone.png` | 第 6 步：你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
+| `card-proof-app-6-faces-phone.png` | 你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
 | `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |
 
 ### app 的其他畫面
@@ -116,7 +116,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-intro-phone.png` | 主畫面，還沒有島民證明 | 實作版（iOS） |
 | `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
 | `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
-| `app-home-withdrawn-phone.png` | 主畫面，剛拿掉所有帳號：最上面的框裡是做完的事 | 實作版（Android） |
+| `app-home-withdrawn-phone.png` | 主畫面，剛拿掉所有帳號：最上面的框寫著帳號已經拿掉，以及連結也可以拿掉 | 實作版（Android） |
 | `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |
 | `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
 | `app-settings-phone.png` | 設定，提醒開著 | 實作版（iOS） |
