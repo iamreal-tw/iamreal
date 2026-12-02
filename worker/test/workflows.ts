@@ -424,6 +424,49 @@ const WITH: Readonly<Record<string, YamlMap>> = {
  */
 const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/proof" };
 
+/**
+ * The screens (#859): the browser tests and the iOS check keep the screens
+ * they take as an artifact, on a pull request and, after a merge, on main
+ * (design/screens/README.md). `screensArtifact` is what each workflow's
+ * upload is given, exactly.
+ */
+const screensArtifact = (kind: "web" | "ios"): YamlMap => ({ name: `screens-${kind}`, path: kind === "web" ? "${{ runner.temp }}/screens-web" : "web/test-output/app/screens-ios", "if-no-files-found": "error" });
+/** On a pull request that changes one of the paths, on a push to main that does, and by hand (an artifact is kept for 90 days). */
+const screensOn = (paths: readonly string[]): Yaml => ({ pull_request: { paths: [...paths] }, push: { branches: ["main"], paths: [...paths] }, workflow_dispatch: null });
+/**
+ * The job that says on a pull request where its screens are, exactly. It is
+ * the one job of a pull request's checks with a token that can write, so it
+ * has what a job with such a token must have: no checkout, no action, no code
+ * of the pull request; nothing the job before it made, only that it passed;
+ * and permission for pull requests alone ("If you specify the access for any
+ * of these permissions, all of those that are not specified are set to
+ * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
+ * The values it is given are GitHub's own (a number, a commit, a run's ID),
+ * in its env, never in the command. On a pull request from a fork the token
+ * could not write whatever the file says, and the job does not run.
+ */
+export const SCREENS_COMMENT_RUN =
+  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$MARK $BODY"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$MARK $BODY"; fi';
+const screensComment = (kind: "web" | "ios", needs: string, what: string): YamlMap => ({
+  needs,
+  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": "5",
+  permissions: { "pull-requests": "write" },
+  steps: [
+    {
+      name: "Comment on the pull request",
+      env: {
+        GH_TOKEN: "${{ github.token }}",
+        NUMBER: "${{ github.event.pull_request.number }}",
+        MARK: `<!-- screens-${kind} -->`,
+        BODY: `${what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
+      },
+      run: SCREENS_COMMENT_RUN,
+    },
+  ],
+});
+
 const uses = (action: string): string => `${action}@${ACTIONS[action]!.sha}`;
 const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[action]! });
 
@@ -732,6 +775,7 @@ export const IOS_JOB_STEPS: YamlMap = {
     OLD_SOURCES_STEP,
     ...IOS_CORE_SIMULATOR,
     { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
+    { uses: uses("actions/upload-artifact"), with: screensArtifact("ios") },
     { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
     { name: "Build the release configuration, with its checks", "working-directory": "ios", run: `${XCODEBUILD} -configuration Release build` },
     ...IOS_CORE_DEVICE,
@@ -1711,6 +1755,10 @@ export function requiredCheckProblems(name: string, job: YamlMap): string[] {
  * they are the checks main requires; with them, the changes job that
  * decides which of them a pull request runs (#206). checks-browser.yml, checks-ios.yml and
  * checks-circuits.yml do not run in the merge queue (#180).
+ *
+ * `screens`: the workflow keeps the screens it takes as this artifact, has
+ * this one more job, which comments on the pull request (`screensComment`),
+ * and runs on main too, where no run is cancelled.
  */
 const PULL_REQUEST_RULES: Readonly<
   Record<
@@ -1723,6 +1771,7 @@ const PULL_REQUEST_RULES: Readonly<
       readonly runsOn?: string;
       readonly envRequired?: true;
       readonly requiredChecks?: readonly string[];
+      readonly screens?: { readonly artifact: YamlMap; readonly job: string; readonly comment: YamlMap };
     }
   >
 > = {
@@ -1733,10 +1782,11 @@ const PULL_REQUEST_RULES: Readonly<
     requiredChecks: REQUIRED_CHECKS,
   },
   "checks-browser.yml": {
-    on: { pull_request: { paths: [...BROWSER_PATHS] } },
+    on: screensOn(BROWSER_PATHS),
     env: { IAMREAL_BB: BB_PATH },
     jobEnv: { CHROME: "/usr/bin/google-chrome" },
-    group: "checks-browser-${{ github.event.pull_request.number }}",
+    group: "checks-browser-${{ github.event.pull_request.number || github.ref }}",
+    screens: { artifact: screensArtifact("web"), job: "comment-web", comment: screensComment("web", "browser", "Screens of the website") },
   },
   "checks-circuits.yml": {
     on: { pull_request: { paths: [...CIRCUITS_PATHS] } },
@@ -1744,9 +1794,10 @@ const PULL_REQUEST_RULES: Readonly<
     group: "checks-circuits-${{ github.event.pull_request.number }}",
   },
   "checks-ios.yml": {
-    on: { pull_request: { paths: [...IOS_PATHS] } },
+    on: screensOn(IOS_PATHS),
     env: { DEVELOPER_DIR: IOS_DEVELOPER_DIR },
-    group: "checks-ios-${{ github.event.pull_request.number }}",
+    group: "checks-ios-${{ github.event.pull_request.number || github.ref }}",
+    screens: { artifact: screensArtifact("ios"), job: "comment-ios", comment: screensComment("ios", IOS_JOB, "Screens of the iPhone app") },
     runsOn: IOS_RUNNER,
     // Without DEVELOPER_DIR the runner's default Xcode builds the app.
     envRequired: true,
@@ -1988,7 +2039,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     // `paths` only where the rules say, as they say: a path left out is a check that does not run.
     if (!same(doc.on, rules.on)) p(`not triggered as written in test/workflows.ts: ${JSON.stringify(doc.on)}`);
     if ((doc.env !== undefined || rules.envRequired) && !same(doc.env, rules.env)) p("the env at the top is not the one in test/workflows.ts");
-    if (!same(doc.concurrency, { group: rules.group, "cancel-in-progress": "true" })) p(`concurrency is not group ${rules.group}, cancelling the run before`);
+    const cancel = rules.screens === undefined ? "true" : "${{ github.event_name == 'pull_request' }}";
+    if (!same(doc.concurrency, { group: rules.group, "cancel-in-progress": cancel })) p(`concurrency is not group ${rules.group}, cancelling the run before${rules.screens === undefined ? "" : " on a pull request and none on main"}`);
     if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) {
       p("no jobs");
       continue;
@@ -2000,6 +2052,10 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       const j = (s: string): number => p(`job ${name}: ${s}`);
       if (!isMap(whole)) {
         j("not a map");
+        continue;
+      }
+      if (rules.screens !== undefined && name === rules.screens.job) {
+        if (!same(whole, rules.screens.comment)) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
       let job = whole;
@@ -2041,7 +2097,9 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         if (s.uses !== undefined) {
           const action = Object.keys(ACTIONS).find((a) => s.uses === uses(a));
           if (!action) sp(`an action not in the list: ${JSON.stringify(s.uses)}`);
-          else if (action in WITH) {
+          else if (action === "actions/upload-artifact" || action === "actions/download-artifact") {
+            if (action !== "actions/upload-artifact" || !same(s.with, rules.screens?.artifact)) sp(`${action}, other than the upload of the screens in test/workflows.ts`);
+          } else if (action in WITH) {
             if (!same(s.with, WITH[action])) sp(`${action} is not given exactly ${JSON.stringify(WITH[action])}`);
           } else {
             // A cache action: only in a job that has caches, and given exactly one of them.

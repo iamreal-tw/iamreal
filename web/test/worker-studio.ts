@@ -8,8 +8,8 @@
 // cookie itself, and cannot see whether a browser's are taken.
 //
 // Each page is saved as a screenshot at both widths
-// (test-output/worker-studio/screens/); the ones of design/screens/ are
-// copies of those (studio/README.md, "瀏覽器裡走一次").
+// (test-output/worker-studio/screens/); test/screens.ts takes the ones of
+// design/screens/README.md from there (studio/README.md, "瀏覽器裡走一次").
 //
 //   node --experimental-strip-types test/worker-studio.ts   (part of pnpm test:worker)
 //

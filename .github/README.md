@@ -1,12 +1,12 @@
 # .github/：GitHub Actions 的工作流程
 
-**這個目錄讓人檢查的事：PR 的檢查拿不到任何權杖，部署測試網站的權杖只在上傳的那一步（後端和設計師後台各一把、各在自己的工作流程），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
+**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（能寫的只有在 PR 上留截圖連結的那個工作，它不跑 PR 的程式，只能寫 PR），部署測試網站的權杖只在上傳的那一步（後端和設計師後台各一把、各在自己的工作流程），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
 
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
 | [`workflows/checks.yml`](workflows/checks.yml) | 每個 PR（`pull_request`），和合併佇列裡的每一組（`merge_group`） | `CONTRIBUTING.md`「完成的定義」的 Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 階段跑哪幾個的 `changes`（下面「必要檢查在 PR 階段照路徑跳過」）。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
-| [`workflows/checks-browser.yml`](workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`：`browser` 一個工作。只能讀，不引用任何 secret |
-| [`workflows/checks-ios.yml`](workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、app 包進去或測試讀的檔、`cache.yml`，或這個工作流程檔自己時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 在 macOS 上編 `device-core/` 給模擬器、建置 `ios/` 的 app、在模擬器上跑它的測試：`ios` 一個工作（`ios/README.md`）。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
+| [`workflows/checks-browser.yml`](workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖（`pnpm screens web`）：`browser` 一個工作，只能讀。`comment-web` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret |
+| [`workflows/checks-ios.yml`](workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、app 包進去或測試讀的檔、`cache.yml`，或這個工作流程檔自己時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | 在 macOS 上編 `device-core/` 給模擬器、建置 `ios/` 的 app、在模擬器上跑它的測試，留下測試拍的截圖：`ios` 一個工作（`ios/README.md`），只能讀。`comment-ios` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
 | [`workflows/checks-circuits.yml`](workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 從 `circuits/` 重編兩份電路和驗證金鑰，和 `web/circuits/`、`verifier/vk/` 逐位元組比對；`nargo test`；`circuits/` 的 JavaScript 測試，含和 circom 電路的逐案比對：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
 | [`workflows/pr-description.yml`](workflows/pr-description.yml) | PR 開啟、說明被編輯、重新開啟，和每次推送（`pull_request` 的 `opened`、`edited`、`reopened`、`synchronize`）；不在合併佇列裡跑 | PR 的說明裡沒有 `Closes #N`、`Fixes #N`、`Resolves #N`、`Refs #N` 任何一個時失敗，說明要補什麼（#826）：`ticket` 一個工作。只讀說明，不取出程式庫、不跑 PR 的程式；說明用 env 交給指令，不寫進指令裡。不是 `main` 要求的必要檢查（ruleset 由維護者設）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/deploy-test.yml`](workflows/deploy-test.yml) | 推到 `main` | 建置過卡的頁面、打包 Worker、檢查兩者，再把它們上傳到測試網站。碰不到快取（`cache-mode: none`） |
@@ -43,6 +43,14 @@
 一個限制：
 
 - **被 `paths` 濾掉的工作流程不會回報檢查。** 它的檢查停在「Pending」，要求它通過的 PR 不能合併（同一節）。`main` 的 ruleset 要求的必要檢查是 `checks.yml` 的 `go`、`typescript`、`device-core`、`android`（`android` 和合併佇列一起加進 ruleset）；要把 `browser` 也設成必要的，`checks-browser.yml` 不能直接列進去，要照四個必要檢查的做法（同一個工作流程裡一個判斷的工作加 `if`，讓它每次都回報；見「必要檢查在 PR 階段照路徑跳過」），也要讓它在合併佇列裡跑（下一節）。
+
+**截圖**（#859）。`design/screens/` 裡由 GitHub Actions 拍得到的圖不在版控裡（`design/screens/README.md`「哪些圖在版控裡」）：
+
+- `browser` 跑完測試之後跑 `pnpm screens web --last-run`，網站的截圖放成 artifact `screens-web`；`ios` 的測試拍的放成 `screens-ios`。少拍一張，`browser` 就失敗。runner 沒有中文字體，所以 `browser` 先裝 `fonts-noto-cjk`
+- 合併之後在 `main` 上再跑一次，放的是 `main` 現在的樣子。這一次不取消正在跑的，排隊的只留最新的一個。它也是這兩套測試唯一在合併之後跑的一次：合併佇列不跑它們
+- `comment-web`、`comment-ios` 在 PR 上各留一則留言，連到那次執行的 artifact；之後的推送改同一則。這兩個工作是 PR 的檢查裡僅有的、權杖能寫的：只有 `pull-requests: write`，不取出程式庫、不用任何 action、不拿前一個工作的輸出，只有一行寫在工作流程檔裡的 `gh api`。fork 來的 PR 權杖本來就只能讀，所以不跑；截圖在那次執行的頁面上
+- 沒有讓機器人開 PR 把截圖寫回 `main`：那要有 `contents: write` 的權杖，也要打開「Allow GitHub Actions to create and approve pull requests」
+- `worker/test/workflows.ts` 逐字寫著 artifact 的名稱和目錄、留言的整個工作；`worker/test/screens-comment.test.ts` 跑那一行 `gh api`（`gh` 換成假的）
 
 **`checks-ios.yml`：runner、Xcode、模擬器的來源。** 這三個值寫死在工作流程檔和 `worker/test/workflows.ts`，來源是 GitHub 的 [actions/runner-images](https://github.com/actions/runner-images)（2026-11-20 讀）：
 

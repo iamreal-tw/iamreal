@@ -96,4 +96,4 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
 - 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）
 - 動到 `android/`、`device-core/`、`spec/vectors/`、`design/copy/app.md`、`design/copy/app.json`、`design/copy/card-proof.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `android/` 跑 `./gradlew build`（要先在 `device-core/` 跑 `./fetch-crs.sh`，見 `android/README.md`）
 - 動到 `android/` 的畫面或流程、`device-core/` 或 `design/copy/card-proof.json` 時：跑模擬器上的過卡測試 `android/test/card-proof.ts`（由 `web/test/app-backend.ts` 帶起來，要一個開著的模擬器和 `IAMREAL_BB`；和別的工作樹同時跑時，用 `ANDROID_SERIAL` 指定自己的那一台；指令見 `android/README.md`「模擬器上過一次卡」）
-- 動到畫面時：桌機和手機寬度的截圖
+- 動到畫面時：截圖由 GitHub Actions 在 PR 上拍，PR 上有一則留言連過去，維護者從那裡看；PR 不提交截圖。多了或少了一個畫面，改 `design/screens/README.md` 的表，和拍它的測試或 `web/test/screens.ts`。Android app 的畫面 GitHub Actions 拍不到：把改到的那幾張放在 PR 的說明裡（`design/screens/README.md`「重拍」）
