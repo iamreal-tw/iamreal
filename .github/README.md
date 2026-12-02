@@ -133,7 +133,7 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 那時有快取，時間仍然大半花在 `device-core/` 自己的兩個 crate（`checks`、`prover`）：`device-core/` 的 release 設定是 `lto = true`、`codegen-units = 1`，每次都要重做 LTO。#838 把這兩個 crate 編好的結果也留在快取裡：
 
 - **鍵多了原始碼。** 存 `target/` 的五份快取（`device-core-target`、`android-target-` 開頭的三份、`ios-target`），鍵裡多了 `device-core/checks/**` 和 `device-core/prover/**` 每個檔的雜湊。
-- **還原之後，把這兩個目錄的檔的修改時間改成 2020-01-01。** cargo 看修改時間判斷原始碼有沒有改，剛 checkout 的檔都比快取新，不改的話會全部重編。鍵要完全相同才還原，所以還原回來的 `target/` 一定是從同樣內容的原始碼編的；改時間的範圍和鍵裡的範圍由同一個常數寫出（`worker/test/workflows.ts` 的 `DEVICE_CORE_SOURCES`），測試核對兩邊相同。這兩個目錄以外的檔維持 checkout 的時間：如果之後 `checks`、`prover` 在編譯時讀到外面的檔，cargo 會重編，不會拿到舊的結果。
+- **還原之後，把這兩個目錄的檔的修改時間改成 2020-01-01。** cargo 看修改時間判斷原始碼有沒有改，剛 checkout 的檔都比快取新，不改的話會全部重編。鍵要完全相同才還原，所以還原回來的 `target/` 是從同樣內容的原始碼編的（`hashFiles` 只算檔案的內容和順序，不算檔名：只把幾個測試檔的名字依序往後挪、內容一個字都沒改的 PR，鍵不會變）；改時間的範圍和鍵裡的範圍由同一個常數寫出（`worker/test/workflows.ts` 的 `DEVICE_CORE_SOURCES`），測試核對兩邊相同。這兩個目錄以外的檔維持 checkout 的時間：如果之後 `checks`、`prover` 在編譯時讀到外面的檔，cargo 會重編，不會拿到舊的結果。
 
 **誰能寫、誰能讀：靠每個工作流程最上面的 `cache-mode`。**
 

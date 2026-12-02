@@ -537,9 +537,13 @@ const SOURCE_PATTERNS: readonly string[] = DEVICE_CORE_SOURCES.map((d) => `${d}/
  * from it, and a checkout writes every file anew; so the sources are given
  * one old time. It is safe because the key hashes every file that is given
  * it, and there are no restore-keys: a target/ is restored for exactly these
- * files, or there is none and cargo builds everything. A file outside the
- * two directories keeps the time of the checkout, so cargo builds again
- * whatever reads one. Only checks.yml, checks-ios.yml and cache.yml have
+ * files, or there is none and cargo builds everything. (hashFiles hashes what
+ * is in the files, in the order of their paths, and not their names. A file
+ * renamed and not changed is a file cargo has not seen, which it builds, or a
+ * `mod` line changed with it; only test files that take over each other's
+ * names, in the same order and with nothing else changed, would go unseen.)
+ * A file outside the two directories keeps the time of the checkout, so
+ * cargo builds again whatever reads one. Only checks.yml, checks-ios.yml and cache.yml have
  * this step: the uploads restore nothing and build everything.
  */
 export const OLD_SOURCES = `find ${DEVICE_CORE_SOURCES.join(" ")} -type f -exec touch -t 202001010000 {} +`;
