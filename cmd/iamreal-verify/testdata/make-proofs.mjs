@@ -9,10 +9,11 @@
 // <work dir>/output.json (per record: the root of its tree, built here with
 // the reference tree of circuits/, the declaration code computed here from
 // the scope string, the record's accounts and its challenge, and the
-// nullifier) and <work dir>/record-<n>.proof. A record with `like` set is
-// a like (generate-likes.go): its `scope` is its like scope string, and its
-// code, still under declaration_code in the output, is the like code of
-// that scope string and the challenge.
+// nullifier) and <work dir>/record-<n>.proof. A record with `like` true is
+// a like (generate-likes.go, like-proofs/generate.go): its code, still under
+// declaration_code in the output, is the like code of the scope string and
+// the challenge. A record with a `scope` of its own signs that scope string,
+// not the input's: each card face has its own like scope.
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
 // circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
@@ -113,13 +114,13 @@ for (const [i, r] of input.records.entries()) {
   for (const s of r.revoked) tree.insert(BigInt("0x" + s));
   const { key, tbs } = cards[r.issuer];
   const smt = tree.proveAbsent(serialOf(tbs));
-  const scope = r.like ? r.scope : input.scope;
-  const code = r.like
-    ? likeCode({ scopeString: scope, challenge: r.challenge })
-    : declarationCode({ scopeString: scope, accounts: r.accounts, challenge: r.challenge });
+  const scopeString = r.scope ?? input.scope;
+  const code = r.like === true
+    ? likeCode({ scopeString, challenge: r.challenge })
+    : declarationCode({ scopeString, accounts: r.accounts, challenge: r.challenge });
   const inputs = noirCardProofInputs({
     chain: chainCase({ ca: issuers[r.issuer], tbs, currentTime: currentTime(r.challenge), smt }),
-    key, scope: Buffer.from(scope, "ascii"), code,
+    key, scope: Buffer.from(scopeString, "ascii"), code,
   });
   const result = await runNoir(r.circuit, inputs);
   if (!result.ok) throw new Error(`record ${i + 1}: ${result.error}`);

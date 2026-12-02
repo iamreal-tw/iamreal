@@ -1,0 +1,274 @@
+package tw.iamreal.app.home
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.backend.ServerException
+import java.time.LocalDate
+
+/**
+ * What the phone keeps of the island proof it last got (ADR-0016, "app 在手機上留下什麼"; #736, 定了的, 6 and 7): kept
+ * when a card proof is done, replaced by what `card-page` says when the cardholder pulls down, deleted when the server
+ * has no such card any more or the cardholder makes the phone forget it. The server is a fake that answers as
+ * docs/api/card-proof.md says and notes what it was asked.
+ */
+class KeptProofsTest {
+    private val storage = MemoryKept()
+    private val server = FakePages()
+    private val proofs = KeptProofs(storage, server)
+    private val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10, 1, 2, 3)
+
+    private fun keepAlice() = proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab"))
+
+    private fun card(account: String? = "alice", ordinal: Long = 128, date: String = "2026-12-01", version: String = "0123456789ab", face: String? = null) =
+        """{"account":${account?.let { "\"$it\"" } ?: "null"},"ordinal":$ordinal,"last_card_proof":"$date",""" +
+            """"face":${face ?: "null"},"card_image_version":"$version","proofs_today":0}"""
+
+    private fun cards(vararg cards: String) = """{"cards":[${cards.joinToString(",")}],"daily_limit":3}"""
+
+    @Test
+    fun `a card proof done keeps the island proof's public content`() {
+        keepAlice()
+        assertEquals(KeptProof("7K2Q9FM4XD", "alice", 128, LocalDate.parse("2026-11-06"), null, "0123456789ab"), proofs.kept)
+        assertEquals(KeptProofs(storage, server).kept, proofs.kept)
+        assertTrue("nothing is asked of the server", server.asked.isEmpty())
+    }
+
+    @Test
+    fun `a card proof that leaves no account on Threads deletes everything kept`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        proofs.keep(Got("7K2Q9FM4XD", null, 128, "2026-11-07", null))
+        assertNull(proofs.kept)
+        assertTrue(storage.values.isEmpty())
+        assertNull(storage.image)
+    }
+
+    @Test
+    fun `another card's island proof replaces the one kept, its image too`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        proofs.keep(Got("AB3CD4EF5G", "bob", 7, "2026-11-07", "fedcba987654"))
+        assertEquals("AB3CD4EF5G", proofs.kept?.shortId)
+        assertNull(proofs.image)
+    }
+
+    @Test
+    fun `the card's image is asked by the short ID and the ordinal in the body, once for each version`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        assertArrayEquals(png, proofs.image)
+        assertEquals(listOf("card-image 7K2Q9FM4XD 128"), server.asked)
+        proofs.fillImage()
+        assertEquals("the same version is not asked again", 1, server.asked.size)
+        proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-07", "222222222222"))
+        assertArrayEquals("the old image stays until the new one comes", png, proofs.image)
+        proofs.fillImage()
+        assertEquals(2, server.asked.size)
+    }
+
+    @Test
+    fun `after a card proof, what the server says of the card now, then its image`() {
+        keepAlice()
+        server.page = cards(card(date = "2026-11-06", face = """{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null}"""))
+        server.image = png
+        assertEquals(Refreshed.KEPT, proofs.afterCardProof())
+        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertEquals(KeptFace("black-bear", "台灣黑熊", "以 AI 繪製"), proofs.kept?.face)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `after a card proof, without an answer of card-page, the image of the version kept`() {
+        keepAlice()
+        server.page = "{}"
+        server.image = png
+        assertEquals(Refreshed.FAILED, proofs.afterCardProof())
+        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `an answer that is not a PNG is not kept`() {
+        keepAlice()
+        server.image = "<html>".toByteArray()
+        proofs.fillImage()
+        assertNull(proofs.image)
+    }
+
+    @Test
+    fun `pulling down replaces what is kept with the server's card of the same ordinal`() {
+        keepAlice()
+        server.page = cards(
+            card(account = "bob", ordinal = 9, version = "999999999999"),
+            card(account = "alice.tw", ordinal = 128, date = "2026-12-01", version = "333333333333", face = """{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null}"""),
+        )
+        server.image = png
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals(KeptProof("7K2Q9FM4XD", "alice.tw", 128, LocalDate.parse("2026-12-01"), KeptFace("black-bear", "台灣黑熊", "以 AI 繪製"), "333333333333"), proofs.kept)
+        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `pulling down with nothing changed asks for no image`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        server.asked.clear()
+        server.page = cards(card())
+        proofs.refresh()
+        assertEquals(listOf("card-page 7K2Q9FM4XD"), server.asked)
+    }
+
+    @Test
+    fun `no card of the same ordinal, it is no longer there, and everything kept is deleted`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card(ordinal = 9))
+        assertEquals(Refreshed.GONE, proofs.refresh())
+        assertNull(proofs.kept)
+        assertTrue(storage.values.isEmpty())
+        assertNull(storage.image)
+    }
+
+    @Test
+    fun `the server has no card page for the short ID, or the card has no account, deleted`() {
+        keepAlice()
+        server.fail = ServerException("proof_unknown", 404, null)
+        assertEquals(Refreshed.GONE, proofs.refresh())
+        assertNull(proofs.kept)
+        keepAlice()
+        server.fail = null
+        server.page = cards(card(account = null))
+        assertEquals(Refreshed.GONE, proofs.refresh())
+        assertNull(proofs.kept)
+    }
+
+    @Test
+    fun `without an ordinal kept, several cards for the short ID cannot be told apart, and what is kept stays`() {
+        proofs.keep(Got("7K2Q9FM4XD", "alice", null, "2026-11-06", null))
+        server.page = cards(card(ordinal = 9), card(ordinal = 128))
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", proofs.kept?.account)
+        server.page = cards()
+        assertEquals(Refreshed.GONE, proofs.refresh())
+    }
+
+    @Test
+    fun `an image that could not be written is not taken for the version kept`() {
+        keepAlice()
+        server.image = png
+        storage.failImage = true
+        proofs.fillImage()
+        assertNull(proofs.image)
+        storage.failImage = false
+        proofs.fillImage()
+        assertEquals("asked again", 2, server.asked.size)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `no answer, too many, or an answer that cannot be read, what is kept stays`() {
+        keepAlice()
+        val before = proofs.kept
+        for (fail in listOf(ServerException(Backend.NETWORK, 0, null), ServerException("rate_limited", 429, null), ServerException("busy", 503, null))) {
+            server.fail = fail
+            assertEquals(Refreshed.FAILED, proofs.refresh())
+            assertEquals(before, proofs.kept)
+        }
+        server.fail = null
+        for (page in listOf("{}", "not json", cards(card(date = "2026-13-40")), cards(card(account = "a b")), """{"account":"alice","ordinal":128}""")) {
+            server.page = page
+            assertEquals(page, Refreshed.FAILED, proofs.refresh())
+            assertEquals(before, proofs.kept)
+        }
+    }
+
+    @Test
+    fun `forgetting leaves nothing of the island proof on the phone`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        proofs.forget()
+        assertNull(proofs.kept)
+        assertNull(proofs.image)
+        assertTrue(storage.values.isEmpty())
+        assertNull(storage.image)
+        assertNull(KeptProofs(storage, server).kept)
+    }
+
+    @Test
+    fun `an answer that comes after the phone forgot does not bring it back`() {
+        keepAlice()
+        server.page = cards(card())
+        server.image = png
+        server.during = { proofs.forget() }
+        proofs.refresh()
+        assertNull(proofs.kept)
+        assertTrue(storage.values.isEmpty())
+        assertNull(storage.image)
+    }
+
+    @Test
+    fun `nothing kept, nothing asked`() {
+        assertEquals(Refreshed.GONE, proofs.refresh())
+        proofs.fillImage()
+        assertTrue(server.asked.isEmpty())
+    }
+}
+
+/** What the phone's storage would hold, in memory. */
+internal class MemoryKept : KeptStorage {
+    val values = linkedMapOf<String, String>()
+    var image: ByteArray? = null
+
+    override fun read(): Map<String, String> = values.toMap()
+
+    override fun write(values: Map<String, String>) {
+        this.values.clear()
+        this.values.putAll(values)
+    }
+
+    override fun readImage(): ByteArray? = image
+
+    /** The phone's storage refuses to write the image. */
+    var failImage = false
+
+    override fun writeImage(bytes: ByteArray?) {
+        if (failImage && bytes != null) throw java.io.IOException("no room")
+        image = bytes
+    }
+}
+
+/** A server that answers `card-page` and `card-image` with what it is given, and notes what it was asked. */
+internal class FakePages : CardPages {
+    val asked = mutableListOf<String>()
+    var page: String = "{}"
+    var image: ByteArray = ByteArray(0)
+    var fail: ServerException? = null
+
+    /** Done while the server answers: as if the cardholder did it meanwhile. */
+    var during: () -> Unit = {}
+
+    override fun cardPage(shortId: String): ByteArray {
+        asked += "card-page $shortId"
+        fail?.let { throw it }
+        during()
+        return page.toByteArray()
+    }
+
+    override fun cardImage(shortId: String, ordinal: Long): ByteArray {
+        asked += "card-image $shortId $ordinal"
+        fail?.let { throw it }
+        during()
+        return image
+    }
+}

@@ -27,6 +27,7 @@ internal object Tokens {
         "--dot" to "#CDD2D6",
         "--you" to "#BF2150",
         "--you-hover" to "#A51A44",
+        "--stale" to "#8A5A00",
         "--size-h2-phone" to "28px",
         "--size-h3-phone" to "21px",
         "--size-lead-phone" to "19px",
@@ -71,6 +72,9 @@ internal object Colours {
     val dot = Color(Tokens.colour("--dot"))
     val you = Color(Tokens.colour("--you"))
     val youPressed = Color(Tokens.colour("--you-hover"))
+
+    /** The amber of a last card proof over three months ago (design/DESIGN.md, "島民證明卡"). */
+    val stale = Color(Tokens.colour("--stale"))
 }
 
 /** Type and the sizes of things (design/DESIGN.md, "字", "元件"). */

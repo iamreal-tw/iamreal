@@ -78,8 +78,7 @@
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，拿掉 @帳號 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
-| `card-proof-web-6-hang-desktop.png` | 第 6 步：掛上去，這張卡片的第一筆紀錄 | 實作版 |
-| `card-proof-web-6-hang-short-desktop.png` | 第 6 步：掛上去，再次過卡的短版 | 實作版 |
+| `card-proof-web-6-hang-desktop.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版 |
 | `card-proof-web-7-done-desktop.png` | 第 7 步：完成和分享，這張卡片的第一筆紀錄 | 實作版 |
 | `card-proof-web-7-done-switch-desktop.png` | 第 7 步：完成和分享，更換了帳號 | 實作版 |
 | `card-proof-web-7-withdraw-desktop.png` | 第 7 步：已全部收回（第 5 步之後直接到這一步） | 實作版 |
@@ -102,8 +101,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
 | `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
-| `card-proof-app-6-hang-phone.png` | 第 6 步：掛上去，這張卡片的第一筆紀錄 | 實作版（Android） |
-| `card-proof-app-6-hang-short-phone.png` | 第 6 步：再次過卡的短版 | 實作版（Android） |
+| `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |
 | `card-proof-app-7-reminder-phone.png` | 第 7 步：提醒，手機上還沒有存提醒 | 實作版（Android） |
 | `card-proof-app-7-reminder-on-phone.png` | 第 7 步：提醒已經開著 | 實作版（Android） |
 | `card-proof-app-8-done-phone.png` | 第 8 步：完成和分享，這張卡片的第一筆紀錄 | 實作版（Android） |
@@ -118,7 +116,10 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 |---|---|---|
 | `app-reminder-2-schedule-phone.png` | 提醒的間隔和時刻 | 實作版（iOS） |
 | `app-reminder-3-notification-phone.png` | 提醒的通知（示意，不是系統的實際畫面） | 定稿版 |
-| `app-reminder-4-from-notification-phone.png` | 從通知點進來的第 1 步 | 實作版（iOS） |
+| `app-home-intro-phone.png` | 主畫面，還沒有島民證明 | 實作版（iOS） |
+| `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
+| `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
+| `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
 | `app-settings-phone.png` | 設定，提醒開著 | 實作版（iOS） |
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
 | `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |

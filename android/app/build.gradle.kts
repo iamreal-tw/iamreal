@@ -589,7 +589,9 @@ abstract class CheckApk : DefaultTask() {
 
 /**
  * design/'s files the app carries as they are, by where they go in its resources (res/): the sentences of the
- * card proof and of the app, the timelines of the demonstrations of steps 2 and 6, and the subset of the headings' typeface.
+ * card proof and of the app, the timelines of the demonstrations of steps 2 and 6, the subset of the headings' typeface, and
+ * the example card the home screen's picture draws (the link preview of the card page of design/copy/home.md's example, as
+ * the server draws it).
  * Each is design/'s own file, not a copy kept here.
  */
 val designResources = mapOf(
@@ -598,6 +600,7 @@ val designResources = mapOf(
     "raw/hang_motion.json" to rootProject.file("../design/motion/hang.json"),
     "raw/sense_motion.json" to rootProject.file("../design/motion/sense.json"),
     "font/genryumin2tw_b.otf" to rootProject.file("../design/fonts/GenRyuMin2TW-B.otf"),
+    "raw/home_card.png" to rootProject.file("../design/screens/proof-og-image.png"),
 )
 
 val core = rootProject.file("../device-core")

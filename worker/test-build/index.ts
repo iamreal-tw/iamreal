@@ -485,6 +485,22 @@ export class ProofLog extends DeployedProofLog {
     this.ctx.storage.sql.exec("DROP TABLE newest_crls");
   }
 
+  /**
+   * Makes the three tables of the monthly vote on card faces, as the build
+   * that took ballots made them, with a ballot and a count in them: the
+   * object is then as one a test site ran before likes replaced the vote
+   * (src/like-table.ts, RETIRED_BALLOT_TABLES).
+   */
+  testMakeBallotTables(): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE ballots (scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, n INTEGER NOT NULL, face TEXT NOT NULL, date TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY (scope_string, scoped_id, n)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE ballot_counts (month TEXT NOT NULL, face TEXT NOT NULL, votes INTEGER NOT NULL, PRIMARY KEY (month, face)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE ballots_counted (id INTEGER PRIMARY KEY CHECK (id = 1), date TEXT NOT NULL)");
+    sql.exec("INSERT INTO ballots VALUES ('iamreal-test:faces-2026-12:0___', 'x', 1, 'blue-magpie', '2026-12-01', 'a ballot')");
+    sql.exec("INSERT INTO ballot_counts VALUES ('2026-12', 'blue-magpie', 1)");
+    sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
+  }
+
   /** Drops the table of when each CRL was first told: the object is then as one made by a build that did not have it yet. */
   testDropCrlArrivals(): void {
     this.ctx.storage.sql.exec("DROP TABLE crl_arrivals");
@@ -574,9 +590,9 @@ export class ProofLog extends DeployedProofLog {
     };
   }
 
-  /** The rows of `ballots` (src/ballot-table.ts), every column as it is stored, in the order of the table's key. */
-  testBallots(): Record<string, unknown>[] {
-    return this.ctx.storage.sql.exec("SELECT * FROM ballots ORDER BY scope_string, scoped_id, n").toArray();
+  /** The rows of `likes` (src/like-table.ts), every column as it is stored, in the order of the table's key. */
+  testLikes(): Record<string, unknown>[] {
+    return this.ctx.storage.sql.exec("SELECT * FROM likes ORDER BY scope_string, scoped_id, n").toArray();
   }
 
   /**
@@ -729,6 +745,9 @@ export default {
    * - `PUT /__test/proof-log/fail-writes` with `{what}`, a table, or
    *   `challenges.accepted`, or null: every write to it fails from now on,
    *   or none does.
+   * - `POST /__test/proof-log/make-ballot-tables` makes the three tables of
+   *   the monthly vote, with a row in each, as an object of a build that
+   *   took ballots has them.
    * - `POST /__test/proof-log/drop-newest-crls` drops the table of the newest
    *   CRLs, and `POST /__test/proof-log/drop-crl-arrivals` the table of when
    *   each was first told, as on an object made before the build had it.
@@ -747,8 +766,8 @@ export default {
    * - `POST /__test/proof-log/page-plans` with a PagePlanQuestion answers
    *   PagePlans: the plan SQLite makes for each statement the pages' reads
    *   run.
-   * - `GET /__test/proof-log/ballots` answers the rows of the object's
-   *   table of ballots, every column.
+   * - `GET /__test/proof-log/likes` answers the rows of the object's
+   *   table of likes, every column.
    * - `GET /__test/proof-log/stored` answers a StoredProofLog: the rows the
    *   object keeps of its records, and the count and the proof log
    *   fingerprint of its row of the proof log. `GET /__test/proof-log/kept`
@@ -958,6 +977,10 @@ export default {
       await testProofLogOf(env).testDropNewestCrls();
       return done();
     }
+    if (route === "POST /__test/proof-log/make-ballot-tables") {
+      await testProofLogOf(env).testMakeBallotTables();
+      return done();
+    }
     if (route === "POST /__test/proof-log/drop-crl-arrivals") {
       await testProofLogOf(env).testDropCrlArrivals();
       return done();
@@ -979,7 +1002,7 @@ export default {
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
     if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
-    if (route === "GET /__test/proof-log/ballots") return json(await testProofLogOf(env).testBallots());
+    if (route === "GET /__test/proof-log/likes") return json(await testProofLogOf(env).testLikes());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());

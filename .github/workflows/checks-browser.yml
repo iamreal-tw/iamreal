@@ -32,6 +32,7 @@ on:
       - design/**
       - spec/**
       - worker/**
+      - studio/**
       - verifier/**
       - prooflog/**
       - crl/**

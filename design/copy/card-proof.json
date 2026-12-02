@@ -211,9 +211,7 @@
     "step_link": "按「連結」",
     "step_add": "按「新增連結」",
     "step_paste": "在「網址」貼上剛才複製的連結，按右上角的「完成」",
-    "hung": "連結放好了嗎？{open_proof}看看。",
     "open_proof": "打開你的島民證明",
-    "hung_done": "頁面上的個人檔案裡看得到這個連結，就成功了。",
     "share": "分享到 {platform}",
     "share_text": "我取得了第 {ordinal} 張島民證明，表示 {platform} 的 {account} 是台灣人。",
     "share_text_unnumbered": "我取得了一張島民證明，表示 {platform} 的 {account} 是台灣人。",
@@ -235,15 +233,19 @@
     "mismatch_switch_used": "這次用掉了一次改帳號的機會。"
   },
   "hang": {
-    "title_single": "把島民證明放到你的 {platform} 個人檔案上",
+    "title_single": "放到 {platform} 個人檔案",
     "title": "把島民證明放到你的個人檔案上",
-    "why_single": "在個人檔案加上證明連結，別人才知道這個帳號承認這張證明。",
-    "copy": "複製證明連結",
-    "new_card": "如果你換了新的自然人憑證，請把個人檔案的連結換成新的連結。",
-    "still_there_single": "你的 {platform} 個人檔案上，還有這個連結嗎？",
+    "why_single": "把連結貼到個人檔案，大家就看得到。",
+    "copy": "複製連結",
+    "part_paste": "到 {platform} 貼上",
+    "paste_steps": "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。",
+    "demo_buttons": "按「複製連結」，再按「打開 {platform}」",
+    "demo_result": "個人檔案上多了一行連結，就放好了",
     "look": "{open_proof}看看。",
     "rehang": "重新放上連結",
-    "open_threads": "打開 {platform}"
+    "open_threads": "打開 {platform}",
+    "hung": "我放好了",
+    "later": "之後再放"
   },
   "finish": {
     "first": "恭喜你完成島民證明",
@@ -292,7 +294,7 @@
   "app_demo": {
     "stop": "停止播放",
     "replay": "再看一次",
-    "hang": "示範：按「複製證明連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
+    "hang": "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
     "sense_iphone": "示範：手機正面朝你，不用翻面。把自然人憑證貼到手機背面的上方，停住不動。",
     "sense_android": "示範：手機正面朝你，不用翻面。把自然人憑證貼到手機背面，慢慢上下移動，感應到就停住。"
   },
