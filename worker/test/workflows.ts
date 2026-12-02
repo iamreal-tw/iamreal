@@ -384,13 +384,14 @@ export const GRADLE_STEP_ENV = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CAC
 export const APT_INSTALL_LIBCXX =
   'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
 /**
- * The first step of the iOS check (#825): it waits until the runner reaches
+ * The first step of the iOS check and of cache-ios (#825, #838): it waits until the runner reaches
  * github.com, 30 tries of 10 seconds at most with 10 seconds between. A
  * runner has started before its DNS answered, and actions/checkout then
  * failed its three tries within 32 seconds (run 46790218906). It runs before
  * the checkout, so it is written in the step.
  */
 export const WAIT_FOR_GITHUB = "for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1";
+const WAIT_FOR_GITHUB_STEP: YamlMap = { name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB };
 /** How that job gets the NDK, the platform and the build tools android/app/build.gradle.kts names, with the SDK manager the runner has. */
 export const ANDROID_SDK_PARTS = '$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null';
 /**
@@ -453,9 +454,9 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`, which "works
- * similarly to the `cache` action except that it doesn't have a post step to
- * save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
+ * checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * which "works similarly to the `cache` action except that it doesn't have a
+ * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
  * would not fail ("the cache step logs an informational message and
  * continues", the syntax page), so the wrong action would go unseen.
@@ -718,7 +719,7 @@ export const IOS_JOB_STEPS: YamlMap = {
   "runs-on": IOS_RUNNER,
   "timeout-minutes": "45",
   steps: [
-    { name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB },
+    WAIT_FOR_GITHUB_STEP,
     step("actions/checkout"),
     ...cacheSteps("read", IOS_CACHES),
     OLD_SOURCES_STEP,
@@ -1180,13 +1181,12 @@ export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
 export const CACHE_GROUP = "cache";
 /**
  * The jobs of cache.yml, exactly. Each compiles what its job of checks.yml
- * compiles, with the same commands in the same directory (the same
+ * or checks-ios.yml compiles, with the same commands in the same directory (the same
  * constants, above), so that what it saves is what that job's cargo and
  * Gradle look for. cache-device-core: clippy's check of every target and the
- * tests, with --release; the tests are built and not run (`--no-run`):
- * running them leaves nothing in target/ that a later run reuses.
+ * tests, with --release; the tests are built and not run (`--no-run`).
  * The library c_link.rs links is built too, by the command that test runs:
- * `cargo test` alone does not build it.
+ * `cargo test --no-run` does not build it.
  * cache-android: the whole `gradlew build` of the android job, tests and
  * lint included. cache-ios: the two builds of device-core/ of the iOS job,
  * on the same runner with the same Xcode (#838). A job's id is no id of checks.yml's jobs (REQUIRED_CHECKS,
@@ -1215,7 +1215,7 @@ export const CACHE_JOBS: YamlMap = {
     "runs-on": IOS_RUNNER,
     "timeout-minutes": "30",
     env: { DEVELOPER_DIR: IOS_DEVELOPER_DIR },
-    steps: [{ name: "Wait until the runner reaches github.com", run: WAIT_FOR_GITHUB }, step("actions/checkout"), ...cacheSteps("write", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR, ...IOS_CORE_DEVICE],
+    steps: [WAIT_FOR_GITHUB_STEP, step("actions/checkout"), ...cacheSteps("write", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR, ...IOS_CORE_DEVICE],
   },
 };
 

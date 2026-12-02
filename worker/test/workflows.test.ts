@@ -470,7 +470,7 @@ for (const [name, changes] of Object.entries(CHANGES)) {
   });
 }
 
-// The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml only restores;
+// The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml and checks-ios.yml only restore;
 // the other workflows use none. Each change here must be turned away for the reason given, not
 // only because a job is no longer the one written in test/workflows.ts.
 const K = "cache.yml";

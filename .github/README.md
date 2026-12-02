@@ -50,7 +50,7 @@
 - `/Applications/Xcode_27.2.app`（build 27B52）和 iOS 27.2 的模擬器 `iPhone 17`：[這個映像的說明](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)的「Xcode」和「Installed Simulators」。映像上也有 Rust 和 rustup
 - 選它是因為 `ios/` 是用同一版 Xcode（27.2，27B52）開發和測試的。另一個選擇是正式的 `macos-26`，上面最新的是 Xcode 26.6（[macos-26-arm64 的說明](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)）；`ios/` 沒有在 26.6 上建置過
 - 這個工作流程還沒有在 GitHub 上跑過（寫的時候分支還沒推送）；第一次跑的結果記在加它的 PR
-- `upload-ios.yml`、`upload-ios-test.yml` 的 `build`、`upload` 用同一個 runner 和同一個 Xcode，`worker/test/workflows.ts` 用同一組常數寫；正式 app 的 `tested` 不建置，跑在 `ubuntu-24.04`
+- `upload-ios.yml`、`upload-ios-test.yml` 的 `build`、`upload` 用同一個 runner 和同一個 Xcode，`worker/test/workflows.ts` 用同一組常數寫；`cache.yml` 的 `cache-ios` 也是，換 Xcode 時快取的鍵跟著換；正式 app 的 `tested` 不建置，跑在 `ubuntu-24.04`
 
 **`upload-ios.yml`、`upload-ios-test.yml`：上傳的工作還信任什麼。** 它不取出程式庫、不跑程式庫的腳本。發布憑證（`.p12`）只在匯入它的那一步，匯入到這個工作自己的鑰匙圈、只有 `codesign` 能用私鑰，匯入後刪掉檔案；描述檔只在安裝它的那一步；App Store Connect 的金鑰只在最後一步（寫到 runner 的暫存目錄裡只有自己讀得到的檔，交給 `xcodebuild -exportArchive`）。runner 是 GitHub 的，工作結束就銷毀，所以沒有另外刪鑰匙圈的一步（[Installing an Apple certificate on macOS runners for Xcode development](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)：清理只在自架的 runner 上需要）。它信任的是：釘住的 `actions/download-artifact`、runner 映像上的 Xcode 和 `security`、`codesign`、`PlistBuddy` 這些系統工具，`build` 從同一個提交做出來、交下來的 archive 和 `ExportOptions.plist`，和 environment 的 variable `APPLE_TEAM_ID`（團隊代號，寫進 `ExportOptions.plist`）。`build` 跑程式庫的程式，所以上傳的是那個提交建出來的東西，這和部署測試網站相同；Xcode 匯出時不執行 archive 裡的程式。`worker/test/workflows.ts` 擋下：手動以外的觸發、`build` 拿到 environment、金鑰或發布憑證、`upload` 不在 `app-test`、`upload` 多了任何一步，和任何一個工作與寫死的不同。environment `app-test` 只讓 `main` 上的執行拿金鑰是 GitHub 上的設定，不在程式庫裡（#161）。
 
@@ -109,17 +109,17 @@
 
 ## 快取（#203、#838）
 
-`device-core`、`android`、`ios` 三個工作還原推到 `main` 時存下的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），`device-core/` 和它依賴的套件都不必重編；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。測試和 lint 每次照跑。
+`device-core`、`android`、`ios` 三個工作還原推到 `main` 時存下的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），`device-core/` 和它依賴的套件都不必重編；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。測試和 Android 的 lint 每次照跑；`cargo clippy` 對沒改過的原始碼沿用存下的結果。
 
 PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔時，`target/` 不會還原，這三個工作從頭編 `device-core/`。上傳 app 的四個工作流程（`upload-*.yml`）不用快取，每次都從頭編（`cache-mode: none`）。
 
-**這些快取省下什麼。** 2026-12-02 沒有動 `device-core/` 的原始碼、仍然重編它的執行，花在編 `device-core/` 的時間：
+**不留著編好的 `device-core/` 時，花多少時間編它。** 2026-12-02、#838 之前量的。PR 沒有動 `device-core/` 時，省下的大約是中間那一欄，再扣掉還原快取的時間：
 
-| 工作 | 整個工作 | 編 `device-core/` | 量的執行 |
+| 工作 | 編 `device-core/` | 整個工作 | 量的執行 |
 |---|---|---|---|
-| `device-core` | 6 分 43 秒 | 5 分 22 秒（`cargo test` 的編譯 4 分 32 秒、測試 `c_link` 叫 cargo 編的函式庫 50 秒） | [46841099948](https://github.com/iamreal-tw/iamreal/actions/runs/46841099948)（已還原依賴的快取） |
-| `android` | 9 分 45 秒 | 5 分（五次 `cargo build`，各 50 到 76 秒） | 同上 |
-| `ios` | 28 分 13 秒 | 8 分 40 秒（模擬器 6 分 19 秒、iPhone 2 分 21 秒） | [46839098021](https://github.com/iamreal-tw/iamreal/actions/runs/46839098021)（沒有快取） |
+| `device-core` | 5 分 22 秒（`cargo test` 的編譯 4 分 32 秒、測試 `c_link` 叫 cargo 編的函式庫 50 秒） | 6 分 43 秒 | [46841099948](https://github.com/iamreal-tw/iamreal/actions/runs/46841099948)（已還原依賴的快取） |
+| `android` | 5 分（五次 `cargo build`，各 50 到 76 秒） | 9 分 45 秒 | 同上 |
+| `ios` | 8 分 40 秒（模擬器 6 分 19 秒、iPhone 2 分 21 秒） | 28 分 13 秒 | [46839098021](https://github.com/iamreal-tw/iamreal/actions/runs/46839098021)（沒有快取） |
 
 依賴的快取從 #203 就有，那時量到省得不多：
 
@@ -189,22 +189,28 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 
 - **不設 `restore-keys`。** 鍵要完全相同才還原，不然就當沒有快取：換了依賴或工具鏈的 PR 不會拿到替舊的 `Cargo.lock` 或舊的 Rust 編的 `target/`。代價是這種 PR 的 `device-core`、`android`、`ios` 從零編，合併後 `cache.yml` 才存新的鍵。改了 `checks/`、`prover/` 的 PR 也一樣，連依賴的套件都重編：照上面 #203 的表，`device-core` 和 `android` 各多不到 1 分鐘。
 - **同一個鍵只存一次。** 「You cannot change the contents of an existing cache」（GitHub 的 Dependency caching 那一頁）；鍵已經有快取時 `cache.yml` 還原它、編完、不再存。`target/` 的鍵含 `device-core/` 自己的原始碼，所以同一個鍵的內容也不需要更新。Gradle 的快取也停在第一次存的樣子；改了建置腳本就是新的鍵，所以裡面的程式庫和編好的建置腳本是這個鍵的那一版。
-- **`cache.yml` 編的和 `checks.yml` 編的相同**：`cache-device-core` 和 `device-core` 在同一個目錄、用同樣的 `BB_LIB_DIR`、同樣的 `cargo clippy --locked --release --all-targets` 和 `cargo test --locked --release`，只差測試加了 `--no-run`（只編不跑），另外多一步 `cargo build --lib`：測試 `c_link` 執行時會叫 cargo 編這一份函式庫，`cargo test --no-run` 不會編它。`cache-android` 和 `android` 的步驟相同：同樣的 SDK、同樣的 JDK 17、同一行 `./gradlew --no-daemon build`（都經過 `gradle-retry.sh`，「Gradle 拿不到外掛或程式庫時重跑」），測試和 lint 也照跑；`cache-android` 只在最後多一步刪掉鎖檔和 `gc.properties`。`cache-ios` 在同一種 runner、用同一個 Xcode 跑 `ios` 工作裡編 `device-core/` 的四個步驟，不建置 app。兩邊不一樣的話，cargo 和 Gradle 會當成不同的東西重編，快取就白存了；`worker/test/workflows.ts` 裡兩邊共用的步驟和指令只寫一次，改一邊不改另一邊，測試會失敗。
+- **`cache.yml` 編的和檢查編的相同**：`cache-device-core` 和 `device-core` 在同一個目錄、用同樣的 `BB_LIB_DIR`、同樣的 `cargo clippy --locked --release --all-targets` 和 `cargo test --locked --release`，只差測試加了 `--no-run`（只編不跑），另外多一步 `cargo build --lib`：測試 `c_link` 執行時會叫 cargo 編這一份函式庫，`cargo test --no-run` 不會編它。`cache-android` 和 `android` 的步驟相同：同樣的 SDK、同樣的 JDK 17、同一行 `./gradlew --no-daemon build`（都經過 `gradle-retry.sh`，「Gradle 拿不到外掛或程式庫時重跑」），測試和 lint 也照跑；`cache-android` 只在最後多一步刪掉鎖檔和 `gc.properties`。`cache-ios` 在同一種 runner、用同一個 Xcode 跑 `ios` 工作裡編 `device-core/` 的四個步驟，不建置 app；它每次推到 `main` 都在 macOS 上跑一次，鍵已經有快取時不必編。兩邊不一樣的話，cargo 和 Gradle 會當成不同的東西重編，快取就白存了；`worker/test/workflows.ts` 裡兩邊共用的步驟和指令只寫一次，改一邊不改另一邊，測試會失敗。
 - **沒有快取時照樣通過，只是慢**：第一次、換了鍵、被刪掉的時候。`actions/cache/restore` 的 `fail-on-cache-miss` 預設是 `false`，這裡不設。快取 7 天沒人讀會被刪（「GitHub will remove any cache entries that have not been accessed in over 7 days」），整個程式庫超過 10 GB 時從最久沒用的開始刪（[Usage limits and eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)）；被刪之後要等下一次推到 `main` 才會再存。
 
-**大小：10 GB 是十份快取加起來的上限。** `device-core` 和 `android` 的八份，2026-11-20（UTC）第一次存完的大小（`gh cache list` 的 `sizeInBytes`，壓縮後，單位 MiB）：
+**大小：10 GB 是整個程式庫所有快取加起來的上限。** 一組十份的大小（2026-12-02，`gh cache list` 的 `sizeInBytes`，壓縮後，單位 MiB；`ios-target` 還沒有存過，是本機用同樣的指令編完、用 zstd 壓縮的大小，`ios-cargo-registry` 內容和另外兩份相同）：
 
 | 快取 | MiB |
 |---|---|
-| `android-gradle-caches` | 352 |
-| `device-core-target` | 207 |
+| `ios-target` | 499 |
+| `android-gradle-caches` | 417 |
+| `device-core-target` | 212 |
+| `android-target-aarch64-linux-android` | 154 |
+| `android-target-x86_64-linux-android` | 150 |
 | `android-target-host` | 145 |
-| `android-gradle-wrapper` | 128 |
-| `android-target-aarch64-linux-android` | 119 |
-| `android-target-x86_64-linux-android` | 117 |
-| `device-core-cargo-registry`、`android-cargo-registry` | 各 17 |
+| `android-gradle-wrapper` | 127 |
+| `device-core-cargo-registry`、`android-cargo-registry`、`ios-cargo-registry` | 各 16 |
 
-一組約 1.1 GB，換鍵那一週兩組同時在也約 2.3 GB，離 10 GB 很遠。換鍵之後舊的那一組不會馬上刪，要等 7 天沒人讀或被擠掉，所以改了 `Cargo.lock` 或 Gradle 的版本那一週，兩組會同時在。重新量：
+改了鍵裡的檔就多存一組，舊的那一組不會馬上刪，要等 7 天沒人讀或被擠掉：
+
+- 改 `device-core/checks/` 或 `prover/`：多一組 `target/`，五份約 1.2 GB。2026-11-20 到 12-02，`main` 上改到這兩個目錄或 `Cargo.lock` 的合併有 32 次。
+- 改 `Cargo.lock` 或 `cache.yml`：十份全部換新，約 1.8 GB（只改 `android/` 的建置檔，例如 Gradle 的版本時，是 `android` 的六份，約 1.1 GB）。
+
+2026-12-02 整個程式庫已經用到 10 GB，裡面大半是 `android` 的舊鍵（九組）。到上限時 GitHub 從最久沒用的開始刪；PR 和合併佇列讀的是最新的 `main` 的那一組，所以先被刪的是沒人讀的舊鍵。重新量：
 
 ```sh
 gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort size_in_bytes \
@@ -213,7 +219,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 整個程式庫用了多少：`gh api repos/iamreal-tw/iamreal/actions/cache/usage`。
 
-加起來接近 10 GB 時要拿掉幾份，照每 GB 省下的時間決定先拿掉哪一份：兩個 Android 架構每次 `gradlew build` 都會編（除錯版是兩個都編），沒有哪一份是用不到的。照上面的量法，現在不用拿。被擠掉的快取只會讓下一次檢查變慢，不會讓它失敗。
+如果最新的那一組也常被擠掉，要拿掉幾份，照每 GB 省下的時間決定先拿掉哪一份：兩個 Android 架構每次 `gradlew build` 都會編（除錯版是兩個都編），沒有哪一份是用不到的。一組約 1.8 GB，現在不用拿。被擠掉的快取只會讓下一次檢查變慢，不會讓它失敗。
 
 `worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode`；`checks.yml`、`checks-ios.yml` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`，或還原不是自己的快取；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-browser.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 在推到 `main` 以外的事件上觸發、引用 secret、權限不是恰好 `contents: read`、工作和寫死的不同；快取的 `path`、`key` 和寫死的不同，或多了 `restore-keys`。
 
@@ -237,7 +243,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 - **`apt-get` 裝 libc++。** `checks.yml` 的 `device-core`、`android`，`cache.yml` 的兩個工作，和兩個上傳 Android 的工作流程的 `build`，都用同一行指令裝 libc++：`apt-get update` 和 `apt-get install` 任何一個失敗就整組重跑，最多跑四次，中間等 30、60、90 秒；每一個 `apt-get` 超過 2 分鐘就停掉（`timeout 120`），算一次失敗，四次都逾時也在工作的 30 分鐘上限之內。每次失敗印一行警告 `apt-get failed, attempt 1 of 4`。2026-12-01 Ubuntu 的套件庫在開始下載 3 分鐘後回應 503，一個 PR 因此被移出合併佇列（run 46674066913）。這一行指令寫在步驟裡，不寫成程式庫裡的腳本：正式 app 的上傳可能在比 `main` 舊的提交上跑這個步驟（「正式 app 只建上傳過測試 app 的提交」），那個提交裡可能沒有新的腳本。
 - **下載用的腳本。** `device-core/fetch-barretenberg.sh`、`device-core/fetch-crs.sh`、`android/fetch-zig.sh`、`circuits/fetch-nargo.sh`、`circuits/fetch-circom.sh` 的 `curl` 加了 `--retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60`：下載失敗時等 10 秒再試，最多再試 5 次；連線 30 秒連不上，或連續 60 秒每秒收不到 1024 位元組，算一次失敗。網址不存在這類重試也不會過的失敗，會多等約 50 秒才失敗。重試不影響核對：每個腳本照舊在下載完成後比對 SHA-256，對不上就停。2026-12-01 `checks-ios.yml` 下載 Barretenberg 時 GitHub 回應 502（run 46707307277 的第一次嘗試）。
-- **`checks-ios.yml` 等 runner 連得到 github.com。** 第一個步驟用 `curl --head --max-time 10 https://github.com` 試，每一次最多 10 秒，失敗後等 10 秒再試，連得到就往下，最多試 30 次（約 5 到 10 分鐘），都連不到就失敗。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。這個步驟在 checkout 之前，所以這一行指令也直接寫在步驟裡，不寫成程式庫裡的腳本。
+- **`checks-ios.yml` 和 `cache.yml` 的 `cache-ios` 等 runner 連得到 github.com。** 第一個步驟用 `curl --head --max-time 10 https://github.com` 試，每一次最多 10 秒，失敗後等 10 秒再試，連得到就往下，最多試 30 次（約 5 到 10 分鐘），都連不到就失敗。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。這個步驟在 checkout 之前，所以這一行指令也直接寫在步驟裡，不寫成程式庫裡的腳本。
 
 ## 上傳 Android 的 app（#175）
 

@@ -24,7 +24,8 @@
 # Each job builds what its job of the checks builds, with the same commands,
 # so that cargo finds in target/, and Gradle in its caches, what it would
 # have built or downloaded. device-core's tests are built, not run
-# (--no-run): running them adds nothing to target/ that a later run reuses.
+# (--no-run); the one library a test has cargo build while it runs (c_link)
+# is built by a step of its own.
 # android's job runs the whole `gradlew build`, with --no-daemon, so that no
 # Gradle is left running when the caches are saved, then takes Gradle's lock
 # files and gc.properties out of ~/.gradle/caches ("Do not copy the *.lock or
@@ -97,9 +98,9 @@ jobs:
         run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && cargo build --locked --package iamreal-device-core --lib --release
 
   # What the android job of checks.yml runs, the same steps: Gradle's build of
-  # both installers, the unit tests on the JVM and lint, and the three builds
-  # of device-core/ in it (two Android targets, and this machine's for the
-  # unit tests). Gradle runs through gradle-retry.sh, as there (#573), and
+  # both installers, the unit tests on the JVM and lint, and the builds
+  # of device-core/ in it (two Android targets, with and without the feature
+  # of the tests, and this machine's for the unit tests). Gradle runs through gradle-retry.sh, as there (#573), and
   # with --offline first when this key already has a cache (#825).
   cache-android:
     runs-on: ubuntu-24.04
