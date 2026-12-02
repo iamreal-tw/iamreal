@@ -897,8 +897,9 @@ final class CardProofTests: XCTestCase {
     /// another day, and the card proof stops before the third tap. The
     /// card is not asked to sign what no record can be made of.
     func testAChallengeOfAnotherDateStopsBeforeTheThirdTap() async throws {
-        try await onTheSecondDay()
-        now = now.addingTimeInterval(24 * 3600)
+        // The phone is on the last day; the back end, whose challenge it is, on the one before.
+        try await backend.setClock(backend.start.addingTimeInterval(24 * 3600))
+        now = backend.start.addingTimeInterval(2 * 24 * 3600)
         let model = makeModel()
         try await toAccounts(model)
         try await typeBob(in: model)
@@ -925,7 +926,7 @@ final class CardProofTests: XCTestCase {
 
     /// "取消" on the list drops the PIN and goes back to step 1; no record is made.
     func testCancellingDropsThePIN() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         XCTAssertTrue(model.holdsPIN)
@@ -940,7 +941,7 @@ final class CardProofTests: XCTestCase {
     /// (card-proof.md, 今天已經到了一天的上限).
     func testTheLimitOfADayIsTheServers() async throws {
         // The phone's clock and the back end's on the same day: the challenge is dated today on both.
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let today = CardProofFlow.dateInTaiwan(now)
         func limit(_ n: Int, recordsToday: Int?) -> (Data) throws -> Data {
             { answer in
@@ -1054,7 +1055,7 @@ final class CardProofTests: XCTestCase {
     /// The PIN stays in memory while the cardholder is away in another app, and five minutes after it was
     /// typed it is dropped with the card proof: step 1 says why, until the card proof starts again.
     func testThePINIsDroppedFiveMinutesAfterItWasTyped() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         XCTAssertTrue(model.holdsPIN)
@@ -1081,7 +1082,7 @@ final class CardProofTests: XCTestCase {
     /// The five minutes are over while the cardholder looks at step 5: whatever is pressed, the card is not
     /// asked to sign, and the card proof is back at its start.
     func testAfterFiveMinutesTheCardDoesNotSignTheDeclaration() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         try await typeBob(in: model)
@@ -1099,7 +1100,7 @@ final class CardProofTests: XCTestCase {
     /// The PIN is gone with the last tap: five minutes after it was typed nothing is dropped, and a record
     /// that could not be sent is still there to send again.
     func testNothingHappensFiveMinutesAfterTheLastTap() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         try await typeBob(in: model)
@@ -1118,7 +1119,7 @@ final class CardProofTests: XCTestCase {
 
     /// A wrong PIN is dropped, and its five minutes with it: the PIN typed after it has its own.
     func testAPINThatWasDroppedDoesNotCountAgainstTheNext() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1142,7 +1143,7 @@ final class CardProofTests: XCTestCase {
 
     /// A PIN typed and left in the field is in memory too: five minutes later it is gone, with the card proof.
     func testAPINLeftInTheFieldIsDroppedAfterFiveMinutes() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1169,7 +1170,7 @@ final class CardProofTests: XCTestCase {
     /// The card accepted the PIN and then left; in the tap made again it leaves while the PIN goes to it. The
     /// PIN is the card's: it is not dropped, and the tap is made again (#133).
     func testAPINTheCardAcceptedIsSentAgainWhereverTheNextTapLosesTheCard() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1195,7 +1196,7 @@ final class CardProofTests: XCTestCase {
     /// The server does not answer when asked for its config: step 2 stops at its first item, before any card
     /// is read, and the card is read again once it answers.
     func testAServerThatDoesNotAnswerStopsBeforeTheFirstTap() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel(opened: false)
         asked.configFails = true
         values["network"] = "`X`"
@@ -1213,7 +1214,7 @@ final class CardProofTests: XCTestCase {
     /// From the day, the screen in the place of step 1 is drawn again when the config says otherwise: back in
     /// the app after the server's lowest version was put back, step 1 is there again.
     func testTheScreenOfAnOlderBuildGoesWhenTheConfigSaysOtherwise() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         minApp = .stop("2027-03-01")
         let model = makeModel()
         while model.screen.step != .unavailable { await Task.yield() }
@@ -1228,7 +1229,7 @@ final class CardProofTests: XCTestCase {
     /// A build older than the server's lowest, before the day it starts on: said above step 1, with the way
     /// to the store, and a card proof goes on as usual.
     func testBeforeTheDayAnOlderBuildSaysSoAndGoesOn() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let store = URL(string: "https://apps.apple.com/app/id0000000000")!
         let model = makeModel(minApp: .okUntil("2027-03-01"), storePage: store)
         while model.screen.warnings.isEmpty { await Task.yield() }
@@ -1249,7 +1250,7 @@ final class CardProofTests: XCTestCase {
 
     /// From that day on: the screen in the place of step 1, with nothing that leads to a card or a PIN.
     func testFromTheDayAnOlderBuildDoesNotReachTheCard() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let store = URL(string: "https://apps.apple.com/app/id0000000000")!
         let model = makeModel(minApp: .stop("2027-03-01"), storePage: store)
         while model.screen.step != .unavailable { await Task.yield() }
@@ -1276,7 +1277,7 @@ final class CardProofTests: XCTestCase {
     /// The config said the build was new enough when the app opened, and says it must stop by the time the
     /// card would be read: the card is not read.
     func testAnOlderBuildStopsBeforeTheFirstTapWhenTheConfigSaysSoThen() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         minApp = .stop("2027-03-01")
@@ -1291,7 +1292,7 @@ final class CardProofTests: XCTestCase {
 
     /// A lowest version the app cannot read: the card proof does not go on, as with a config it cannot read.
     func testALowestVersionThatCannotBeReadStopsBeforeTheFirstTap() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel(minApp: .unreadable)
         // The document writes the code as `X`.
         values["malformed_response"] = "`X`"
@@ -1323,7 +1324,7 @@ final class CardProofTests: XCTestCase {
     /// The first tap: a card that left, or none that came, is tapped again; a panel the cardholder closed
     /// leaves the step as it was before the button, with no reason written.
     func testTheFirstTapIsMadeAgain() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         card.nextTapsFail = [.dropped(.notSent), .noTap, .cancelled]
@@ -1345,7 +1346,7 @@ final class CardProofTests: XCTestCase {
     /// when the card left before the PIN went to it, when it left after it had accepted the PIN, and when no
     /// card came. A panel the cardholder closed leaves the step as before the button, the PIN still there.
     func testTheSecondTapIsMadeAgainWithThePINInMemory() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1377,7 +1378,7 @@ final class CardProofTests: XCTestCase {
     /// The card left while the PIN was going to it, and has never accepted this PIN: whether it counted a try
     /// is not known. The PIN is not sent again by itself: it is dropped, the screen says so, and it is typed again.
     func testAPINThatMayHaveReachedTheCardIsNotSentAgainByItself() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1403,7 +1404,7 @@ final class CardProofTests: XCTestCase {
     /// the PIN goes to it, only this tap is made again with the PIN in memory. A panel the cardholder closed
     /// says that the card did not sign. "取消" drops the PIN.
     func testTheThirdTapIsMadeAgainWithThePINInMemory() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         try await typeBob(in: model)
@@ -1428,7 +1429,7 @@ final class CardProofTests: XCTestCase {
 
     /// A PIN the card refuses is dropped, and asked for again on the same screen.
     func testAWrongPINIsDroppedAndAskedForAgain() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1449,7 +1450,7 @@ final class CardProofTests: XCTestCase {
     /// No secure channel with the card at tap 2: the PIN was not sent, but
     /// it is dropped all the same and typed again; no "再感應一次卡片".
     func testNoChannelAtTheSecondTapDropsThePIN() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
@@ -1471,7 +1472,7 @@ final class CardProofTests: XCTestCase {
     /// No secure channel with the card at tap 3: the PIN is dropped, and
     /// the only way on is back to the start.
     func testNoChannelAtTheThirdTapDropsThePIN() async throws {
-        try await onTheSecondDay()
+        try await onTheLastDay()
         let model = makeModel()
         try await toAccounts(model)
         try await typeBob(in: model)
@@ -1490,11 +1491,11 @@ final class CardProofTests: XCTestCase {
 
     // ---------------------------------------------------------------------------
 
-    /// The day after the back end started: the last day the test of the
-    /// four kinds uses, so that these tests, which make no record, can run
-    /// before it or after it.
-    private func onTheSecondDay() async throws {
-        now = backend.start.addingTimeInterval(24 * 3600)
+    /// Two days after the back end started: the last day the test of the
+    /// four kinds uses, on which it makes no record, so that these tests,
+    /// which make none either, can run before it or after it.
+    private func onTheLastDay() async throws {
+        now = backend.start.addingTimeInterval(2 * 24 * 3600)
         try await backend.setClock(now)
     }
 
