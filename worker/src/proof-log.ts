@@ -46,7 +46,7 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
-import { type Ballot, ballotProblem } from "iamreal-protocol/ballot.ts";
+import { type Ballot, ballotProblem } from "./ballot.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
@@ -55,7 +55,7 @@ import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamr
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
+import { voteScopeMonth } from "./vote-scope.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitSha256, newFacePermit } from "./face-permits.ts";

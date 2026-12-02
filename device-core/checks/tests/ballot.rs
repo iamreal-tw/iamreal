@@ -39,7 +39,7 @@ fn month(text: &str) -> VoteMonth {
 
 #[test]
 fn scope_json_vote_scopes() {
-    let v = vectors("scope.json");
+    let v = vectors("../../device-core/retired-vectors/vote-scopes.json");
     for s in cases(&v, "vote_scopes") {
         let string = text(s, "scope_string");
         let log = ballot_log(s);
@@ -78,7 +78,7 @@ fn the_months_with_a_vote_scope() {
 
 #[test]
 fn ballot_json_faces() {
-    let v = vectors("ballot.json");
+    let v = vectors("../../device-core/retired-vectors/ballot.json");
     for f in cases(&v, "faces") {
         let face = text(f, "face");
         assert_eq!(
@@ -91,7 +91,7 @@ fn ballot_json_faces() {
 
 #[test]
 fn ballot_json_codes() {
-    let v = vectors("ballot.json");
+    let v = vectors("../../device-core/retired-vectors/ballot.json");
     for c in cases(&v, "codes") {
         let label = text(c, "label");
         let (scope, face, challenge) = (
@@ -129,7 +129,7 @@ fn ballot_json_codes() {
 /// vectors' lists, none of them that ballot code.
 #[test]
 fn ballot_json_declaration_codes() {
-    let v = vectors("ballot.json");
+    let v = vectors("../../device-core/retired-vectors/ballot.json");
     let alice = cases(&v, "codes")
         .iter()
         .find(|c| c["face"] == "alice")

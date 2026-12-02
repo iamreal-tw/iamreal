@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { type Ballot, readBallotLine } from "iamreal-protocol/ballot.ts";
+import { type Ballot, readBallotLine } from "../src/ballot.ts";
 import { asciiBytes } from "iamreal-protocol/bytes.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";

@@ -8,7 +8,7 @@
 // ballots and in the connection log: a column or a key more is a failure.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { readBallotLine } from "iamreal-protocol/ballot.ts";
+import { readBallotLine } from "../src/ballot.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { BAD_PROOF, GOOD_PROOF, TEST_SCOPE, UNVERIFIABLE_PROOF, cardState, checkProofLog, circuitOf, freshProofLog, newCard, publishCrl, sub, submit, tw } from "./records.ts";

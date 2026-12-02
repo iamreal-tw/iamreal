@@ -209,7 +209,7 @@ func TestBallotsChanged(t *testing.T) {
 // with the result file of the vectors.
 func generatedBallotLog(t *testing.T) (files map[string][]byte, result []byte) {
 	t.Helper()
-	b, err := os.ReadFile("../../spec/vectors/ballot.json")
+	b, err := os.ReadFile("../../verifier/testdata/retired/ballot.json")
 	if err != nil {
 		t.Fatal(err)
 	}

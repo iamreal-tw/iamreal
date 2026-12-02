@@ -14,13 +14,13 @@
 | `platforms.ts` | `spec/scope.md`「Platforms」 | 每份證明紀錄的平台表（`platformsOf`）：平台代號、顯示名稱、帳號名稱的格式，和 Go 的 `verifier/scope.go` 的 `Platforms` 相同。紀錄規則收的平台表就是這種列（`PlatformRow`）；後端和從第 1 筆重算的人傳這裡的表，裝置傳後端 `config` 給它的表 |
 | `rules-memory.ts` | `spec/record-rules.md` | `MemoryRules`：把狀態放在記憶體裡、照順序一筆一筆呼叫 `applyRecord`，就是從第 1 筆重算整份證明紀錄的寫法。它只保管每張卡片的狀態、每張卡片的順序號碼（第一筆有效紀錄時給，之後不變；不是卡片的狀態）、證明紀錄裡最晚的有效日期、用過的題目；判斷全部在 `applyRecord` |
 | `scope.ts` | `spec/scope.md` | 每份證明紀錄的場合字串（公開的證明紀錄、測試的證明紀錄），寫死在這裡，不從後端或網址來（ADR-0016） |
-| `vote-scope.ts` | `spec/scope.md`「Vote scopes」 | 卡面票選的投票場合字串（ADR-0042）：從 2026-12 到 2049-12，正式的選票紀錄和測試的選票紀錄每個月各一個（`voteScopeOf`）；`voteScopeMonth` 讀一個字串是不是某一種選票紀錄的投票場合字串、是哪個月。證明紀錄不收投票場合字串（`scope.ts` 的 `lookupScope`） |
+| `like-scope.ts` | `spec/scope.md`「Like scopes」 | 水啦場合字串（ADR-0042）：每張卡面一個，正式的水啦紀錄和測試的水啦紀錄各一種名字（`likeScopeOf`）；卡面代號的格式（`isFaceId`：1 到 11 個字元的小寫英文字母、數字、連字號，頭尾是字母或數字）；`likeScopeFace` 讀一個字串是不是某一種水啦紀錄的水啦場合字串、是哪張卡面。證明紀錄不收水啦場合字串（`scope.ts` 的 `lookupScope`） |
 | `username-format.ts` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；裝置不認得的平台上帳號最低限度的檢查 |
 | `declaration-code.ts` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
 | `scoped-id.ts` | `spec/scoped-id.md` | 匿名編號、它的文字寫法和 10 個字元的短編號 |
 | `challenge.ts` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（`checkChallenge`） |
 | `record.ts` | `spec/record.md` | 紀錄：每個欄位的格式（`fieldsProblem`、`accountsProblem`、`decodeProof`）、照樣板寫出紀錄檔的那一行（`recordLine`）、紀錄雜湊（`recordHash`）、指紋的下一步（`nextFingerprint`）、讀一行（`readRecordLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；紀錄目錄的切法（`LINES_PER_FILE`）、紀錄檔和雜湊清單的檔名（`proofLogFileName`、`hashListName`）、雜湊清單的寫法（`hashList`）；指紋檔的檔名和一行的寫法（`FINGERPRINT_FILE_NAME`、`fingerprintLine`）。後端寫入一筆、把寫滿的紀錄檔搬到 R2、每天公布時用它 |
-| `ballot.ts` | `spec/ballot.md` | 選票：卡面的代號在選票裡的格式（`isFaceId`）、選票碼和它的原文（`ballotCode`、`ballotPreimage`）、照樣板寫出選票的一行（`ballotLine`）、讀一行（`readBallotLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；一張選票有效或無效、無效時的代碼（`ballotProblem`，一個不保管任何東西的函式：證明驗不驗得過、樹根對到的清冊日期由呼叫的人給，它不驗證證明）；把收到的選票排成選票紀錄的順序（`inBallotLogOrder`：照匿名編號，同一個匿名編號的選票照收到的先後）、讀一份選票紀錄檔的位元組（`readBallotLogFile`，回每一張選票，或第一個不對的行號和代碼 `line`、`order`）、每 1,000 行切成一個檔並算出每個檔的 SHA-256（`ballotLogFiles`）；重算（`countBallots`：每個匿名編號取最後一張有效的選票，照卡面的代號加總，不讀卡面的清單）、照樣板寫出結果檔（`ballotResult`）。後端之後收票、每天算票數、月份結束後公布選票紀錄和結果時會用它；現在還沒有程式引用它 |
+| `like.ts` | `spec/like.md` | 水啦：水啦碼和它的原文（`likeCode`、`likePreimage`）、照樣板寫出水啦紀錄的一行（`likeLine`）、讀一行（`readLikeLine`：解析、檢查每個值、照樣板重寫一次比對位元組）；一行有效或無效、無效時的代碼（`likeProblem`，一個不保管任何東西的函式：證明驗不驗得過、樹根對到的清冊日期由呼叫的人給，它不驗證證明）；把收到的排成水啦紀錄的順序（`inLikeLogOrder`：照匿名編號，同一個匿名編號的幾行照收到的先後）、讀一份水啦紀錄檔的位元組（`readLikeLogFile`，回每一行，或第一個不對的行號和代碼 `line`、`order`）、每 1,000 行切成一個檔並算出每個檔的 SHA-256（`likeLogFiles`）；重算（`countLikes`：給每一行的匿名編號、日期、有效或無效，和一個日期，算出喊過的匿名編號數、最近 30 天內喊過的匿名編號數，不讀卡面的清單）、照樣板寫出數字檔 `likes.json`（`likeCountsFile`）。後端之後收水啦、每天公布水啦紀錄和數字時會用它；現在還沒有程式引用它 |
 | `card-state-file.ts` | `spec/record-rules.md`「The card state file」 | 卡片狀態檔：`cardStateFile` 收每張有過有效紀錄的卡片（狀態和它最後一筆有效紀錄的序號），照樣板寫出整個檔，卡片自己排序、初始狀態的名額不列；`readCardStateFile` 讀一個檔的位元組（`Uint8Array`，下載到什麼就給什麼，不先解碼：解碼會把位元組順序記號吃掉、把不是 UTF-8 的位元組換掉），每一列解析、檢查每個值、照樣板重寫一次比對，再檢查列的順序，回每一列，或第一個不對的行號和代碼（`line`、`order`）。`cardStateFile` 回的是字串，每個字都是 ASCII，檔案的位元組就是它的 UTF-8。只檢查每個值各自的格式，不判斷這一列是不是規則留得下來的狀態：這個檔是拿來讓人比出存錯的狀態的。`cardStateFileWriter` 是一次寫一列的寫法：卡片要照檔的順序給，每一列寫的時候檢查格式、而且卡片比上一列大，接起來和 `cardStateFile` 寫出的位元組相同。後端每天寫這個檔時用它，一邊讀卡片狀態表的複本一邊寫（`worker/README.md`「每天換日公布證明紀錄」）；`cardStateFile` 留著當逐位元組的對照 |
 | `declaration-summary.ts` | `spec/declaration-summary.md` | 宣告總覽：`summaryCards` 收有效紀錄（照序號，每一筆帶紀錄規則給的每個平台的種類和清單上那個平台的帳號），攤成每張卡片的歷史：第一筆有效紀錄的日期、上次過卡日、每個平台宣告過的帳號和起訖日期；卡片照第一筆有效紀錄的順序。它不重做規則的判斷，只照種類開、關每一段；規則給不出的組合（`first` 之前已經有帳號、沒有宣告著的帳號卻 `withdraw`、`refresh` 的帳號和宣告著的不同）丟錯。`declarationSummaryWriter` 一次寫一列，每一列寫的時候檢查每個值的格式（不判斷是不是規則留得下來的歷史），沒有段的平台不寫、平台照代號排；`declarationSummary` 一次寫整個檔。後端每天寫這個檔時用它，從衍生表讀（`worker/README.md`「每天換日公布證明紀錄」） |
 | `min-app.ts` | `spec/min-app.md` | 最低版本：app 怎麼讀 `config` 的 `min_app`，這一版照常過卡、先提醒從哪天起不能過卡、還是停下來。網頁版不讀它；後端（`worker/`）的測試拿它讀自己送出的值 |
@@ -73,13 +73,14 @@ pnpm test
 
 - `record.json`：兩份證明紀錄的每一筆紀錄，清單的寫法、紀錄檔的那一行、紀錄雜湊、加上它之後的指紋都和標準答案相同；每一行格式正確的都讀得出來，重寫一次位元組相同；71 種格式不對的行都讀不出來。`generated_proof_log` 的五個紀錄目錄（0、1、1,000、1,001、2,001 筆）：每個紀錄檔和每份雜湊清單的檔名、行數、第一行和最後一行、SHA-256 都和標準答案相同；兩份三筆的證明紀錄的雜湊清單（`hash_list`）也是。指紋檔的一行（`fingerprintLine`）：五個紀錄目錄的 `fingerprint_file` 和 `fingerprint_files` 裡每一份合格的指紋檔，每一行從日期、筆數、指紋重寫出來位元組相同。紀錄檔成立或不成立的案例和不合格的指紋檔（`files`、`fingerprint_files` 的其餘案例）這裡沒有讀：後端只寫指紋檔、不讀它，也不照「Check a file」檢查整份紀錄檔（它重建衍生表時會把寫滿的檔整個讀回來，核對的是 SHA-256 和行數，再一行一行讀）；檢查這些的是 Go 的 `iamreal-verify`
 
-`test/ballot.test.ts`：
+`test/like.test.ts`：
 
-- `scope.json` 的 `vote_scopes`：每個字串是不是該案那一種選票紀錄的投票場合字串、是哪個月、打包值，都和標準答案相同；`vote_scopes` 裡收下的每個投票場合字串，兩份證明紀錄都不收；`scopes` 裡的投票場合字串在標準答案裡都標成不收（`test/spec.test.ts` 對 `scopes` 的每一案呼叫 `lookupScope`）；從 2026-12 到 2049-12 每個月都有 31 個位元組的投票場合字串，這個範圍以外的月份沒有；`spec/scope.md` 寫出來的兩個字串和這裡算的相同
-- `ballot.json`：卡面的代號合不合格式；每一個選票碼的原文、SHA-256、選票碼、打包值；只差卡面的代號、只差月份、只差題目的三案各自得到不同的選票碼；同一個場合字串和題目算出的宣告碼和選票碼不同；`spec/ballot.md` 的例子就是第一案。每一行格式正確的都讀得出來，重寫一次位元組相同；33 種格式不對的行都讀不出來。`verification` 的每一張選票，有效或無效、無效時的代碼，都和標準答案相同。`ballot_logs` 的每一份選票紀錄：收到的選票排出來的順序、選票紀錄檔的位元組、每個檔的檔名、行數、SHA-256、重算的結果、結果檔的位元組，都和標準答案相同。`generated_ballot_log` 的 2,001 張選票切成三個檔，每個檔的 SHA-256 和結果檔都和標準答案相同。`files` 的每一個檔成立或不成立、不成立時的行號和代碼，都和標準答案相同（讀的是位元組；前面多一個位元組順序記號的檔和不是 UTF-8 的檔在標準答案裡寫成 `content_hex`）
-- 寫不出來的結果檔：不是這一種選票紀錄的投票場合字串、卡面沒照代號排或重複、0 票的卡面、各卡面的票數加起來不等於投過票的匿名編號數、檔案的數目或檔名和選票的張數對不上
-- Go 和 Rust 還沒有實作選票，現在讀 `ballot.json` 和 `vote_scopes` 的只有這裡
-- 標準答案由 `test/generate/ballot.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/ballot.ts`），它也寫 `scope.json` 裡投票場合字串的案例。每一案收不收、原因、每一張選票有效或無效、選票紀錄檔的順序、重算的結果是手寫的，寫檔前用 `src/` 算一次，有一案不同就不寫；雜湊、選票碼和每一行是算出來的
+- `scope.json` 的 `faces`、`like_scopes`：卡面的代號合不合格式，合格的在兩種水啦紀錄下都有 31 個位元組的水啦場合字串，11 個字元的代號在測試的名字下剛好 31 個位元組、沒有補底線；每個字串是不是該案那一種水啦紀錄的水啦場合字串、是哪張卡面、打包值，都和標準答案相同；`like_scopes` 裡收下的每個水啦場合字串，兩份證明紀錄都不收；`scopes` 裡的水啦場合字串在標準答案裡都標成不收（`test/spec.test.ts` 對 `scopes` 的每一案呼叫 `lookupScope`）；`spec/scope.md` 寫出來的兩個字串和代號的格式和這裡的相同
+- `like.json`：每一個水啦碼的原文、SHA-256、水啦碼、打包值；只差卡面、只差題目、只差測試或正式的三案各自得到不同的水啦碼；同一個場合字串和題目算出的宣告碼和水啦碼不同；`spec/like.md` 的例子就是第一案。每一行格式正確的都讀得出來，重寫一次位元組相同；32 種格式不對的行都讀不出來。`verification` 的每一行，有效或無效、無效時的代碼，都和標準答案相同。`like_logs` 的每一份水啦紀錄：收到的排出來的順序、水啦紀錄檔的位元組、每個檔的檔名、行數、SHA-256、`counts` 每個日期的兩個數字，都和標準答案相同（倒著給也一樣）；第一份裡有一張卡片只在 30 天之前喊過、有一張 30 天前後都喊過。`generated_like_log` 的 2,001 行切成三個檔，每個檔的 SHA-256、兩個數字、數字檔都和標準答案相同。`like_counts_files` 的每一份數字檔，從它列的水啦紀錄和日期寫出來的位元組和標準答案相同，沒有任何一行的水啦紀錄不列。`files` 的每一個檔成立或不成立、不成立時的行號和代碼，都和標準答案相同（讀的是位元組；前面多一個位元組順序記號的檔和不是 UTF-8 的檔在標準答案裡寫成 `content_hex`）
+- 重算的邊界：題目的日期是重算日期往前第 29 天的算最近、第 30 天的不算；重算日期之後的日期也算
+- 寫不出來的數字檔：不是日期、不是這一種水啦紀錄的水啦場合字串、水啦紀錄沒照場合字串排或重複、沒有任何一行的水啦紀錄、最近的比喊過的多、喊過的比行數多、檔案的數目或檔名和行數對不上
+- Go 和 Rust 還沒有實作水啦，現在讀 `like.json`、`faces`、`like_scopes` 的只有這裡。它們還留著每月票選的選票（`verifier/`、`prooflog/`、`cmd/iamreal-verify/`、`device-core/`），測試讀各自目錄裡那一份已經從 `spec/vectors/` 拿掉的標準答案（`verifier/testdata/retired/`、`device-core/retired-vectors/`），改成水啦時一起刪掉
+- 標準答案由 `test/generate/like.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/like.ts`），它也寫 `scope.json` 裡卡面的代號和水啦場合字串的案例。每一案收不收、原因、每一行有效或無效、水啦紀錄檔的順序、每個日期的兩個數字是手寫的，寫檔前用 `src/` 算一次，有一案不同就不寫；雜湊、水啦碼和每一行是算出來的。`like-inputs.json`（簽過水啦場合字串和水啦碼的測試卡片，給裝置算真的證明）由 `web/test/generate/like-inputs.ts` 寫出
 
 `test/card-state-file.test.ts`：
 

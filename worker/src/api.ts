@@ -29,7 +29,7 @@ import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { voteScopeMonth } from "iamreal-protocol/vote-scope.ts";
+import { voteScopeMonth } from "./vote-scope.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { monthInTaiwan, readBallot } from "./ballot-submission.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
