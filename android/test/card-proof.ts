@@ -8,7 +8,7 @@
 // card proofs wrote, record by record:
 //
 //   cd ../web && IAMREAL_BB=<bb 6.0.0> node --experimental-strip-types test/app-backend.ts \
-//     first,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts
+//     first,refresh,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts
 //
 // Needs: an emulator that is running (android/README.md, "模擬器"; ANDROID_SERIAL
 // names it when several are), and ANDROID_HOME and JAVA_HOME as for the
@@ -31,30 +31,31 @@
 //    tests, this server as its site), installs it on the emulator, turns
 //    the emulator's network off and forwards its port 18169 to the server
 //    (`adb reverse`): the app reaches this server and nothing else.
-// 4. Goes through the eight steps the way a cardholder does (taps and typing,
-//    the screen read with uiautomator), five times with the same card: a
-//    first declaration (the field filled), a card proof again today
-//    (更新島民證明) and one to change the card's face from the home screen
-//    (換一張卡面); the next day another account (改成別的帳號) and its
-//    withdrawal (拿掉 @bob); the back end's clock and the emulator's
-//    are moved a day on. Every sentence it expects on a screen is read from
-//    design/copy/card-proof.json. Twice a card with another certificate is
-//    held to the phone at a tap that would hand over the PIN (the second,
-//    the third): it gets none. Twice a card the secure channel cannot be
-//    made with is held there: no PIN goes, the PIN typed is dropped, and
-//    the tap is not offered again. At the end the app's storage holds
-//    nothing of a card proof but the card proof device ID.
-//    After the submission each step does one thing: step 6 puts the link
-//    on the profile (two things, the same for a card proof again), step 7
-//    is the reminder, step 8 is done and the
-//    invitation to share. The withdrawal goes from step 5 to step 8.
-// 5. The reminder (issue #297): step 7 offers it (這次不要, then 設定提醒 and 開啟提醒 on the screen it opens),
-//    the screen of its interval and time, the card proofs after it set it
+// 4. Goes through the card proof the way a cardholder does (taps and typing,
+//    the screen read with uiautomator), six times with the same card, each
+//    way with its own number of steps (#736, #740): a first island proof
+//    (six screens, the field filled, 放到 Threads last, then the home screen
+//    with the card), 更新島民證明 of the home screen (four) and one to change
+//    the card's face (換一張卡面); the next day, after 忘記, the card on a
+//    phone that keeps none (the three choices, then 更新島民證明), another
+//    account (改成別的帳號 of the settings, six) and its withdrawal (拿掉
+//    @bob of the settings, four, then the introduction with what was done
+//    above it). Between them, without a record: 更新島民證明 at the day's
+//    limit, and with a card that has no account; the back end's clock and
+//    the emulator's are moved a day on. Every sentence it expects on a screen
+//    is read from design/copy/card-proof.json. Twice a card with another
+//    certificate is held to the phone at a tap that would hand over the PIN
+//    (the second, the third): it gets none. Twice a card the secure channel
+//    cannot be made with is held there: no PIN goes, the PIN typed is
+//    dropped, and the tap is not offered again. At the end the app's storage
+//    holds nothing of a card proof but the card proof device ID.
+// 5. The reminder (issue #297): set from the home screen (提醒我更新, then
+//    開啟提醒 on the screen it opens), the card proofs after it set it
 //    again, the settings show it. The emulator's clock is moved to the day
 //    and the time of the reminder: the notification's words, "一週後再提醒我"
-//    on it, the notification opening step 1 with the reminder's sentence,
-//    and the reminder turned off in the settings, after which the app's
-//    storage holds nothing of it. Every sentence is read from
+//    on it, the notification opening the home screen with the reminder's
+//    sentence, and the reminder turned off in the settings, after which the
+//    app's storage holds nothing of it. Every sentence is read from
 //    design/copy/app.json and card-proof.json.
 //
 // 6. What interrupts a card proof (issue #171), before any record is made: a
@@ -86,10 +87,10 @@
 //    a scoped ID; each card proof that was done sent every step of the
 //    table once, and how long the CRL, the tree and the proof took; the
 //    interruptions above were sent as their reasons, and a card that left
-//    as an action with its tap; 複製連結 and 分享到 Threads after the
-//    first card proof was done one count each, under its attempt ID, and
-//    the share symbol none, nor 複製連結 once the app was left with the
-//    system's back and opened again; every submission carried the card proof
+//    as an action with its tap; 複製連結 after the first card proof was
+//    done one count, under its attempt ID, and none once the app was left
+//    with the system's back and opened again; 分享到 Threads, on the home
+//    screen, none, nor the system's share sheet; every submission carried the card proof
 //    device ID the counts carry.
 //
 // With IAMREAL_STORE_SCREENS set to a directory, the first declaration also
@@ -143,12 +144,6 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 const dayText = (date: string): string => app("when.day", { date, weekday: app(`when.${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}`) });
 /** The reminder's time unless another is chosen. */
 const NINE = `${app("when.evening")} 9:00`;
-/** What step 7 says of a reminder that is offered, or on, for the day 12 weeks after `date` (design/copy/card-proof.md, "7. 提醒"). */
-const reminderSays = (date: string): string[] => [
-  say("app_done.reminder_title"),
-  say("app_reminder.why"),
-  say("app_done.reminder_next_about", { day: dayText(weeksAfter(date, 12)), time: NINE, interval: app("interval.weeks_12") }),
-];
 
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
@@ -263,6 +258,12 @@ const away = (line: string, status: 429 | 503, code: "rate_limited" | "busy"): v
  * one that comes gets it, not handed on (#618: a stop with 回報問題 and its request ID). Each is taken once.
  */
 const failNext = new Map<string, { status: number; code: string; requestId: string }>();
+/**
+ * The card's state as the back end first answered it, before any record: a card that declares nothing. [cardStateFromBefore]: the
+ * next one is answered with it, so that an update meets a card with no account (the phone keeps one the card no longer has).
+ */
+let firstCardState: Buffer | undefined;
+let cardStateFromBefore = false;
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
 /** What the app's requests called themselves (User-Agent), each once. */
@@ -359,6 +360,11 @@ const front = createServer(async (req, res) => {
     let body = answer.body;
     const given = minApp;
     if (path === "/api/v1/config" && typeof given === "object" && answer.status === 200) body = Buffer.from(JSON.stringify({ ...(JSON.parse(body.toString("utf8")) as object), min_app: given.value }));
+    if (path === "/api/v1/card-state" && answer.status === 200) {
+      firstCardState ??= body;
+      if (cardStateFromBefore) body = firstCardState;
+      cardStateFromBefore = false;
+    }
     answered.set(line, answer.status);
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
@@ -411,7 +417,7 @@ function designCapture(file: string, height: number, top = STATUS_BAR): void {
 
 /**
  * Where to save the four screenshots of the app's page on Google Play (#489), when IAMREAL_STORE_SCREENS names a directory: the
- * first declaration's step 2 with the panel waiting for the card, step 3 with the PIN typed, step 4 with @alice typed, step 8. Each is
+ * first declaration's step 2 with the panel waiting for the card, step 3 with the PIN typed, step 4 with @alice typed, the home screen with the card. Each is
  * the emulator's whole screen as the test has it, a phone's (1080 by 2280, density 420), with the system's bar in its demo mode for
  * the moment: a set time, a full battery and signal, no notification.
  */
@@ -579,8 +585,15 @@ function shows(screen: string[], where: string, sentences: string[]): void {
   for (const s of sentences) check(screen.includes(s), `${where} says "${s.length > 60 ? `${s.slice(0, 60)}…` : s}"`);
 }
 
-/** "第 2 步，共 8 步": the same from step 1 on. */
-const step = (n: number): string => say("common.step", { step: n, steps: 8 });
+/**
+ * "第 2 步，共 6 步": each way's own length (design/copy/card-proof.md, "app 的來意和步數"; #736, 定了的, 14). What this file calls
+ * step 2 to step 6 in its messages are that file's sections, whatever number the screen writes.
+ */
+const step = (n: number, steps = 6): string => say("common.step", { step: n, steps });
+/** What the screens of a first island proof say above, by those sections: until the confirmation, whatever becomes of it. */
+const [READ, PIN_STEP, ACCOUNTS, CONFIRM] = [step(1), step(2), step(3), step(4)];
+/** A screen out of the count says no step at all. */
+const anyStep = (screen: string[]): boolean => screen.some((t) => /^第 \d+ 步，共 \d+ 步$/.test(t));
 const THREADS = "Threads";
 /**
  * The home screen in place of step 1 (design/copy/app.md, "主畫面"): its button for a card proof is 取得我的島民證明 without an
@@ -638,13 +651,17 @@ interface Proof {
   thorough: boolean;
   /**
    * What step 4 shows as it opens, and what is done on it (design/copy/card-proof.md, "4. 你的帳號"):
-   * fill: the card declares nothing, the account is typed into the field; refresh: 更新島民證明; switch: 改成別的帳號, then the account typed
-   * (`after`: what the screen says once it is pressed); withdraw: 拿掉 @alice; skipped: no step 4, the card proof to change the
-   * face goes on as 更新島民證明 (design/copy/card-proof.md, "你的島民證明和卡面", app).
+   * fill: the card declares nothing, the account is typed into the field; refresh: 更新島民證明 of the three choices; switch (from the
+   * settings): the field of 改成別的帳號 at once, then the account typed (`after`: what the screen says); withdraw (from the settings):
+   * 拿掉 @bob only; skipped: no step 4, an update and a face chosen without the card (design/copy/card-proof.md, "app 的來意和步數").
    */
   accounts: { shows: string[]; absent: string[]; act: { do: "fill"; type: string } | { do: "refresh" } | { do: "switch"; type: string; after: string[] } | { do: "withdraw" } | { do: "skipped" } };
   /** Begins the card proof from where the screen is, in place of the home screen's button. */
-  start?: () => void;
+  start?: () => void | Promise<void>;
+  /** How many steps the screens say there are: until step 4, by what was pressed; from step 5 on, by what the card proof does. */
+  steps: { before: number; from: number };
+  /** With no step 4: 上一步 of step 5 is pressed, which shows the three choices after all, and 更新島民證明 there; one step more. */
+  back?: boolean;
   /** At the last tap, another card is held to the phone first. */
   otherCardAtLastTap?: boolean;
   /** The server turns requests away as too many people (section 8): step 1's config, the start, the card's state, the challenge, the submission. */
@@ -656,17 +673,21 @@ interface Proof {
    * date and short ID under it; `unchanged`: confirm.unchanged under them; `linked`: the paragraph of a switch above the points.
    */
   confirm: { intro: string; sentence: string; unchanged: boolean; linked: string | null; button: string; shows: string[]; absent: string[] };
-  /** The step that comes after the submission: 6, or 8 for a card proof that withdrew everything. */
-  after: 6 | 8;
+  /** What comes after the submission: 你的島民證明, or the home screen for a card proof that withdrew everything. */
+  after: "faces" | "home";
   date: string;
 }
 
-/** One card proof, from step 1 to the step after the submission (`p.after`), which is left on the screen. Returns the short ID the screens showed. */
+/** One card proof, from the home screen to the screen after the submission (`p.after`), which is left on the screen. Returns the short ID the screens showed. */
 async function cardProof(p: Proof): Promise<string> {
   console.log(`\n${p.what}`);
   const tapsBefore = taps;
+  const [read, pin, accounts] = [step(1, p.steps.before), step(2, p.steps.before), step(3, p.steps.before)];
+  /** Step 5's number: one less where step 4 was no screen. */
+  let confirmAt = p.accounts.act.do === "skipped" ? 3 : 4;
+  let steps = p.steps.from;
 
-  // Step 1
+  // The home screen
   if (p.start === undefined) await atHome("step 1");
   if (p.thorough) {
     // The introduction (design/copy/app.md, "還沒有島民證明時"): 取得我的島民證明 on the first screen, before any scrolling. The app
@@ -682,7 +703,7 @@ async function cardProof(p: Proof): Promise<string> {
     check(picture.description === app("home.picture_told"), `the home screen's picture reads as its one sentence ("${picture.description.slice(0, 20)}…")`);
     const s = wholeScreen();
     shows(s, "the home screen", [say("common.service_name"), app("home.title"), app("home.lede"), app("home.need"), app("home.need_card"), app("home.need_pin"), HOME_GET, app("home.what"), say("before.why_physical"), say("before.how_to_get")]);
-    check(![step(1), say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old step 1");
+    check(!anyStep(s) && ![say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old step 1");
     check(!s.includes(app("home.intro_1")) && !s.includes(say("before.why_physical_card")) && !s.includes(say("before.find_office")), "the home screen: the three questions are closed");
     // The three questions, opened: the third has the two ways out of the app, for someone without a card yet.
     press(app("home.what"));
@@ -702,10 +723,10 @@ async function cardProof(p: Proof): Promise<string> {
     find((n) => atHomeButton(n) || n.text === say("before.find_office"), "the app again, still at the home screen");
   }
   if (p.turnedAway) await turnedAwayAtStart();
-  (p.start ?? startFromHome)();
+  await (p.start ?? startFromHome)();
 
   // Step 2
-  await waitText(step(2), "step 2");
+  await waitText(read, "step 2");
   if (p.thorough) {
     // The demonstration of where the card goes (design/copy/card-proof.md, "示範"): one element to a screen reader; it plays by itself
     // when the step comes up, three rounds, and 停止播放 goes straight to its rest: the card in place.
@@ -778,7 +799,7 @@ async function cardProof(p: Proof): Promise<string> {
   press(say("common.next"));
 
   // Step 3
-  await waitText(step(3), "step 3");
+  await waitText(pin, "step 3");
   {
     if (p.thorough) shot("step-3");
     const s = wholeScreen();
@@ -816,13 +837,13 @@ async function cardProof(p: Proof): Promise<string> {
   press(say("app_read.tap_card"));
   if (p.thorough) await tapWithPanel({ signs: true });
   else await tap();
-  if (p.turnedAway) await turnedAwayAtCardState();
+  if (p.turnedAway) await turnedAwayAtCardState(pin, say("confirm.title"));
 
   // Step 4
   const act = p.accounts.act;
   if (act.do === "skipped") await waitText(say("confirm.title"), "step 5, without step 4", 120_000);
-  else await waitText(step(4), "step 4", 120_000);
-  if (act.do !== "skipped") {
+  else await waitText(accounts, "step 4", 120_000);
+  if (act.do === "fill" || act.do === "refresh") {
     shot(`step-4-${p.name}`);
     const s = wholeScreen();
     shows(s, "step 4", [say("accounts.title_single", { platform: THREADS }), ...p.accounts.shows, say("common.cancel")]);
@@ -864,29 +885,39 @@ async function cardProof(p: Proof): Promise<string> {
   } else if (act.do === "skipped") {
     // 更新島民證明 is on both: step 4 is told by what it alone says.
     const s = wholeScreen();
-    check(s.includes(step(5)) && ![step(4), say("accounts.refresh_note"), say("accounts.switch")].some((x) => s.includes(x)), "step 4 did not come: step 5 right after step 3");
+    check(s.includes(step(3, steps)) && ![say("accounts.refresh_note"), say("accounts.switch")].some((x) => s.includes(x)), `step 4 did not come: step 5 right after step 3, as "${step(3, steps)}"`);
   } else if (act.do === "withdraw") {
-    press(say("accounts.withdraw", { account: `@${p.current}` }));
+    // From the settings' 拿掉 @bob: what the card declares, and that one thing to do.
+    const account = `@${p.current}`;
+    shot(`step-4-${p.name}`);
+    await designShot("card-proof-app-4-withdraw-phone.png");
+    const s = wholeScreen();
+    shows(s, "step 4, from 拿掉 of the settings,", [accounts, say("accounts.title_single", { platform: THREADS }), say("accounts.declared_now"), account, ...p.accounts.shows, say("accounts.withdraw", { account }), say("common.cancel")]);
+    for (const a of [say("accounts.refresh"), say("accounts.refresh_note"), say("accounts.switch"), say("common.next"), say("common.back")]) check(!s.includes(a), `step 4, from 拿掉 of the settings, does not say "${a}"`);
+    press(say("accounts.withdraw", { account }));
   } else {
+    // From the settings' 改成別的帳號: its field at once.
     const inline = say("accounts.declared_inline", { account: `@${p.current}` });
-    press(say("accounts.switch"));
-    await waitText(inline, "step 4 after 改成別的帳號", 10_000);
     {
       shot(`step-4-${p.name}-field`);
       const s = wholeScreen();
-      shows(s, "step 4, after 改成別的帳號,", [step(4), say("accounts.title_single", { platform: THREADS }), inline, say("accounts.switch"), THREADS, "@", say("app_accounts.preview"), ...act.after, say("accounts.preview_note_single_counted", { platform: THREADS }), say("common.next"), say("common.back"), say("common.cancel")]);
-      check(!s.includes(say("accounts.refresh")) && !s.includes(say("accounts.declared_now")), "step 4, after 改成別的帳號: no 更新島民證明");
-      check(field("account-threads").text === "", "step 4, after 改成別的帳號: the field is empty");
+      shows(s, "step 4, from 改成別的帳號 of the settings,", [accounts, say("accounts.title_single", { platform: THREADS }), inline, say("accounts.switch"), THREADS, "@", say("app_accounts.preview"), ...act.after, say("accounts.preview_note_single_counted", { platform: THREADS }), say("common.next"), say("common.back"), say("common.cancel")]);
+      check(!s.includes(say("accounts.refresh")) && !s.includes(say("accounts.declared_now")), "step 4, from 改成別的帳號 of the settings: no 更新島民證明");
+      check(field("account-threads").text === "", "step 4, from 改成別的帳號 of the settings: the field is empty");
     }
-    // An empty field goes nowhere: withdrawing is the other thing to do.
+    // An empty field goes nowhere: withdrawing is another thing to do.
     press(say("common.next"));
     await waitText(say("accounts.need_one"), "step 4: the sentence for an empty field", 10_000);
-    // 上一步: back to what the card declares; then again.
+    // 上一步: what the card declares, with the three choices; then 改成別的帳號 there.
     press(say("common.back"));
-    await waitText(say("accounts.refresh"), "step 4 again, after 上一步", 10_000);
-    check(!textsOf(visible()).includes(inline), "step 4: 上一步 goes back to what the card declares");
+    await waitText(say("accounts.refresh"), "step 4, the three choices, after 上一步", 10_000);
+    {
+      const s = wholeScreen();
+      shows(s, "step 4, the three choices,", [accounts, ...p.accounts.shows, say("accounts.switch"), say("accounts.withdraw", { account: `@${p.current}` })]);
+      check(!s.includes(inline), "step 4: 上一步 goes back to what the card declares");
+    }
     press(say("accounts.switch"));
-    await waitText(inline, "step 4 after 改成別的帳號, again", 10_000);
+    await waitText(inline, "step 4 after 改成別的帳號", 10_000);
     typeAccount(act.type);
     press(say("common.next"));
   }
@@ -899,7 +930,7 @@ async function cardProof(p: Proof): Promise<string> {
     if (p.thorough) await designShot("card-proof-app-5-confirm-phone.png");
     const s = wholeScreen();
     const unchanged = say("confirm.unchanged");
-    shows(s, "step 5", [step(5), p.confirm.intro, p.confirm.sentence, ...(p.confirm.unchanged ? [unchanged] : []), ...(p.confirm.linked === null ? [] : [p.confirm.linked]), ...p.confirm.shows, say("common.back"), p.confirm.button, say("common.cancel")]);
+    shows(s, "step 5", [step(confirmAt, steps), p.confirm.intro, p.confirm.sentence, ...(p.confirm.unchanged ? [unchanged] : []), ...(p.confirm.linked === null ? [] : [p.confirm.linked]), ...p.confirm.shows, say("common.back"), p.confirm.button, say("common.cancel")]);
     if (!p.confirm.unchanged) check(!s.includes(unchanged), `step 5 does not say "${unchanged}"`);
     // Not a switch: no paragraph that begins as confirm.linked does (its words before the first account).
     const linkedStart = say("confirm.linked", { previous: "\u0000", account: "\u0000" }).split("\u0000")[0]!;
@@ -913,17 +944,23 @@ async function cardProof(p: Proof): Promise<string> {
   if (act.do === "fill" || act.do === "switch") {
     // 上一步: the screen of step 4 the button was pressed on, the field as it was typed.
     press(say("common.back"));
-    await waitText(step(4), "step 4 again, from step 5", 10_000);
+    await waitText(accounts, "step 4 again, from step 5", 10_000);
     check(field("account-threads").text === act.type, `step 5: 上一步 goes back to step 4 with "${act.type}" still in the field`);
     press(say("common.next"));
     await waitText(say("confirm.title"), "step 5 again");
-  } else {
-    // 上一步: what the card declares, as before the button was pressed; the same button again.
+  } else if (act.do !== "skipped" || p.back) {
+    // 上一步: what the card declares, as before the button was pressed; the same button again. Where step 4 was no screen, the
+    // three choices, and from here on it was one.
+    const again = act.do === "withdraw" ? say("accounts.withdraw", { account: `@${p.current}` }) : say("accounts.refresh");
     press(say("common.back"));
-    await waitText(say("accounts.refresh"), "step 4 again, from step 5", 10_000);
-    check(field("current-threads").text === `@${p.current}`, "step 5: 上一步 goes back to what the card declares");
-    press(act.do === "withdraw" ? say("accounts.withdraw", { account: `@${p.current}` }) : say("accounts.refresh"));
+    await waitText(again, "step 4 again, from step 5", 10_000);
+    const s = wholeScreen();
+    check(s.includes(act.do === "skipped" ? step(3) : accounts) && s.includes(`@${p.current}`), "step 5: 上一步 goes back to what the card declares");
+    check(s.includes(say("accounts.switch")) === (act.do !== "withdraw"), `step 5: 上一步 goes back to ${act.do === "withdraw" ? "拿掉 only" : "the three choices"}`);
+    if (act.do === "skipped") [confirmAt, steps] = [4, 5];
+    press(again);
     await waitText(say("confirm.title"), "step 5 again");
+    check(textsOf(visible()).includes(step(confirmAt, steps)), `step 5 again is "${step(confirmAt, steps)}"`);
   }
   if (p.turnedAway) {
     away("POST /api/v1/challenges", 429, "rate_limited");
@@ -931,7 +968,7 @@ async function cardProof(p: Proof): Promise<string> {
   }
   press(p.confirm.button);
   await stepFiveStarted();
-  if (p.turnedAway) await turnedAwayAtStepFive(say("progress.server"), "the challenge");
+  if (p.turnedAway) await turnedAwayAtStepFive(step(confirmAt, steps), say("progress.server"), "the challenge");
   if (p.otherCardAtLastTap) {
     // Not the card that was read: it gets no PIN, and the same tap is offered again.
     const handed = pinsHanded;
@@ -947,26 +984,28 @@ async function cardProof(p: Proof): Promise<string> {
     await tapWithPanel({ signs: true });
     await waitText(say("app_read.lift"), "step 5: the card can be taken away", 20_000);
     // The panel came over it at once (#553): the step is looked at once the panel is gone.
-    shows(textsOf(visible()), "step 5, in progress,", [step(5), say("app_progress.keep_open"), ...PROGRESS_ITEMS]);
+    shows(textsOf(visible()), "step 5, in progress,", [step(confirmAt, steps), say("app_progress.keep_open"), ...PROGRESS_ITEMS]);
     shot("step-5-in-progress");
     await designShot("card-proof-app-5-progress-phone.png");
-    const s = textsOf(visible());
   } else await tap();
-  if (p.turnedAway) await turnedAwayAtStepFive(say("progress.submit"), "the submission");
+  if (p.turnedAway) await turnedAwayAtStepFive(step(confirmAt, steps), say("progress.submit"), "the submission");
 
-  // Recorded: the step after the submission.
-  await waitText(step(p.after), `step ${p.after}`, 300_000);
+  // Recorded: the screen after the submission.
+  if (p.after === "home") {
+    check(confirmAt === steps, `step 5 was the last step: "${step(confirmAt, steps)}"`);
+    await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
+  } else await waitText(step(confirmAt + 1, steps), "你的島民證明", 300_000);
   check(taps - tapsBefore === 3, `the card was held to the phone three times (${taps - tapsBefore})`);
   return shortId;
 }
 
 /** The activity on top of the screen, and the address it was opened with, as the system reports them. */
 const onTop = (): string => emulator.shell("dumpsys activity activities").split("\n").filter((l) => /mResumedActivity|^\s*Intent \{ act=android.intent.action.VIEW/.test(l)).join("\n");
-/** Back in the app from what it opened outside: where it was left, the step `n`. */
-const backToApp = async (n: number): Promise<void> => {
+/** Back in the app from what it opened outside: where it was left, step 6. */
+const backToHang = async (): Promise<void> => {
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   // The step is where it was scrolled to: its first line may be above the screen.
-  find((x) => x.text === step(n), `the app again, still at step ${n}`);
+  find((x) => x.text === step(6), "the app again, still at step 6");
 };
 
 /** Back in the app from what it opened outside: the home screen, where it was left. */
@@ -975,7 +1014,7 @@ const backHome = async (): Promise<void> => {
   await atHome("the app again, still at the home screen", 10_000);
 };
 
-/** Step 7's link back to the card's page on the day the card is at its limit (step 4). */
+/** The link to the card's page on the day the card is at its limit (step 4). */
 const LOOK = say("hang.look", { open_proof: say("done.open_proof") });
 const WHY = say("hang.why_single");
 /** The button of step 6 that opens the profile: its short words. A screen reader reads done.open_profile, with the account. */
@@ -1059,8 +1098,7 @@ async function demonstration(record: boolean): Promise<void> {
 }
 
 /**
- * Step 6 (design/copy/card-proof.md, "6. 掛上去", app): the same two things for every card proof that leaves an account, a card proof
- * again too (#739). `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
+ * Step 6 (design/copy/card-proof.md, "6. 掛上去", app), where an account is new or changed: two things (#739). `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
  */
 async function hangStep(o: { name: string; shortId: string; account: string; date: string; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
   const link = `${SITE}/p/${o.shortId}`;
@@ -1091,7 +1129,7 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
     check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
-  const absent = [...notOnHang(o.date), say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), ...neverAfter(o.account)];
+  const absent = [...notOnHang(o.date), say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), say("finish.done"), say("finish.first"), ...neverAfter(o.account)];
   for (const a of absent) check(!s.includes(a), `step 6 does not say "${a.slice(0, 40)}"`);
   if (o.buttons) {
     // From the top, where the whole button is on the screen: after 打開 Threads above, only its lower edge may show under the
@@ -1103,43 +1141,9 @@ async function hangStep(o: { name: string; shortId: string; account: string; dat
     press(OPEN);
     await sleep(2_000);
     check(onTop().includes(`dat=https://www.threads.com/${o.account}`), `step 6: 打開 ${o.account} 的 Threads 個人檔案 opens https://www.threads.com/${o.account} outside the app`);
-    await backToApp(6);
+    await backToHang();
   }
   toTop();
-}
-
-/** Step 7 with a reminder that is on (design/copy/card-proof.md, "7. 提醒"): the day it was set again for, 下一步, no 這次不要. `date`: the day of the card proof. */
-async function remindOn(name: string, date: string, design?: string): Promise<void> {
-  await waitText(step(7), "step 7");
-  shot(`step-7-${name}`);
-  if (design !== undefined) await designShot(design);
-  const s = wholeScreen();
-  shows(s, "step 7, the reminder on,", [step(7), ...reminderSays(date), say("common.next"), say("common.back"), say("app_reminder.adjust")]);
-  check(!s.includes(app("settings.open")), "step 7 has no 設定 in its header");
-  for (const a of [say("app_done.reminder_set"), say("app_reminder.skip")]) check(!s.includes(a), `step 7, the reminder on, does not say "${a.slice(0, 30)}"`);
-  check(storedDay() === weeksAfter(date, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
-}
-
-/**
- * Step 8 (design/copy/card-proof.md, "8. 完成和分享", app): the title, the card in small, the card's ordinal and the invitation to share.
- * Returns the ordinal the screen wrote.
- */
-async function finishStep(o: { name: string; shortId: string; account: string; title: string; design?: string; store?: string }): Promise<string> {
-  await waitText(step(8), "step 8");
-  shot(`step-8-${o.name}`);
-  if (o.design !== undefined) await designShot(o.design);
-  if (o.store !== undefined) await storeShot(o.store);
-  const s = wholeScreen();
-  const invited = new RegExp(`^${say("finish.ordinal", { ordinal: "([0-9,]+)" })}${say("finish.invite")}$`);
-  const ordinal = s.map((t) => invited.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
-  check(ordinal !== "", `step 8 writes the card's ordinal before the invitation: 第 ${ordinal} 張`);
-  shows(s, "step 8", [
-    step(8), o.title, say("done.proof"), o.account, `${say("confirm.short_id_label")} ${say("confirm.short_id", { short_id: o.shortId })}`,
-    say("done.share", { platform: THREADS }), say("common.back"), say("finish.done"),
-  ]);
-  check(visible().some((n) => n.description === say("app_done.share_other")), "step 8: beside 分享到 Threads, the share symbol, read as 用其他 app 分享");
-  for (const a of [say("hang.copy"), say("app_done.reminder_title"), say("common.next"), say("finish.unlink_single", { platform: THREADS }), ...neverAfter(o.account)]) check(!s.includes(a), `step 8 does not say "${a.slice(0, 40)}"`);
-  return ordinal;
 }
 
 /**
@@ -1150,7 +1154,7 @@ async function anotherCardThenCancel(): Promise<void> {
   console.log("\n取消 on the panel, another card at the second tap, then 取消");
   await atHome("step 1");
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   // 取消 on the panel: back to the screen as it was, nothing said.
   press(say("app_read.tap_card"));
   await waitText(say("app_panel.android_wait_title"), "the panel");
@@ -1162,7 +1166,7 @@ async function anotherCardThenCancel(): Promise<void> {
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   emulator.tap(field("pin"));
   emulator.type(PIN);
   press(say("app_read.tap_card"));
@@ -1173,7 +1177,7 @@ async function anotherCardThenCancel(): Promise<void> {
   check(!textsOf(visible()).includes(say("app_read.tap_card")), "step 3, another card: the button is 再感應一次, not 感應卡片");
   press(say("app_read.tap_again"));
   await tap();
-  await waitText(step(4), "step 4", 120_000);
+  await waitText(ACCOUNTS, "step 4", 120_000);
   check(pinsHanded === 1, "step 3: the card that was read was handed the PIN, once");
   press(say("common.cancel"));
   await atHome("step 1 again, after 取消", 20_000);
@@ -1191,12 +1195,12 @@ async function noSecureChannel(): Promise<void> {
   const channel = say("app_stops.channel");
   await atHome("step 1");
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   emulator.tap(field("pin"));
   emulator.type(PIN);
   const handed = pinsHanded;
@@ -1205,7 +1209,7 @@ async function noSecureChannel(): Promise<void> {
   await waitText(channel, "step 3: the sentence for a card without a secure channel", 20_000);
   {
     const s = wholeScreen();
-    shows(s, "step 3, no secure channel,", [step(3), channel, say("common.back"), say("app_read.tap_card")]);
+    shows(s, "step 3, no secure channel,", [PIN_STEP, channel, say("common.back"), say("app_read.tap_card")]);
     check(!s.includes(say("app_read.tap_again")) && !s.includes(say("app_read.restart")), "step 3, no secure channel: no 再感應一次");
     check(field("pin").text === "", `step 3, no secure channel: the PIN's field is empty ("${field("pin").text}")`);
     check(pinsHanded === handed, "step 3, no secure channel: the card was not handed the PIN");
@@ -1219,7 +1223,7 @@ async function noSecureChannel(): Promise<void> {
   emulator.type(PIN);
   press(say("app_read.tap_card"));
   await tap();
-  await waitText(step(4), "step 4", 120_000);
+  await waitText(ACCOUNTS, "step 4", 120_000);
   emulator.tap(field("account-threads"));
   emulator.type("alice");
   hideKeyboard();
@@ -1232,7 +1236,7 @@ async function noSecureChannel(): Promise<void> {
   await waitText(channel, "step 5: the sentence for a card without a secure channel", 20_000);
   {
     const s = wholeScreen();
-    shows(s, "step 5, no secure channel,", [step(5), say("common.halted"), channel, say("accounts.restart")]);
+    shows(s, "step 5, no secure channel,", [CONFIRM, say("common.halted"), channel, say("accounts.restart")]);
     check(!s.includes(say("app_read.tap_again")) && !s.includes(say("common.cancel")), "step 5, no secure channel: only 回到開頭, no 再感應一次 and no 取消");
     check(pinsHanded === handedBefore, "step 5, no secure channel: the card was not handed the PIN");
   }
@@ -1262,7 +1266,7 @@ async function interruptions(): Promise<void> {
   const again = say("app_read.tap_again");
   await atHome("step 1");
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
 
   // Tap 1: the card leaves while it is read.
   press(say("app_read.tap_card"));
@@ -1273,7 +1277,7 @@ async function interruptions(): Promise<void> {
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end, at the tap made again", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
 
   // A PIN the card does not take: gone, typed again.
   let handed = pinsHanded;
@@ -1339,7 +1343,7 @@ async function interruptions(): Promise<void> {
   check(textsOf(visible()).includes(again), "step 3: 再感應一次 again");
   press(again);
   await tap();
-  await waitText(step(4), "step 4, with the PIN typed once since it was last dropped", 120_000);
+  await waitText(ACCOUNTS, "step 4, with the PIN typed once since it was last dropped", 120_000);
   check(pinsHanded === handed + 2, "step 3: the PIN in memory was handed to the card at each tap made again");
 
   // Tap 3.
@@ -1352,7 +1356,7 @@ async function interruptions(): Promise<void> {
   await stepFiveStarted();
   await hold(leaving("signing"));
   await waitText(say("app_stops.dropped"), "step 5: the sentence for a card that left", 20_000);
-  shows(wholeScreen(), "step 5, the card left,", [step(5), say("common.halted"), again, say("common.cancel")]);
+  shows(wholeScreen(), "step 5, the card left,", [CONFIRM, say("common.halted"), again, say("common.cancel")]);
   handed = pinsHanded;
   press(again);
   await hold(otherCard);
@@ -1383,12 +1387,12 @@ async function interruptions(): Promise<void> {
   shot("step-1-idle");
   emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   check(field("pin").text === "", "after the 5 minutes: the PIN is typed again");
   // The 5 minutes count from the PIN's first character: a PIN left in the field that long is not handed to a card.
   emulator.tap(field("pin"));
@@ -1404,21 +1408,21 @@ async function interruptions(): Promise<void> {
     emulator.shell(`date @${at + Math.round((Date.now() - since) / 1000)}`);
   }
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   emulator.tap(field("pin"));
   emulator.type(PIN);
   press(say("app_read.tap_card"));
   await tap();
-  await waitText(step(4), "step 4", 120_000);
+  await waitText(ACCOUNTS, "step 4", 120_000);
 
   // In the background and back within the 5 minutes of the PIN: step 4 as it was left, and the last tap is made with the PIN in memory.
   await awayAndBack();
-  await waitText(step(4), "step 4 again, after the background", 20_000);
+  await waitText(ACCOUNTS, "step 4 again, after the background", 20_000);
   check(!textsOf(visible()).includes(say("app_before.idle")), "step 4, back within the 5 minutes: nothing dropped");
   emulator.tap(field("account-threads"));
   emulator.type("alice");
@@ -1439,17 +1443,17 @@ async function interruptions(): Promise<void> {
   press(say("accounts.restart"));
   await atHome("step 1 again, after 回到開頭", 20_000);
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   emulator.tap(field("pin"));
   emulator.type(PIN);
   press(say("app_read.tap_card"));
   await tap();
-  await waitText(step(4), "step 4", 120_000);
+  await waitText(ACCOUNTS, "step 4", 120_000);
 
   // The app ended by the system, with a PIN in memory: from step 1, with nothing said.
   emulator.shell(`am force-stop ${APP}`);
@@ -1499,7 +1503,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
   const started = Date.now();
   emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await waitText(say("app_before.too_old_title"), "the screen in place of step 1, from step 2", 20_000);
   check(waitingTaps.length === 0, "from the start date: step 2 stops before it waits for a card");
@@ -1509,12 +1513,12 @@ async function oldVersionAndNoNfc(): Promise<void> {
 
   // The start date comes after the card was read: step 3 asks no card for the PIN.
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end, before the start date", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   {
     const at = emulatorNow();
     const since = Date.now();
@@ -1552,7 +1556,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
   await awayAndBack();
   await atHome("step 1, with a minimum version that cannot be read", 20_000);
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await waitText(say("stops.server_unreadable", { code: "malformed_response" }), "step 2: the sentence for a config that cannot be read", 20_000);
   check(waitingTaps.length === 0, "a minimum version that cannot be read: step 2 stops before it waits for a card");
@@ -1571,7 +1575,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
 
   // A phone whose NFC is not there when the card is asked for: step 1 is replaced.
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await hold(nfc("none"));
   await waitText(say("app_before.no_nfc_title"), "the screen in place of step 1, from step 2", 20_000);
@@ -1910,12 +1914,12 @@ async function feedbackForms(): Promise<void> {
   // From a card proof that stopped: step 3's card state answered with an error, with a request ID.
   const REQUEST_ID = "3f9c2a7e5b1d4c80";
   startFromHome();
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   // The app does not keep the system from taking a picture of the screen, even of step 3, which shows the card's name (ADR-0041).
   {
     const ours = emulator.shell("dumpsys window windows").split(/\n(?=  Window #)/).filter((w) => w.includes(`${APP}/tw.iamreal.app.MainActivity`));
@@ -1953,7 +1957,7 @@ async function feedbackForms(): Promise<void> {
   await pressBar(app("settings.back"));
   await waitText(idLine, "step 3 as it stopped, after 返回", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
-  await waitText(step(2), "step 2, after the system's back", 10_000);
+  await waitText(READ, "step 2, after the system's back", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
   await atHome("step 1, after the system's back", 10_000);
 }
@@ -1971,12 +1975,12 @@ const cardRequests = (): number => (asked.get("POST /api/v1/card-page") ?? 0) + 
 
 /**
  * The home screen once a card proof was done on this phone (design/copy/app.md, "有島民證明時"): the card it keeps, its page
- * from it, 分享到 Threads with step 8's text, step 6 from it; opened again without a network, the same, asking nothing. What it
+ * from it, 分享到 Threads, step 6 from it; opened again without a network, the same, asking nothing. What it
  * keeps is the island proof's public content, and nothing else.
  */
 async function homeWithProof(o: { shortId: string; account: string; shared: string; port: number }): Promise<void> {
   console.log("\nthe home screen with the island proof kept");
-  await atHome("the home screen, after 完成", 10_000);
+  await atHome("the home screen, after 我放好了", 10_000);
   const told = app("home.card_told", { account: o.account });
   {
     shot("home-kept");
@@ -1985,7 +1989,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     check(card.description === told, `the home screen's card reads as the card's sentence: ${card.description}`);
     const s = wholeScreen();
     shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
-    check(![app("home.title"), HOME_GET, step(1)].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
+    check(!anyStep(s) && ![app("home.title"), HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
   }
 
   // What the phone keeps: the public content, outside the backups (BackupTest), and the image only as the server drew it.
@@ -2009,25 +2013,34 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   check(onTop().includes(`dat=http://${SITE}/p/${o.shortId}`), "the home screen: the card opens its page in the browser");
   await backHome();
 
-  // 分享到 Threads: Threads's composer with step 8's text, the link with its preview's version; no count (spec/counts.md).
+  // 分享到 Threads: Threads's composer (its web intent, outside the app: the emulator has no Threads) with the sentence and, on the line
+  // under it, the card's address with its preview's version; no count (spec/counts.md).
   press(app("home.share"));
   await sleep(2_000);
-  check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with step 8's text");
+  check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with the text filled in");
   await backHome();
 
-  // 放到 Threads 個人檔案上: step 6 for the account kept, no step of the 8; 上一步 back to the home screen in place of 我放好了 and
-  // 之後再放, which lead on to step 7.
-  press(app("home.hang"));
-  // Not 打開 Threads: it is further down than the screen.
-  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the home screen", 10_000);
-  {
-    const s = wholeScreen();
-    const onward = [say("hang.hung"), say("hang.later")];
-    shows(s, "step 6 from the home screen,", [...wholeHang(o.account).filter((x) => !onward.includes(x)), say("common.back")]);
-    check(![step(6), say("common.next"), ...onward].some((x) => s.includes(x)), "step 6 from the home screen: no step of the 8, no 下一步, 我放好了 or 之後再放");
+  // The share symbol beside it: the system's share sheet, with the same text (Android 10 shows the text it is given at its top).
+  emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
+  const sheet = await waitText(o.shared, "the share sheet with the sentence and the card's address", 20_000);
+  check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "the home screen: the share symbol opens the system's share sheet");
+  check(sheet.text === o.shared && textsOf(visible()).filter((t) => t.includes(SITE)).length === 1, "the home screen: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await backHome();
+
+  // 放到 Threads 個人檔案上: step 6 for the account kept, out of the count; 我放好了 and 之後再放 both lead back here.
+  for (const way of ["hang.hung", "hang.later"]) {
+    press(app("home.hang"));
+    // Not 打開 Threads: it is further down than the screen.
+    await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the home screen", 10_000);
+    if (way === "hang.hung") {
+      const s = wholeScreen();
+      shows(s, "step 6 from the home screen,", wholeHang(o.account));
+      check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
+    }
+    press(say(way));
+    await atHome(`the home screen, after ${say(way)}`, 10_000);
   }
-  press(say("common.back"));
-  await atHome("the home screen, after 上一步", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
   check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(onTop()), "the home screen: the system's back leaves the app");
@@ -2072,10 +2085,10 @@ const faceRequests = (): { previews: number; chosen: number } => ({ previews: as
 /**
  * 你的島民證明, right after the submission (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the row of faces as the
  * server lists them, 看全部, 下一步. A face pressed is only previewed; 下一步 chooses it, once. Nothing pressed, nothing is sent.
- * `wanted`: the face chosen before the card proof (from the page of faces), which is the card's already, chosen once. Leaves
- * step 6 on the screen.
+ * `wanted`: the face chosen before the card proof (from the page of faces), which is the card's already, chosen once.
+ * `at`: its number. `then`: what 下一步 leads to, step 6 where an account is new or changed, the home screen otherwise.
  */
-async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
+async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
@@ -2084,7 +2097,7 @@ async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: 
     shot(`step-6-faces-${o.name}`);
     if (o.design !== undefined) await designShot(o.design);
     const s = wholeScreen();
-    shows(s, "你的島民證明", [step(6), say("faces.title"), say("faces.pick"), say("faces.all"), say("common.next")]);
+    shows(s, "你的島民證明", [o.at, say("faces.title"), say("faces.pick"), say("faces.all"), say("common.next")]);
     const row = faceTiles();
     check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
     check(![say("common.back"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "你的島民證明: no 上一步, nothing of step 6 yet");
@@ -2124,10 +2137,10 @@ async function facesStep(o: { name: string; pick?: keyof typeof FACES; wanted?: 
   const beforeNext = faceRequests();
   press(say("common.next"));
   const left = await waitUntil(() => {
-    const t = textsOf(visible());
-    return t.includes(step(6)) && !t.includes(say("faces.title"));
+    const now = visible();
+    return o.then === "home" ? now.some(atHomeButton) : textsOf(now).includes(step(6)) && !textsOf(now).includes(say("faces.title"));
   }, 20_000);
-  check(left, `下一步 left 你的島民證明 for step 6: ${JSON.stringify(textsOf(visible()))}`);
+  check(left, `下一步 left 你的島民證明 for ${o.then === "home" ? "the home screen" : "step 6"}: ${JSON.stringify(textsOf(visible()))}`);
   if (o.viaPage !== undefined) check(faceRequests().chosen === beforeNext.chosen, "下一步 after 用這一張: nothing more is chosen");
   const after = faceRequests();
   check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1) + (o.viaPage === undefined ? 0 : 1), o.pick === undefined ? "你的島民證明: nothing pressed, 下一步 chooses nothing" : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
@@ -2184,24 +2197,22 @@ async function facesFromHome(shortId: string): Promise<void> {
     name: "face",
     thorough: false,
     start: () => press(say("app_faces.use_after_check")),
+    steps: { before: 4, from: 4 },
+    back: true,
     accounts: { shows: [], absent: [], act: { do: "skipped" } },
     current: "alice",
     confirm: { intro: say("confirm.intro_sentence"), sentence: say("confirm.sentence", { platform: THREADS, account: "@alice" }), unchanged: true, linked: null, button: say("confirm.button_refresh"), shows: [], absent: [] },
-    after: 6,
+    after: "faces",
     date: today,
   });
-  await facesStep({ name: "face", wanted: "light" });
+  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: "light" });
   check(faceRequests().chosen === chosenBefore + 1, `the face picked before the card proof was chosen right after it, once (${faceRequests().chosen - chosenBefore})`);
   // The card's page draws the face, and the home screen keeps its new link.
   const page = (await toBackend("GET", `/p/${shortId}`)).text;
   check(page.includes(FACES.light.name), `the card's page, /p/${shortId}, names the face ${FACES.light.name}`);
   const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(page)?.[1];
-  press(say("hang.later"));
-  await remindOn("face", today);
-  press(say("common.next"));
-  await waitText(step(8), "step 8", 10_000);
-  press(say("finish.done"));
   await atHome("the home screen, after the face was changed", 10_000);
+  await waitUntil(() => version !== undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${version}<`), 20_000);
   check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${FACES.light.code}<`) && version !== undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${version}<`), `the phone keeps the face chosen and the new version of the link (${version})`);
   press(app("home.share"));
   await sleep(2_000);
@@ -2227,7 +2238,7 @@ const pull = (): void => emulator.scrollUp();
 
 /**
  * Pulling down (design/copy/app.md, "主畫面"): card-page asked once, the card stays; the server having no such card any more,
- * everything kept is deleted and the home screen is the introduction again.
+ * everything kept is deleted and the home screen is the introduction again. The files are put back after, for what follows.
  */
 async function pullDown(shortId: string): Promise<void> {
   console.log("\npulling the home screen down");
@@ -2241,11 +2252,86 @@ async function pullDown(shortId: string): Promise<void> {
   check(visible().some((n) => n.id === "home-card"), "pulled down: the card stays");
   check(keptFiles().includes(KEPT_PREFS), "pulled down: what is kept stays");
 
+  // With adb's root, under names the app does not look for, and the owner and the mode they had.
+  const files = keptFiles();
+  for (const f of files) emulator.shell(`cp -p ${f} /data/local/tmp/`);
   failNext.set("POST /api/v1/card-page", { status: 404, code: "proof_unknown", requestId: "5d0b7e3a9c2f4e61" });
   before = pages();
   pull();
   await waitText(HOME_GET, "the introduction, the server having no such card", 20_000);
   check(pages() === before + 1 && keptFiles().length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(keptFiles())})`);
+
+  emulator.shell(`am force-stop ${APP}`);
+  for (const f of files) {
+    const copy = `/data/local/tmp/${f.split("/").at(-1)}`;
+    emulator.shell(`cp -p ${copy} ${f} && restorecon ${f}; rm ${copy}`);
+  }
+  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await waitNode((n) => n.id === "home-card", "the home screen with the island proof put back", 20_000);
+}
+
+/**
+ * With three records of the card today, 更新島民證明 stops at step 4, which is left as it was (design/copy/card-proof.md,
+ * "今天已經到了一天的上限"): its sentence, the card's page, and 重新放上連結, which opens step 6 out of the count.
+ */
+async function atDailyLimit(account: string): Promise<void> {
+  console.log("\n更新島民證明, the card at the day's limit");
+  await atHome("the home screen", 10_000);
+  await readAndSign(startFromHome, 4);
+  const limit = say("stops.daily_limit", { daily_limit: 3 });
+  await waitText(limit, "step 4, the day's limit", 120_000);
+  shot("step-4-limit");
+  const s = wholeScreen();
+  shows(s, "step 4, the day's limit,", [step(3, 4), account, limit, LOOK, say("accounts.restart"), say("hang.rehang")]);
+  for (const a of [say("accounts.refresh"), say("accounts.switch"), say("accounts.withdraw", { account }), say("common.next")]) check(!s.includes(a), `step 4, the day's limit, does not say "${a}"`);
+  press(say("hang.rehang"));
+  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the day's limit", 10_000);
+  const hang = wholeScreen();
+  shows(hang, "step 6 from the day's limit,", [...wholeHang(account).filter((x) => x !== say("hang.hung") && x !== say("hang.later")), say("accounts.restart"), say("common.back")]);
+  check(!anyStep(hang) && ![say("hang.hung"), say("hang.later")].some((x) => hang.includes(x)), "step 6 from the day's limit: no step, no 我放好了 or 之後再放");
+  press(say("common.back"));
+  await waitText(limit, "step 4 again, the day's limit", 10_000);
+  press(say("accounts.restart"));
+  await atHome("the home screen, after 回到開頭", 20_000);
+}
+
+/** From `start` to the PIN handed over, the screens saying `steps` steps: what step 4 or 5 shows is the caller's to look at. */
+async function readAndSign(start: () => void | Promise<void>, steps: number): Promise<void> {
+  await start();
+  await waitText(step(1, steps), "step 2");
+  press(say("app_read.tap_card"));
+  await tap();
+  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
+  press(say("common.next"));
+  await waitText(step(2, steps), "step 3");
+  emulator.tap(field("pin"));
+  emulator.type(PIN);
+  press(say("app_read.tap_card"));
+  await tap();
+}
+
+/**
+ * 更新島民證明, and the card held to the phone declares nothing: step 4 asks for an account, as a first island proof does, and the
+ * steps are 6 from there on. 取消 leaves what the phone keeps.
+ */
+async function updateWithoutAccount(account: string): Promise<void> {
+  console.log("\n更新島民證明 with a card that has no account");
+  await atHome("the home screen", 10_000);
+  cardStateFromBefore = true;
+  await readAndSign(startFromHome, 4);
+  await waitText(ACCOUNTS, "step 4, the card has no account", 120_000);
+  check(!cardStateFromBefore, "the card's state was answered as before any record");
+  const s = wholeScreen();
+  shows(s, "step 4, from 更新島民證明 with a card that has no account,", [ACCOUNTS, say("accounts.none_yet"), say("accounts.fill_one_single", { platform: THREADS }), THREADS, say("common.next"), say("common.cancel")]);
+  check(field("account-threads").text === "" && !s.includes(say("accounts.refresh")) && !s.includes(account), `step 4: an empty field, and nothing of ${account}, which the phone keeps`);
+  emulator.tap(field("account-threads"));
+  emulator.type("carol");
+  hideKeyboard();
+  press(say("common.next"));
+  await waitText(CONFIRM, "step 5, a first account", 10_000);
+  press(say("common.cancel"));
+  await atHome("the home screen, after 取消", 20_000);
+  check(find((n) => n.id === "home-card", "the card of the home screen").description === app("home.card_told", { account }), `取消: the phone still keeps the island proof of ${account}`);
 }
 
 /** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
@@ -2253,31 +2339,23 @@ function keptRows(account: string): string[] {
   return [app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account }), app("settings.forget")];
 }
 
-/** The settings of the home screen with an island proof kept: its rows, and 改成別的帳號 begins a card proof. */
-async function switchFromSettings(account: string): Promise<void> {
-  console.log("\nthe settings: 改成別的帳號");
+/** From the home screen into the settings, which show the island proof of `account`, and `row` pressed there. */
+async function pressInSettings(account: string, row: string): Promise<void> {
   await atHome("the home screen", 10_000);
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
   shows(wholeScreen(), "the settings with an island proof,", keptRows(account));
-  press(app("settings.switch_account"));
-  await waitText(step(2), "step 2, from 改成別的帳號", 20_000);
-  emulator.shell("input keyevent KEYCODE_BACK");
-  await atHome("the home screen, after the system's back on step 2", 10_000);
+  press(row);
 }
 
 /**
- * 讓這支手機忘記這張島民證明 in the settings opened over step 8, which shows [account]: it asks first, and then nothing of it is
- * left, on the phone or in the app; the rows are gone, and behind the settings is the introduction, not step 8.
+ * 讓這支手機忘記這張島民證明 in the settings, which show [account]: it asks first, and then nothing of it is left, on the phone or
+ * in the app; the rows are gone, and behind the settings is the introduction.
  */
 async function forgetFromSettings(account: string): Promise<void> {
-  console.log("\nthe settings over step 8: 讓這支手機忘記這張島民證明");
+  console.log("\nthe settings: 讓這支手機忘記這張島民證明");
   const rows = keptRows(account);
-  await waitText(step(8), "step 8", 10_000);
-  await pressBar(app("settings.open"));
-  await waitText(app("settings.back"), "the settings");
-  shows(wholeScreen(), "the settings over step 8,", rows);
-  press(app("settings.forget"));
+  await pressInSettings(account, app("settings.forget"));
   await waitText(app("settings.forget_title"), "the question before forgetting", 10_000);
   shows(textsOf(visible()), "the question before forgetting,", [app("settings.forget_body"), app("settings.forget_confirm"), app("settings.forget_cancel")]);
   press(app("settings.forget_cancel"));
@@ -2291,9 +2369,9 @@ async function forgetFromSettings(account: string): Promise<void> {
   const s = wholeScreen();
   check(!rows.some((r) => s.includes(r)), "忘記: the settings no longer show the island proof's rows");
   await pressBar(app("settings.back"));
-  await waitText(HOME_GET, "the introduction, after 忘記 over step 8", 10_000);
+  await waitText(HOME_GET, "the introduction, after 忘記", 10_000);
   const after = wholeScreen();
-  check(!after.includes(step(8)) && !after.some((t) => t.includes(account)), `忘記 over step 8: step 8 and ${account} are gone from the app (${JSON.stringify(after.slice(0, 8))})`);
+  check(!after.some((t) => t.includes(account)), `忘記: ${account} is gone from the app (${JSON.stringify(after.slice(0, 8))})`);
 }
 
 // 5. The reminder ---------------------------------------------------------------------
@@ -2325,7 +2403,7 @@ function countsChecked(shortId: string): void {
   for (const [id, cs] of attempts) check(new Set(cs.map((c) => c.device_id)).size === 1 && /^[0-9a-f]{32}$/.test(id), `an attempt's counts carry one device ID (${id})`);
   // Each card proof that was done: every step once, and the three timed steps.
   const done = [...attempts.values()].filter((cs) => cs.some((c) => c.event === "step" && c.step === "done"));
-  check(done.length === 5, `the card proofs that were done sent their step done: ${done.length}`);
+  check(done.length === 6, `the card proofs that were done sent their step done: ${done.length}`);
   for (const cs of done) {
     const steps = cs.filter((c) => c.event === "step").map((c) => c.step as string);
     // `open` is step 1's: a card proof begun again while step 1 stayed (turned away at its start, 8.) has none of its own.
@@ -2335,15 +2413,15 @@ function countsChecked(shortId: string): void {
     check(JSON.stringify(timed) === JSON.stringify(["crl", "proved", "tree"]), `and how long the CRL, the tree and the proof took: ${timed.join(",")}`);
     check(!cs.some((c) => c.event === "stop"), "and no stop");
   }
-  // After the first card proof was done: 複製連結 on step 6 and 分享到 Threads on step 8, one each, under its attempt ID, after
-  // its step done; the share symbol beside 分享到 Threads, none (spec/counts.md, "Actions of a card proof").
+  // After the first card proof was done: 複製連結 on step 6, once, under its attempt ID, after its step done. 分享到 Threads and the system's share sheet are on
+  // the home screen, where no card proof is under way: no count (spec/counts.md, "Actions of a card proof").
   const after = countsSent.filter((c) => c.event === "action" && typeof c.action === "string" && c.action.startsWith("done_"));
   const first = done.find((cs) => cs.includes(after[0]!));
   check(
-    JSON.stringify(after.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+    JSON.stringify(after.map((c) => c.action)) === JSON.stringify(["done_copy_link"]) &&
       first !== undefined &&
       after.every((c) => first.indexOf(c) > first.findIndex((d) => d.event === "step" && d.step === "done")),
-    `after the first card proof was done, 複製連結 and 分享到 Threads sent one count each, under its attempt ID: ${after.map(text).join(" ")}`,
+    `after the first card proof was done, 複製連結 sent one count, under its attempt ID, and 分享到 Threads none: ${after.map(text).join(" ")}`,
   );
   // The interruptions of 6. and the stops of 7., by their codes; a card that left as an action, with its tap.
   const said = new Set(countsSent.map((c) => (c.event === "action" ? `action:${c.action}:${c.tap}` : c.event === "stop" || c.event === "retry" ? `${c.event}:${c.reason}` : "")));
@@ -2358,38 +2436,16 @@ const reminderStored = (): string => emulator.shell(`cat ${REMINDER_FILE} 2>/dev
 const storedDay = (): string | undefined => /<string name="day">([0-9-]+)<\/string>/.exec(reminderStored())?.[1];
 
 /**
- * Step 7 of the first card proof, which offers the reminder (design/copy/card-proof.md, "7. 提醒"): 這次不要 stores nothing and goes on;
- * back from step 8, 設定提醒 opens the screen of its interval and time, left without saving; 設定提醒 again and 開啟提醒 there sets
- * the defaults and comes back to step 7, which shows the reminder that is on and waits for 下一步. Leaves step 7 on the screen, the
- * reminder on.
+ * The reminder set from the home screen (design/copy/app.md, "主畫面"): 提醒我更新 opens the screen of its interval and time, left
+ * without saving; again, and 開啟提醒 there sets the defaults and comes back to the home screen, which shows its day.
  */
-async function reminderOffered(shortId: string): Promise<void> {
-  console.log("\nstep 7: the reminder, offered");
-  await waitText(step(7), "step 7");
-  {
-    shot("step-7-first");
-    await designShot("card-proof-app-7-reminder-phone.png");
-    const s = wholeScreen();
-    shows(s, "step 7", [step(7), ...reminderSays(today), say("app_done.reminder_set"), say("common.back"), say("app_reminder.skip")]);
-    for (const a of [say("common.next"), say("app_reminder.adjust"), say("hang.copy"), say("finish.done")]) check(!s.includes(a), `step 7 does not say "${a.slice(0, 30)}"`);
-  }
-  // 上一步: step 6 as it was left; then on again.
-  press(say("common.back"));
-  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 again, from step 7", 10_000);
-  check(textsOf(visible()).includes(step(6)), "step 7: 上一步 goes back to step 6");
-  press(say("hang.hung"));
-  await waitText(step(7), "step 7 again");
-  // 這次不要: nothing stored, on to step 8.
-  press(say("app_reminder.skip"));
-  await waitText(step(8), "step 8, after 這次不要", 10_000);
-  check(!/<string/.test(reminderStored()), "這次不要 stores nothing of a reminder");
-  // 上一步 of step 8: step 7, which offers the reminder again.
-  press(say("common.back"));
-  await waitText(say("app_done.reminder_set"), "step 7 again, from step 8", 10_000);
-  check(textsOf(visible()).includes(step(7)), "step 8: 上一步 goes back to step 7");
-  press(say("app_done.reminder_set"));
+async function reminderFromHome(shortId: string): Promise<void> {
+  console.log("\nthe home screen: 提醒我更新");
+  await atHome("the home screen", 10_000);
+  check(!/<string/.test(reminderStored()) && wholeScreen().includes(app("home.remind_off")), "a card proof done sets no reminder by itself: the home screen says 沒開");
+  press(app("home.remind"));
   await waitText(app("reminder.how_often"), "the screen of the interval and the time");
-  check(!/<string/.test(reminderStored()), "設定提醒 stores nothing of the reminder: the screen of the interval and the time does, on 開啟提醒");
+  check(!/<string/.test(reminderStored()), "提醒我更新 stores nothing of the reminder: the screen of the interval and the time does, on 開啟提醒");
   const next = (weeks: number): string => app("reminder.next", { day: dayText(weeksAfter(today, weeks)), time: NINE });
   {
     shot("reminder-schedule");
@@ -2408,27 +2464,24 @@ async function reminderOffered(shortId: string): Promise<void> {
   press(app("reminder.weeks_12"));
   await waitText(next(12), "the next reminder, three months on", 10_000);
   check(true, "the next reminder follows the interval chosen");
-  // Left without saving: step 7 as it was, nothing stored.
+  // Left without saving: the home screen as it was, nothing stored.
   press(app("reminder.cancel"));
-  await waitText(say("app_done.reminder_set"), "step 7 again, from the screen of the interval and the time", 10_000);
+  await atHome("the home screen again, from the screen of the interval and the time", 10_000);
   check(!/<string/.test(reminderStored()), "the screen of the interval and the time, left with 取消, stores nothing");
-  // 設定提醒, then 開啟提醒 there as it opens: the defaults (this Android asks nothing before it lets an app notify), and back to
-  // step 7, which waits for 下一步.
-  press(say("app_done.reminder_set"));
+  // Again, then 開啟提醒 there as it opens: the defaults (this Android asks nothing before it lets an app notify).
+  press(app("home.remind"));
   await waitText(app("reminder.how_often"), "the screen of the interval and the time, again");
   press(app("reminder.turn_on"));
-  await remindOn("first-on", today, "card-proof-app-7-reminder-on-phone.png");
+  await atHome("the home screen, the reminder on", 10_000);
   check(storedDay() === weeksAfter(today, 12), `the phone stores the day of the next reminder: ${storedDay()}`);
   const kept = [...reminderStored().matchAll(/name="([a-z]+)"/g)].map((m) => m[1]).sort();
   check(JSON.stringify(kept) === JSON.stringify(["day", "interval", "on", "time"]), `the phone stores the reminder's four things and nothing else: ${JSON.stringify(kept)}`);
   check(!reminderStored().includes(shortId) && !reminderStored().includes("alice"), "the reminder's file has no short ID and no account");
-
 }
 
-/** The settings, from step 8's header (design/copy/app.md, "設定"), with the reminder on. Back at step 8. */
-async function settingsFromLastStep(): Promise<void> {
-  check(textsOf(visible()).includes(app("settings.open")), "step 8 has 設定 in its header");
-  // The settings.
+/** The settings (design/copy/app.md, "設定"), with the reminder on and an island proof kept. Back at the home screen. */
+async function settingsWithReminder(): Promise<void> {
+  console.log("\nthe settings");
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
   {
@@ -2447,8 +2500,8 @@ async function settingsFromLastStep(): Promise<void> {
   check(onTop().includes(`dat=http://${SITE}/faq`), "the settings: 常見問題 opens the site's /faq in the browser");
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await pressBar(app("settings.back"));
-  await waitText(step(8), "step 8 again, from the settings", 10_000);
-  check(true, "the settings: 返回 goes back to step 8");
+  await atHome("the home screen again, from the settings", 10_000);
+  check(true, "the settings: 返回 goes back to the home screen");
 }
 
 /**
@@ -2571,7 +2624,7 @@ try {
     if (DESIGN_SCREENS !== undefined) await testSize();
   }
 
-  // 4. Five card proofs --------------------------------------------------------------
+  // 4. Six card proofs ---------------------------------------------------------------
   const HANDLE = { alice: "@alice", bob: "@bob" };
   /** Step 5's three points when the list is not empty, and the three when it is. */
   const cannotDelete = say("confirm.cannot_delete");
@@ -2596,109 +2649,106 @@ try {
     thorough: true,
     accounts: { shows: [say("accounts.none_yet"), say("accounts.fill_one_single", { platform: THREADS })], absent: [say("accounts.row_unused"), say("accounts.nothing_now")], act: { do: "fill", type: "alice" } },
     current: "",
+    steps: { before: 6, from: 6 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: false, linked: null, button: say("confirm.button_get"), shows: KEPT, absent: NOT_KEPT },
-    after: 6,
+    after: "faces",
     date: today,
   });
   // 你的島民證明: the first face of the row picked, and chosen with 下一步.
-  await facesStep({ name: "first", pick: "dark", design: "card-proof-app-6-faces-phone.png" });
+  await facesStep({ name: "first", at: step(5), then: "hang", pick: "dark", design: "card-proof-app-6-faces-phone.png" });
 
-  // Step 6, the whole of it: the card's first record. Then the reminder, offered; then step 8.
+  // Step 6: the link on the profile.
   await hangStep({ name: "first", shortId, account: HANDLE.alice, date: today, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });
-  press(say("hang.hung"));
-  await reminderOffered(shortId);
-  press(say("common.next"));
-  const ordinal = await finishStep({ name: "first", shortId, account: HANDLE.alice, title: say("finish.first"), design: "card-proof-app-8-done-phone.png", store: "phone-4-done.png" });
-  await settingsFromLastStep();
-  const page = await toBackend("GET", `/p/${shortId}`);
-  const html = page.text;
-  check(page.status === 200 && html.includes("@alice"), `the Worker's page of the card, /p/${shortId}, lists @alice`);
-  // The card's ordinal as its page writes it: the proof log's, which the answer to the submission gave the app.
-  // On the card (第 N 張): design/copy/proof-page.md section 1.
-  check(/<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] === ordinal, `the card's page writes the same ordinal, 第 ${ordinal} 張`);
-  // Threads's composer, the sentence and, on the line under it, the address of the card's page filled in: its web intent, opened
-  // outside the app (the emulator has no Threads, so the browser).
-  // The address carries the version of the card page's preview, as the answer gave it: the page's own (card-proof.md, step 8).
-  const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
-  check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
-  // The sentence names the account the card declares on Threads, as the card writes it.
-  const text = `${say("done.share_text", { ordinal, platform: THREADS, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
-  press(say("done.share", { platform: THREADS }));
-  await sleep(2_000);
-  check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`), "step 8: 分享到 Threads opens Threads's composer with the text filled in");
-  await backToApp(8);
-  // The share symbol: the system's share sheet, with the same text (Android 10 shows the text it is given at its top).
-  emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
-  const shared = await waitText(text, "the share sheet with the sentence and the card's address", 20_000);
-  check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "step 8: the share symbol opens the system's share sheet");
-  check(textsOf(visible()).filter((t) => t.includes(SITE)).length === 1 && shared.text === text, "step 8: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
-  emulator.shell("input keyevent KEYCODE_BACK");
-  await backToApp(8);
-  // The system's back from step 8 to 7 to 6, and from 6 out of the app. The process goes on and the app opens again at step 6,
-  // but the attempt ID of the card proof that was done went with the app: 複製連結 now sends nothing (spec/counts.md,
-  // "Actions of a card proof"; countsChecked: one done_copy_link in all).
-  emulator.shell("input keyevent KEYCODE_BACK");
-  await waitText(step(7), "step 7, after the system's back on step 8", 10_000);
-  emulator.shell("input keyevent KEYCODE_BACK");
-  await waitText(step(6), "step 6, after the system's back on step 7", 10_000);
+  // The system's back leaves the app. The process goes on and the app opens again at step 6, but the attempt ID of the card proof
+  // that was done went with the app: 複製連結 now sends nothing (spec/counts.md, "Actions of a card proof"; countsChecked: one
+  // done_copy_link in all).
   emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
   check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(onTop()), "step 6: the system's back leaves the app");
-  await backToApp(6);
+  await backToHang();
   const countedBefore = countsSent.length;
+  toTop();
   emulator.tap(field("hang-copy"));
   await waitText(say("done.copied"), "the button after the link was copied, in the app opened again", 10_000);
   await sleep(2_000);
   check(!countsSent.slice(countedBefore).some((c) => c.event === "action"), "step 6 in the app opened again: 複製連結 sends no count");
+  // 我放好了: the home screen, with the island proof kept.
   press(say("hang.hung"));
-  await waitText(step(7), "step 7 again", 10_000);
-  press(say("common.next"));
-  await waitText(step(8), "step 8 again", 10_000);
-  // 完成: the home screen, with the island proof kept.
-  press(say("finish.done"));
+  await atHome("the home screen, after 我放好了", 10_000);
+  await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000);
+  check(!anyStep(textsOf(visible())), "the first island proof: six screens, then the home screen with the card");
+  await storeShot("phone-4-home.png");
+  await reminderFromHome(shortId);
+  await settingsWithReminder();
+  const page = await toBackend("GET", `/p/${shortId}`);
+  const html = page.text;
+  check(page.status === 200 && html.includes("@alice"), `the Worker's page of the card, /p/${shortId}, lists @alice`);
+  // The card's ordinal as its page writes it, on the card (第 N 張): design/copy/proof-page.md section 1.
+  const ordinal = /<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] ?? "";
+  check(ordinal !== "", `the card's page writes its ordinal, 第 ${ordinal} 張`);
+  // The address shared carries the version of the card page's preview, as the answer gave it: the page's own.
+  const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
+  check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
+  // The sentence names the account the card declares on Threads, as the card writes it.
+  const text = `${say("done.share_text", { ordinal, platform: THREADS, account: HANDLE.alice })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   await homeWithProof({ shortId, account: HANDLE.alice, shared: text, port });
 
-  // A card proof again, the same day: 更新島民證明, nothing typed.
+  // A card proof again, the same day: 更新島民證明 of the home screen, four screens, nothing of the accounts or the profile.
   const again = await cardProof({
     what: "a card proof again: 更新島民證明; another card at the last tap first; too many people on the way",
     name: "again",
     thorough: false,
     otherCardAtLastTap: true,
     turnedAway: true,
-    accounts: { shows: [say("accounts.last_proof_today")], absent: [say("accounts.none_yet")], act: { do: "refresh" } },
+    accounts: { shows: [], absent: [], act: { do: "skipped" } },
     current: "alice",
+    steps: { before: 4, from: 4 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: true, linked: null, button: say("confirm.button_refresh"), shows: KEPT, absent: NOT_KEPT },
-    after: 6,
+    after: "faces",
     date: today,
   });
   check(again === shortId, "the same card has the same short ID");
-  await facesStep({ name: "again" });
-  // Step 6, the same two things as the first time; 之後再放 goes on as 我放好了 does: step 7 shows the reminder set again; step 8 says it was updated.
-  await hangStep({ name: "again", shortId, account: HANDLE.alice, date: today });
-  press(say("hang.later"));
-  await remindOn("again", today);
-  press(say("common.next"));
-  await finishStep({ name: "again", shortId, account: HANDLE.alice, title: say("done.refresh") });
-  press(say("finish.done"));
-  await switchFromSettings(HANDLE.alice);
+  await facesStep({ name: "again", at: step(4, 4), then: "home" });
+  check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
   await facesFromHome(shortId);
+  await atDailyLimit(HANDLE.alice);
   await pullDown(shortId);
+  await forgetFromSettings(HANDLE.alice);
 
   // The next day, by the back end's clock and the emulator's.
   await setClocks(new Date(`${tomorrow}T12:00:00+08:00`));
 
-  // 改成別的帳號: @alice gives way to @bob.
+  // The phone keeps none (忘記, as a phone that is new to the card), and the card has an account: 取得我的島民證明 is the way of a first
+  // island proof, step 4 the three choices; after it, the phone keeps this one.
+  await cardProof({
+    what: "the next day, the phone keeps none: the three choices, then 更新島民證明",
+    name: "other-phone",
+    thorough: false,
+    accounts: { shows: [say("accounts.last_proof", { days_ago: 1 })], absent: [say("accounts.none_yet"), say("accounts.last_proof_today")], act: { do: "refresh" } },
+    current: "alice",
+    steps: { before: 6, from: 5 },
+    confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: true, linked: null, button: say("confirm.button_refresh"), shows: KEPT, absent: NOT_KEPT },
+    after: "faces",
+    date: tomorrow,
+  });
+  await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
+  check((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description === app("home.card_told", { account: HANDLE.alice }), "the phone keeps the island proof of the card from now on");
+  check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
+
+  // 改成別的帳號 of the settings, its six screens: @alice gives way to @bob.
   // The first request for this card proof's challenge, the reading's (#553), gets no answer: the app asks once more by itself, and the card proof goes on (#404).
   const challengesBefore = challengesAsked;
   dropNextChallenge = true;
   const switched = await cardProof({
-    what: "the next day, 改成別的帳號: @bob in place of @alice",
+    what: "改成別的帳號 of the settings: @bob in place of @alice",
     name: "switch",
     thorough: false,
+    start: () => pressInSettings(HANDLE.alice, app("settings.switch_account")),
+    steps: { before: 6, from: 6 },
     accounts: {
-      shows: [say("accounts.last_proof", { days_ago: 1 })],
-      absent: [say("accounts.last_proof_today")],
-      // What the change does, and the switches left after it: said only now.
+      shows: [say("accounts.last_proof_today")],
+      absent: [],
+      // What the change does, and the switches left after it: said on its own screen.
       act: { do: "switch", type: "bob", after: [say("accounts.switch_effect", { account: HANDLE.alice }) + say("accounts.switch_limit", { switches_left: 4 })] },
     },
     current: "alice",
@@ -2712,25 +2762,26 @@ try {
       shows: KEPT,
       absent: NOT_KEPT,
     },
-    after: 6,
+    after: "faces",
     date: tomorrow,
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
-  await facesStep({ name: "switch", viaPage: "dark" });
-  // Another account: the whole step 6 (not a new card), the reminder from the new day, and step 8 names the account.
+  await facesStep({ name: "switch", at: step(5), then: "hang", viaPage: "dark" });
+  // Another account: step 6 as the first time. 之後再放 goes home as 我放好了 does.
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob, date: tomorrow });
-  press(say("hang.hung"));
-  await remindOn("switch", tomorrow);
-  press(say("common.next"));
-  await finishStep({ name: "switch", shortId: switched, account: HANDLE.bob, title: say("finish.switched", { account: HANDLE.bob }), design: "card-proof-app-8-done-switch-phone.png" });
-  // Forgotten over step 8, in place of 完成.
-  await forgetFromSettings(HANDLE.bob);
+  press(say("hang.later"));
+  await atHome("the home screen, after 之後再放", 10_000);
+  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && n.description === app("home.card_told", { account: HANDLE.bob })), 20_000);
+  check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
+  await updateWithoutAccount(HANDLE.bob);
 
-  // 拿掉 @bob.
+  // 拿掉 @bob of the settings: four screens.
   await cardProof({
-    what: "a withdrawal: 拿掉 @bob",
+    what: "拿掉 @bob of the settings",
     name: "withdrawal",
     thorough: false,
+    start: () => pressInSettings(HANDLE.bob, app("settings.withdraw", { account: HANDLE.bob })),
+    steps: { before: 4, from: 4 },
     accounts: { shows: [say("accounts.last_proof_today")], absent: [], act: { do: "withdraw" } },
     current: "bob",
     confirm: {
@@ -2742,21 +2793,28 @@ try {
       shows: WITHDRAWN,
       absent: [...NOT_WITHDRAWN, say("confirm.intro_sentence"), sentence(HANDLE.bob)],
     },
-    after: 8,
+    after: "home",
     date: tomorrow,
   });
-  // Everything withdrawn: from step 5 straight to step 8. Nothing to hang, to be reminded of or to share, and no way back.
+  // Everything withdrawn: from step 5 straight to the home screen, the introduction, with the two sentences above it.
   {
-    shot("step-8-withdrawal");
-    await designShot("card-proof-app-8-withdraw-phone.png");
+    const said = [say("done.withdraw_all"), say("finish.unlink_single", { platform: THREADS })];
+    await waitText(said[0]!, "what was done, above the introduction", 10_000);
+    shot("home-withdrawn");
+    await designShot("app-home-withdrawn-phone.png");
+    const now = visible();
+    check(said.every((x) => now.some((n) => n.text === x && n.bottom <= homeTop(now))), "everything withdrawn: the two sentences are above the introduction");
     const s = wholeScreen();
-    shows(s, "step 8, everything withdrawn,", [step(8), say("done.withdraw_all"), say("done.recorded_on", { date: tomorrow }), say("finish.unlink_single", { platform: THREADS }), say("finish.done")]);
-    const absent = [
-      say("common.back"), say("common.next"), say("done.share", { platform: THREADS }), say("finish.thanks"), say("app_done.reminder_title"), say("done.withdrawn_link"),
-      ...wholeHang(HANDLE.bob), LOOK, ...neverAfter(HANDLE.bob),
-    ];
-    for (const a of absent) check(!s.includes(a), `step 8, everything withdrawn, does not say "${a.slice(0, 40)}"`);
+    shows(s, "the home screen, everything withdrawn,", [...said, app("home.title"), HOME_GET]);
+    const absent = [HOME_UPDATE, app("home.share"), app("home.hang"), app("home.faces"), HANDLE.bob, ...wholeHang(HANDLE.bob), ...neverAfter(HANDLE.bob)];
+    for (const a of absent) check(!s.includes(a), `the home screen, everything withdrawn, does not say "${a.slice(0, 40)}"`);
+    check(!anyStep(s) && keptFiles().length === 0, `everything withdrawn: the phone keeps no island proof (${JSON.stringify(keptFiles())})`);
     check(storedDay() === weeksAfter(tomorrow, 12), `the reminder that is on is set again by this card proof too: ${storedDay()}`);
+    // Said once: the app opened again is the introduction alone.
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await waitText(HOME_GET, "the app opened again, after the withdrawal", 20_000);
+    check(!said.some((x) => wholeScreen().includes(x)), "the app opened again says nothing of the withdrawal");
   }
 
   await reminderComes(weeksAfter(tomorrow, 12));
@@ -2828,17 +2886,17 @@ async function stepOneStopped(where: string): Promise<void> {
 async function toDeclare(): Promise<void> {
   await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
   press(HOME_GET);
-  await waitText(step(2), "step 2");
+  await waitText(READ, "step 2");
   press(say("app_read.tap_card"));
   await tap();
   await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
   press(say("common.next"));
-  await waitText(step(3), "step 3");
+  await waitText(PIN_STEP, "step 3");
   emulator.tap(field("pin"));
   emulator.type(PIN);
   press(say("app_read.tap_card"));
   await tap();
-  await waitText(step(4), "step 4", 120_000);
+  await waitText(ACCOUNTS, "step 4", 120_000);
   emulator.tap(field("account-threads"));
   emulator.type("alice");
   hideKeyboard();
@@ -2850,7 +2908,7 @@ async function toDeclare(): Promise<void> {
 async function stepFiveStopped(item: string, where: string): Promise<void> {
   await waitText(say("stops.paused"), `${where}: stops.paused`, 120_000);
   const s = wholeScreen();
-  shows(s, `${where}, step 5,`, [step(5), item, say("common.halted"), say("stops.paused"), say("accounts.restart")]);
+  shows(s, `${where}, step 5,`, [CONFIRM, item, say("common.halted"), say("stops.paused"), say("accounts.restart")]);
   // Stopped at that item: 停在這裡 after its label, the sentence after it.
   const halted = s.indexOf(say("common.halted"));
   check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.paused"), `${where}: stopped at "${item}" with stops.paused (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
@@ -2935,7 +2993,7 @@ async function turnedAwayAtStart(): Promise<void> {
     check(s.indexOf(say("before.busy")) === s.indexOf(app("home.share")) - 1, `the home screen, ${status}: the sentence is right above the main button`);
     check((asked.get("GET /api/v1/config?start") ?? 0) === starts + 1, `the home screen, ${status}: 更新島民證明 asked config with the mark of a start, once`);
     await sleep(1_000);
-    check(waitingTaps.length === 0 && taps === tapsBefore && !textsOf(visible()).includes(step(2)), `step 1, ${status}: still step 1, and the app does not wait for a card`);
+    check(waitingTaps.length === 0 && taps === tapsBefore && !anyStep(textsOf(visible())), `step 1, ${status}: still step 1, and the app does not wait for a card`);
     if (status === 503) {
       shot("busy-1-before");
       await designShot("card-proof-app-1-busy-phone.png");
@@ -2945,13 +3003,13 @@ async function turnedAwayAtStart(): Promise<void> {
   away("GET /api/v1/config", 429, "rate_limited");
 }
 
-/** Step 3: the card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and on to step 4. */
-async function turnedAwayAtCardState(): Promise<void> {
+/** Step 3: the card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and on to `next`. `at`: the step written above. */
+async function turnedAwayAtCardState(at: string, next: string): Promise<void> {
   console.log("too many people: step 3");
   check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "step 2: the reading's config was turned away, and the card was read all the same");
   await waitText(say("stops.too_many"), "step 3: the card's state turned away", 60_000);
   const s = wholeScreen();
-  shows(s, "step 3, the card's state turned away,", [step(3), say("stops.too_many"), say("progress.retry"), say("common.back")]);
+  shows(s, "step 3, the card's state turned away,", [at, say("stops.too_many"), say("progress.retry"), say("common.back")]);
   check(!s.includes(say("stops.report")), "step 3, the card's state turned away: no 回報問題 (too many people is no error)");
   check(!s.includes(say("app_read.tap_card")) && !s.includes(say("app_read.tap_again")), "step 3, the card's state turned away: 再試一次 in place of 感應卡片, and no tap offered");
   check(field("pin").text === "", "step 3, the card's state turned away: the PIN's field is empty");
@@ -2959,17 +3017,17 @@ async function turnedAwayAtCardState(): Promise<void> {
   await designShot("card-proof-app-3-busy-phone.png");
   const [tapsBefore, handed, states] = [taps, pinsHanded, asked.get("POST /api/v1/card-state") ?? 0];
   press(say("progress.retry"));
-  await waitText(step(4), "step 4, after 再試一次", 60_000);
+  await waitText(next, "the screen after step 3, after 再試一次", 60_000);
   check(taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "step 3, 再試一次: the card was not held to the phone again, nor handed the PIN");
   check((asked.get("POST /api/v1/card-state") ?? 0) === states + 1, "step 3, 再試一次: the card's state asked once more");
 }
 
 /** Step 5 stopped at `item` (`what` turned away): stops.too_many, 再試一次 and 取消; 再試一次 sends it again, and the card proof goes on. */
-async function turnedAwayAtStepFive(item: string, what: string): Promise<void> {
+async function turnedAwayAtStepFive(at: string, item: string, what: string): Promise<void> {
   console.log(`too many people: step 5, ${what}`);
   await waitText(say("stops.too_many"), `step 5: ${what} turned away`, 300_000);
   const s = wholeScreen();
-  shows(s, `step 5, ${what} turned away,`, [step(5), item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
+  shows(s, `step 5, ${what} turned away,`, [at, item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
   check(!s.includes(say("stops.report")), `step 5, ${what} turned away: no 回報問題`);
   const halted = s.indexOf(say("common.halted"));
   check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.too_many"), `step 5, ${what} turned away: stopped at "${item}" (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
