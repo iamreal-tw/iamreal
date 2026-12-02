@@ -1235,7 +1235,7 @@ internal class Model(
 
     /**
      * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once.
-     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (privacy.md: nothing of it is left in
+     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (design/copy/privacy/: nothing of it is left in
      * the app).
      */
     fun forgetKept() {

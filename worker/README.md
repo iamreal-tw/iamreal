@@ -631,7 +631,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/verify` | 如何驗證證明紀錄（`design/copy/verify.md`） | Worker 產生，不問證明紀錄 |
 | `/check` | 如何檢查島民證明（`design/copy/check.md`） | Worker 產生，不問證明紀錄 |
 | `/prepare` | 用電腦和讀卡機要準備什麼（`design/copy/prepare.md`） | Worker 產生，不問證明紀錄 |
-| `/privacy` | 隱私權說明（`design/copy/privacy.md`）；每一頁的頁尾和兩個 app 的設定頁連到這裡 | Worker 產生，不問證明紀錄 |
+| `/privacy` | 隱私權說明（`design/copy/privacy/`）；每一頁的頁尾和兩個 app 的設定頁連到這裡 | Worker 產生，不問證明紀錄 |
 | `/feedback` | 意見回饋（`design/copy/feedback.md`，[回饋](#回饋)）；每一頁的頁尾連到這裡。不送使用統計，只載入表單的程式 `/feedback.js` | Worker 產生，不問證明紀錄 |
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
 | `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
@@ -1914,7 +1914,7 @@ node --experimental-strip-types scripts/connection-log.ts --from 2026-11-20 --to
 
 ### 收到查詢或刪除連線紀錄的請求時
 
-隱私權說明寫了：想查連線紀錄裡和自己有關的部分，或依法要求刪除，請寫信給維護者，維護者個別處理（`design/copy/privacy.md` 第 15 段）。這一節是維護者收到信之後怎麼做。
+隱私權說明寫了：想查連線紀錄裡和自己有關的部分，或依法要求刪除，請寫信給維護者，維護者個別處理（`design/copy/privacy/` 第 15 段）。這一節是維護者收到信之後怎麼做。
 
 **對出是哪幾筆。** 連線紀錄裡沒有姓名、沒有卡片，對得上請求的人的只有：
 
@@ -2477,7 +2477,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 | `proof-log/` 清了，快取還沒清 | 舊的證明紀錄有寫滿的檔時，那幾個網址在快取著它的地方還是舊檔（最長一年）；其餘同下一列 | 做第 4 步 |
 | `proof-log/` 和快取都清了，還沒到午夜 | 資料網域上沒有證明紀錄的檔（`404`），`iamreal-verify` 當成公布了 0 筆、報少了指紋檔 | 等午夜，做第 5 步 |
 
-清空之後，測試網站上原本的島民證明連結都是「找不到」，頁面上的清空日期說明原因（ADR-0028）。別人下載過的舊的證明紀錄收不回來（`design/copy/privacy.md`）。
+清空之後，測試網站上原本的島民證明連結都是「找不到」，頁面上的清空日期說明原因（ADR-0028）。別人下載過的舊的證明紀錄收不回來（`design/copy/privacy/`）。
 
 ### 清不到的快取
 

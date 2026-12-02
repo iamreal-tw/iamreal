@@ -102,7 +102,7 @@ describe("the FAQ", () => {
       assert.deepEqual([...sections[i]!.matchAll(/<details class="question" id="([^"]*)"/g)].map((m) => m[1]), c.questions.map((q) => q.id), `${c.name}: its questions, in order`);
     });
     // Every link to a question that a copy file writes goes to one.
-    for (const file of readdirSync(COPY_DIR).filter((f) => f.endsWith(".md"))) {
+    for (const file of readdirSync(COPY_DIR, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"))) {
       for (const m of readFileSync(join(COPY_DIR, file), "utf8").matchAll(/\/faq#([A-Za-z0-9_-]+)/g)) assert.ok(ids.includes(m[1]!), `${file} links to /faq#${m[1]}, which is on the page`);
     }
 

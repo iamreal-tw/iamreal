@@ -341,7 +341,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   assert.ok(page.includes(FAVICON_LINK) && page.indexOf(FAVICON_LINK) < page.indexOf("</head>"), `${path}: the icon is /favicon.ico, in the head`);
   checkNavAndFoot(path, page);
   const mark = testProofLogMark(CLEARED_ON);
-  // The mark is outside the page's own text, which may speak of the test log itself (privacy.md, section 14).
+  // The mark is outside the page's own text, which may speak of the test log itself (design/copy/privacy/, section 14).
   const frame = page.includes("<main>") ? page.slice(0, page.indexOf("<main>")) + page.slice(page.indexOf("</main>")) : page;
   assert.equal(frame.includes("測試的證明紀錄"), test, `${path}: says 測試的證明紀錄 outside its own text`);
   assert.equal(page.includes('<meta name="robots" content="noindex">'), test, `${path}: noindex in the page`);

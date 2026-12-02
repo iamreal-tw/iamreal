@@ -308,7 +308,7 @@ final class FacesTests: XCTestCase {
     }
 
     /// 上一步 before the server has drawn the preview: the home screen, and the picture that comes late is not kept
-    /// either. Once the island proof is forgotten, nothing of it is left in the app (privacy.md).
+    /// either. Once the island proof is forgotten, nothing of it is left in the app (design/copy/privacy/).
     func testAPreviewThatComesAfterThePageIsLeftIsNotKept() async throws {
         let faces = Faces()
         faces.holdsPreviews = true

@@ -25,9 +25,9 @@
 - 每一次都需要卡片和 PIN 碼：ADR-0006
 - 裝置自己下載、檢查廢止清冊：ADR-0015；憑證只收本國國民的正卡：ADR-0011；電路檢查的項目：`spec/proof-verification.md`
 - 憑證、公鑰、簽章、PIN 碼只留在裝置上：`CLAUDE.md`「硬限制」
-- 電腦和讀卡機透過內政部的讀卡元件：`prepare.md`、`privacy.md`
+- 電腦和讀卡機透過內政部的讀卡元件：`prepare.md`、`privacy/`
 - 寫入證明紀錄的欄位：`spec/record.md`「Fields」（`accounts`、`scoped_id`、`challenge`、`issuer`、`smt_root`、`circuit`、`proof`；另外的 `seq`、`scope_string`）；只寫宣告：ADR-0003
-- 連線紀錄、使用統計：ADR-0022、ADR-0032、`privacy.md`
+- 連線紀錄、使用統計：ADR-0022、ADR-0032、`privacy/`
 - 證明紀錄只增不改、每天公布指紋：ADR-0005、ADR-0021、`spec/record.md`「Record hash and the proof log fingerprint」
 - 證明紀錄公開在資料網域：ADR-0027
 - 任何人都能重算；每天由分開寫成的第二份實作重算：ADR-0025、ADR-0030、`.github/workflows/reverify.yml`。不寫「從第 1 筆」：ADR-0025 的設計是每天只重算新增的紀錄，現在的工作流程沒有進度檔、每次從第 1 筆開始，兩種都說得通
