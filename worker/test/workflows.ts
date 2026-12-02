@@ -377,8 +377,8 @@ export const GRADLE_STEP_ENV = { GRADLE_CACHE_RESTORED: `\${{ steps.${GRADLE_CAC
  * 30 minutes (on 2026-12-01 Ubuntu's archive answered 503 after three
  * minutes, run 46674066913; an apt-get that works takes under half a minute). Written in the step itself, not in
  * a script of the repository: the production app's upload runs this step on
- * a commit older than main (testedParts, below), which would not have the
- * script. test/download-retries.test.ts runs the line, with apt-get replaced.
+ * a commit that may be older than main (testedParts, below) and may not
+ * have the script. test/download-retries.test.ts runs the line, with apt-get replaced.
  */
 export const APT_INSTALL_LIBCXX =
   'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
