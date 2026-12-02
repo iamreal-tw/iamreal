@@ -1,0 +1,125 @@
+import Foundation
+
+/// The faces a card can be drawn with, as `GET /api/v1/faces` gives them
+/// (docs/api/card-proof.md; #736, 定了的, 19 and 20): every face, the
+/// categories in their order and the row under "你的島民證明". Which
+/// categories there are and which faces the row has are the server's to
+/// say; the app shows them as given and decides nothing with them.
+struct FaceList: Equatable {
+    struct Face: Equatable {
+        /// A face ID (spec/scope.md, "Face ID"): what `face-preview` and `card-face` take.
+        var code: String
+        var name: String
+        var credit: String
+        /// Where the credit leads, an `https:` address; nil when it leads nowhere.
+        var creditURL: URL?
+        /// The path on the site of the face's thumbnail, `/face-img/<SHA-256>.360.png`.
+        var thumbnail: String
+    }
+
+    struct Category: Equatable {
+        var code: String
+        var name: String
+        /// The codes of its faces, in the order they are shown; each one of `faces`.
+        var faces: [String]
+    }
+
+    /// In ascending order of code.
+    var faces: [Face]
+    var categories: [Category]
+    /// The codes of the row, in order; each one of `faces`.
+    var row: [String]
+
+    func face(_ code: String) -> Face? {
+        faces.first { $0.code == code }
+    }
+
+    /// Only the characters of a face ID and a length no code is over: which
+    /// codes there are is the server's to say (spec/scope.md, "Face ID").
+    static func isCode(_ code: String) -> Bool {
+        (1...40).contains(code.utf8.count) && code.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+    }
+
+    /// A thumbnail's path as the server gives one: `/face-img/`, a SHA-256 in
+    /// lowercase hex, `.360.png`. Nothing else is fetched from the site.
+    static func isThumbnail(_ path: String) -> Bool {
+        guard path.hasPrefix("/face-img/"), path.hasSuffix(".360.png") else { return false }
+        let hash = path.dropFirst("/face-img/".count).dropLast(".360.png".count)
+        return hash.utf8.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// A credit's address as the server gives one: `https:`, or nothing.
+    static func creditURL(_ value: Any?) -> URL? {
+        guard let text = value as? String, let url = URL(string: text), url.scheme == "https", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
+    /// The list in `body`; nil when it cannot be read. A face that is not
+    /// one the app can show is left out, and with it its place in the
+    /// categories and the row, as a code that is in no face; a category
+    /// left with no face is left out too. A field it does not know is
+    /// ignored (docs/api/card-proof.md, `faces`).
+    init?(_ body: Data) {
+        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let faces = answer["faces"] as? [[String: Any]]
+        else { return nil }
+        self.faces = faces.compactMap { face in
+            guard let code = face["code"] as? String, Self.isCode(code),
+                  let name = face["name"] as? String, !name.isEmpty,
+                  let credit = face["credit"] as? String,
+                  let thumbnail = face["thumbnail"] as? String, Self.isThumbnail(thumbnail)
+            else { return nil }
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail)
+        }
+        let known = Set(self.faces.map(\.code))
+        categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in
+            guard let code = category["code"] as? String, let name = category["name"] as? String, !name.isEmpty else { return nil }
+            let faces = (category["faces"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
+            return faces.isEmpty ? nil : Category(code: code, name: name, faces: faces)
+        }
+        row = (answer["row"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
+    }
+
+    init(faces: [Face], categories: [Category], row: [String]) {
+        self.faces = faces
+        self.categories = categories
+        self.row = row
+    }
+}
+
+/// The server's requests of choosing a face (docs/api/card-proof.md): the
+/// list, a thumbnail, a preview of the card with another face, and the
+/// choice itself with the permit. The short ID and the scoped ID go in the
+/// body, never in the address (ADR-0016, ADR-0039).
+protocol FaceBackend {
+    /// `GET /api/v1/faces`: the body.
+    func faces() async throws -> Data
+    /// A thumbnail, at a path of the list (`FaceList.isThumbnail`): a PNG.
+    func thumbnail(_ path: String) async throws -> Data
+    /// `POST /api/v1/face-preview`: the PNG.
+    func facePreview(shortID: String, face: String) async throws -> Data
+    /// `POST /api/v1/card-face`: the new `card_image_version`, nil when the server gave none.
+    func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String?
+}
+
+extension HTTPBackend: FaceBackend {
+    func faces() async throws -> Data {
+        try await get(site.appendingPathComponent("api/v1/faces"))
+    }
+
+    func thumbnail(_ path: String) async throws -> Data {
+        guard FaceList.isThumbnail(path) else { throw BackendFailure(code: "malformed_response", requestID: nil) }
+        return try Self.png(try await get(site.appendingPathComponent(String(path.dropFirst()))))
+    }
+
+    func facePreview(shortID: String, face: String) async throws -> Data {
+        let body = try JSONSerialization.data(withJSONObject: ["short_id": shortID, "face": face])
+        return try Self.png(try await post("api/v1/face-preview", body))
+    }
+
+    func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? {
+        let body = try JSONSerialization.data(withJSONObject: ["scope_string": card.scopeString, "scoped_id": card.scopedID, "face_permit": permit, "face": face])
+        let answer = try await post("api/v1/card-face", body)
+        return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["card_image_version"] as? String
+    }
+}

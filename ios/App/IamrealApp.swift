@@ -126,7 +126,8 @@ extension CardProofModel {
             minApp: { config, now in MinApp.read(config: config, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, now: now) },
             storePage: AppEnvironment.storePage,
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
-            kept: kept))
+            kept: kept,
+            faces: backend))
     }
 
     /// The system's share sheet with `text`, over what the app shows.

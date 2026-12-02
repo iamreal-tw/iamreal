@@ -110,9 +110,15 @@ extension Screens {
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
         let update = Button(label: appCopy("home.update"), action: .start, enabled: !state.starting)
+        // The page of faces, no card needed to look (#736, 定了的, 3 and 22): the first row, after sharing when that is one.
+        let faces = HomeRow(button: Button(label: appCopy("home.faces"), action: .allFaces))
         var rows: [HomeRow] = []
-        // More than three months: updating is the main button, sharing one of the rows (#736, 定了的, 4).
-        if stale { rows.append(HomeRow(button: share)) } else if !state.paused { rows.append(HomeRow(button: update)) }
+        // More than three months: updating is the main button, sharing the first of the rows (#736, 定了的, 4).
+        if stale {
+            rows = [HomeRow(button: share), faces]
+        } else {
+            rows = [faces] + (state.paused ? [] : [HomeRow(button: update)])
+        }
         rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
         rows.append(HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: state.reminderOn ? state.reminder : appCopy("home.remind_off")))
         let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, name: copy("common.service_name"), refresh: appCopy("home.refresh"))

@@ -16,9 +16,9 @@
 //    that stands in the place of the data domain (test/e2e/worker-site.ts):
 //    it answers /crl/… from the Worker's bucket, read-only, and hands every
 //    other request to the Worker as it is.
-// 5. Clicks through the seven steps like a cardholder (real mouse events,
-//    cdp.ts), declaring @alice on Threads; presses 複製連結 and 我放好了 on step 6 and
-//    分享到 Threads on step 7 (its new tab not opened).
+// 5. Clicks through the eight steps like a cardholder (real mouse events,
+//    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 6
+//    (你的島民證明; its new tab not opened), 複製連結 and 我放好了 on step 7.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
 //    Takes screenshots of both at a desktop's and a phone's width. Opens
@@ -183,14 +183,14 @@ try {
   const ORIGIN = site.origin;
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
-  // 5. The seven steps --------------------------------------------------------------
+  // 5. The eight steps --------------------------------------------------------------
   browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
   const page = await browser.newPage();
   await page.send("Page.enable");
   await page.send("Runtime.enable");
   const step = (n: string): string => `document.querySelector('[data-step="${n}"]')`;
   const where = (): Promise<string> => page.text("[data-where]");
-  const stepLine = (n: number): string => C.common.step.replace("{step}", String(n)).replace("{steps}", "7");
+  const stepLine = (n: number): string => C.common.step.replace("{step}", String(n)).replace("{steps}", "8");
   const stopped = `(document.querySelector('[data-list] [data-state="halt"] [data-why]')?.innerText || document.querySelector('[data-message]')?.innerText || "")`;
   /** Waits for a step, or stops with what the page says where it stopped. */
   const waitStep = async (n: string, what: string, ms = 60_000): Promise<void> => {
@@ -229,19 +229,23 @@ try {
   await waitStep("confirm", "step 5");
   check((await where()).includes(stepLine(5)), "step 5 (確認)");
   await page.clickButton(C.confirm.button_declare);
-  await waitStep("hang", "step 6", 180_000);
-  check((await where()).includes(stepLine(6)), "step 6 (掛上去): the Worker verified the proof and wrote the record");
-  const hang = await page.text();
-  const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
-  check(short !== "", `step 6 gives the card's link: iamreal.tw/p/${short}`);
+  await waitStep("your-card", "step 6", 180_000);
+  check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
   // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
-  await page.clickButton(C.hang.copy);
-  await page.clickButton(C.hang.hung);
-  await waitStep("done", "step 7");
-  check((await where()).includes(stepLine(7)) && (await page.text()).includes(C.finish.first), "step 7 (完成和分享): 恭喜你完成島民證明");
   // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
   await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
   await page.click("main a[data-share]");
+  // No face pressed: 下一步 chooses nothing.
+  await page.clickButton(C.common.next);
+  await waitStep("hang", "step 7");
+  check((await where()).includes(stepLine(7)), "step 7 (掛上去)");
+  const hang = await page.text();
+  const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
+  check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
+  await page.clickButton(C.hang.copy);
+  await page.clickButton(C.hang.hung);
+  await waitStep("done", "step 8");
+  check((await where()).includes(stepLine(8)) && (await page.text()).includes(C.finish.first), "step 8 (完成): 恭喜你完成島民證明");
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
   check(records === 2, `the card signed twice (${records})`);
 
@@ -641,9 +645,9 @@ try {
   const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
   const members = ["client", "event", "action", "device_id", "attempt_id", "browser", "os", "browser_version", "os_version", "reader"];
   check(
-    JSON.stringify(afterDone.map((c) => c.action)) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+    JSON.stringify(afterDone.map((c) => c.action).sort()) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
       afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
-    `複製連結 on step 6 and 分享到 Threads on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+    `分享到 Threads on step 6 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
   );
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);
