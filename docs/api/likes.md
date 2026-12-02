@@ -150,30 +150,17 @@ Submits one like: one card's like of one card face.
   above are kept.
 - **Nothing in the proof log.** No record, no card state, no page and no
   published file of the proof log changes when a like is kept or refused.
-- **One entry in the connection log** (ADR-0022) for a like that was
-  counted towards its challenge's five, kept for 31 days:
-
-  ```
-  {"request_id":"…","time":"…","result":201,"ip":"…","country":"TW","asn":3462}
-  ```
-
-  and for one that was counted and not kept, the error code too:
-
-  ```
-  {"request_id":"…","time":"…","result":400,"error":"proof","ip":"…","country":"TW","asn":3462}
-  ```
-
-  These are all the keys. The entry has nothing of the body, also when the
-  like was refused: no scoped ID, no scope string and so no face ID, no
-  challenge, no proof; and no card proof device ID, which the request does
-  not carry. Nothing in it says which like of which like log the request
-  brought, and its request ID is stored nowhere else. A like that was not
-  counted (the codes before `challenge_unknown`, and `challenge_unknown`,
-  `challenge_used` and `challenge_attempts` themselves) leaves no entry,
-  like a submission of a record that was not counted. No entry of the
-  connection log holds the challenge of a like: a challenge that was
-  submitted as a like is refused as a record before that submission is
-  counted.
+- **Nothing in the connection log** (ADR-0022). The server writes no
+  entry for a like: not for one it kept, not for one it refused at any
+  step, and so no body of a refused like either. The connection log holds
+  submissions of records only. An entry with the time a like was kept and
+  the address it came from would be the shortest way from a line of a like
+  log back to an address: on a date with few likes, the entries and the
+  lines could be matched by counting. What the maintainer gives up is told
+  in ADR-0022: when likes are abused or go wrong, the server's own records
+  do not say where they came from, and hold no body to reproduce the fault
+  with. The limit by address still counts (it is a count of the moment and
+  keeps nothing).
 
 **What this does not mean.** When a like arrives, the server reads the
 like, with the face it is of, and the address it came from in the same
@@ -181,28 +168,19 @@ request. It does not keep the two together; that is something it does not
 do, not something it could not do (ADR-0042, "Consequences"). The same
 holds for one device that likes several faces in a row: the server reads
 each like with the same address, and does not keep which likes those were.
-Four more things hold, for the times given:
+Three more things hold, for the times given:
 
-- The entry's time is exact, and a like has a date. An entry of a like and
-  an entry of a card proof from one address within minutes of each other,
-  or the entries of several likes from one address, are all in the
-  connection log; none says which like or which face.
-- **When few likes come, the entries and the rows can be matched by
-  counting.** An entry says that a like was kept (`201`) and when; a row
-  has its date. If the server kept one like with a date, or every like of
-  that date came from one address, whoever reads both the connection log
-  and the table knows which address sent which rows, with nothing else. The
-  more likes of a date from different addresses, the less this tells.
-  ADR-0042 ("Consequences") says the same of what the public can guess on
-  a date with few likes.
 - The server keeps each challenge with the millisecond it was issued,
   until the challenge has expired and is deleted: 10 minutes, and until
   the deletion next runs. A like's line holds its challenge, so for that
   long the server's storage says when the challenge of a kept like was
-  issued, and that the challenges of two likes of different faces were
-  issued close together. The request that issued it is not in the server's
-  connection log; the network's own sample of requests (ADR-0022) may hold
-  it, as it may hold the request of the like.
+  issued, and that the challenges of two likes of different faces, or of a
+  like and a record, were issued close together.
+- Cloudflare keeps its own data of requests (address, path and time, for
+  31 days, a sample; ADR-0022), which the maintainer can read and cannot
+  turn off. The request that issued a challenge and the request of a like
+  may both be in it. It has no body, so it does not say which face; on a
+  date with few likes, the time and the path still tell something.
 - The server's storage is Cloudflare's. A Durable Object's SQLite storage
   can be restored to any point of the last 30 days
   ([Point In Time Recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)),
@@ -210,13 +188,11 @@ Four more things hold, for the times given:
   itself, about when a row of the table was written, though the table
   stores no time, and could read the challenges as they were at any of
   those points. Rows written about the same moment, of the like logs of
-  different faces or of a like and a record, could be told to be so.
-  An entry of the connection log has its time and its address: while both
-  last (31 days for the entry, 30 for a point of the storage), whoever
-  holds the account could set the time a row was written beside the times
-  of the entries and tell which entry brought the row. The server's code
-  does not do this and stores nothing that would make it easier; it is
-  something not done, not something that cannot be done.
+  different faces or of a like and a record, could be told to be so; and
+  the time a row was written could be set beside Cloudflare's data of
+  requests. The server's code does not do this and stores nothing that
+  would make it easier; it is something not done, not something that
+  cannot be done.
 
 ## The like logs and the numbers
 
