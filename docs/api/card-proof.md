@@ -804,7 +804,7 @@ it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow. An app does not ask it when it is opened: it shows what it keeps,
 and asks only when the cardholder pulls down or opens the page of faces,
-and once a card proof is done (ADR-0016).
+once a card proof is done, and once a face is chosen (ADR-0016).
 
 - **A field it does not know**: the device ignores it.
 
