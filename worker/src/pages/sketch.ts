@@ -36,7 +36,26 @@ export interface Profile {
   followers?: string | null;
   /** The two buttons under the profile, the left one 編輯個人檔案 marked as where to press with this label (hang.md, 圖 1). */
   edit?: string;
+  /** Which avatar the account has (`avatar`); none for the plain grey circle of a drawing that is of the profile's layout. */
+  avatar?: number;
 }
+
+/** How many avatars there are to draw (site/pages.css, .avatar.a1 to .a8). */
+export const AVATARS = 8;
+
+/**
+ * A drawn avatar of an account, the `n`th of the eight (counted round): a
+ * circle of a colour and a pattern, no face (design/DESIGN.md, 插圖). Which
+ * one an account has says nothing of the account. Hidden from a screen
+ * reader, as everything drawn is.
+ */
+export const avatar = (n: number): Html => html`<span class="avatar a${(n % AVATARS) + 1}" aria-hidden="true"></span>`;
+
+/** The avatars of a row of accounts, the `i`th's: three on from the one before, so that neighbours differ and no eight in a row repeat. */
+export const avatarOf = (i: number): Html => avatar(i * 3 + 1);
+
+/** The example account's (@alice's), wherever it is drawn. */
+export const EXAMPLE_AVATAR = 4;
 
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
 export function profile(p: Profile): Html {
@@ -45,7 +64,7 @@ ${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
 `}`;
   return html`<div class="profile">
 <div class="who">${p.name === null ? html`<span class="name blank"></span>` : html`<b class="name">${p.name}</b>`}<span class="handle">${p.account}</span></div>
-<span class="avatar"></span>
+${p.avatar === undefined ? html`<span class="avatar"></span>` : avatar(p.avatar)}
 <span class="bio"></span>
 <span class="bio short"></span>
 ${link}${p.followers === undefined ? html`` : p.followers === null ? html`<span class="followers blank"></span>` : html`<p class="followers">${p.followers}</p>`}

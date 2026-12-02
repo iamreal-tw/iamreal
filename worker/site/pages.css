@@ -90,6 +90,22 @@
   --mark-light-card: #D94A72;
   --mark-light-chip: #1B1B1F;
   --mark-light-island: #F4F1EA;
+  --avatar-1: #D9A441;
+  --avatar-1-light: #F1D48A;
+  --avatar-2: #4C5FA8;
+  --avatar-2-light: #9AA7DD;
+  --avatar-3: #6F9A5B;
+  --avatar-3-light: #BBD4A2;
+  --avatar-4: #9C7BC0;
+  --avatar-4-light: #D9C8EA;
+  --avatar-5: #5BA7D1;
+  --avatar-5-light: #C3E2F3;
+  --avatar-6: #E08757;
+  --avatar-6-light: #F4C5A6;
+  --avatar-7: #5F6B7A;
+  --avatar-7-light: #B4BDC8;
+  --avatar-8: #C98FA2;
+  --avatar-8-light: #F6E3E8;
   --card-ratio: 85.6 / 54;
   --min-target: 44px;
   --focus-ring: 3px;
@@ -716,6 +732,23 @@ body.proof_log .download a + a {
   overflow-wrap: anywhere;
 }
 
+/* A drawn avatar (design/DESIGN.md, 插圖): a circle, plain grey where the drawing is of one profile's layout (/check,
+   /hang), and of a colour and a pattern of its own where the drawing is of accounts (sketch.ts, `avatar`): eight of
+   them, two colours each, none the red of what can be pressed nor the blue-green of the card. No face. Which one an
+   account has says nothing of it: an account with a card and one without are drawn from the same eight. */
+.avatar {
+  background: var(--line);
+}
+
+.avatar.a1 { background: repeating-linear-gradient(45deg, var(--avatar-1) 0 15%, var(--avatar-1-light) 15% 30%); }
+.avatar.a2 { background: radial-gradient(circle, var(--avatar-2-light) 0 28%, var(--avatar-2) 30%) 0 0 / 34% 34%; }
+.avatar.a3 { background: linear-gradient(135deg, var(--avatar-3) 50%, var(--avatar-3-light) 50%); }
+.avatar.a4 { background: radial-gradient(circle, var(--avatar-4-light) 0 30%, var(--avatar-4) 32%); }
+.avatar.a5 { background: radial-gradient(circle at 50% 115%, var(--avatar-5-light) 0 58%, var(--avatar-5) 60%); }
+.avatar.a6 { background: conic-gradient(var(--avatar-6) 25%, var(--avatar-6-light) 0 50%, var(--avatar-6) 0 75%, var(--avatar-6-light) 0) 0 0 / 50% 50%; }
+.avatar.a7 { background: conic-gradient(var(--avatar-7-light) 0 25%, var(--avatar-7) 0); }
+.avatar.a8 { background: radial-gradient(circle at 32% 32%, var(--avatar-8-light) 0 24%, var(--avatar-8) 26%); }
+
 /* Steps and a row of actions; the home page and the page of hanging a proof (hang.md) each set their own below. */
 .actions {
   display: flex;
@@ -1149,24 +1182,39 @@ body.home .card-phone .phone i {
   border-radius: 0 50% 50% 0;
 }
 
-body.home .card-phone .phone i + i {
-  left: 10px;
-  width: 16px;
-  height: 28px;
-  margin-top: -14px;
+body.home .card-phone .phone i {
+  left: 4px;
+  width: 9px;
+  height: 14px;
+  margin-top: -7px;
 }
 
-/* 2: the box with @alice in it, and a caret that does not blink. */
-body.home .field {
-  gap: 2px;
+body.home .card-phone .phone i + i {
+  left: 6px;
+  width: 13px;
+  height: 26px;
+  margin-top: -13px;
+}
+
+body.home .card-phone .phone i + i + i {
+  left: 8px;
+  width: 17px;
+  height: 38px;
+  margin-top: -19px;
+}
+
+/* 2: one whole box with @alice in it, and after it a caret that does not blink. */
+body.home .field .box {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 body.home .field .typed {
-  padding: 8px 4px 8px 14px;
-  border: 2px solid var(--ink);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-  background: var(--bg);
   font-family: var(--font-body);
   font-size: 18px;
   line-height: 1.3;
@@ -1175,13 +1223,9 @@ body.home .field .typed {
 }
 
 body.home .field .caret {
-  align-self: stretch;
-  width: 14px;
-  margin: 31px 0;
-  border: 2px solid var(--ink);
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-  background: linear-gradient(to right, var(--ink) 0 2px, var(--bg) 2px) no-repeat 0 50% / 100% 60%, var(--bg);
+  width: 2px;
+  height: 22px;
+  background: var(--ink);
 }
 
 /* 3: an avatar, @alice, and the link framed in raspberry red. */
@@ -1197,7 +1241,6 @@ body.home .holder .avatar {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--line);
   align-self: center;
 }
 
@@ -1260,13 +1303,12 @@ body.home .post {
   background: var(--bg);
 }
 
-/* Every avatar the same plain circle (design/DESIGN.md, 插圖). */
+/* Each avatar a circle of its own colour and pattern (.avatar, above). */
 body.home .post .avatar {
   flex: none;
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.home .op {
@@ -1294,15 +1336,37 @@ body.home .post .rest {
   color: var(--mute);
 }
 
-/* A comment: its avatar, a grey bar for its account, its words; beside three of them a small card with no words. The
+/* A comment, laid out as a thread's are: its avatar at the left, and beside it a grey bar for its account, its words
+   and a row of small outlines where a thread has its actions; beside three of them a small card with no words. The
    others are not drawn any other way (design/DESIGN.md, 插圖). */
 body.home .replies li {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 58px;
-  padding: 8px 0;
+  gap: 12px;
+  padding: 12px 0 10px;
   border-top: 1px solid var(--line);
+}
+
+body.home .replies .avatar {
+  align-self: start;
+  width: 32px;
+  height: 32px;
+}
+
+body.home .replies .acts {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+
+body.home .replies .acts svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--dot);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 body.home .replies li > div {
@@ -1312,9 +1376,9 @@ body.home .replies li > div {
 
 body.home .replies .who {
   display: block;
-  width: 48px;
-  height: 6px;
-  margin-bottom: 6px;
+  width: 64px;
+  height: 7px;
+  margin: 3px 0 7px;
   border-radius: 3px;
   background: var(--line);
 }
@@ -1471,14 +1535,37 @@ body.home .end .row .proof-card {
     height: 50px;
   }
 
+  body.home .card-phone .phone i {
+    left: 3px;
+    width: 6px;
+    height: 10px;
+    margin-top: -5px;
+  }
+
+  body.home .card-phone .phone i + i {
+    left: 4px;
+    width: 10px;
+    height: 20px;
+    margin-top: -10px;
+  }
+
+  body.home .card-phone .phone i + i + i {
+    left: 5px;
+    width: 14px;
+    height: 30px;
+    margin-top: -15px;
+  }
+
+  body.home .field .box {
+    padding: 6px 9px;
+  }
+
   body.home .field .typed {
-    padding: 6px 2px 6px 8px;
     font-size: 16px;
   }
 
   body.home .field .caret {
-    width: 8px;
-    margin: 22px 0;
+    height: 19px;
   }
 
   body.home .holder .link {
@@ -3306,7 +3393,6 @@ body.home .profile .avatar {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.check .profile .bio,
@@ -3822,7 +3908,6 @@ body.why-page .post .avatar {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.why-page .post .op {
@@ -3938,7 +4023,6 @@ body.why-page .thread .avatar {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--line);
 }
 
 body.why-page .thread .bar {
