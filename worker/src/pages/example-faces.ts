@@ -14,7 +14,7 @@ import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
 export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "island-gold" } as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
-export const COMMENT_FACES = ["island-ink", "bear-v", "deer"] as const;
+export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;
 
 /** The faces of the example cards, each ready to be drawn. */
 export interface ExampleFaces {

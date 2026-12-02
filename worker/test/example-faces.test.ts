@@ -27,7 +27,7 @@ function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual
   };
 }
 const names = (faces: readonly CardFace[]): string[] => faces.map((f) => f.name);
-const ALL = { plants: ["lily", "lily-night"], taiwan: ["island-ink", "island-gold"], animals: ["bear-v", "bear-walk", "deer"] };
+const ALL = { plants: ["lily", "lily-night"], taiwan: ["island-dark", "island-gold"], animals: ["bear-sit", "bear-walk", "deer-sand"] };
 
 describe("which face goes where", () => {
   test("the first screen's card has the default face; the three in the fan and the small cards beside comments have theirs, as home.md writes", () => {
@@ -35,18 +35,18 @@ describe("which face goes where", () => {
     assert.equal(faces.defaultFace.name, "lily");
     assert.deepEqual(faces.fan.front, pictureFaceOf(face("bear-walk")));
     assert.deepEqual(names([faces.fan.left, faces.fan.front, faces.fan.right]), [FAN_FACES.left, FAN_FACES.front, FAN_FACES.right]);
-    assert.deepEqual(names([0, 1, 2, 3, 4].map(faces.comment)), ["island-ink", "bear-v", "deer", "island-ink", "bear-v"]);
+    assert.deepEqual(names([0, 1, 2, 3, 4].map(faces.comment)), ["island-dark", "bear-sit", "deer-sand", "island-dark", "bear-sit"]);
     const written = copySection("home.md", "示意圖的卡面");
     for (const code of [...Object.values(FAN_FACES), ...COMMENT_FACES]) assert.ok(written.includes(`\`${code}\``), `home.md names ${code}`);
   });
 
   test("a face that is not listed, or no longer, is drawn as the default one; with no default, or one that is unlisted, as the one this site draws", () => {
-    const some = exampleFaces(listOf({ plants: ["lily", "lily-night"], animals: ["bear-v", "bear-walk"] }, { usual: "lily", gone: ["bear-walk"] }));
+    const some = exampleFaces(listOf({ plants: ["lily", "lily-night"], animals: ["bear-sit", "bear-walk"] }, { usual: "lily", gone: ["bear-walk"] }));
     assert.deepEqual(names([some.fan.left, some.fan.front, some.fan.right]), ["lily-night", "lily", "lily"]);
-    assert.deepEqual(names([0, 1, 2].map(some.comment)), ["lily", "bear-v", "lily"]);
-    const drawn = exampleFaces(listOf({ plants: ["lily"], animals: ["bear-v"] }, { usual: "lily", gone: ["lily"] }));
+    assert.deepEqual(names([0, 1, 2].map(some.comment)), ["lily", "bear-sit", "lily"]);
+    const drawn = exampleFaces(listOf({ plants: ["lily"], animals: ["bear-sit"] }, { usual: "lily", gone: ["lily"] }));
     assert.equal(drawn.defaultFace, ISLAND_FACE);
-    assert.deepEqual(names([drawn.fan.front, drawn.comment(0), drawn.comment(1)]), ["island", "island", "bear-v"]);
+    assert.deepEqual(names([drawn.fan.front, drawn.comment(0), drawn.comment(1)]), ["island", "island", "bear-sit"]);
     for (const nothing of [listOf({}), null]) {
       const faces = exampleFaces(nothing);
       for (const f of [faces.defaultFace, faces.fan.left, faces.fan.front, faces.fan.right, faces.comment(0), ...faces.endRow(13)]) assert.equal(f, ISLAND_FACE);
@@ -56,7 +56,7 @@ describe("which face goes where", () => {
 
   test("the row takes a listed face of each category in turn, from the card in the middle to the right, each once before any again, and no two neighbours are the same", () => {
     const all = exampleFaces(listOf(ALL, { usual: "lily" })).endRow(9);
-    assert.deepEqual(names(all), ["lily-night", "island-gold", "bear-walk", "deer", "lily", "island-ink", "bear-v", "lily-night", "island-gold"]);
+    assert.deepEqual(names(all), ["lily-night", "island-gold", "bear-walk", "deer-sand", "lily", "island-dark", "bear-sit", "lily-night", "island-gold"]);
     // An unlisted face has no turn, and one in two categories has one.
     assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"], b: ["x", "z"] }, { gone: ["y"] })).endRow(4)), ["x", "z", "x", "z"]);
     for (const categories of [ALL, { a: ["x", "y"], b: ["y", "x"] }, { a: ["x"], b: ["y"] }, { a: ["x", "y", "z"], b: ["z", "y", "x"] }]) {
@@ -94,7 +94,7 @@ describe("the home page and /why with the list's faces", () => {
   test("each place has its face, in the face's own colour of words and with its shade or none; a face that is not listed is the default one; the pages are kept by a cache as before", async () => {
     assert.equal(await worker.faces.setCategory("plants", "花", 1, []), "done");
     assert.equal(await worker.faces.setCategory("animals", "動物", 2, []), "done");
-    for (const [code, ink, shade, category] of [["lily", "dark", false, "plants"], ["lily-night", "light", true, "plants"], ["bear-walk", "dark", true, "animals"], ["bear-v", "light", true, "animals"]] as const) {
+    for (const [code, ink, shade, category] of [["lily", "dark", false, "plants"], ["lily-night", "light", true, "plants"], ["bear-walk", "dark", true, "animals"], ["bear-sit", "light", true, "animals"]] as const) {
       assert.equal((await worker.faces.list(fields(code, ink, shade), [category], ink === "dark" ? light : dark)).listed, true, code);
     }
     assert.equal(await worker.faces.setDefault("lily"), "done");
@@ -110,12 +110,12 @@ describe("the home page and /why with the list's faces", () => {
     assert.equal(inFan("front"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n<div class="shade"></div>\n`);
     assert.equal(inFan("right"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "island-gold is not listed: the default face, which has no shade");
     const by = new Map((await worker.faces.now()).faces.map((f) => [f.code, cardFace(pictureFaceOf(f)).text]));
-    assert.deepEqual(small(section(page, "reason")), [by.get("lily"), by.get("bear-v"), by.get("lily")], "island-ink and deer are not listed");
+    assert.deepEqual(small(section(page, "reason")), [by.get("lily"), by.get("bear-sit"), by.get("lily")], "island-dark and deer-sand are not listed");
     // Card 6 of the 13, the one in the middle, is the first of the order.
-    assert.deepEqual(small(section(page, "end")), Array.from({ length: 13 }, (_, i) => by.get(["lily", "bear-walk", "lily-night", "bear-v"][(i + 2) % 4]!)));
+    assert.deepEqual(small(section(page, "end")), Array.from({ length: 13 }, (_, i) => by.get(["lily", "bear-walk", "lily-night", "bear-sit"][(i + 2) % 4]!)));
     // /why has the same three, each comment its own in every thread.
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
-    assert.deepEqual(threads.map(small), [["lily"], ["lily", "lily", "bear-v"], ["lily", "bear-v", "lily", "bear-v", "lily"]].map((t) => t.map((code) => by.get(code))));
+    assert.deepEqual(threads.map(small), [["lily"], ["lily", "lily", "bear-sit"], ["lily", "bear-sit", "lily", "bear-sit", "lily"]].map((t) => t.map((code) => by.get(code))));
   });
 
   test("the part of a face a small card shows is a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
@@ -129,12 +129,12 @@ describe("the home page and /why with the list's faces", () => {
   });
 
   test("a face that is unlisted is no longer on the pages", async () => {
-    assert.equal(await worker.faces.unlist("bear-v"), "done");
-    // Two faces have the dark picture: with bear-v unlisted, every third card of the row has it, not every second.
+    assert.equal(await worker.faces.unlist("bear-sit"), "done");
+    // Two faces have the dark picture: with bear-sit unlisted, every third card of the row has it, not every second.
     const shown = small(section((await getPage(worker, "/")).page, "end")).map((card) => card.includes(sha256(dark)));
     assert.deepEqual(shown, Array.from({ length: 13 }, (_, i) => i % 3 === 2));
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
-    assert.ok(threads.every((t) => small(t).length > 0 && !t.includes(sha256(dark))), "bear-v is the default face there now");
+    assert.ok(threads.every((t) => small(t).length > 0 && !t.includes(sha256(dark))), "bear-sit is the default face there now");
   });
 
   test("when the list cannot be read, both pages are there, with the face this site draws", async () => {
