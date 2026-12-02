@@ -188,9 +188,9 @@ private val PICTURE_WIDTH = 320.dp
 private val CARD_IN_IMAGE = Rect(158f / 1200, 36f / 630, 1042f / 1200, 594f / 630)
 
 /**
- * The home page's picture (design/copy/home.md, "第一屏"): a Threads profile drawn as an example, the link under its bio
- * framed in ink, and two thin lines from the frame's ends down to the card's top corners. The card is the example the
- * server draws (raw/home_card.png). A screen reader is told one sentence for all of it.
+ * The home screen's picture (design/copy/app.md, "還沒有島民證明時"): a Threads profile drawn as an example, the link
+ * under its bio framed in ink, and two thin lines from the frame's ends down to the card's top corners. The card is the
+ * example the server draws (raw/home_card.png). A screen reader is told one sentence for all of it.
  */
 @Composable
 private fun HomePicture(a: Copy, domain: String) {
