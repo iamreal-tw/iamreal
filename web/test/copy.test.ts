@@ -53,7 +53,7 @@ const EXAMPLES: Record<string, string> = {
   short_id: "7K2Q9FM4XD",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
-  steps: "7",
+  steps: "8",
   domain: SITE_DOMAIN,
   // done.share_text: the card's ordinal.
   ordinal: "128",
