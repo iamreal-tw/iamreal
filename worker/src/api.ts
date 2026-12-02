@@ -43,7 +43,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { ballotVerifies, recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, type BallotAnswer, type BallotRefusal, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, faceThumbnailPath } from "./face-list.ts";
+import { type Face, POPULAR, count, faceThumbnailPath, popularOrder } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -581,25 +581,33 @@ const FACES_LIST_CACHE = "public, max-age=300";
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit and the path of its thumbnail on this site; the
- * categories, in the order they are shown, each with its faces in order; and
- * the faces of the row under "你的島民證明", in order (#736, 定了的, 20). An
- * unlisted face is in none of them, and a category with no listed face is
- * left out. The same for everyone, so a cache may keep it.
+ * name, its credit, the path of its thumbnail on this site and its count of
+ * the vote; the categories, in the order they are shown, each with its
+ * faces in order, "熱門" first; the faces of the row under "你的島民證明",
+ * in order (#736, 定了的, 20); and which month's counts these are, made on
+ * which date. An unlisted face is in none of them, and a category with no
+ * listed face is left out. The same for everyone, so a cache may keep it.
+ *
+ * The counts are the ones the proof log's object made last (proof-log.ts,
+ * `#dailyBallotCount`), once a day: "熱門" is in their order, and no other
+ * category, nor the row, reads them (#747, 定了的, 9).
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
-  const now = await askFaces(() => cardFacesOf(env).now());
+  const [now, counts] = await Promise.all([askFaces(() => cardFacesOf(env).now()), askProofLog(() => proofLogOf(env).ballotCounts())]);
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
+  const popular = { code: POPULAR.code, name: POPULAR.name, faces: popularOrder(listed, counts.votes, counts.monthBefore) };
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256) })),
-      categories: now.categories.map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) })).filter((c) => c.faces.length > 0),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), votes: count(counts.votes, f.code) })),
+      // A category of the maintainer's with the code of 熱門, made before the code was kept (faces.ts, setCategory), is left out.
+      categories: [popular, ...now.categories.filter((c) => c.code !== POPULAR.code).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }))].filter((c) => c.faces.length > 0),
       row: only(now.row),
+      vote: { month: counts.month, counted_on: counts.countedOn },
     },
   };
 }
