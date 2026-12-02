@@ -152,6 +152,15 @@ final class CardProofModel: ObservableObject {
     /// The app was opened from the reminder's notification: step 1, with
     /// its note on top until a card proof is done. A card proof under way
     /// is not dropped (a PIN may be in it): the note waits for step 1.
+    /// The island proof kept was forgotten, in the settings open over the home screen or step 8: what step 8 shows of
+    /// it (the account, the link) goes too, and the home screen comes up, as after 完成 (privacy.md: nothing of it is
+    /// left in the app). Over the home screen, its observer has redrawn it already.
+    func keptProofForgotten() {
+        guard finished != nil || hangingKept else { return }
+        reset()
+        screen = home()
+    }
+
     func openedFromReminder() {
         fromReminder = .asked
         if flow == nil || finished != nil {

@@ -874,8 +874,9 @@ final class ScreensTests: XCTestCase {
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
             site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
-        var started = 0
+        var started = 0, forgotten = 0
         pages.startCardProof = { started += 1 }
+        pages.keptProofForgotten = { forgotten += 1 }
         pages.openSettings()
         XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
         pages.changeKeptProof()
@@ -884,6 +885,7 @@ final class ScreensTests: XCTestCase {
         pages.openSettings()
         pages.forgetKeptProof()
         XCTAssertNil(store.proof)
+        XCTAssertEqual(forgotten, 1, "the card proof's screen told")
         XCTAssertNil(pages.settings.proof)
         pages.changeKeptProof()
         XCTAssertEqual(started, 1, "nothing kept: nothing to change")
