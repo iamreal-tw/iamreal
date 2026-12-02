@@ -109,6 +109,10 @@ final class KeptProofs {
     private let store: KeptProofStore
     private let backend: CardPageBackend?
     private(set) var proof: KeptProof?
+    /// The kept card's records dated today and the limit of a day, as
+    /// `card-page` last said them (the page of faces tells them before a
+    /// card is read, #736, 定了的, 23). In memory only; nil until it said.
+    private(set) var today: (proofs: Int, limit: Int)?
     private var observers: [() -> Void] = []
 
     init(store: KeptProofStore, backend: CardPageBackend?) {
@@ -132,6 +136,7 @@ final class KeptProofs {
     /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
     func forget() {
         store.forget()
+        today = nil
         keep(nil)
     }
 
@@ -197,6 +202,7 @@ final class KeptProofs {
             forget()
             return .gone
         }
+        today = Self.today(body, ordinal: card.ordinal)
         var now = kept
         now.account = card.account
         now.ordinal = card.ordinal
@@ -211,6 +217,16 @@ final class KeptProofs {
         guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return .failed }
         keep(now)
         return .kept
+    }
+
+    /// `proofs_today` of the card of `ordinal`, and `daily_limit`, in `card-page`'s answer; nil when either is not there.
+    static func today(_ body: Data, ordinal: Int) -> (proofs: Int, limit: Int)? {
+        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let limit = answer["daily_limit"] as? Int, limit > 0,
+              let card = (answer["cards"] as? [[String: Any]])?.first(where: { $0["ordinal"] as? Int == ordinal }),
+              let proofs = card["proofs_today"] as? Int, proofs >= 0
+        else { return nil }
+        return (proofs, limit)
     }
 
     /// One card of `card-page`'s answer.

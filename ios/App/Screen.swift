@@ -52,6 +52,11 @@ struct Screen: Equatable {
     /// it shows above the buttons and under them. Nil on every other screen.
     var home: Home?
 
+    /// "你的島民證明" and the page of faces (#736, 定了的, 19 to 23): the
+    /// card, its face's name and credit, and the faces to pick. Nil on
+    /// every other screen.
+    var faces: FacePicker?
+
     /// Step 4 after "改成別的帳號" or "修改帳號清單": another page under
     /// the same title as what the card declares. Nil for the others.
     var accountsMode: Screens.AccountsMode?
@@ -75,13 +80,14 @@ struct Screen: Equatable {
         case .kept: title = "kept"
         case nil: break
         }
+        if let faces { title = faces.title }
         return Page(step: step, inSteps: inSteps, title: title, accountsMode: accountsMode)
     }
 
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
     }
 }
 
@@ -151,6 +157,57 @@ struct HomeKept: Equatable {
 struct HomeRow: Equatable {
     var button: Button
     var value: String?
+}
+
+/// "你的島民證明" and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面):
+/// the same parts in two arrangements. The buttons at the bottom are the screen's.
+struct FacePicker: Equatable {
+    enum Kind: Equatable {
+        /// In the card proof, after the record: the card, a row of faces, 看全部.
+        case yours
+        /// The page of faces: the card fixed on top, the categories, the grid.
+        case page
+    }
+
+    var kind: Kind
+    var title: String
+    /// The card as the server drew it, with its face now or the one picked; none until it came.
+    var image: Data?
+    /// The card as drawn until the image came: the account, and the service's name over it.
+    var account: String
+    var name: String
+    /// The server is drawing the face picked.
+    var loading: Bool
+    /// The name and the credit of the face shown, one line; none for the face the server draws itself.
+    var caption: String?
+    /// Under the card: the face was not changed (app_faces.not_changed).
+    var notChanged: String?
+    /// "選一張卡面" and 看全部 above the row (yours); nil without a list.
+    var pick: String?
+    var all: Button?
+    /// In place of the row or the grid: the list could not be had.
+    var unavailable: String?
+    /// The categories as tabs (page), and which is chosen.
+    var categories: [Button]
+    var category: Int?
+    /// The faces of the row, or of the category chosen.
+    var tiles: [FaceTile]
+    /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
+    var above: String?
+
+    var texts: [String] {
+        [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
+            + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
+    }
+}
+
+/// One face to pick: its thumbnail, marked when it is the one shown.
+struct FaceTile: Equatable {
+    var code: String
+    var name: String
+    var thumbnail: Data?
+    var picked: Bool
+    var action: Action
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
@@ -448,6 +505,16 @@ enum Action: Equatable {
     case adjustReminder
     /// "一週後再提醒我", on step 1 opened from the notification.
     case snoozeReminder
+    /// A face picked: the card is shown with it, nothing is chosen yet.
+    case pickFace(String)
+    /// 看全部, and the home screen's 換一張卡面: the page of faces.
+    case allFaces
+    /// A category of the page of faces.
+    case faceCategory(String)
+    /// The page of faces' button: 用這一張 with a permit, 用自然人憑證確認後換上 without.
+    case useFace
+    /// 下一步 of 你的島民證明: the face picked is chosen, then on.
+    case afterYours
     /// 回報問題 under why a step stopped: the feedback in the app, with the
     /// server's request ID, if there was one, as the first line of its text.
     case report(String?)

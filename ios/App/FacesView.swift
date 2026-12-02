@@ -1,0 +1,181 @@
+import SwiftUI
+import UIKit
+
+/// The parts of "你的島民證明" and the page of faces (FacePicker): the card
+/// as the server drew it, the faces to pick. What a part does is `perform`'s.
+enum FacesView {
+    /// A thumbnail's shape: the card's, 85.6 : 54 (design/DESIGN.md, 島民證明卡).
+    static let cardAspect: CGFloat = 85.6 / 54
+
+    /// The card: the server's image, or until it came one drawn with the
+    /// mark, the service's name and the account; a spinner over it while
+    /// the face picked is being drawn.
+    struct Card: View {
+        let faces: FacePicker
+
+        var body: some View {
+            Group {
+                if let image = faces.image, let picture = UIImage(data: image) {
+                    Image(uiImage: picture).resizable().scaledToFit()
+                } else {
+                    drawn
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if faces.loading {
+                    ProgressView().progressViewStyle(.circular).tint(Theme.ink.color)
+                        .padding(12)
+                        .background(Theme.bg.color.opacity(0.85))
+                        .clipShape(Circle())
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(faces.caption.map { "\(faces.account)，\($0)" } ?? faces.account)
+        }
+
+        private var drawn: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Mark().frame(width: 26, height: 26)
+                    Text(faces.name).font(Theme.display(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                }
+                Spacer(minLength: 0)
+                // The account in the system's typeface: the headings' is a subset of the copy's words.
+                Text(faces.account).font(Theme.body(Theme.sizeHeading, Theme.weightAccount)).foregroundColor(Theme.ink.color)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .aspectRatio(1200 / 630, contentMode: .fit)
+            .background(Theme.soft.color)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+        }
+    }
+
+    /// The face's name and credit under the card, and that the face was not changed.
+    struct Caption: View {
+        let faces: FacePicker
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                if let caption = faces.caption {
+                    Text(caption).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let notChanged = faces.notChanged {
+                    Text(notChanged).font(Theme.body(Theme.sizeSmall, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        }
+    }
+
+    /// One face: its thumbnail, framed in ink when it is the one shown, its name under it.
+    struct Tile: View {
+        let tile: FaceTile
+        var perform: (Action) -> Void
+
+        var body: some View {
+            SwiftUI.Button { perform(tile.action) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack {
+                        Theme.soft.color
+                        if let data = tile.thumbnail, let picture = UIImage(data: data) {
+                            Image(uiImage: picture).resizable().scaledToFill()
+                        }
+                    }
+                    .aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
+                    Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tile.name)
+            .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
+        }
+    }
+
+    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways.
+    struct Row: View {
+        let faces: FacePicker
+        var perform: (Action) -> Void
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                if let pick = faces.pick {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(pick).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        Spacer()
+                        if let all = faces.all {
+                            SwiftUI.Button { perform(all.action) } label: {
+                                Text(all.label).font(Theme.body(Theme.sizeBody)).underline().foregroundColor(Theme.ink.color)
+                                    .frame(minHeight: Theme.minTarget.value)
+                            }
+                        }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform).frame(width: 120) }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                if let unavailable = faces.unavailable {
+                    Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.top, 28)
+        }
+    }
+
+    /// The page's categories, as tabs scrolled sideways, the one chosen in ink.
+    struct Tabs: View {
+        let faces: FacePicker
+        var perform: (Action) -> Void
+
+        var body: some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(faces.categories.enumerated()), id: \.offset) { index, category in
+                        let chosen = index == faces.category
+                        SwiftUI.Button { perform(category.action) } label: {
+                            Text(category.label)
+                                .font(Theme.body(Theme.sizeSmall, chosen ? Theme.weightHeading : Theme.weightBody))
+                                .foregroundColor(chosen ? Theme.bg.color : Theme.ink.color)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: Theme.minTarget.value)
+                                .background(chosen ? Theme.ink.color : Theme.bg.color)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(Theme.ink.color, lineWidth: 1))
+                        }
+                        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    /// The page's faces of the category chosen, two to a line.
+    struct Grid: View {
+        let faces: FacePicker
+        var perform: (Action) -> Void
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 16) {
+                if let unavailable = faces.unavailable {
+                    Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 16) {
+                    ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
+                }
+            }
+        }
+    }
+}

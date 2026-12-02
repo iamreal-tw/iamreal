@@ -36,7 +36,8 @@ final class DoneScreenTests: XCTestCase {
             }
             let expected = Flow.Answer(
                 seq: result["seq"] as? Int, recordHash: result["record_hash"] as? String, ordinal: result["ordinal"] as? Int,
-                cardImageVersion: result["card_image_version"] as? String, kinds: kinds, mismatches: try XCTUnwrap(result["mismatches"] as? [String]))
+                cardImageVersion: result["card_image_version"] as? String, facePermit: result["face_permit"] as? String,
+                kinds: kinds, mismatches: try XCTUnwrap(result["mismatches"] as? [String]))
             XCTAssertEqual(Flow.Answer.read(body, rows: rows), expected, name)
         }
     }

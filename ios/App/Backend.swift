@@ -286,6 +286,20 @@ struct HTTPBackend: Backend, FeedbackBackend {
         return data
     }
 
+    /// A `GET` of the site answered 200: the body.
+    func get(_ url: URL) async throws -> Data {
+        let (data, response) = try await send(URLRequest(url: url))
+        guard response.statusCode == 200 else {
+            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: Self.requestID(response), status: response.statusCode)
+        }
+        return data
+    }
+
+    /// A `POST` of `body`, JSON, to the site's `path`, answered 200: the body.
+    func post(_ path: String, _ body: Data) async throws -> Data {
+        try await api("POST", path, body: body, expecting: 200)
+    }
+
     private func file(_ path: String) async throws -> Data {
         let (data, response) = try await send(URLRequest(url: publicFiles.appendingPathComponent(path)))
         guard response.statusCode == 200 else {
@@ -336,11 +350,7 @@ extension HTTPBackend: CardPageBackend {
 
     func cardImage(shortID: String, ordinal: Int) async throws -> Data {
         let body = try JSONSerialization.data(withJSONObject: ["short_id": shortID, "ordinal": ordinal] as [String: Any])
-        let image = try await api("POST", "api/v1/card-image", body: body, expecting: 200)
         // A PNG, or nothing is kept.
-        guard image.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
-            throw BackendFailure(code: "malformed_response", requestID: nil)
-        }
-        return image
+        return try Self.png(try await api("POST", "api/v1/card-image", body: body, expecting: 200))
     }
 }
