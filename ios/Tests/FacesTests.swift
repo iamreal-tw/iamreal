@@ -202,6 +202,10 @@ final class FacesTests: XCTestCase {
     final class Faces: FaceBackend {
         var asked: [String] = []
         var list = FacesTests.listBody
+        /// A preview asked for waits until `held` is resumed.
+        var holdsPreviews = false
+        var held: CheckedContinuation<Void, Never>?
+        var previewsAnswered = 0
 
         func faces() async throws -> Data {
             asked.append("faces")
@@ -215,6 +219,8 @@ final class FacesTests: XCTestCase {
 
         func facePreview(shortID: String, face: String) async throws -> Data {
             asked.append("face-preview \(shortID) \(face)")
+            if holdsPreviews { await withCheckedContinuation { held = $0 } }
+            previewsAnswered += 1
             return Data(face.utf8)
         }
 
@@ -298,6 +304,26 @@ final class FacesTests: XCTestCase {
         model.perform(.back)
         XCTAssertNotNil(model.screen.home)
         XCTAssertNil(model.screen.faces)
+        XCTAssertFalse(model.holdsFacePreviews)
+    }
+
+    /// 上一步 before the server has drawn the preview: the home screen, and the picture that comes late is not kept
+    /// either. Once the island proof is forgotten, nothing of it is left in the app (privacy.md).
+    func testAPreviewThatComesAfterThePageIsLeftIsNotKept() async throws {
+        let faces = Faces()
+        faces.holdsPreviews = true
+        let model = model(faces, Pages(proofsToday: 1))
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        model.perform(.pickFace("glass-white"))
+        try await until("the preview asked for") { faces.held != nil }
+        model.perform(.back)
+        XCTAssertNotNil(model.screen.home)
+        faces.held?.resume()
+        try await until("the preview answered") { faces.previewsAnswered == 1 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(model.holdsFacePreviews)
+        XCTAssertNotNil(model.screen.home)
     }
 
     func testFromTheHomeScreenAtTheLimitThePageSaysTomorrow() async throws {

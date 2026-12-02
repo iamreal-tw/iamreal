@@ -147,6 +147,8 @@ final class CardProofModel: ObservableObject {
     /// The face picked, other than the card's, and the card drawn with each face picked, as the server drew it.
     private var picked: String?
     private var previews: [String: Data] = [:]
+    /// For the tests: nothing of the card is left once the page opened from the home screen is.
+    var holdsFacePreviews: Bool { !previews.isEmpty }
     /// Choosing the face picked did not go through.
     private var notChanged = false
     /// It did not because the permit was not taken: choosing again takes a card proof.
