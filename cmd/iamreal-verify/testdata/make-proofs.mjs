@@ -9,13 +9,11 @@
 // <work dir>/output.json (per record: the root of its tree, built here with
 // the reference tree of circuits/, the declaration code computed here from
 // the scope string, the record's accounts and its challenge, and the
-// nullifier) and <work dir>/record-<n>.proof. A record with a `face` is a
-// ballot (generate-ballots.go): its code, still under declaration_code in
-// the output, is the ballot code of the scope string, the face and the
-// challenge. A record with `like` true is a like (like-proofs/generate.go):
-// its code is the like code of the scope string and the challenge. A record
-// with a `scope` of its own signs that scope string, not the input's: each
-// card face has its own like scope.
+// nullifier) and <work dir>/record-<n>.proof. A record with `like` true is
+// a like (generate-likes.go, like-proofs/generate.go): its code, still under
+// declaration_code in the output, is the like code of the scope string and
+// the challenge. A record with a `scope` of its own signs that scope string,
+// not the input's: each card face has its own like scope.
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
 // circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
@@ -77,17 +75,9 @@ function declarationCode({ scopeString, accounts, challenge }) {
   return codeOf("D", ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge]);
 }
 
-// The ballot code of spec/ballot.md: the version tag, the vote scope
-// string, the face ID and the challenge. A record of the input with a
-// `face` is a ballot: its scope is a vote scope string and the card signs
-// the ballot code in place of a declaration code.
-function ballotCode({ scopeString, face, challenge }) {
-  return codeOf("V", ["iamreal-ballot-v1", scopeString, face, challenge]);
-}
-
-// The like code of spec/like.md: the version tag, the like scope string and
-// the challenge. A record of the input with `like` is a like: its scope is
-// a like scope string and the card signs the like code in place of a
+// The like code of spec/like.md: the version tag, the like scope string
+// and the challenge. A record of the input with `like` set is a like: the
+// card signs its like scope string and the like code in place of a
 // declaration code.
 function likeCode({ scopeString, challenge }) {
   return codeOf("L", ["iamreal-like-v1", scopeString, challenge]);
@@ -127,9 +117,7 @@ for (const [i, r] of input.records.entries()) {
   const scopeString = r.scope ?? input.scope;
   const code = r.like === true
     ? likeCode({ scopeString, challenge: r.challenge })
-    : r.face !== undefined
-      ? ballotCode({ scopeString, face: r.face, challenge: r.challenge })
-      : declarationCode({ scopeString, accounts: r.accounts, challenge: r.challenge });
+    : declarationCode({ scopeString, accounts: r.accounts, challenge: r.challenge });
   const inputs = noirCardProofInputs({
     chain: chainCase({ ca: issuers[r.issuer], tbs, currentTime: currentTime(r.challenge), smt }),
     key, scope: Buffer.from(scopeString, "ascii"), code,
