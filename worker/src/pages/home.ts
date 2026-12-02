@@ -126,7 +126,7 @@ ${AGAIN}
 <p class="more"><a href="/proof-log">看大家的島民證明</a></p>
 </div>
 <figure class="fan">
-<figcaption class="sr">三張示意的島民證明卡疊成扇形，卡上的帳號是 @alice、@bob 和 @carol.tw。</figcaption>
+<figcaption class="sr">一疊示意的島民證明卡，最上面三張的帳號是 @bob、@carol.tw 和 @alice。</figcaption>
 <div class="stack">
 <div class="cards" aria-hidden="true">
 ${DECK.map((c, i) => html`<div${"at" in c ? html` class="${c.at}"` : html``}>
