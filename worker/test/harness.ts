@@ -624,9 +624,9 @@ function decoded(answer: WorkerAnswer): Buffer {
  * cannot be told not to keep connections, and miniflare drops a `Connection` header a request is sent with.
  *
  * The Worker gets what `server.fetch` sent it: the URL in `MF-Original-URL`, the headers undici's fetch adds. A body
- * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is
- * thrown here, as miniflare does; a redirect to the same origin is followed as fetch follows one, and one to another
- * origin, which would leave the local workerd, is thrown.
+ * workerd encoded comes back decoded, its encoding in `MF-Content-Encoding`; an exception the Worker did not catch is a
+ * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
+ * local workerd, is an error.
  */
 async function toWorker(entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
   const first = new Request(new URL(input, entry), init);
@@ -658,9 +658,6 @@ async function toWorker(entry: URL, input: string, init: RequestInit = {}): Prom
     if (encoding !== null) {
       answer.headers.delete("content-encoding");
       answer.headers.set("mf-content-encoding", encoding);
-    }
-    if (answer.status === 500 && answer.headers.has("mf-experimental-error-stack")) {
-      throw new Error(`${method} ${target.href}: the Worker threw\n${bytes.toString("utf8") || (answer.headers.get("mf-experimental-error-stack-payload") ?? "")}`);
     }
     const location = answer.headers.get("location");
     if (first.redirect !== "manual" && [301, 302, 303, 307, 308].includes(answer.status) && location !== null) {
