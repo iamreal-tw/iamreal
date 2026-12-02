@@ -87,7 +87,7 @@ export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces):
 <p class="drawing-title">Threads 個人檔案（示意）</p>
 ${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
 </div>
-${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal }, { face: faces.usual })}
+${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal }, { face: faces.defaultFace })}
 </div>
 </figure>
 <div class="intro">
@@ -206,7 +206,7 @@ ${AGAIN}
 <figure class="row">
 <figcaption class="sr">一整排示意的島民證明卡。</figcaption>
 <div class="cards" aria-hidden="true">
-${faces.row(ROW_CARDS).map(cardFace)}
+${faces.endRow(ROW_CARDS).map(cardFace)}
 </div>
 </figure>
 </section>`;

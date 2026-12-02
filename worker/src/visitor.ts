@@ -48,9 +48,11 @@
 // Worker has no binding to read those files by.
 //
 // Every page takes GET and HEAD only and sets no cookie. A page is made from
-// the request's method and path, and the query of /proof-log. Nothing is written for a request that is answered; when
-// the back end itself fails, one line says which kind of page and where,
-// never the short ID, the account or anything else of the address.
+// the request's method and path, and the query of /proof-log. Nothing is
+// written for a request that is answered, but one line when / or /why is
+// answered without the list of faces (`facesOfExamples`); when the back end
+// itself fails, one line says which kind of page and where, never the short
+// ID, the account or anything else of the address.
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { CARD_IMAGE_CACHE, EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";

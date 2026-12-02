@@ -117,7 +117,7 @@ const drawSmall: Draw = (layer) => {
 /** The layers' names, as the artist's tool lists them. */
 export const NAMES = {
   guide: "示意（交稿前關掉）",
-  small: "沒有字的小卡畫的那一塊",
+  small: "沒有字的小卡顯示的範圍",
   corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL.radius} mm）`,
   words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
   gradient: { ink: "字後面的漸層（墨色字）", white: "字後面的漸層（白色字）" },

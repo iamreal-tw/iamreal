@@ -32,7 +32,7 @@ const ALL = { plants: ["lily", "lily-night"], taiwan: ["island-ink", "island-gol
 describe("which face goes where", () => {
   test("the first screen's card has the default face; the three in the fan and the small cards beside comments have theirs, as home.md writes", () => {
     const faces = exampleFaces(listOf(ALL, { usual: "lily" }));
-    assert.equal(faces.usual.name, "lily");
+    assert.equal(faces.defaultFace.name, "lily");
     assert.deepEqual(faces.fan.front, pictureFaceOf(face("bear-side")));
     assert.deepEqual(names([faces.fan.left, faces.fan.front, faces.fan.right]), [FAN_FACES.left, FAN_FACES.front, FAN_FACES.right]);
     assert.deepEqual(names([0, 1, 2, 3, 4].map(faces.comment)), ["island-ink", "bear-v", "deer", "island-ink", "bear-v"]);
@@ -45,28 +45,28 @@ describe("which face goes where", () => {
     assert.deepEqual(names([some.fan.left, some.fan.front, some.fan.right]), ["lily-night", "lily", "lily"]);
     assert.deepEqual(names([0, 1, 2].map(some.comment)), ["lily", "bear-v", "lily"]);
     const drawn = exampleFaces(listOf({ plants: ["lily"], animals: ["bear-v"] }, { usual: "lily", gone: ["lily"] }));
-    assert.equal(drawn.usual, ISLAND_FACE);
+    assert.equal(drawn.defaultFace, ISLAND_FACE);
     assert.deepEqual(names([drawn.fan.front, drawn.comment(0), drawn.comment(1)]), ["island", "island", "bear-v"]);
     for (const nothing of [listOf({}), null]) {
       const faces = exampleFaces(nothing);
-      for (const f of [faces.usual, faces.fan.left, faces.fan.front, faces.fan.right, faces.comment(0), ...faces.row(13)]) assert.equal(f, ISLAND_FACE);
-      assert.equal(faces.row(13).length, 13);
+      for (const f of [faces.defaultFace, faces.fan.left, faces.fan.front, faces.fan.right, faces.comment(0), ...faces.endRow(13)]) assert.equal(f, ISLAND_FACE);
+      assert.equal(faces.endRow(13).length, 13);
     }
   });
 
-  test("the row takes a listed face of each category in turn, each once before any again, and no two neighbours are the same", () => {
-    const all = exampleFaces(listOf(ALL, { usual: "lily" })).row(9);
-    assert.deepEqual(names(all), ["lily", "island-ink", "bear-v", "lily-night", "island-gold", "bear-side", "deer", "lily", "island-ink"]);
+  test("the row takes a listed face of each category in turn, from the card in the middle to the right, each once before any again, and no two neighbours are the same", () => {
+    const all = exampleFaces(listOf(ALL, { usual: "lily" })).endRow(9);
+    assert.deepEqual(names(all), ["lily-night", "island-gold", "bear-side", "deer", "lily", "island-ink", "bear-v", "lily-night", "island-gold"]);
     // An unlisted face has no turn, and one in two categories has one.
-    assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"], b: ["x", "z"] }, { gone: ["y"] })).row(4)), ["x", "z", "x", "z"]);
+    assert.deepEqual(names(exampleFaces(listOf({ a: ["x", "y"], b: ["x", "z"] }, { gone: ["y"] })).endRow(4)), ["x", "z", "x", "z"]);
     // One in no category is listed all the same: after the others.
     const alone = listOf({ a: ["x", "y"] });
-    assert.deepEqual(names(exampleFaces({ ...alone, categories: [{ ...alone.categories[0]!, faces: ["y"] }] }).row(3)), ["y", "x", "y"]);
+    assert.deepEqual(names(exampleFaces({ ...alone, categories: [{ ...alone.categories[0]!, faces: ["y"] }] }).endRow(3)), ["x", "y", "x"]);
     for (const categories of [ALL, { a: ["x", "y"], b: ["y", "x"] }, { a: ["x"], b: ["y"] }, { a: ["x", "y", "z"], b: ["z", "y", "x"] }]) {
-      const row = names(exampleFaces(listOf(categories)).row(13));
+      const row = names(exampleFaces(listOf(categories)).endRow(13));
       assert.ok(row.every((name, i) => i === 0 || name !== row[i - 1]), row.join(" "));
     }
-    assert.deepEqual(names(exampleFaces(listOf({ a: ["x"] })).row(3)), ["x", "x", "x"], "one face is all there is");
+    assert.deepEqual(names(exampleFaces(listOf({ a: ["x"] })).endRow(3)), ["x", "x", "x"], "one face is all there is");
   });
 });
 
@@ -114,7 +114,8 @@ describe("the home page and /why with the list's faces", () => {
     assert.equal(inFan("right"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "island-gold is not listed: the default face, which has no shade");
     const by = new Map((await worker.faces.now()).faces.map((f) => [f.code, cardFace(pictureFaceOf(f)).text]));
     assert.deepEqual(small(section(page, "reason")), [by.get("lily"), by.get("bear-v"), by.get("lily")], "island-ink and deer are not listed");
-    assert.deepEqual(small(section(page, "end")), Array.from({ length: 13 }, (_, i) => by.get(["lily", "bear-side", "lily-night", "bear-v"][i % 4]!)));
+    // Card 6 of the 13, the one in the middle, is the first of the order.
+    assert.deepEqual(small(section(page, "end")), Array.from({ length: 13 }, (_, i) => by.get(["lily", "bear-side", "lily-night", "bear-v"][(i + 2) % 4]!)));
     // /why has the same three, each comment its own in every thread.
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
     assert.deepEqual(threads.map(small), [["lily"], ["lily", "lily", "bear-v"], ["lily", "bear-v", "lily", "bear-v", "lily"]].map((t) => t.map((code) => by.get(code))));

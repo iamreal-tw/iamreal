@@ -11,7 +11,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath } from "../face-list.ts";
+import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath } from "../face-list.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -208,7 +208,7 @@ export function claimSentence(account: string): string {
 const facePicture = (path: string, lazy: boolean): Html => html`<img class="face"${lazy ? new Html(' loading="lazy"') : new Html("")} src="${path}" alt="">`;
 
 /** A face that is a drawing, or the part of it from (x, y). */
-const faceDrawing = (face: DrawnFace, { x, y, width, height }: { x: number; y: number; width: number; height: number }): Html =>
+const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =>
   html`<svg class="face" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */

@@ -32,15 +32,25 @@ export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FAC
 export const THUMBNAIL_WIDTH = 360;
 export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
+/** A part of a face, in the units a face is drawn in (pages/proof-card.ts, CARD_VIEW: 856 by 540). */
+export interface FacePart {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
  * The part of a face a small card with no words is drawn with
- * (design/DESIGN.md, 沒有字的小卡), in the units a face is drawn in
- * (pages/proof-card.ts, CARD_VIEW: 856 by 540): where a face has room for
- * its subject, under the two lines at the top right and above the line a
- * long account is written on. In the card's proportions, so a small card is
- * one too.
+ * (design/DESIGN.md, 沒有字的小卡): where a face has room for its subject,
+ * under the two lines at the top right and above the line a long account is
+ * written on. In the card's proportions, so a small card is one too.
+ *
+ * Its pictures are kept by browsers for a year (FACE_CACHE): with another
+ * part, or another SMALL_WIDTH, change their path too (`faceSmallPath` and
+ * visitor.ts, FACE_SMALL).
  */
-export const SMALL_PART = { x: 365, y: 126, width: 491, height: 310 } as const;
+export const SMALL_PART: FacePart = { x: 365, y: 126, width: 491, height: 310 };
 
 /** The width of the picture of that part: twice the widest a page shows a small card (220, the row at the end of the home page). */
 export const SMALL_WIDTH = 440;
@@ -58,7 +68,7 @@ export const FACE_IMAGE_DIR = "/face-img/";
 /** The path on this site of the thumbnail of the face whose picture has this SHA-256 (visitor.ts); drawn when it is asked for, never stored. */
 export const faceThumbnailPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.${THUMBNAIL_WIDTH}.png`;
 
-/** The path on this site of the part of a face a small card shows (SMALL_PART), by the SHA-256 of its picture; drawn when it is asked for, never stored. What is at a path never changes, so a change of SMALL_PART needs another path. */
+/** The path on this site of the part of a face a small card shows (SMALL_PART), by the SHA-256 of its picture; drawn when it is asked for, never stored. */
 export const faceSmallPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.small.png`;
 
 /** The data bucket's key of a picture as it was uploaded (docs/api/card-proof.md, "Public files"). */

@@ -19,12 +19,12 @@ export const COMMENT_FACES = ["island-ink", "bear-v", "deer"] as const;
 /** The faces of the example cards, each ready to be drawn. */
 export interface ExampleFaces {
   /** The default face: the first screen's card. */
-  readonly usual: CardFace;
+  readonly defaultFace: CardFace;
   readonly fan: Readonly<Record<keyof typeof FAN_FACES, CardFace>>;
-  /** The small card beside a comment, by its turn: the fourth has the first's face again. */
+  /** The small card beside a comment, by a number of the caller's that stays the comment's own (its place among those with a card, or in its thread): 3 has the face of 0 again. */
   comment(turn: number): CardFace;
-  /** The row at the end: `count` cards, no two neighbours with the same face (unless there is one face only). */
-  row(count: number): CardFace[];
+  /** The row at the end of the home page: `count` cards, no two neighbours with the same face (unless there is one face only). Not the list's own `row`, which is the app's. */
+  endRow(count: number): CardFace[];
 }
 
 /**
@@ -32,22 +32,25 @@ export interface ExampleFaces {
  * that could not be read, which is as an empty one.
  *
  * The row takes one face of each category in turn, then the next of each:
- * the faces of a category look alike, and in this order neighbours do not.
+ * the faces of a category look alike, and in this order they are apart as
+ * long as another category has any left.
  * The order of the categories and of the faces in each is the maintainer's
- * (src/faces.ts). Past the last face it begins again.
+ * (src/faces.ts). Past the last face it begins again. The row is wider than
+ * a screen and in its middle, so the card in the middle is the first of the
+ * order, the next ones are right of it, and the last ones left of it.
  */
 export function exampleFaces(now: FacesNow | null): ExampleFaces {
   const listed = new Map((now?.faces ?? []).filter((f) => f.unlistedAt === null).map((f) => [f.code, pictureFaceOf(f)]));
-  const usual = listed.get(now?.defaultFace ?? "") ?? ISLAND_FACE;
-  const of = (code: string): CardFace => listed.get(code) ?? usual;
+  const defaultFace = listed.get(now?.defaultFace ?? "") ?? ISLAND_FACE;
+  const of = (code: string): CardFace => listed.get(code) ?? defaultFace;
   const categories = (now?.categories ?? []).map((c) => c.faces.filter((code) => listed.has(code)));
   const turns = Math.max(0, ...categories.map((faces) => faces.length));
   // A face in two categories has its first turn only; one in none has its turn after the others.
   const order = [...new Set([...Array.from({ length: turns }, (_, i) => categories.flatMap((faces) => faces.slice(i, i + 1))).flat(), ...listed.keys()])];
   return {
-    usual,
+    defaultFace,
     fan: { left: of(FAN_FACES.left), front: of(FAN_FACES.front), right: of(FAN_FACES.right) },
     comment: (turn) => of(COMMENT_FACES[turn % COMMENT_FACES.length]!),
-    row: (count) => Array.from({ length: count }, (_, i) => (order.length === 0 ? usual : of(order[i % order.length]!))),
+    endRow: (count) => Array.from({ length: count }, (_, i) => (order.length === 0 ? defaultFace : of(order.at((i - Math.floor(count / 2)) % order.length)!))),
   };
 }
