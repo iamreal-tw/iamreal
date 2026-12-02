@@ -52,6 +52,7 @@ final class CardProofTests: XCTestCase {
         document = try CopyDocument.load()
         // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
         values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物"]
+        // 熱門, the category the server makes first, is a value of the document's own (card-proof.md, 卡面).
     }
 
     // The four kinds, one card ------------------------------------------------------
@@ -476,17 +477,20 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(facesAsked.contains { $0.hasPrefix("card-face") })
         await Snapshot.save(model, as: "yours")
 
-        // 看全部: the page, the card on top, the first category; the second, then back.
+        // 看全部: the page, the card on top, the server's categories, 熱門 first and chosen (no votes: the face
+        // listed last first); the second, picked there, then back: what was picked is let go.
         try await press("看全部", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .page)
-        XCTAssertEqual(model.screen.faces?.categories.map(\.label), ["第一類", "第二類"])
-        XCTAssertEqual(model.screen.faces?.tiles.map(\.name), ["測試卡面甲"])
+        XCTAssertEqual(model.screen.faces?.categories.map(\.label), ["熱門", "第一類", "第二類"])
+        XCTAssertEqual(model.screen.faces?.tiles.map(\.name), ["測試卡面乙", "測試卡面甲"])
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "用這一張"])
         try await press("第二類", in: model)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.name), ["測試卡面乙"])
         await Snapshot.save(model, as: "faces")
+        try await press("測試卡面乙", in: model)
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .yours)
+        XCTAssertEqual(model.screen.faces?.tiles.map(\.picked), [false, false], "the default face shown, nothing picked")
 
         // Picked: the card the server drew with it, its name under it; nothing chosen yet.
         try await press("測試卡面甲", in: model)
@@ -556,6 +560,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.taps.count, tapsBefore)
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, choices, "no permit: nothing chosen")
         try await press("上一步", in: model)
+        try await press("測試卡面甲", in: model)
+        try await until("the preview") { model.screen.faces?.loading == false }
         try await press("下一步", in: model)
         XCTAssertEqual(model.screen.faces?.expired, "要換卡面，請再用自然人憑證確認一次。")
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "the card as it was")

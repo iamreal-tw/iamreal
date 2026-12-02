@@ -724,13 +724,14 @@ final class CardProofModel: ObservableObject {
     }
 
     private func back() {
-        // The page of faces: 你的島民證明 again, or the home screen it was opened from.
+        // The page of faces: 你的島民證明 again, or the home screen it was opened from; what was
+        // picked is let go, the card is its face now (card-proof.md, 你的島民證明和卡面, as the web's).
         if facesPage {
             guard !choosing else { return }
             facesPage = false
+            picked = nil
             if facesFromHome {
                 facesFromHome = false
-                picked = nil
                 screen = before()
             } else {
                 redraw()
