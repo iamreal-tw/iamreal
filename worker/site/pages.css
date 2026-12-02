@@ -499,7 +499,7 @@ iframe.threads-profile {
 
 /* The proof log page (proof-log-page.md) --------------------------------------------- */
 
-/* As wide as the site, its edges the navigation bar's (.top .bar). On a desktop the title, the numbers and the sentence above the list on the left, the lookup box at the right of the title; on a phone everything in the page's order, the lookup box right after the title. */
+/* As wide as the site, its edges the navigation bar's (.top .bar). On a desktop the title, the numbers and the sentence below them on the left, the lookup box at the right of the title; on a phone everything in the page's order, the lookup box right after the title. */
 body.proof_log main {
   max-width: calc(var(--max-width) + 2 * var(--gutter));
   padding: 0 calc(2 * var(--gutter)) 72px;
@@ -672,9 +672,9 @@ body.proof_log .more {
   margin: 20px 0 0;
 }
 
-/* The two links, a line of their own below the numbers and the sentence under them, before the list. */
-body.proof_log .numbers .download {
-  margin: 16px 0 0;
+/* The two links, a line of their own below the list and 更多. */
+body.proof_log .download {
+  margin: 32px 0 0;
 }
 
 body.proof_log .download a + a {
