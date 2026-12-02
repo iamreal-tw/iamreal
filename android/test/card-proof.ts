@@ -2148,9 +2148,10 @@ async function facesFromHome(shortId: string): Promise<void> {
     const s = wholeScreen();
     shows(s, "the page of faces from the home screen", [say("faces.page_title"), say("app_faces.confirm_first"), say("app_faces.use_after_check")]);
     check(!s.includes(say("faces.use")) && !s.includes(app("settings.open")), "the page of faces without a permit: no 用這一張, no 設定");
-    // 熱門 first when the server makes it (docs/api/card-proof.md, `faces`), then the maintainer's, in their order.
-    const tabs = categoryTabs().map((n) => n.description).filter((t) => t !== "熱門");
-    check(JSON.stringify(tabs) === JSON.stringify([FACES.dark.categoryName, FACES.light.categoryName]), `the page of faces: the categories in the server's order: ${JSON.stringify(categoryTabs().map((n) => n.description))}`);
+    // Which categories there are, and their order, is the server's to say (docs/api/card-proof.md, `faces`): as it answers.
+    const listed = (JSON.parse((await toBackend("GET", "/api/v1/faces")).text) as { categories: { name: string }[] }).categories.map((c) => c.name);
+    const tabs = categoryTabs().map((n) => n.description);
+    check([FACES.dark, FACES.light].every((f) => listed.includes(f.categoryName)) && JSON.stringify(tabs) === JSON.stringify(listed), `the page of faces: the categories in the server's order: ${JSON.stringify(tabs)}`);
     check(!find((n) => n.text === say("app_faces.use_after_check"), "the button").enabled, "the page of faces: nothing picked, the button cannot be pressed");
   }
   check(pages() === before + 1, `the page of faces asked card-page once, for the day's records (${pages() - before})`);

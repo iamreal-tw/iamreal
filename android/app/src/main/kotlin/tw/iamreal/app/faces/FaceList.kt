@@ -21,7 +21,8 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
     fun face(code: String): Face? = faces.firstOrNull { it.code == code }
 
     companion object {
-        private val CODE = Regex("[a-z0-9-]{1,40}")
+        /** A face ID (spec/scope.md, "Face ID"). */
+        private val CODE = Regex("[a-z0-9](?:[a-z0-9-]{0,9}[a-z0-9])?")
 
         /**
          * The answer of `GET /api/v1/faces`; null when it cannot be read. A face whose code or thumbnail is not in its format is

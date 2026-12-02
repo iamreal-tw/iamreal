@@ -53,7 +53,7 @@ const EXAMPLES: Record<string, string> = {
   short_id: "7K2Q9FM4XD",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
-  steps: "7",
+  steps: "8",
   domain: SITE_DOMAIN,
   // done.share_text: the card's ordinal.
   ordinal: "128",
@@ -184,9 +184,9 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     .map(([key, text]) => example(key, text))
     .sort((a, b) => b.length - a.length);
   for (const line of screenText()) {
-    // Notes of the document, not text of the screen: where the QR code or the demonstration goes, a cell that points at another table.
+    // Notes of the document, not text of the screen: where the QR code or the demonstration goes, a cell that points at another table,
+    // the pictures of the faces' screens (the card, the row of faces, the grid).
     // The link first: the site's name in the header (common.site_name) is the start of it.
-    // The pictures of the faces' screens: the card, the row of faces, the grid.
     let rest = line.replace(/（QR code）|（示範）|第 2 步那張表裡同一種情況的句子|（卡(，固定在上面)?）|（一排卡面）|（格狀的清單）/g, "").split(LINK).join(" ");
     for (const v of FACE_VALUES) rest = rest.split(v).join(" ");
     for (const r of rendered) rest = rest.split(r).join(" ");

@@ -756,6 +756,8 @@ export interface DoneView {
   unlink: Sentence;
   /** The card's list after this record: what the small card shows; `name` is null when the screens speak of one platform. */
   card: { name: string | null; account: string; raw: boolean }[];
+  /** The card the server draws, in words for a screen reader (design/DESIGN.md, accessibility): confirm.sentence for each account. */
+  said: string;
   /** What the server recorded differs from what step 5 said: done.mismatch, above everything. */
   mismatch: Sentence | null;
   date: string;
@@ -907,6 +909,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     withdrawAll,
     unlink: single !== null ? say(COPY.finish.unlink_single, { platform: single }) : say(t.withdrawn_link),
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),
+    said: d.accounts.map((a) => fill(COPY.confirm.sentence, { platform: nameOf(a.platform), account: accountOf(a.platform, a.username) })).join("\n"),
     mismatch: d.mismatches.length > 0 ? say(t.mismatch) : null,
     date: d.date,
     shortId: d.shortId,
@@ -934,3 +937,21 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     shortIdLine: say(t.short_id, { short_id: d.shortId }),
   };
 }
+
+/**
+ * What common.next on your island proof, or faces.use on the page of faces, does
+ * with the face shown (card-proof.md, the section on your island proof and the faces): `keep`, nothing
+ * to send (none picked, or the one the card has); `send`, choose the one
+ * picked with the permit; `expired`, one picked and no permit left: the
+ * screen says faces.expired and shows the card as it is.
+ */
+export function faceChoice(picked: string | null, current: string | null, permit: string | null): "keep" | "send" | "expired" {
+  if (picked === null || picked === current) return "keep";
+  return permit === null ? "expired" : "send";
+}
+
+/** The permit to choose a face is over (`permit_expired`, `permit_unknown`), or there was none: faces.expired. */
+export const facesExpired = (): Message => say(COPY.faces.expired);
+
+/** Why a face was not chosen, other than the permit: the code alone (no sentence in the copy), with the request ID when the answer had one. */
+export const faceFailure = (code: string, requestId: string | null): Message => (requestId ? { code, requestId } : { code });

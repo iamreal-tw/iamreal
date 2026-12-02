@@ -43,8 +43,10 @@ class FaceListTest {
         val list = FaceList.read(
             """{"faces":[{"code":"Bad Code","name":"x","credit":"y","credit_url":null,"thumbnail":"/face-img/a.png"},
                          {"code":"elsewhere","name":"x","credit":"y","credit_url":null,"thumbnail":"https://example.com/a.png"},
+                         {"code":"blue-magpies","name":"x","credit":"y","credit_url":null,"thumbnail":"/face-img/a.png"},
+                         {"code":"a-","name":"x","credit":"y","credit_url":null,"thumbnail":"/face-img/a.png"},
                          ${face("black-bear")}],
-               "categories":[],"row":["Bad Code","elsewhere","black-bear"]}""".toByteArray(),
+               "categories":[],"row":["Bad Code","elsewhere","blue-magpies","a-","black-bear"]}""".toByteArray(),
         )!!
         assertEquals(listOf("black-bear"), list.row.map { it.code })
     }

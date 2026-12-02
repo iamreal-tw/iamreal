@@ -29,6 +29,9 @@ import {
   daysBetween,
   doneView,
   editListView,
+  faceChoice,
+  faceFailure,
+  facesExpired,
   firstNotDone,
   itemStates,
   onePlatform,
@@ -653,6 +656,7 @@ describe("after the submission: hang it (step 6), done and share (the last step)
       recordHash: "0".repeat(64),
       ordinal: 128,
       cardImageVersion: "5e3d92c8bbb9",
+      facePermit: null,
       kinds,
       expected,
       mismatches: [],
@@ -882,5 +886,26 @@ describe("after the submission: hang it (step 6), done and share (the last step)
     const d = doneView(done(cq.rows, [k("x-new", "refresh", "a  b ")]));
     assert.deepEqual(d.card, [{ name: "x-new", account: "a  b ", raw: true }]);
     assert.deepEqual(d.rows.map((r) => [r.account, r.raw]), [["a  b ", true]]);
+  });
+});
+
+describe("choosing a face after the submission (card-proof.md, your island proof and the faces)", () => {
+  test("nothing picked, or the face the card has: nothing is sent", () => {
+    assert.equal(faceChoice(null, null, "p"), "keep");
+    assert.equal(faceChoice(null, "black-bear", "p"), "keep");
+    assert.equal(faceChoice("black-bear", "black-bear", "p"), "keep");
+    assert.equal(faceChoice("black-bear", "black-bear", null), "keep");
+  });
+
+  test("another face picked: sent with the permit; with none left, faces.expired", () => {
+    assert.equal(faceChoice("black-bear", null, "p"), "send");
+    assert.equal(faceChoice("black-bear", "glass-white", "p"), "send");
+    assert.equal(faceChoice("black-bear", "glass-white", null), "expired");
+    assert.deepEqual(facesExpired(), { template: "要換卡面，請再用自然人憑證確認一次。", values: {} });
+  });
+
+  test("another failure: the code alone, with the request ID when there is one", () => {
+    assert.deepEqual(faceFailure("rate_limited", null), { code: "rate_limited" });
+    assert.deepEqual(faceFailure("busy", "3f9c2a7e5b1d4c80"), { code: "busy", requestId: "3f9c2a7e5b1d4c80" });
   });
 });
