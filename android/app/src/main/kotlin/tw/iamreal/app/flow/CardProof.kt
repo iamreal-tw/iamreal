@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
+import tw.iamreal.app.faces.CardKey
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
@@ -159,6 +160,8 @@ class CardProof(
         /** The most records of one card the server writes with one date (`card-state`'s `daily_limit`): the number the screen says. */
         val recordsPerDay: Int,
         val today: String,
+        /** The card as `card-state` was asked of it (its scope string and scoped ID): in memory only, to choose a face with the permit of its card proof. */
+        val card: CardKey? = null,
     )
 
     /** What a list does on one platform (spec/list-consequence.md, a row). */
@@ -203,7 +206,15 @@ class CardProof(
         val kinds: List<Recorded>?,
         /** The platforms on which [kinds] differs from the confirmation screen's rows, in ascending order; empty when [kinds] is null. */
         val mismatches: List<String>,
+        /**
+         * The permit to choose a face for the card (`face_permit`), for 30 minutes; null when the answer had none (the card
+         * declares no account on Threads) or it cannot be read. In memory only (#687, 定了的, 3).
+         */
+        val facePermit: String? = null,
     ) {
+        /** The same answer, with the version of the link preview a face chosen since gave. */
+        fun withCardImageVersion(version: String?) = Answer(seq, recordHash, ordinal, version, kinds, mismatches, facePermit)
+
         companion object {
             /** An answer of which nothing is told. */
             val NOTHING = Answer(null, null, null, null, null, emptyList())
@@ -239,6 +250,7 @@ class CardProof(
                         }
                     },
                     (0 until mismatches.length()).map { mismatches.getString(it) },
+                    if (read.isNull("face_permit")) null else read.optString("face_permit").takeIf { it.isNotEmpty() },
                 )
             }
         }
@@ -261,7 +273,12 @@ class CardProof(
          * "6. 完成", app); never stored.
          */
         val validUntil: java.time.LocalDate?,
-    )
+        /** The card the record is of, to choose a face for it with [Answer.facePermit]; in memory only. */
+        val card: CardKey? = null,
+    ) {
+        /** The same card proof, its answer's version of the link preview replaced by the one a face chosen since gave. */
+        fun withCardImageVersion(version: String?) = Done(expected, answer.withCardImageVersion(version), firstRecord, date, shortId, accounts, validUntil, card)
+    }
 
     private var config: ByteArray? = null
     private var startConfig: ByteArray? = started
@@ -286,7 +303,7 @@ class CardProof(
     private var cardStateTurnedAway = false
 
     /** The record the server turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
-    private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int)
+    private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int, val card: CardKey?)
 
     private var unsent: Unsent? = null
 
@@ -697,7 +714,7 @@ class CardProof(
         // The core reads the two answers by spec/list-consequence.md and says what step 4 shows: what it
         // cannot read, the app does not show.
         val status = try {
-            readStatus(DeviceCore.cardStatus(platformsJson!!, answer, Platforms.knownJson, nowSeconds()), shortIdOf(request), today)
+            readStatus(DeviceCore.cardStatus(platformsJson!!, answer, Platforms.knownJson, nowSeconds()), shortIdOf(request), today, cardOf(request))
         } catch (e: DeviceCoreException) {
             fail(Stop("server", mapOf("code" to "malformed_response")))
         }
@@ -710,7 +727,7 @@ class CardProof(
     }
 
     /** The card's state as step 4 shows it, from the core's answer (`idc_card_status`). */
-    private fun readStatus(answer: ByteArray, shortId: String, today: String): Status {
+    private fun readStatus(answer: ByteArray, shortId: String, today: String, card: CardKey): Status {
         val status = answer(answer)
         val rows = status.getJSONArray("rows")
         val known = status.getJSONArray("known_platforms")
@@ -738,6 +755,7 @@ class CardProof(
             status.getBoolean("daily_limit"),
             status.getInt("records_per_day"),
             today,
+            card,
         )
     }
 
@@ -896,7 +914,7 @@ class CardProof(
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
-        return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay))
+        return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay, status.card))
     }
 
     /** The record [declare] made, sent again after the server turned it away as too many: nothing signed or computed again. */
@@ -927,7 +945,7 @@ class CardProof(
         ended = true
         attempt.step("done")
         val shown = record.shown
-        return Done(shown.rows, Answer.of(answer, shown.rowsJson), shown.firstRecord, record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil)
+        return Done(shown.rows, Answer.of(answer, shown.rowsJson), shown.firstRecord, record.challenge.substring(0, 10), record.shortId, shown.accounts, validUntil, record.card)
     }
 
     // The end --------------------------------------------------------------------------
@@ -979,6 +997,10 @@ class CardProof(
     /** The short ID (spec/scoped-id.md) of the scoped ID the core put in the request. */
     private fun shortIdOf(cardStateRequest: ByteArray): String =
         String(DeviceCore.shortId(answer(cardStateRequest).getString("scoped_id").toByteArray()), Charsets.US_ASCII)
+
+    /** The scope string and the scoped ID the core put in the request: what `card-face` names the card by. */
+    private fun cardOf(cardStateRequest: ByteArray): CardKey =
+        answer(cardStateRequest).let { CardKey(it.getString("scope_string"), it.getString("scoped_id")) }
 
     companion object {
         /** The longest the PIN waits between tap 2 and tap 3: 5 minutes (issue #133), as on the web page. */

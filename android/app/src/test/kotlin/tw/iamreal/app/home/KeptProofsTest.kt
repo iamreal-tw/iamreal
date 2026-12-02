@@ -223,6 +223,38 @@ class KeptProofsTest {
         proofs.fillImage()
         assertTrue(server.asked.isEmpty())
     }
+
+    @Test
+    fun `a face chosen for the card kept, its face, the version and the image are the chosen one's, asked of no one`() {
+        keepAlice()
+        val bear = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
+        proofs.chose("7K2Q9FM4XD", 128, bear, "bbbbbbbbbbbb", png)
+        assertEquals(bear, proofs.kept?.face)
+        assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
+        assertArrayEquals(png, proofs.image)
+        assertEquals(KeptProofs(storage, server).kept, proofs.kept)
+        assertArrayEquals(png, storage.image)
+        assertTrue(server.asked.isEmpty())
+    }
+
+    @Test
+    fun `a face chosen without its preview, the image of the new version is asked for`() {
+        keepAlice()
+        server.image = png
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", null)
+        assertEquals(listOf("card-image 7K2Q9FM4XD 128"), server.asked)
+        assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `a face chosen for another card changes nothing kept`() {
+        keepAlice()
+        val before = proofs.kept
+        proofs.chose("7K2Q9FM4XD", 7, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
+        proofs.chose("AAAAAAAAAA", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", png)
+        assertEquals(before, proofs.kept)
+        assertNull(storage.image)
+    }
 }
 
 /** What the phone's storage would hold, in memory. */

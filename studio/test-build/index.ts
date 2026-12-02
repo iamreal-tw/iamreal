@@ -11,13 +11,17 @@
 //   is given (`GET /__test/mail` answers and forgets them) or, as the test
 //   chose (`PUT /__test/mail` with `true`), throws as Email Service does on
 //   a mail it cannot send. The binding of the local workerd is never used.
+// - `PUT /__test/access-certs` with JSON: from now on it is what the Access
+//   team domain's certs answer (test-build/target.ts), the keys the review
+//   pages trust. `GET` answers the addresses asked for them since.
+// - `POST /__test/scheduled`: runs the hourly schedule at the clock's time.
 // - Doors to the accounts' object, for what no request can do:
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
 //   tests of what is stored; `POST /__test/empty` deletes them all.
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, accountsOf } from "../src/accounts.ts";
-import { now, setTestClock } from "./target.ts";
+import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
 let mailFails = false;
@@ -31,7 +35,7 @@ const mail = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends"] as const;
+const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept"] as const;
 
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
@@ -69,6 +73,15 @@ export default {
         return done();
       }
       if (route === "GET /__test/mail") return Response.json(mailsTaken.splice(0));
+      if (route === "PUT /__test/access-certs") {
+        setTestAccessCerts(await request.json());
+        return done();
+      }
+      if (route === "GET /__test/access-certs") return Response.json(takeAccessCertsAsked());
+      if (route === "POST /__test/scheduled") {
+        await worker.scheduled(undefined as never, laid);
+        return done();
+      }
       if (route === "POST /__test/sweep") {
         await accounts.sweep(now().getTime());
         return done();

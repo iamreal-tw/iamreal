@@ -389,7 +389,6 @@ export interface Done {
    * the card's state it sent, or this answer, was not what the proof log holds.
    */
   mismatches: string[];
-  firstRecord: boolean;
   date: string;
   scopedId: string;
   shortId: string;
@@ -1211,7 +1210,6 @@ export class CardProofFlow {
       ...r,
       expected,
       mismatches: mismatchesOf(expected, r.kinds),
-      firstRecord: this.chosen!.firstRecord,
       date: s.challenge.slice(0, 10),
       scopedId: s.scoped_id,
       shortId: shortId(s.scoped_id),

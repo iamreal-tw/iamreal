@@ -78,13 +78,11 @@
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，拿掉 @帳號 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
-| `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放第 8 步的小卡） | 實作版 |
-| `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步：點了一張卡面，卡換成它的預覽。卡面是測試自己的圖 | 實作版 |
+| `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
+| `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有「放到 Threads」；點了一張卡面，卡換成它的預覽。卡面是測試自己的圖 | 實作版 |
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了一張 | 實作版 |
+| `card-proof-web-6-withdrawn-mismatch-desktop.png` | 全部拿掉，後端記下的和第 5 步說的不同時才有的畫面（平常直接打開島民證明頁） | 實作版 |
 | `card-proof-web-7-hang-desktop.png` | 第 7 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版 |
-| `card-proof-web-8-done-desktop.png` | 第 8 步：完成，這張卡片的第一筆紀錄 | 實作版 |
-| `card-proof-web-8-done-switch-desktop.png` | 第 8 步：完成，更換了帳號 | 實作版 |
-| `card-proof-web-8-withdraw-desktop.png` | 第 8 步：已全部收回（第 5 步之後直接到這一步） | 實作版 |
 
 ### app 的過卡流程
 
@@ -104,6 +102,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
 | `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
+| `card-proof-app-6-faces-phone.png` | 第 6 步：你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
 | `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |
 | `card-proof-app-7-reminder-phone.png` | 第 7 步：提醒，手機上還沒有存提醒 | 實作版（Android） |
 | `card-proof-app-7-reminder-on-phone.png` | 第 7 步：提醒已經開著 | 實作版（Android） |
@@ -122,6 +121,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-intro-phone.png` | 主畫面，還沒有島民證明 | 實作版（iOS） |
 | `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
 | `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
+| `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |
 | `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
 | `app-settings-phone.png` | 設定，提醒開著 | 實作版（iOS） |
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |

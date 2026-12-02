@@ -13,6 +13,7 @@ import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
 import { START, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
 import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 
@@ -23,12 +24,13 @@ const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 let backEnd: TestWorker;
 let studio: TestStudio;
 let jwt: string;
+let key: Awaited<ReturnType<typeof signingKey>>;
 
 before(async () => {
   [backEnd, studio] = await Promise.all([startWorker(), startStudio()]);
   await backEnd.setVerifier("stand-in");
   await backEnd.setClock(START);
-  const key = await signingKey("test-key-1");
+  key = await signingKey("test-key-1");
   await backEnd.setAccessCerts(certsOf(key));
   jwt = await accessJwt(key, maintainerClaims(START));
 });
@@ -69,8 +71,36 @@ describe("the studio's paths", () => {
     }
   });
 
+  test("the review pages' are not there on the back end either: the admin's domain has its own list at /admin/ and none of the rest, and a JWT of the admin is no way in to the studio's", async () => {
+    const paths = [...new Set(REVIEW_ROUTES.map((r) => r.path))];
+    assert.deepEqual(paths, ["/admin/", "/admin/designers", "/admin/signups/approve", "/admin/signups/reject", "/admin/designers/disable"]);
+    for (const route of REVIEW_ROUTES) {
+      const init = { method: route.method, headers: { "Cf-Access-Jwt-Assertion": jwt, "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com&confirm=yes" }) };
+      for (const origin of [SITE, APP]) {
+        const res = await backEnd.fetch(`${origin}${route.path}`, init);
+        assert.ok(!(await res.text()).includes("設計師"), `${route.method} ${route.path} on ${origin}`);
+      }
+      assert.equal((await backEnd.fetch(`${SITE}${route.path}`, init)).status, 404, `${route.method} ${route.path} on the site`);
+      // The admin's own list of feedback is at /admin/; nothing else of the review pages' is on its domain.
+      const onAdmin = await backEnd.fetch(`${ADMIN_ORIGIN}${route.path}`, init);
+      if (route.path === "/admin/") assert.ok(!(await onAdmin.text()).includes("待核准的註冊"));
+      else assert.equal(onAdmin.status, 404, `${route.method} ${route.path} on the admin's domain`);
+    }
+    // The studio trusts the same key here, and its review pages have an Access application of their own: the JWT a maintainer sends the admin is refused.
+    await studio.setAccessCerts(certsOf(key));
+    await studio.setClock(START);
+    await studio.setSettings({ REVIEW: { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" } });
+    try {
+      assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": jwt } })).status, 403);
+      assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 200);
+    } finally {
+      await studio.setSettings({});
+    }
+  });
+
   test("and the studio answers none of the back end's: the API, the pages, the admin", async () => {
-    for (const path of ["/api/v1/config", "/api/v1/records", "/p/7K2Q9FM4XD", "/privacy", "/admin/", "/proof", "/pages.css"]) assert.equal((await studio.fetch(path)).status, 404, path);
+    // /admin/ is the review pages' own path here, which this environment does not have yet (no setting REVIEW): 404 too.
+    for (const path of ["/api/v1/config", "/api/v1/records", "/p/7K2Q9FM4XD", "/privacy", "/admin/", "/admin/faces", "/admin/card-proofs", "/proof", "/pages.css"]) assert.equal((await studio.fetch(path)).status, 404, path);
   });
 });
 

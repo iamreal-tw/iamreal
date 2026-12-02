@@ -988,7 +988,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 | 其他每一條路徑，帶查詢字串的也一樣 | `200`，沒裝 app 時的那一頁 |
 
 - 只收 `GET`、`HEAD`，其他的方法回 `405`。不轉址，不看 User-Agent，不設 cookie。快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。測試網站上每個回應帶 `X-Robots-Tag: noindex`。
-- **其他主機（`test.iamreal.tw`、本機的 `localhost`）照舊**：兩個檔是找不到的頁面，`404`。所以 `test.iamreal.tw` 上的連結（第 6 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
+- **其他主機（`test.iamreal.tw`、本機的 `localhost`）照舊**：兩個檔是找不到的頁面，`404`。所以 `test.iamreal.tw` 上的連結（過卡第 7 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
 - **兩個檔不放 Static Assets**：Static Assets 不分主機，放了 `test.iamreal.tw` 也會送。反過來，Static Assets 的檔案在 app 網域上照樣由 Cloudflare 直接送、不跑 Worker：沒裝 app 時的那一頁用的 `/pages.css`、`/fonts/…`、`/favicon.ico` 靠這一點；`/proof` 在 app 網域上打開的也是過卡的頁面，但它問 `/api/` 拿到的是沒裝 app 時的那一頁，走不下去；`site/_redirects` 的轉址（`/proof/` 等）也照樣轉。所以「其他路徑都是沒裝 app 時的那一頁」不包括這些檔的路徑（`wrangler.jsonc` 的 `run_worker_first` 列的那些）：要讓它們也分主機，Worker 得先跑、再讀 Static Assets 的檔，那就要給 Worker 讀檔的 binding，這是 [Static Assets](#static-assets) 刻意不給的。QR code 和按鈕都只連 `/`。
 - **不問任何 Durable Object，不算照 IP 的上限**：這裡的回答不讀證明紀錄，Apple 的 CDN 和 Google 的驗證從少數幾個 IP 來抓。整個 zone 的 WAF 限流規則照樣算，資料網域的目錄底下的路徑除外（[維護者的說明](#維護者的說明)）。不送使用統計（#527）。
 - 設定格式不對時，app 網域的每個請求回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"app_domain","where":"settings",…}`；網站照常。沒有設定 `APP_DOMAIN` 時，這個主機只是網站的另一個名字。
@@ -2612,11 +2612,13 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。功能現在只有回饋；停止和恢復收過卡是 [#615](https://github.com/iamreal-tw/iamreal/issues/615)。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
+每一頁最上面的一列有一個連結「設計師後台的審核頁」，連到設計師後台自己網域上的 `/admin/`（測試網站是 `https://test-studio.iamreal.tw/admin/`；ADR-0043「審核頁」）。只是一個連結：審核頁在另一個 Worker、另一個 Access 應用程式後面，這個 Worker 不向它要任何東西，也讀不到那裡的資料（`studio/README.md`「審核頁」）。
+
 ### 網域和登入
 
 - **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](#部署後的確認)）。部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAdmins`）核對 `vars.ADMIN.host` 是 `src/headers.ts` 的 `ADMIN_HOSTS`，也就是這條規則寫的網域。其他網域（`test.iamreal.tw`、app 網域、本機的 `localhost`）上，`/admin` 和 `/admin/` 底下的每一條路徑都回 `404`，帶維護者的 JWT 也一樣；`/` 照舊是那個網域自己的頁面。
 - **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入，AI 帶上 service token 的兩個標頭通過驗證（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過之後，以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker；AI 的請求是不是也這樣，要部署 #614 之後才看得到（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）。
-- **Worker 自己再驗一次 JWT**（[`src/admin/access.ts`](src/admin/access.ts)，照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
+- **Worker 自己再驗一次 JWT**（[`src/access-jwt.ts`](src/access-jwt.ts)，由 [`src/admin/access.ts`](src/admin/access.ts) 接上這個 Worker 的時鐘和拿金鑰的方法；設計師後台的審核頁用同一個檔驗它自己的 Access 應用程式，`studio/README.md`「審核頁」；照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）：
   - 標頭的 `alg` 是 `RS256`，有 `kid`；簽章用團隊網域公布的、和 `kid` 對應的金鑰驗證得過
   - `iss` 是團隊網域，`aud` 含應用程式的 AUD，`exp` 在現在之後；有 `nbf` 的話，`nbf` 不在現在之後
   - JWT 屬於兩種身分之一（[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)）：維護者的 JWT 有 `email` 和 `sub`，兩者都不是空的，而且沒有 `common_name`；AI 的 JWT 有不是空的 `common_name`（service token 的 Client ID），`sub` 是空字串，而且沒有 `email`。兩種都不是，或同時帶有兩種身分的欄位時，都回 `403`
@@ -2784,7 +2786,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 這份 JWT 沒有 `email`，和 [Application token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/)（2026-11-29 讀的）寫的相同：`common_name` 是「The Client ID of the service token」，`sub`「Contains an empty string when authentication was through a service token」；文件列的一般登入的欄位有 `email`、`sub`（使用者的編號）、`identity_nonce`、`country`，沒有 `common_name`。一般登入的 JWT 這次沒有看。
 
-所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後，這樣分辨（`src/admin/access.ts`）：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的、沒有 `common_name`，是維護者；兩種都不是的請求就拒絕。帶 service token 取得的 cookie 也是一個月有效，和維護者登入後取得的 cookie 一樣。
+所以 Worker 驗過簽章、`iss`、`aud`、`exp` 之後，這樣分辨（`src/access-jwt.ts`）：`common_name` 不是空的、`sub` 是空字串、沒有 `email`，是 AI；有 `email`、`sub` 不是空的、沒有 `common_name`，是維護者；兩種都不是的請求就拒絕。帶 service token 取得的 cookie 也是一個月有效，和維護者登入後取得的 cookie 一樣。
 
 ### service token 到期和更換
 
@@ -2876,7 +2878,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 |---|---|
 | `wrangler.jsonc` | Worker 專案的設定 |
 | `src/index.ts` | 進入點：HTTP（管理後台的網域交給 `src/admin/`，app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
-| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
+| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰；驗的程式在 `src/access-jwt.ts`，不碰綁定，設計師後台也包一份）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
 | `src/app-domain.ts`、`src/app-domain-setting.ts`、`src/pages/no-app.ts` | app 網域（[app 網域](#app-網域)）：照主機分流和每一種回答；設定 `APP_DOMAIN` 的格式和從它產生的兩個檔；沒裝 app 時的那一頁 |
 | `src/visitor.ts` | `/api/` 以外的網址：每一種訪客頁面和複製按鈕的程式；方法、轉址、`404`、快取、出錯時的那一行 |
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |

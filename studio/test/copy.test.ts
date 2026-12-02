@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { mailOf } from "../src/mails.ts";
 import { PROBLEMS, accountPage, codePage, loginPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { REVIEW_PROBLEMS, designersPage, reviewProblemPage, signupsPage } from "../src/review/pages.ts";
 
 const COPY = "studio.md";
 /** The production studio, as the copy file's examples write it. */
@@ -83,8 +84,8 @@ test("what a form says is wrong is the copy file's list, each line once", () => 
 
 test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
-  assert.equal(blocks.length, 4);
-  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" })];
+  assert.equal(blocks.length, 10);
+  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 })];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);
@@ -94,4 +95,44 @@ test("the mails are the copy file's, subject and text", () => {
 test("the privacy statement the sign-up page links to is the site's of this studio", () => {
   assert.ok(signupPage(SETTING).includes('<a href="https://iamreal.tw/privacy#designers">'));
   assert.ok(signupPage({ ...SETTING, site: "test.iamreal.tw" }).includes('<a href="https://test.iamreal.tw/privacy#designers">'));
+});
+
+/** The review pages' section of the copy file: block 0 is their bar, then each page's. */
+const REVIEW = "審核頁";
+/** What every review page starts with: the first line of the bar, the studio's domain, then the bar's two links. */
+const reviewBar = (): string => {
+  const [first, ...links] = block(COPY, REVIEW, 0);
+  return first! + SETTING.host + links.join("");
+};
+/** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
+const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
+const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP };
+
+test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
+  assert.equal(textOf(signupsPage(SETTING.host, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|天後刪除$|^\[ /.test(l)).map((l) => (l === "1 筆註冊等待核准。" ? block(COPY, REVIEW, 2)[0]! : l));
+  assert.equal(textOf(signupsPage(SETTING.host, { pending: [], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(none));
+});
+
+test("the review page of the designers is the copy file's, with one and with none", () => {
+  assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
+  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
+  assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
+});
+
+test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 7));
+  for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
+    const [title, back] = block(COPY, REVIEW, problem === "not_mailed" ? 6 : 5).filter((l) => l !== "");
+    assert.equal(textOf(reviewProblemPage(SETTING.host, problem, "/admin/")), reviewBar() + title + REVIEW_PROBLEMS[problem] + back);
+  }
+});
+
+test("no review page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing of another site", () => {
+  const accounts = { pending: [LISTED], approved: [LISTED], disabled: 2 };
+  for (const page of [signupsPage(SETTING.host, accounts, SIGNED_UP), designersPage(SETTING.host, accounts), reviewProblemPage(SETTING.host, "not_pending", "/admin/")]) {
+    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
+    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
+    assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+  }
 });

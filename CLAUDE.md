@@ -38,7 +38,7 @@
 | `cmd/` | 獨立驗證證明紀錄、重算樹根的指令（Go） | 任何人都能從命令列獨立驗證 | `verifier/`、`prooflog/`、`crl/`（`iamreal-verify/testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具；那裡的 `card-proofs/` 是 `worker/` 的測試用的） |
 | `protocol/` | `spec/` 的 TypeScript 實作：紀錄規則、場合字串、宣告碼、匿名編號、題目、水啦 | 後端和裝置用的是同一份規則 | 無 |
 | `worker/` | 後端（TypeScript，Cloudflare 的 Worker 專案，ADR-0023） | 規則有照做 | `protocol/`（工作流程的白名單讀 `studio/scripts/deploy.ts`） |
-| `studio/` | 設計師後台（TypeScript，另一個 Cloudflare 的 Worker 專案，ADR-0043）：設計師的帳號、作品、寄信、審核頁 | 設計師的 email 和後端分開；後端寄不了信給維護者以外的人；設計師後台拿不到證明紀錄和連線紀錄 | `worker/` 裡畫島民證明卡、檢查對比的程式（兩個 Worker 各包一份），和不碰綁定的程式（讀位址、HTML 的跳脫、打包和檢查建置的工具）；不引用 `worker/` 的其他程式（測試可以引用 `worker/test/` 的測試工具） |
+| `studio/` | 設計師後台（TypeScript，另一個 Cloudflare 的 Worker 專案，ADR-0043）：設計師的帳號、作品、寄信、審核頁 | 設計師的 email 和後端分開；後端寄不了信給維護者以外的人；設計師後台拿不到證明紀錄和連線紀錄 | `worker/` 裡畫島民證明卡、檢查對比的程式（兩個 Worker 各包一份），和不碰綁定的程式（讀位址、HTML 的跳脫、驗 Access 的 JWT、打包和檢查建置的工具）；不引用 `worker/` 的其他程式（測試可以引用 `worker/test/` 的測試工具） |
 | `device-core/` | Android、iOS 共用的核心（Rust，ADR-0034）：`spec/` 的實作、憑證和清冊的檢查、算證明 | 兩個 app 在手機上做的檢查和算法是同一份，而且不碰 PIN、網路、NFC、檔案 | Barretenberg（`barretenberg-rs`）、Noir 的 ACVM |
 | `web/`、`android/`、`ios/` | 持卡人裝置上執行的程式 | 憑證、公鑰、簽章、PIN 沒有離開裝置 | `web/`：`protocol/`；`android/`、`ios/`：`device-core/`；都不引用 `worker/`（`web/test/` 的端到端測試可以引用 `worker/test/`、`studio/test/` 的測試工具） |
 

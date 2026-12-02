@@ -1,6 +1,7 @@
 // The settings of the studio (wrangler.jsonc, "vars"): `STUDIO`, its domain,
-// the site's and the address its mails are sent from, and the three daily limits of
-// codes. None is a secret. What the Worker answers reads them (index.ts),
+// the site's and the address its mails are sent from, the three daily limits of
+// codes, and `REVIEW`, the review pages' (src/review/), which an environment
+// has once its Access application is made. None is a secret. What the Worker answers reads them (index.ts),
 // and so does the check of a deploy build (scripts/deploy-build-checks.ts);
 // nothing here reads the environment.
 
@@ -57,3 +58,37 @@ export function codeLimitsOf(vars: Readonly<Record<string, unknown>>): CodeLimit
   const all = read(CODE_LIMIT_SETTINGS.all);
   return perEmail === null || perNetwork === null || all === null ? null : { perEmail, perNetwork, all };
 }
+
+/**
+ * The setting `REVIEW`, as wrangler.jsonc writes it (README.md, "審核頁"):
+ * the Access application in front of the review pages, and where the mail
+ * of new sign-ups goes. An environment without it has no review pages (every
+ * path under /admin/ is 404) and sends no such mail.
+ */
+export interface ReviewSetting {
+  /** The Zero Trust team domain, e.g. `https://steep-sea-44e4.cloudflareaccess.com`: the JWT's `iss`, and where its keys are read from. */
+  readonly team_domain: string;
+  /** The AUD of the review pages' own Access application, 64 hexadecimal digits: what the JWT's `aud` must hold. Never the back end's admin's (README.md says why). */
+  readonly aud: string;
+  /** The maintainers' address the mail of new sign-ups is sent to. */
+  readonly notify_to: string;
+}
+
+/** A team domain: HTTPS, a name of the team's own under cloudflareaccess.com, no path. Only Cloudflare's: it says which keys are trusted. */
+const TEAM_DOMAIN = /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?\.cloudflareaccess\.com$/;
+/** An application's AUD. */
+const AUD = /^[0-9a-f]{64}$/;
+
+/** What is wrong with the setting's form, or null: `team_domain`, `aud` and `notify_to` and no other, each in its form. */
+export function reviewSettingProblem(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "REVIEW is not an object";
+  const v = value as Record<string, unknown>;
+  if (Object.keys(v).sort().join() !== "aud,notify_to,team_domain") return "REVIEW is not an object of team_domain, aud and notify_to";
+  if (typeof v.team_domain !== "string" || !TEAM_DOMAIN.test(v.team_domain)) return "REVIEW.team_domain is not a team domain of Cloudflare Access";
+  if (typeof v.aud !== "string" || !AUD.test(v.aud)) return "REVIEW.aud is not an application's AUD";
+  if (typeof v.notify_to !== "string" || !ADDRESS.test(v.notify_to)) return "REVIEW.notify_to is not an address";
+  return null;
+}
+
+/** Whether the setting is in its form (`reviewSettingProblem`). */
+export const isReviewSetting = (value: unknown): value is ReviewSetting => reviewSettingProblem(value) === null;
