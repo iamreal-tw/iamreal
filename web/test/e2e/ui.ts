@@ -2080,6 +2080,19 @@ await tryStep("back from the card's page: the beginning, with nothing of the car
   await page.eval("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(PAGE)} || null`, "the card proof page again");
   await backAtTheBeginning("back from the card's page");
+  const visit = () => page.eval<string | null>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`);
+  check((await visit()) === null, "back from the card's page: its visit ID is taken away (ADR-0039)");
+  // This Chrome may have loaded the page again or kept it whole. A page kept whole is loaded again by itself: the event the
+  // browser then sends it, sent here.
+  const crsFetches = crsFetchCount();
+  await page.eval(`(() => {
+    window.__kept = true;
+    sessionStorage.setItem(${JSON.stringify(VISIT_ID_KEY)}, "0123456789abcdef0123456789abcdef");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  })()`);
+  await page.waitFor(`window.__kept === undefined && !!${step("before")}`, "the page loaded again");
+  check((await visit()) === null, "a page the browser kept whole: loaded again, the visit ID of the page between taken away");
+  for (let i = 0; i < 100 && crsFetchCount() === crsFetches; i++) await sleep(100);
 });
 
 await tryStep("取消 on step 4", async () => {

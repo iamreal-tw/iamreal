@@ -20,4 +20,9 @@ endVisitorsVisit();
 // The page was opened: the first count of a card proof (spec/counts.md, `open`).
 pageCounts().step("open");
 const prover = startEngine((step, ms) => onTiming(`engine_${step}`, ms));
+// Come back to with the browser's back or forward, a page the browser kept whole is loaded again: the beginning, with
+// nothing of the card proof it was on (the PIN, the permit, the faces), and the end of the visit of the page between (above).
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
 startApp({ root: document.getElementById("app")!, prover, card: new HipkiCard(COMPONENT_ORIGIN), appLink: APP_LINK, onTiming });

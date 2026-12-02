@@ -754,10 +754,11 @@ export interface DoneRecordRow {
 }
 
 export interface DoneView {
+  /** Hang it comes after your island proof: an account is new or changed, by what the server recorded. */
+  hangs: boolean;
   /**
-   * How many steps this card proof has, by what the server recorded (stepsOf; confirmSteps is what step 5 said):
-   * with STEPS there is something to hang, with one less your island proof is the last. Everything withdrawn and
-   * recorded otherwise than step 5 said: one step more, that says so.
+   * How many steps this card proof has, by what the server recorded (confirmSteps is what step 5 said). Everything
+   * withdrawn and recorded otherwise than step 5 said: one step more, that says so.
    */
   steps: number;
   /** The list is empty: no card, nothing to share or hang. */
@@ -800,24 +801,19 @@ export interface DoneView {
   shortIdLine: Sentence;
 }
 
-/**
- * How many steps a card proof of this list has (card-proof.md, on every
- * step): hang it (the last of STEPS) is there only when an account is new or
- * changed, and your island proof only when the card still declares one.
- */
-function stepsOf(accounts: readonly unknown[], rows: Parameters<typeof allUnchanged>[0]): number {
-  if (accounts.length === 0) return STEPS - 2;
-  return allUnchanged(rows) ? STEPS - 1 : STEPS;
-}
+/** Whether there is something to hang: the card declares an account, and one is new or changed (a withdrawal too). */
+const somethingToHang = (accounts: readonly unknown[], rows: Parameters<typeof allUnchanged>[0]): boolean => accounts.length > 0 && !allUnchanged(rows);
+
+/** How many steps a card proof of this list has (card-proof.md, on every step): without hang it one less, with no account left your island proof is not there either. */
+const stepsOf = (accounts: readonly unknown[], hangs: boolean): number => (accounts.length === 0 ? STEPS - 2 : hangs ? STEPS : STEPS - 1);
 
 /** The steps there are from step 5 on, by what the list to be signed does; before step 5, STEPS. */
-export const confirmSteps = (cq: Consequence): number => stepsOf(cq.accounts, cq.rows);
+export const confirmSteps = (cq: Consequence): number => stepsOf(cq.accounts, somethingToHang(cq.accounts, cq.rows));
 
-/** The steps there are, by what the server recorded; as step 5 said when its kinds could not be read. */
-function recordedSteps(d: Done): number {
+/** Whether there is something to hang, by what the server recorded; as step 5 said when its kinds could not be read. */
+function recordedHangs(d: Done): boolean {
   const current = new Map(d.expected.map((r) => [r.platform, r.current]));
-  const steps = stepsOf(d.accounts, d.kinds === null ? d.expected : d.kinds.map((k) => ({ ...k, current: current.get(k.platform) ?? null })));
-  return d.accounts.length === 0 && d.mismatches.length > 0 ? steps + 1 : steps;
+  return somethingToHang(d.accounts, d.kinds === null ? d.expected : d.kinds.map((k) => ({ ...k, current: current.get(k.platform) ?? null })));
 }
 
 /**
@@ -850,6 +846,7 @@ const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, "
 /** `single`: the one platform's name when the screens speak of one platform (onePlatform of the card's status before this card proof); null otherwise. */
 export function doneView(d: Done, single: string | null = null): DoneView {
   const t = COPY.done;
+  const hangs = recordedHangs(d);
   const expected = new Map(d.expected.map((r) => [r.platform, r]));
   // A platform step 5 did not show (the server's answer differs) is named as the device knows it.
   const rowOf = (platform: string): { platform: string; row: unknown } => expected.get(platform) ?? { platform, row: presentationOf(platform) };
@@ -900,7 +897,8 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   });
   const h = COPY.hang;
   return {
-    steps: recordedSteps(d),
+    hangs,
+    steps: stepsOf(d.accounts, hangs) + (d.accounts.length === 0 && d.mismatches.length > 0 ? 1 : 0),
     withdrawAll,
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),
     said: d.accounts.map((a) => fill(COPY.confirm.sentence, { platform: nameOf(a.platform), account: accountOf(a.platform, a.username) })).join("\n"),

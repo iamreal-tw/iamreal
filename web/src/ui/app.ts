@@ -1022,15 +1022,12 @@ export function startApp(o: AppOptions): void {
     toCardPage(d.shortId);
   }
 
-  /** Set once the page was left for the card's page: come back to, it starts over (the end of startApp). */
-  let left = false;
-
   /**
    * The card proof is done: the card's own page, in this tab (card-proof.md,
    * step 6, the two buttons at its end). A path, as every link to it here.
+   * Come back to, this page starts over (main.ts).
    */
   function toCardPage(shortId: string): void {
-    left = true;
     pageCounts().leave();
     location.assign(`/${cardPath(shortId)}`);
   }
@@ -1039,7 +1036,7 @@ export function startApp(o: AppOptions): void {
   function withdrawnOtherwise(view: DoneView): void {
     const { note, record } = recordParts(view);
     show(
-      YOUR_CARD_STEP,
+      view.steps,
       el("section", { class: "step", attrs: { "data-step": "withdrawn" } }, note, el("h1", {}, COPY.done.withdraw_all), ...record, actionsEnd(primary(COPY.common.next, () => toCardPage(view.shortId)))),
       view.steps,
     );
@@ -1252,7 +1249,6 @@ export function startApp(o: AppOptions): void {
     const message = messageArea();
     const view = doneView(st.done, st.single);
     const { note, record } = recordParts(view);
-    const hangs = view.steps === STEPS;
     const facesPart = el("div", { class: "faces", attrs: { "data-faces": "" } });
     const share = el("div", {});
     const drawShare = (): void => void replace(share, shareButtons(doneView(st.done, st.single)));
@@ -1271,7 +1267,7 @@ export function startApp(o: AppOptions): void {
     };
     const pick = picker(st, message, redraw);
     const next = primary(COPY.common.next, () =>
-      choosePicked(st, next, message, redraw, () => (hangs ? hangScreen(doneView(st.done, st.single)) : toCardPage(st.done.shortId))),
+      choosePicked(st, next, message, redraw, () => (view.hangs ? hangScreen(doneView(st.done, st.single)) : toCardPage(st.done.shortId))),
     );
     show(
       YOUR_CARD_STEP,
@@ -1287,7 +1283,7 @@ export function startApp(o: AppOptions): void {
         // The web has no reminder: when to come back, in words.
         el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
         // With no hang it after this one, the other cards that declare an account are said here.
-        ...(hangs ? [] : otherCards(view)),
+        ...(view.hangs ? [] : otherCards(view)),
         ...record,
         message.node,
         actionsEnd(next),
@@ -1397,7 +1393,7 @@ export function startApp(o: AppOptions): void {
   /**
    * Step 7 (card-proof.md, step 6; hang.md, part 1): put the link on the profile, two things: copy the link, and paste
    * it on the platform. A phone that scans the QR code does both on the page it opens. Only when an account is new or
-   * changed (DoneView.steps). Then the card's page.
+   * changed (DoneView.hangs). Then the card's page.
    */
   function hangScreen(view: DoneView): void {
     const t = COPY.done;
@@ -1475,13 +1471,6 @@ export function startApp(o: AppOptions): void {
     );
   }
 
-  const begin = (): void => (o.appLink === null ? before() : chooseWay(o.appLink));
-  // Back from the card's page to this one as the browser kept it: from the beginning, as a load does, with nothing of the
-  // card proof that was done (the permit, the faces).
-  window.addEventListener("pageshow", (e) => {
-    if (!e.persisted || !left) return;
-    left = false;
-    begin();
-  });
-  begin();
+  if (o.appLink === null) before();
+  else chooseWay(o.appLink);
 }

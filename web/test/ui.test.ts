@@ -1,6 +1,6 @@
 // Which sentence the screen shows for each stop and under which item of the
 // lists; what each item of the lists shows; the card's list and each row's
-// lines (step 4), the list to be signed (step 5), done and its link (step 6)
+// lines (step 4), the list to be signed (step 5), the steps after it (6 and 7)
 // (src/ui/messages.ts); what the page writes differently per platform
 // (src/platforms.ts). The screens themselves run in the headless browser
 // test (test/e2e/ui.ts).
@@ -661,7 +661,6 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
       kinds,
       expected,
       mismatches: [],
-      firstRecord: false,
       date: TODAY,
       scopedId: ID,
       shortId: "7K2Q9FM4XD",
@@ -688,20 +687,12 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
     assert.equal(steps(again, [k("threads", "refresh", "alice")]), 7);
     assert.equal(steps(sw, [k("threads", "switch", "carol.tw")]), 7);
     assert.equal(steps(all, [k("threads", "withdraw", "alice", 0)]), 5);
-    // Step 5 said nothing changes, the server recorded a switch: the account is another, so there is something to hang.
+    // Step 5 said nothing changes, the server recorded a switch: there is something to hang.
     assert.equal(steps(same, [k("threads", "switch", "alice")], { mismatches: ["threads"] }), 7);
     // Everything withdrawn, and what was recorded differs: a step more, that says so.
     assert.equal(steps(all, [k("threads", "withdraw", "bob", 0)], { mismatches: ["threads"] }), 6);
     // What was recorded could not be read: as step 5 said.
     assert.deepEqual([steps(same, null), steps(first, null), steps(all, null)], [6, 7, 5]);
-  });
-
-  test("hang it is the same two things whatever this card proof did: no short one", () => {
-    const same = [crow({ kind: "refresh", username: "alice", current: "alice" })];
-    const again = doneView(done(same, [k("threads", "refresh", "alice")]), "Threads");
-    const first = doneView(done([crow({ kind: "first", username: "alice" })], [k("threads", "first", "alice")]), "Threads");
-    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], ["放到 Threads 個人檔案", "把連結貼到個人檔案，大家就看得到。", "到 Threads 貼上"]);
-    assert.deepEqual([t(again.hangTitle), t(again.why), t(again.pasteTitle)], [t(first.hangTitle), t(first.why), t(first.pasteTitle)]);
   });
 
   test("the card's page is the link; the card lists the list after the record; the rows of the record", () => {

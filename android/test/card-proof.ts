@@ -992,14 +992,12 @@ const wholeHang = (_account: string): string[] => [
 /** What step 6 no longer says (#739): the day it was recorded, the four steps in words, how to look, a new card's link, the short one. */
 const notOnHang = (date: string): string[] => [
   say("done.recorded_on", { date }),
-  say("done.unplug"),
   say("done.open_proof"),
   say("hang.rehang"),
   say("common.next"),
 ];
 /** What no step after the submission says when the server's answer was read and is what step 5 said, nor anything of the web's QR code and computer. */
 const neverAfter = (account: string): string[] => [
-  say("done.unplug"),
   say("done.mismatch"),
   say("done.recorded"),
   say("done.kinds_unreadable"),

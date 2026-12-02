@@ -160,7 +160,7 @@ export interface FlowCounts {
    * done, or after leave(), they are not sent.
    */
   action(action: CardProofAction): void;
-  /** The cardholder left the steps after a card proof was done (back to the beginning): its attempt ID is dropped. */
+  /** The cardholder left the steps after a card proof was done (for the card's page): its attempt ID is dropped. */
   leave(): void;
   /** A timed step was done, after `ms` milliseconds: sent as its duration, not the time. */
   duration(step: TimedStep, ms: number): void;

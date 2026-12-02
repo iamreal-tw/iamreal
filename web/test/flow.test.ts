@@ -966,7 +966,6 @@ describe("the submission and what the server says it recorded", () => {
       { platform: "threads", kind: "first", username: "alice", accountCards: 1 },
     ]);
     assert.deepEqual(done.mismatches, []);
-    assert.equal(done.firstRecord, true);
     assert.deepEqual(done.accounts, cq.accounts);
     assert.deepEqual(done.expected, cq.rows);
     assert.equal(done.date, "2026-11-16");
