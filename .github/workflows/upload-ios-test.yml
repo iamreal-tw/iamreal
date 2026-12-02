@@ -1,13 +1,20 @@
 # Builds the test app of the iPhone (tw.iamreal.app.test, ADR-0040) and
 # uploads it to App Store Connect, from where TestFlight hands it to the
-# maintainer (#484). The same two jobs as upload-ios.yml, which uploads the
+# maintainer (#484). The same build and upload jobs as upload-ios.yml, which uploads the
 # production app, but its own workflow: GitHub counts each workflow's runs
 # on its own, so the test app's build numbers do not take turns with the
 # production app's. Only by hand: the maintainer, or the coding agent on the
 # maintainer's computer, starts it on main with
 # `gh workflow run upload-ios-test.yml --ref main`. ios/README.md has the
-# details; worker/test/workflows.ts holds this file's two jobs, exactly, and
+# details; worker/test/workflows.ts holds this file's three jobs, exactly, and
 # worker/test/workflows.test.ts checks this file against them.
+#
+# "full-flow" has no secret; its token may read the code and the commit
+# statuses. It stops when the run is not on main, then full-flow-commit.sh
+# stops unless the commit of the run, which "build" checks out, has the
+# commit status "full-flow", success (#837): the full card proof flow of
+# both apps passed on it after it was merged, on the maintainer's computer
+# (.github/full-flow/README.md).
 #
 # "build" has no key. It runs the repository's code: ios/build-core.sh
 # (device-core/ for an iPhone, Barretenberg's library and the CRS checked
@@ -55,7 +62,25 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  full-flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The full card proof flow of both apps passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/workflows/full-flow-commit.sh "$GITHUB_SHA"
+
   build:
+    needs: full-flow
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
