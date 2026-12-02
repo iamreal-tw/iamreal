@@ -104,7 +104,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
 | `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
-| `card-proof-app-6-faces-phone.png` | 你的島民證明：送出之後的卡和一排卡面（測試自己的兩張），還沒有選 | 實作版（Android） |
+| `card-proof-app-6-faces-phone.png` | 第 6 步：你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
 | `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |
 | `card-proof-app-7-reminder-phone.png` | 第 7 步：提醒，手機上還沒有存提醒 | 實作版（Android） |
 | `card-proof-app-7-reminder-on-phone.png` | 第 7 步：提醒已經開著 | 實作版（Android） |
