@@ -198,7 +198,9 @@ jobs:
   # proofs need and checks it against crs.sha256.
   # cargo's registry and target/ are restored from the caches cache.yml saved
   # on main, for exactly the files hashed in the keys (no restore-keys); with
-  # no cache the job builds everything, as before.
+  # no cache the job builds everything, as before. apt-get is run again, four
+  # times at most, when Ubuntu's archive does not answer (#825); the two
+  # scripts that download have curl try again (.github/README.md).
   device-core:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.device-core == 'true')
@@ -221,7 +223,7 @@ jobs:
           path: device-core/target
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh') }}
       - name: Install libc++ (Barretenberg's static library is built with it)
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install
@@ -245,8 +247,13 @@ jobs:
   # Gradle downloads is checked against android/gradle/verification-metadata.xml.
   # `build` assembles both installers, runs the unit tests on the JVM against
   # the same Rust, runs lint, and checks what was built (android/README.md).
-  # Gradle runs through gradle-retry.sh, which runs it again, three runs at
-  # most, when it failed resolving a plugin or a library (#573).
+  # Gradle runs through gradle-retry.sh, which runs it again, four runs at
+  # most, when it failed resolving a plugin or a library (#573). When
+  # ~/.gradle/caches was restored (the step gradle-caches says cache-hit),
+  # the script first runs Gradle with --offline, which asks no repository for
+  # anything, and goes on with the network only if the cache lacks something
+  # (#825). apt-get is run again too, four times at most, each stopped after
+  # two minutes, when Ubuntu's archive does not answer (#825).
   # cargo's registry, the three directories of device-core/target/ it builds
   # into, and Gradle's caches and wrapper are restored from the caches
   # cache.yml saved on main, for exactly the files hashed in the keys (no
@@ -286,6 +293,7 @@ jobs:
           path: device-core/target/x86_64-linux-android
           key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-caches
         with:
           path: ~/.gradle/caches
           key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
@@ -294,7 +302,7 @@ jobs:
           path: ~/.gradle/wrapper
           key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Install libc++ (Barretenberg's static library is built with it)
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
       - name: Install the Rust of rust-toolchain.toml, with the targets of Android
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
@@ -305,4 +313,6 @@ jobs:
         run: ./fetch-crs.sh
       - name: gradlew build
         working-directory: android
+        env:
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build

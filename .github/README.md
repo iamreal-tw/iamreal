@@ -202,14 +202,25 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 怎麼部署、上傳那一步還信任什麼：[`worker/README.md`「從 GitHub Actions 部署」](../worker/README.md#從-github-actions-部署)。
 
-## Gradle 拿不到外掛或程式庫時重跑（#573）
+## Gradle 拿不到外掛或程式庫時重跑（#573、#825）
 
-跑 Gradle 的四個工作（`checks.yml` 的 `android`、`cache.yml` 的 `cache-android`、`upload-android.yml` 和 `upload-android-test.yml` 的 `build`）都經過 [`workflows/gradle-retry.sh`](workflows/gradle-retry.sh) 跑 `./gradlew`。Gradle 因為拿不到外掛或程式庫而失敗時，腳本等一下再跑一次，最多跑三次（第一次失敗後等 30 秒，第二次後等 60 秒）；其他的失敗馬上結束，結束碼是 Gradle 的。
+跑 Gradle 的四個工作（`checks.yml` 的 `android`、`cache.yml` 的 `cache-android`、`upload-android.yml` 和 `upload-android-test.yml` 的 `build`）都經過 [`workflows/gradle-retry.sh`](workflows/gradle-retry.sh) 跑 `./gradlew`。Gradle 因為拿不到外掛或程式庫而失敗時，腳本等一段時間再跑一次，最多跑四次（第一次失敗後等 60 秒，第二次後等 120 秒，第三次後等 180 秒；下一段離線的那一次另計）；其他的失敗馬上結束，結束碼是 Gradle 的。
+
+`android` 和 `cache-android` 還原了 `~/.gradle/caches` 時，腳本先加上 `--offline` 跑一次 Gradle：這一次 Gradle 只用快取裡的外掛和程式庫解析依賴，不向套件庫查詢（Gradle 的 [Command-Line Interface](https://docs.gradle.org/current/userguide/command_line_interface.html) 的 `--offline`）。
 
 - **為什麼。** 2026-11-27 到 11-28，Gradle 從頭解析依賴時三次失敗在同一個地方，重跑就過：合併佇列裡 #539 的 `android`（run 46045709756、46045982912）和 `upload-android`（run 46050893904）。錯誤都是 `android/build.gradle.kts` 第 2 行的 `org.jetbrains.kotlin.android` 2.4.21「was not found in any of the following sources」，在 Gradle 啟動後十幾秒內。外掛在 Maven Central 上都在，本機空快取從頭解析也成功，判斷是 runner 連 Maven Central 暫時的問題。改到快取的鍵裡的檔的 PR，在佇列裡一定從頭下載，最容易碰到；上傳的工作流程碰到時要人工重跑。
-- **認哪些訊息。** 只看 Gradle 對這次失敗的說明，也就是輸出（stdout 和 stderr）裡第一個 `* What went wrong:` 之後的部分；建置過程裡編譯器、測試印出來的字不算，沒有這段說明（例如 Gradle 被砍掉）就不重跑。說明裡有其中一句才重跑：`was not found in any of the following sources`、`Could not resolve`、`Could not GET`、`Could not HEAD`、`Could not download`。有 `Dependency verification failed` 時不重跑：那是下載到的檔和 `android/gradle/verification-metadata.xml` 對不上，不是網路的問題，要馬上看到。`Could not resolve` 也包括重跑也不會過的失敗（例如版本寫錯），這時多跑兩次、多等 90 秒才失敗。
-- **重跑時印什麼。** 每次重跑前印一行 GitHub 的警告（`::warning::`，執行的摘要頁看得到），寫第幾次、Gradle 印了哪一句，例如 `gradle-retry: attempt 1 of 3 failed resolving a plugin or a library (Gradle printed "was not found in any of the following sources"); running it again in 30 seconds`；第三次還是這樣失敗時，同一行的結尾是 `not running it again`。
-- **重跑什麼。** 同一行指令、同一個目錄，什麼都不清：前一次編好的（`device-core/target/`、Gradle 的建置目錄）不重做。四個工作的 `timeout-minutes` 沒改，三次加起來超過就照舊逾時失敗。
+- **為什麼快取還原了就離線跑（#825）。** 2026-12-01 到 12-02，同一個錯誤出現了 14 次，每一次 `~/.gradle/caches` 都還原了，跑了三次都失敗，前後不到兩分鐘：合併佇列裡 4 次（run 46681244170、46733305110、46803886702、46804839845），PR 上 4 次，`cache-android` 6 次。快取裡有這個外掛，同一份快取在其他的執行裡建置成功；判斷是連得到網路時，Gradle 還是向套件庫查詢這個外掛，查詢沒有成功就回報找不到。加上 `--offline` 之後 Gradle 不向套件庫查詢。快取是 `main` 上用同一組建置檔跑完整個 `gradlew build` 之後存的（「快取」一節），這次建置要的外掛和程式庫都在裡面。
+- **快取裡少了東西時。** 離線的那一次因為拿不到外掛或程式庫而失敗時（Gradle 印 `No cached version of … available for offline mode`，或下面的任何一句），腳本印一行警告，馬上改成連網路跑，之後照沒有快取時的規則重跑。離線的那一次因為其他原因失敗時（編譯錯誤、測試失敗、`Dependency verification failed`），腳本馬上結束，不再連網路跑一次。
+- **誰告訴腳本快取還原了。** 還原 `~/.gradle/caches` 的步驟有 `id: gradle-caches`，跑 Gradle 的步驟把它的輸出 `cache-hit` 存入環境變數 `GRADLE_CACHE_RESTORED`；值是 `true` 時腳本才離線跑。鍵完全相同才算還原（不設 `restore-keys`）。兩個上傳的工作流程沒有快取，不設這個變數，照舊連網路跑。正式 app 的上傳跑的是它建的那個提交裡的 `gradle-retry.sh` 和下載用的腳本（「正式 app 只建上傳過測試 app 的提交」）：那個提交比這項修改舊時，重跑的次數和間隔是修改前的，下載也不重試。
+- **認哪些訊息。** 只看 Gradle 對這次失敗的說明，也就是輸出（stdout 和 stderr）裡第一個 `* What went wrong:` 之後的部分；建置過程裡編譯器、測試印出來的字不算，沒有這段說明（例如 Gradle 被砍掉）就不重跑。說明裡有其中一句才重跑：`was not found in any of the following sources`、`Could not resolve`、`Could not GET`、`Could not HEAD`、`Could not download`、`available for offline mode`。有 `Dependency verification failed` 時不重跑：那是下載到的檔和 `android/gradle/verification-metadata.xml` 對不上，不是網路的問題，要馬上看到。`Could not resolve` 也包括重跑也不會過的失敗（例如版本寫錯），這時多跑三次、多等 6 分鐘才失敗。
+- **重跑時印什麼。** 每次重跑前印一行 GitHub 的警告（`::warning::`，執行的摘要頁看得到），寫第幾次、Gradle 印了哪一句，例如 `gradle-retry: attempt 1 of 4 failed resolving a plugin or a library (Gradle printed "was not found in any of the following sources"); running it again in 60 seconds`；第四次還是這樣失敗時，同一行的結尾是 `not running it again`。從離線改成連網路時印的是 `gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache (Gradle printed "…"); running it with the network`。
+- **重跑什麼。** 同一行指令、同一個目錄，什麼都不清：前一次編好的（`device-core/target/`、Gradle 的建置目錄）不重做。四個工作的 `timeout-minutes` 沒改，幾次加起來超過就照舊逾時失敗。
+
+## 其他下載失敗時重試（#825）
+
+- **`apt-get` 裝 libc++。** `checks.yml` 的 `device-core`、`android`，`cache.yml` 的兩個工作，和兩個上傳 Android 的工作流程的 `build`，都用同一行指令裝 libc++：`apt-get update` 和 `apt-get install` 任何一個失敗就整組重跑，最多跑四次，中間等 30、60、90 秒；每一個 `apt-get` 超過 2 分鐘就停掉（`timeout 120`），算一次失敗，四次都逾時也在工作的 30 分鐘上限之內。每次失敗印一行警告 `apt-get failed, attempt 1 of 4`。2026-12-01 Ubuntu 的套件庫在開始下載 3 分鐘後回應 503，一個 PR 因此被移出合併佇列（run 46674066913）。這一行指令寫在步驟裡，不寫成程式庫裡的腳本：正式 app 的上傳可能在比 `main` 舊的提交上跑這個步驟（「正式 app 只建上傳過測試 app 的提交」），那個提交裡可能沒有新的腳本。
+- **下載用的腳本。** `device-core/fetch-barretenberg.sh`、`device-core/fetch-crs.sh`、`android/fetch-zig.sh`、`circuits/fetch-nargo.sh`、`circuits/fetch-circom.sh` 的 `curl` 加了 `--retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60`：下載失敗時等 10 秒再試，最多再試 5 次；連線 30 秒連不上，或連續 60 秒每秒收不到 1024 位元組，算一次失敗。網址不存在這類重試也不會過的失敗，會多等約 50 秒才失敗。重試不影響核對：每個腳本照舊在下載完成後比對 SHA-256，對不上就停。2026-12-01 `checks-ios.yml` 下載 Barretenberg 時 GitHub 回應 502（run 46707307277 的第一次嘗試）。
+- **`checks-ios.yml` 等 runner 連得到 github.com。** 第一個步驟用 `curl --head --max-time 10 https://github.com` 試，每一次最多 10 秒，失敗後等 10 秒再試，連得到就往下，最多試 30 次（約 5 到 10 分鐘），都連不到就失敗。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。這個步驟在 checkout 之前，所以這一行指令也直接寫在步驟裡，不寫成程式庫裡的腳本。
 
 ## 上傳 Android 的 app（#175）
 
@@ -418,6 +429,8 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 `tested-commit.sh` 的測試在 `worker/test/tested-commit.test.ts`：在測試當場建的 git 程式庫裡（`main` 兩個提交，另一個分支一個），`curl` 換成一個照 GitHub 的 API 回答的替身，核對 `main` 上測過的提交交出完整的編號（給開頭 7 個字元也是）、問的是那個平台的測試 app 的執行和那個提交、權杖不在命令列；不在 `main` 的歷史裡、測試 app 沒有成功跑過（包括 API 沒照條件篩、回了別的提交、失敗的、別的分支的）時各自停下、印出自己的訊息；不像提交編號的不問 git 和 GitHub；GitHub 不回答時停下、印出它的回答。
 
-`gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑。
+`gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑；快取已還原時先加 `--offline` 跑一次、離線拿不到時改成連網路、離線的其他失敗馬上結束。
+
+裝 libc++ 的那一行指令和 `checks-ios.yml` 第一個步驟的那一行指令，測試在 `worker/test/download-retries.test.ts`：照步驟執行的方式（`bash -e`）跑 `worker/test/workflows.ts` 裡寫死的同一行指令，`apt-get`、`curl`、`sudo`、`timeout`、`sleep` 換成替身，核對失敗一次之後重跑會通過、跑幾次、等多久、都失敗時步驟失敗。
 
 `worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_BB` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。

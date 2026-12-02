@@ -1,7 +1,8 @@
 // .github/workflows/gradle-retry.sh, run as the android check and the two
-// Android uploads run it (#573), with Gradle replaced by a stand-in that
-// fails as told, and sleep by one that only notes how long it was asked to
-// wait. The workflows themselves are checked by test/workflows.test.ts.
+// Android uploads run it (#573), and as the android check runs it when
+// Gradle's cache was restored (#825), with Gradle replaced by a stand-in
+// that fails as told, and sleep by one that only notes how long it was asked
+// to wait. The workflows themselves are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -50,6 +51,13 @@ FAILURE: Build failed with an exception.
 Execution failed for task ':app:compileDebugKotlin'.
 > Compilation error. See log for more details
 `;
+/** What Gradle prints with --offline for a library that is not in its cache. */
+const NOT_IN_THE_CACHE = `* What went wrong:
+Execution failed for task ':app:checkDebugAarMetadata'.
+> Could not resolve all files for configuration ':app:debugRuntimeClasspath'.
+   > Could not resolve androidx.core:core-ktx:1.17.0.
+      > No cached version of androidx.core:core-ktx:1.17.0 available for offline mode.
+`;
 const VERIFICATION_FAILED = `* What went wrong:
 Execution failed for task ':app:checkDebugAarMetadata'.
 > Could not resolve all files for configuration ':app:debugRuntimeClasspath'.
@@ -66,9 +74,10 @@ interface Run {
 /**
  * Runs gradle-retry.sh in a directory of its own, on a stand-in ./gradlew
  * that does on its n-th run what runs[n-1] says (the last one again after
- * that), and that writes its arguments to a file, one line a run.
+ * that), and that writes its arguments to a file, one line a run. `env` is
+ * added to the script's environment.
  */
-function retry(runs: readonly Run[], args: readonly string[] = ["--no-daemon", "build"]) {
+function retry(runs: readonly Run[], args: readonly string[] = ["--no-daemon", "build"], env: Readonly<Record<string, string>> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gradle-retry-"));
   try {
     runs.forEach((r, i) => writeFileSync(join(dir, `run-${i + 1}`), r.stderr));
@@ -91,7 +100,7 @@ case $i in ${runs.map((r, k) => `${k + 1}) exit ${r.status} ;;`).join(" ")} esac
     mkdirSync(bin);
     writeFileSync(join(bin, "sleep"), `#!/usr/bin/env bash\nprintf '%s\\n' "$1" >> "${dir}/slept"\n`);
     chmodSync(join(bin, "sleep"), 0o755);
-    const r = spawnSync("bash", [SCRIPT, "./gradlew", ...args], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}` } });
+    const r = spawnSync("bash", [SCRIPT, "./gradlew", ...args], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}`, ...env } });
     const lines = (f: string): string[] => {
       try {
         return readFileSync(join(dir, f), "utf8").split("\n").filter((l) => l !== "");
@@ -111,15 +120,15 @@ test("gradle-retry.sh: a plugin Gradle could not find runs Gradle again, after a
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok]);
   assert.equal(r.status, 0);
   assert.equal(r.args.length, 2);
-  assert.deepEqual(r.slept, ["30"]);
-  assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 3 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); running it again in 30 seconds$/m);
+  assert.deepEqual(r.slept, ["60"]);
+  assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 4 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); running it again in 60 seconds$/m);
 });
 
 test("gradle-retry.sh: a library Gradle could not resolve is retried too", () => {
   const r = retry([{ stderr: COULD_NOT_RESOLVE, status: 1 }, ok]);
   assert.equal(r.status, 0);
   assert.equal(r.args.length, 2);
-  assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 3 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 30 seconds$/m);
+  assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 4 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 60 seconds$/m);
 });
 
 test("gradle-retry.sh: a file Gradle could not GET, HEAD or download is retried, each on its own", () => {
@@ -127,7 +136,7 @@ test("gradle-retry.sh: a file Gradle could not GET, HEAD or download is retried,
     const r = retry([{ stderr: failedTo(verb), status: 1 }, ok]);
     assert.equal(r.status, 0, verb);
     assert.equal(r.args.length, 2, verb);
-    assert.ok(r.stdout.includes(`(Gradle printed "${verb}"); running it again in 30 seconds\n`), verb);
+    assert.ok(r.stdout.includes(`(Gradle printed "${verb}"); running it again in 60 seconds\n`), verb);
   }
 });
 
@@ -143,13 +152,61 @@ test("gradle-retry.sh: the messages count only in Gradle's account of the failur
   assert.equal(killed.args.length, 1);
 });
 
-test("gradle-retry.sh: three runs at most, waiting 30 seconds and then 60; the last failure ends it with Gradle's exit status", () => {
-  const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: COULD_NOT_RESOLVE, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 5 }]);
+test("gradle-retry.sh: four runs at most, waiting 60 seconds, then 120, then 180; the last failure ends it with Gradle's exit status", () => {
+  const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: COULD_NOT_RESOLVE, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 5 }]);
   assert.equal(r.status, 5);
-  assert.equal(r.args.length, 3);
-  assert.deepEqual(r.slept, ["30", "60"]);
-  assert.match(r.stdout, /^::warning::gradle-retry: attempt 2 of 3 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 60 seconds$/m);
-  assert.match(r.stdout, /^::warning::gradle-retry: attempt 3 of 3 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); not running it again$/m);
+  assert.equal(r.args.length, 4);
+  assert.deepEqual(r.slept, ["60", "120", "180"]);
+  assert.match(r.stdout, /^::warning::gradle-retry: attempt 2 of 4 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 120 seconds$/m);
+  assert.match(r.stdout, /^::warning::gradle-retry: attempt 4 of 4 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); not running it again$/m);
+});
+
+test("gradle-retry.sh: the fourth run passing ends it with success", () => {
+  const failed: Run = { stderr: PLUGIN_NOT_FOUND, status: 1 };
+  const r = retry([failed, failed, failed, ok]);
+  assert.equal(r.status, 0);
+  assert.equal(r.args.length, 4);
+  assert.deepEqual(r.slept, ["60", "120", "180"]);
+});
+
+const RESTORED = { GRADLE_CACHE_RESTORED: "true" };
+
+test("gradle-retry.sh: with the cache restored Gradle is run once, with --offline after its arguments", () => {
+  const r = retry([ok], ["--no-daemon", "build"], RESTORED);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.args, ["3|--no-daemon|build|--offline"]);
+  assert.deepEqual(r.slept, []);
+  assert.doesNotMatch(r.stdout, /gradle-retry/);
+});
+
+test("gradle-retry.sh: without the cache restored, or with any other value, Gradle is not run with --offline", () => {
+  const others: Readonly<Record<string, string>>[] = [{}, { GRADLE_CACHE_RESTORED: "" }, { GRADLE_CACHE_RESTORED: "false" }, { GRADLE_CACHE_RESTORED: "True" }];
+  for (const env of others) {
+    const r = retry([ok], ["--no-daemon", "build"], env);
+    assert.equal(r.status, 0);
+    assert.deepEqual(r.args, ["2|--no-daemon|build"]);
+  }
+});
+
+test("gradle-retry.sh: what --offline did not find in the cache is fetched: Gradle is run again at once with the network, then retried as without a cache", () => {
+  for (const missing of [NOT_IN_THE_CACHE, PLUGIN_NOT_FOUND]) {
+    const r = retry([{ stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+    assert.equal(r.status, 0);
+    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "2|--no-daemon|build"]);
+    // No wait between the offline run and the first one with the network.
+    assert.deepEqual(r.slept, ["60"]);
+    assert.match(r.stdout, /^::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache \(Gradle printed "[^"]+"\); running it with the network$/m);
+    assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 4 failed resolving/m);
+  }
+});
+
+test("gradle-retry.sh: with --offline any other failure, and a failed dependency verification, end it at once", () => {
+  for (const stderr of [COMPILE_ERROR, VERIFICATION_FAILED]) {
+    const r = retry([{ stderr, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline"]);
+    assert.doesNotMatch(r.stdout, /gradle-retry/);
+  }
 });
 
 test("gradle-retry.sh: any other failure ends it at once, with Gradle's exit status, and prints no warning", () => {
