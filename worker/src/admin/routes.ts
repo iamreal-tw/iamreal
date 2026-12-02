@@ -4,8 +4,10 @@
 // route cannot be added without the test listing it. This file holds no code
 // of the routes, so that the test reads it without the Worker's runtime.
 
+import type { Who } from "../access-jwt.ts";
+
 /** Who may ask a route: a maintainer, or the AI by the admin's service token (access.ts, `Identity`). */
-export type Who = "maintainer" | "ai";
+export type { Who };
 
 /** One route. */
 export interface AdminRoute {

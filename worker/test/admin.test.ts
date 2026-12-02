@@ -199,6 +199,13 @@ test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(Object.keys(BODIES).sort(), ROUTES.filter((r) => methodOf(r) === "POST").sort());
 });
 
+test("every page links to the designers' studio's review pages, on the studio's own domain (ADR-0043)", async () => {
+  for (const path of ["/admin/", "/admin/card-proofs", "/admin/faces"]) {
+    const page = await (await ask(path)).text();
+    assert.ok(page.includes('<a href="https://test-studio.iamreal.tw/admin/" rel="noreferrer">設計師後台的審核頁</a>'), path);
+  }
+});
+
 describe("every route answers a maintainer", () => {
   for (const route of ROUTES) {
     test(`${route}: ${ANSWERED[route]}, with the admin's headers`, async () => {
@@ -500,14 +507,14 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
-  test("the pages have no script, no inline style and nothing of another site but links to issues", async () => {
+  test("the pages have no script, no inline style and nothing of another site but links to issues and the one to the studio's review pages", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/?show=all"]) {
       const body = await (await ask(path)).text();
       assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=/i.test(body), path);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
-      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$)/, `${path}: ${a}`);
+      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/$)/, `${path}: ${a}`);
     }
   });
 });
