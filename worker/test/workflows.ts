@@ -1447,6 +1447,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
   ".github/workflows/**",
+  ".github/full-flow/**",
   "circuits/**",
 ];
 /**
@@ -1831,11 +1832,11 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   );
   if (!same(secretLines, SECRET_LINES)) problems.push(`the lines with "secrets" in them are ${JSON.stringify(secretLines)}`);
 
-  // Every line that mentions `uses`: an action of the list, at its commit, with its version. The one other line with
-  // those four letters is a job's permission to read the commit statuses (#837), exactly as written here.
+  // Every line that mentions `uses`: an action of the list, at its commit, with its version. (The word, not the
+  // letters: `statuses: read` is a job's permission to read the commit statuses, #837.)
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
-      if (!/uses/.test(l) || /^ *#/.test(l) || l === "      statuses: read") continue;
+      if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);

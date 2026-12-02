@@ -5,8 +5,8 @@
 // the REST API does. The real steps need two simulators and are run on the
 // maintainer's computer (.github/full-flow/README.md).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -200,15 +200,21 @@ test("full-flow: the same failure does not open a second issue, a later one is a
 test("full-flow: a step is skipped when the step before it failed, and a pull request with the label is not taken for the issue", async (t) => {
   const c = checkout(t);
   const gh = github();
-  gh.issues.push({ number: 5, html_url: "https://github.com/iamreal-tw/iamreal/pull/5", title: "a pull request", body: "", labels: [LABEL], state: "open", comments: [], pull_request: {} });
+  gh.issues.push({ number: 5, html_url: "https://github.com/iamreal-tw/iamreal/pull/5", title: "a pull request", body: "<!-- full-flow x y -->", labels: [LABEL], state: "open", comments: [], pull_request: {} });
+  // An issue somebody gave the label by hand, with no marker of a run: not the run's either.
+  gh.issues.push({ number: 6, html_url: "https://github.com/iamreal-tw/iamreal/issues/6", title: "about the full flow", body: "a question", labels: [LABEL], state: "open", comments: [] });
   const r = await fullFlow(options(c, gh, [sh("install", "exit 9"), ...STEPS("true").slice(1)]));
   assert.deepEqual(r.steps.map((s) => s.state), ["failed", "skipped", "skipped", "skipped", "skipped"]);
-  assert.equal(gh.issues.length, 2);
-  assert.match(gh.issues[1]!.body, /因為前一步失敗而沒有跑的：`android-setup`、`android`、`ios-setup`、`ios`/);
+  assert.equal(gh.issues.length, 3);
+  assert.match(gh.issues[2]!.body, /因為前一步失敗而沒有跑的：`android-setup`、`android`、`ios-setup`、`ios`/);
   assert.equal(gh.issues[0]!.comments.length, 0);
+  assert.equal(gh.issues[1]!.comments.length, 0);
   // A skipped step leaves no log; the one that failed does.
   assert.ok(existsSync(join(c.logs, c.commits[3]!, "install.log")));
   assert.ok(!existsSync(join(c.logs, c.commits[3]!, "android.log")));
+  // A success closes the run's own issue, and leaves the other two open.
+  assert.equal((await fullFlow(options(c, gh, STEPS("true"), { force: true }))).outcome, "success");
+  assert.deepEqual(gh.issues.map((i) => i.state), ["open", "open", "closed"]);
 });
 
 test("full-flow: --dry-run runs the steps and writes nothing to GitHub, printing what it would have written", async (t) => {
@@ -323,4 +329,48 @@ test("full-flow: the real steps are each app's flow as its README has it, each a
   const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "README.md"), "utf8");
   assert.ok(readme("android").includes("test/app-backend.ts \\\n  first,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts"));
   assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,switch,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
+});
+
+test("run.sh: it brings the checkout to origin/main and starts full-flow.ts with its arguments, and leaves the checkout alone while a run is going on", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-full-flow-run-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // main's repository, with run.sh in it, and the schedule's clone of it, one commit behind.
+  const origin = join(dir, "origin");
+  mkdirSync(join(origin, ".github", "full-flow"), { recursive: true });
+  git(origin, "init", "--quiet", "--initial-branch=main");
+  writeFileSync(join(origin, ".github", "full-flow", "run.sh"), readFileSync(join(import.meta.dirname, "..", "..", ".github", "full-flow", "run.sh")), { mode: 0o755 });
+  git(origin, "add", ".");
+  git(origin, "commit", "--quiet", "-m", "first");
+  const clone = join(dir, "clone");
+  git(dir, "clone", "--quiet", origin, clone);
+  const behind = git(clone, "rev-parse", "HEAD");
+  writeFileSync(join(origin, "file"), "next");
+  git(origin, "add", ".");
+  git(origin, "commit", "--quiet", "-m", "second");
+  const head = git(origin, "rev-parse", "HEAD");
+  // node, replaced: it writes down its arguments and the commit that is checked out when it starts.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const started = join(dir, "started");
+  writeFileSync(join(bin, "node"), `#!/bin/sh\necho "$* at $(git rev-parse HEAD) in $(pwd -P)" >> ${started}\n`, { mode: 0o755 });
+  const logs = join(dir, "logs");
+  mkdirSync(logs);
+  const run = (...args: string[]) => spawnSync("bash", [join(clone, ".github", "full-flow", "run.sh"), ...args], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}`, HOME: dir, IAMREAL_FULL_FLOW_LOGS: logs } });
+
+  // A run is going on (this process): nothing moves, nothing starts.
+  writeFileSync(join(logs, "running.pid"), `${process.pid}\n`);
+  const waiting = run();
+  assert.equal(waiting.status, 0, waiting.stderr);
+  assert.match(waiting.stdout, /a run is going on/);
+  assert.equal(git(clone, "rev-parse", "HEAD"), behind);
+  assert.ok(!existsSync(started));
+
+  // A file left by a run whose process is gone, or one with no number in it, does not hold it back.
+  for (const [left, args] of [["999999\n", ["--force"]], ["", ["--dry-run"]]] as const) {
+    writeFileSync(join(logs, "running.pid"), left);
+    const r = run(...args);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  assert.equal(git(clone, "rev-parse", "HEAD"), head);
+  assert.deepEqual(readFileSync(started, "utf8").trim().split("\n"), ["--force", "--dry-run"].map((a) => `--experimental-strip-types .github/full-flow/full-flow.ts ${a} at ${head} in ${realpathSync(clone)}`));
 });

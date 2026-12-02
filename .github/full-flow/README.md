@@ -16,7 +16,7 @@
 
 動到過卡核心的 PR 照舊在合併之前跑這兩套測試，路徑列在 `CONTRIBUTING.md`「完成的定義」。
 
-這支腳本不是 GitHub 的 self-hosted runner。這個程式庫是公開的，self-hosted runner 會讓任何人的 PR 在維護者的電腦上執行程式；排程只取出已經合併到 `main` 的提交，腳本也只跑在 `origin/main` 歷史裡的提交。
+這支腳本不是 GitHub 的 self-hosted runner。這個程式庫是公開的，而 GitHub 建議 self-hosted runner 只用在私有的程式庫：公開程式庫的 fork 可以開一個 PR，讓工作流程在那台機器上執行它的程式（[Adding self-hosted runners](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners) 開頭的警告）。排程只取出已經合併到 `main` 的提交，腳本也只跑在 `origin/main` 歷史裡的提交。
 
 ## 怎麼看結果
 
@@ -31,7 +31,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 - **`failure`**：連結指向那張 issue。issue 寫出是哪個提交、哪一步失敗、上一次成功的提交、從那之後進 `main` 的 PR，和 log 在維護者電腦上的位置。log 的內容和截圖不貼到 issue 上
 - **沒有 `full-flow`**：這個提交還沒有跑過測試、腳本啟動時 `main` 已經有更新的提交、腳本在開始之前就停了，或那一次是用 `--dry-run` 跑的
 
-已經有一張開著的 issue 時，之後的失敗寫成那張 issue 的留言，不另外開一張；同一個提交、同樣的步驟再失敗一次，不再留言。之後有一次成功，腳本留言寫出成功的提交，並關閉那張 issue。
+已經有一張腳本開的 issue 還開著時，之後的失敗寫成那張 issue 的留言，不另外開一張；同一個提交、同樣的步驟再失敗一次，不再留言。之後有一次成功，腳本留言寫出成功的提交，並關閉那張 issue。別人自己加上 `full-flow` 標籤的 issue，腳本不留言也不關閉。
 
 ## 步驟
 
@@ -53,13 +53,15 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 - 版控裡的檔案沒有被改過
 - 沒有另一次執行正在跑（log 目錄的 `running.pid`）
 
+測試跑完之後，取出的提交和開始時不同的話，腳本也不寫 status。
+
 取出的提交已經有 `full-flow` 時，腳本什麼都不跑；`--force` 會再跑一次，寫一筆新的 status；舊的那一筆還在，讀的時候以最新的一筆為準。
 
 ## 怎麼安裝
 
 這台電腦要有兩個 app 的測試各自需要的工具（`android/README.md`、`ios/README.md`：JDK 17、Android SDK、一個 AVD、Xcode、rustup、Node 22、pnpm、Go、`bb` 6.0.0），和登入了維護者帳號的 [`gh`](https://cli.github.com/)：寫 commit status 和開 issue 用的是 `gh` 的權杖。
 
-1. 另外 clone 一份程式庫給排程用，不和開發用的工作目錄共用：排程每次啟動時會把它切到 `origin/main`（下面 plist 裡的那一行指令；腳本自己不切換提交）
+1. 另外 clone 一份程式庫給排程用，不和開發用的工作目錄共用：排程每次啟動時會把它切到 `origin/main`（[`run.sh`](run.sh)：有一次執行正在跑時什麼都不做，否則 `git fetch`、`git checkout --detach origin/main`，再執行 `full-flow.ts`；`full-flow.ts` 自己不切換提交）
 
    ```sh
    git clone https://github.com/iamreal-tw/iamreal.git ~/iamreal-full-flow
@@ -84,8 +86,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
      <key>ProgramArguments</key>
      <array>
        <string>/bin/bash</string>
-       <string>-c</string>
-       <string>cd ~/iamreal-full-flow &amp;&amp; git fetch --quiet origin main &amp;&amp; git checkout --quiet --detach origin/main &amp;&amp; exec node --experimental-strip-types .github/full-flow/full-flow.ts</string>
+       <string>/Users/你的帳號/iamreal-full-flow/.github/full-flow/run.sh</string>
      </array>
      <key>StartInterval</key><integer>3600</integer>
      <key>EnvironmentVariables</key>
@@ -110,7 +111,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/tw.iamreal.full-flow.plist
    ```
 
-launchd 每 3600 秒啟動一次；上一次還在跑時不會再啟動一份。電腦睡眠時不跑。
+launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行還在跑時，`run.sh` 什麼都不做就結束。
 
 環境變數：
 
@@ -130,10 +131,9 @@ launchd 每 3600 秒啟動一次；上一次還在跑時不會再啟動一份。
 在排程用的那一份 clone 裡執行，環境變數和 plist 裡的設定相同：
 
 ```sh
-cd ~/iamreal-full-flow && git fetch origin main && git checkout --detach origin/main
-node --experimental-strip-types .github/full-flow/full-flow.ts            # 這個提交還沒有 full-flow 才跑
-node --experimental-strip-types .github/full-flow/full-flow.ts --force    # 已經有也再跑一次
-node --experimental-strip-types .github/full-flow/full-flow.ts --dry-run  # 照樣跑測試，不寫到 GitHub，只印出原本會寫的內容
+~/iamreal-full-flow/.github/full-flow/run.sh            # 切到最新的 main；這個提交還沒有 full-flow 才跑
+~/iamreal-full-flow/.github/full-flow/run.sh --force    # 已經有也再跑一次
+~/iamreal-full-flow/.github/full-flow/run.sh --dry-run  # 照樣跑測試，不寫到 GitHub，只印出原本會寫的內容
 ```
 
 不等下一個小時、要馬上啟動排程的工作時，執行 `launchctl kickstart gui/$(id -u)/tw.iamreal.full-flow`。
@@ -159,10 +159,10 @@ log 的內容、截圖、環境變數都不寫到 GitHub。
 
 ## 限制
 
-- commit status 是有這個程式庫寫入權限的帳號寫的，GitHub 不記錄它來自哪一台電腦。這個檢查防的是把沒有跑過完整流程的提交上傳給測試者，不防有寫入權限的人自己寫一筆 `success`
+- 有這個程式庫寫入權限的帳號都能寫 commit status（「Users with push access in a repository can create commit statuses for a given SHA」，[Create a commit status](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)）。這個檢查防的是把沒有跑過完整流程的提交上傳給測試者，不防有寫入權限的人自己寫一筆 `success`
 - 維護者的電腦沒有開機、或排程停用時，`main` 的提交不會有結果
 - 腳本只記錄哪一步失敗。失敗的原因要到維護者的電腦上讀 log
 
 ## 測試
 
-`worker/test/full-flow.test.ts`：步驟換成小的 shell 指令，GitHub 換成一個照 REST API 回答的替身，在測試當場建的 git 程式庫裡跑。核對成功時只寫一筆 status；失敗時 issue 的全文；同一個失敗不重複開、之後的失敗寫成留言、成功時關閉；`--dry-run` 不寫任何東西；超過時間的步驟被停止；鎖的指令加在每一步前面；模擬器在 `android` 那一步前後啟動和關閉；提交不在 `main` 的歷史裡、檔案被改過、另一次執行正在跑時不跑。`worker/test/full-flow-commit.test.ts` 測上傳之前的檢查。兩個都包含在 `worker/` 的 `pnpm test` 裡。
+`worker/test/full-flow.test.ts`：步驟換成小的 shell 指令，GitHub 換成一個照 REST API 回答的替身，在測試當場建的 git 程式庫裡跑。核對成功時只寫一筆 status；失敗時 issue 的全文；同一個失敗不重複開、之後的失敗寫成留言、成功時關閉；`--dry-run` 不寫任何東西；超過時間的步驟被停止；鎖的指令加在每一步前面；模擬器在 `android` 那一步前後啟動和關閉；提交不在 `main` 的歷史裡、檔案被改過、另一次執行正在跑時不跑。`worker/test/full-flow-commit.test.ts` 測上傳之前的檢查。同一個檔也測 `run.sh`：有一次執行正在跑時不切換提交、不啟動；否則切到 `origin/main`，帶著參數啟動 `full-flow.ts`。兩個都包含在 `worker/` 的 `pnpm test` 裡。

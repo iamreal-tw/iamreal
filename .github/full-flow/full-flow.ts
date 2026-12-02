@@ -10,9 +10,10 @@
 //
 //   node --experimental-strip-types .github/full-flow/full-flow.ts [--force] [--dry-run]
 //
-// In a checkout of main, which whoever starts it has brought to origin/main
-// (`git fetch origin main && git checkout --detach origin/main`); it never
-// moves HEAD itself.
+// In a checkout of main, which whoever starts it has brought to origin/main;
+// it never moves HEAD itself. run.sh, next to this file, does both: it
+// brings the checkout to origin/main, unless a run is going on, and starts
+// this.
 //
 // 1. The commit is HEAD. It stops when HEAD is not in origin/main's
 //    history, or when a tracked file is changed: the status would be about
@@ -20,7 +21,7 @@
 // 2. A commit that already has a full-flow status is left alone (--force
 //    runs it again): the schedule starts this every hour, and most hours
 //    main has not moved.
-// 3. It runs the steps (STEPS, below), one after the other, each with its
+// 3. It runs the steps (steps, below), one after the other, each with its
 //    output in a file of its own under the log directory. A step whose
 //    earlier step failed is skipped; the two apps do not wait for each
 //    other, so one run says whether each of them passes.
@@ -238,7 +239,10 @@ function run(step: Step, options: Options, log: string): Promise<number | undefi
       signal("SIGTERM");
       setTimeout(() => signal("SIGKILL"), 15_000).unref();
     }, options.stepTimeout ?? 180 * 60_000);
+    let ended = false;
     const end = (code: number | undefined): void => {
+      if (ended) return;
+      ended = true;
       clearTimeout(timer);
       closeSync(out);
       done(stopped ? undefined : code);
@@ -274,10 +278,25 @@ export async function fullFlow(options: Options): Promise<Result> {
   // One run at a time: the steps write into the checkout.
   mkdirSync(options.logs, { recursive: true });
   const running = join(options.logs, "running.pid");
-  if (existsSync(running) && alive(Number(readFileSync(running, "utf8")))) throw new Error(`another run is going on (process ${readFileSync(running, "utf8").trim()})`);
-  writeFileSync(running, `${process.pid}\n`);
-  const results: StepResult[] = [];
+  if (existsSync(running)) {
+    const pid = Number(readFileSync(running, "utf8"));
+    if (Number.isInteger(pid) && pid > 0 && alive(pid)) throw new Error(`another run is going on (process ${pid})`);
+    rmSync(running);
+  }
+  // "wx": of two runs that start at once, one finds the file there and stops.
+  writeFileSync(running, `${process.pid}\n`, { flag: "wx" });
   try {
+    return await testAndReport(options, commit, say);
+  } finally {
+    rmSync(running, { force: true });
+  }
+}
+
+/** Runs the steps on the commit and writes what came of it to GitHub. */
+async function testAndReport(options: Options, commit: string, say: (line: string) => void): Promise<Result> {
+  const { checkout, github } = options;
+  const results: StepResult[] = [];
+  {
     const logs = join(options.logs, commit);
     rmSync(logs, { recursive: true, force: true });
     mkdirSync(logs, { recursive: true });
@@ -299,14 +318,18 @@ export async function fullFlow(options: Options): Promise<Result> {
         say(`${step.name}: failed, the emulator did not start`);
         continue;
       }
-      const code = await run(step, options, log);
-      await stop?.();
+      let code: number | undefined;
+      try {
+        code = await run(step, options, log);
+      } finally {
+        await stop?.();
+      }
       result(code === 0 ? "passed" : "failed", code);
       say(`${step.name}: ${code === 0 ? "passed" : code === undefined ? "failed, stopped or not started" : `failed, exit code ${code}`}`);
     }
-  } finally {
-    rmSync(running, { force: true });
   }
+  // What ran is what was checked out: when HEAD has moved since, the results are of no one commit.
+  if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: nothing is written`);
 
   const write = (method: "POST" | "PATCH", path: string, body: unknown): unknown => {
     if (!options.dryRun) return github(method, path, body);
@@ -314,7 +337,11 @@ export async function fullFlow(options: Options): Promise<Result> {
     return {};
   };
   const status = (state: "success" | "failure", description: string, target: string): void => void write("POST", `repos/${REPOSITORY}/statuses/${commit}`, { state, context: CONTEXT, description, target_url: target });
-  const open = (github("GET", `repos/${REPOSITORY}/issues?labels=${LABEL}&state=open&per_page=100`) as Issue[]).filter((i) => i.pull_request === undefined).sort((a, b) => a.number - b.number);
+  // The issues this run opened before: with the label, and with the marker a report ends with. One somebody else gave
+  // the label is theirs: it gets no comment and is not closed.
+  const open = (github("GET", `repos/${REPOSITORY}/issues?labels=${LABEL}&state=open&per_page=100`) as Issue[])
+    .filter((i) => i.pull_request === undefined && i.body?.includes(`<!-- ${CONTEXT} `))
+    .sort((a, b) => a.number - b.number);
   const failed = results.filter((r) => r.state === "failed");
 
   if (failed.length === 0) {
@@ -389,7 +416,13 @@ function avdEmulator(env: NodeJS.ProcessEnv): Emulator | undefined {
       const stop = async (): Promise<void> => {
         adb("-s", serial, "emu", "kill");
         for (let i = 0; i < 30 && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 1000));
-        if (child.exitCode === null) child.kill("SIGKILL");
+        if (child.exitCode === null) {
+          try {
+            process.kill(-child.pid!, "SIGKILL");
+          } catch {
+            // Gone already.
+          }
+        }
       };
       for (let i = 0; i < 150; i++) {
         if (child.exitCode !== null) throw new Error(`the emulator ended, exit code ${child.exitCode} (${log})`);
