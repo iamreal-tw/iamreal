@@ -9,11 +9,10 @@
 // request ID of its own, but for the list of faces when it is answered:
 // that is the same for everyone and a cache may keep it, and with it its
 // request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
-// connection log of two kinds of request and no other (ADR-0022): a
-// submission of a record, and a submission of a like (ADR-0042), that the
-// proof log's object counted, written by connection-log.ts with the IP
-// address it came from, kept 31 days; of a like nothing that says which
-// like it was, or of which card face. For any other request nothing is written. When the back end itself fails it
+// connection log of one kind of request and no other (ADR-0022): a
+// submission of a record that the proof log's object counted, written by
+// connection-log.ts with the IP address it came from, kept 31 days. For
+// any other request, a like among them (ADR-0042), nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
@@ -31,7 +30,7 @@ import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
-import { type CountedSubmission, entryOf, likeEntryOf, writeEntry } from "./connection-log.ts";
+import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
@@ -71,26 +70,19 @@ interface Reply {
 }
 
 /**
- * A like the proof log's object counted, as far as the connection log keeps
- * it: that it was one. `postLike` hands over nothing of the like, so no
- * entry can hold any of it (ADR-0042).
- */
-const COUNTED_LIKE = "like";
-
-/**
  * What an endpoint leaves for `api` beside its answer, also when it throws:
- * the submission the proof log's object counted, if the request was one, or
- * that it was a like the object counted. Only those requests get an entry
- * of the connection log.
+ * the submission of a record the proof log's object counted, if the request
+ * was one. Only those requests get an entry of the connection log; a like
+ * leaves none (`postLike`).
  */
 interface Notes {
-  counted?: CountedSubmission | typeof COUNTED_LIKE;
+  counted?: CountedSubmission;
   /**
-   * Called by `postRecord` and `postLike` the moment the object counted
-   * the submission. From then on the request is kept alive until its entry
-   * is written, also if the client goes away before the answer.
+   * Called by `postRecord` the moment the object counted the submission.
+   * From then on the request is kept alive until its entry is written, also
+   * if the client goes away before the answer.
    */
-  count(submission: CountedSubmission | typeof COUNTED_LIKE): void;
+  count(submission: CountedSubmission): void;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });
@@ -358,15 +350,15 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
  *   4. the object: the challenge again, the back end's rule on `smt_root`,
  *      the limit of a day; then the like is kept.
  *
- * From step 2 on the request is one the connection log keeps, and all it
- * is told is that a like was counted: the entry has nothing of the body,
- * whether the like was kept or not (connection-log.ts).
+ * The connection log keeps nothing of a like, kept or refused, at any
+ * step (ADR-0022; connection-log.ts): this function does not take the
+ * request's notes, which is how `postRecord` asks for an entry.
  *
  * Nothing of the proof log is read or written for a like, and the answer
  * of one that is kept is the same whether the card liked the face before
  * or not.
  */
-async function postLike(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
+async function postLike(request: Request, env: Env, parts: ApiParts): Promise<Reply> {
   const { kind } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
@@ -381,7 +373,6 @@ async function postLike(request: Request, env: Env, parts: ApiParts, notes: Note
   const proofLog = proofLogOf(env);
   const begun = await askProofLog(() => proofLog.beginLike(like.challenge));
   if (begun !== "ok") return refuse(begun);
-  notes.count(COUNTED_LIKE);
 
   let verifies: boolean;
   try {
@@ -841,11 +832,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
       }
     }
   }
-  if (notes.counted === COUNTED_LIKE) {
-    // The status and, for a like that was not kept, the error code: nothing else of the answer, nothing of the request's body.
-    const error = reply.status === 201 ? null : (reply.body as { error: string }).error;
-    void writeEntry(env.CONNECTION_LOG, likeEntryOf(request, id, now(), reply.status, error)).then(written);
-  } else if (notes.counted !== undefined) {
+  if (notes.counted !== undefined) {
     const seq = reply.status === 201 ? (reply.body as { seq: number }).seq : undefined;
     const end = seq !== undefined ? { status: reply.status, seq } : { status: reply.status, error: (reply.body as { error: string }).error };
     // Not awaited: the answer is the same whether the entry is written or not (connection-log.ts).

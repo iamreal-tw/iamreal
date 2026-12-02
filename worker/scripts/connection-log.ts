@@ -46,7 +46,7 @@ export interface Entry {
   readonly ip: string | null;
   readonly country: string | null;
   readonly asn: number | null;
-  /** Absent from the entry of a like (connection-log.ts, likeEntryOf), which has neither `seq` nor `body` either. */
+  /** Absent from the entries the back end wrote for ballots and for likes until 2026-12-02, which have neither `seq` nor `body` either; it writes none for a like now (ADR-0022), and those are gone 31 days after: from 2027-01-03 nothing needs this. */
   readonly device_id?: string | null;
   readonly seq?: number;
   readonly error?: string;
@@ -66,7 +66,7 @@ export interface Query {
   /** Times as `Date.parse` reads an ISO time with its zone: entries at or after `after`, before `before`. */
   readonly after?: string;
   readonly before?: string;
-  /** `accepted` (it became a record, or a like that was kept), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
+  /** `accepted` (it became a record, or it is an old entry of a like that was kept), `refused` (it did not), a status (201, 409, …), or an error code (challenge_used, …). */
   readonly result?: string;
   readonly ip?: string;
   readonly device?: string;

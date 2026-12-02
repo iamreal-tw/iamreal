@@ -14,7 +14,7 @@
 | `platforms.ts` | `spec/scope.md`「Platforms」 | 每份證明紀錄的平台表（`platformsOf`）：平台代號、顯示名稱、帳號名稱的格式，和 Go 的 `verifier/scope.go` 的 `Platforms` 相同。紀錄規則收的平台表就是這種列（`PlatformRow`）；後端和從第 1 筆重算的人傳這裡的表，裝置傳後端 `config` 給它的表 |
 | `rules-memory.ts` | `spec/record-rules.md` | `MemoryRules`：把狀態放在記憶體裡、照順序一筆一筆呼叫 `applyRecord`，就是從第 1 筆重算整份證明紀錄的寫法。它只保管每張卡片的狀態、每張卡片的順序號碼（第一筆有效紀錄時給，之後不變；不是卡片的狀態）、證明紀錄裡最晚的有效日期、用過的題目；判斷全部在 `applyRecord` |
 | `scope.ts` | `spec/scope.md` | 每份證明紀錄的場合字串（公開的證明紀錄、測試的證明紀錄），寫死在這裡，不從後端或網址來（ADR-0016） |
-| `like-scope.ts` | `spec/scope.md`「Like scopes」 | 水啦場合字串（ADR-0042）：每張卡面一個，正式的水啦紀錄和測試的水啦紀錄各一種名字（`likeScopeOf`）；卡面代號的格式（`isFaceId`：1 到 11 個字元的小寫英文字母、數字、連字號，頭尾是字母或數字）；`likeScopeFace` 讀一個字串是不是某一種水啦紀錄的水啦場合字串、是哪張卡面。證明紀錄不收水啦場合字串（`scope.ts` 的 `lookupScope`） |
+| `like-scope.ts` | `spec/scope.md`「Like scopes」 | 水啦場合字串（ADR-0042）：每張卡面一個，正式的水啦紀錄和測試的水啦紀錄各一種名字（`likeScopeOf`）；卡面代號的格式（`isFaceId`，格式寫在 `spec/scope.md`「Face ID」）；`likeScopeFace` 讀一個字串是不是某一種水啦紀錄的水啦場合字串、是哪張卡面。證明紀錄不收水啦場合字串（`scope.ts` 的 `lookupScope`） |
 | `username-format.ts` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；裝置不認得的平台上帳號最低限度的檢查 |
 | `declaration-code.ts` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
 | `scoped-id.ts` | `spec/scoped-id.md` | 匿名編號、它的文字寫法和 10 個字元的短編號 |
@@ -80,7 +80,7 @@ pnpm test
 - 場合字串不是水啦場合字串的水啦紀錄，任何一行都讀不出來
 - 重算的邊界：題目的日期是重算日期往前第 29 天的算最近、第 30 天的不算；重算日期之後的日期也算
 - 寫不出來的數字檔：不是日期、不是這一種水啦紀錄的水啦場合字串、水啦紀錄沒照場合字串排或重複、沒有任何一行的水啦紀錄、最近的比喊過的多、喊過的比行數多、檔案的數目或檔名和行數對不上
-- `device-core/` 的測試讀的是和這裡同一份 `faces`、`like_scopes`、`like.json` 的 `codes`、`declaration_codes`，用來檢查水啦場合字串和水啦碼（`device-core/checks/tests/like.rs`）。Go 還沒有實作水啦，還留著每月票選的選票（`verifier/`、`prooflog/`、`cmd/iamreal-verify/`），測試讀 `verifier/testdata/retired/` 裡那一份已經從 `spec/vectors/` 拿掉的標準答案，改成水啦時一起刪掉
+- `device-core/` 的測試讀的是和這裡同一份 `faces`、`like_scopes`、`like.json` 的 `codes`、`declaration_codes`，用來檢查水啦場合字串和水啦碼（`device-core/checks/tests/like.rs`）。Go（`verifier/`、`prooflog/`、`cmd/iamreal-verify/`）也讀 `like.json`、`faces`、`like_scopes`
 - 標準答案由 `test/generate/like.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/like.ts`），它也寫 `scope.json` 裡卡面的代號和水啦場合字串的案例。每一案收不收、原因、每一行有效或無效、水啦紀錄檔的順序、每個日期的兩個數字是手寫的，寫檔前用 `src/` 算一次，有一案不同就不寫；雜湊、水啦碼和每一行是算出來的。`like-inputs.json`（簽過水啦場合字串和水啦碼的測試卡片，給裝置算真的證明）由 `web/test/generate/like-inputs.ts` 寫出
 
 `test/card-state-file.test.ts`：

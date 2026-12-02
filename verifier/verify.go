@@ -135,7 +135,7 @@ func publicInputs(r *Record, issuers map[string]*big.Int) (Circuit, []Field, err
 	return cardProofInputs(f, DeclarationCodePacked(DeclarationCode(r.ScopeString, r.Accounts, r.Challenge)), issuers)
 }
 
-// proofFields are the fields a record and a ballot share, from which the
+// proofFields are the fields a record and a like share, from which the
 // public inputs of their proof are rebuilt.
 type proofFields struct {
 	circuit, issuer, smtRoot, challenge, scopedID, scopeString string
@@ -143,7 +143,7 @@ type proofFields struct {
 
 // cardProofInputs rebuilds the public inputs of a card proof, in the
 // circuit's order, from f and the packed second message the card signed:
-// the declaration code of a record, the ballot code of a ballot. An error is
+// the declaration code of a record, the like code of a like. An error is
 // a Rejection.
 func cardProofInputs(f proofFields, code Field, issuers map[string]*big.Int) (Circuit, []Field, error) {
 	c, ok := LookupCircuit(f.circuit)
@@ -181,25 +181,25 @@ func cardProofInputs(f proofFields, code Field, issuers map[string]*big.Int) (Ci
 	return c, inputs, nil
 }
 
-// BallotPublicInputs rebuilds the public inputs of b's proof (spec/ballot.md,
-// "Verifying a ballot", check 1): those of a record, with the ballot code
-// recomputed from b's scope_string, face and challenge in place of the
+// LikePublicInputs rebuilds the public inputs of l's proof (spec/like.md,
+// "Verifying a like", check 1): those of a record, with the like code
+// recomputed from l's scope_string and challenge in place of the
 // declaration code. Like PublicInputs, it also returns the circuit after
-// checking that it is accepted and goes with b.Issuer. An error is a
+// checking that it is accepted and goes with l.Issuer. An error is a
 // Rejection.
-func BallotPublicInputs(b *Ballot) (Circuit, []Field, error) {
-	return ballotInputs(b, productionModuli())
+func LikePublicInputs(l *Like) (Circuit, []Field, error) {
+	return likeInputs(l, productionModuli())
 }
 
-// BallotPublicInputs is the function BallotPublicInputs with the verifier's
+// LikePublicInputs is the function LikePublicInputs with the verifier's
 // issuer table.
-func (v *Verifier) BallotPublicInputs(b *Ballot) (Circuit, []Field, error) {
-	return ballotInputs(b, v.issuers)
+func (v *Verifier) LikePublicInputs(l *Like) (Circuit, []Field, error) {
+	return likeInputs(l, v.issuers)
 }
 
-func ballotInputs(b *Ballot, issuers map[string]*big.Int) (Circuit, []Field, error) {
-	f := proofFields{circuit: b.Circuit, issuer: b.Issuer, smtRoot: b.SMTRoot, challenge: b.Challenge, scopedID: b.ScopedID, scopeString: b.ScopeString}
-	return cardProofInputs(f, BallotCodePacked(b.Code()), issuers)
+func likeInputs(l *Like, issuers map[string]*big.Int) (Circuit, []Field, error) {
+	f := proofFields{circuit: l.Circuit, issuer: l.Issuer, smtRoot: l.SMTRoot, challenge: l.Challenge, scopedID: l.ScopedID, scopeString: l.ScopeString}
+	return cardProofInputs(f, LikeCodePacked(l.Code()), issuers)
 }
 
 // EncodePublicInputs writes public inputs the way bb reads them: each a
@@ -229,17 +229,17 @@ func (v *Verifier) VerifyRecord(r *Record) error {
 	return v.VerifyProof(c, proof, inputs)
 }
 
-// VerifyBallot verifies a ballot whose line is well formed: check 1 of
-// spec/ballot.md, "Verifying a ballot", the three steps of verifying a
-// record with the ballot code in place of the declaration code. It returns
-// nil if the proof verifies, a *Rejection if it does not, and any other
-// error if the verifier could not run.
-func (v *Verifier) VerifyBallot(b *Ballot) error {
-	c, inputs, err := v.BallotPublicInputs(b)
+// VerifyLike verifies a like whose line is well formed: check 1 of
+// spec/like.md, "Verifying a like", the three steps of verifying a record
+// with the like code in place of the declaration code. It returns nil if
+// the proof verifies, a *Rejection if it does not, and any other error if
+// the verifier could not run.
+func (v *Verifier) VerifyLike(l *Like) error {
+	c, inputs, err := v.LikePublicInputs(l)
 	if err != nil {
 		return err
 	}
-	proof, err := b.ProofBytes()
+	proof, err := l.ProofBytes()
 	if err != nil {
 		return reject("%v", err)
 	}
