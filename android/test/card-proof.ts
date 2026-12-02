@@ -2152,7 +2152,8 @@ async function facesFromHome(shortId: string): Promise<void> {
     shot("faces-page-home");
     if (DESIGN_SCREENS !== undefined) {
       // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
-      await designSize(STATUS_BAR + 844);
+      // Two more than that: sips does not crop to the very edge of a picture.
+      await designSize(STATUS_BAR + 844 + 2);
       designCapture("app-faces-phone.png", 844);
       await testSize();
     }
