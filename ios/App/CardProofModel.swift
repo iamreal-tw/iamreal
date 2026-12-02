@@ -202,7 +202,8 @@ final class CardProofModel: ObservableObject {
     /// it (the account, the link) goes too, and the home screen comes up, as after 完成 (privacy.md: nothing of it is
     /// left in the app). Over the home screen, its observer has redrawn it already.
     func keptProofForgotten() {
-        guard finished != nil || hangingKept else { return }
+        // The page of faces from the home screen is of the card forgotten too; reset drops the permit with the rest.
+        guard finished != nil || hangingKept || facesFromHome else { return }
         reset()
         screen = home()
     }
