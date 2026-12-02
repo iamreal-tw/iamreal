@@ -1700,6 +1700,33 @@ export const WATCH_JOBS: YamlMap = {
   },
 };
 
+/**
+ * The check that a pull request's description names a ticket (#826): it
+ * reads the description, which reaches the command through env and is never
+ * written into it, and runs no code of the pull request (no checkout). On a
+ * pull request only, when the description changes and on each push; no
+ * secret, a token that can only read, no cache.
+ */
+export const PR_DESCRIPTION_WORKFLOW = "pr-description.yml";
+export const PR_DESCRIPTION_ON: Yaml = { pull_request: { types: ["opened", "edited", "reopened", "synchronize"] } };
+export const PR_DESCRIPTION_GROUP = "pr-description-${{ github.event.pull_request.number }}";
+export const PR_DESCRIPTION_MESSAGE = 'The pull request description names no ticket. Add a line "Closes #N" for the ticket this pull request closes, or "Refs #N" for one it only relates to (Fixes and Resolves also close).';
+/** The command, exactly: closes, fixes, resolves or refs (any case, a colon allowed), then `#` and digits. */
+export const PR_DESCRIPTION_RUN = `printf '%s' "$PR_BODY" | grep -Eiq '(^|[^[:alnum:]])(closes|fixes|resolves|refs):? +[#][0-9]+' || { echo "::error::$MESSAGE"; exit 1; }`;
+export const PR_DESCRIPTION_JOBS: YamlMap = {
+  ticket: {
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "2",
+    steps: [
+      {
+        name: "The description names a ticket",
+        env: { PR_BODY: "${{ github.event.pull_request.body }}", MESSAGE: PR_DESCRIPTION_MESSAGE },
+        run: PR_DESCRIPTION_RUN,
+      },
+    ],
+  },
+};
+
 /** The workflows, exactly, by file name: one to a line, in order. */
 export const WORKFLOW_FILES: readonly string[] = [
   "cache.yml",
@@ -1709,6 +1736,7 @@ export const WORKFLOW_FILES: readonly string[] = [
   "checks.yml",
   STUDIO_DEPLOY_WORKFLOW,
   "deploy-test.yml",
+  PR_DESCRIPTION_WORKFLOW,
   REVERIFY_WORKFLOW,
   UPLOAD_ANDROID_TEST_WORKFLOW,
   UPLOAD_ANDROID_WORKFLOW,
@@ -1805,6 +1833,14 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.env, { DEVELOPER_DIR: IOS_DEVELOPER_DIR })) p("the env at the top is not the one in test/workflows.ts");
       if (!same(doc.concurrency, { group, "cancel-in-progress": "false" })) p(`concurrency is not group ${group}, one run at a time and none cancelled`);
       if (!same(doc.jobs, jobs)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === PR_DESCRIPTION_WORKFLOW) {
+      // A pull request's description edited or pushed to, nothing else: no push to a branch, no pull_request_target.
+      if (!same(doc.on, PR_DESCRIPTION_ON)) p(`not triggered by pull_request types opened, edited, reopened, synchronize only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.concurrency, { group: PR_DESCRIPTION_GROUP, "cancel-in-progress": "true" })) p(`concurrency is not group ${PR_DESCRIPTION_GROUP}, cancelling the run before`);
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, PR_DESCRIPTION_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === WATCH_WORKFLOW) {

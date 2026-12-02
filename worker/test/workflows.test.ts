@@ -39,6 +39,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  PR_DESCRIPTION_RUN,
   REQUIRED_CHECKS,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
@@ -1781,3 +1782,56 @@ for (const [name, { changes, problem }] of Object.entries(WATCH_CHANGES)) {
     );
   });
 }
+
+// The check that a description names a ticket (pr-description.yml, #826): what would let the description run as a
+// command, run on something else, or hold a secret or a write token is turned away; and the command itself.
+const PD = "pr-description.yml";
+const PD_JOBS_PROBLEM = /^pr-description\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
+const PD_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem: RegExp }>> = {
+  "pr-description 1 the description written into the command": {
+    changes: [replace(PD, "run: printf '%s' \"$PR_BODY\"", "run: printf '%s' \"${{ github.event.pull_request.body }}\"")],
+    problem: PD_JOBS_PROBLEM,
+  },
+  "pr-description 2 pull_request_target, which has secrets and a token that writes": {
+    changes: [replace(PD, "on:\n  pull_request:\n", "on:\n  pull_request_target:\n")],
+    problem: /^pr-description\.yml: not triggered by pull_request types/,
+  },
+  "pr-description 3 also on a push": {
+    changes: [replace(PD, "on:\n", "on:\n  push:\n    branches:\n      - main\n")],
+    problem: /^pr-description\.yml: not triggered by pull_request types/,
+  },
+  "pr-description 4 a token that can write": {
+    changes: [replace(PD, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
+    problem: /^pr-description\.yml: permissions is not exactly contents: read/,
+  },
+  "pr-description 5 a secret given to the check": {
+    changes: [replace(PD, "          MESSAGE:", `          TOKEN: ${SECRET}\n          MESSAGE:`)],
+    problem: /^the lines with "secrets" in them are/,
+  },
+  "pr-description 6 a failing check that does not fail the job": {
+    changes: [replace(PD, "      - name: The description names a ticket\n", "      - name: The description names a ticket\n        continue-on-error: true\n")],
+    problem: PD_JOBS_PROBLEM,
+  },
+  "pr-description 7 the pattern loosened to any word": {
+    changes: [replace(PD, "(closes|fixes|resolves|refs)", "(closes|fixes|resolves|refs|see)")],
+    problem: PD_JOBS_PROBLEM,
+  },
+};
+
+for (const [name, { changes, problem }] of Object.entries(PD_CHANGES)) {
+  test(`turned away: ${name}`, () => {
+    const files = realFiles();
+    for (const change of changes) change(files);
+    const problems = workflowProblems(files);
+    assert.ok(
+      problems.some((p) => problem.test(p)),
+      `no problem like ${problem}: ${JSON.stringify(problems)}`,
+    );
+  });
+}
+
+test("pr-description.yml's command passes a description that names a ticket and fails one that does not", () => {
+  const run = (body: string): number | null => spawnSync("bash", ["-c", PR_DESCRIPTION_RUN], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
+  for (const body of ["Closes #826", "x\n\nrefs #12\n", "FIXES: #3", "Resolves #9", "Fixes  #4"]) assert.equal(run(body), 0, body);
+  for (const body of ["", "no ticket", "Closes 826", "Disrefs #1", "see #826", "Closes #"]) assert.equal(run(body), 1, body);
+});
