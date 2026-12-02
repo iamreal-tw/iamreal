@@ -18,18 +18,15 @@
  * (design/DESIGN.md, 記號), never beside an account. The
  * raspberry red is for links and buttons; teal is the default card face's only.
  *
- * Headings are in GenRyuMin2 TW, the subset of design/fonts/, which the
- * site sends itself (/fonts/, a copy: scripts/site-files.ts); the body and
- * the monospace are the system's. The Content-Security-Policy of these
- * pages allows this file, that font and nothing inline (README.md, "頁面送的標頭").
+ * Headings are in GenRyuMin2 TW, the slices of design/fonts/web/, which the
+ * site sends itself (/fonts/, a copy: scripts/site-files.ts): the style
+ * sheet imported here has one @font-face per slice, with its
+ * unicode-range, so a page downloads only the slices of the characters its
+ * headings have. The body and the monospace are the system's. The
+ * Content-Security-Policy of these pages allows these files, that font and
+ * nothing inline (README.md, "頁面送的標頭").
  */
-@font-face {
-  font-family: "GenRyuMin2 TW";
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-  src: url("/fonts/GenRyuMin2TW-B.woff2") format("woff2");
-}
+@import url("/fonts/GenRyuMin2TW-B.css");
 
 :root {
   --bg: #FFFFFF;
