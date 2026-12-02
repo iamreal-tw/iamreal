@@ -83,15 +83,15 @@ final class PausedTests: XCTestCase {
     func testStepOneSaysSoInPlaceOfNext() async throws {
         let backend = PausedBackend(paused: true)
         let model = model(backend)
-        XCTAssertEqual(model.screen.buttons.map(\.action), [.start], "before the config answers")
+        XCTAssertEqual(model.screen.buttons.map(\.action), [.start(.get)], "before the config answers")
         model.open()
         try await until("step 1 says card proofs are stopped") { says(model.screen, copy("before.paused")) }
-        XCTAssertEqual(model.screen.step, 1)
+        XCTAssertEqual(model.screen.step, .home)
         XCTAssertEqual(model.screen.buttons, [], "no common.next")
         // Resumed, and the app comes back to the front: asked again, and common.next is back.
         backend.paused = false
         model.cameBack()
-        try await until("common.next again") { model.screen.buttons.map(\.action) == [.start] }
+        try await until("common.next again") { model.screen.buttons.map(\.action) == [.start(.get)] }
         XCTAssertFalse(says(model.screen, copy("before.paused")))
         XCTAssertEqual(backend.configs, 2)
     }
@@ -101,10 +101,10 @@ final class PausedTests: XCTestCase {
         let model = model(backend)
         model.open()
         try await until("the config answered") { backend.configs == 1 }
-        XCTAssertEqual(model.screen.buttons.map(\.action), [.start])
+        XCTAssertEqual(model.screen.buttons.map(\.action), [.start(.get)])
         // The maintainer stops card proofs; the cardholder presses 取得我的島民證明, whose config (with the mark of a start) says so.
         backend.paused = true
-        model.perform(.start)
+        model.perform(.start(.get))
         await model.work?.value
         try await until("step 1 says card proofs are stopped") { says(model.screen, copy("before.paused")) }
         XCTAssertEqual(model.screen.buttons, [])
@@ -117,11 +117,11 @@ final class PausedTests: XCTestCase {
         backend.pausedAtStart = false
         let model = model(backend)
         // Step 1 did not hear it yet (the config had not answered): step 2's first item stops.
-        model.perform(.start)
+        model.perform(.start(.get))
         await model.work?.value
         model.perform(.readCard)
         await model.work?.value
-        XCTAssertEqual(model.screen.step, 2)
+        XCTAssertEqual(model.screen.step, .read)
         XCTAssertEqual(why(model.screen), [copy("stops.paused")], "under 連上島民證明的伺服器, before the card (no app_stops.no_tap)")
         XCTAssertEqual(model.screen.buttons, [Button(label: copy("app_read.restart"), action: .readAgain)], "a new card proof, not the tap again")
         // Back at step 1, it says so; once resumed, a card proof asks again and goes on to the card.

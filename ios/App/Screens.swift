@@ -1,11 +1,11 @@
 import Foundation
 
-/// The screens of the card proof's eight steps, each from what the flow knows at
+/// The screens of the card proof, each from what the flow knows at
 /// that step: which sentence of design/copy/card-proof.md goes where (the
 /// paragraphs marked "app", and the shared ones where the app has none).
 /// Pure functions; the sentences come from `copy`, never from here.
 ///
-/// The rows of steps 4 to 6 follow web/src/ui/messages.ts, which makes the
+/// The rows of steps 4 and 5 and what was recorded follow web/src/ui/messages.ts, which makes the
 /// same screens for the web page.
 struct Screens {
     let copy: Copy
@@ -21,10 +21,6 @@ struct Screens {
     static let store = "App Store"
 
     typealias Flow = CardProofFlow
-
-    /// How many steps the app's card proof has (card-proof.md: 8 in the
-    /// app, where the reminder is a step; 7 on the web page).
-    static let steps = 8
 
     /// The screens speak of one platform (design/copy/card-proof.md,
     /// the section on one platform): the server's table has one platform the app
@@ -53,7 +49,7 @@ struct Screens {
         ]
         if let update { blocks.append(.button(update, main: true)) }
         blocks.append(.small(copy("app_before.or_reader", ["domain": host])))
-        return Screen(step: 0, blocks: blocks, settings: settingsButton)
+        return Screen(step: .unavailable, blocks: blocks, settings: settingsButton)
     }
 
     /// The way left on a phone that cannot read a card, with the site's
@@ -68,7 +64,7 @@ struct Screens {
     /// (card-proof.md, step 1, "app"): nothing leads to a tap.
     func noNFC() -> Screen {
         Screen(
-            step: 0,
+            step: .unavailable,
             blocks: [.title(copy("app_before.no_nfc_title")), .text(copy("app_before.no_nfc")), reader],
             settings: settingsButton)
     }
@@ -117,18 +113,18 @@ struct Screens {
         }
         let list = Block.items(items(labels, reached: reached, running: running, why: stop.map { message($0, tap: 1) }, report: stop.flatMap(reportButton)))
         // Once the list has something to say (all done, where it stopped and why), it is read before the button.
-        if done { return Screen(step: 2, blocks: blocks + [list], buttons: [Button(label: copy("common.next"), action: .toPIN)]) }
+        if done { return Screen(step: .read, blocks: blocks + [list], buttons: [Button(label: copy("common.next"), action: .toPIN)]) }
         if let stop {
             // No card came, or it left: the same tap again. Anything else: the card is read again from the start.
             let again = Self.tapsAgain(stop)
             let button = again ? Button(label: copy("app_read.tap_again"), action: .readCard) : Button(label: copy("app_read.restart"), action: .readAgain)
-            return Screen(step: 2, blocks: blocks + [list], buttons: [button])
+            return Screen(step: .read, blocks: blocks + [list], buttons: [button])
         }
         // "感應卡片" right under the demonstration, where it is seen without scrolling. Before it is pressed, no list:
         // its items, none started, are not there to be pressed instead; while the card is read, the list under the
         // buttons, which do not move (card-proof.md, "2. 讀取卡片", app).
         return Screen(
-            step: 2, blocks: blocks,
+            step: .read, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back, enabled: !running), Button(label: copy("app_read.tap_card"), action: .readCard, enabled: !running)],
             under: running ? [list] : [])
     }
@@ -181,7 +177,7 @@ struct Screens {
             buttons = [Button(label: copy("app_read.restart"), action: .readAgain)]
         }
         blocks.append(.points([pinSays("pin.purpose", single: "pin.purpose_single"), copy("app_pin.stays")]))
-        return Screen(step: 3, blocks: blocks, buttons: buttons)
+        return Screen(step: .pin, blocks: blocks, buttons: buttons)
     }
 
     /// Step 3's sentences that speak of the card's accounts: as on step 1,
@@ -223,6 +219,9 @@ struct Screens {
         case switching
         /// After "修改帳號清單" (more than one platform): a row for each.
         case editing
+        /// From 拿掉 @alice of the settings (one platform): what the card
+        /// declares, withdrawing it the only thing to do.
+        case withdrawing
     }
 
     /// The card's list as it is: for each platform the screens offer, its account now, or "".
@@ -288,6 +287,7 @@ struct Screens {
         if status.dailyLimit { return declaredNow(status, message: whole) }
         switch mode {
         case .open: return declaredNow(status, message: whole)
+        case .withdrawing: return declaredNow(status, message: whole, withdrawing: true)
         case .switching: return switching(status, typed: typed, errors: errors, message: message)
         case .editing: return editing(status, typed: typed, errors: errors, message: message)
         }
@@ -318,12 +318,14 @@ struct Screens {
         }
         // A row never declared on one platform says no count: the full sentence.
         blocks += previewNote(single, counted: single == nil || !never)
-        return Screen(step: 4, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel)
+        return Screen(step: .accounts, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel)
     }
 
     /// The card declares accounts: which, when it last did, "更新島民證明",
-    /// and under it the other things that can be done.
-    private func declaredNow(_ status: Flow.CardStatus, message: String?) -> Screen {
+    /// and under it the other things that can be done. `withdrawing`: the
+    /// cardholder came to withdraw the account, the one thing offered
+    /// (card-proof.md, 拿掉帳號).
+    private func declaredNow(_ status: Flow.CardStatus, message: String?, withdrawing: Bool = false) -> Screen {
         let single = Self.onePlatform(status)
         var blocks: [Block] = [accountsTitle(single), .text(copy("accounts.declared_now"))]
         let current = status.rows.filter { $0.current != nil }
@@ -341,19 +343,21 @@ struct Screens {
         }
         if let message { blocks.append(.message(message)) }
         if status.dailyLimit { return dailyLimit(status, blocks) }
+        let only = single == nil ? nil : current.first
+        let withdraw = only.map { Button(label: copy("accounts.withdraw", ["account": Platform.handle($0.platform, $0.current ?? "")]), action: .withdraw) }
+        if withdrawing, let withdraw {
+            return Screen(step: .accounts, blocks: blocks + [.button(withdraw, main: true)], cancel: cancel, accountsMode: .withdrawing)
+        }
         blocks += [
             .button(Button(label: copy("accounts.refresh"), action: .refresh), main: true),
             .small(copy("accounts.refresh_note")),
         ]
-        if single != nil, let only = current.first {
-            blocks += [
-                .action(Button(label: copy("accounts.switch"), action: .toSwitch)),
-                .action(Button(label: copy("accounts.withdraw", ["account": Platform.handle(only.platform, only.current ?? "")]), action: .withdraw)),
-            ]
+        if let withdraw {
+            blocks += [.action(Button(label: copy("accounts.switch"), action: .toSwitch)), .action(withdraw)]
         } else {
             blocks.append(.action(Button(label: copy("accounts.edit_list"), action: .editList)))
         }
-        return Screen(step: 4, blocks: blocks, cancel: cancel)
+        return Screen(step: .accounts, blocks: blocks, cancel: cancel)
     }
 
     /// The card is at the server's limit of a day, `limit` (card-state's
@@ -369,7 +373,7 @@ struct Screens {
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
         let rehang = Self.hangable(status).isEmpty ? [] : [Button(label: copy("hang.rehang"), action: .hangFromLimit)]
         return Screen(
-            step: 4, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
+            step: .accounts, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
             buttons: rehang + [Button(label: copy("accounts.restart"), action: .restart)], mainButton: false)
     }
 
@@ -381,15 +385,15 @@ struct Screens {
         }
     }
 
-    /// 重新放上連結 of 3 records today: the whole of step 6 for the
+    /// 重新放上連結 of a day at the limit: 放到 Threads 個人檔案 for the
     /// accounts the card declares now (card-proof.md, 今天已經到了一天的上限,
-    /// app). Out of the eight steps, and no record this time: no date, no
-    /// notes of one. 上一步 back to step 4, 回到開頭 to step 1. `copied`,
-    /// `demoPlaying`, `demoPlayed` as for step 6.
+    /// app). None of the card proof's steps, and no record this time: no
+    /// notes of one. 上一步 back to step 4, 回到開頭 to the home screen.
+    /// `copied`, `demoPlaying`, `demoPlayed` as for `hang`.
     func hangFromLimit(_ status: Flow.CardStatus, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let blocks = hangWhole(Self.hangable(status), shortID: status.shortID, single: Self.onePlatform(status), copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         return Screen(
-            step: 4, inSteps: false, blocks: blocks,
+            step: .hang, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: copy("accounts.restart"), action: .restart)],
             mainButton: false)
     }
@@ -407,7 +411,7 @@ struct Screens {
         if row.switchesLeft == 0 {
             blocks.append(.text(copy("accounts.row_used_up", ["switches_used": String(row.switchCount)])))
             if let whole = message ?? errors[row.platform] { blocks.append(.message(whole)) }
-            return Screen(step: 4, blocks: blocks, buttons: [backToDeclared], mainButton: false, cancel: cancel, accountsMode: .switching)
+            return Screen(step: .accounts, blocks: blocks, buttons: [backToDeclared], mainButton: false, cancel: cancel, accountsMode: .switching)
         }
         let cost = row.switchesLeft == 1
             ? copy("confirm.uses_final_switch")
@@ -419,7 +423,7 @@ struct Screens {
         if let message { blocks.append(.message(message)) }
         blocks.append(.sentences([copy("accounts.switch_effect", ["account": now]), cost]))
         blocks += previewNote(single, counted: true)
-        return Screen(step: 4, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel, accountsMode: .switching)
+        return Screen(step: .accounts, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel, accountsMode: .switching)
     }
 
     /// After "修改帳號清單": a row for each platform, each changed on its own.
@@ -430,7 +434,7 @@ struct Screens {
         if let message { blocks.append(.message(message)) }
         blocks.append(.text(copy("accounts.how_change") + copy("accounts.switches_limited")))
         blocks += previewNote(single, counted: true)
-        return Screen(step: 4, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel, accountsMode: .editing)
+        return Screen(step: .accounts, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], cancel: cancel, accountsMode: .editing)
     }
 
     // Step 5: confirming ----------------------------------------------------------------------
@@ -513,7 +517,7 @@ struct Screens {
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
         return Screen(
-            step: 5, blocks: blocks,
+            step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],
             cancel: cancel)
     }
@@ -530,58 +534,38 @@ struct Screens {
         if reached >= 2 { blocks.append(.strong(copy("app_read.lift"))) }
         let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 3, recordsPerDay: recordsPerDay) }
         blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton))))
-        guard let stop else { return Screen(step: 5, blocks: blocks) }
+        guard let stop else { return Screen(step: .confirm, blocks: blocks) }
         if Self.tapsAgain(stop) {
             // The PIN is still there: only this tap again.
             return Screen(
-                step: 5, blocks: blocks,
+                step: .confirm, blocks: blocks,
                 buttons: [Button(label: copy("app_read.tap_again"), action: .signAgain)],
                 cancel: cancel)
         }
         if stop.tooMany {
             // Too many people: the challenge asked for again (then tap 3), or the record sent again; the card is not read again.
             return Screen(
-                step: 5, blocks: blocks,
+                step: .confirm, blocks: blocks,
                 buttons: [Button(label: copy("progress.retry"), action: submitFailed ? .submitAgain : .declare)],
                 cancel: cancel)
         }
         // The PIN is gone, and the phone could not talk to the card: back to the start. So when the server takes no card
         // proof for now (docs/api/card-proof.md, `paused`): the same record would be refused again.
         if stop == .card(.channel) || Self.isPaused(stop) {
-            return Screen(step: 5, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
+            return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
         }
         var buttons = [Button(label: copy("app_read.restart"), action: .readAgain)]
         if submitFailed { buttons.append(Button(label: copy("progress.retry"), action: .submitAgain)) }
-        return Screen(step: 5, blocks: blocks, buttons: buttons)
+        return Screen(step: .confirm, blocks: blocks, buttons: buttons)
     }
 
-    // After the record was sent: steps 6 to 8 ------------------------------------------------
+    // After the record was sent ------------------------------------------------
 
     /// What the server says was recorded changes nothing: a card proof again.
-    private func recordedUnchanged(_ done: Flow.Done) -> Bool {
+    private static func recordedUnchanged(_ done: Flow.Done) -> Bool {
         guard let kinds = done.answer.kinds else { return false }
         let current = Dictionary(done.expected.map { ($0.platform, $0.current) }, uniquingKeysWith: { first, _ in first })
         return kinds.allSatisfy { $0.kind == "refresh" && current[$0.platform] == .some($0.username) }
-    }
-
-    /// The title of the last step (card-proof.md, step 8, the table of
-    /// titles), by what the server says was recorded; the same choices as
-    /// doneTitle of web/src/ui/messages.ts. With one platform a new
-    /// declaration, or one again after a withdrawal, is congratulated like
-    /// a first one, and a switch names the account it is now.
-    private func finishTitle(_ done: Flow.Done, single: String?) -> String {
-        guard let kinds = done.answer.kinds else { return copy("done.recorded_only") }
-        if done.firstRecord { return copy("finish.first") }
-        if done.accounts.isEmpty { return copy("done.withdraw_all") }
-        if recordedUnchanged(done) { return copy("done.refresh") }
-        if single != nil, kinds.count == 1, let kind = kinds.first {
-            let before = done.expected.first { $0.platform == kind.platform }?.current
-            if kind.kind == "first" || (kind.kind == "refresh" && before == nil) { return copy("finish.first") }
-            if kind.kind == "switch" {
-                return copy("finish.switched", ["account": Platform.handle(kind.platform, kind.username)])
-            }
-        }
-        return copy("done.changed")
     }
 
     /// The rows of "證明紀錄記下了這一筆": one for every platform the server
@@ -625,9 +609,23 @@ struct Screens {
         return rows.sorted { $0.platform < $1.platform }.map(\.block)
     }
 
+    /// What the record did to the card's accounts, as the server recorded
+    /// it; as step 5 said it when the answer's kinds could not be read.
+    static func outcome(_ done: Flow.Done) -> Route.Outcome {
+        if done.accounts.isEmpty { return .withdrawn }
+        let unchanged = done.answer.kinds == nil ? allUnchanged(done.expected) : recordedUnchanged(done)
+        return unchanged ? .unchanged : .changed
+    }
+
+    /// What step 5's list does to the card's accounts.
+    static func outcome(_ consequence: Flow.Consequence) -> Route.Outcome {
+        if consequence.accounts.isEmpty { return .withdrawn }
+        return allUnchanged(consequence.rows) ? .unchanged : .changed
+    }
+
     /// What the proof log recorded, shown only where it is not what step 5
-    /// said (card-proof.md, step 6, the record that differs): under the
-    /// whole of step 6, or on the last step when everything was withdrawn.
+    /// said (card-proof.md, 證明紀錄記下的，和確認時畫面說的不同): under the
+    /// card on 你的島民證明, or on a screen of its own when everything was withdrawn.
     private func record(_ done: Flow.Done, single: String?) -> [Block] {
         guard let kinds = done.answer.kinds, !done.answer.mismatches.isEmpty else { return [] }
         let first = done.accounts.isEmpty ? copy("done.record_withdraw_all") : single != nil ? copy("done.record_single") : copy("done.record_list")
@@ -636,8 +634,8 @@ struct Screens {
             + [.text(copy("done.short_id", ["short_id": done.shortID]))]
     }
 
-    /// What every screen after the record was sent starts with: that what
-    /// was recorded differs from step 5, when it does.
+    /// What the first screen after the record was sent starts with: that
+    /// what was recorded differs from step 5, when it does.
     private func mismatch(_ done: Flow.Done) -> [Block] {
         done.answer.mismatches.isEmpty ? [] : [.message(copy("done.mismatch"))]
     }
@@ -648,44 +646,78 @@ struct Screens {
         return .linked(before, Button(label: copy("done.open_proof"), action: .openProof), after)
     }
 
-    /// Step 6: put the link on the profile, two things (card-proof.md,
-    /// step 6 and its "app"): copy the link, and paste it on Threads.
-    /// `single`: the one platform's name, as step 5 decided it. `copied`:
-    /// the link was copied. The same screen for every card proof that
-    /// leaves an account: no short one for a card proof again (#739). The
-    /// web page's parts but the QR code and its sentence in one line.
-    /// Nothing checks that the link is on the profile (ADR-0003): 我放好了
-    /// and 之後再放 both go on. `demoPlaying`: the demonstration is
-    /// playing; `demoPlayed`: it has played in this card proof.
-    func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
-        let kinds = done.answer.kinds
-        var blocks = mismatch(done)
-        if kinds == nil { blocks.append(.text(copy("done.kinds_unreadable"))) }
-        blocks += hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-        // The rare cases: a withdrawn account's link, the other cards that declare an account.
-        let withdrew = kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
-        if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
-        blocks += (kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
+    /// Above the title of 你的島民證明 (card-proof.md, 少見的情況): what was
+    /// recorded is not what step 5 said, or the answer's kinds could not be read.
+    func yoursNotes(_ done: Flow.Done) -> [Block] {
+        mismatch(done) + (done.answer.kinds == nil ? [.text(copy("done.kinds_unreadable"))] : [])
+    }
+
+    /// Above 下一步 of 你的島民證明: the other cards that declare an account,
+    /// when no 放到 Threads 個人檔案 follows to say it, and what was recorded
+    /// where it is not what step 5 said.
+    func yoursRecord(_ done: Flow.Done, single: String?) -> [Block] {
+        (Self.outcome(done) == .changed ? [] : otherCards(done)) + record(done, single: single)
+    }
+
+    /// A sentence for each account that another card declares too.
+    private func otherCards(_ done: Flow.Done) -> [Block] {
+        (done.answer.kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
             let account = (done.expected.first { $0.platform == kind.platform }?.known ?? (Platform.of(kind.platform) != nil))
                 ? Platform.handle(kind.platform, kind.username) : kind.username
             return Block.small(copy("done.other_cards", ["account": account]))
         }
-        blocks += record(done, single: single)
-        return Screen(
-            step: 6, blocks: blocks,
-            buttons: [Button(label: copy("hang.hung"), action: .toRemind)],
-            links: [Button(label: copy("hang.later"), action: .toRemind)])
+    }
+
+    /// 放到 Threads 個人檔案: put the link on the profile, two things
+    /// (card-proof.md, 6. 掛上去, and its "app"): copy the link, and paste
+    /// it on Threads. `single`: the one platform's name, as step 5 decided
+    /// it. `copied`: the link was copied. The web page's parts but the QR
+    /// code and its sentence in one line. Nothing checks that the link is
+    /// on the profile (ADR-0003): 我放好了 and 之後再放 both go back to the
+    /// home screen. `demoPlaying`: the demonstration is playing;
+    /// `demoPlayed`: it has played in this card proof.
+    func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+        var blocks = hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+        // The rare cases: a withdrawn account's link, the other cards that declare an account.
+        let withdrew = done.answer.kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
+        if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
+        return hung(blocks + otherCards(done))
+    }
+
+    /// 放到 Threads 個人檔案 with its two ways on, both to the home screen.
+    func hung(_ blocks: [Block]) -> Screen {
+        Screen(
+            step: .hang, blocks: blocks,
+            buttons: [Button(label: copy("hang.hung"), action: .restart)],
+            links: [Button(label: copy("hang.later"), action: .restart)])
+    }
+
+    /// Every account withdrawn, and the server recorded otherwise than step
+    /// 5 said: what it recorded, then the home screen (card-proof.md,
+    /// 拿掉所有帳號之後). Recorded as said, the home screen comes at once.
+    func withdrawn(_ done: Flow.Done, single: String?) -> Screen {
+        Screen(
+            step: .withdrawn,
+            blocks: mismatch(done) + [.title(copy("done.withdraw_all"))] + record(done, single: single),
+            buttons: [Button(label: copy("common.next"), action: .restart)])
+    }
+
+    /// What the home screen says on top once every account was withdrawn:
+    /// that it was, and that the link on the profile can go.
+    func withdrawnNote(single: String?) -> Notice {
+        let unlink = single.map { copy("finish.unlink_single", ["platform": $0]) } ?? copy("done.withdrawn_link")
+        return Notice(text: copy("done.withdraw_all") + "\n" + unlink, button: nil)
     }
 
     /// The card's page, as the screens write it: without the scheme.
     private func address(_ shortID: String) -> String { "\(host)/p/\(shortID)" }
 
-    /// Step 6 from its title to its second thing, for `accounts` on
-    /// platforms the app knows and the card's page (card-proof.md, step 6,
-    /// app): the title, why; 1, the link and copying it; 2, the
+    /// 放到 Threads 個人檔案 from its title to its second thing, for
+    /// `accounts` on platforms the app knows and the card's page (card-proof.md,
+    /// 6. 掛上去, app): the title, why; 1, the link and copying it; 2, the
     /// demonstration, the line under it that follows it, and the public
-    /// page of each account. Step 6's, and 重新放上連結's of step 4 on a
-    /// day with 3 records.
+    /// page of each account. The card proof's, the home screen's, and
+    /// 重新放上連結's of step 4 on a day at the limit.
     func hangWhole(_ accounts: [Flow.Account], shortID: String, single: String?, copied: Bool, demoPlaying: Bool, demoPlayed: Bool) -> [Block] {
         var blocks: [Block] = [
             .title(single.map { copy("hang.title_single", ["platform": $0]) } ?? copy("hang.title")),
@@ -756,122 +788,10 @@ struct Screens {
             words: words)
     }
 
-    /// Step 7: the reminder to come back (card-proof.md, step 7), by what
-    /// the phone keeps. `notAfter`: the end of the card's certificate,
-    /// YYMMDDHHMMSS, compared in memory with the reminder's day.
-    func remind(_ reminder: DoneReminder, notAfter: String?) -> Screen {
-        var blocks: [Block] = [.title(copy("app_done.reminder_title"))]
-        let back = Button(label: copy("common.back"), action: .back)
-        let adjust = Button(label: copy("app_reminder.adjust"), action: .adjustReminder)
-        let skip = Button(label: copy("app_reminder.skip"), action: .toFinish)
-        let settings: ReminderSettings
-        let counted: Bool
-        switch reminder {
-        case .ask(let asked):
-            settings = asked
-            counted = true
-        case .on(let kept, let fromToday):
-            settings = kept
-            counted = fromToday
-        }
-        let when = When(appCopy: appCopy)
-        let values = ["day": when.day(settings.next), "time": when.time(settings.time), "interval": when.interval(settings.interval)]
-        blocks += [
-            .text(copy("app_reminder.why")),
-            .text(counted ? copy("app_done.reminder_next_about", values) : copy("app_done.reminder_next", values)),
-        ]
-        // The certificate ends before the reminder comes.
-        if let validUntil = notAfter.flatMap(Self.dateOfCertificateTime), validUntil < settings.next.iso {
-            blocks.append(.text(copy("app_done.reminder_expires", ["valid_until": validUntil])))
-        }
-        // Nothing kept: "設定提醒" opens the screen to choose the interval and time, where "開啟提醒" asks the system
-        // and sets it; back here it is on, and 下一步 is the cardholder's to press (card-proof.md, step 7).
-        if case .ask = reminder {
-            return Screen(
-                step: 7, blocks: blocks,
-                buttons: [back, Button(label: copy("app_done.reminder_set"), action: .adjustReminder)],
-                links: [skip])
-        }
-        // On already: turned off from the settings, not here.
-        return Screen(step: 7, blocks: blocks, buttons: [back, Button(label: copy("common.next"), action: .toFinish)], links: [adjust])
-    }
-
-    /// The sentence step 8 shares on `platform`, above the card's address:
-    /// with the card's ordinal, written as the card's page writes it, or
-    /// without a number when the answer had none; the name of `platform`, and
-    /// the account the card declares there, as the card writes it
-    /// (design/copy/card-proof.md, step 8). nil when the card declares none there: nothing to share on it.
-    func shareText(_ done: Flow.Done, on platform: String) -> String? {
-        guard let account = done.accounts.first(where: { $0.platform == platform }) else { return nil }
-        let values = ["platform": Platform.of(platform)?.name ?? platform, "account": Platform.handle(account.platform, account.username)]
-        guard let ordinal = done.answer.ordinal else { return copy("done.share_text_unnumbered", values) }
-        return copy("done.share_text", values.merging(["ordinal": Self.thousands(ordinal)]) { $1 })
-    }
-
-    /// What sharing on `platform` posts, to its composer and to the share
-    /// sheet alike: the sentence, and on the line under it the card's page
-    /// with the version of its link preview (`?v=`): an address that
-    /// changes whenever anything drawn on the card does, so that a platform
-    /// which keeps previews by address shows the card as it is now; the
-    /// card's page alone when the answer had no version
-    /// (spec/records-response.md). Only this link carries it: the one for
-    /// the profiles is the card's page. nil when the card declares no
-    /// account on `platform`.
-    func shared(_ done: Flow.Done, on platform: String, page: URL) -> String? {
-        guard let text = shareText(done, on: platform) else { return nil }
-        let link = done.answer.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString
-        return "\(text)\n\(link)"
-    }
-
-    /// The platform step 8 shares on: the first the app knows on which the
-    /// card declares an account; nil when there is none, and nothing to share.
-    static func sharePlatform(_ done: Flow.Done) -> Platform? {
-        Platform.known.first { platform in done.accounts.contains { $0.platform == platform.id } }
-    }
-
     /// A whole number with a comma between groups of three digits.
     static func thousands(_ n: Int) -> String {
         let digits = String(n)
         return digits.enumerated().map { i, c in (i > 0 && (digits.count - i) % 3 == 0 ? "," : "") + String(c) }.joined()
-    }
-
-    /// Step 8: done, and the invitation to share (card-proof.md, step 8
-    /// and its "app"). When every account was withdrawn it follows step 5:
-    /// no card, nothing to hang, to be reminded of or to share.
-    func finish(_ done: Flow.Done, single: String?) -> Screen {
-        let end = Button(label: copy("finish.done"), action: .restart)
-        guard !done.accounts.isEmpty else {
-            var blocks = mismatch(done)
-            blocks += [.title(finishTitle(done, single: single)), .text(copy("done.recorded_on", ["date": done.date]))]
-            if done.answer.kinds == nil { blocks.append(.text(copy("done.kinds_unreadable"))) }
-            blocks.append(.text(single.map { copy("finish.unlink_single", ["platform": $0]) } ?? copy("done.withdrawn_link")))
-            blocks += record(done, single: single)
-            return Screen(step: 8, blocks: blocks, buttons: [end], settings: settingsButton)
-        }
-        let card = ProofCard(
-            label: copy("done.proof"),
-            rows: done.accounts.map { account in
-                ProofCard.Row(name: single != nil ? nil : Platform.of(account.platform)?.name ?? account.platform, account: Platform.handle(account.platform, account.username))
-            },
-            shortID: copy("confirm.short_id_label") + " " + copy("confirm.short_id", ["short_id": done.shortID]))
-        // The card's ordinal, when the answer had one, before the invitation.
-        let ordinal = done.answer.ordinal.map { [copy("finish.ordinal", ["ordinal": Self.thousands($0)])] } ?? []
-        var blocks: [Block] = [
-            .title(finishTitle(done, single: single)),
-            .proofCard(card),
-            // The thanks is in the ordinal's sentence; without an ordinal, on its own (card-proof.md, step 8).
-            .sentences((ordinal.isEmpty ? [copy("finish.thanks")] : ordinal) + [copy("finish.invite")]),
-        ]
-        // The main button on top: the composer of the platform the app knows (the card declares an account there, which
-        // the sentence names), with the share sheet beside it as a
-        // small button of the system's symbol; 上一步 and 完成 side by side under them (design/DESIGN.md, the
-        // components: buttons).
-        let share = Self.sharePlatform(done).map { Button(label: copy("done.share", ["platform": $0.name]), action: .shareOn($0.id)) }
-        return Screen(
-            step: 8, blocks: blocks,
-            buttons: [Button(label: copy("common.back"), action: .back), end], top: share,
-            beside: share.map { _ in Button(label: copy("app_done.share_other"), action: .share) },
-            mainButton: false, settings: settingsButton)
     }
 
     /// The tap ended in a way that leaves it to be made again as it is:

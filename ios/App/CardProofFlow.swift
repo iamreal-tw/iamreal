@@ -257,8 +257,8 @@ final class CardProofFlow {
         /// What the server says it recorded; its image's version is the face's chosen since.
         var answer: Answer
         let firstRecord: Bool
-        /// When the card's certificate ends, YYMMDDHHMMSS (UTC): step 7
-        /// compares it with the reminder's day. Kept nowhere else.
+        /// When the card's certificate ends, YYMMDDHHMMSS (UTC): to be
+        /// compared with the reminder's day (#742). Kept nowhere else.
         var notAfter: String? = nil
         /// The card as `card-face` names it: the scope string and the
         /// scoped ID the card proof sent, which go with the answer's
@@ -313,7 +313,7 @@ final class CardProofFlow {
     private var session: DeviceCore.Session?
     private var certificate: Secret?
     private var issuer = ""
-    /// When the chosen certificate ends, for step 7's reminder.
+    /// When the chosen certificate ends, to be compared with the reminder's day.
     private var notAfter: String?
     /// The CRL downloaded and checked; then that, the tree and the files.
     private var revocation: Task<Void, Error>?

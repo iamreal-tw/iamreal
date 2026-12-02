@@ -211,11 +211,11 @@ final class ReminderTests: XCTestCase {
         model.openedFromReminder()
         XCTAssertEqual(model.screen.notice?.button?.label, "一週後再提醒我")
         // Step 2 and back: still there.
-        model.perform(.start)
+        model.perform(.start(.get))
         await model.work?.value
-        XCTAssertEqual(model.screen.step, 2)
+        XCTAssertEqual(model.screen.step, .read)
         model.perform(.back)
-        XCTAssertEqual(model.screen.step, 1)
+        XCTAssertEqual(model.screen.step, .home)
         XCTAssertNotNil(model.screen.notice?.button)
         // Pressed on the notification while step 1 is up.
         now = Self.at(2026, 11, 20)

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The iOS app: the splash screen (SplashView), then the card proof, eight
-/// steps (CardProofView); over it the settings and the screen to choose
+/// The iOS app: the splash screen (SplashView), then the home screen and
+/// the card proof (CardProofView); over it the settings and the screen to choose
 /// the reminder's interval and time (ReminderViews), and the feedback
 /// (FeedbackView).
 @main
@@ -44,8 +44,7 @@ struct IamrealApp: App {
             },
             kept: kept))
         let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages, kept: kept)
-        pages.startCardProof = { [weak model] in model?.perform(.start) }
-        pages.keptProofForgotten = { [weak model] in model?.keptProofForgotten() }
+        pages.startCardProof = { [weak model] in model?.perform(.start($0)) }
         notifier.snoozed = { [weak model] in await model?.snoozeReminder() }
         notifier.opened = { [weak model, weak pages] in
             pages?.close()
@@ -81,7 +80,7 @@ struct IamrealApp: App {
                 }
                 // The colors are design/tokens.json's, whatever the phone's appearance.
                 .preferredColorScheme(.light)
-                // Back from the system's settings, where notifications may have been allowed (step 7).
+                // Back from the system's settings, where notifications may have been allowed.
                 .onChange(of: scenePhase) { phase in
                     if phase == .active { model.cameBack() }
                 }

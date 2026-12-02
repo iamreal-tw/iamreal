@@ -184,8 +184,8 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(intro.needed, ["自然人憑證的實體卡片", "卡片的 PIN 碼"])
         XCTAssertEqual(intro.picture.link, "iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
-        XCTAssertEqual(screen.buttons.first?.action, .start)
-        XCTAssertFalse(screen.inSteps)
+        XCTAssertEqual(screen.buttons.first?.action, .start(.get))
+        XCTAssertNil(screen.place)
         XCTAssertEqual(screen.under.count, 3)
         XCTAssertNotNil(screen.settings)
     }
@@ -215,6 +215,7 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(screen.top?.action, .shareOn("threads"))
         XCTAssertEqual(screen.beside?.action, .share)
         XCTAssertEqual(kept.rows.map(\.button.label), ["換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"])
+        XCTAssertEqual(kept.rows[1].button.action, .start(.update))
         XCTAssertEqual(kept.rows.map(\.value), [nil, nil, nil, "2027-02-08"])
         XCTAssertEqual(screens.home(Self.alice, state(Day(2026, 11, 6))).home.flatMap { if case .kept(let k) = $0 { k.checked } else { nil } }, "上次用自然人憑證確認：今天")
     }
@@ -236,7 +237,7 @@ final class HomeTests: XCTestCase {
         XCTAssertFalse(ninety.stale)
     }
 
-    func testSharingTheKeptProofPostsWhatStep8Does() {
+    func testSharingTheKeptProof() {
         let text = screens.shared(Self.alice, page: URL(string: "https://iamreal.tw/p/7K2Q9FM4XD")!)
         XCTAssertEqual(text, copy("done.share_text", ["platform": "Threads", "account": "@alice", "ordinal": "128"]) + "\nhttps://iamreal.tw/p/7K2Q9FM4XD?v=0123456789ab")
     }
@@ -251,10 +252,12 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(proof?.forget, "讓這支手機忘記這張島民證明")
     }
 
-    func testTheKeptProofsHangingIsStep6Whole() {
+    /// The same screen as the card proof's, with the same two ways to the home screen (card-proof.md, 6. 掛上去, app).
+    func testTheKeptProofsHangingIsTheCardProofsScreen() {
         let screen = screens.hangKept(Self.alice, copied: false)
-        XCTAssertFalse(screen.inSteps)
-        XCTAssertEqual(screen.buttons.map(\.action), [.back])
+        XCTAssertNil(screen.place)
+        XCTAssertEqual(screen.buttons, [Button(label: "我放好了", action: .restart)])
+        XCTAssertEqual(screen.links, [Button(label: "之後再放", action: .restart)])
         XCTAssertTrue(screen.texts.contains { $0.contains("7K2Q9FM4XD") })
     }
 

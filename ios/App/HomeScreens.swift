@@ -20,6 +20,8 @@ extension Screens {
         var updateFrom: String?
         /// The card proof came back here after five minutes.
         var idle = false
+        /// The card proof done last withdrew every account: what to say of it (withdrawnNote).
+        var withdrawn: Notice?
         /// The server turned the start away as too many: said right above
         /// the button, which stays (card-proof.md, step 1, 人太多的時候).
         var busy = false
@@ -55,6 +57,7 @@ extension Screens {
             warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
         }
         if state.idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil)) }
+        if let withdrawn = state.withdrawn { warnings.append(withdrawn) }
         var blocks: [Block] = []
         // No platform table yet: by the platforms the app has its own definition of; one platform: step 5 says it.
         if kept == nil, Platform.known.count != 1 {
@@ -90,8 +93,8 @@ extension Screens {
                 .action(Button(label: copy("before.how_to_get_moica"), action: .howToApply)),
             ]),
         ]
-        let get = state.paused ? [] : [Button(label: appCopy("home.get"), action: .start, enabled: !state.starting)]
-        return Screen(step: 1, inSteps: false, blocks: blocks, buttons: get, under: questions, warnings: warnings, notice: state.notice, settings: settingsButton, home: .intro(intro))
+        let get = state.paused ? [] : [Button(label: appCopy("home.get"), action: .start(.get), enabled: !state.starting)]
+        return Screen(step: .home, blocks: blocks, buttons: get, under: questions, warnings: warnings, notice: state.notice, settings: settingsButton, home: .intro(intro))
     }
 
     private func keptHome(_ kept: KeptProof, platform: Platform, state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
@@ -109,7 +112,7 @@ extension Screens {
         let card = Button(label: handle, action: .openProof, spoken: appCopy("home.card_told", ["account": handle]))
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
-        let update = Button(label: appCopy("home.update"), action: .start, enabled: !state.starting)
+        let update = Button(label: appCopy("home.update"), action: .start(.update), enabled: !state.starting)
         // The page of faces, no card needed to look (#736, 定了的, 3 and 22): the first row, after sharing when that is one.
         let faces = HomeRow(button: Button(label: appCopy("home.faces"), action: .allFaces))
         var rows: [HomeRow] = []
@@ -124,14 +127,20 @@ extension Screens {
         let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
-            return Screen(step: 1, inSteps: false, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
+            return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
         }
-        return Screen(step: 1, inSteps: false, blocks: blocks, top: share, beside: shareOther, warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
+        return Screen(step: .home, blocks: blocks, top: share, beside: shareOther, warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
     }
 
-    /// What sharing the kept island proof posts, as step 8 does
-    /// (`shared`): the sentence, and the card's page with the version of
-    /// its image.
+    /// What sharing the kept island proof posts, to the platform's composer
+    /// and to the share sheet alike (card-proof.md, 分享到 Threads): the
+    /// sentence, with the card's ordinal written as the card's page writes
+    /// it, or without a number when the server's answer had none; and on the
+    /// line under it the card's page with the version of its link preview
+    /// (`?v=`): an address that changes whenever anything drawn on the card
+    /// does, so that a platform which keeps previews by address shows the
+    /// card as it is now (spec/records-response.md). Only this link carries
+    /// it: the one for the profiles is the card's page.
     func shared(_ kept: KeptProof, page: URL) -> String? {
         guard let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
@@ -140,13 +149,12 @@ extension Screens {
         return "\(text)\n\(link)"
     }
 
-    /// "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for
-    /// the island proof kept, as from step 4 on a day with 3 records
-    /// (hangFromLimit), out of the steps; 上一步 back to the home screen.
+    /// "放到 Threads 個人檔案上" of the home screen: the card proof's screen
+    /// for the island proof kept, with the same two ways back here. None of
+    /// a card proof's steps, and no notes of a record.
     func hangKept(_ kept: KeptProof, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let account = Flow.Account(platform: kept.platform, username: kept.account)
         let single = Platform.known.count == 1 ? Platform.of(kept.platform)?.name : nil
-        let blocks = hangWhole([account], shortID: kept.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-        return Screen(step: 6, inSteps: false, blocks: blocks, buttons: [Button(label: copy("common.back"), action: .back)], mainButton: false)
+        return hung(hangWhole([account], shortID: kept.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed))
     }
 }

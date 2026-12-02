@@ -39,16 +39,6 @@ struct When {
     }
 }
 
-/// Which of step 7's screens (design/copy/card-proof.md, step 7): what the
-/// phone keeps of the reminder decides.
-enum DoneReminder: Equatable {
-    /// Nothing is kept: the question, with the day the default would set.
-    case ask(ReminderSettings)
-    /// The reminder is on, set again by this card proof. `counted`: its
-    /// day is its interval from today, not a day picked.
-    case on(ReminderSettings, counted: Bool)
-}
-
 /// What the screen to choose the interval and time shows
 /// (design/copy/app.md, choosing the interval and time).
 struct ScheduleScreen: Equatable {

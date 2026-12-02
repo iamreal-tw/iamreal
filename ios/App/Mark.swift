@@ -6,17 +6,8 @@ import SwiftUI
 /// an outline in the page's white. The outline of the main island is from
 /// Natural Earth's public-domain map data (1:50m), as the page has it. It
 /// holds no text and is hidden from VoiceOver.
-///
-/// `animated` (the small card of the last step, design/copy/card-proof.md
-/// step 8): the card slides in and the island stands up, as the page's
-/// style.css plays it; not when the phone is set to reduce motion.
 struct Mark: View {
-    var animated = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-
     var body: some View {
-        let still = !animated || reduceMotion || shown
         GeometryReader { geometry in
             let unit = min(geometry.size.width, geometry.size.height) / 64
             ZStack {
@@ -29,10 +20,6 @@ struct Mark: View {
                     context.fill(Path(roundedRect: CGRect(x: 3, y: 24, width: 46, height: 30), cornerRadius: 5.5), with: .color(Theme.you.color))
                     context.fill(Path(roundedRect: CGRect(x: 9.5, y: 31, width: 10, height: 8), cornerRadius: 2), with: .color(Theme.bg.color))
                 }
-                .opacity(still ? 1 : 0)
-                .rotationEffect(.degrees(still ? 0 : 14), anchor: UnitPoint(x: 27 / 64, y: 54 / 64))
-                .offset(y: still ? 0 : 10 * unit)
-                .animation(animated ? .easeOut(duration: 0.5) : nil, value: still)
                 Canvas { context, _ in
                     context.scaleBy(x: unit, y: unit)
                     // The island, its outline under its fill.
@@ -41,13 +28,8 @@ struct Mark: View {
                     context.stroke(Self.taiwan, with: .color(Theme.bg.color), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
                     context.fill(Self.taiwan, with: .color(Theme.ink.color))
                 }
-                .opacity(still ? 1 : 0)
-                .scaleEffect(still ? 1 : 0.7, anchor: UnitPoint(x: 44 / 64, y: 60 / 64))
-                .offset(y: still ? 0 : 26 * unit)
-                .animation(animated ? .spring(response: 0.6, dampingFraction: 0.55).delay(0.35) : nil, value: still)
             }
         }
-        .onAppear { shown = true }
         .accessibilityHidden(true)
     }
 
