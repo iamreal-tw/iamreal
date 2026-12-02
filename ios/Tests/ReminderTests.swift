@@ -208,8 +208,14 @@ final class ReminderTests: XCTestCase {
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
             open: { _ in }, copyText: { _ in }, share: { _ in }))
         XCTAssertNil(model.screen.notice)
+        let before = model.screen.page
         model.openedFromReminder()
         XCTAssertEqual(model.screen.notice?.button?.label, "一週後再提醒我")
+        // Drawn from its top, where the note is, though it was scrolled down; again when pressed again.
+        let opened = model.screen.page
+        XCTAssertNotEqual(opened, before)
+        model.openedFromReminder()
+        XCTAssertNotEqual(model.screen.page, opened)
         // Step 2 and back: still there.
         model.perform(.start(.get))
         await model.work?.value

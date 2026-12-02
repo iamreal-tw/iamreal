@@ -81,6 +81,10 @@ struct Screen: Equatable {
     /// the same title as what the card declares. Nil for the others.
     var accountsMode: Screens.AccountsMode?
 
+    /// How many times the reminder's notification opened the home screen: each is another page, its note on top in
+    /// sight though the home screen was scrolled down. The model's to say.
+    var openedFromReminder = 0
+
     /// Which page a screen is: its step, its title, and on step 4 which
     /// of its pages. Another page is drawn anew, from its top (ScreenView);
     /// a change on the same page (typing, the progress, 已複製) is not.
@@ -88,6 +92,7 @@ struct Screen: Equatable {
         var step: Step
         var title: String
         var accountsMode: Screens.AccountsMode?
+        var openedFromReminder: Int
     }
 
     var page: Page {
@@ -99,7 +104,7 @@ struct Screen: Equatable {
         case nil: break
         }
         if let faces { title = faces.title }
-        return Page(step: step, title: title, accountsMode: accountsMode)
+        return Page(step: step, title: title, accountsMode: accountsMode, openedFromReminder: openedFromReminder)
     }
 
     /// Every sentence on the screen, in its order: for tests. The

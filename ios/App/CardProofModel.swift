@@ -59,6 +59,7 @@ final class CardProofModel: ObservableObject {
         get { shown }
         set {
             var next = newValue
+            next.openedFromReminder = openedHome
             // The whole of 放到 Threads shown from the home screen, or on a day at the limit, is none of the steps.
             next.place = hangingKept || hangingFromLimit ? nil : route?.place(of: next.step)
             shown = next
@@ -140,6 +141,8 @@ final class CardProofModel: ObservableObject {
     private var copied = false
     /// The app was opened from the reminder: step 1 says so until the card proof starts.
     private var fromReminder: FromReminder?
+    /// How many times the notification opened the home screen (Screen.openedFromReminder).
+    private var openedHome = 0
     private var reached = 0
 
     /// The screens after the record was sent: 你的島民證明, then 放到 Threads 個人檔案; or the one that says what was
@@ -209,7 +212,12 @@ final class CardProofModel: ObservableObject {
     func openedFromReminder() {
         fromReminder = .asked
         // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
-        if !choosing, finished != nil || (flow == nil && work == nil) { goHome() } else { redraw() }
+        if !choosing, finished != nil || (flow == nil && work == nil) {
+            openedHome += 1
+            goHome()
+        } else {
+            redraw()
+        }
     }
 
     /// When the app opens: asks the server for its `config`, before any
