@@ -3,7 +3,6 @@ package tw.iamreal.app.ui
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Platforms
-import tw.iamreal.app.flow.Presentation
 import tw.iamreal.app.flow.Stop
 
 /**
@@ -147,6 +146,16 @@ internal class Messages(private val c: Copy) {
         val dailyLimit: String?,
     ) : AccountsView()
 
+    /** Step 4 opened with 拿掉 @alice of the settings (one platform, the card declares an account): what it declares, as [DeclaredView], and that action only. */
+    class WithdrawView(
+        val title: String,
+        val declaredNow: String,
+        val current: List<Declared>,
+        val last: String?,
+        /** accounts.withdraw, naming the account the card declares: not the one the phone keeps. */
+        val withdraw: String,
+    )
+
     /** Step 4 after accounts.switch (one platform, the card declares an account). */
     class SwitchView(
         val title: String,
@@ -253,6 +262,12 @@ internal class Messages(private val c: Copy) {
     /** The row accounts.switch changes: the one account of a card on one platform; null when it declares none. */
     fun switchSlot(status: CardProof.Status): CardProof.Slot? = status.slots.firstOrNull { it.known && it.current != null }
 
+    /** Step 4 opened with 拿掉 @alice of the settings; null where the card's screen does not offer it (no account, several platforms, 3 records today). */
+    fun withdrawView(status: CardProof.Status): WithdrawView? {
+        val view = accountsView(status) as? DeclaredView ?: return null
+        return WithdrawView(view.title, view.declaredNow, view.current, view.last, view.withdraw ?: return null)
+    }
+
     /** Step 4 after accounts.switch (one platform): the account now, a field for another, and what it costs. Only for a card [switchSlot] has a row of. */
     fun switchView(status: CardProof.Status): SwitchView {
         val single = onePlatform(status)
@@ -339,7 +354,7 @@ internal class Messages(private val c: Copy) {
     fun confirmView(q: CardProof.Consequence, status: CardProof.Status): ConfirmView {
         val single = onePlatform(status)
         val empty = q.accounts.isEmpty()
-        val unchanged = allUnchanged(q.rows.map { Triple(it.kind, it.username, it.current) })
+        val unchanged = allUnchanged(shown(q.rows))
         val cannotDelete = c.say("confirm.cannot_delete")
         val points = if (empty) {
             listOf(ConfirmPoint(c.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null), ConfirmPoint(c.say("confirm.holder_withdraw"), null))
@@ -384,33 +399,29 @@ internal class Messages(private val c: Copy) {
         )
     }
 
-    // After the submission: step 6 (hang it), step 8 (done and share) --------------------
+    // After the submission: 你的島民證明, then hang it --------------------------------------
 
-    /** The server's kinds with what each platform declared before: whether every row is unchanged (a card proof again). */
-    private fun recordedUnchanged(d: CardProof.Done): Boolean {
-        val kinds = d.answer.kinds ?: return false
+    /** Where a card proof ends: the link goes on a profile only when an account is new or changed (a withdrawal too). The same rule as web/src/ui/messages.ts's. */
+    private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String, String?>>): Ending = when {
+        accounts.isEmpty() -> Ending.CONFIRM
+        allUnchanged(rows) -> Ending.FACES
+        else -> Ending.HANG
+    }
+
+    private fun shown(rows: List<CardProof.Row>) = rows.map { Triple(it.kind, it.username, it.current) }
+
+    /** By the list to be signed. */
+    fun ending(q: CardProof.Consequence): Ending = ending(q.accounts, shown(q.rows))
+
+    /** By what the server says it recorded; as step 5 said when its kinds could not be read. */
+    fun ending(d: CardProof.Done): Ending {
         val current = d.expected.associate { it.platform to it.current }
-        return allUnchanged(kinds.map { Triple(it.kind, it.username, current[it.platform]) })
+        return ending(d.accounts, d.answer.kinds?.map { Triple(it.kind, it.username, current[it.platform]) } ?: shown(d.expected))
     }
 
-    /**
-     * The title of the last step (card-proof.md, "8. 完成和分享", the table of titles), by what the server says was recorded.
-     * [single]: the one platform's name when the screens speak of one platform; then a new declaration (or one again after a
-     * withdrawal) is congratulated like a first one, and a switch names the account it is now.
-     */
-    fun doneTitle(d: CardProof.Done, single: String?): String {
-        val kinds = d.answer.kinds ?: return c.say("done.recorded_only")
-        if (d.firstRecord) return c.say("finish.first")
-        if (d.accounts.isEmpty()) return c.say("done.withdraw_all")
-        if (recordedUnchanged(d)) return c.say("done.refresh")
-        val k = if (single != null && kinds.size == 1) kinds[0] else null
-        if (k != null) {
-            val before = d.expected.firstOrNull { it.platform == k.platform }?.current
-            if (k.kind == "first" || (k.kind == "refresh" && before == null)) return c.say("finish.first")
-            if (k.kind == "switch") return c.say("finish.switched", "account" to Platforms.handle(k.platform, k.username))
-        }
-        return c.say("done.changed")
-    }
+    /** Above the home screen once everything was withdrawn: that it was, and that the link on the profile can be taken down. */
+    fun withdrawn(single: String?): List<String> =
+        listOf(c.say("done.withdraw_all"), if (single != null) c.say("finish.unlink_single", "platform" to single) else c.say("done.withdrawn_link"))
 
     /** A row of "公開的是這一筆": one platform of the record, as the server says it recorded it. */
     class DoneRow(
@@ -425,13 +436,6 @@ internal class Messages(private val c: Copy) {
         /** Where it differs and the server recorded a switch that step 5 did not call one (done.mismatch_switch_used). */
         val switchUsed: String?,
     )
-
-    /**
-     * A button of step 8 that opens [platform]'s composer with the text to share: [text], the sentence with the card's
-     * ordinal (or without a number when the answer had none), [platform]'s name and the account the card declares
-     * there, as the card writes it; the card's address goes on the line under it ([DoneView.shared]).
-     */
-    data class Share(val label: String, val platform: Presentation, val text: String)
 
     /**
      * A button of step 6 that opens an account's profile: it says the short [label] ("打開 Threads"), so that it fits beside
@@ -496,20 +500,10 @@ internal class Messages(private val c: Copy) {
     }
 
     /**
-     * What the steps after the submission say (design/copy/card-proof.md, "6. 掛上去" and "8. 完成和分享", each with its part
-     * marked app). The same choices as doneView of web/src/ui/messages.ts.
+     * What the screens after the submission say of the record (design/copy/card-proof.md, "6. 掛上去" and the rare cases). The
+     * first of them is 你的島民證明: an update ends there. The same choices as doneView of web/src/ui/messages.ts.
      */
     class DoneView(
-        /** The last step's title. */
-        val title: String,
-        /** The list is empty: no step 6 or 7, no small card; the last step says the links can be taken down. */
-        val withdrawAll: Boolean,
-        /** Everything withdrawn: finish.unlink_single, or with several platforms done.withdrawn_link. */
-        val unlink: String,
-        /** The small card's accounts, as they are after this card proof: each with its platform's name, or none where the screens speak of one platform. */
-        val card: List<Pair<String?, String>>,
-        /** The date the proof log recorded it: on the last step when everything was withdrawn (step 6 does not say it). */
-        val recordedOn: String,
         /** hang.title, or with one platform hang.title_single. */
         val hangTitle: String,
         /** Why to hang it: done.anyone, or with one platform hang.why_single. */
@@ -520,20 +514,8 @@ internal class Messages(private val c: Copy) {
         val profiles: List<OpensProfile>,
         /** The line under the demonstration, for each of its parts: the two buttons, the four steps, the result. */
         val demoLines: List<String>,
-        /** Under the two things, the rare cases: a withdrawn account's link (the list not empty), the other cards that declare an account. */
+        /** The rare cases, under step 6's two things, or on 你的島民證明 where there is no step 6: a withdrawn account's link (the list not empty), the other cards that declare an account. */
         val notes: List<String>,
-        /**
-         * The paragraph of step 8: finish.ordinal, which thanks too, or finish.thanks alone when the answer had no ordinal; then
-         * the invitation (card-proof.md, step 8).
-         */
-        val invite: String,
-        /**
-         * "分享到 Threads": one per platform the app knows on which the card declares an account. Each opens that
-         * platform's composer; the share sheet beside them gets the first one's text.
-         */
-        val shares: List<Share>,
-        /** The version of the card page's link preview, from the answer; null when it had none. */
-        val cardImageVersion: String?,
         /** done.mismatch, above everything: what the server recorded differs from what step 5 said. */
         val mismatch: String?,
         /** The record as the server says it recorded it: only where that differs from what step 5 said. */
@@ -541,21 +523,12 @@ internal class Messages(private val c: Copy) {
         /** The proof log's line; null when the answer's kinds could not be read. */
         val record: String?,
         /**
-         * Where the answer's kinds could not be read, the sentence that says so under the date. The app's
+         * Where the answer's kinds could not be read, the sentence that says so above the title. The app's
          * wording is not written yet (card-proof.md, "6. 掛上去", app); until it is, the web's (ios/ does the same).
          */
         val kindsUnreadable: String?,
         val rows: List<DoneRow>,
-    ) {
-        /**
-         * What sharing posts, to the platform's composer and to the share sheet alike: [share]'s text, and on the line
-         * under it the card's page [url] with the version of its link preview (`?v=`): an address that changes
-         * whenever anything drawn on the card does, so that a platform which keeps previews by address shows the
-         * card as it is now; [url] alone when the answer had no version (spec/records-response.md). Only this link
-         * carries it: the one for the profiles is [url].
-         */
-        fun shared(share: Share, url: String): String = sharedWith(share.text, url, cardImageVersion)
-    }
+    )
 
     fun done(d: CardProof.Done, single: String?): DoneView {
         val expected = d.expected.associateBy { it.platform }
@@ -589,11 +562,6 @@ internal class Messages(private val c: Copy) {
         }
         val withdrew = kinds?.any { it.kind == "withdraw" } ?: d.expected.any { it.kind == "withdraw" }
         return DoneView(
-            title = doneTitle(d, single),
-            withdrawAll = withdrawAll,
-            unlink = if (single != null) c.say("finish.unlink_single", "platform" to single) else c.say("done.withdrawn_link"),
-            card = d.accounts.map { (platform, username) -> (if (single != null) null else if (knownOf(platform)) Platforms.of(platform)?.name ?: platform else platform) to account(platform, username) },
-            recordedOn = c.say("done.recorded_on", "date" to d.date),
             hangTitle = hangTitle(single),
             why = hangWhy(single),
             pasteTitle = pasteTitle(single),
@@ -602,15 +570,6 @@ internal class Messages(private val c: Copy) {
             notes = listOfNotNull(
                 if (withdrew && !withdrawAll) c.say("done.withdrawn_link") else null,
             ) + (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) },
-            invite = (d.answer.ordinal?.let { c.say("finish.ordinal", "ordinal" to thousands(it)) } ?: c.say("finish.thanks")) + c.say("finish.invite"),
-            // The button names the platform, as the web's, and opens its composer (card-proof.md, "8. 完成和分享", app).
-            shares = Platforms.known.mapNotNull { p ->
-                // The account the card declares on the platform: a card with none there has nothing to share on it.
-                d.accounts.firstOrNull { it.first == p.platform }?.let { (platform, username) ->
-                    Share(c.say("done.share", "platform" to p.name), p, shareText(c, p.name, account(platform, username), d.answer.ordinal))
-                }
-            },
-            cardImageVersion = d.answer.cardImageVersion,
             mismatch = if (mismatched) c.say("done.mismatch") else null,
             showRecord = mismatched,
             record = if (kinds == null) null else if (withdrawAll) c.say("done.record_withdraw_all") else if (single != null) c.say("done.record_single") else c.say("done.record_list"),
@@ -648,7 +607,7 @@ internal class Messages(private val c: Copy) {
         fun thousands(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
         /**
-         * The sentence that is shared (card-proof.md, "8. 完成和分享"): the card's [ordinal] when the server gave one, and
+         * The sentence that is shared (card-proof.md, "分享到 Threads"): the card's [ordinal] when the server gave one, and
          * its [account] on the platform named [platform], as the card writes it. `c` is card-proof.json.
          */
         fun shareText(c: Copy, platform: String, account: String, ordinal: Long?): String {

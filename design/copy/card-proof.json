@@ -205,11 +205,7 @@
     "expired": "要換卡面，請再用自然人憑證確認一次。"
   },
   "done": {
-    "refresh": "島民證明已更新",
-    "changed": "島民證明已更新",
     "withdraw_all": "已拿掉所有帳號",
-    "recorded_only": "這次的紀錄已經公開",
-    "recorded_on": "{date} 的紀錄已經公開。",
     "anyone": "任何人都能填上任何帳號。你把同一個連結放到每個帳號的個人檔案上，別人才知道那個帳號承認這張證明。",
     "by_phone": "用手機做，最快",
     "by_phone_scan": "用手機的相機掃這個 QR code，照著畫面做，大約一分鐘。",
@@ -256,13 +252,7 @@
     "later": "之後再放"
   },
   "finish": {
-    "first": "恭喜你完成島民證明",
-    "switched": "島民證明換成 {account} 了",
-    "ordinal": "這是第 {ordinal} 張島民證明，感謝你的參與。",
-    "invite": "越多人成為島民，知道彼此都是台灣人，我們能讓 Threads 上的網路聲量更貼近真實、更有意義。",
-    "thanks": "感謝你的參與。",
-    "unlink_single": "你可以拿掉 {platform} 個人檔案上的證明連結。",
-    "done": "完成"
+    "unlink_single": "你可以拿掉 {platform} 個人檔案上的證明連結。"
   },
   "app_before": {
     "idle": "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
