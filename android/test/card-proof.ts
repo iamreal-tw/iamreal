@@ -2079,24 +2079,35 @@ async function pullDown(shortId: string): Promise<void> {
   check(pages() === before + 1 && keptFiles().length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(keptFiles())})`);
 }
 
-/**
- * The settings with an island proof kept (design/copy/app.md, "設定"): 改成別的帳號 begins a card proof; 讓這支手機忘記這張島民證明
- * asks first, and then nothing of it is left; the three rows are gone, and the home screen is the introduction.
- */
-async function forgetFromSettings(account: string): Promise<void> {
-  console.log("\nthe settings: 改成別的帳號, 讓這支手機忘記這張島民證明");
+/** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
+function keptRows(account: string): string[] {
+  return [app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account }), app("settings.forget")];
+}
+
+/** The settings of the home screen with an island proof kept: its rows, and 改成別的帳號 begins a card proof. */
+async function switchFromSettings(account: string): Promise<void> {
+  console.log("\nthe settings: 改成別的帳號");
   await atHome("the home screen", 10_000);
-  const rows = [app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account }), app("settings.forget")];
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
-  shows(wholeScreen(), "the settings with an island proof,", rows);
+  shows(wholeScreen(), "the settings with an island proof,", keptRows(account));
   press(app("settings.switch_account"));
   await waitText(step(2), "step 2, from 改成別的帳號", 20_000);
   emulator.shell("input keyevent KEYCODE_BACK");
   await atHome("the home screen, after the system's back on step 2", 10_000);
+}
 
+/**
+ * 讓這支手機忘記這張島民證明 in the settings opened over step 8, which shows [account]: it asks first, and then nothing of it is
+ * left, on the phone or in the app; the rows are gone, and behind the settings is the introduction, not step 8.
+ */
+async function forgetFromSettings(account: string): Promise<void> {
+  console.log("\nthe settings over step 8: 讓這支手機忘記這張島民證明");
+  const rows = keptRows(account);
+  await waitText(step(8), "step 8", 10_000);
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
+  shows(wholeScreen(), "the settings over step 8,", rows);
   press(app("settings.forget"));
   await waitText(app("settings.forget_title"), "the question before forgetting", 10_000);
   shows(textsOf(visible()), "the question before forgetting,", [app("settings.forget_body"), app("settings.forget_confirm"), app("settings.forget_cancel")]);
@@ -2111,7 +2122,9 @@ async function forgetFromSettings(account: string): Promise<void> {
   const s = wholeScreen();
   check(!rows.some((r) => s.includes(r)), "忘記: the settings no longer show the island proof's rows");
   await pressBar(app("settings.back"));
-  await waitText(HOME_GET, "the introduction, after 忘記", 10_000);
+  await waitText(HOME_GET, "the introduction, after 忘記 over step 8", 10_000);
+  const after = wholeScreen();
+  check(!after.includes(step(8)) && !after.some((t) => t.includes(account)), `忘記 over step 8: step 8 and ${account} are gone from the app (${JSON.stringify(after.slice(0, 8))})`);
 }
 
 // 5. The reminder ---------------------------------------------------------------------
@@ -2495,6 +2508,7 @@ try {
   press(say("common.next"));
   await finishStep({ name: "again", shortId, account: HANDLE.alice, title: say("done.refresh") });
   press(say("finish.done"));
+  await switchFromSettings(HANDLE.alice);
   await pullDown(shortId);
 
   // The next day, by the back end's clock and the emulator's.
@@ -2535,7 +2549,7 @@ try {
   await remindOn("switch", tomorrow);
   press(say("common.next"));
   await finishStep({ name: "switch", shortId: switched, account: HANDLE.bob, title: say("finish.switched", { account: HANDLE.bob }), design: "card-proof-app-8-done-switch-phone.png" });
-  press(say("finish.done"));
+  // Forgotten over step 8, in place of 完成.
   await forgetFromSettings(HANDLE.bob);
 
   // 拿掉 @bob.

@@ -1022,13 +1022,18 @@ internal class Model(
         }
     }
 
-    /** "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once. */
+    /**
+     * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once.
+     * Over step 8, what step 8 holds of it (the account, the link) goes too, as after 完成 (privacy.md: nothing of it is left in
+     * the app).
+     */
     fun forgetKept() {
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
         keptProofs.forget()
         kept = null
         keptImage = null
         hangFromHome = false
+        if (step == Step.DONE) cancel()
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */
@@ -1207,8 +1212,6 @@ internal class Model(
     private companion object {
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
-
-        /** The platform whose account the home screen shows (design/copy/app.md, "主畫面"): only Threads for now. */
 
         /** The count of step 8's button of each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
         val SHARE_COUNTS = mapOf("threads" to "done_share_threads")
