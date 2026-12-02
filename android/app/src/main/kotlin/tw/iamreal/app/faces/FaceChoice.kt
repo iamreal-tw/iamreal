@@ -41,14 +41,15 @@ sealed class Chosen {
 /**
  * Why the last choosing did not change the face (design/copy/card-proof.md, "你的島民證明和卡面"): the permit expired (by the
  * phone's clock, or the server's `permit_expired`, `permit_unknown`); the face named before a card proof was not chosen
- * after it, for whatever reason; any other reason, by the server's code, the face picked kept to press again.
+ * after it, for whatever reason; any other reason, by the server's code and the request's ID when it gave one. Each puts
+ * the card back as it was.
  */
 sealed class Failed {
     object Expired : Failed()
 
     object NotChanged : Failed()
 
-    data class Code(val code: String) : Failed()
+    data class Code(val code: String, val requestId: String?) : Failed()
 }
 
 /**
@@ -67,8 +68,8 @@ data class FacesState(
     val limit: Int? = null,
     val failed: Failed? = null,
 ) {
-    /** The image on the screen: the preview of the face picked, else the card as it is. */
-    val shown: ByteArray? get() = pickedImage ?: image
+    /** The image on the screen: the preview of the face picked (none when it did not come), else the card as it is. */
+    val shown: ByteArray? get() = if (picked != null) pickedImage else image
 
     /** Whether a face can be chosen now, at [now], without a card proof. */
     fun permitted(now: Long): Boolean = permitUntil != null && now < permitUntil
@@ -104,7 +105,10 @@ class FaceChoice(
         state = state.copy(list = list, listFailed = list == null)
     }
 
-    /** [code] picked: the card previewed with it. The card's own face again is the card as it is, asked of no one. */
+    /**
+     * [code] picked: the card previewed with it; the preview not coming, picked all the same, with no card in its place.
+     * The card's own face again is the card as it is, asked of no one.
+     */
     fun pick(code: String) {
         if (code == state.face?.code) {
             state = state.copy(picked = null, pickedImage = null, failed = null)
@@ -113,18 +117,15 @@ class FaceChoice(
         val image = try {
             server.facePreview(shortId, code)
         } catch (e: ServerException) {
-            return
+            null
         }
         state = state.copy(picked = code, pickedImage = image, failed = null)
     }
 
-    /**
-     * The face picked chosen for the card, if one is picked: once. Not chosen, the permit expired puts the card back as it
-     * was; any other reason keeps the face picked, to press again.
-     */
+    /** The face picked chosen for the card, if one is picked: once. Not chosen, the card as it was, and why. */
     fun choose(): Chosen {
         val code = state.picked ?: return Chosen.NothingPicked
-        return attempt(code, state.pickedImage) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code) }
+        return attempt(code, state.pickedImage) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
     }
 
     /** [code] chosen for the card now, without a preview: the face named before a card proof, right after it. Not chosen, for whatever reason, the card as it was. */
@@ -144,12 +145,7 @@ class FaceChoice(
         } catch (e: ServerException) {
             // The server takes this permit no more: another card proof gives one.
             if (e.code in PERMIT_GONE) permit = null
-            val why = failed(e)
-            state = if (why is Failed.Code) {
-                state.copy(failed = why, permitUntil = permit?.until)
-            } else {
-                state.copy(picked = null, pickedImage = null, failed = why, permitUntil = permit?.until)
-            }
+            state = state.copy(picked = null, pickedImage = null, failed = failed(e), permitUntil = permit?.until)
             return Chosen.NotChanged
         }
         val version = try {

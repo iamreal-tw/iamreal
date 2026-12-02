@@ -93,8 +93,11 @@ class FacesViewTest {
 
     @Test
     fun `any other reason not changed, only its code in that place, and the button pressed again`() {
-        assertEquals("network", yourProofView(card, state(picked = "black-bear", failed = Failed.Code("network"))).failure)
-        val page = facesPageView(card, state(picked = "black-bear", failed = Failed.Code("network")), now, paused = false)
+        val v = yourProofView(card, state(failed = Failed.Code("rate_limited", "5d0b7e3a9c2f4e61")))
+        assertEquals("rate_limited", v.failure)
+        assertEquals(card.say("stops.request_id", "request_id" to "5d0b7e3a9c2f4e61"), v.failureRequest)
+        assertNull(yourProofView(card, state(failed = Failed.Code("network", null))).failureRequest)
+        val page = facesPageView(card, state(picked = "black-bear", failed = Failed.Code("network", null)), now, paused = false)
         assertEquals("network", page.above)
         assertEquals("用這一張", page.button)
         assertTrue(page.enabled)

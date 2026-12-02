@@ -61,9 +61,13 @@ private fun shown(m: Model, s: FacesState): FacesState {
 /** The account the card declares on Threads, for the card drawn until its image comes. */
 private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first == Platforms.THREADS.platform }?.second ?: m.kept?.account ?: ""
 
-/** The card shown: the preview of the face picked, else the card as it is. */
+/** The card shown: the preview of the face picked, else the card as it is; a face picked whose preview did not come, an empty place. */
 @Composable
 private fun FacesCard(m: Model, app: Copy, s: FacesState) {
+    if (s.picked != null && s.shown == null) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1200f / 630).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
+        return
+    }
     val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
     KeptCard(m.copy, account(m), s.shown, app.say("home.card_told", "account" to handle), "faces-card")
 }
@@ -91,6 +95,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     }
     v.unavailable?.let { Body(it) }
     v.failure?.let { Problem(it) }
+    v.failureRequest?.let { Small(it) }
     Actions {
         Button(v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
     }
@@ -148,6 +153,7 @@ internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable (
         // Too many people now: the card proof did not start, and the button stays to be pressed again (card-proof.md, step 1).
         if (m.startTurnedAway) Problem(m.copy.say("before.busy"))
         v.above?.let { Small(it, Modifier.testTag("faces-above"), colour = Colours.text) }
+        v.aboveRequest?.let { Small(it) }
         Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
     }
 }

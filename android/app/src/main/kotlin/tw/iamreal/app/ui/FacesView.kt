@@ -9,7 +9,7 @@ import tw.iamreal.app.faces.Failed
  * 你的島民證明 (design/copy/card-proof.md, "你的島民證明和卡面"): the card, its face's name and credit under it, the row
  * of faces with the one shown [marked], 選一張卡面 and 看全部; without a list, the sentence in their place. [notChanged],
  * under the card: the face named before the card proof was not chosen; [failure], above the button: the permit expired, or
- * the code of any other reason.
+ * the code of any other reason, with [failureRequest], the request's ID, under it.
  */
 internal class YourProofView(
     val title: String,
@@ -23,6 +23,7 @@ internal class YourProofView(
     val unavailable: String?,
     val notChanged: String?,
     val failure: String?,
+    val failureRequest: String?,
     val next: String,
 )
 
@@ -41,6 +42,7 @@ internal class FacesPageView(
     val unavailable: String?,
     val notChanged: String?,
     val above: String?,
+    val aboveRequest: String?,
     val button: String,
     val enabled: Boolean,
     val needsCardProof: Boolean,
@@ -70,6 +72,8 @@ private fun failure(c: Copy, s: FacesState): String? = when (val f = s.failed) {
     else -> null
 }
 
+private fun failureRequest(c: Copy, s: FacesState): String? = (s.failed as? Failed.Code)?.requestId?.let { c.say("stops.request_id", "request_id" to it) }
+
 private fun notChanged(c: Copy, s: FacesState): String? = if (s.failed == Failed.NotChanged) c.say("app_faces.not_changed") else null
 
 internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
@@ -87,6 +91,7 @@ internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
         notChanged = notChanged(c, s),
         failure = failure(c, s),
+        failureRequest = failureRequest(c, s),
         next = c.say("common.next"),
     )
 }
@@ -117,6 +122,7 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
         notChanged = notChanged(c, s),
         above = above,
+        aboveRequest = failureRequest(c, s),
         button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
         enabled = s.picked != null && (permitted || (!paused && limit == null)),
         needsCardProof = !permitted,

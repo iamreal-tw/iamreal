@@ -85,12 +85,13 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `a preview that does not come leaves the card as it was`() {
+    fun `a preview that does not come, the face picked all the same, and no card in its place`() {
         server.previewFails = true
         val c = choice()
         c.pick("black-bear")
-        assertNull(c.state.picked)
-        assertArrayEquals(own, c.state.shown)
+        assertEquals("black-bear", c.state.picked)
+        assertNull("the card's place is empty, not the card as it was", c.state.shown)
+        assertTrue("and 下一步 chooses it", c.choose() is Chosen.Face)
     }
 
     @Test
@@ -127,15 +128,17 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `any other failure, its code, the face picked and the permit kept, and pressing again chooses it`() {
-        server.chooseFails = ServerException("network", 0, null)
+    fun `any other failure, its code and request ID, the card as it was, and the permit kept to pick and press again`() {
+        server.chooseFails = ServerException("rate_limited", 429, "5d0b7e3a9c2f4e61")
         val c = choice()
         c.pick("black-bear")
         assertEquals(Chosen.NotChanged, c.choose())
-        assertEquals(Failed.Code("network"), c.state.failed)
-        assertEquals("black-bear", c.state.picked)
+        assertEquals(Failed.Code("rate_limited", "5d0b7e3a9c2f4e61"), c.state.failed)
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
         assertTrue(c.state.permitted(clock))
         server.chooseFails = null
+        c.pick("black-bear")
         assertTrue(c.choose() is Chosen.Face)
         assertNull(c.state.failed)
         assertEquals("black-bear", c.state.face?.code)
