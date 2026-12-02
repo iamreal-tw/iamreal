@@ -184,12 +184,16 @@ struct ScreenView: View {
             .padding(.horizontal, Theme.gutter.value)
             .padding(.top, Self.contentTop)
             .padding(.bottom, 12)
+            // The card is what the page is for: it is as wide as the page, and gets smaller only on a phone
+            // that would not leave the list its least height.
+            .layoutPriority(1)
             Divider().overlay(Theme.line.color)
             ScrollView {
                 FacesView.Grid(faces: faces, perform: perform)
                     .padding(.horizontal, Theme.gutter.value)
                     .padding(.vertical, 16)
             }
+            .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if let above = faces.above {

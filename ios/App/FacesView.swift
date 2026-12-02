@@ -142,8 +142,10 @@ enum FacesView {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform).frame(width: 120) }
                         }
-                        .padding(.vertical, 2)
+                        .padding(2)
                     }
+                    // Room for the frame of the first, which the scroll view would cut.
+                    .padding(.horizontal, -2)
                 }
                 if let unavailable = faces.unavailable {
                     Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
@@ -176,8 +178,10 @@ enum FacesView {
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(2)
             }
+            // Room for the line around the first, which the scroll view would cut.
+            .padding(.horizontal, -2)
         }
     }
 
