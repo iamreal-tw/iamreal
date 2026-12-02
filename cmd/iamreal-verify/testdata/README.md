@@ -54,7 +54,7 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 
 | 檔案 | 內容 |
 |---|---|
-| `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰，`-test-issuers likes` 讀它們 |
+| `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰，`-test-issuers testdata/likes` 讀它們 |
 | `crl/` | 清冊存檔：兩份清冊和索引 `index.jsonl` |
 | `log/` | 公布的目錄：數字檔 `likes.json`，和 `blue-magpie/`、`leopard-cat/` 各一個 `0000000000000000.jsonl` |
 | `circuits-commit` | 產生時這個程式庫的提交 |
