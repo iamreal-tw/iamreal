@@ -844,7 +844,7 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 
    這些檢查找的是「放錯了哪一種建置」的幾種已知情況，不是頁面的程式做了什麼；兩種證明紀錄的場合字串都在 `protocol/` 的表裡、每一種建置都有，光找字串分不出簽的是哪一個，所以看的是標示裡那段 JSON 寫的場合字串；它是建置時寫的，不是從打包好的過卡流程讀出來的（`web/test/e2e/ui.ts` 在瀏覽器裡另外看頁面自己說的場合字串）。檔案沒有逐檔的清單和雜湊：`assets/` 多一支或少一支程式、某一支被改過，這裡看不出來。兩個入口每次都清空重建，所以那要建置本身出錯才會發生，結果是測試網站壞掉。電路檔和通用參數的內容這裡不比：頁面自己在用之前核對它們的 SHA-256（`web/README.md`「從伺服器拿到的值」）。正式的證明紀錄的環境這裡一律不過：它要另一種建置和自己的檢查，等有正式環境時再加。
 
-`site/` 裡 `proof/` 以外的檔案照舊由 `checkSiteFiles` 核對：恰好是 `scripts/site-files.ts` 的 `SITE_FILES` 列的那些（十個檔，加上 `fonts/` 底下從 `design/fonts/web/` 拷來的每一個檔）；`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js` 和 `favicon.ico` 要和目前 checkout 的 commit（`HEAD`）裡的那一份逐位元組相同（`git show HEAD:./pages.css`，`deploy-build-checks.ts` 的 `sha256InHead`）。所以部署上傳的是提交過的那一份（GitHub Actions 上就是 `main` 審查過的那一份）：本機 `pnpm run deploy:test` 時這兩個檔有還沒提交的改動、或建置過程改到它們，都過不了；`HEAD` 裡讀不到那一份（不在 git 的 checkout 裡、檔案沒進版控）也不過，不會跳過。改這兩個檔時不用改別的檔；`test/environments.test.ts` 也拿真的設定跑這項檢查，所以改了之前先提交，再跑測試、再部署。`fonts/` 的每一個檔另外要和 `design/fonts/web/` 的逐位元組相同：比的是工作目錄裡的那一份，不是 `HEAD`。
+`site/` 裡 `proof/` 以外的檔案照舊由 `checkSiteFiles` 核對：恰好是 `scripts/site-files.ts` 的 `SITE_FILES` 列的那些（十個檔，加上 `fonts/` 底下從 `design/fonts/web/` 拷來的每一個檔）；`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js` 和 `favicon.ico` 要和目前 checkout 的 commit（`HEAD`）裡的那一份逐位元組相同（`git show HEAD:./pages.css`，`deploy-build-checks.ts` 的 `sha256InHead`）。所以部署上傳的是提交過的那一份（GitHub Actions 上就是 `main` 審查過的那一份）：本機 `pnpm run deploy:test` 時這幾個檔有還沒提交的改動、或建置過程改到它們，都過不了；`HEAD` 裡讀不到那一份（不在 git 的 checkout 裡、檔案沒進版控）也不過，不會跳過。改這兩個檔時不用改別的檔；`test/environments.test.ts` 也拿真的設定跑這項檢查，所以改了之前先提交，再跑測試、再部署。`fonts/` 的每一個檔另外要和 `design/fonts/web/` 的逐位元組相同：比的是工作目錄裡的那一份，不是 `HEAD`。
 
 - 本機的 `pnpm run deploy:test` 結束時（不論有沒有上傳）刪掉 `site/proof/`。單獨跑 `scripts/build-deploy.ts`（GitHub Actions 的做法）會把它留著，因為下一個工作要從那裡拿；留著不影響測試（`checkSiteFiles` 和測試的工具都不看 `proof/`），下一次部署的建置會先清空它。
 - GitHub Actions 上，`build` 工作在自己的 checkout 裡建置、檢查，把 `worker/site/proof/` 交成第二個 artifact（`proof-page`）；`deploy` 工作把它下載到自己 checkout 的同一個位置，wrangler 上傳時和版控裡的那些檔一起讀到（[從 GitHub Actions 部署](#從-github-actions-部署)）。
@@ -856,7 +856,7 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 - **沒有 `binding`**：Worker 沒有 `ASSETS`，讀不到這些檔，也就沒辦法自己送。部署前的檢查核對 wrangler 列出的 binding 裡沒有它。
 - **`html_handling` 和 `not_found_handling` 都是 `none`**：一個路徑要嘛就是那個檔案，要嘛 `404`；不替目錄找 `index.html`、不把 `.html` 拿掉、沒有替代的頁面。
 - **`_redirects`**：`/proof` 送 `proof/index.html` 的內容（`200`，網址不變）；`/proof/` 和 `/proof/index.html` 轉（`301`）到 `/proof`，和舊後端相同。過卡的說明頁拿掉了（#292），它的網址 `/proof/help.html` 轉（`301`）到 `/prepare`：Android、iOS 的 app 改版之前還連到那裡（「了解更多」「怎麼驗證島民證明」）。查詢字串照樣帶過去（`/proof/help.html?topic=more` 到 `/prepare?topic=more`），`/prepare` 不看它。
-- **`_headers`**：`/proof`、`/proof/*`、`/pages.css`、`/copy.js`、`/count.js`、`/deck.js`、`/demo.js`、`/favicon.ico`、`/feedback.js`、`/fonts/*`、`/og-image.png` 十一條規則。本機的 workerd 上規則照路徑套用，不看檔案在不在，所以 `/proof` 底下的 `301`、`404`、`405` 也帶同一組標頭；Cloudflare 的文件只說規則套在靜態檔的回應上；線上 `301` 和 `404` 都帶；`405` 線上有了（`POST /copy.js`），它帶不帶這一組標頭還沒看。樣式表、程式、圖示、字型和連結預覽圖的規則先拿掉 Static Assets 預設的 `Cache-Control` 再設 `no-cache`（同一個標頭設兩次會被接成一個值）：每次用都憑 ETag 再問一次，字表加了字、重新產生切片之後，頁面不會拿到舊的字型。
+- **`_headers`**：`/proof`、`/proof/*`、`/pages.css`、`/copy.js`、`/count.js`、`/deck.js`、`/demo.js`、`/favicon.ico`、`/feedback.js`、`/fonts/*`、`/og-image.png` 十一條規則，另有管理後台網域的一條。本機的 workerd 上規則照路徑套用，不看檔案在不在，所以 `/proof` 底下的 `301`、`404`、`405` 也帶同一組標頭；Cloudflare 的文件只說規則套在靜態檔的回應上；線上 `301` 和 `404` 都帶；`405` 線上有了（`POST /copy.js`），它帶不帶這一組標頭還沒看。樣式表、程式、圖示、字型和連結預覽圖的規則先拿掉 Static Assets 預設的 `Cache-Control` 再設 `no-cache`（同一個標頭設兩次會被接成一個值）：每次用都憑 ETag 再問一次，字表加了字、重新產生切片之後，頁面不會拿到舊的字型。
 
 沒有用 `html_handling: "drop-trailing-slash"`（它也能讓 `/proof` 送 `index.html`）：它會把每個 `.html` 的網址轉走（例如當時的說明頁 `/proof/help.html` 變成 `307` 到 `/proof/help`），連到它們的每個連結都多轉一次。
 
@@ -2248,13 +2248,13 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 首頁和 `/why` 的示意圖用清單裡不同的卡面（[#850](https://github.com/iamreal-tw/iamreal/issues/850)）。哪一張放哪裡寫在 [`design/copy/home.md`](../design/copy/home.md)「示意圖的卡面」，程式是 [`src/pages/example-faces.ts`](src/pages/example-faces.ts)：只寫卡面的代號，圖從清單來。
 
-- **指定的卡面不在清單裡、已經下架**：那一張用預設的卡面。清單是空的，就都用程式畫的那一張
+- **指定的卡面不在清單裡、已經下架**：那一張用預設的卡面（結尾那一排除外，那裡不放）。清單是空的，就都用程式畫的那一張
 - **讀不到清單**：首頁和 `/why` 照常回 `200`，卡都用程式畫的那一張，即時的輸出寫一行 `{"event":"example_faces_not_read","page":"home","error":"Error"}`。島民證明頁讀不到清單時仍然不顯示卡（`500`；清單的物件撐不住時是 `503`）：那裡的卡面是持卡人選的，畫成別的樣子就是錯的；示意圖不是
 - **每次請求都讀清單**，Worker 裡不另外存一份：上架、下架之後的下一個請求就是新的。首頁同時問證明紀錄的物件和清單的物件，等比較慢的那一個；`/why` 原本不問任何物件，現在問清單的物件一次。兩頁的 `Cache-Control` 不變（瀏覽器快取 60 秒）
 - **那一疊卡和結尾那一排**（[#851](https://github.com/iamreal-tw/iamreal/issues/851)）：首頁「現在有幾張」的七張卡和結尾那一排，各用一份固定的卡面代號（`DECK_FACES`、`ROW_FACES`）。結尾那一排只放這一份裡上架中的卡面，不照分類排；一張都不在清單裡時，放 13 張預設的卡面。兩處用手拖動的部分由 [`site/deck.js`](site/deck.js) 處理，只有首頁載入：它不向任何地方要資料、不寫 cookie、不改網址，寫在元素上的樣式只有手指拖著的那一張卡的位置（`style.transform`，頁面的 CSP 管不到程式從 CSSOM 寫的樣式），其餘都是換類別（`test/site-pages.test.ts` 檢查程式裡沒有 `fetch`、`cookie`、`location` 這類字串）。程式沒有載入時，那一疊卡是前三張疊成扇形，結尾那一排照樣可以用手指滑
 - **小卡的圖**：留言旁邊沒有字的小卡只畫卡面的一塊（`design/DESIGN.md`「沒有字的小卡」），範圍是 [`src/face-list.ts`](src/face-list.ts) 的 `SMALL_PART`。網址是 `/face-img/<SHA-256>.small.png`，440 × 278 像素，Worker 從寬 1200 像素的那一份裁切、縮小（[`src/face-copies.ts`](src/face-copies.ts)），快取和縮圖相同（下一節「縮圖」）。不用縮圖來裁：縮圖寬 360 像素，裁下來只剩約 206 像素寬，會糊。程式畫的那一張卡面不用圖，SVG 的 `viewBox` 是同一塊。結尾那一排畫整張卡面，用的就是清單的縮圖（`/face-img/<SHA-256>.360.png`），程式畫的那一張是整張卡的 `viewBox`
 - **第一屏以外的圖都是 `loading="lazy"`**，快要看到時瀏覽器才要
-- **算在限流裡的次數**：每一張圖的請求都算在照 IP 的「頁面」那一類。`ROW_FACES` 的十九張都上架時，第一次打開首頁、從頭捲到尾，是 30 個圖的請求（第一屏 1 張、那一疊卡 7 張、留言旁邊 3 張、結尾那一排 19 張），加上首頁自己 1 個；之後瀏覽器的快取還在時（最長一年），不再要同樣的圖
+- **算在限流裡的次數**：每一張圖的請求都算在照 IP 的「頁面」那一類。`ROW_FACES` 的十九張都上架時，而且示意圖指定的卡面也都上架時，第一次打開首頁、從頭捲到尾、把結尾那一排滑到兩端，最多是 30 個圖的請求（第一屏 1 張、那一疊卡 7 張、留言旁邊 3 張、結尾那一排 19 張），加上首頁自己 1 個；之後瀏覽器的快取還在時（最長一年），不再要同樣的圖
 
 ### 給客戶端的清單、預覽和現況
 

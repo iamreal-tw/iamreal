@@ -13,7 +13,7 @@
 // the same three faces as the home page's comments (example-faces.ts). A
 // comment with no card beside it looks the same as one with a card. What is
 // drawn is hidden from a screen reader; the figure of the three threads is
-// told in one sentence instead (why.md, 3.).
+// told in one sentence instead (why.md, 2.).
 import type { ExampleFaces } from "./example-faces.ts";
 import { type Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -29,7 +29,7 @@ const COMMENTS = ["現在才知道，震驚到說不出話", "難怪最近越來
 /** The number of comments of each drawn thread; the style sheet gives each row's grey bar its own length. */
 const ROWS = 6;
 
-/** One drawn thread (why.md, 3.): its label, and which of its comments (from 0) have a small card beside them. */
+/** One drawn thread (why.md, 2.): its label, and which of its comments (from 0) have a small card beside them. */
 interface Thread {
   readonly label: string;
   readonly cards: readonly number[];
