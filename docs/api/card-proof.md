@@ -27,8 +27,8 @@ record is or how it is verified. It can change without invalidating records.
   counts the requests of one network in each minute, an IPv4 address by
   itself and an IPv6 address by its /64, and counts them apart in eleven
   classes, so that being over one's limit does not stop the others
-  (ADR-0026): `challenges`; `card-state`; `records`; `ballots`
-  ([`ballots.md`](ballots.md)); `card-face`; the public reads `config`, `fingerprint`,
+  (ADR-0026): `challenges`; `card-state`; `records`; `likes`
+  ([`likes.md`](likes.md)); `card-face`; the public reads `config`, `fingerprint`,
   `rebuild` and `faces` together; `counts`; `feedback`
   ([`feedback.md`](feedback.md)); `face-preview`; `card-page`; and the
   visitors' pages.
@@ -52,11 +52,11 @@ record is or how it is verified. It can change without invalidating records.
   below).
 - **The server keeps a connection log of two kinds of request, and of no
   other** (ADR-0022): a submission of a record (`POST /api/v1/records`),
-  and a ballot (`POST /api/v1/ballots`), that carried a challenge the
+  and a like (`POST /api/v1/likes`), that carried a challenge the
   server issued and that it counted towards the challenge's five (under
   `records`: "a submission counts once the challenge passed the first
-  look"). Of a ballot the entry holds less, and nothing of the body:
-  [`ballots.md`](ballots.md), "What the server keeps of a ballot". For
+  look"). Of a like the entry holds less, and nothing of the body:
+  [`likes.md`](likes.md), "What the server keeps of a like". For
   each submission of a record it keeps one entry, for 31 days, after which
   the entry is deleted:
   - the request ID, the time, the HTTP status answered, the IP address the
@@ -126,8 +126,8 @@ Issues a challenge ([`spec/challenge.md`](../../spec/challenge.md)).
   ([`spec/declaration-code.md`](../../spec/declaration-code.md)).
 - Response `200`: `{"challenge":"2026-11-16.000G40R40M30E209185GR38E1W"}`
 - The server stores the challenge with the time it was issued. It is usable
-  for 10 minutes, for one accepted card proof or one accepted ballot
-  ([`ballots.md`](ballots.md)), and for at most 5 submissions, all of the
+  for 10 minutes, for one accepted card proof or one accepted like
+  ([`likes.md`](likes.md)), and for at most 5 submissions, all of the
   kind it was first submitted as.
 - The server writes nothing for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
@@ -367,7 +367,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `platform` | An account of the list is on a platform this proof log does not accept |
   | `503` | `paused` | The server accepts no card proof for now. Nothing is wrong with the request, which was not looked at beyond its format |
   | `400` | `challenge_unknown` | Not issued by this server, or expired |
-  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a ballot before ([`ballots.md`](ballots.md)): a challenge is a record's or a ballot's, never both |
+  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a like before ([`likes.md`](likes.md)): a challenge is a record's or a like's, never both |
   | `400` | `challenge_attempts` | Submitted more than 5 times |
   | `400` | `proof` | The record does not verify |
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |
@@ -695,20 +695,17 @@ members of a count and which counts are taken are in
 ## `GET /api/v1/faces`
 
 The faces a card can be drawn with (#687), as the screens of choosing one
-show them: every face of the list with its count of the vote on card faces,
-the categories and the row under "你的島民證明" (#736, 定了的, 19 and 20;
-#747, 定了的, 9 and 11). Which categories there are, in what order, and
+show them: every face of the list, the categories and the row under
+"你的島民證明" (#736, 定了的, 19 and 20). Which categories there are, in what order, and
 which faces the row has are data the server gives, so they change without a
 new app.
 
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png","votes":128}],
-   "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
-                 {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
-   "row":["black-bear"],
-   "vote":{"month":"2026-12","counted_on":"2026-12-10"}}
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/faces/<SHA-256>.360.png"}],
+   "categories":[{"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
+   "row":["black-bear"]}
   ```
 
   - `faces`: every face listed now, in ascending order of `code`. `code` is
@@ -718,36 +715,23 @@ new app.
     address, or `null`; `thumbnail` is the path on this site of a picture of
     the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
     thumbnail's path never changes (`Cache-Control: public,
-    max-age=31536000, immutable`). `votes` is the face's count of the
-    month `vote.month`: the number of cards whose last ballot of that month
-    names it (`spec/ballot.md`, "Counting"; `ballots.md`), 0 for none.
+    max-age=31536000, immutable`).
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
-    be in several. A category with no face listed now is left out. The first
-    is always `popular`, "熱門", which the server makes from the counts:
-    every face of `faces`, by `votes`, the most first; faces with as many,
-    by their count of the month before `vote.month`, the most first; then
-    the face listed most recently first; then by `code`, ascending (#747,
-    定了的, 9). No other category,
-    and not `row`, depends on the counts: they are the maintainer's.
+    be in several. A category with no face listed now is left out. The
+    code `popular` is kept for "熱門", a category the server will make from
+    the numbers of likes; no category of the maintainer's has it.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
-  - `vote`: which counts these are. `month` is the month (`YYYY-MM`, in
-    Taiwan) the counts are of; `counted_on` the date (`YYYY-MM-DD`, in
-    Taiwan) they were made on, or `null` before the server first made them,
-    when every face has 0.
-  - **The counts are made once a day**, not as ballots come in: at the
-    start of each date in Taiwan, when the proof log is published, the
-    server counts every ballot it has kept so far of the month (`month`
-    then becomes the new date's month: on the first of a month, the counts
-    start again from the ballots of that month). Until then this endpoint
-    gives the counts made the date before. They are the server's own
-    counts: the result anyone can count again is the one published after
-    the month ends (`ballots.md`).
-  - A face that was unlisted is in none of them, `popular` included; the
-    cards that chose it are drawn with the default face. The ballots for it
-    are kept, and are counted again if it is listed again.
+  - **No number of likes yet.** The two numbers of a face (ADR-0042) are
+    counted once a day from the published like logs
+    ([`likes.md`](likes.md), "The like logs and the numbers"), which the
+    server does not publish yet; until it does, this endpoint gives none,
+    and no category in their order.
+  - A face that was unlisted is in none of them; the cards that chose it
+    are drawn with the default face. It takes no like while it is unlisted
+    ([`likes.md`](likes.md), `face_unlisted`); the likes kept for it stay.
 - The same for every device: `Cache-Control: public, max-age=300`, so a face
-  listed or unlisted, or the counts of a new date, show within five minutes.
+  listed or unlisted shows within five minutes.
 - Errors: `429` `rate_limited`, counted with the public reads ("Rules for
   every endpoint").
 
@@ -757,8 +741,7 @@ that is not in `faces` is left out. It decides nothing with it: which face a
 card has is the server's to draw.
 
 - **A field it does not know**, in the response or in a face or a category:
-  the device ignores it. A device made before `votes`, `vote` and `popular`
-  shows "熱門" as one more category, the first, and ignores the rest.
+  the device ignores it.
 
 ## `POST /api/v1/face-preview`
 
