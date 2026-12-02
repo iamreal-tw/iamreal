@@ -1359,52 +1359,34 @@ body.home .get .draw {
   background: var(--soft);
 }
 
-/* 1: the red citizen digital certificate, and a phone with the arcs of the reading. */
-body.home .card-phone {
-  gap: 10px;
+/* 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate, the arcs of the reading beside them (home.ts, CARD_PHONE). */
+body.home .card-phone svg {
+  height: 88%;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 body.home .card-phone .id-card {
-  width: 62px;
-  height: 40px;
-  border-radius: 5px;
-  background: var(--you);
-  transform: rotate(-6deg);
+  fill: var(--you);
+  stroke: none;
 }
 
-body.home .card-phone .phone {
-  position: relative;
-  width: 36px;
-  height: 64px;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  background: var(--bg);
+body.home .card-phone .on-card {
+  stroke: var(--bg);
+  stroke-width: 2.4;
+  opacity: 0.85;
 }
 
-body.home .card-phone .phone i {
-  position: absolute;
-  top: 50%;
-  left: 4px;
-  width: 9px;
-  height: 14px;
-  margin-top: -7px;
-  border: 2px solid var(--ink);
-  border-width: 0 2px 0 0;
-  border-radius: 0 50% 50% 0;
+body.home .card-phone .phone,
+body.home .card-phone .thumb {
+  fill: var(--bg);
 }
 
-body.home .card-phone .phone i + i {
-  left: 6px;
-  width: 13px;
-  height: 26px;
-  margin-top: -13px;
-}
-
-body.home .card-phone .phone i + i + i {
-  left: 8px;
-  width: 17px;
-  height: 38px;
-  margin-top: -19px;
+body.home .card-phone .letters {
+  stroke-width: 2.3;
 }
 
 /* 2: one whole box with @alice in it, and after it a caret that does not blink. */
@@ -1744,37 +1726,6 @@ body.home .end .row .proof-card {
   body.home .get .draw {
     width: 104px;
     height: 84px;
-  }
-
-  body.home .card-phone .id-card {
-    width: 44px;
-    height: 28px;
-  }
-
-  body.home .card-phone .phone {
-    width: 28px;
-    height: 50px;
-  }
-
-  body.home .card-phone .phone i {
-    left: 3px;
-    width: 6px;
-    height: 10px;
-    margin-top: -5px;
-  }
-
-  body.home .card-phone .phone i + i {
-    left: 4px;
-    width: 10px;
-    height: 20px;
-    margin-top: -10px;
-  }
-
-  body.home .card-phone .phone i + i + i {
-    left: 5px;
-    width: 14px;
-    height: 30px;
-    margin-top: -15px;
   }
 
   body.home .field .box {

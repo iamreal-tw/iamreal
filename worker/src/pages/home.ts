@@ -75,6 +75,9 @@ const COMMENTS: readonly { readonly words: string; readonly card?: true }[] = [
 /** The row of small outlines under a comment, where a thread has its actions (like, reply, repost, share): shapes only, no count and no name. */
 const ACTS = html`<span class="acts"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5C2 9.5 2.5 3.5 6 3.5c1.2 0 2 1 2 1.5 0-.5.8-1.5 2-1.5 3.5 0 4 6-2 10Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5a5.5 5.5 0 1 0 2.6 10.3l2.9.7-.7-2.9A5.5 5.5 0 0 0 8 2.5Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H11M9.5 2.5 11 4 9.5 5.5M12 9v1.5a1.5 1.5 0 0 1-1.5 1.5H5m1.5 1.5L5 12l1.5-1.5"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 2.5 2.5 7l4 1.5 1.5 4ZM6.5 8.5l7-6"/></svg></span>`;
 
+/** The picture of step 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate behind it, the arcs of the reading beside them. Its colours are the style sheet's. */
+const CARD_PHONE = html`<svg viewBox="0 0 120 96" aria-hidden="true" focusable="false"><g transform="rotate(32 84 62)"><rect class="id-card" x="66" y="40" width="34" height="50" rx="5"/><path class="on-card" d="M72.5 40v50M92 52v14"/></g><g transform="rotate(-14 56 48)"><rect class="phone" x="38" y="8" width="38" height="76" rx="8"/><path d="M38 19h38M38 71h38M51 77.5h12"/><path class="letters" d="M43.5 36V25.5l7 10.5V25.5M55.5 36V25.5h6M55.5 30.75h4.8M71.5 27.4a5.3 5.3 0 1 0 0 6.7"/></g><path d="M22 92l1-29q1-8 9-11l5-2"/><path class="thumb" d="M36 65 52 46a5.2 5.2 0 0 1 8.6 5.6L47 73Z"/><path d="M47 73q3 11-9 19"/><path transform="rotate(8 87 28)" d="M87 21a7 7 0 0 1 7 7M87 13a15 15 0 0 1 15 15M87 5a23 23 0 0 1 23 23"/></svg>`;
+
 /** How many cards the row under 結尾 has: more than the widest window shows, so that both ends run off it. */
 const ROW_CARDS = 13;
 
@@ -142,8 +145,8 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { fac
 <h2 class="heading"><span class="phone-line">只要 3 分鐘，</span><span class="phone-line">就可以取得島民證明</span></h2>
 <ol class="three-steps">
 <li>
-<figure class="pic"><figcaption class="sr">示意：一張紅色的自然人憑證，旁邊是一支畫著感應弧線的手機。</figcaption>
-<div class="draw card-phone" aria-hidden="true"><span class="id-card"></span><span class="phone"><i></i><i></i><i></i></span></div></figure>
+<figure class="pic"><figcaption class="sr">示意：一隻手拿著螢幕上寫著 NFC 的手機，靠著一張紅色的自然人憑證，旁邊是感應的弧線。</figcaption>
+<div class="draw card-phone" aria-hidden="true">${CARD_PHONE}</div></figure>
 <p class="n">1</p>
 <div><h3>準備自然人憑證</h3>
 <ul class="needs"><li>實體的卡片、PIN 碼</li><li>支援 NFC 的手機<span class="or">（也可以使用電腦和讀卡機）</span></li></ul></div>
