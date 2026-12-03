@@ -76,7 +76,7 @@ pnpm typecheck   # 型別檢查
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /studio.css` | 樣式表 | |
 
-這些路徑在網站、app 網域、管理後台的網域上都不存在：那三個網域是後端的 Worker，[`test/apart.test.ts`](test/apart.test.ts) 把兩個 Worker 都跑起來逐條試。審核頁的路徑也一樣；管理後台的網域上有它自己的 `/admin/`（回饋的清單），其餘的都沒有。
+這些路徑在網站、app 網域、管理後台的網域上都不存在：那三個網域是後端的 Worker，[`test/apart.test.ts`](test/apart.test.ts) 把兩個 Worker 都跑起來逐條試。審核頁的路徑也一樣；管理後台的網域上有它自己的 `/admin/`（總覽），其餘的都沒有。
 
 ### 從別的網站送來的請求
 

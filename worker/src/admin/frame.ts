@@ -1,0 +1,89 @@
+// The frame every page of the admin is in (#931, "外框和樣式"): the sidebar,
+// which is a row above the page in a narrow window (style.ts), and the page's
+// own content beside it. The sidebar says which of its items the page is
+// under, how many feedback are new, and that card proofs are stopped while
+// they are, so that a maintainer sees both on every page.
+//
+// This file holds no code of the Worker's runtime and reads no binding: what
+// the sidebar says is handed to it (index.ts, `frameOf`).
+import { type Html, html } from "../pages/html.ts";
+
+/** An item of the sidebar that a page of the admin may be under. */
+export type Section = "overview" | "feedback" | "faces" | "card-proofs";
+
+/** Whether card proofs are taken, as far as it could be read. */
+export type CardProofs = "taken" | "stopped" | "unknown";
+
+/** What the frame of one page says. */
+export interface Frame {
+  /** The admin's domain. */
+  readonly host: string;
+  /** The item the page is under, null for none. */
+  readonly section: Section | null;
+  /** How many feedback are new, null if it could not be read. */
+  readonly newFeedback: number | null;
+  readonly cardProofs: CardProofs;
+}
+
+/** The item a path of the admin is under: a path that is no route too, by where it would be. */
+export function sectionOf(pathname: string): Section | null {
+  if (pathname === "/admin/") return "overview";
+  const first = pathname.startsWith("/admin/") ? pathname.split("/")[2]! : "";
+  return first === "feedback" ? "feedback" : first === "faces" || first === "face-settings" ? "faces" : first === "card-proofs" ? "card-proofs" : null;
+}
+
+/**
+ * The designers' studio of each admin's site (ADR-0043, "審核頁"): where its
+ * review pages are, on the studio's own domain and behind an Access
+ * application of their own. The admin only links there: the back end asks
+ * the studio for nothing, and reads nothing of it.
+ */
+const STUDIO_OF: Readonly<Record<string, string>> = { "admin.iamreal.tw": "studio.iamreal.tw", "test-admin.iamreal.tw": "test-studio.iamreal.tw" };
+
+/** The address of the review pages of the admin at `host`, or null: a domain that is neither site's has none. */
+export function reviewAddress(host: string): string | null {
+  // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
+  const reviewStudioHost = STUDIO_OF[host];
+  return reviewStudioHost === undefined ? null : `https://${reviewStudioHost}/admin/`;
+}
+
+/** The sidebar: its items in #931's order, each with the number or the state it has. */
+function sidebar(frame: Frame): Html {
+  const item = (section: Section | null, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${section !== null && section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
+  const unknown = html` <span class="badge">讀不到</span>`;
+  const review = reviewAddress(frame.host);
+  const newFeedback = frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
+  const cardProofs = frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;
+  return html`<nav class="side" aria-label="管理後台">
+<p class="place">管理後台 <span class="host">${frame.host}</span></p>
+<ul>
+${item("overview", "/admin/", "總覽")}
+${item("feedback", "/admin/feedback", "回饋", newFeedback)}
+${review === null ? html`` : html`<li><a href="${review}" rel="noreferrer">審核</a></li>`}
+${item("faces", "/admin/faces", "卡面")}
+${item(null, "/admin/faces#arrange", "分類和排列")}
+${item("card-proofs", "/admin/card-proofs", "過卡", cardProofs)}
+</ul>
+</nav>`;
+}
+
+/** A page of the admin: the sidebar and `body`. */
+export function layout(title: string, frame: Frame, body: Html): string {
+  return html`<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title} · ${frame.host}</title>
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+${sidebar(frame)}
+<main>
+${body}
+</main>
+</body>
+</html>
+`.text;
+}

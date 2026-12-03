@@ -2,6 +2,8 @@
 // (src/admin/style.ts) against design/tokens.json: every value each sets is
 // the token's of the same name, every colour comes from one, and the narrow
 // layout starts where --breakpoint says (design/DESIGN.md, 數值怎麼用). The
+// admin's has sizes of its own besides, named `--tool-`, and no colour among
+// them: it is a tool, not a page to read through (#931). The
 // visitors' is read from the file: what the browser is sent is checked in
 // test/pages.test.ts.
 import assert from "node:assert/strict";
@@ -15,10 +17,10 @@ import { WORKER_DIR } from "./build.ts";
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
 const withoutComments = (sheet: string): string => sheet.replace(/\/\*[\s\S]*?\*\//g, "");
 const css = withoutComments(readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8"));
-/** Each sheet, by what it is: the checks of the tokens are the same for both. */
-const SHEETS: readonly (readonly [string, string])[] = [
-  ["site/pages.css", css],
-  ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS)],
+/** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
+const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [
+  ["site/pages.css", css, null],
+  ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS), /^--tool-[a-z-]+$/],
 ];
 
 /** The declarations of the rule whose selector is `:root`, by property. */
@@ -42,11 +44,16 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 /** Where the navigation bar's links go into the menu, the button staying out (design/DESIGN.md, 元件): --breakpoint-nav. */
 const NAV_QUERY = `(width < ${tokens["--breakpoint-nav"]})`;
 
-for (const [which, sheet] of SHEETS) {
+for (const [which, sheet, own] of SHEETS) {
   test(`${which}: every value :root sets is design/tokens.json's of the same name, and it sets the ones the sheet uses`, () => {
     const root = rootValues(sheet);
     assert.ok(root.size > 10, "the check read :root");
     for (const [name, value] of root) {
+      if (own?.test(name)) {
+        assert.ok(!(name in tokens), `${name} is a token`);
+        assert.match(value, /^[0-9.]+(px)?$/, `${name} is a size: a colour is a token's`);
+        continue;
+      }
       assert.ok(name in tokens, `${name} is not a token of design/tokens.json`);
       assert.equal(value, tokens[name], `${name}`);
     }
