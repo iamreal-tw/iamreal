@@ -1548,6 +1548,15 @@ pnpm run deploy:test
 
 權杖只在最後一步的環境裡：程式庫的 Actions secrets `CLOUDFLARE_API_TOKEN_TEST`、`CLOUDFLARE_ACCOUNT_ID`，交給 wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。
 
+**執行紀錄裡不印儀表板上的值。** Worker 的設定上一次是在儀表板改的，而且這次上傳會蓋掉或拿掉儀表板上的東西時，`wrangler deploy` 上傳前會印出儀表板上的設定和 `wrangler.jsonc` 差在哪裡；這次上傳會拿掉的變數，名稱和值都印。執行紀錄是公開的，誤設成一般變數的密鑰就這樣被印出來過（[#903](https://github.com/iamreal-tw/iamreal/issues/903)，[簽許可的密鑰](#簽許可的密鑰)「類型選錯會怎樣」）。wrangler 4.160.1 沒有只關掉這一段的選項（`WRANGLER_LOG=error` 會連其他警告一起關掉），所以上傳的那一行把 wrangler 的輸出（標準輸出和錯誤輸出）接到一段 `awk`（[`scripts/deploy.ts`](scripts/deploy.ts) 的 `hidingRemoteValues`）：
+
+- 從「differs from the remote configuration」那一句到「Uploading the Worker will override the remote configuration」那一句之間，只照原樣印空行和括號（括號前面有名稱的行，連名稱一起印）；有名稱和值的行印名稱和 `(value not shown)`；認不出來的行整行印成 `(line not shown)`。這一段的顏色碼會去掉。第一句只在這一段開始之前才算，第二句要在行首才算；值裡面剛好有這兩句的其中一句時，那一行照樣遮掉，這一段不會提早結束；第二句沒出現時，之後的每一行都這樣處理
+- 這一段以外的行照原樣印：那裡的值是 `wrangler.jsonc` 的，本來就公開
+- `set -o pipefail`：上傳失敗時這一步照樣失敗，離開碼是 wrangler 的
+- `awk` 是執行環境內建的，不是程式庫的腳本；設計師後台的部署（`deploy-studio-test.yml`）用同一段
+- 測試：`test/deploy.test.ts` 用 #903 那一次執行紀錄的樣子（值是編的）跑這一行，並確認 lockfile 裡的 wrangler 還印這兩句、差異只印在這一處；升級 wrangler 後措辭如果變了，這個測試會失敗。`test/workflows.test.ts` 確認兩個工作流程的那一行少了 `pipefail`、少了這一段或沒把錯誤輸出接進去都不收
+- 遮不到的地方：在自己的電腦上跑 `pnpm run deploy:test` 時，wrangler 照原樣印在終端機；這個修正之前的執行紀錄也不會回頭遮掉
+
 **上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）：
 
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](test/workflows.ts) 的 `ACTIONS`）
@@ -2326,15 +2335,18 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 1. 產生：`openssl rand -hex 32 | tr -d '\n' | pbcopy`。值直接進剪貼簿，不顯示在終端機，結尾沒有換行
 2. Cloudflare 的儀表板：Workers & Pages → `iamreal-test`（正式網站是它自己的 Worker）→ Settings → Variables and Secrets → Add，Type 選 **Secret**，名稱 `FACE_PERMIT_KEY`，值貼上，按 Deploy。貼上時不要帶換行或空白。存下去就是 Worker 的一個新版本
-3. 馬上確認：`curl -s -o /dev/null -w '%{http_code}\n' https://test.iamreal.tw/api/v1/config` 印出 `200`。印出 `500` 就是值的格式不對（不是剛好 64 個 `0-9a-f`）：這時整個後端都不回答，先在同一個地方把這個 secret 刪掉、按 Deploy，網站回到 30 分鐘的做法，再從第 1 步重做
-4. 在測試網站過一次卡，送出成功的回應裡 `face_permit` 是 `2.` 開頭，`face_permit_expires` 是三個月後
-5. 清掉剪貼簿（複製別的東西）。這個值不用另外保存：弄丟了就照「換一把」做
+3. 確認類型：存好之後回到 Variables and Secrets 的清單，`FACE_PERMIT_KEY` 那一列的 Type 要是 Secret，值是遮住的、按了也看不到。看得到值，就是類型選成了一般的變數（Text）：把這一列刪掉、按 Deploy，從第 1 步**重新產生一把**，不要沿用。原因見下面「類型選錯會怎樣」
+4. 馬上確認：`curl -s -o /dev/null -w '%{http_code}\n' https://test.iamreal.tw/api/v1/config` 印出 `200`。印出 `500` 就是值的格式不對（不是剛好 64 個 `0-9a-f`）：這時整個後端都不回答，先在同一個地方把這個 secret 刪掉、按 Deploy，網站回到 30 分鐘的做法，再從第 1 步重做。這一步和下一步驗不出類型：類型選錯時，網站一樣回 `200`、許可一樣是簽過的，要到下一次部署，這個變數才會被拿掉
+5. 在測試網站過一次卡，送出成功的回應裡 `face_permit` 是 `2.` 開頭，`face_permit_expires` 是三個月後
+6. 清掉剪貼簿（複製別的東西）。這個值不用另外保存：弄丟了就照「換一把」做
 
 **值不對時為什麼整個後端不回答**：設了但格式不對，設定就讀不過（`src/settings.ts`），和其他設定寫錯時一樣。悄悄退回 30 分鐘的做法的話，設錯了不會有人發現。
 
-**部署不會動它**：`wrangler deploy` 照 `wrangler.jsonc` 寫的是 `vars`，secret 不在裡面，部署之後還在（[Cloudflare 的文件](https://developers.cloudflare.com/workers/wrangler/configuration/)寫 wrangler 不會刪掉 secret，要 `wrangler secret delete` 才會；2026-12-03 讀的）。反過來，`wrangler.jsonc` 的 `vars` 不能出現同名的值：同名的變數會取代 secret，secret 被刪掉（[Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。設好之後第一次有 PR 合併、測試網站重新部署之後，再做一次上面第 4 步確認。
+**部署不會動它**：`wrangler deploy` 照 `wrangler.jsonc` 寫的是 `vars`，secret 不在裡面，部署之後還在（[Cloudflare 的文件](https://developers.cloudflare.com/workers/wrangler/configuration/)寫 wrangler 不會刪掉 secret，要 `wrangler secret delete` 才會；2026-12-03 讀的）。反過來，`wrangler.jsonc` 的 `vars` 不能出現同名的值：同名的變數會取代 secret，secret 被刪掉（[Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。設好之後第一次有 PR 合併、測試網站重新部署之後，再做一次上面第 5 步確認。
 
-**換一把**：照上面第 1 到 4 步，在同一個 secret 上改值（Edit）。新的版本一生效，舊密鑰簽的許可全部驗不過：每個持卡人下次換卡面時會被要求先更新島民證明，更新之後拿到新密鑰簽的許可。沒有兩把並用的過渡期，也沒有只作廢其中一張的做法。懷疑密鑰外流時就換。
+**類型選錯會怎樣**（2026-12-03 在測試網站發生過，[#903](https://github.com/iamreal-tw/iamreal/issues/903)）：類型是一般的變數時，後端照常讀得到、照常簽許可，從外面測不出差別。下一次部署，`wrangler deploy` 會把 `wrangler.jsonc` 沒有的變數拿掉（「部署會把值寫回設定檔的」那一段），網站回到 30 分鐘的做法；而且 wrangler 上傳前會印出儀表板上的設定和設定檔差在哪裡，被拿掉的變數連值一起印。GitHub Actions 的執行紀錄是公開的，所以那一把密鑰要當作已經外流，不能改成 Secret 繼續用。部署的那一行現在會把這一段的值遮掉、只留名稱（[從 GitHub Actions 部署](#從-github-actions-部署)「執行紀錄裡不印儀表板上的值」），但遮不到的地方還有：在自己的電腦上跑 `pnpm run deploy:test` 時 wrangler 照原樣印在終端機；儀表板上任何有權限的人也看得到一般變數的值。
+
+**換一把**：照上面第 1 到 5 步，在同一個 secret 上改值（Edit）。新的版本一生效，舊密鑰簽的許可全部驗不過：每個持卡人下次換卡面時會被要求先更新島民證明，更新之後拿到新密鑰簽的許可。沒有兩把並用的過渡期，也沒有只作廢其中一張的做法。懷疑密鑰外流時就換。
 
 **拿掉**：刪掉這個 secret、按 Deploy。簽過的許可全部不收，後端回到發 30 分鐘的許可。
 
