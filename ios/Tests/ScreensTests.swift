@@ -27,14 +27,14 @@ final class ScreensTests: XCTestCase {
 
     /// The reminder's screens on 2026-11-16 (a Monday), at noon in Taiwan,
     /// with nothing kept yet: three months from it is 2027-02-08.
-    private func reminderPages() -> (Reminders, ReminderPages) {
+    private func reminderPages(kept: KeptProofs? = nil) -> (Reminders, ReminderPages) {
         var taipei = Calendar(identifier: .gregorian)
         taipei.timeZone = TimeZone(identifier: "Asia/Taipei")!
         let noon = taipei.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 12))!
         let reminders = Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: { noon }, calendar: taipei)
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
-            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }))
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
         return (reminders, pages)
     }
 
@@ -78,6 +78,8 @@ final class ScreensTests: XCTestCase {
     private func placed(_ screen: Screen, _ route: Route) -> Screen {
         var placed = screen
         placed.place = route.place(of: screen.step)
+        // As the model says it, of @alice's card.
+        if route.saysPurpose(on: screen.step) { placed.underWay = ReminderScreens(appCopy: appCopy).underWay(route.intent, account: "@alice") }
         return placed
     }
 
@@ -911,7 +913,8 @@ final class ScreensTests: XCTestCase {
             let drawn = await Self.draw(ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true), height: nil)
             try Self.save(try XCTUnwrap(drawn), as: name)
         }
-        let (reminders, pages) = reminderPages()
+        // An island proof kept: the settings have its rows.
+        let (reminders, pages) = reminderPages(kept: KeptProofs(store: MemoryKeptProofStore(try Self.keptAlice()), backend: nil))
         pages.openSchedule()
         let schedule = await Self.draw(ScheduleView(pages: pages, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(schedule), as: "app-reminder-2-schedule-phone")

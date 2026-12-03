@@ -182,7 +182,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-withdrawn-phone.png` | 主畫面，剛停用島民證明：最上面的框寫著島民證明已經停用，以及連結也可以拿掉 | 實作版（Android） |
 | `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |
 | `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
-| `app-settings-phone.png` | 設定 | 實作版（iOS） |
+| `app-settings-phone.png` | 設定，手機記著一張島民證明 | 實作版（iOS） |
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
 | `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |
 | `app-splash-phone.png` | 啟動畫面（Android 的實作版由模擬器上的過卡測試拍，同上） | 實作版（Android） |
