@@ -12,8 +12,8 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { ASCII } from "../scripts/card-glyphs.ts";
 import { CARD_IMAGE_SCREENS, screenPath } from "../scripts/card-image-screens.ts";
 import { GLYPHS } from "../src/pages/card-glyphs.ts";
-import { type CardImage, DRAWING, GLYPH_TEXT, IMAGE_HEIGHT, IMAGE_WIDTH, TOKENS, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion, overLine } from "../src/pages/card-image.ts";
-import { ISLAND_FACE } from "../src/pages/proof-card.ts";
+import { type CardImage, DRAWING, GLYPH_TEXT, CARD, IMAGE_HEIGHT, IMAGE_WIDTH, TOKENS, cardImageAlt, cardImagePath, cardImagePng, cardBox, cardImageVersion, overLine } from "../src/pages/card-image.ts";
+import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
 import { WORKER_DIR } from "./build.ts";
 import { cardImageAltCopy, cardImageOverLine } from "./copy.ts";
 import { readPng } from "./png.ts";
@@ -130,4 +130,16 @@ test("the two examples in design/screens/ are the drawing's: run scripts/card-im
     const kept = readPng(new Uint8Array(readFileSync(screenPath(file))));
     assert.ok(kept.rgb.equals(readPng(await cardImagePng(image)).rgb), `design/screens/${file}`);
   }
+});
+
+test("the card's place on the image is where docs/api/card-proof.md tells the devices it is", () => {
+  const doc = readFileSync(join(WORKER_DIR, "..", "docs", "api", "card-proof.md"), "utf8").replace(/\s+/g, " ");
+  const places = [...doc.matchAll(/(?:The card|it) is at (\d+), (\d+), (\d+) by (\d+)(?: pixels)?, its corners rounded by (\d+)/g)].map((m) => m.slice(1).map(Number));
+  const placeOf = (over: CardImage["over"]): number[] => {
+    const { x0, y0, W } = cardBox(over);
+    const H = W * (CARD_VIEW.height / CARD_VIEW.width);
+    const [left, top] = [Math.round(x0), Math.round(y0)];
+    return [left, top, Math.round(x0 + W) - left, Math.round(y0 + H) - top, Math.round((W * CARD.radius) / 100)];
+  };
+  assert.deepEqual(places, [placeOf("none"), placeOf("three-months")]);
 });

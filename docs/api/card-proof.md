@@ -361,10 +361,11 @@ Submits one card proof: the card's whole list of accounts.
   ([`spec/scoped-id.md`](../../spec/scoped-id.md)); it does not depend on
   this response. The device uses `kinds` to tell the cardholder what was
   recorded, `account_cards` only to say whether other cards declare the
-  same account, `ordinal` only in the text it suggests for sharing the
-  link, `face_permit` only to choose a face (`card-face`), and
-  `card_image_version` only in the link it suggests for sharing,
-  as `?v=` after the card's page: the address changes whenever anything
+  same account, `ordinal` in the text it suggests for sharing the link and
+  to tell the card from another of the same short ID (`card-page`,
+  `card-image`), `face_permit` only to choose a face (`card-face`), and `card_image_version` to know whether an app has the
+  card's image (`card-image`) and in the link it suggests for sharing, as
+  `?v=` after the card's page: the address changes whenever anything
   drawn on the card does, so a platform that keeps previews by address
   fetches the preview again then; when nothing drawn changed, the address
   is the one shared before, and the preview it kept draws the same card. A wrong number or
@@ -823,6 +824,9 @@ everything drawn is public.
   uppercase; not read leniently as in an address); `face` a code of
   `faces`. Anything else is `400` `malformed`.
 - Response `200`: the image, `Content-Type: image/png`, 1200 by 630 pixels.
+  The card is at 158, 36, 884 by 558 pixels, its corners rounded by 37, on
+  white. More than 90 days after the last card proof it is at 206, 36, 788
+  by 498, its corners rounded by 33, with a line of words under it.
 - Nothing is written: the card keeps its face, and its page and its link
   preview are as they were. The image is not kept.
 
@@ -834,7 +838,12 @@ everything drawn is public.
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 
 What the device does with it: shows the image in place of the card until
-the cardholder chooses or picks another. The web page does not keep it; an
+the cardholder chooses or picks another. Until the image comes, and when it
+does not, it shows the face's thumbnail at the card's place on the image,
+so that nothing moves when the image comes; the thumbnail has no words, and
+the device writes none on it. Under "你的島民證明" it asks for the images of the
+row before any is pressed. It does not ask for those of every face: they
+are counted, with `card-image`, in one class. The web page does not keep it; an
 app keeps the preview of the face that was chosen, as the card's image.
 
 ## `POST /api/v1/card-page`
@@ -907,7 +916,9 @@ of its own.
 
 What the device does with it: an app keeps it with the rest of the card
 page (`card-page`), once a card proof is done and whenever the card's
-`card_image_version` changed, and shows it in place of the card.
+`card_image_version` changed, and shows it in place of the card. Right after
+a card proof it has the ordinal and the version from the answer to the
+record, and asks for the image and for `card-page` at the same time.
 
 ## Public files
 

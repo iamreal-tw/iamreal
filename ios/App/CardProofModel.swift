@@ -45,8 +45,6 @@ final class CardProofModel: ObservableObject {
 
     /// How long a permit to choose a face lasts from the record (docs/api/card-proof.md, `card-face`).
     static let permitLifetime: TimeInterval = 30 * 60
-    /// How long the list of faces is shown as it was asked for: as long as the server lets a cache keep it.
-    static let faceListLifetime: TimeInterval = 5 * 60
 
     /// How long a PIN may stay in memory: from the moment it is taken from
     /// the field to the last time it goes to the card, five minutes at
@@ -156,21 +154,14 @@ final class CardProofModel: ObservableObject {
     /// is over by the phone's clock: in memory only, gone with the card
     /// proof's screens (docs/api/card-proof.md, `card-face`).
     private var permit: (value: String, card: CardProofFlow.FaceCard, until: Date)?
-    /// The list of faces, when it was asked for, and its thumbnails; kept in memory while the app runs.
-    private var faceList: FaceList?
-    private var faceListAt: Date?
-    private var faceListFailed = false
-    private var faceListing: Task<Void, Never>?
-    private var thumbnails: [String: Data] = [:]
+    /// The list of faces, their thumbnails, and the card drawn with each face pressed.
+    private let pictures: FacePictures
     /// With a card proof done: the face pressed, and its sending. Nil on the page opened from the home screen.
     private var choosing: FaceChoosing?
-    /// The face only previewed on the page of faces without a permit, other than the card's; and the card drawn with
-    /// each face pressed, as the server drew it, and those it did not draw.
+    /// The face only previewed on the page of faces without a permit, other than the card's.
     private var previewed: String?
-    private var previews: [String: Data] = [:]
-    private var previewsLost: Set<String> = []
     /// For the tests: nothing of the card is left once the page opened from the home screen is.
-    var holdsFacePreviews: Bool { !previews.isEmpty }
+    var holdsFacePreviews: Bool { !pictures.previews.isEmpty }
     /// The face named before the card proof is being chosen: whatever the reason it was not, `notChanged` says so.
     private var choosingNamed = false
     private var notChanged = false
@@ -195,13 +186,19 @@ final class CardProofModel: ObservableObject {
 
     init(_ deps: Dependencies) {
         self.deps = deps
+        pictures = FacePictures(deps.faces, clock: deps.flow.clock)
         screens = Screens(copy: deps.copy, appCopy: deps.appCopy, host: deps.site.host ?? "", storePage: deps.storePage != nil)
         shown = Screen(step: .unavailable, blocks: [])
         screen = home()
+        pictures.changed = { [weak self] in self?.redraw() }
         deps.reminders.observe { [weak self] in self?.redraw() }
         deps.kept?.observe { [weak self] in
             // Forgotten, or gone from the server: its card's certificate is not told of any more.
-            if deps.kept?.proof == nil { deps.reminders.forgetCertificate() }
+            if deps.kept?.proof == nil {
+                deps.reminders.forgetCertificate()
+                // Nor is a picture of it left on the page of faces opened from the home screen.
+                if self?.finished == nil { self?.pictures.forgetPreviews() }
+            }
             self?.redraw()
         }
     }
@@ -344,6 +341,7 @@ final class CardProofModel: ObservableObject {
         case .faceCategory(let code):
             guard facesPage else { return }
             faceCategory = code
+            showFaces()
             redraw()
         case .useFace: useFace()
         case .afterYours: run { await self.afterYours() }
@@ -713,8 +711,7 @@ final class CardProofModel: ObservableObject {
         permit = nil
         choosing = nil
         previewed = nil
-        previews = [:]
-        previewsLost = []
+        pictures.forgetPreviews()
         choosingNamed = false
         notChanged = false
         faceFailure = nil
@@ -733,8 +730,7 @@ final class CardProofModel: ObservableObject {
         facesPage = false
         facesFromHome = false
         previewed = nil
-        previews = [:]
-        previewsLost = []
+        pictures.forgetPreviews()
         faceToday = nil
     }
 
@@ -1119,6 +1115,8 @@ final class CardProofModel: ObservableObject {
         guard let flow else { return }
         reached = 0
         screen = screens.progress(reached: 0, stop: nil)
+        // What 你的島民證明 shows that is the same for every card: while the card signs and the proof is computed, so that it is here by then (#880).
+        if route?.intent != .withdraw { Task { await pictures.prepare() } }
         do {
             try await flow.prepare()
         } catch {
@@ -1170,9 +1168,7 @@ final class CardProofModel: ObservableObject {
                 validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             finished = (done, single)
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
-            if let kept = deps.kept, kept.keep(done) {
-                Task { await kept.refresh() }
-            }
+            let asked = deps.kept.flatMap { kept in kept.keep(done) ? Task { await kept.refresh() } : nil }
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
             // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
@@ -1190,7 +1186,13 @@ final class CardProofModel: ObservableObject {
             }
             choosing = faceChoosing(done)
             after = .yours
-            loadFaces()
+            Task {
+                await pictures.prepare()
+                // The card's own image first.
+                _ = await asked?.value
+                guard let now = finished, now.done.shortID == done.shortID, after == .yours else { return }
+                await pictures.previewRow(shortID: done.shortID, besides: faceCard?.face?.code)
+            }
             // The face asked for before the card was read: chosen now, with the new permit (#736, 定了的, 22).
             if case .face(let face) = route?.intent {
                 let choosing = choosing
@@ -1233,52 +1235,37 @@ final class CardProofModel: ObservableObject {
     private func faceState() -> Screens.FaceState {
         let card = faceCard
         var state = Screens.FaceState(image: card?.image, face: card?.face, account: card?.account ?? "")
-        state.list = faceList
-        state.listFailed = faceListFailed
-        state.thumbnails = thumbnails
+        state.list = pictures.list
+        state.listFailed = pictures.listFailed
+        state.thumbnails = pictures.thumbnails
         let picked = choosing?.picked ?? previewed
         state.picked = picked
-        state.preview = picked.flatMap { previews[$0] }
-        state.previewLost = picked.map(previewsLost.contains) ?? false
+        state.preview = picked.flatMap { pictures.previews[$0] }
+        state.previewLost = picked.map(pictures.previewsLost.contains) ?? false
+        // The card of a card proof done just now is not of more than 90 days ago.
+        state.stale = finished == nil && deps.kept?.proof.map { Screens.isStale($0.lastCardProof, today: Self.taiwanDay(deps.flow.clock())) } == true
         state.notChanged = notChanged
         state.expired = permitLapsed
         state.failure = faceFailure
         state.permit = permitNow != nil
         // What is kept is newer, where there is one: the server may have said another since.
-        if let chosen, state.face == nil, let face = faceList?.face(chosen) {
+        if let chosen, state.face == nil, let face = pictures.list?.face(chosen) {
             state.face = KeptProof.Face(code: face.code, name: face.name, credit: face.credit, creditURL: face.creditURL?.absoluteString)
             state.image = nil
         }
         // Chosen before its preview came: never the card with the face before under the name of the new one.
-        if state.image == nil { state.image = state.face.flatMap { previews[$0.code] } }
+        if state.image == nil { state.image = state.face.flatMap { pictures.previews[$0.code] } }
         state.today = faceToday
         state.category = faceCategory
         state.goingOn = goingOn
         return state
     }
 
-    /// Asks for the list of faces, unless it is fresh, and then the
-    /// thumbnails it does not have yet, one after another.
-    private func loadFaces() {
-        guard let backend = deps.faces, faceListing == nil else { return }
-        if let faceListAt, faceList != nil, deps.flow.clock().timeIntervalSince(faceListAt) < Self.faceListLifetime { return }
-        faceListFailed = false
-        faceListing = Task {
-            let list = (try? await backend.faces()).flatMap(FaceList.init)
-            if let list {
-                faceList = list
-                faceListAt = deps.flow.clock()
-            } else {
-                faceListFailed = faceList == nil
-            }
-            redraw()
-            for face in faceList?.faces ?? [] where thumbnails[face.code] == nil {
-                guard let image = try? await backend.thumbnail(face.thumbnail) else { continue }
-                thumbnails[face.code] = image
-                redraw()
-            }
-            faceListing = nil
-        }
+    /// The faces on the screen, or that will be when the list is here: their thumbnails before any other.
+    private func showFaces() {
+        guard let list = pictures.list else { return }
+        guard facesPage else { return pictures.show(list.row) }
+        pictures.show((list.categories.first { $0.code == faceCategory } ?? list.categories.first)?.faces ?? [])
     }
 
     /// Whether the screens of faces are up.
@@ -1299,9 +1286,9 @@ final class CardProofModel: ObservableObject {
                 return try await backend.chooseFace(permit.card, permit: permit.value, face: code)
             },
             chosen: { [weak self] code, version in
-                let listed = self?.faceList?.face(code)
+                let listed = self?.pictures.list?.face(code)
                 let face = KeptProof.Face(code: code, name: listed?.name ?? "", credit: listed?.credit ?? "", creditURL: listed?.creditURL?.absoluteString)
-                let image = self?.previews[code]
+                let image = self?.pictures.previews[code]
                 self?.chosen = code
                 kept?.chose(shortID: done.shortID, ordinal: done.answer.ordinal, face: face, version: version, image: image)
                 // Its name, or its image, is the server's to give.
@@ -1338,7 +1325,7 @@ final class CardProofModel: ObservableObject {
     /// choosing takes. On the page of faces without a permit it is only previewed: the page's button is the one that
     /// chooses, with a card proof; the card's own face again, the card as it is.
     private func pickFace(_ code: String) {
-        guard facesShown, !goingOn, let card = faceCard, faceList?.face(code) != nil else { return }
+        guard facesShown, !goingOn, let card = faceCard, pictures.list?.face(code) != nil else { return }
         notChanged = false
         faceFailure = nil
         permitLapsed = false
@@ -1353,17 +1340,9 @@ final class CardProofModel: ObservableObject {
         } else {
             choosing?.pick(code)
         }
-        guard code == previewed || code == choosing?.picked, previews[code] == nil, let backend = deps.faces else { return }
-        previewsLost.remove(code)
+        guard code == previewed || code == choosing?.picked else { return }
+        Task { await pictures.preview(shortID: card.shortID, code) }
         redraw()
-        Task {
-            let image = try? await backend.facePreview(shortID: card.shortID, face: code)
-            // The card may have changed while the server drew it (another card proof, the kept one forgotten).
-            // The page opened from the home screen may have been left: its previews went with it.
-            guard facesShown, faceCard?.shortID == card.shortID else { return }
-            if let image { previews[code] = image } else { previewsLost.insert(code) }
-            redraw()
-        }
     }
 
     /// 看全部 of 你的島民證明, 換一張卡面 of the home screen: the page of
@@ -1378,15 +1357,18 @@ final class CardProofModel: ObservableObject {
             guard flow == nil, screen.home != nil, deps.kept?.proof != nil else { return }
             facesFromHome = true
             previewed = nil
-            previews = [:]
-            previewsLost = []
+            pictures.forgetPreviews()
             notChanged = false
             faceFailure = nil
         }
         facesPage = true
         faceCategory = nil
         faceToday = nil
-        loadFaces()
+        showFaces()
+        Task {
+            await pictures.loadList()
+            showFaces()
+        }
         redraw()
         guard permitNow == nil else { return }
         askToday()

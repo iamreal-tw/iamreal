@@ -20,6 +20,8 @@ extension Screens {
         var picked: String?
         var preview: Data?
         var previewLost = false
+        /// The last card proof is more than 90 days ago: the card on the server's image is smaller, with a line under it.
+        var stale = false
         /// The face named before the card proof was not chosen: the card is as it was.
         var notChanged = false
         /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
@@ -53,10 +55,12 @@ extension Screens {
             guard let face = state.list?.face(code) else { return nil }
             return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shown.code, action: .pickFace(code))
         }
+        let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
             kind: kind,
             title: copy(kind == .yours ? "faces.title" : "faces.page_title"),
-            image: state.picked == nil ? state.image : state.preview,
+            image: image,
+            interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0, place: state.stale ? .stale : .recent) } : nil,
             account: state.account,
             name: copy("common.service_name"),
             loading: state.picked != nil && state.preview == nil && !state.previewLost,

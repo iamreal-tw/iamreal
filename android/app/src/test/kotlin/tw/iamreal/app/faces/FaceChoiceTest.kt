@@ -23,7 +23,7 @@ class FaceChoiceTest {
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
 
     private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
-        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit)
+        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
 
     /** Pressed, its preview asked for, as the screens do (ui/Model.kt, pickFace). */
     private fun FaceChoice.press(code: String, chooses: Boolean = true) {
@@ -44,6 +44,94 @@ class FaceChoiceTest {
         c.preview("black-bear")
         assertEquals(listOf("""face-preview {"short_id":"7K2Q9FM4XD","face":"black-bear"}"""), server.asked)
         assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+    }
+
+    @Test
+    fun `the row's faces are drawn before one is picked, but for the card's own, and not asked for again`() {
+        server.row = listOf("black-bear", "glass-white", "leopard-cat")
+        val c = choice()
+        c.list()
+        var came = 0
+        c.previewRow(wanted = { true }) { came++ }
+        val row = server.asked.filter { it.startsWith("face-preview") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
+        assertEquals(listOf("black-bear", "leopard-cat"), row)
+        assertEquals(2, came)
+        assertArrayEquals("the card is as it was", own, c.state.shown)
+        c.pick("leopard-cat", chooses = true)
+        assertArrayEquals("at once", server.previewOf("leopard-cat"), c.state.shown)
+        c.preview("leopard-cat")
+        assertEquals(2, server.asked.count { it.startsWith("face-preview") })
+    }
+
+    @Test
+    fun `the row is not drawn on once one did not come, or the screen is gone`() {
+        server.row = listOf("black-bear", "leopard-cat")
+        server.previewFails = true
+        choice().previewRow(wanted = { true }) {}
+        assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+        server.previewFails = false
+        choice().previewRow(wanted = { false }) {}
+        assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+    }
+
+    @Test
+    fun `a list that could not be had is asked for again before the row, and is the one on the screen`() {
+        val c = choice()
+        server.listFails = true
+        c.list()
+        assertTrue(c.state.listFailed)
+        c.previewRow(wanted = { true }) {}
+        assertEquals("no row on the screen, none drawn", 0, server.asked.count { it.startsWith("face-preview") })
+        server.listFails = false
+        c.previewRow(wanted = { true }) {}
+        assertEquals(1, c.state.list?.row?.size)
+        assertFalse(c.state.listFailed)
+        assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+    }
+
+    @Test
+    fun `a face chosen whose preview did not come is asked for again when it is pressed again`() {
+        val c = choice()
+        c.list()
+        server.previewFails = true
+        c.press("black-bear")
+        c.send()
+        assertTrue(c.state.chosen)
+        assertNull(c.state.shown)
+        server.previewFails = false
+        c.press("black-bear")
+        assertNull("it is the card's already", c.state.picked)
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+    }
+
+    @Test
+    fun `picked while the row's is on its way, it is asked for once, and shown when it comes`() {
+        val c = choice()
+        server.onPreview = {
+            server.onPreview = {}
+            c.pick("black-bear", chooses = true)
+            c.preview("black-bear")
+        }
+        c.previewRow(wanted = { true }) {}
+        assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+    }
+
+    @Test
+    fun `the list asked for before is the one shown, for as long as the server lets it be kept`() {
+        var now = 1_000_000L
+        val lists = FaceLists(server) { now }
+        assertEquals(1, lists.get()?.row?.size)
+        FaceChoice(server, { now }, "7K2Q9FM4XD", 128, null, null, null, lists).list()
+        assertEquals(listOf("faces"), server.asked)
+        now += FaceLists.FRESH_MS
+        lists.get()
+        assertEquals(listOf("faces", "faces"), server.asked)
+        server.listFails = true
+        now += FaceLists.FRESH_MS
+        assertNull(lists.get())
+        server.listFails = false
+        assertEquals("not had: asked for again", 1, lists.get()?.row?.size)
     }
 
     @Test
@@ -479,6 +567,7 @@ private fun card(code: String, version: String) =
 /** The server as docs/api/card-proof.md answers the four requests of choosing a face; it notes each request and its body. */
 class FakeFaces : FaceServer {
     val asked = mutableListOf<String>()
+    var row = listOf("black-bear")
     var previewFails = false
     var listFails = false
     var chooseFails: ServerException? = null
@@ -496,7 +585,8 @@ class FakeFaces : FaceServer {
     override fun faces(): ByteArray {
         asked += "faces"
         if (listFails) throw ServerException("network", 0, null)
-        return """{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/b.360.png"}],"categories":[],"row":["black-bear"]}""".toByteArray()
+        val faces = row.joinToString(",") { """{"code":"$it","name":"${if (it == "black-bear") "台灣黑熊" else it}","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/$it.360.png"}""" }
+        return """{"faces":[$faces],"categories":[],"row":[${row.joinToString(",") { "\"$it\"" }}]}""".toByteArray()
     }
 
     override fun facePreview(shortId: String, face: String): ByteArray {

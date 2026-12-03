@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -56,22 +61,50 @@ import tw.iamreal.app.flow.Platforms
  */
 private fun shown(m: Model, s: FacesState): FacesState {
     val k = m.kept?.takeIf { it.shortId == m.facesShortId }
-    // Once a face was chosen here, the image the phone has may be of the face before it.
-    return s.copy(face = s.face ?: k?.face, image = s.image ?: if (s.chosen) null else k?.let { m.keptImage })
+    // Once a face was chosen here, the image the phone has is of the face before it until that one is kept (KeptProofs.chose).
+    return s.copy(face = s.face ?: k?.face, image = s.image ?: if (s.chosen && k?.face?.code != s.face?.code) null else k?.let { m.keptImage })
 }
 
 /** The account the card declares on Threads, for the card drawn until its image comes. */
 private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first == Platforms.THREADS.platform }?.second ?: m.kept?.account ?: ""
 
-/** The card shown: the preview of the face picked or chosen, else the card as it is; one whose preview has not come, an empty place. */
+/**
+ * The card shown: the preview of the face picked or chosen, else the card as it is; until its image comes, and when it
+ * does not, the face's thumbnail in its place ([InterimCard]), without one an empty place.
+ */
 @Composable
 private fun FacesCard(m: Model, app: Copy, s: FacesState) {
-    if ((s.picked != null || s.chosen) && s.shown == null) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1200f / 630).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
-        return
+    if (s.shown == null) {
+        val thumbnail = (s.picked ?: s.face?.code)?.let { s.list?.face(it) }?.thumbnail
+        LaunchedEffect(thumbnail) { thumbnail?.let { m.thumbnail(it) } }
+        val png = m.thumbnails[thumbnail]
+        val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+        // The card of a card proof done just now is not of more than 90 days ago.
+        val place = if (m.done == null && m.kept?.let { isStale(it.lastCardProof, taiwanToday()) } == true) CardPlace.STALE else CardPlace.RECENT
+        if (bitmap != null) return InterimCard(bitmap, place, Modifier.testTag("faces-card"))
+        if (s.picked != null || s.chosen) {
+            Box(Modifier.fillMaxWidth().aspectRatio(CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
+            return
+        }
     }
     val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
     KeptCard(m.copy, account(m), s.shown, app.say("home.card_told", "account" to handle), "faces-card")
+}
+
+/**
+ * The card while the server has not drawn it (#880): the face's [thumbnail], which has no words on it, at the [place] the
+ * card has on the server's image, on white as there, so that nothing moves when that image comes. The words are the server's only.
+ */
+@Composable
+private fun InterimCard(thumbnail: ImageBitmap, place: CardPlace, modifier: Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT).background(Color.White)) {
+        val pixel = maxWidth / CardPlace.IMAGE_WIDTH
+        Image(
+            thumbnail, null,
+            Modifier.offset(pixel * place.x, pixel * place.y).size(pixel * place.width, pixel * place.height).clip(RoundedCornerShape(pixel * place.radius)),
+            contentScale = ContentScale.FillBounds,
+        )
+    }
 }
 
 /**

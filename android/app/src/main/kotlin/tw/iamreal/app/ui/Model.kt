@@ -13,6 +13,7 @@ import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.faces.CardNow
 import tw.iamreal.app.faces.FaceChoice
+import tw.iamreal.app.faces.FaceLists
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Permit
 import tw.iamreal.app.card.CardException
@@ -954,6 +955,7 @@ internal class Model(
     fun declare() {
         val f = flow ?: return
         if (pinExpired()) return stopped(Stop("idle"))
+        if (purpose != Purpose.Withdraw) prepareFaces()
         progress(f, 0) { f.declare(it) }
     }
 
@@ -1028,9 +1030,16 @@ internal class Model(
     /** The face picked sent to the server, one at a time; a preview that is slow does not hold it. */
     private val choosingWorker = Executors.newSingleThreadExecutor { Thread(it, "choosing") }
 
-    /** The thumbnails of the faces, a few at a time. */
-    private val thumbnailWorker = Executors.newFixedThreadPool(3) { Thread(it, "thumbnails") }
+    /** The thumbnails of the faces, as many at a time as the row has on the screen. */
+    private val thumbnailWorker = Executors.newFixedThreadPool(4) { Thread(it, "thumbnails") }
 
+    /** The cards of the row's faces before one is pressed: a face pressed does not wait for them. */
+    private val rowWorker = Executors.newSingleThreadExecutor { Thread(it, "row") }
+
+    private val faceLists = FaceLists(backend, System::currentTimeMillis)
+
+    /** Set on the main thread; whether one is still the one on the screen is looked at on others. */
+    @Volatile
     private var faceChoice: FaceChoice? = null
 
     /** What 你的島民證明 and the page of faces show (faces/FaceChoice.kt); null when neither is there. */
@@ -1052,6 +1061,19 @@ internal class Model(
     /** The thumbnails that came, by their path: the same for every card, and never changed (docs/api/card-proof.md, `faces`). */
     val thumbnails = mutableStateMapOf<String, ByteArray>()
     private val thumbnailsAsked = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * What 你的島民證明 shows that is the same for every card, the list and the row's thumbnails, asked for with nothing of the
+     * card while it signs and the proof is computed, so that it is here by then (#880).
+     */
+    private fun prepareFaces() = facesWorker.execute {
+        for (f in faceLists.get()?.row.orEmpty()) thumbnail(f.thumbnail)
+    }
+
+    /** The cards of the row's faces, once 你的島民證明 is there and has its card (FaceChoice.previewRow). */
+    private fun previewRow(c: FaceChoice) = rowWorker.execute {
+        c.previewRow(wanted = { faceChoice === c }) { main.post { if (faceChoice === c) faces = c.state } }
+    }
 
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
     val facesShortId: String? get() = done?.shortId ?: kept?.shortId
@@ -1086,7 +1108,7 @@ internal class Model(
         val same = kept?.takeIf { it.shortId == d.shortId && it.ordinal == d.answer.ordinal }
         val card = d.card
         val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, System.currentTimeMillis() + PERMIT_MS) }
-        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit)
+        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists)
         show(c)
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
@@ -1154,9 +1176,9 @@ internal class Model(
         c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()))
         faces = c.state
         main.removeCallbacks(pressesStopped)
-        if (c.state.picked == null) return
+        // Of the face chosen already too, when its preview did not come.
         withFaces(c, run = { c.preview(code) })
-        if (!c.state.previewOnly) sendWhenStopped()
+        if (c.state.picked != null && !c.state.previewOnly) sendWhenStopped()
     }
 
     /** 下一步 of 你的島民證明: once the server has the face picked, [afterFaces]; nothing picked, nothing sent. */
@@ -1201,7 +1223,7 @@ internal class Model(
      */
     fun openFacesFromHome() {
         val k = kept ?: return
-        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null)
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null, faceLists)
         show(c)
         facesPage = true
         // One after the other, so that the faces do not wait for the limit to be answered.
@@ -1307,14 +1329,16 @@ internal class Model(
         }
         keeper.execute {
             // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
-            keptProofs.afterCardProof()
+            keptProofs.afterCardProof(imageCame = ::keptChanged)
             keptChanged()
             // The face may have been changed elsewhere since the phone last asked: the one a press is compared with.
             main.post {
                 val c = faceChoice?.takeIf { it.shortId == got.shortId && it.ordinal == got.ordinal } ?: return@post
-                val k = keptProofs.kept?.takeIf { it.shortId == got.shortId && it.ordinal == got.ordinal } ?: return@post
-                c.startsFrom(k.face)
-                faces = c.state
+                keptProofs.kept?.takeIf { it.shortId == got.shortId && it.ordinal == got.ordinal }?.let {
+                    c.startsFrom(it.face)
+                    faces = c.state
+                }
+                previewRow(c)
             }
         }
     }
