@@ -1,6 +1,9 @@
 package tw.iamreal.app.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -111,7 +119,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.HOME) m.gate else null
                     // Out of the count: the whole of step 6 from step 4's daily limit, or from the home screen.
-                    m.underWay?.let { UnderWayBox(r.app, it) }
+                    m.underWay?.let { UnderWayBox(m, r.app, it) }
                     m.place?.takeUnless { m.hangFromLimit }?.let {
                         StepBar(m.copy, it)
                         Spacer(Modifier.height(6.dp))
@@ -147,15 +155,37 @@ private fun Withdrawn(lines: List<String>) = Column(
     for ((n, line) in lines.withIndex()) Body(line, strong = n == 0)
 }
 
-/** Above the steps of a card proof begun in the settings: what it is for, and that nothing has changed yet. */
+/**
+ * Above the steps of a card proof begun in the settings: what it is for, and that nothing has changed yet. Above those of
+ * one for another face (#902): the face's thumbnail, its name, and that the date changes too.
+ */
 @Composable
-private fun UnderWayBox(app: Copy, underWay: UnderWay) = Column(
+private fun UnderWayBox(m: Model, app: Copy, underWay: UnderWay) = Row(
     Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("under-way"),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
 ) {
-    val switches = underWay.purpose == Purpose.Switch
-    Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to underWay.account), strong = true)
-    Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to underWay.account), colour = Colours.text)
+    val purpose = underWay.purpose
+    if (purpose is Purpose.Face) {
+        val path = purpose.thumbnail
+        LaunchedEffect(path) { path?.let { m.thumbnail(it) } }
+        val png = m.thumbnails[path]
+        val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+        if (bitmap != null) {
+            val shape = RoundedCornerShape(6.dp)
+            Image(bitmap, null, Modifier.width(72.dp).aspectRatio(360f / 227).clip(shape).border(1.dp, Colours.line, shape), contentScale = ContentScale.Crop)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (purpose is Purpose.Face) {
+            Body(m.copy.say("app_faces.under_way_title", "face" to purpose.name), strong = true)
+            Small(m.copy.say("app_faces.under_way"), colour = Colours.text)
+        } else {
+            val switches = purpose == Purpose.Switch
+            Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to underWay.account), strong = true)
+            Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to underWay.account), colour = Colours.text)
+        }
+    }
 }
 
 /**

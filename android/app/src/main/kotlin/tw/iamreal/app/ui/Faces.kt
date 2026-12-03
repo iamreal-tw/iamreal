@@ -145,20 +145,22 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
 }
 
 /**
- * The page of faces: the card fixed at the top, which a scroll of the list does not move; the categories, one line that
- * scrolls sideways, the first one open; the faces of the one open, in a grid; at the bottom the one button, the line above
- * it (Model.useFace). [top] stands above it on the home screen.
+ * The page of faces (#900, 5): the card fixed at the top, which a scroll of the list does not move, [PAGE_CARD] wide so
+ * that the faces have most of the page, and no title: the card says what the page is; the categories, one line that
+ * scrolls sideways, the first one open; the faces of the one open, two to a line; at the bottom the one button, and above
+ * it only what stops it (Model.useFace). [top] stands above it on the home screen.
  */
 @Composable
 internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {
     val s = shown(m, m.faces ?: return)
     val v = facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
     var open by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize().padding(horizontal = Type.gutter).padding(top = 20.dp, bottom = 20.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = Type.gutter).padding(top = 12.dp, bottom = 12.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         top()
-        Title(v.title)
-        FacesCard(m, app, s)
-        Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.width(PAGE_CARD)) { FacesCard(m, app, s) }
+            Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+        }
         v.notChanged?.let { Problem(it) }
         v.unavailable?.let { Body(it) }
         val categories = v.categories
@@ -186,7 +188,7 @@ internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable (
                 Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(categories[at].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked) }
             }
@@ -203,6 +205,9 @@ internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable (
         Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
     }
 }
+
+/** How wide the card is on the page of faces (#900, 5). */
+private val PAGE_CARD = 240.dp
 
 /** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
 @Composable

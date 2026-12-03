@@ -1256,13 +1256,14 @@ internal class Model(
         if (!s.previewOnly || picked == null) return closeFaces()
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
         if (!view.enabled) return
-        if (c.settled) return start(Purpose.Face(picked))
+        val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
+        if (c.settled) return start(wanted)
         // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
         val before = c.failures
         var settled = false
         withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
             // Not when the page was left meanwhile.
-            if (settled && facesPage) start(Purpose.Face(picked))
+            if (settled && facesPage) start(wanted)
         }
     }
 

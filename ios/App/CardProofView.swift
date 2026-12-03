@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The card proof as the app shows it: the model's screen, drawn by
 /// ScreenView, with what its buttons and fields do.
@@ -147,29 +148,30 @@ struct ScreenView: View {
         .onPreferenceChange(MainButtonFrame.self) { frame in mainButtonFrame?(frame) }
     }
 
-    /// The page of faces (#736, 定了的, 19): the card fixed on top, which
-    /// does not move as the categories and the faces under it are scrolled,
-    /// and the button at the bottom with what pressing it takes above it.
+    /// The page of faces (#736, 定了的, 19; #900, 5): the card fixed on
+    /// top, which does not move as the faces under it are scrolled, small
+    /// enough that the faces have most of the page; the categories in one
+    /// line; and at the bottom one line of buttons, with only what stops
+    /// them above it. The page has no title: the card says what it is.
     private func facesPage(_ faces: FacePicker) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 warningsAndNotice
-                display(faces.title, Theme.sizeTitle, Theme.leadingTitle)
-                FacesView.Card(faces: faces).padding(.top, 16)
-                FacesView.Caption(faces: faces)
-                FacesView.Tabs(faces: faces, perform: perform).padding(.top, 16)
+                FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
+                FacesView.Caption(faces: faces, centred: true)
+                FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
             }
             .padding(.horizontal, Theme.gutter.value)
-            .padding(.top, Self.contentTop)
-            .padding(.bottom, 12)
-            // The card is what the page is for: it is as wide as the page, and gets smaller only on a phone
-            // that would not leave the list its least height.
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
             ScrollView {
                 FacesView.Grid(faces: faces, perform: perform)
                     .padding(.horizontal, Theme.gutter.value)
-                    .padding(.vertical, 16)
+                    .padding(.vertical, 8)
             }
             .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
@@ -184,12 +186,23 @@ struct ScreenView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                buttonRows
+                pageButtons(aboveThem: faces.above != nil || !faces.failed.isEmpty)
             }
             .padding(.horizontal, Theme.gutter.value)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+            .padding(.vertical, 8)
         }
+    }
+
+    /// The buttons of the page of faces, in one line whatever their words: the way back as wide as its word, the way on the rest.
+    private func pageButtons(aboveThem: Bool) -> some View {
+        HStack(spacing: SideBySide.spacing) {
+            ForEach(Array(screen.buttons.enumerated()), id: \.element.label) { index, button in
+                let last = index == screen.buttons.count - 1
+                self.button(button, main: screen.mainButton && last)
+                    .fixedSize(horizontal: !last, vertical: false)
+            }
+        }
+        .padding(.top, aboveThem ? 10 : 0)
     }
 
     @ViewBuilder
@@ -274,10 +287,19 @@ struct ScreenView: View {
 
     /// What the card proof is for, above its steps, in the frame of the reminder's note.
     private func underWay(_ underWay: UnderWay) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-            small(underWay.text, color: Theme.text)
+        HStack(alignment: .center, spacing: 12) {
+            if let data = underWay.picture, let picture = UIImage(data: data) {
+                Image(uiImage: picture).resizable().aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                    .frame(width: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line.color, lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                small(underWay.text, color: Theme.text)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

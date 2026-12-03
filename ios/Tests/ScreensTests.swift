@@ -1024,7 +1024,7 @@ final class ScreensTests: XCTestCase {
     /// `view` 390 points wide, as tall as it is (or `height`), one pixel a
     /// point, once the done screen's mark has stood up.
     @available(iOS 16.4, *)
-    private static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000) async -> UIImage? {
+    static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000) async -> UIImage? {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         let host = UIHostingController(rootView: view)
         host.safeAreaRegions = []
@@ -1045,7 +1045,7 @@ final class ScreensTests: XCTestCase {
         return image
     }
 
-    private static func save(_ image: UIImage, as name: String) throws {
+    static func save(_ image: UIImage, as name: String) throws {
         let directory = Repository.root.appendingPathComponent("web/test-output/app/screens-ios")
         let file = directory.appendingPathComponent("\(name).png")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

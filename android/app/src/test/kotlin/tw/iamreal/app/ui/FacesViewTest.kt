@@ -89,7 +89,7 @@ class FacesViewTest {
         val page = facesPageView(card, state(failed = Failed.Expired, permit = false), now, paused = false)
         assertEquals("要換卡面，請再用自然人憑證簽署一次。", page.above)
         assertTrue(page.aboveStops)
-        assertEquals("用自然人憑證簽署後換上", page.button)
+        assertEquals("更新島民證明後換上", page.button)
     }
 
     @Test
@@ -107,7 +107,6 @@ class FacesViewTest {
     @Test
     fun `the page of faces, its categories in the server's order, the first one open`() {
         val v = facesPageView(card, state(), now, paused = false)
-        assertEquals("卡面", v.title)
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
     }
@@ -123,11 +122,11 @@ class FacesViewTest {
     }
 
     @Test
-    fun `without a permit, or with one whose time is over, the line that says what it takes and 用自然人憑證簽署後換上`() {
+    fun `without a permit, or with one whose time is over, 更新島民證明後換上 and nothing above it`() {
         for (v in listOf(facesPageView(card, state(picked = "black-bear", permit = false), now, paused = false), facesPageView(card, state(picked = "black-bear"), now + 1, paused = false))) {
-            assertEquals("換卡面要用自然人憑證簽署一次，島民證明上的簽署日期也會更新成今天。", v.above)
-            assertFalse("what the button takes, not a stop", v.aboveStops)
-            assertEquals("用自然人憑證簽署後換上", v.button)
+            // What else the update changes is said on its screens (RouteTest), not here (#902).
+            assertNull(v.above)
+            assertEquals("更新島民證明後換上", v.button)
             assertTrue(v.enabled)
         }
     }
@@ -137,7 +136,7 @@ class FacesViewTest {
         val v = facesPageView(card, state(picked = "black-bear", permit = false, limit = 3), now, paused = false)
         assertEquals("這張島民證明今天已經簽署 3 次，明天才能換卡面。", v.above)
         assertTrue(v.aboveStops)
-        assertEquals("用自然人憑證簽署後換上", v.button)
+        assertEquals("更新島民證明後換上", v.button)
         assertFalse(v.enabled)
     }
 

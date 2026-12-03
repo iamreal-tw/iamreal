@@ -7,6 +7,9 @@ enum FacesView {
     /// A thumbnail's shape: the card's, 85.6 : 54 (design/DESIGN.md, 島民證明卡).
     static let cardAspect: CGFloat = 85.6 / 54
 
+    /// How wide the card is on the page of faces (#900, 5): the faces under it are what the page is for.
+    static let pageCard: CGFloat = 240
+
     /// The card: the server's image; until it came, the face's thumbnail in
     /// its place, or without one a card drawn with the mark, the service's
     /// name and the account, a spinner over it while the face picked is
@@ -78,20 +81,23 @@ enum FacesView {
     /// The face's name and credit under the card, and that the face was not changed.
     struct Caption: View {
         let faces: FacePicker
+        /// Under the middle of the card, close to it: the page of faces.
+        var centred = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: centred ? .center : .leading, spacing: 8) {
                 if let caption = faces.caption {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
+                        .multilineTextAlignment(centred ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let notChanged = faces.notChanged {
                     StopBox(lines: [notChanged])
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
+            .padding(.top, centred ? 4 : 8)
         }
 
         /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.
@@ -191,19 +197,25 @@ enum FacesView {
                                 .font(Theme.body(Theme.sizeSmall, chosen ? Theme.weightHeading : Theme.weightBody))
                                 .foregroundColor(chosen ? Theme.bg.color : Theme.ink.color)
                                 .padding(.horizontal, 14)
-                                .frame(minHeight: Theme.minTarget.value)
+                                .frame(minHeight: Self.height)
                                 .background(chosen ? Theme.ink.color : Theme.bg.color)
                                 .clipShape(Capsule())
                                 .overlay(Capsule().stroke(Theme.ink.color, lineWidth: 1))
+                                // As tall to press as any button, drawn lower: the line takes less of the page.
+                                .frame(minHeight: Theme.minTarget.value)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
                     }
                 }
-                .padding(2)
+                .padding(.horizontal, 2)
             }
             // Room for the line around the first, which the scroll view would cut.
             .padding(.horizontal, -2)
         }
+
+        /// How tall a tab is drawn.
+        static let height: CGFloat = 34
     }
 
     /// The page's faces of the category chosen, two to a line.
@@ -216,7 +228,7 @@ enum FacesView {
                 if let unavailable = faces.unavailable {
                     Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
                     ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
                 }
             }

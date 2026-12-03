@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import IamrealApp
 
@@ -193,11 +194,10 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(faces.image, "nor the card with another face")
     }
 
-    func testWithoutAPermitTheButtonSaysTheCardIsReadAndTheDateChanges() throws {
+    func testWithoutAPermitTheButtonSaysTheIslandProofIsUpdatedFirst() throws {
         var state = try state(permit: false)
         var screen = screens.facesPage(state)
-        XCTAssertEqual(screen.faces?.above, copy("app_faces.confirm_first"))
-        XCTAssertEqual(screen.faces?.aboveStops, false, "what the button takes, not a stop")
+        XCTAssertNil(screen.faces?.above, "what else the update changes is said on its screens, not here (#902)")
         XCTAssertEqual(screen.buttons.map(\.label), [copy("common.back"), copy("app_faces.use_after_check")])
         // Nothing but the card's own face picked: nothing to read the card for.
         XCTAssertEqual(screen.buttons.last?.enabled, false)
@@ -206,7 +206,26 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screen.buttons.last?.enabled, true)
         // Fewer records today than the limit: as before.
         state.today = (2, 3)
-        XCTAssertEqual(screens.facesPage(state).faces?.above, copy("app_faces.confirm_first"))
+        XCTAssertNil(screens.facesPage(state).faces?.above)
+    }
+
+    /// The page on a phone 390 points wide and 844 tall, less its status bar and home indicator (47 and 34 points): with a
+    /// permit, and without one. Pictures for a person to look at (#902): how many faces the page shows when it opens.
+    func testThePageOfFacesAsTheAppDrawsItOnAPhone390Wide() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        let thumbnail = try Repository.data("design/faces/lily.png")
+        let codes = (1...8).map { "face-\($0)" }
+        let faces = codes.enumerated().map { #"{"code":"\#($1)","name":"台灣百合・\#($0 + 1)","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(Self.thumb("a"))"}"# }
+        let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
+        for (name, permit) in [("app-faces-phone", true), ("app-faces-update-phone", false)] {
+            var state = Screens.FaceState(image: try Repository.data("design/screens/proof-og-image.png"), face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明提供", creditURL: nil), account: "@alice")
+            state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
+            state.thumbnails = Dictionary(uniqueKeysWithValues: codes.map { ($0, thumbnail) })
+            state.permit = permit
+            let screen = screens.facesPage(state)
+            let drawn = await ScreensTests.draw(ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }), height: 844 - 47 - 34)
+            try ScreensTests.save(try XCTUnwrap(drawn), as: name)
+        }
     }
 
     func testAtTheLimitOfADayThePageSaysTomorrowBeforeTheCardIsRead() throws {
@@ -326,7 +345,7 @@ final class FacesTests: XCTestCase {
         model.perform(.allFaces)
         XCTAssertEqual(model.screen.faces?.kind, .page)
         try await until("the list and the card's records today") { model.screen.faces?.tiles.count == 3 && pages.asked == ["card-page 7K2Q9FM4XD"] }
-        XCTAssertEqual(model.screen.faces?.above, copy("app_faces.confirm_first"))
+        XCTAssertNil(model.screen.faces?.above)
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
         model.perform(.pickFace("glass-white"))
         try await until("the preview") { model.screen.faces?.image == Data("glass-white".utf8) }

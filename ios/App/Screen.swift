@@ -326,8 +326,10 @@ struct Notice: Equatable {
 /// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
 struct UnderWay: Equatable {
     var title: String
-    /// That nothing has changed yet.
+    /// That nothing has changed yet; or, of a card proof for another face, what else it changes.
     var text: String
+    /// The thumbnail of the face the card proof is for, when it is for one and the thumbnail is here.
+    var picture: Data? = nil
 
     var texts: [String] { [title, text] }
 }

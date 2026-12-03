@@ -1029,6 +1029,11 @@ final class CardProofModel: ObservableObject {
     /// nothing when the card cannot do it: the day's limit, no switch left.
     private func underWay(on step: Screen.Step) -> UnderWay? {
         guard let route, route.saysPurpose(on: step), status?.dailyLimit != true else { return nil }
+        if case .face(let code) = route.intent {
+            // Which face, by the name the list gave it; a card with no account goes the way of a first card proof, and chooses no face.
+            guard route.accounts != .fill, let name = pictures.list?.face(code)?.name else { return nil }
+            return UnderWay(title: deps.copy("app_faces.under_way_title", ["face": name]), text: deps.copy("app_faces.under_way"), picture: pictures.thumbnails[code])
+        }
         let threads = Platform.threads.id
         let row = status?.rows.first { $0.platform == threads }
         if route.intent == .switchAccount, row?.switchesLeft == 0 { return nil }
