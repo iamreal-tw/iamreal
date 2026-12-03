@@ -3882,6 +3882,12 @@ body.proof .owner .unless {
   text-wrap: pretty;
 }
 
+/* The small line under the embedded profile, with the link to the profile on Threads (proof-page.md, section 2; account-page.md). */
+body.proof .owner .to-profile,
+body.account .owner .to-profile {
+  margin: 8px 0 0;
+}
+
 /* The two facts checked on the day of the last card proof (proof-page.md, section 3; design/DESIGN.md, 記號): each
    after a check mark in ink, a line drawing never filled. */
 body.proof .last .checked {

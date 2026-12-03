@@ -162,21 +162,21 @@ describe("the page of a card", () => {
     assert.ok(card.includes('<p class="card-ordinal">第 1 張</p>\n<p class="card-signed"><time>2026-11-06</time> 簽署</p>'), "the ordinal, then the day the card was signed on, once");
     assert.equal(visibleText(page).split("第 1 張").length - 1, 1, "the ordinal once, on the card");
 
-    for (const link of ['<a href="https://www.threads.com/@alice">個人檔案</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a class="to-check" href="/check">完整的檢查方法</a>', MINE_BUTTON]) {
+    for (const link of ['<a href="https://www.threads.com/@alice">到 Threads 上看</a>', '<a href="/proof" data-count="start_card_proof">更新島民證明</a>', `<a href="/hang/${CARD_A}">放到 Threads 個人檔案上</a>`, '<a class="to-check" href="/check">完整的檢查方法</a>', MINE_BUTTON]) {
       assert.ok(page.includes(link), `the page has ${link}`);
     }
-    // The heading above the profile asks; 個人檔案 in it is the link to the profile.
-    assert.ok(page.includes(`<h2 class="ask">@alice 的<a href="https://www.threads.com/@alice">個人檔案</a>上，有沒有這個連結？</h2>`), "the heading above the profile");
+    // The heading above the profile asks, with no link in it.
+    assert.ok(page.includes(`<h2 class="ask">@alice 的個人檔案上，有沒有這個連結？</h2>`), "the heading above the profile");
     noCheckSection("one card", page, true);
     // The address to look for on the profile is written, not a link. A test log's site writes its own domain
     // (design/copy/test-site.md): that is where this card's page is.
     assert.equal(testSiteCardAddress(CARD_A), "test.iamreal.tw/p/7K2Q9FM4XD");
     // The profile, embedded with no script of Threads and nothing sent with the request, right under the address to compare
-    // with it (proof-page.md section 2): nothing comes between the two; under the profile, the one sentence of section 2.
+    // with it (proof-page.md section 2): nothing comes between the two; under the profile, the sentence of section 2 and the small line to the profile on Threads.
     const two = copyLines(block("proof-page.md", "2. "));
     assert.ok(
       page.includes(
-        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p>\n<iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>\n<p class="unless">${two.at(-1)}</p>\n</section>`,
+        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p>\n<iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>\n<p class="unless">${two.at(-2)}</p>\n<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@alice">到 Threads 上看</a></p>\n</section>`,
       ),
       "the address, right under it the embedded profile, and under that the sentence",
     );

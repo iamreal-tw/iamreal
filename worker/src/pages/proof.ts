@@ -52,14 +52,15 @@ export function embed(account: string): Html {
 }
 
 /**
- * 個人檔案 as a link to the profile of a Threads account, in the heading
- * above its embedded profile on the page of a card and of an account: the
- * way to the profile that does not depend on the embed (proof-page.md,
- * section 2; account-page.md). The account must be a Threads username
+ * The small line under the embedded profile on the page of a card and of an
+ * account, with a link to the profile on Threads: the way to the profile
+ * that does not depend on the embed (proof-page.md, section 2;
+ * account-page.md). Always there: the page cannot tell whether the frame
+ * shows the profile. The account must be a Threads username
  * already checked; it is escaped all the same.
  */
-export function profileLink(account: string): Html {
-  return html`<a href="https://www.threads.com/@${account}">個人檔案</a>`;
+export function profileLine(account: string): Html {
+  return html`<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@${account}">到 Threads 上看</a></p>`;
 }
 
 /** How long ago a date was, as the pages write it: 今天 or N 天前, in whole days. A date after today (the clock stepped back) is written as today. */
@@ -190,10 +191,11 @@ ${lastCardProofAndRecord(card, today)}
 ${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
 </section>
 ${what}<section class="owner">
-<h2 class="ask">@${account} 的${profileLink(account)}上，有沒有這個連結？</h2>
+<h2 class="ask">@${account} 的個人檔案上，有沒有這個連結？</h2>
 <p class="backlink">${site.host}/p/${shortId}</p>
 ${embed(account)}
 <p class="unless">如果沒有這個連結，代表 @${account} 沒有承認這張證明。</p>
+${profileLine(account)}
 </section>
 ${lastCardProofAndRecord(card, today)}
 </div>`;
