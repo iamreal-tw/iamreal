@@ -124,9 +124,13 @@ describe("熱門", () => {
     assert.deepEqual(await popular(), ["black-bear", "leopard-cat"]);
     assert.equal(await worker.faces.relist("blue-magpie"), "done");
     assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
+    // Listed again, a face is the one listed last: first of the faces with as many.
+    assert.equal(await worker.faces.unlist("leopard-cat"), "done");
+    assert.equal(await worker.faces.relist("leopard-cat"), "done");
+    assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
     await worker.proofLog.viewsFilled();
-    assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
+    assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
   });
 });
