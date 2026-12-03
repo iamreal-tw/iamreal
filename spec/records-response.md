@@ -6,7 +6,7 @@ When the server accepts a card proof it answers `POST /api/v1/records` with
 status `201` ([`docs/api/card-proof.md`](../docs/api/card-proof.md),
 `records`): the record's `seq` and hash, and what the record is on every
 platform, the card's ordinal, the version of its page's link preview, and
-the permit to choose a face. The device uses it to tell the cardholder that
+the permit to choose a face with the moment it expires. The device uses it to tell the cardholder that
 the proof log has the record, puts the ordinal in the text it suggests for
 sharing and the version in the link under it, keeps the permit for choosing
 a face, and compares the rest with what its own screen said before the
@@ -104,15 +104,27 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    permit to choose a face for the card until it expires: three months on
    at a site that signs its permits, 30 minutes on at one that does not
    (`POST /api/v1/card-face` of
-   [`docs/api/card-proof.md`](../docs/api/card-proof.md), which also says
-   when: the answer's `face_permit_expires`, which this document does not
-   read yet); the server
+   [`docs/api/card-proof.md`](../docs/api/card-proof.md)); the server
    sends null when it gives none (the card's page does not draw the card:
    no Threads account once the record is applied). The device does not read
-   what is in it: it holds it in memory, as it came, and sends it back with
-   the face the cardholder chooses. It never writes it to storage, to a
-   count or to a feedback. Without it the device cannot choose a face for
-   the card until the card proves again.
+   what is in it: it holds it as it came, and sends it back with the face
+   the cardholder chooses. The web page holds it in memory and never
+   writes it to storage. An app keeps the one permit of the island proof it
+   keeps, with that island proof and under its rules (ADR-0016, "app
+   在手機上留下什麼"): out of backups, replaced or removed by the next
+   answer it reads, removed when the cardholder has the phone forget the
+   island proof. No client writes it to a log, a count or a feedback.
+   Without it the device cannot choose a face for the card until the card
+   proves again.
+7. **`face_permit_expires`**: a count of at least 1, the moment the permit
+   expires in seconds since the epoch, or else unknown. It is unknown
+   whenever `face_permit` is: a moment says nothing without a permit. The
+   rest of the answer is not affected, the permit included. A client that
+   keeps the permit, or tells the cardholder whether a face can still be
+   chosen without the card, follows this moment against its own clock, not
+   a length of time written into it; the server's answer to `card-face`
+   decides all the same. A permit whose moment is unknown is held in memory
+   only, by every client, and for 30 minutes at most.
 
 Fields the device does not know are ignored, in the answer and in an
 element of `kinds`. The `username` is not checked against the platform's
