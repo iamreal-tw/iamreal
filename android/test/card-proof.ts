@@ -150,7 +150,7 @@ const NINE = `${app("when.evening")} 9:00`;
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
   console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
-  if (!ok) failures++;
+  if (!ok && ++failures <= 5) saveFailure();
   return ok;
 };
 
@@ -388,9 +388,9 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
-/** What there is to find out why the test stopped, in test-output/stopped/: the screen, what uiautomator reads of it, the app's window and views, the log. */
-function saveStopped(): void {
-  const dir = join(out, "stopped");
+/** What there is to find out why a check failed, in test-output/failures/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
+function saveFailure(): void {
+  const dir = join(out, "failures", String(failures));
   mkdirSync(dir, { recursive: true });
   for (const [file, read] of Object.entries<() => string | Buffer>({
     "screen.png": () => emulator.screenshot(),
@@ -406,7 +406,7 @@ function saveStopped(): void {
       console.log(`       ${file} could not be saved: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
-  console.log(`       the screen, its nodes, the app's views and the log as it stopped: ${dir}`);
+  console.log(`       the screen, its nodes, the app's views and the log at failure ${failures}: ${dir}`);
 }
 
 /**
@@ -505,13 +505,17 @@ async function designShot(file: string): Promise<void> {
   await testSize();
 }
 
-/** What is on the screen now, drawn again first if the emulator lost the app's window (Emulator.redrawIfLost). */
+/** What is on the screen now. Read again if the emulator lost the app's window by then, once it is drawn again (Emulator.redrawIfLost): what was read may be a part of the screen. */
 function visible(): Node[] {
-  if (emulator.redrawIfLost(APP)) console.log("note   the emulator was too busy to draw, and the system gave up the app's window: laid out again, and the app drew it");
-  return emulator.dump();
+  for (let i = 0; i < 5; i++) {
+    const nodes = emulator.dump();
+    if (!emulator.redrawIfLost(APP)) return nodes;
+    console.log("note   the emulator was too busy to draw, and the system gave up the app's window: laid out again, and the app drew it");
+  }
+  throw new Error("the system gave up the app's window each of the five times the screen was read");
 }
 /** The time a wait for the screen goes by: what it took to have the app's window drawn again is not time the app had. */
-const clock = (): number => Date.now() - emulator.lostMs;
+const clock = (): number => Date.now() - emulator.redrawMs;
 const textsOf = (nodes: Node[]): string[] => nodes.map((n) => n.text).filter((t) => t !== "");
 
 /** Waits until the screen shows `text`, or stops with what it shows. */
@@ -2914,7 +2918,7 @@ try {
   check(emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
-  saveStopped();
+  if (failures > 5) saveFailure();
 } finally {
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
@@ -2934,8 +2938,9 @@ try {
 
 // With every check passed, app-backend.ts goes on to iamreal-verify.
 const lost = emulator.lostWindows;
-if (lost > 1) console.log(`\n${"!".repeat(80)}\nWARNING: the system gave up the app's window ${lost} times (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws\n${"!".repeat(80)}`);
-console.log(`\n${failures === 0 ? "all passed" : `${failures} failed`}; the app's window lost by the emulator and laid out again: ${lost}`);
+// app-backend.ts prints it as the last of the whole run, after iamreal-verify.
+if (lost > 1) writeFileSync(join(dirname(backendFile), "warning.txt"), `the system gave up the app's window ${lost} times (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws`);
+console.log(`\n${failures === 0 ? "all passed" : `${failures} failed`}; times the system gave up the app's window, and it was laid out again: ${lost}`);
 process.exit(failures === 0 ? 0 : 1);
 
 // 7. Card proofs stopped ---------------------------------------------------------------
