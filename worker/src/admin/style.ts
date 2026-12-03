@@ -290,7 +290,9 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   /* The buttons of a row are under it, as wide as it is. */
   ol.rows > li { flex-wrap: wrap; align-items: flex-start; padding-bottom: 8px; }
   .tick { width: var(--min-target); min-height: var(--min-target); }
-  .row { flex-basis: calc(100% - var(--min-target) - 4px); padding-top: 10px; }
+  /* The state takes no more than its own width, and the facts the whole row's. */
+  .row { flex-basis: calc(100% - var(--min-target) - 4px); grid-template-columns: max-content minmax(0, 1fr); padding-top: 10px; }
+  .row > .facts { grid-column: 1 / -1; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .mark { flex: 1 0 100%; }
   .one { grid-template-columns: minmax(0, 1fr); }
