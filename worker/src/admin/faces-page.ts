@@ -18,7 +18,7 @@ import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
-import { layout } from "./pages.ts";
+import { type Frame, layout } from "./frame.ts";
 
 /** What each licence is called. */
 const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款" };
@@ -104,12 +104,12 @@ function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Ht
  * The page of faces (`GET /admin/faces`): the list, the form that lists a
  * face, and the settings beside the list.
  */
-export function facesPage(host: string, now: FacesNow): string {
+export function facesPage(frame: Frame, now: FacesNow): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const radio = (name: string, value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required> ${label}</label>`;
   return layout(
     "卡面",
-    host,
+    frame,
     html`<div class="head">
 <h1>卡面</h1>
 <p class="due">上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。上架之後，圖、名稱、署名都不能改：要改就上架一張新的，把舊的下架。</p>
@@ -123,7 +123,7 @@ ${now.faces.map((f) => faceItem(f, f.code === now.defaultFace, now.series))}
 </ul>`}
 <p class="due">下架之後，選了它的島民證明顯示預設的卡面；重新上架就回到它。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
 </section>
-<section class="panel">
+<section class="panel" id="arrange">
 <h2>分類</h2>
 ${now.categories.map(
   (c) => html`<form method="post" action="/admin/face-settings/category">

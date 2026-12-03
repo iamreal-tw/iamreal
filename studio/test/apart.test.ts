@@ -71,7 +71,7 @@ describe("the studio's paths", () => {
     }
   });
 
-  test("the review pages' are not there on the back end either: the admin's domain has its own list at /admin/ and none of the rest, and a JWT of the admin is no way in to the studio's", async () => {
+  test("the review pages' are not there on the back end either: the admin's domain has its own overview at /admin/ and none of the rest, and a JWT of the admin is no way in to the studio's", async () => {
     const paths = [...new Set(REVIEW_ROUTES.map((r) => r.path))];
     assert.deepEqual(paths, ["/admin/", "/admin/designers", "/admin/signups/approve", "/admin/signups/reject", "/admin/designers/disable"]);
     for (const route of REVIEW_ROUTES) {
@@ -81,9 +81,12 @@ describe("the studio's paths", () => {
         assert.ok(!(await res.text()).includes("設計師"), `${route.method} ${route.path} on ${origin}`);
       }
       assert.equal((await backEnd.fetch(`${SITE}${route.path}`, init)).status, 404, `${route.method} ${route.path} on the site`);
-      // The admin's own list of feedback is at /admin/; nothing else of the review pages' is on its domain.
+      // The admin's own overview is at /admin/, which links to the review pages and has nothing of theirs; nothing else of them is on its domain.
       const onAdmin = await backEnd.fetch(`${ADMIN_ORIGIN}${route.path}`, init);
-      if (route.path === "/admin/") assert.ok(!(await onAdmin.text()).includes("待核准的註冊"));
+      if (route.path === "/admin/") {
+        const overview = await onAdmin.text();
+        assert.ok(overview.includes("<h1>總覽</h1>") && !overview.includes("/admin/signups/") && !overview.includes("等待核准"));
+      }
       else assert.equal(onAdmin.status, 404, `${route.method} ${route.path} on the admin's domain`);
     }
     // The studio trusts the same key here, and its review pages have an Access application of their own: the JWT a maintainer sends the admin is refused.
