@@ -71,19 +71,19 @@ test("the wall shows every candidate as the site's card, with the account asked 
 
 test("a candidate whose words are too faint is marked, and one told to have no shade has none", async () => {
   // Half white and half black: on any one grey either ink or white comes to the least contrast, on this neither does.
-  const halves = new Canvas(856, 540, [255, 255, 255]);
-  halves.fill([roundedRect(428, 0, 428, 540, 0)], [0, 0, 0]);
-  writeFileSync(join(dir, "grey.png"), await png(halves));
-  writeFileSync(join(dir, "grey.png.json"), JSON.stringify({ shade: false }));
-  const grey = await candidateOf(dir, "grey.png");
-  assert.ok(least(grey.contrasts[grey.ink]) < CONTRAST_LEAST);
+  const picture = new Canvas(856, 540, [255, 255, 255]);
+  picture.fill([roundedRect(428, 0, 428, 540, 0)], [0, 0, 0]);
+  writeFileSync(join(dir, "halves.png"), await png(picture));
+  writeFileSync(join(dir, "halves.png.json"), JSON.stringify({ shade: false }));
+  const halves = await candidateOf(dir, "halves.png");
+  assert.ok(least(halves.contrasts[halves.ink]) < CONTRAST_LEAST);
   const wallPage = await (await get("/")).text();
   assert.match(wallPage, new RegExp(`<span class="faint">[^<]*（不到 ${CONTRAST_LEAST}）</span>`));
-  const page = await (await get("/one?f=grey.png")).text();
+  const page = await (await get("/one?f=halves.png")).text();
   assert.ok(page.includes('<td class="faint">'));
   assert.ok(!page.includes('class="shade"'));
-  rmSync(join(dir, "grey.png"));
-  rmSync(join(dir, "grey.png.json"));
+  rmSync(join(dir, "halves.png"));
+  rmSync(join(dir, "halves.png.json"));
 });
 
 test("the picture a card asks for is the copy the pages show; the style sheet is the site's", async () => {
