@@ -99,7 +99,7 @@ ${rows}
 </ol>`;
 }
 
-/** What the overview shows: how many feedback are new and how many are open, the newest of the open ones, and the switches that stop taking card proofs. */
+/** What the overview shows: how many feedback are new and how many are open, the first of the open ones, and the switches that stop taking card proofs. */
 export interface Overview {
   /** How many are new or pending, more than `items` when there are more than one page of them; null if they could not be read. */
   readonly open: number | null;
@@ -107,7 +107,7 @@ export interface Overview {
   readonly switches: Switches;
 }
 
-/** The overview (`GET /admin/`, #931, "總覽"): four boxes that say how things are now, and the feedback that is new or pending, the newest first. */
+/** The overview (`GET /admin/`, #931, "總覽"): four boxes that say how things are now, and the feedback that is new, then the pending, the newest of each first. */
 export function overviewPage(frame: Frame, o: Overview, now: Date): string {
   const review = reviewAddress(frame.host);
   const tile = (href: string | null, name: string, says: string, more: readonly Html[] = [], stopped = false): Html => {
@@ -126,7 +126,7 @@ ${toReview("待核准的註冊")}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
 </ul>
 <h2>新的和待處理的回饋</h2>
-<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，新的在前。`}</p>
+<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，「新的」在前，「待處理」在後；各自最近收到的在前。`}</p>
 ${feedbackRows(o.items, now)}
 ${o.open !== null && o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
   );

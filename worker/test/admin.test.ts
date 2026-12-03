@@ -324,16 +324,17 @@ describe("the overview", () => {
     assert.equal(boxes(await overview())[3], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 不是 true 也不是 false，介面都回 500。");
   });
 
-  test("the table has the feedback that is new or pending, the newest first, and none of the rest", async () => {
+  test("the table has the feedback that is new, then the pending, the newest of each first, and none of the rest", async () => {
     const names: string[] = [];
-    for (const [i, state] of (["new", "pending", "wontfix", "done", "new"] as const).entries()) {
+    for (const [i, state] of (["new", "pending", "wontfix", "done", "new", "pending"] as const).entries()) {
       await worker.setClock(new Date(time.getTime() + i * 1000));
       names.push(await sendFeedback(`feedback ${i} that is ${state}`));
       if (state !== "new") assert.equal((await ask(`/admin/feedback/${names[i]}/state`, { method: "POST", body: `state=${state}` })).status, 303);
     }
     const body = await overview();
-    assert.deepEqual([...body.matchAll(/href="\/admin\/feedback\/([^"]+)"/g)].map((m) => m[1]!), [names[4], names[1], names[0]]);
+    assert.deepEqual([...body.matchAll(/href="\/admin\/feedback\/([^"]+)"/g)].map((m) => m[1]!), [names[4], names[0], names[5], names[1]]);
     assert.ok(visible(body).includes("feedback 4 that is new"));
+    assert.ok(visible(body).includes("4 份，「新的」在前，「待處理」在後；各自最近收到的在前。"), visible(body));
   });
 
   test("with more than a page of them, it has the newest 50 and links to the list", async () => {

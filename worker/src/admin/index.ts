@@ -272,7 +272,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after"));
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
     const [listed, switches] = await Promise.all([listedOrNull(env), switchesOf(env)]);
-    const open = listed?.filter((l) => DEFAULT_FILTER.states.includes(l.marks.state)).reverse() ?? null;
+    // The new ones, then the pending, the newest of each first.
+    const open = listed === null ? null : DEFAULT_FILTER.states.flatMap((state) => listed.filter((l) => l.marks.state === state).reverse());
     const items = await withOpenings(env, open?.slice(0, LIST_PAGE) ?? []);
     return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches }, now()));
   },
