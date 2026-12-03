@@ -199,7 +199,7 @@ final class ScreensTests: XCTestCase {
     /// Step 3 says two things under the field; who holds the card and the PIN is step 5's to say.
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
-            "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
+            "這一步只是查這張卡片現在對應哪個 Threads 帳號。",
             copy("app_pin.stays"),
             "上一步", "感應卡片",
         ])

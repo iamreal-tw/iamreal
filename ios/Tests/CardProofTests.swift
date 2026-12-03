@@ -239,7 +239,7 @@ final class CardProofTests: XCTestCase {
             "輸入 PIN 碼",
             "已讀到卡片", "測試用戶", "（姓名只顯示在這裡，不會送出。）",
             "PIN 碼",
-            "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
+            "這一步只是查這張卡片現在對應哪個 Threads 帳號。",
             stays,
             "上一步",
             "感應卡片",

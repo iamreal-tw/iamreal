@@ -494,9 +494,9 @@ describe("your accounts (step 4)", () => {
 
   test("step 3: by the platforms the device knows, as step 1; one names it in what the card's signature looks up", () => {
     const one = pinView();
-    assert.deepEqual([t(one.purpose), t(one.signing)], ["這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的 Threads 帳號……"]);
+    assert.deepEqual([t(one.purpose), t(one.signing)], ["這一步只是查這張卡片現在對應哪個 Threads 帳號。", "卡片確認中，接著查這張卡片現在對應的 Threads 帳號……"]);
     const more = pinView(new Set(["test-example", "threads"]));
-    assert.deepEqual([t(more.purpose), t(more.signing)], ["這一步只是查這張卡片現在對應哪些帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的帳號……"]);
+    assert.deepEqual([t(more.purpose), t(more.signing)], ["這一步只是查這張卡片現在對應哪些帳號。", "卡片確認中，接著查這張卡片現在對應的帳號……"]);
   });
 
   test("the choice of a way, before step 1: the site's own page for a reader", () => {
