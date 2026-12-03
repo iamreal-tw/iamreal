@@ -63,6 +63,29 @@ final class GpkiCard: CardConnection {
     /// The PIN to the card, then the card's signature of `message`
     /// (RSASSA-PKCS1-v1_5 with SHA-256), in one secure channel.
     func sign(_ message: Data, pin: PIN) async throws -> Data {
+        try await sign([message], pin: pin, triesChannel: false)[0]
+    }
+
+    /// The PIN to the card once, then the card's signatures of `first`
+    /// and `second`, in one secure channel: the commands of
+    /// spec/card-channel.md, `sign_two`. The channel is tried with two
+    /// encrypted commands before the PIN goes, as the Android app does on
+    /// every tap (issue #365): a card that does not take them gets no PIN.
+    func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
+        let signed = try await sign([first, second], pin: pin, triesChannel: true)
+        return (signed[0], signed[1])
+    }
+
+    /// What the card answered to the PIN, when it refused it.
+    private(set) var pinRefusal: PINRefusal?
+    /// The card's answer (SW1 SW2) to a command it refused after it had
+    /// accepted the PIN, as a card that wants the PIN again before a
+    /// second signature: for the screen's code. Nil otherwise.
+    private(set) var refusedAfterPIN: UInt16?
+
+    private func sign(_ messages: [Data], pin: PIN, triesChannel: Bool) async throws -> [Data] {
+        // A connection sends one PIN: after one went, whatever came of it, no other goes.
+        guard !pinSent else { throw CardFailure.failed(code: "pin_sent") }
         // A PIN no card takes is not sent (the screen does not let one through).
         guard var pinBlock = CardChannel.pinBlock(pin) else { throw CardFailure.failed(code: "pin_format") }
         defer { CardChannel.wipe(&pinBlock) }
@@ -70,18 +93,45 @@ final class GpkiCard: CardConnection {
         let keyRef = try await signingKeyRef()
         let session = try await openChannel()
         defer { session.wipe() }
+        if triesChannel {
+            for fid in [Self.cardDirectory, Self.keyFile] {
+                guard Self.selected(try await secureSelect(session, fid).sw) else { throw CardFailure.channel }
+            }
+        }
 
         pinSent = true
         let verify = try await secure(session, cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: pinBlock, le: 0, encrypt: true)
         switch verify.sw {
         case 0x9000: pinAccepted = true
-        case 0x6983, 0x63c0: throw CardFailure.locked
-        case 0x63c1...0x63cf: throw CardFailure.pinIncorrect
+        case 0x6983:
+            pinRefusal = .lockedBefore
+            throw CardFailure.locked
+        case 0x63c0:
+            pinRefusal = .lockedByThisPIN
+            throw CardFailure.locked
+        case 0x63c1...0x63cf:
+            pinRefusal = .incorrect(triesLeft: Int(verify.sw & 0x0f))
+            throw CardFailure.pinIncorrect
         default: throw CardFailure.failed(code: "pin_refused")
         }
+        var signatures: [Data] = []
+        for message in messages {
+            signatures.append(try await signVerified(session, keyRef: keyRef, message))
+        }
+        return signatures
+    }
+
+    /// One signature, after the card accepted the PIN in `session`. A
+    /// command the card refuses ends the tap; the PIN is not sent again
+    /// for it.
+    private func signVerified(_ session: CardChannel.Session, keyRef: UInt8, _ message: Data) async throws -> Data {
+        func refused(_ sw: UInt16, _ code: String) -> CardFailure {
+            if !Self.ok(sw) { refusedAfterPIN = sw }
+            return .failed(code: code)
+        }
         for fid in [Self.cardDirectory, Self.keyFile] {
-            let selected = try await secure(session, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: Self.bytes(fid), le: 0, encrypt: true)
-            guard Self.selected(selected.sw) else { throw CardFailure.failed(code: "select_key") }
+            let selected = try await secureSelect(session, fid)
+            guard Self.selected(selected.sw) else { throw refused(selected.sw, "select_key") }
         }
         var block = CardChannel.signBlock(message)
         defer { CardChannel.wipe(&block) }
@@ -94,13 +144,13 @@ final class GpkiCard: CardConnection {
             let r = try await secure(
                 session, cla: 0x80, ins: 0xea, p1: more ? 0x82 : 0x02, p2: keyRef,
                 data: Array(block[(half * 128)..<(half * 128 + 128)]), le: more ? 0 : 0x80, encrypt: true)
-            guard Self.ok(r.sw) else { throw CardFailure.failed(code: "sign_refused") }
+            guard Self.ok(r.sw) else { throw refused(r.sw, "sign_refused") }
             signature += r.data
         }
         var reads = 0
         while signature.count < Self.signatureLength && reads < 4 {
             let r = try await secure(session, cla: 0x80, ins: 0xc1, p1: 0x00, p2: 0x80, data: [], le: 0x80, encrypt: false)
-            guard Self.ok(r.sw), !r.data.isEmpty else { throw CardFailure.failed(code: "sign_read") }
+            guard Self.ok(r.sw), !r.data.isEmpty else { throw refused(r.sw, "sign_read") }
             signature += r.data
             reads += 1
         }
@@ -233,6 +283,10 @@ final class GpkiCard: CardConnection {
             throw CardFailure.channel
         }
         return session
+    }
+
+    private func secureSelect(_ session: CardChannel.Session, _ fid: UInt16) async throws -> (data: [UInt8], sw: UInt16) {
+        try await secure(session, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: Self.bytes(fid), le: 0, encrypt: true)
     }
 
     private func secure(_ session: CardChannel.Session, cla: UInt8, ins: UInt8, p1: UInt8, p2: UInt8, data: [UInt8], le: Int, encrypt: Bool) async throws -> (data: [UInt8], sw: UInt16) {

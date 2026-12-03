@@ -129,4 +129,153 @@ final class GpkiCardTests: XCTestCase {
             XCTAssertEqual(connection.pinFate, fate, "left at \(leavesAt)")
         }
     }
+
+    // One PIN, two signatures (#953) -------------------------------------------------
+
+    private let second = Data("iamreal-test:public:1".utf8)
+
+    /// The commands of spec/vectors/card-channel.json, `sign_two`, one for
+    /// one: every command the card took in the channel, as the card
+    /// decrypted it with its own count of commands. That those wrap to the
+    /// vectors' bytes is CardChannelTests'.
+    func testOneTapSignsTwoMessagesWithThePINSentOnceByTheCommandsOfTheVectors() async throws {
+        let vector = try XCTUnwrap(try Repository.vectors("card-channel.json")["sign_two"] as? [String: Any])
+        let messages = try XCTUnwrap(vector["messages"] as? [String]).map { Data(Self.unhex($0)) }
+        XCTAssertEqual(vector["key_reference"] as? Int, Int(SimulatedGpkiCard.signingKeyRef))
+        let pin = try XCTUnwrap(vector["pin"] as? String)
+        // The vectors' card: no data from the signing commands, 128 bytes from each read.
+        let card = try SimulatedGpkiCard(pin: pin, quirks: .init(signatureByReads: true))
+        let (one, two) = try await GpkiCard(card).signTwo(messages[0], messages[1], pin: PIN(pin))
+        let expected = try XCTUnwrap(vector["steps"] as? [[String: Any]]).map { step in
+            String(format: "%d %02x %02x %02x %02x ", step["counter"] as! Int, step["cla"] as! Int, step["ins"] as! Int, step["p1"] as! Int, step["p2"] as! Int) + (step["data"] as! String)
+        }
+        XCTAssertEqual(expected.count, 15)
+        XCTAssertEqual(card.plain, expected)
+        XCTAssertEqual(card.pinsReceived, 1)
+        XCTAssertTrue(SecKeyVerifySignature(card.publicKey, .rsaSignatureMessagePKCS1v15SHA256, messages[0] as CFData, one as CFData, nil))
+        XCTAssertTrue(SecKeyVerifySignature(card.publicKey, .rsaSignatureMessagePKCS1v15SHA256, messages[1] as CFData, two as CFData, nil))
+    }
+
+    /// A card that answers the second signing command with half of the signature, as the simulated card does by default.
+    func testTwoSignaturesFromACardThatAnswersTheSigningCommandWithData() async throws {
+        let card = try SimulatedGpkiCard()
+        let connection = GpkiCard(card)
+        _ = try await connection.certificates()
+        let (one, two) = try await connection.signTwo(message, second, pin: PIN("123456"))
+        XCTAssertTrue(SecKeyVerifySignature(card.publicKey, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, one as CFData, nil))
+        XCTAssertTrue(SecKeyVerifySignature(card.publicKey, .rsaSignatureMessagePKCS1v15SHA256, second as CFData, two as CFData, nil))
+        XCTAssertEqual(card.pinsReceived, 1)
+    }
+
+    /// The tries the card says are left; the PIN that locks it, and a card
+    /// locked before, are told apart. Nothing follows the PIN.
+    func testARefusedPINSaysWhatTheCardAnswered() async throws {
+        let cases: [(tries: Int, CardFailure, PINRefusal)] = [
+            (3, .pinIncorrect, .incorrect(triesLeft: 2)), (2, .pinIncorrect, .incorrect(triesLeft: 1)),
+            (1, .locked, .lockedByThisPIN), (0, .locked, .lockedBefore),
+        ]
+        for (tries, failure, refusal) in cases {
+            for two in [false, true] {
+                let card = try SimulatedGpkiCard(triesLeft: tries)
+                let connection = GpkiCard(card)
+                do {
+                    if two { _ = try await connection.signTwo(message, second, pin: PIN("654321")) } else { _ = try await connection.sign(message, pin: PIN("654321")) }
+                    XCTFail("signed with a wrong PIN")
+                } catch {
+                    XCTAssertEqual(error as? CardFailure, failure, "\(tries) tries, two \(two)")
+                }
+                XCTAssertEqual(connection.pinRefusal, refusal, "\(tries) tries, two \(two)")
+                XCTAssertEqual(card.pinsReceived, 1)
+                XCTAssertEqual(card.commands.last, 0x20, "nothing after the PIN")
+                XCTAssertEqual(card.signaturesMade, 0)
+            }
+        }
+        // An accepted PIN was not refused.
+        let good = try SimulatedGpkiCard()
+        let connection = GpkiCard(good)
+        _ = try await connection.sign(message, pin: PIN("123456"))
+        XCTAssertNil(connection.pinRefusal)
+    }
+
+    func testWhenTheCardLeavesAtTheSecondSignatureTheTapFailsAndThePINWasAccepted() async throws {
+        // Each signature is two commands: the third is the first of the second signature.
+        let card = try SimulatedGpkiCard(quirks: .init(leavesAt: 0xea, leavesAtCount: 3))
+        let connection = GpkiCard(card)
+        do {
+            _ = try await connection.signTwo(message, second, pin: PIN("123456"))
+            XCTFail("signed by a card that left")
+        } catch {
+            XCTAssertTrue(error is SimulatedGpkiCard.Left)
+        }
+        XCTAssertEqual(connection.pinFate, .accepted)
+        XCTAssertEqual(card.signaturesMade, 1)
+        XCTAssertEqual(card.pinsReceived, 1)
+    }
+
+    func testWhenTheCardLeavesAsThePINOfTwoSignaturesGoesItIsNotKnownWhetherItTookIt() async throws {
+        let card = try SimulatedGpkiCard(quirks: .init(leavesAt: 0x20))
+        let connection = GpkiCard(card)
+        do {
+            _ = try await connection.signTwo(message, second, pin: PIN("123456"))
+            XCTFail("signed by a card that left")
+        } catch {
+            XCTAssertTrue(error is SimulatedGpkiCard.Left)
+        }
+        XCTAssertEqual(connection.pinFate, .sent)
+        XCTAssertEqual(card.signaturesMade, 0)
+    }
+
+    func testACardThatWantsThePINAgainBeforeTheSecondSignatureEndsTheTapAndGetsNoSecondPIN() async throws {
+        for answer: UInt16 in [0x6982, 0x6985] {
+            let card = try SimulatedGpkiCard(quirks: .init(secondSigningAnswer: answer))
+            let connection = GpkiCard(card)
+            do {
+                _ = try await connection.signTwo(message, second, pin: PIN("123456"))
+                XCTFail("signed twice")
+            } catch {
+                XCTAssertEqual(error as? CardFailure, .failed(code: "sign_refused"))
+            }
+            XCTAssertEqual(connection.refusedAfterPIN, answer)
+            XCTAssertEqual(card.pinsReceived, 1)
+            XCTAssertEqual(card.commands.last, 0xea, "nothing after the command the card refused")
+        }
+    }
+
+    func testAConnectionSendsOnePIN() async throws {
+        for two in [false, true] {
+            let card = try SimulatedGpkiCard()
+            let connection = GpkiCard(card)
+            _ = try await connection.sign(message, pin: PIN("123456"))
+            let sent = card.commands.count
+            do {
+                if two { _ = try await connection.signTwo(message, second, pin: PIN("123456")) } else { _ = try await connection.sign(second, pin: PIN("123456")) }
+                XCTFail("a second PIN went")
+            } catch {
+                XCTAssertEqual(error as? CardFailure, .failed(code: "pin_sent"))
+            }
+            XCTAssertEqual(card.commands.count, sent, "nothing was sent")
+            XCTAssertEqual(card.pinsReceived, 1)
+        }
+    }
+
+    /// The two commands that try the channel before the PIN of two
+    /// signatures: a card that refuses them gets no PIN.
+    func testAChannelTheCardDoesNotTakeGetsNoPINOfTwoSignatures() async throws {
+        let card = try SimulatedGpkiCard(quirks: .init(refusesChannel: true))
+        let connection = GpkiCard(card)
+        do {
+            _ = try await connection.signTwo(message, second, pin: PIN("123456"))
+            XCTFail("signed without a channel")
+        } catch {
+            XCTAssertEqual(error as? CardFailure, .channel)
+        }
+        XCTAssertEqual(card.pinsReceived, 0)
+        XCTAssertEqual(connection.pinFate, .notSent)
+    }
+
+    private static func unhex(_ s: String) -> [UInt8] {
+        stride(from: 0, to: s.count, by: 2).map { i in
+            UInt8(s[s.index(s.startIndex, offsetBy: i)..<s.index(s.startIndex, offsetBy: i + 2)], radix: 16)!
+        }
+    }
 }
