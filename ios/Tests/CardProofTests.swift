@@ -397,8 +397,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(kept.cardImageVersion, version)
         XCTAssertEqual(kept.cardImageOf, version)
         XCTAssertEqual(kept.cardImage?.prefix(8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
-        // Once the card proof was done, and once the face was chosen: the image of each.
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page", "card-image"])
+        // Once the card proof was done; the face chosen was kept with the answer's version and its preview, nothing more asked.
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image"])
         XCTAssertEqual(kept.face?.code, "test-dark")
         // Nothing of it goes with the counts (ADR-0016): no count carries the short ID.
         XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
@@ -446,15 +446,15 @@ final class CardProofTests: XCTestCase {
         let again = makeModel(keeping: true)
         while let work = again.work { await work.value }
         XCTAssertEqual(again.screen.home.map { if case .kept = $0 { true } else { false } }, true)
-        XCTAssertEqual(pagesAsked.count, 4, "opening asks nothing of the island proof kept")
+        XCTAssertEqual(pagesAsked.count, 2, "opening asks nothing of the island proof kept")
         await again.refreshKept()
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
         XCTAssertEqual(keptStore.proof, kept)
     }
 
     /// 你的島民證明 after the first declaration (#729): the card the server drew, the row of faces as the server gives it,
-    /// and 看全部 to the page of faces, its categories as the server gives them. A face picked is shown as the server draws
-    /// it and chosen only by 下一步, once, with the permit the record's answer gave.
+    /// and 看全部 to the page of faces, its categories as the server gives them. A face pressed is the one chosen (#879),
+    /// with the permit the record's answer gave: of several, the last one only, and 下一步 waits for it.
     private func yoursPicksAFace(_ model: CardProofModel) async throws {
         try await until("the faces and the card's image") {
             model.screen.faces?.tiles.count == 2 && model.screen.faces?.image != nil && keptStore.proof?.cardImage != nil
@@ -469,8 +469,8 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "yours")
 
         // 看全部: the page, the card on top, the server's categories as it gives them, the first one chosen (the
-        // server's own, by likes, come before app-backend.ts's two, #799); a face picked in 第二類, then
-        // back: what was picked is let go.
+        // server's own, by likes, come before app-backend.ts's two, #799); a face pressed in 第二類 is chosen, and
+        // 選好了 goes back with it.
         try await press("看全部", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .page)
         let (body, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("api/v1/faces"))
@@ -479,24 +479,25 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.faces?.categories.map(\.label), list.categories.map(\.name))
         XCTAssertEqual(model.screen.faces?.category, 0)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.code), list.categories.first?.faces)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "用這一張"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
         try await press("第二類", in: model)
         XCTAssertEqual(model.screen.faces?.tiles.map(\.name), ["測試卡面乙"])
         await Snapshot.save(model, as: "faces")
         try await press("測試卡面乙", in: model)
-        try await press("上一步", in: model)
+        try await press("選好了", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .yours)
-        XCTAssertEqual(model.screen.faces?.tiles.map(\.picked), [false, false], "the default face shown, nothing picked")
+        XCTAssertEqual(model.screen.faces?.tiles.map(\.picked), [false, true], "the face pressed there")
+        XCTAssertFalse(facesAsked.contains { $0.hasPrefix("card-face") }, "not before the presses stop")
 
-        // Picked: the card the server drew with it, its name under it; nothing chosen yet.
+        // Another pressed: the card the server drew with it, its name under it.
         try await press("測試卡面甲", in: model)
         try await until("the preview") { model.screen.faces?.loading == false }
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面甲\u{3000}島民證明提供")
         XCTAssertEqual(model.screen.faces?.tiles.first?.picked, true)
         XCTAssertTrue(facesAsked.contains("face-preview test-dark"))
-        XCTAssertFalse(facesAsked.contains { $0.hasPrefix("card-face") })
         try await press("下一步", in: model)
-        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }, ["card-face test-dark"])
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }, ["card-face test-dark"], "only the last, once")
+        XCTAssertEqual(keptStore.proof?.face?.code, "test-dark")
     }
 
     /// From the home screen, with no card at hand: 換一張卡面, the page of faces says what the button takes; a face picked;
@@ -543,7 +544,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供")
         XCTAssertEqual(keptStore.proof?.face?.code, "test-light")
 
-        // With the permit, 用這一張 changes the face at once, once each time, and 你的島民證明 shows it; no card is read.
+        // With the permit, a face pressed is chosen, once each time, and 你的島民證明 shows it; no card is read.
         let tapsWithPermit = card.taps.count
         for (category, name, code) in [("第一類", "測試卡面甲", "test-dark"), ("第二類", "測試卡面乙", "test-light")] {
             let before = facesAsked.filter { $0.hasPrefix("card-face") }.count
@@ -552,11 +553,12 @@ final class CardProofTests: XCTestCase {
             try await press(category, in: model)
             try await press(name, in: model)
             try await until("the preview") { model.screen.faces?.loading == false }
-            XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, before, "a tap only previews")
             // The reminder's notification pressed meanwhile: the note waits, and the face is chosen.
             whileChoosing = { model.openedFromReminder() }
-            try await press("用這一張", in: model)
-            XCTAssertNil(whileChoosing)
+            try await press("選好了", in: model)
+            XCTAssertEqual(model.screen.faces?.kind, .yours)
+            // Nothing else pressed: sent once the presses stopped.
+            try await until("the face chosen") { whileChoosing == nil && keptStore.proof?.face?.code == code }
             XCTAssertEqual(model.screen.faces?.kind, .yours)
             XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.dropFirst(before), ["card-face \(code)"])
             XCTAssertEqual(model.screen.faces?.caption, "\(name)\u{3000}島民證明提供")
@@ -564,26 +566,24 @@ final class CardProofTests: XCTestCase {
         }
         XCTAssertEqual(card.taps.count, tapsWithPermit)
 
-        // The permit's 30 minutes run out with the page up: 用這一張 draws the page as it is without one, and
-        // reads no card; back on 你的島民證明, 下一步 with a face picked says choosing again takes a card proof.
+        // The permit's 30 minutes run out with the page up: a face pressed draws the page as it is without one, and
+        // is only previewed; back on 你的島民證明 it is let go, and a face pressed says choosing takes a card proof.
         try await press("看全部", in: model)
-        XCTAssertEqual(model.screen.buttons.last?.label, "用這一張")
+        XCTAssertEqual(model.screen.buttons.last?.label, "選好了")
         try await press("第一類", in: model)
-        try await press("測試卡面甲", in: model)
-        try await until("the preview") { model.screen.faces?.loading == false }
         now = now.addingTimeInterval(31 * 60)
         let tapsBefore = card.taps.count
         let choices = facesAsked.filter { $0.hasPrefix("card-face") }.count
-        try await press("用這一張", in: model)
+        try await press("測試卡面甲", in: model)
+        try await until("the preview") { model.screen.faces?.loading == false }
         XCTAssertEqual(model.screen.faces?.kind, .page)
         XCTAssertEqual(model.screen.buttons.last?.label, "用自然人憑證簽署後換上")
         XCTAssertEqual(card.taps.count, tapsBefore)
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, choices, "no permit: nothing chosen")
         try await press("上一步", in: model)
+        XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "let go")
         try await press("測試卡面甲", in: model)
-        try await until("the preview") { model.screen.faces?.loading == false }
-        try await press("下一步", in: model)
-        XCTAssertEqual(model.screen.faces?.expired, "要換卡面，請再用自然人憑證簽署一次。")
+        XCTAssertEqual(model.screen.faces?.failed, ["要換卡面，請再用自然人憑證簽署一次。"])
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "the card as it was")
         await Snapshot.save(model, as: "yours-expired")
         try await press("下一步", in: model)

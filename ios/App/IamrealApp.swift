@@ -22,7 +22,7 @@ struct IamrealApp: App {
         // Feedback goes to the site of this build, on a session of its own made as the card proof's is.
         let feedbackBackend = HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles)
         let reminders = Reminders(store: StoredReminder(), notifier: notifier)
-        // The island proof the phone keeps (ADR-0016), asked about (on a session of its own, as ephemeral as the card proof's) only when the cardholder pulls down or a card proof is done.
+        // The island proof the phone keeps (ADR-0016), asked about (on a session of its own, as ephemeral as the card proof's) never when the app opens (KeptProofs).
         let kept = KeptProofs(store: FileKeptProofStore(), backend: HTTPBackend(site: AppEnvironment.site, publicFiles: AppEnvironment.publicFiles))
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders,
@@ -82,7 +82,7 @@ struct IamrealApp: App {
                 .preferredColorScheme(.light)
                 // Back from the system's settings, where notifications may have been allowed.
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { model.cameBack() }
+                    if phase == .active { model.cameBack() } else { model.leftFront() }
                 }
                 .task {
                     // The server is asked for its config while the splash screen is up.
