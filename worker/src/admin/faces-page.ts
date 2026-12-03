@@ -21,7 +21,7 @@ import type { WordBlock } from "../pages/card-image.ts";
 import { layout } from "./pages.ts";
 
 /** What each licence is called. */
-const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款" };
+const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
@@ -106,7 +106,7 @@ function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Ht
  */
 export function facesPage(host: string, now: FacesNow): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
-  const radio = (name: string, value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required> ${label}</label>`;
+  const radio = (name: string, value: string, label: string, chosen = false): Html => html`<label><input type="radio" name="${name}" value="${value}" required${chosen ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "卡面",
     host,
@@ -181,7 +181,7 @@ ${now.series.map(
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
 <fieldset><legend>字後面的漸層（只有白色字的卡面會加）</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
-<fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
+<fieldset><legend>授權（上架後不能改；島民證明提供的卡面用第一種）</legend><div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"], true)}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
 <label class="field"><span>系列（島民證明提供的；上架後不能改）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}">${s.name}</option>`)}</select></label>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>

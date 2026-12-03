@@ -718,8 +718,11 @@ describe("the page of faces", () => {
     assert.ok(page.includes("給設計師的條款") && page.includes("政治類"));
     assert.ok(page.includes("白色的字 · 加漸層") && page.includes("字後面的漸層（只有白色字的卡面會加）"));
     // Ink words have no shade, whatever the form said (#881).
-    assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes" }, (await picturesOf()).light)).status, 303);
-    assert.ok((await facePage()).includes("墨色的字 · 不加漸層"));
+    assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
+    assert.ok((await facePage()).includes("墨色的字 · 不加漸層 · 只供島民證明使用"));
+    // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
+    assert.deepEqual([...page.matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
+    assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");

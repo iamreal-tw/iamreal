@@ -99,14 +99,17 @@ describe("listing a face", () => {
     assert.deepEqual([await faceFiles(), await listFile(), (await worker.faces.now()).faces], [filesBefore, linesBefore, facesBefore], "nothing was stored, written or listed");
   });
 
-  test("ink words on a light picture; a second face of a picture that is there already keeps the file as it was", async () => {
+  test("ink words on a light picture; a second face of a picture that is there already keeps the file as it was; each of the three licences is in the face's line as it was given", async () => {
     const uploaded = (await worker.files(faceKey(sha256(dark))))[0]!.uploaded;
     assert.equal((await worker.faces.list(fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), ["animals", "plants"], light)).listed, true);
-    assert.equal((await worker.faces.list(fields("black-deer"), ["plants"], dark)).listed, true);
+    // A face this project provides, its picture for this service's use only (#943).
+    assert.equal((await worker.faces.list(fields("black-deer", { licence: "iamreal-only" }), ["plants"], dark)).listed, true);
     assert.deepEqual((await worker.files(faceKey(sha256(dark))))[0]!.uploaded, uploaded, "the file of a picture is written once");
     const now = await worker.faces.now();
     assert.deepEqual(now.categories.map((c) => [c.code, c.faces]), [["animals", ["black-bear", "sika-deer"]], ["plants", ["sika-deer", "black-deer"]]]);
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    assert.deepEqual(now.faces.map((f) => [f.code, f.licence]), [["black-bear", "repository"], ["black-deer", "iamreal-only"], ["sika-deer", "face-terms"]]);
+    assert.ok((await listFile()).includes('"code":"black-deer"') && (await listFile()).split("\n").find((l) => l.includes('"code":"black-deer"'))!.includes('"licence":"iamreal-only"'));
     assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: false, licence: "face-terms", political: true }), sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
   });
 

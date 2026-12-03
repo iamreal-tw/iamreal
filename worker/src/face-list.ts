@@ -141,8 +141,13 @@ export const CATEGORY_NAME_MOST = 20;
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
 
-/** Which licence a face's picture is under: the repository's, or the terms for its designer (design/face-terms.md, #748). */
-export const LICENCES = ["repository", "face-terms"] as const;
+/**
+ * Which licence a face's picture is under (design/face-terms.md): the
+ * repository's; the terms for its designer (#748); or, for a face this
+ * project provides, for this service's use only (#943). A value is public
+ * in the list file and is never renamed.
+ */
+export const LICENCES = ["repository", "face-terms", "iamreal-only"] as const;
 export type Licence = (typeof LICENCES)[number];
 
 /** The colour of the words on a face: `dark` is ink, `light` is white (pages/proof-card.ts). */
