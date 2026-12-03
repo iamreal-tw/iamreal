@@ -76,15 +76,17 @@ extension Screens {
                 profile: appCopy("home.picture_title"),
                 account: appCopy("home.picture_account"),
                 link: appCopy("home.picture_link", ["domain": host])),
-            title: appCopy("home.title"),
+            title: [appCopy("home.title_1"), appCopy("home.title_2")],
             lead: appCopy("home.lede"),
-            needs: appCopy("home.need"),
-            needed: [appCopy("home.need_card"), appCopy("home.need_pin")],
-            remind: state.reminder.on ? remindRow(state.reminder) : nil)
-        // Under the button, closed (#736, 定了的, 2): what an island proof is, why the card, how to apply. The only links
-        // out of the screen are the last question's two (card-proof.md, step 1).
+            need: appCopy("home.need"),
+            remind: state.reminder.on ? remindRow(state.reminder) : nil,
+            notOfficial: appCopy("home.not_official"),
+            pages: [
+                Button(label: appCopy("settings.faq"), action: .openFAQ),
+                Button(label: appCopy("settings.privacy"), action: .openPrivacy),
+            ])
+        // Under the picture, closed: why the card, how to apply.
         let questions: [Block] = [
-            .question(appCopy("home.what"), [.text(appCopy("home.intro_1")), .text(appCopy("home.intro_2")), .text(appCopy("home.citizens_only"))]),
             .question(copy("before.why_physical"), [.text(copy("before.why_physical_card")), .text(copy("before.why_physical_mobile"))]),
             .question(copy("before.how_to_get"), [
                 .text(copy("before.how_to_get_counter")),

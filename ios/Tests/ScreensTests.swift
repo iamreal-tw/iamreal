@@ -27,14 +27,14 @@ final class ScreensTests: XCTestCase {
 
     /// The reminder's screens on 2026-11-16 (a Monday), at noon in Taiwan,
     /// with nothing kept yet: three months from it is 2027-02-08.
-    private func reminderPages() -> (Reminders, ReminderPages) {
+    private func reminderPages(kept: KeptProofs? = nil) -> (Reminders, ReminderPages) {
         var taipei = Calendar(identifier: .gregorian)
         taipei.timeZone = TimeZone(identifier: "Asia/Taipei")!
         let noon = taipei.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 12))!
         let reminders = Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: { noon }, calendar: taipei)
         let pages = ReminderPages(ReminderPages.Dependencies(
             reminders: reminders, appCopy: appCopy, serviceName: copy("common.service_name"),
-            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }))
+            site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
         return (reminders, pages)
     }
 
@@ -78,6 +78,8 @@ final class ScreensTests: XCTestCase {
     private func placed(_ screen: Screen, _ route: Route) -> Screen {
         var placed = screen
         placed.place = route.place(of: screen.step)
+        // As the model says it, of @alice's card.
+        if route.saysPurpose(on: screen.step) { placed.underWay = ReminderScreens(appCopy: appCopy).underWay(route.intent, account: "@alice") }
         return placed
     }
 
@@ -165,21 +167,16 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The home screen in the place of step 1 (app.md, 主畫面): what is
-    /// needed, the three questions, and under the last the two ways out.
+    /// needed, the picture, the two questions, and the site's two pages.
     func testTheHomeScreenSaysWhatIsNeededAndWhereToGetACard() {
         let screen = screens.home(nil, Self.homeState())
         XCTAssertEqual(screen.texts, [
-            appCopy("home.picture_told"),
-            "在 Threads 上證明你是台灣人",
+            "在 Threads 上",
+            "證明你是台灣人",
             appCopy("home.lede"),
-            "你需要",
-            "自然人憑證的實體卡片",
-            "卡片的 PIN 碼",
             "取得我的島民證明",
-            "島民證明是什麼？",
-            appCopy("home.intro_1"),
-            appCopy("home.intro_2"),
-            "非本國國民持有的自然人憑證無法用於島民證明。",
+            "需要自然人憑證的實體卡片和 PIN 碼",
+            appCopy("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -187,8 +184,11 @@ final class ScreensTests: XCTestCase {
             "滿 18 歲，未受監護宣告，本人攜帶身分證到戶政事務所臨櫃申辦，當場拿到卡片，費用 250 元。",
             "找附近的戶政事務所",
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
+            "島民證明不是 Threads 或政府發的認證。",
+            "常見問題",
+            "隱私權說明",
         ])
-        // The way on above the questions, which can be skipped (card-proof.md, step 1).
+        // The way on above the picture and the questions, which can be skipped (card-proof.md, step 1).
         XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         guard case .question(_, let answer)? = screen.under.last else { return XCTFail("no question at the end: \(screen.under)") }
         XCTAssertEqual(Array(answer.dropFirst()), [
@@ -203,7 +203,7 @@ final class ScreensTests: XCTestCase {
     /// Step 3 says two things under the field; what who holds the card and the PIN can look up is in the FAQ (ADR-0004).
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
-            "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
+            "這一步只是查這張卡片現在對應哪個 Threads 帳號。",
             copy("app_pin.stays"),
             "上一步", "感應卡片",
         ])
@@ -236,7 +236,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在沒有對應任何帳號。",
             "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。",
+            "上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。",
             "改過 1 次，還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "下一步",
@@ -255,7 +255,7 @@ final class ScreensTests: XCTestCase {
             "更新島民證明",
             "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
-            "拿掉 @alice",
+            "停用 @alice 的島民證明",
             "取消",
         ])
         // One main button; the other two are links under it.
@@ -263,7 +263,7 @@ final class ScreensTests: XCTestCase {
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
             .small("帳號不變，把島民證明上的簽署日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
-            .action(Button(label: "拿掉 @alice", action: .withdraw)),
+            .action(Button(label: "停用 @alice 的島民證明", action: .withdraw)),
         ])
         XCTAssertEqual(screen.buttons, [])
         XCTAssertFalse(screen.blocks.contains { if case .account = $0 { return true } else { return false } }, "nothing to type")
@@ -271,11 +271,11 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證簽署：今天"))
     }
 
-    /// 拿掉 @alice of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
+    /// 停用 @alice 的島民證明 of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
     func testStepFourFromWithdrawingInTheSettings() {
         let screen = screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil)
-        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "拿掉 @alice", "取消"])
-        XCTAssertTrue(screen.texts.filter { $0 == "拿掉 @alice" }.count == 1)
+        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "停用 @alice 的島民證明", "取消"])
+        XCTAssertTrue(screen.texts.filter { $0 == "停用 @alice 的島民證明" }.count == 1)
         document.check(screen)
     }
 
@@ -379,7 +379,7 @@ final class ScreensTests: XCTestCase {
             "複製連結",
             "到 Threads 貼上",
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
-            "再看一次",
+            "播放教學",
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
             "打開 Threads",
             "上一步", "回到開頭",
@@ -432,7 +432,7 @@ final class ScreensTests: XCTestCase {
 
     /// The two points of step 5 with an account on the list; "公開之後無法刪除" in bold.
     private let points = Block.points([
-        "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+        "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
         "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
@@ -499,14 +499,15 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.blocks, [
             .title("確認"),
             .text("按下後，這張島民證明不再寫著任何帳號："),
-            .printed("拿掉 Threads 的 @alice", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            .printed("停用 @alice 的島民證明（Threads）", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .points([
+                "在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
                 "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
             readPrivacy,
         ])
-        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "停用 @alice 的島民證明"])
         document.check(screen)
     }
 
@@ -535,7 +536,7 @@ final class ScreensTests: XCTestCase {
             "島民編號", "7K2Q9FM4XD 開頭",
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
-            "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+            "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "送出前，請先閱讀隱私權說明。",
             "上一步", "送出這份帳號清單",
@@ -549,7 +550,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
         XCTAssertTrue(empty.texts.contains("公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。"))
-        XCTAssertEqual(empty.buttons.last?.label, "拿掉所有帳號")
+        XCTAssertEqual(empty.buttons.last?.label, "停用這張島民證明")
     }
 
     /// The splash screen's words are design/copy/app.md's: the lines of the
@@ -848,26 +849,25 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The home screen's button shows without scrolling, on the smallest
-    /// phone too: the picture shrinks, to nothing if it must (app.md,
-    /// 主畫面). On a larger phone the picture is there, above the button.
+    /// phone too: only the headline and a sentence are above it (app.md,
+    /// 主畫面).
     func testTheIntroductionsButtonIsOnTheFirstScreen() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         // The room under the header: an iPhone SE (1st gen.), 320 by 568, and an iPhone 17, 402 by 874, less the
         // status bar, the header and the test site's band.
-        for (width, viewport, picture) in [(CGFloat(320), CGFloat(440), false), (402, 740, true)] {
+        for (width, viewport) in [(CGFloat(320), CGFloat(440)), (402, 740)] {
             var button = CGRect.zero
             let view = ScreenView(
                 screen: screens.home(nil, Self.homeState()), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in },
-                unscrolled: true, viewport: viewport, mainButtonFrame: { button = $0 })
+                unscrolled: true, mainButtonFrame: { button = $0 })
             _ = await Self.draw(view, width: width, height: viewport)
             XCTAssertGreaterThan(button.height, 0, "\(width)")
             XCTAssertLessThanOrEqual(button.maxY, viewport, "\(width): the button below the first screen")
-            if picture { XCTAssertGreaterThan(button.minY, 500, "\(width): no picture above the words") }
         }
     }
 
     /// The settings' rows of the island proof kept: shown while one is
-    /// kept; 改成別的帳號 and 拿掉 start a card proof, the settings closed;
+    /// kept; 改成別的帳號 and 停用 start a card proof, the settings closed;
     /// forgetting deletes it and the rows go.
     func testTheSettingsChangeOrForgetTheProofKept() throws {
         let store = MemoryKeptProofStore(try Self.keptAlice())
@@ -879,7 +879,7 @@ final class ScreensTests: XCTestCase {
         var started: [Intent] = []
         pages.startCardProof = { started.append($0) }
         pages.openSettings()
-        XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
+        XCTAssertEqual(pages.settings.proof?.withdraw, "停用 @alice 的島民證明")
         pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
         pages.openSettings()
@@ -923,7 +923,8 @@ final class ScreensTests: XCTestCase {
             let drawn = await Self.draw(ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true), height: nil)
             try Self.save(try XCTUnwrap(drawn), as: name)
         }
-        let (reminders, pages) = reminderPages()
+        // An island proof kept: the settings have its rows.
+        let (reminders, pages) = reminderPages(kept: KeptProofs(store: MemoryKeptProofStore(try Self.keptAlice()), backend: nil))
         pages.openSchedule()
         let schedule = await Self.draw(ScheduleView(pages: pages, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(schedule), as: "app-reminder-2-schedule-phone")

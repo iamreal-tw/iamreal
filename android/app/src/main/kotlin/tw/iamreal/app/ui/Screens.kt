@@ -111,6 +111,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.HOME) m.gate else null
                     // Out of the count: the whole of step 6 from step 4's daily limit, or from the home screen.
+                    m.underWay?.let { UnderWayBox(r.app, it) }
                     m.place?.takeUnless { m.hangFromLimit }?.let {
                         StepBar(m.copy, it)
                         Spacer(Modifier.height(6.dp))
@@ -144,6 +145,17 @@ private fun Withdrawn(lines: List<String>) = Column(
     verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     for ((n, line) in lines.withIndex()) Body(line, strong = n == 0)
+}
+
+/** Above the steps of a card proof begun in the settings: what it is for, and that nothing has changed yet. */
+@Composable
+private fun UnderWayBox(app: Copy, underWay: UnderWay) = Column(
+    Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("under-way"),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    val switches = underWay.purpose == Purpose.Switch
+    Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to underWay.account), strong = true)
+    Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to underWay.account), colour = Colours.text)
 }
 
 /**
@@ -418,13 +430,13 @@ private fun DeclaredNow(declaredNow: String, current: List<Messages.Declared>, l
     last?.let { Small(it) }
 }
 
-/** Opened with 拿掉 @alice of the settings: what the card declares, and that one thing to do. */
+/** Opened with 停用 @alice 的島民證明 of the settings: what the card declares, and that one thing to do. */
 @Composable
 private fun WithdrawAccount(m: Model, view: Messages.WithdrawView) {
     Title(view.title)
     DeclaredNow(view.declaredNow, view.current, view.last)
     for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
-    Actions { Button(view.withdraw, Modifier.fillMaxWidth(), primary = true) { m.withdraw() } }
+    Actions { Button(view.withdraw, Modifier.fillMaxWidth().testTag("accounts-withdraw"), primary = true) { m.withdraw() } }
     Rule(Modifier.padding(top = 22.dp))
     TextButton(m.copy.say("common.cancel")) { m.cancel() }
 }
@@ -728,7 +740,7 @@ private fun HangWhole(
     val profile = profiles.firstOrNull()
     if (demo != null && profile != null) {
         val words = HangDemoWords(title, account ?: "", link, url, profile.label)
-        DemoFrame(demo, c, "hang-demo-button") { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
+        DemoFrame(demo, c, "hang-demo-button", start = c.say("app_demo.start")) { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
         // Not started yet: the first part; stopped or played out, the last frame and its line.
         val line = demoLines.getOrNull(demo.step) ?: demoLines.first()
         BasicText(
