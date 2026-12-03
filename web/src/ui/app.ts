@@ -36,11 +36,12 @@
 // account's page on the platform (window.open); step 1's question on how to
 // get a card links to a map's search for household registration offices
 // and to MOICA, for someone with no card yet (design/copy/card-proof.md,
-// step 1, why); and the link written after a stop that the cardholder
+// step 1, why); the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
-// stops.component_unreachable, to the site's page /prepare); and, under a
-// stop that is an error, stops.report to the site's feedback page, with the
-// stop's request ID after the # if it has one (reportHref), which the page
+// stops.component_unreachable, to the site's page /prepare); step 5's line
+// above its buttons (confirm.read_privacy), to the site's privacy statement
+// (card-proof.md, step 5, why); and, under a stop that is an error,
+// stops.report to the site's feedback page, with the stop's request ID after the # if it has one (reportHref), which the page
 // puts in the text and no request carries. The new tab gets the account
 // typed, a fixed address or that ID and nothing else; this page loads
 // nothing from the platform, and asks for no location.
@@ -127,6 +128,8 @@ const HELP_HREF: Record<HelpTopic, string> = { prepare: "/prepare" };
  * map finds what is near; this page asks for no location.
  */
 const FIND_OFFICE_HREF = "https://www.google.com/maps/search/?api=1&query=%E6%88%B6%E6%94%BF%E4%BA%8B%E5%8B%99%E6%89%80";
+/** confirm.read_privacy: the site's privacy statement, a page of the site made by the Worker (card-proof.md, step 5). */
+const PRIVACY_HREF = "/privacy";
 /** before.how_to_get_moica: MOICA's page on applying (who can apply, where, what to bring: card-proof.md, step 1). */
 const MOICA_HREF = "https://moica.nat.gov.tw/rac.html";
 
@@ -934,6 +937,12 @@ export function startApp(o: AppOptions): void {
         // The points; the words that no record can be deleted in bold ink (confirm.cannot_delete).
         // Each point in one element: the list item is a grid of the dot and the words.
         el("ul", { class: "facts", attrs: { "data-points": "" } }, ...view.points.map((pt) => el("li", {}, el("span", {}, say(pt))))),
+        // The one link out of this screen (card-proof.md, step 5): in a new tab, the card proof stays here.
+        el(
+          "p",
+          { class: "small", attrs: { "data-read-privacy": "" } },
+          ...parts(c.read_privacy, { privacy_statement: c.privacy_statement }).map((p) => (p.placeholder === null ? p.text : newTab(PRIVACY_HREF, { "data-privacy": "" }, p.text))),
+        ),
         message.node,
         actions(secondary(COPY.common.back, back), go),
         cancel(),

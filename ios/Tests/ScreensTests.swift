@@ -436,6 +436,9 @@ final class ScreensTests: XCTestCase {
         "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
+    /// The line above the buttons of step 5, whatever the card proof does.
+    private let readPrivacy = Block.linked("送出前，請先閱讀", Button(label: "隱私權說明", action: .openPrivacy), "。", small: true)
+
     /// With one platform, the sentence the record makes public is printed as
     /// it is, the date and the island ID under it; the first time, the button
     /// says what the cardholder gets (card-proof.md, step 5).
@@ -446,6 +449,7 @@ final class ScreensTests: XCTestCase {
             .text("按下後，會公開這一句："),
             .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             points,
+            readPrivacy,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "取得島民證明"])
         XCTAssertNotNil(screen.cancel)
@@ -459,6 +463,7 @@ final class ScreensTests: XCTestCase {
             .text("按下後，會公開這一句："),
             .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，簽署日期更新成今天"]),
             points,
+            readPrivacy,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "更新島民證明"])
         document.check(screen)
@@ -479,6 +484,7 @@ final class ScreensTests: XCTestCase {
             .printed("有人用一張自然人憑證，表示 Threads 的 @carol.tw 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .lead("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 3 次。"),
             points,
+            readPrivacy,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
         document.check(screen)
@@ -498,6 +504,7 @@ final class ScreensTests: XCTestCase {
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
                 "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
+            readPrivacy,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
         document.check(screen)
@@ -530,6 +537,7 @@ final class ScreensTests: XCTestCase {
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
             "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+            "送出前，請先閱讀隱私權說明。",
             "上一步", "送出這份帳號清單",
             "取消",
         ])
@@ -831,8 +839,8 @@ final class ScreensTests: XCTestCase {
     }
 
     /// No screen links out (docs/design/principles.md, principle 1), but
-    /// for step 1's two ways to a card: what a button opens is the card's
-    /// page, the account's, the share sheet.
+    /// for step 1's two ways to a card and step 5's privacy statement: what
+    /// a button opens is the card's page, the account's, the share sheet.
     func testNoScreenOpensAHelpPage() {
         for (name, screen) in firstDeclaration() + laterCardProofs() {
             XCTAssertFalse(screen.texts.contains("了解更多"), name)
