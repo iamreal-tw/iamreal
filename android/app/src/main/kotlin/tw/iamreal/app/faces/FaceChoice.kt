@@ -28,14 +28,26 @@ data class CardKey(val scopeString: String, val scopedId: String)
  */
 class Permit(val text: String, val card: CardKey, val until: Long)
 
-/** What choosing did: nothing was picked; the face was chosen; it was not ([FacesState.failed] says why). */
+/**
+ * What the server said the card has now: [face] (null: the one the server draws itself), its link preview of version
+ * [cardImageVersion]; [image] the preview of it, null when it has not come. For the phone to keep.
+ */
+class CardNow(val face: KeptFace?, val cardImageVersion: String?, val image: ByteArray?)
+
+/** What sending the face picked did. [card]: what the card has now, when the server said so and it is another face than before. */
 sealed class Chosen {
-    object NothingPicked : Chosen()
+    abstract val card: CardNow?
 
-    /** [code] is the card's face now, its link preview of version [cardImageVersion]; [image] the preview of it, null when none was drawn. */
-    class Face(val code: String, val cardImageVersion: String?, val image: ByteArray?) : Chosen()
+    /** There was none to send. */
+    object NothingPicked : Chosen() {
+        override val card: CardNow? get() = null
+    }
 
-    object NotChanged : Chosen()
+    /** It is the card's now. */
+    class Face(override val card: CardNow) : Chosen()
+
+    /** It is not: [FacesState.failed] says why, unless another was picked since. */
+    class NotChanged(override val card: CardNow?) : Chosen()
 }
 
 /**
@@ -54,7 +66,7 @@ sealed class Failed {
 
 /**
  * What the two screens of choosing a face show (design/copy/card-proof.md, "你的島民證明和卡面"): the list; the card's
- * face and image now; the face picked and its preview; until when there is a permit; the day's limit when the card is at
+ * face and image now; the face picked that the server does not have as the card's, and its preview; until when there is a permit; the day's limit when the card is at
  * it; why the last choosing did not change the face.
  */
 data class FacesState(
@@ -67,8 +79,12 @@ data class FacesState(
     val permitUntil: Long?,
     val limit: Int? = null,
     val failed: Failed? = null,
+    /** [picked] is only shown: there is no permit, and a card proof has to be done to choose it (用自然人憑證簽署後換上). */
+    val previewOnly: Boolean = false,
+    /** The face picked here is the card's: [image] is its preview, none while it has not come. Otherwise the phone may have the card's image. */
+    val chosen: Boolean = false,
 ) {
-    /** The image on the screen: the preview of the face picked (none when it did not come), else the card as it is. */
+    /** The image on the screen: the preview of the face picked (none while it has not come), else the card as it is. */
     val shown: ByteArray? get() = if (picked != null) pickedImage else image
 
     /** Whether a face can be chosen now, at [now], without a card proof. */
@@ -76,9 +92,11 @@ data class FacesState(
 }
 
 /**
- * Choosing a face for the card of [shortId] and [ordinal] (#736, 定了的, 19 to 23): a face picked is previewed, drawn by the
- * server (`face-preview`); it is chosen (`card-face`) only by [choose], once, and only with a [permit] that is still good.
- * Every call may block on the server: for a background thread. [state] is what the screens draw.
+ * Choosing a face for the card of [shortId] and [ordinal] (#736, 定了的, 19 to 23; #879). With a permit, a face picked is the
+ * one chosen: shown at once ([pick], [preview]), and sent on its own (`card-face`, [send]) once the cardholder stopped at
+ * it, or when they go on ([settle]). Without one, a face picked is only previewed, until a card proof is done for it.
+ * [pick] and [letGo] do not block; every other call may, on the server: for a background thread, and [send], [settle] and
+ * [chooseNow] all for the same one, so that one face is sent at a time. [state] is what the screens draw.
  */
 class FaceChoice(
     private val server: FaceServer,
@@ -91,9 +109,40 @@ class FaceChoice(
 ) {
     private var permit: Permit? = permit
 
+    /** The previews that came, by the face's code. */
+    private val previews = HashMap<String, ByteArray>()
+
+    /** A face is on its way to the server; one was sent. */
+    private var sending = false
+    private var sent = false
+
+    /**
+     * Why the last request to change the face failed, while the server has not said which face the card has since: the
+     * request may have been carried out.
+     */
+    private var unsure: Failed? = null
+
+    /** The server said, when it was asked which face the card has, that it has no such card: what the phone keeps of it is to be deleted. */
+    @Volatile
+    var gone = false
+        private set
+
+    /** The server has the face shown, and what it said of it was told: going on from here shares the right link. */
+    val settled: Boolean
+        @Synchronized get() = !pending && unsure == null
+
+    /** How many times the face picked was not chosen, for [settle]. */
+    @Volatile
+    var failures = 0
+        private set
+
     @Volatile
     var state = FacesState(face = face, image = image, permitUntil = permit?.until)
         private set
+
+    /** A face picked is not the card's yet. */
+    val pending: Boolean
+        @Synchronized get() = sending || (state.picked != null && !state.previewOnly)
 
     /** The list of faces, or that it could not be had. */
     fun list() {
@@ -102,65 +151,182 @@ class FaceChoice(
         } catch (e: ServerException) {
             null
         }
-        state = state.copy(list = list, listFailed = list == null)
+        synchronized(this) { state = state.copy(list = list, listFailed = list == null) }
     }
 
     /**
-     * [code] picked: the card previewed with it; the preview not coming, picked all the same, with no card in its place.
-     * The card's own face again is the card as it is, asked of no one.
+     * [code] picked: the one shown from now on. [chooses]: it is the one chosen, to be sent; without a permit that is still
+     * good it is not, and the screen says what changing the face takes. Not [chooses]: only previewed. The card's own face
+     * again is the card as it is, with nothing to send, unless another is on its way or the server may have another.
      */
-    fun pick(code: String) {
-        if (code == state.face?.code) {
-            state = state.copy(picked = null, pickedImage = null, failed = null)
-            return
+    @Synchronized
+    fun pick(code: String, chooses: Boolean) {
+        if (code == state.face?.code && !sending && unsure == null) {
+            state = state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false)
+        } else if (chooses && good() == null) {
+            notChosen(Failed.Expired)
+        } else {
+            state = state.copy(picked = code, pickedImage = previews[code] ?: state.image.takeIf { code == state.face?.code }, failed = null, previewOnly = !chooses)
         }
+    }
+
+    /** The card drawn with [code], asked of the server once, while it is the face shown; not coming, its place stays empty. */
+    fun preview(code: String) {
+        synchronized(this) { if (!isShown(code) || previews[code] != null) return }
         val image = try {
             server.facePreview(shortId, code)
         } catch (e: ServerException) {
-            null
+            return
         }
-        state = state.copy(picked = code, pickedImage = image, failed = null)
+        synchronized(this) {
+            previews[code] = image
+            if (state.picked == code) state = state.copy(pickedImage = image)
+            else if (state.chosen && state.face?.code == code) state = state.copy(image = image)
+        }
     }
 
-    /** The face picked let go of (上一步 of the page of faces): the card as it is, asked of no one. */
+    /** [code] is the face picked, or chosen here: the card as it was needs no preview. */
+    private fun isShown(code: String) = code == (state.picked ?: state.face?.code?.takeIf { state.chosen })
+
+    /** The face only previewed let go of (上一步 of the page of faces): the card as it is, asked of no one. One that is chosen stays. */
+    @Synchronized
     fun letGo() {
-        state = state.copy(picked = null, pickedImage = null)
+        if (state.previewOnly) state = state.copy(picked = null, pickedImage = null, previewOnly = false)
     }
 
-    /** The face picked chosen for the card, if one is picked: once. Not chosen, the card as it was, and why. */
-    fun choose(): Chosen {
-        val code = state.picked ?: return Chosen.NothingPicked
-        return attempt(code, state.pickedImage) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
+    /** The face picked sent, if there is one to send. Not chosen, the card as the server has it, and why. */
+    fun send(): Chosen {
+        val code = synchronized(this) { state.picked?.takeIf { !state.previewOnly } } ?: return Chosen.NothingPicked
+        return attempt(code) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
+    }
+
+    /**
+     * Until the server has the face shown, and has said so: [told] what the card has each time the server says another
+     * ([Chosen.card]). False when the face shown did not become the card's, since [failures] was [before].
+     */
+    fun settle(before: Int, told: (CardNow) -> Unit): Boolean {
+        while (failures == before) {
+            if (settled) return true
+            val card = if (pending) send().card else askAgain()
+            card?.let(told)
+        }
+        return false
+    }
+
+    /**
+     * Nothing to send, but the server has not said which face the card has: asked again. It does not say, or it is another
+     * than the one shown: the screen says why the last request failed, and nothing goes on with a card unseen.
+     */
+    private fun askAgain(): CardNow? {
+        val onServer = cardNow()
+        synchronized(this) {
+            val why = unsure ?: return null
+            val changed = onServer?.let(::learned)
+            if (onServer != null || gone) unsure = null
+            if ((state.picked == null || state.previewOnly) && (onServer == null || changed != null)) notChosen(why)
+            return changed
+        }
+    }
+
+    /**
+     * What the phone learned of the card after the card proof (`card-page`, ui/Model.kt, keep): [face] is the one to start
+     * from, unless one was sent since.
+     */
+    @Synchronized
+    fun startsFrom(face: KeptFace?) {
+        if (sent || face?.code == state.face?.code) return
+        state = state.copy(face = face)
+        if (state.picked != null && state.picked == face?.code) state = state.copy(picked = null, pickedImage = null, previewOnly = false)
+    }
+
+    /** The server has [onServer] as the card's: the card shown is that one. What to keep of it, when the face is another than the one known. */
+    private fun learned(onServer: CardNow): CardNow? {
+        if (onServer.face?.code == state.face?.code) return null
+        val face = onServer.face?.let { f -> state.list?.face(f.code)?.let { KeptFace(it.code, it.name, it.credit) } ?: f }
+        val image = previews[face?.code]
+        // Not the one picked: the image the phone asks for then, when there is no preview.
+        state = state.copy(face = face, image = image, chosen = face != null && face.code == state.picked)
+        return CardNow(face, onServer.cardImageVersion, image)
     }
 
     /** [code] chosen for the card now, without a preview: the face named before a card proof, right after it. Not chosen, for whatever reason, the card as it was. */
-    fun chooseNow(code: String): Chosen = attempt(code, null) { Failed.NotChanged }
+    fun chooseNow(code: String): Chosen = attempt(code) { Failed.NotChanged }
+
+    /** The permit, while it is good by the phone's clock. */
+    private fun good(): Permit? = permit?.takeIf { now() < it.until }
+
+    /** The face picked is not the card's: [why]. */
+    private fun notChosen(why: Failed) {
+        failures++
+        if (why == Failed.Expired || good() == null) permit = null
+        state = state.copy(picked = null, pickedImage = null, failed = why, previewOnly = false, permitUntil = permit?.until)
+    }
 
     /** [code] chosen with the permit; [failed] says why not, from the server's refusal (null: no permit that is still good). */
-    private fun attempt(code: String, image: ByteArray?, failed: (ServerException?) -> Failed): Chosen {
-        val p = permit?.takeIf { now() < it.until }
-        if (p == null) {
+    private fun attempt(code: String, failed: (ServerException?) -> Failed): Chosen {
+        val p = synchronized(this) {
+            val p = good()
             // Nothing is sent: a card proof gives a permit.
-            permit = null
-            state = state.copy(picked = null, pickedImage = null, failed = failed(null), permitUntil = null)
-            return Chosen.NotChanged
+            if (p == null) {
+                notChosen(failed(null))
+                return Chosen.NotChanged(null)
+            }
+            sending = true
+            sent = true
+            p
         }
-        val answer = try {
-            server.cardFace(p.card, p.text, code)
-        } catch (e: ServerException) {
-            // The server takes this permit no more: another card proof gives one.
-            if (e.code in PERMIT_GONE) permit = null
-            state = state.copy(picked = null, pickedImage = null, failed = failed(e), permitUntil = permit?.until)
-            return Chosen.NotChanged
-        }
-        val version = try {
-            JSONObject(String(answer, Charsets.UTF_8)).let { if (it.isNull("card_image_version")) null else it.getString("card_image_version") }
+        var refused: ServerException? = null
+        val onServer: CardNow? = try {
+            CardNow(KeptFace(code, "", ""), version(JSONObject(String(server.cardFace(p.card, p.text, code), Charsets.UTF_8))), null)
         } catch (e: JSONException) {
-            null
+            CardNow(KeptFace(code, "", ""), null, null)
+        } catch (e: ServerException) {
+            refused = e
+            // It may have been carried out all the same, unless the permit is the reason.
+            if (e.code in PERMIT_GONE) null else cardNow()
         }
-        val face = state.list?.face(code)?.let { KeptFace(it.code, it.name, it.credit) } ?: KeptFace(code, "", "")
-        state = state.copy(face = face, image = image ?: state.image, picked = null, pickedImage = null, failed = null)
-        return Chosen.Face(code, version, image)
+        synchronized(this) {
+            sending = false
+            if (refused != null && refused.code in PERMIT_GONE) {
+                // The server takes this permit no more: another card proof gives one.
+                permit = null
+                notChosen(failed(refused))
+                return Chosen.NotChanged(null)
+            }
+            unsure = if (onServer == null && !gone) failed(refused) else null
+            val told = onServer?.let(::learned)
+            if (onServer != null && onServer.face?.code == code) {
+                if (state.picked == code) state = state.copy(picked = null, pickedImage = null, failed = null)
+                // The face it had already: its version all the same.
+                return Chosen.Face(told ?: CardNow(state.face, onServer.cardImageVersion, previews[code] ?: state.image))
+            }
+            // Another was picked while this one was on its way: nothing to tell, and when it is the card's face, nothing to send.
+            if (state.picked == null || state.picked == code) notChosen(failed(refused))
+            else if (onServer != null && state.picked == onServer.face?.code) state = state.copy(picked = null, pickedImage = null)
+            return Chosen.NotChanged(told)
+        }
+    }
+
+    /** The card as the server has it (`card-page`); null when it does not say, or has no such card ([gone]). */
+    private fun cardNow(): CardNow? = try {
+        val c = card(JSONObject(String(server.cardPage(shortId), Charsets.UTF_8)))
+        gone = c == null
+        c?.let {
+            CardNow(if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }, version(c), null)
+        }
+    } catch (e: ServerException) {
+        gone = e.code == "proof_unknown"
+        null
+    } catch (e: JSONException) {
+        null
+    }
+
+    private fun version(o: JSONObject): String? = if (o.isNull("card_image_version")) null else o.getString("card_image_version")
+
+    /** The card of the ordinal kept, in `card-page`'s answer; with none kept, the only card. */
+    private fun card(answer: JSONObject): JSONObject? {
+        val cards = answer.getJSONArray("cards")
+        return (0 until cards.length()).map { cards.getJSONObject(it) }.let { all -> if (ordinal == null) all.singleOrNull() else all.firstOrNull { it.getLong("ordinal") == ordinal } }
     }
 
     /**
@@ -170,8 +336,7 @@ class FaceChoice(
     fun askLimit() {
         val limit = try {
             val answer = JSONObject(String(server.cardPage(shortId), Charsets.UTF_8))
-            val cards = answer.getJSONArray("cards")
-            val card = (0 until cards.length()).map { cards.getJSONObject(it) }.firstOrNull { it.getLong("ordinal") == ordinal }
+            val card = card(answer)
             val most = answer.getInt("daily_limit")
             if (card != null && card.getInt("proofs_today") >= most) most else null
         } catch (e: ServerException) {
@@ -179,7 +344,7 @@ class FaceChoice(
         } catch (e: JSONException) {
             null
         }
-        state = state.copy(limit = limit)
+        synchronized(this) { state = state.copy(limit = limit) }
     }
 
     private companion object {

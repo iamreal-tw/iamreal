@@ -20,7 +20,8 @@
 // A picture that is not in the card's proportions is cut to them about its
 // middle. Beside a picture, `<its name>.json` may say `{"ink": "dark" |
 // "light", "shade": true | false}`; without it the words are in the colour
-// that is read better on the picture, with the shade.
+// that is read better on the picture, white ones with the shade (ink words
+// have none: proof-card.ts, `shaded`).
 //
 //   /                    every candidate as a card, side by side
 //   /one?f=<file>        one candidate: the card at several sizes and with
@@ -39,7 +40,7 @@ import { pageCopyOf, smallOf } from "../src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceSmallPath } from "../src/face-list.ts";
 import { type WordBlock, cardImagePng } from "../src/pages/card-image.ts";
 import { type Html, html } from "../src/pages/html.ts";
-import { type CardWords, type PictureFace, cardFace, facePicturePath, proofCard } from "../src/pages/proof-card.ts";
+import { type CardWords, type PictureFace, cardFace, facePicturePath, proofCard, shaded } from "../src/pages/proof-card.ts";
 import { pngSize, readPng } from "../src/png-read.ts";
 import type { Pixels } from "../src/raster.ts";
 
@@ -71,7 +72,7 @@ export interface Candidate {
   readonly cut: boolean;
   /** The picture in the card's proportions. */
   readonly pixels: Pixels;
-  /** The contrast of each block of words in each colour, with the shade or without as `shade` says. */
+  /** The contrast of each block of words in each colour, white ones with the shade or without as `shade` says, ink ones without. */
   readonly contrasts: Readonly<Record<Ink, readonly BlockContrast[]>>;
   readonly ink: Ink;
   readonly shade: boolean;
@@ -194,7 +195,7 @@ function one(c: Candidate): string {
     c.file,
     html`<p><a href="/">← 比較牆</a></p>
 <h1>${c.file}</h1>
-<p class="note">${c.width} × ${c.height}${c.cut ? `，裁成卡的比例（${c.pixels.width} × ${c.pixels.height}，取中間）` : ""}。${INK_NAME[c.ink]}${c.inkChosen ? "（工作台挑的：對比比較高的那一種）" : "（旁邊的 JSON 指定的）"}，${c.shade ? "有" : "沒有"}字後面的漸層。</p>
+<p class="note">${c.width} × ${c.height}${c.cut ? `，裁成卡的比例（${c.pixels.width} × ${c.pixels.height}，取中間）` : ""}。${INK_NAME[c.ink]}${c.inkChosen ? "（工作台挑的：對比比較高的那一種）" : "（旁邊的 JSON 指定的）"}，${shaded(faceOf(c)) ? "有" : "沒有"}字後面的漸層。</p>
 <h2>卡、手機寬度、小卡</h2>
 <div class="sizes"><div class="w560">${proofCard(wordsOf(SHORT), { face })}</div><div class="phone">${proofCard(wordsOf(SHORT), { face })}</div><div class="w220">${cardFace(face)}</div><div class="w58">${cardFace(face)}</div></div>
 <h2>不同長度的帳號</h2>

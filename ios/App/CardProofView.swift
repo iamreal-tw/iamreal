@@ -151,8 +151,8 @@ struct ScreenView: View {
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                     self.block(block, first: index == 0)
                 }
-                if let expired = screen.faces?.expired {
-                    Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                if let failed = screen.faces?.failed, !failed.isEmpty {
+                    Text(failed.joined(separator: "\n")).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 28)
@@ -197,7 +197,7 @@ struct ScreenView: View {
             .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
-                if let above = faces.above {
+                if let above = faces.failed.isEmpty ? faces.above : faces.failed.joined(separator: "\n") {
                     Text(above).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
                         .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
                         .fixedSize(horizontal: false, vertical: true)

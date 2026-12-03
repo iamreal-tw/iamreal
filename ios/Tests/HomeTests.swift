@@ -61,13 +61,21 @@ final class HomeTests: XCTestCase {
             try! JSONSerialization.data(withJSONObject: ["cards": cards, "daily_limit": 3])
         }
 
+        /// What happens while `card-page` is on its way.
+        var onCardPage: () -> Void = {}
+
         func cardPage(shortID: String) async throws -> Data {
             asked.append("card-page \(shortID)")
+            onCardPage()
             return try page.get()
         }
 
+        /// What happens while `card-image` is on its way.
+        var onCardImage: () async -> Void = {}
+
         func cardImage(shortID: String, ordinal: Int) async throws -> Data {
             asked.append("card-image \(shortID) \(ordinal)")
+            await onCardImage()
             guard let image = images[ordinal] else { throw BackendFailure(code: "proof_unknown", requestID: nil) }
             return image
         }
@@ -95,6 +103,43 @@ final class HomeTests: XCTestCase {
         // The same version of the image: not asked for again.
         XCTAssertEqual(pages.asked, ["card-page 7K2Q9FM4XD"])
         XCTAssertEqual(store.proof, kept.proof)
+    }
+
+    /// The link shared right after a face was chosen has its version (#879), though the server was not asked again, or had been before.
+    func testAFaceChosenIsKeptAtOnceAndAnAnswerAskedForBeforeDoesNotUndoIt() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128)])))
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: pages)
+        let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
+        pages.onCardPage = { kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "ba9876543210", image: Data([9])) }
+        let refreshed = await kept.refresh()
+        XCTAssertEqual(refreshed, .failed)
+        XCTAssertEqual(store.proof?.face, face)
+        XCTAssertEqual(store.proof?.cardImageVersion, "ba9876543210")
+        XCTAssertEqual(store.proof?.cardImage, Data([9]))
+        // Another card's changes nothing; without its preview there is no image, not the one with the face before.
+        kept.chose(shortID: "7K2Q9FM4XD", ordinal: 7, face: face, version: "000000000000", image: nil)
+        XCTAssertEqual(store.proof?.cardImageVersion, "ba9876543210")
+        kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "000000000000", image: nil)
+        XCTAssertNil(store.proof?.cardImage)
+        XCTAssertEqual(store.proof?.cardImageVersion, "000000000000")
+    }
+
+    /// Asked twice at once: the answer of the one asked first, still waiting for its image, is not kept over the other's.
+    func testTheAnswerOfTheLaterRequestStays() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: "111111111111")])))
+        pages.images[128] = Data([9])
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: pages)
+        pages.onCardImage = {
+            pages.onCardImage = {}
+            pages.page = .success(Pages.cards([Self.card("alice", 128, version: "222222222222")]))
+            let later = await kept.refresh()
+            XCTAssertEqual(later, .kept)
+        }
+        let first = await kept.refresh()
+        XCTAssertEqual(first, .failed)
+        XCTAssertEqual(store.proof?.cardImageVersion, "222222222222")
     }
 
     func testANewVersionOfTheImageIsFetched() async {

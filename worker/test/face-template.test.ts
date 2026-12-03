@@ -139,8 +139,7 @@ test("the PSD has two parts: the guides, in a group, shown, and an empty layer t
     { name: W.ink.long, visible: false, group: false, depth: 1 },
     { name: W.white.short, visible: false, group: false, depth: 1 },
     { name: W.white.long, visible: false, group: false, depth: 1 },
-    { name: NAMES.gradient.ink, visible: true, group: false, depth: 1 },
-    { name: NAMES.gradient.white, visible: false, group: false, depth: 1 },
+    { name: NAMES.gradient, visible: false, group: false, depth: 1 },
     { name: NAMES.draw, visible: true, group: false, depth: 0 },
   ];
   assert.deepEqual(readPsd(files["face-template.psd"]!).layers, want);
@@ -221,7 +220,7 @@ test("the words and the mark are where the link preview draws them: each block i
       const overlay = readRgbaPng(files[`face-template-${ink}-${length}.png`]!);
       const opaque = (at: number): boolean => overlay.rgba[at * 4 + 3]! > 160;
       for (const [what, b] of Object.entries(blocks)) {
-        // The mark by its red card; the words by their colour (the preview's words are ink; the template's white words are on a dark gradient, its ink words on a white one).
+        // The mark by its red card; the words by their colour (the preview's words are ink; the template's white words are on a dark gradient, its ink words on nothing).
         const previewInked = (at: number): boolean => (what === "mark" ? near(preview.rgb, at, 3, TOKENS["--you"], 48) : near(preview.rgb, at, 3, TOKENS["--ink"], 64));
         const templateInked =
           what === "mark"
