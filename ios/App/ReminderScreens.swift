@@ -102,7 +102,11 @@ struct SettingsScreen: Equatable {
         /// The heading over the three rows.
         var title: String
         var switchAccount: String
+        /// Under it, the account it is now.
+        var switchAccountNow: String
         var withdraw: String
+        /// Under it, what it does.
+        var withdrawMeans: String
         var forget: String
         /// What forgetting asks before it does: the question, what it does, the two answers.
         var forgetAsk: String
@@ -186,14 +190,29 @@ struct ReminderScreens {
         day.map { appCopy("reminder.expires", ["valid_until": $0.iso]) }
     }
 
+    /// What the two card proofs begun in the settings say they are for, above their steps; nil for the others.
+    func underWay(_ intent: Intent, account: String) -> UnderWay? {
+        switch intent {
+        case .switchAccount:
+            return UnderWay(title: appCopy("settings.switch_account"), text: appCopy("settings.switch_under_way", ["account": account]))
+        case .withdraw:
+            return UnderWay(title: appCopy("settings.withdraw", ["account": account]), text: appCopy("settings.withdraw_under_way"))
+        case .get, .update, .face:
+            return nil
+        }
+    }
+
     /// `version`: of this app; `kept`: the island proof the phone keeps, if any.
     func settings(version: String, kept: KeptProof? = nil) -> SettingsScreen {
         var proof: SettingsScreen.Proof?
         if let kept {
+            let account = Platform.handle(kept.platform, kept.account)
             proof = SettingsScreen.Proof(
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
-                withdraw: appCopy("settings.withdraw", ["account": Platform.handle(kept.platform, kept.account)]),
+                switchAccountNow: appCopy("settings.switch_account_now", ["account": account]),
+                withdraw: appCopy("settings.withdraw", ["account": account]),
+                withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),
                 forgetAsk: appCopy("settings.forget_title"),
                 forgetWhat: appCopy("settings.forget_body"),

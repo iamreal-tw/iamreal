@@ -105,14 +105,14 @@ class ConfirmViewTest {
     }
 
     @Test
-    fun `the account withdrawn, the record printed, the two points of a withdrawal and the button that names it`() {
+    fun `the account withdrawn, the record printed, the points of a withdrawal and the button that names it`() {
         val view = messages.confirmView(list(row("threads", "withdraw", "alice", current = "alice")), one)
         assertEquals(copy.say("confirm.intro_withdraw_all"), view.intro)
         assertEquals(copy.say("confirm.withdrawn", "platform" to "Threads", "account" to "@alice"), view.printed!!.sentence)
         assertEquals(dated, view.printed!!.dated)
         assertNull(view.printed!!.unchanged)
         assertNull(view.linked)
-        assertEquals(withdrawn, points(view))
+        assertEquals(listOf(copy.say("confirm.withdraw_search", "account" to "@alice") to null) + withdrawn, points(view))
         assertEquals(copy.say("confirm.button_withdraw", "account" to "@alice"), view.button)
         assertNoList(view)
     }

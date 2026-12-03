@@ -18,16 +18,17 @@ internal open class DemoPlayer(val length: Double) {
     var playing by mutableStateOf(false)
         private set
 
-    /** It has played, or was stopped: it does not start by itself again. */
-    private var started = false
+    /** It has played, or was stopped: before that it is at its first frame, and after it does not start by itself again. */
+    var started by mutableStateOf(false)
+        private set
 
-    /** By itself, the first time only. */
+    /** By itself, the first time only: step 2's. Step 6's waits for its button. */
     fun playOnce() {
         if (started) return
         play()
     }
 
-    /** "再看一次": from the start. */
+    /** "播放教學", "再看一次": from the start. */
     fun play() {
         started = true
         seconds = 0.0

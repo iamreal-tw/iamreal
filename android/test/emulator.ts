@@ -37,6 +37,12 @@ export class Emulator {
   readonly #adb: string;
   #height = 0;
   #width = 0;
+  /** The last line of the log by which the system gave up the surface of the app's window ([redrawIfLost]). */
+  #lastLostLine = "";
+  /** How often the system gave up the app's window, and it was laid out again ([redrawIfLost]). */
+  lostWindows = 0;
+  /** How long having it drawn again took in all, in milliseconds. */
+  redrawMs = 0;
 
   constructor(adb: string, serial: string) {
     // Only an emulator: a phone on a cable is never given a command.
@@ -79,6 +85,80 @@ export class Emulator {
       this.#height = Number(m[2]);
     }
     return { width: this.#width, height: this.#height };
+  }
+
+  /**
+   * Has the window of `app` drawn again if the system gave its surface up, and says whether it did (#898).
+   *
+   * The emulator draws on the computer it runs on. When that is too busy, a frame of the app's waits for a buffer until it times out
+   * ("dequeueBuffer failed, error = -110"), and Android 10 takes the surface for dead at the next frame ("reserveNext failed";
+   * CanvasContext::prepareTree, libs/hwui/renderthread/CanvasContext.cpp) and draws nothing more of that window until it is laid out
+   * anew (ViewRootImpl.draw). The app runs on, but Compose lays out what is new as it draws: `uiautomator dump` then has neither what
+   * was there nor what came in its place, however long it is waited for. Only those two lines of the log, one after the other and of the
+   * app's own process, are acted on: a screen that stays empty without them is the app's, and fails the test.
+   *
+   * The screen one pixel lower and back lays the window out. The app takes the change itself (configChanges in AndroidManifest.xml):
+   * its activity is neither made again nor paused, so a tap it waits for goes on. Afterwards the app must have drawn ([#drawn]), or
+   * this throws.
+   */
+  redrawIfLost(app: string): boolean {
+    let line = this.#readLostLine(app);
+    // Not in front: looked at again once it is. By then it may have a surface again; it is laid out, and counted, all the same.
+    if (line === "" || line === this.#lastLostLine || !this.#drawState(app).resumed) return false;
+    const from = Date.now();
+    // Again if the new surface is lost as well, while the computer is still as busy.
+    for (let i = 0; i < 5 && line !== this.#lastLostLine; i++) {
+      this.#lastLostLine = line;
+      this.lostWindows++;
+      const before = this.#layOut(app);
+      for (let n = 0; n < 20 && line === this.#lastLostLine; n++) {
+        const drawn = this.#drawn(app, before);
+        // Read after the frames: a surface lost while they were counted is not one the app is drawn on.
+        line = this.#readLostLine(app);
+        if (drawn && line === this.#lastLostLine) {
+          this.redrawMs += Date.now() - from;
+          return true;
+        }
+        this.shell("sleep 0.5");
+      }
+    }
+    throw new Error(`the system gave up the window of ${app}, and it was not drawn again after it was laid out anew: ${line}`);
+  }
+
+  /** The last line of the log by which the system gave up the surface of `app` after a frame had waited too long for a buffer, "" if there is none. Not one that timed out itself (-110): the system keeps that surface. */
+  #readLostLine(app: string): string {
+    const log = this.shell(`p=$(pidof ${app}) && logcat -d -v threadtime --pid=$p -s OpenGLRenderer:W | grep -E 'dequeueBuffer failed|reserveNext failed'; true`).split("\n").map((l) => l.trim());
+    return log.findLast((l, i) => /reserveNext failed, error = (?!-110 )/.test(l) && /dequeueBuffer failed, error = -110;/.test(log[i - 1] ?? "")) ?? "";
+  }
+
+  /** Lays every window out anew: the screen one pixel lower for a second, then as it was. Returns how many frames `app` had before it was as it was. */
+  #layOut(app: string): number {
+    const sizes = this.shell("wm size");
+    const set = /Override size: (\d+)x(\d+)/.exec(sizes);
+    const now = set ?? /Physical size: (\d+)x(\d+)/.exec(sizes);
+    if (!now) throw new Error("no screen size");
+    this.shell(`wm size ${now[1]}x${Number(now[2]) - 1}; sleep 1`);
+    const frames = this.#frames(app);
+    this.shell(`wm size ${set ? `${set[1]}x${set[2]}` : "reset"}; sleep 1`);
+    return frames;
+  }
+
+  /** Whether the app is in front, and whether it has something to draw that no frame is coming for: what a window without a surface is left with. */
+  #drawState(app: string): { resumed: boolean; stuck: boolean } {
+    const dump = this.shell(`dumpsys activity ${app}`);
+    // The view's flags end in I (invalidated) and D (dirty): View.toString.
+    const invalidated = /AndroidComposeView\{\S+ \S+ \S*I\S? /.test(dump);
+    return { resumed: /mResumed=true/.test(dump), stuck: invalidated && /mTraversalScheduled=false/.test(dump) };
+  }
+
+  /** How many frames of `app` the system has drawn. */
+  #frames(app: string): number {
+    return Number(/Total frames rendered: (\d+)/.exec(this.shell(`dumpsys gfxinfo ${app}`))?.[1] ?? "0");
+  }
+
+  /** Whether what is on the screen is the app as it is now: it was drawn since it had `before` frames, and nothing is left to draw. */
+  #drawn(app: string, before: number): boolean {
+    return this.#frames(app) > before && !this.#drawState(app).stuck;
   }
 
   /** Every node on the screen that has a text, a name or a description (the system's choice of files names its files so). */

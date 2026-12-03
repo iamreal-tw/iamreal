@@ -125,7 +125,7 @@ describe("stops", () => {
     // Without the card's state there is no number to say: the code alone.
     [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
     [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再改成別的帳號，整份清單都沒有公開。請再讀一次卡片。", 4],
-    [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有對應任何帳號，沒有可以拿掉的帳號，這次沒有公開任何東西。請再讀一次卡片。", 4],
+    [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有對應任何帳號，沒有可以停用的島民證明，這次沒有公開任何東西。請再讀一次卡片。", 4],
     [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。", 2],
     [{ code: "card", card: "card_error", detail: "no_pin" }, "讀卡時發生錯誤（代碼 no_pin）。請重新插卡再試一次。", 2],
     [{ code: "username", platform: "threads" }, "帳號只能用英文小寫、數字、句點和底線，最多 30 個字。", null],
@@ -333,7 +333,7 @@ describe("your accounts (step 4)", () => {
     const v = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob", switchCount: 1 })])));
     assert.equal(v.state, "nothing");
     assert.deepEqual(leadOf(v), ["這張卡片現在沒有對應任何帳號。", "填上你的 Threads 帳號。"]);
-    assert.deepEqual(v.rows[0]!.lines.map(t), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
+    assert.deepEqual(v.rows[0]!.lines.map(t), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
       ["請預覽你的 Threads 個人檔案，避免打錯帳號。"],
@@ -351,7 +351,7 @@ describe("your accounts (step 4)", () => {
     assert.equal(text(v.last), "上次用自然人憑證簽署：12 天前");
     assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的簽署日期更新成今天。");
     assert.equal(v.switchAccount, true);
-    assert.equal(t(v.withdraw!), "拿掉 @alice");
+    assert.equal(t(v.withdraw!), "停用 @alice 的島民證明");
     assert.equal(v.editList, false);
     assert.equal(v.dailyLimit, null);
     // The last card proof today: 今天, not 0 天前.
@@ -429,13 +429,13 @@ describe("your accounts (step 4)", () => {
     assert.deepEqual(lines(declared("alice")), ["還沒有改過，還可以改 5 次。"]);
     assert.deepEqual(lines(declared("alice", { switchCount: 2 })), ["改過 2 次，還可以改 3 次。"]);
     // Withdrawn: the account withdrawn first, then the count.
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     // 3 or 4 switches: the rest of the 5, on the web too.
     assert.deepEqual(lines(declared("alice", { switchCount: 3 })), ["改過 3 次，還可以改 2 次。"]);
     assert.deepEqual(lines(declared("alice", { switchCount: 4 })), ["改過 4 次，還可以改 1 次。"]);
     // 5: used up; the row can be cleared.
     assert.deepEqual(lines(declared("alice", { switchCount: 5 })), ["已經改過 5 次，這個平台不能再改成別的帳號。", "這一列不能改成別的帳號，可以清空。"]);
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。", "已經改過 5 次，這個平台不能再改成別的帳號。", "這個平台只能填回 @bob。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "已經改過 5 次，這個平台不能再改成別的帳號。", "這個平台只能填回 @bob。"]);
   });
 
   test("a platform the device does not know: a row as the server sent it, which cannot be changed", () => {
@@ -494,9 +494,9 @@ describe("your accounts (step 4)", () => {
 
   test("step 3: by the platforms the device knows, as step 1; one names it in what the card's signature looks up", () => {
     const one = pinView();
-    assert.deepEqual([t(one.purpose), t(one.signing)], ["這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的 Threads 帳號……"]);
+    assert.deepEqual([t(one.purpose), t(one.signing)], ["這一步只是查這張卡片現在對應哪個 Threads 帳號。", "卡片確認中，接著查這張卡片現在對應的 Threads 帳號……"]);
     const more = pinView(new Set(["test-example", "threads"]));
-    assert.deepEqual([t(more.purpose), t(more.signing)], ["這一步只是查這張卡片現在對應哪些帳號，還不會公開任何東西。", "卡片確認中，接著查這張卡片現在對應的帳號……"]);
+    assert.deepEqual([t(more.purpose), t(more.signing)], ["這一步只是查這張卡片現在對應哪些帳號。", "卡片確認中，接著查這張卡片現在對應的帳號……"]);
   });
 
   test("the choice of a way, before step 1: the site's own page for a reader", () => {
@@ -526,7 +526,7 @@ describe("confirm (step 5)", () => {
   const rowsOf = (cq: Consequence) => cv(cq).rows.map((r) => [r.name, r.id, r.account, r.lines.map(t)]);
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
-    "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+    "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
     "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
   ];
   const POINTS_WITHDRAW = [
@@ -549,11 +549,11 @@ describe("confirm (step 5)", () => {
     assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })]), "Threads").button, "取得島民證明");
   });
 
-  test("the words that no record can be deleted are their own part of the first point (shown in bold)", () => {
+  test("the words that no record can be deleted are their own part of their point (shown in bold)", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })]), "Threads");
     assert.equal(v.points[0]!.values.cannot_delete, "公開之後無法刪除");
     const w = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
-    assert.equal(w.points[0]!.values.cannot_delete, "公開之後無法刪除");
+    assert.equal(w.points[1]!.values.cannot_delete, "公開之後無法刪除");
   });
 
   test("one platform, the account unchanged: 帳號不變，簽署日期更新成今天 under the sentence; 更新島民證明", () => {
@@ -578,14 +578,14 @@ describe("confirm (step 5)", () => {
     assert.equal(t(after.linked![0]!), "改了之後，任何人都看得出 @bob 和 @carol.tw 用的是同一張自然人憑證。");
   });
 
-  test("one platform, everything withdrawn: the other first sentence, the record printed, the withdrawal's points; 拿掉 @alice", () => {
+  test("one platform, everything withdrawn: the other first sentence, the record printed, the withdrawal's points; 停用 @alice 的島民證明", () => {
     const v = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
     assert.equal(v.intro, "按下後，這張島民證明不再寫著任何帳號：");
-    assert.equal(t(v.printed!.sentence), "拿掉 Threads 的 @alice");
+    assert.equal(t(v.printed!.sentence), "停用 @alice 的島民證明（Threads）");
     assert.equal(v.printed!.unchanged, false);
     assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
-    assert.deepEqual(pointsOf(v), POINTS_WITHDRAW);
-    assert.equal(v.button, "拿掉 @alice");
+    assert.deepEqual(pointsOf(v), ["在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。", ...POINTS_WITHDRAW]);
+    assert.equal(v.button, "停用 @alice 的島民證明");
   });
 
   test("more than one platform: each row with the platform's name and ID, the account, what happens; the same points", () => {
@@ -637,10 +637,10 @@ describe("confirm (step 5)", () => {
     assert.equal(v.listedTogether, true);
   });
 
-  test("more than one platform, everything withdrawn: the withdrawal's points, 拿掉所有帳號", () => {
+  test("more than one platform, everything withdrawn: the withdrawal's points, 停用這張島民證明", () => {
     const more = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })]));
     assert.equal(more.intro, "按下後，這張島民證明不再寫著任何帳號：");
-    assert.deepEqual([more.listedTogether, more.withdrawStays, more.button], [false, false, "拿掉所有帳號"]);
+    assert.deepEqual([more.listedTogether, more.withdrawStays, more.button], [false, false, "停用這張島民證明"]);
     assert.deepEqual(pointsOf(more), POINTS_WITHDRAW);
   });
 });
@@ -779,7 +779,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
     assert.equal(t(doneView(done(expected, [k("threads", "first", "alice")]), "Threads").record!), "有人用一張有效的自然人憑證，填上了這個帳號：");
     // Everything withdrawn, one platform or not: the line of a withdrawal.
     const all = [crow({ kind: "withdraw", username: "alice", current: "alice" })];
-    assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
+    assert.equal(t(doneView(done(all, [k("threads", "withdraw", "alice", 0)]), "Threads").record!), "有人用一張有效的自然人憑證，停用了這張島民證明：");
   });
 
   test("an account withdrawn, the list not empty: its link can be taken down; the withdrawn account in the record", () => {
@@ -795,7 +795,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
     const v = doneView(done(all, [k("threads", "withdraw", "alice", 0)]));
     assert.equal(v.withdrawAll, true);
     assert.deepEqual([v.card, v.shares, v.profiles], [[], [], []]);
-    assert.equal(t(v.record!), "有人用一張有效的自然人憑證，拿掉了所有帳號：");
+    assert.equal(t(v.record!), "有人用一張有效的自然人憑證，停用了這張島民證明：");
   });
 
   test("other cards declare an account of the list: one sentence for each", () => {

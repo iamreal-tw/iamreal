@@ -59,7 +59,7 @@
 // file is backend.json and HTTP.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -74,6 +74,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
 const repo = join(web, "..");
 const out = join(web, "test-output", "app");
+const warning = join(out, "warning.txt");
 const PIN = "834271";
 const DAY_MS = 24 * 3600_000;
 const TAIWAN_MS = 8 * 3600_000;
@@ -257,4 +258,6 @@ try {
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+// What the command passed with, but somebody should look at: android/test/card-proof.ts writes it.
+if (existsSync(warning)) console.log(`\n${"!".repeat(80)}\nWARNING: ${readFileSync(warning, "utf8")}\n${"!".repeat(80)}`);
 process.exit(failures === 0 ? 0 : 1);

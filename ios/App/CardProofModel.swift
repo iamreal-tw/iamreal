@@ -62,6 +62,7 @@ final class CardProofModel: ObservableObject {
             next.openedFromReminder = openedHome
             // The whole of 放到 Threads shown from the home screen, or on a day at the limit, is none of the steps.
             next.place = hangingKept || hangingFromLimit ? nil : route?.place(of: next.step)
+            next.underWay = hangingFromLimit ? nil : underWay(on: next.step)
             shown = next
         }
     }
@@ -130,7 +131,7 @@ final class CardProofModel: ObservableObject {
     private var hangingFromLimit = false
     /// "放到 Threads 個人檔案上" of the home screen: the same screen is up, for the island proof kept.
     private var hangingKept = false
-    /// The demonstration of hanging the link is playing; it has played in this card proof.
+    /// The demonstration of hanging the link is playing; it has played since its screen came up.
     private var demoPlaying = false
     private var demoPlayed = false
     /// The demonstration of step 2 is playing; it has played since the step came up.
@@ -302,6 +303,8 @@ final class CardProofModel: ObservableObject {
         case .openStore: if let page = deps.storePage { deps.open(page) }
         case .findOffice: deps.open(Self.findOffice)
         case .howToApply: deps.open(Self.moica)
+        case .openFAQ: deps.open(deps.site.appendingPathComponent("faq"))
+        case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .declare: run { await self.declare() }
         case .signAgain: run { await self.signAndSubmit() }
         case .submitAgain: run { await self.submit() }
@@ -322,7 +325,6 @@ final class CardProofModel: ObservableObject {
         case .openProof:
             if let shortID = proofShown { deps.open(proofAddress(shortID)) }
         case .openSite: deps.open(deps.site)
-        case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .openProfile(let platform):
             // The account of the record sent, or the one the card declares now (step 4 on a day at the limit).
             let kept = deps.kept?.proof.map { [CardProofFlow.Account(platform: $0.platform, username: $0.account)] }
@@ -354,8 +356,6 @@ final class CardProofModel: ObservableObject {
             guard screen.step == .accounts, let status, status.dailyLimit else { return }
             hangingFromLimit = true
             redraw()
-        // By itself only once in a card proof.
-        case .showDemo: if !demoPlayed { playDemo(true) }
         case .playDemo: playDemo(true)
         case .stopDemo: playDemo(false)
         case .snoozeReminder:
@@ -758,6 +758,7 @@ final class CardProofModel: ObservableObject {
             // Shown again by 重新放上連結, as it was the first time.
             copied = false
             demoPlaying = false
+            demoPlayed = false
             screen = accounts(status)
             return
         }
@@ -1028,6 +1029,17 @@ final class CardProofModel: ObservableObject {
         screen = accounts(status)
     }
 
+    /// What `step` says the card proof is for. The card's own account once it is read, rather than the one the phone keeps;
+    /// nothing when the card cannot do it: the day's limit, no switch left.
+    private func underWay(on step: Screen.Step) -> UnderWay? {
+        guard let route, route.saysPurpose(on: step), status?.dailyLimit != true else { return nil }
+        let threads = Platform.threads.id
+        let row = status?.rows.first { $0.platform == threads }
+        if route.intent == .switchAccount, row?.switchesLeft == 0 { return nil }
+        guard let account = status == nil ? deps.kept?.proof?.account : row?.current else { return nil }
+        return ReminderScreens(appCopy: deps.appCopy).underWay(route.intent, account: Platform.handle(threads, account))
+    }
+
     // The list ----------------------------------------------------------------------
 
     private func accounts(_ status: CardProofFlow.CardStatus, errors: [String: String] = [:], message: String? = nil) -> Screen {
@@ -1162,7 +1174,7 @@ final class CardProofModel: ObservableObject {
                 Task { await kept.refresh() }
             }
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
-            // server recorded, when that is not what step 5 said (card-proof.md, 拿掉所有帳號之後).
+            // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
                 withdrawnNote = screens.withdrawnNote(single: single)
                 if done.answer.mismatches.isEmpty {

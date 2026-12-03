@@ -116,11 +116,14 @@ internal fun Body(text: String, modifier: Modifier = Modifier, strong: Boolean =
 @Composable
 internal fun Small(text: String, modifier: Modifier = Modifier, colour: Color = Colours.mute) = BasicText(text, modifier, style = style(Type.sizeSmall, Type.leadingSmall, colour))
 
-/** A sentence that says something went wrong: where it stopped and why. */
+/**
+ * A sentence that says something went wrong: where it stopped and why. On the pale yellow, which is a card proof's; what
+ * is not one (the reminder, the feedback) gives the soft grey as its [ground] (design/DESIGN.md, "顏色").
+ */
 @Composable
-internal fun Problem(text: String, modifier: Modifier = Modifier) = BasicText(
+internal fun Problem(text: String, modifier: Modifier = Modifier, ground: Color = Colours.stop) = BasicText(
     text,
-    modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+    modifier.fillMaxWidth().background(ground, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
     style = style(Type.sizeBody, Type.leadingSmall, Colours.ink),
 )
 
@@ -240,13 +243,20 @@ internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = f
  * A demonstration and its one control (design/copy/card-proof.md, "示範"): small words in the picture's bottom right corner,
  * "停止播放" while it plays and "再看一次" otherwise, and pressing the picture does the same. Small, so that the step's own button
  * is the one that stands out. A screen reader presses the words: the picture reads as its one sentence and nothing else.
+ *
+ * `start`: the words that play it the first time, for one that does not start by itself (step 6's, "播放教學"): until then a button
+ * in the middle of its first frame, in place of the small words.
  */
 @Composable
-internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boolean = true, picture: @Composable (Modifier) -> Unit) =
+internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boolean = true, start: String? = null, picture: @Composable (Modifier) -> Unit) =
     Box(Modifier.fillMaxWidth()) {
         val toggle = { if (player.playing) player.stop() else player.play() }
         val onTap by rememberUpdatedState(toggle)
         picture(Modifier.pointerInput(enabled) { if (enabled) detectTapGestures { onTap() } })
+        if (start != null && !player.started) {
+            DemoStart(start, "$tag-start", Modifier.matchParentSize()) { player.play() }
+            return@Box
+        }
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
@@ -264,6 +274,45 @@ internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boo
             )
         }
     }
+
+/**
+ * What plays a demonstration the first time. The panel's grey over the picture, so that the buttons drawn in it are not taken for the
+ * screen's, and in the middle a button, a triangle before its words. The grey takes no press and says nothing: a press on it is the
+ * picture's, which plays too ([DemoFrame]), and a screen reader is not told of what an element that is pressed covers, so one the size
+ * of the picture would take the picture's sentence away.
+ */
+@Composable
+private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val shape = RoundedCornerShape(Type.radius)
+    Box(
+        modifier.background(Colours.soft.copy(alpha = 0.8f), RoundedCornerShape(Type.radiusPanel)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .background(if (pressed) Colours.soft else Colours.bg, shape)
+                .border(1.5.dp, Colours.ink, shape)
+                .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
+                .testTag(tag)
+                .heightIn(min = Type.buttonHeight)
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Canvas(Modifier.size(12.dp, 14.dp)) {
+                val triangle = Path().apply {
+                    lineTo(size.width, size.height / 2)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(triangle, Colours.ink)
+            }
+            BasicText(label, style = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, fontWeight = Type.weightHeading))
+        }
+    }
+}
 
 /**
  * The buttons of a step (design/DESIGN.md, "元件", 按鈕), written the way on first: side by side, it is on the right and the

@@ -380,7 +380,7 @@ describe("the page of a card", () => {
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
     wantLines(page, [...copyLines([lastLine()]), recordHeading(), ...copyLines(otherCasesLine())]);
-    notOnPage(page, ...copyLines(checkedLines()), "持卡人在那一天拿掉了");
+    notOnPage(page, ...copyLines(checkedLines()), "持卡人在那一天停用了");
   });
 
   test("a short ID of two cards: section 6, both in the order of their scoped IDs, each under as many characters as tell them apart; the line of the three other cases once", async () => {

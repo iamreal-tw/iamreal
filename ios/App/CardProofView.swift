@@ -36,16 +36,12 @@ struct ScreenView: View {
     var refresh: (() async -> Void)?
     /// The whole screen, not scrolled: for pictures of it.
     var unscrolled = false
-    /// The height the screen has for its content, when it is not scrolled: what the home screen's first part fills.
-    var viewport: CGFloat = 700
     /// Told where the home screen's main button is, in the screen's content: for tests.
     var mainButtonFrame: ((CGRect) -> Void)?
     /// Drawn again when the phone's text size changes (Theme's sizes follow it).
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
-    /// The introduction's words, button and notices: their height and width, which the picture takes what is left of.
-    @State private var introRest = CGSize.zero
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,13 +51,10 @@ struct ScreenView: View {
             if let faces = screen.faces, faces.kind == .page {
                 facesPage(faces).id(screen.page)
             } else if unscrolled {
-                content(viewport: viewport).id(screen.page)
+                content.id(screen.page)
                 Spacer(minLength: 0)
             } else {
-                GeometryReader { geometry in
-                    scroll(viewport: geometry.size.height)
-                }
-                .id(screen.page)
+                scroll.id(screen.page)
             }
         }
         .background(Theme.bg.color.ignoresSafeArea())
@@ -82,15 +75,15 @@ struct ScreenView: View {
     /// The content in a scroll view; the home screen with a kept island
     /// proof is pulled down to ask the server what it says now (#736, 定了的, 6).
     @ViewBuilder
-    private func scroll(viewport: CGFloat) -> some View {
+    private var scroll: some View {
         if case .kept = screen.home, let refresh {
             if #available(iOS 16.0, *) {
-                ScrollView { content(viewport: viewport) }.refreshable { await refresh() }
+                ScrollView { content }.refreshable { await refresh() }
             } else {
-                PullToRefresh(refresh: refresh) { content(viewport: viewport) }
+                PullToRefresh(refresh: refresh) { content }
             }
         } else {
-            ScrollView { content(viewport: viewport) }
+            ScrollView { content }
         }
     }
 
@@ -98,36 +91,23 @@ struct ScreenView: View {
     private static let contentTop: CGFloat = 24
     private static let contentBottom: CGFloat = 48
 
-    private func content(viewport: CGFloat) -> some View {
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if case .intro(let intro) = screen.home {
-                // The first screen, without scrolling: the picture takes what the words and the button leave, down
-                // to nothing on a small phone (#736, 定了的, 2). The questions under it are scrolled to.
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 0) { warningsAndNotice }.background(Self.measured)
-                    IntroPictureView(picture: intro.picture)
-                        .frame(height: introPictureHeight(viewport: viewport))
-                        .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 0) {
-                    display(intro.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 20)
-                    paragraph(intro.lead).padding(.top, 12)
-                    Text(intro.needs).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 16)
-                    ForEach(Array(intro.needed.enumerated()), id: \.offset) { _, needed in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Circle().fill(Theme.ink.color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-                            paragraph(needed)
-                        }
-                        .padding(.top, 4)
-                    }
-                    ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
-                    buttonRows
-                    }
-                    .background(Self.measured)
-                }
-                .onPreferenceChange(IntroRest.self) { introRest = $0 }
-                .frame(minHeight: max(0, viewport - Self.contentTop - 16), alignment: .top)
+                // As the site's home page on a phone: the words and the button, which are on the first screen without
+                // scrolling, then the picture, its top showing under them.
+                warningsAndNotice
+                display(intro.title.joined(separator: "\n"), Theme.sizeTitle, Theme.leadingTitle)
+                paragraph(intro.lead).padding(.top, 12)
+                ForEach(Array(screen.blocks.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
+                buttonRows
+                small(intro.need, color: Theme.text, centred: true).padding(.top, 12)
+                // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
+                IntroPictureView(picture: intro.picture)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 28)
+                    .padding(.bottom, 36)
             } else {
                 warningsAndNotice
                 // The home screen and the screens shown from it are none of the card proof's steps.
@@ -152,10 +132,7 @@ struct ScreenView: View {
                     self.block(block, first: index == 0)
                 }
                 if let failed = screen.faces?.failed, !failed.isEmpty {
-                    Text(failed.joined(separator: "\n")).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 28)
+                    StopBox(lines: failed).padding(.top, 28)
                 }
                 buttonRows
                 if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
@@ -197,7 +174,11 @@ struct ScreenView: View {
             .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
-                if let above = faces.failed.isEmpty ? faces.above : faces.failed.joined(separator: "\n") {
+                if !faces.failed.isEmpty {
+                    StopBox(lines: faces.failed)
+                } else if let above = faces.above, faces.aboveStops {
+                    StopBox(lines: [above])
+                } else if let above = faces.above {
                     Text(above).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
                         .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
                         .fixedSize(horizontal: false, vertical: true)
@@ -211,24 +192,11 @@ struct ScreenView: View {
         }
     }
 
-    /// The picture's height: what the viewport leaves under the rest of the introduction, no more than the
-    /// picture at the content's width, nor 340 points; nothing at all on a phone too small for it.
-    private func introPictureHeight(viewport: CGFloat) -> CGFloat {
-        let left = viewport - Self.contentTop - 16 - introRest.height
-        let whole = introRest.width / IntroPictureView.aspect
-        let height = min(340, whole, left)
-        return height < 60 ? 0 : height
-    }
-
-    /// Reports a part's size to IntroRest.
-    private static var measured: some View {
-        GeometryReader { place in Color.clear.preference(key: IntroRest.self, value: place.size) }
-    }
-
     @ViewBuilder
     private var warningsAndNotice: some View {
         ForEach(Array(screen.warnings.enumerated()), id: \.offset) { _, warning in self.notice(warning) }
         if let notice = screen.notice { self.notice(notice) }
+        if let underWay = screen.underWay { self.underWay(underWay) }
     }
 
     @ViewBuilder
@@ -250,7 +218,7 @@ struct ScreenView: View {
                         self.button(button, main: screen.mainButton && index == screen.buttons.count - 1)
                     }
                 }
-                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil ? 0 : 12) : 36)
+                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil && screen.faces?.failed.isEmpty != false ? 0 : 12) : 36)
                 .background(GeometryReader { place in
                     Color.clear.preference(key: MainButtonFrame.self, value: place.frame(in: .named("content")))
                 })
@@ -262,7 +230,19 @@ struct ScreenView: View {
     private var restOfContent: some View {
         Group {
             ForEach(Array(screen.under.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
-            if case .intro(let intro) = screen.home, let remind = intro.remind { HomeRowsView(rows: [remind], perform: perform) }
+            if case .intro(let intro) = screen.home {
+                if let remind = intro.remind { HomeRowsView(rows: [remind], perform: perform) }
+                small(intro.notOfficial, centred: true).padding(.top, 24)
+                HStack(spacing: 28) {
+                    ForEach(Array(intro.pages.enumerated()), id: \.offset) { _, page in
+                        SwiftUI.Button { perform(page.action) } label: {
+                            Text(page.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.text.color)
+                                .frame(minHeight: Theme.minTarget.value)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
             // The ways back, as links: to the screen before, then out of the card proof.
             ForEach(Array((screen.links + [screen.cancel].compactMap { $0 }).enumerated()), id: \.offset) { index, link in
                 SwiftUI.Button { perform(link.action) } label: {
@@ -277,7 +257,7 @@ struct ScreenView: View {
         }
     }
 
-    /// The box above the step: the note of the reminder the app was opened from.
+    /// A box above the step: the note of the reminder the app was opened from, or a warning (why the last card proof stopped, on its own ground).
     private func notice(_ notice: Notice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(notice.text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
@@ -286,6 +266,20 @@ struct ScreenView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let button = notice.button { self.button(button, main: false) }
         }
+        .padding(16)
+        .background(notice.stop ? Theme.stop.color : Theme.soft.color)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+        .padding(.bottom, 24)
+    }
+
+    /// What the card proof is for, above its steps, in the frame of the reminder's note.
+    private func underWay(_ underWay: UnderWay) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
+            small(underWay.text, color: Theme.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Theme.soft.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
@@ -320,13 +314,14 @@ struct ScreenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func small(_ text: String, color: RGB = Theme.mute) -> some View {
+    private func small(_ text: String, color: RGB = Theme.mute, centred: Bool = false) -> some View {
         Text(text)
             .font(Theme.body(Theme.sizeSmall))
             .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
             .foregroundColor(color.color)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(centred ? .center : .leading)
+            .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
     }
 
     private func display(_ text: String, _ size: Length, _ leading: Number) -> some View {
@@ -474,14 +469,7 @@ struct ScreenView: View {
             }
             .padding(.top, 28)
         case .message(let text):
-            Text(text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
-                .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.soft.color)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-                .padding(.top, 16)
+            StopBox(lines: [text]).padding(.top, 16)
         case .account(let row):
             account(row).padding(.top, 24)
         case .row(let name, let account, let lines):
@@ -519,7 +507,7 @@ struct ScreenView: View {
         case .demo(let demo):
             // Without the timeline there is no picture, and no line under it.
             if let timeline = HangTimeline.bundled {
-                demoFrame(demo.control) { HangDemoView(demo: demo, timeline: timeline, perform: perform, step: $demoStep) }
+                demoFrame(demo.control, start: !demo.played) { HangDemoView(demo: demo, timeline: timeline, perform: perform, step: $demoStep) }
                     .padding(.top, 24)
             }
         case .action(let button):
@@ -562,7 +550,10 @@ struct ScreenView: View {
     /// button is the one that stands out. VoiceOver presses the words: the
     /// picture reads as its one sentence. Neither while the control cannot
     /// be pressed (a tap is under way).
-    private func demoFrame<Picture: View>(_ control: Button, @ViewBuilder picture: () -> Picture) -> some View {
+    ///
+    /// `start`: it has not played, and does not start by itself (放到 Threads
+    /// 個人檔案's): its control is a button in the middle of its first frame.
+    private func demoFrame<Picture: View>(_ control: Button, start: Bool = false, @ViewBuilder picture: () -> Picture) -> some View {
         picture()
             // Pressing the picture: a layer over it that VoiceOver does not see, so that the picture stays its one sentence.
             .overlay {
@@ -571,15 +562,46 @@ struct ScreenView: View {
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .bottomTrailing) {
-                SwiftUI.Button { perform(control.action) } label: {
-                    Text(control.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.ink.color)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.minTarget.value)
+                if !start {
+                    SwiftUI.Button { perform(control.action) } label: {
+                        Text(control.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.ink.color)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: Theme.minTarget.value)
+                    }
+                    .disabled(!control.enabled)
+                    .opacity(control.enabled ? 1 : 0.45)
+                    .padding(4)
                 }
-                .disabled(!control.enabled)
-                .opacity(control.enabled ? 1 : 0.45)
-                .padding(4)
             }
+            .overlay {
+                if start {
+                    SwiftUI.Button { perform(control.action) } label: { Text(control.label) }
+                        .buttonStyle(Start())
+                }
+            }
+    }
+
+    /// What plays a demonstration the first time: the whole of its first
+    /// frame is pressed. The panel's grey over the picture, so that the
+    /// buttons drawn in it are not taken for the screen's, and in the
+    /// middle what looks like a button, a triangle before its words.
+    private struct Start: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 12) {
+                Image(systemName: "play.fill").font(.system(size: 14)).accessibilityHidden(true)
+                configuration.label.font(Theme.body(Theme.sizeBody, Theme.weightHeading))
+            }
+            .foregroundColor(Theme.ink.color)
+            .padding(.horizontal, 24)
+            .frame(minHeight: Theme.buttonHeight.value)
+            .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.soft.color.opacity(0.8))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+            .contentShape(Rectangle())
+        }
     }
 
     /// A button (design/DESIGN.md, the components): the main one red with
@@ -628,36 +650,30 @@ struct ScreenView: View {
 
     /// One item of a progress list: done in ink with a tick, in progress
     /// with a spinner, the rest an empty circle; its status at the end.
+    /// Under the one that stopped, why, as wide as from its words to the end.
     private func item(_ item: Item) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            Group {
-                switch item.state {
-                case .done: Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.ink.color)
-                case .working: ProgressView().scaleEffect(0.8)
-                case .pending, .halted: Circle().stroke(Theme.line.color, lineWidth: 1.5).frame(width: 18, height: 18)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 14) {
+                Group {
+                    switch item.state {
+                    case .done: Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.ink.color)
+                    case .working: ProgressView().scaleEffect(0.8)
+                    case .pending, .halted: Circle().stroke(Theme.line.color, lineWidth: 1.5).frame(width: 18, height: 18)
+                    }
                 }
-            }
-            .frame(width: 22)
-            VStack(alignment: .leading, spacing: 6) {
+                .frame(width: 22)
                 Text(item.label).font(Theme.body(Theme.sizeBody))
                     .foregroundColor(item.state == .pending ? Theme.mute.color : Theme.text.color)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(item.why.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(Theme.body(Theme.sizeKicker, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let report = item.report {
-                    SwiftUI.Button { perform(report.action) } label: {
-                        Text(report.label).font(Theme.body(Theme.sizeKicker)).underline().foregroundColor(Theme.you.color)
-                            .frame(minHeight: Theme.minTarget.value, alignment: .leading)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !item.status.isEmpty {
+                    Text(item.status)
+                        .font(Theme.body(Theme.sizeKicker, item.state == .done ? Theme.weightBody : Theme.weightHeading))
+                        .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !item.status.isEmpty {
-                Text(item.status)
-                    .font(Theme.body(Theme.sizeKicker, item.state == .done ? Theme.weightBody : Theme.weightHeading))
-                    .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
+            if !item.why.isEmpty || item.report != nil {
+                StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)
             }
         }
         .padding(.vertical, 14)
@@ -695,11 +711,37 @@ struct ScreenView: View {
                 }
             }
             ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in small(line) }
-            if let error = row.error {
-                Text(error).font(Theme.body(Theme.sizeKicker, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+            if let error = row.error { StopBox(lines: [error]) }
+        }
+    }
+}
+
+/// Why a card proof stopped, or what went wrong in it: the sentences, and
+/// 回報問題 under them where it is there, on the ground that is only theirs
+/// (design/DESIGN.md, the colors: --stop).
+struct StopBox: View {
+    let lines: [String]
+    var report: Button?
+    var perform: (Action) -> Void = { _ in }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
+                    .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let report {
+                SwiftUI.Button { perform(report.action) } label: {
+                    Text(report.label).font(Theme.body(Theme.sizeKicker)).underline().foregroundColor(Theme.you.color)
+                        .frame(minHeight: Theme.minTarget.value, alignment: .leading)
+                }
+            }
         }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.stop.color)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
     }
 }
 
@@ -781,15 +823,6 @@ enum SideBySide {
     static func places(ideal: [CGFloat], width: CGFloat, firstOnRight: Bool) -> Places? {
         guard ideal.count == 2, ideal.allSatisfy({ $0 <= half(width) }) else { return nil }
         return firstOnRight ? Places(left: 1, right: 0) : Places(left: 0, right: 1)
-    }
-}
-
-/// The sizes of the introduction's parts other than its picture, summed in height (ScreenView).
-private struct IntroRest: PreferenceKey {
-    static var defaultValue: CGSize { .zero }
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
-        let next = nextValue()
-        value = CGSize(width: max(value.width, next.width), height: value.height + next.height)
     }
 }
 

@@ -7,13 +7,12 @@ import UIKit
 /// decision of their own.
 
 /// The picture of the introduction (design/copy/app.md,
-/// 還沒有島民證明時): a sketch of a profile on Threads, the link under its
-/// bio framed in ink, and two thin ink lines from the ends of the frame down
-/// to the top corners of an island proof card under it, as wide. The card is the
-/// example of the card page's link preview (design/screens/proof-og-image.png,
-/// drawn by the server's own code), which the app carries. It fits whatever
-/// height it is given: on a small phone it shrinks, so the button stays on
-/// the first screen (#736, 定了的, 2). For VoiceOver it is one sentence.
+/// 還沒有島民證明時), as on the site's home page: a sketch of a profile on
+/// Threads, the link under its bio framed in ink, and an island proof card as
+/// wide, laid over the profile's lower edge and turned 3 degrees. The card is
+/// the example of the card page's link preview
+/// (design/screens/proof-og-image.png, drawn by the server's own code), which
+/// the app carries. For VoiceOver it is one sentence.
 struct IntroPictureView: View {
     let picture: IntroPicture
 
@@ -28,80 +27,70 @@ struct IntroPictureView: View {
     /// The example card, from the app's bundle.
     static let card: UIImage? = Bundle.main.url(forResource: "proof-og-image", withExtension: "png").flatMap { UIImage(contentsOfFile: $0.path) }
 
-    /// Of the picture's width: the profile's height, the space the lines cross, the card's height.
-    private static let profile: CGFloat = 0.5
-    private static let gap: CGFloat = 0.14
+    /// The picture is no wider than this, on a screen of any width.
+    static let maxWidth: CGFloat = 360
+    /// Of the picture's width: the sketch's title, the profile under it, how far the card lies over the profile, the card's height.
+    private static let title: CGFloat = 0.075
+    private static let profile: CGFloat = 0.56
+    private static let over: CGFloat = 0.09
     private static let cardShare: CGFloat = cardHeight / cardWidth
-    static let aspect: CGFloat = 1 / (profile + gap + cardShare)
+    static let aspect: CGFloat = 1 / (title + profile - over + cardShare)
+    /// The card's corners, of its width (design/tokens.json, --radius-card).
+    private static let corner: CGFloat = 0.042
 
     var body: some View {
         GeometryReader { geometry in
             let w = geometry.size.width
             ZStack(alignment: .topLeading) {
-                profile(width: w)
-                lines(width: w)
-                cardView(width: w).offset(y: (Self.profile + Self.gap) * w)
+                Text(picture.profile).font(.system(size: w * 0.038)).foregroundColor(Theme.mute.color).lineLimit(1)
+                profile(width: w).offset(y: Self.title * w)
+                cardView(width: w).offset(y: (Self.title + Self.profile - Self.over) * w)
             }
         }
         .aspectRatio(Self.aspect, contentMode: .fit)
+        .frame(maxWidth: Self.maxWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(picture.description)
     }
 
-    /// The link's frame in the profile, in fractions of the picture's width.
-    private static let frameTop: CGFloat = 0.34
-    private static let frameHeight: CGFloat = 0.075
-    private static let frameInset: CGFloat = 0.05
-
+    /// A grey bar for the name, the account, the avatar on the right; two grey bars for the bio; the link, framed in ink.
     private func profile(width w: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(picture.profile).font(.system(size: max(9, w * 0.032))).foregroundColor(Theme.mute.color)
-                .lineLimit(1)
-                .frame(height: w * 0.06, alignment: .topLeading)
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: w * 0.03).stroke(Theme.line.color, lineWidth: 1)
-                // A grey bar for the name, the account, the avatar on the right; two grey bars for the bio.
-                RoundedRectangle(cornerRadius: 2).fill(Theme.line.color)
-                    .frame(width: w * 0.3, height: w * 0.025).offset(x: Self.frameInset * w, y: w * 0.06)
-                Text(picture.account).font(.system(size: max(9, w * 0.034), weight: .semibold)).foregroundColor(Theme.ink.color)
-                    .lineLimit(1)
-                    .offset(x: Self.frameInset * w, y: w * 0.11)
-                Circle().fill(Theme.line.color).frame(width: w * 0.12, height: w * 0.12).offset(x: w * 0.83, y: w * 0.05)
-                RoundedRectangle(cornerRadius: 2).fill(Theme.soft.color)
-                    .frame(width: w * 0.7, height: w * 0.022).offset(x: Self.frameInset * w, y: w * 0.2)
-                RoundedRectangle(cornerRadius: 2).fill(Theme.soft.color)
-                    .frame(width: w * 0.5, height: w * 0.022).offset(x: Self.frameInset * w, y: w * 0.24)
-                // The link, framed in ink.
-                HStack(spacing: w * 0.015) {
-                    Image(systemName: "link").font(.system(size: max(8, w * 0.028)))
-                    Text(picture.link).font(.system(size: max(8, w * 0.03))).lineLimit(1).minimumScaleFactor(0.5)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: w * 0.02) {
+                    bar(w * 0.32, w * 0.034)
+                    Text(picture.account).font(.system(size: w * 0.043)).foregroundColor(Theme.ink.color).lineLimit(1)
                 }
-                .foregroundColor(Theme.ink.color)
-                .padding(.horizontal, w * 0.02)
-                .frame(width: w * (1 - 2 * Self.frameInset), height: Self.frameHeight * w, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 2).stroke(Theme.ink.color, lineWidth: 1.5))
-                .offset(x: Self.frameInset * w, y: (Self.frameTop - 0.06) * w)
+                Spacer(minLength: 0)
+                Image(systemName: "person.crop.circle.fill").resizable()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Theme.mute.color.opacity(0.55), Theme.line.color)
+                    .frame(width: w * 0.16, height: w * 0.16)
             }
-            .frame(width: w, height: (Self.profile - 0.06) * w, alignment: .topLeading)
+            bar(w * 0.78, w * 0.028).padding(.top, w * 0.034)
+            bar(w * 0.5, w * 0.028).padding(.top, w * 0.023)
+            Text(picture.link).font(.system(size: w * 0.037, weight: .bold)).foregroundColor(Theme.ink.color)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .padding(.horizontal, w * 0.028)
+                .frame(width: w * 0.78, height: w * 0.092, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.ink.color, lineWidth: 2))
+                .padding(.top, w * 0.034)
         }
+        .padding(.horizontal, w * 0.057)
+        .padding(.top, w * 0.051)
+        .frame(width: w, height: Self.profile * w, alignment: .topLeading)
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel.value).strokeBorder(Theme.line.color, lineWidth: 1))
     }
 
-    /// From the ends of the link's frame down to the card's top corners; between them the profile shows.
-    private func lines(width w: CGFloat) -> some View {
-        Path { path in
-            let bottom = (Self.frameTop + Self.frameHeight) * w
-            let top = (Self.profile + Self.gap) * w
-            path.move(to: CGPoint(x: Self.frameInset * w, y: bottom))
-            path.addLine(to: CGPoint(x: 0, y: top))
-            path.move(to: CGPoint(x: (1 - Self.frameInset) * w, y: bottom))
-            path.addLine(to: CGPoint(x: w, y: top))
-        }
-        .stroke(Theme.ink.color, lineWidth: 1)
+    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
+        Capsule().fill(Theme.line.color).frame(width: width, height: height)
     }
 
-    /// The example card, cut out of its image at the card's edges.
+    /// The example card, cut out of its image at the card's edges, with the
+    /// shadows of a card on top of something (--shadow-card-on-top).
     private func cardView(width w: CGFloat) -> some View {
         let scale = w / Self.cardWidth
+        let shape = RoundedRectangle(cornerRadius: Self.corner * w)
         return Group {
             if let card = Self.card {
                 Image(uiImage: card).resizable()
@@ -112,7 +101,12 @@ struct IntroPictureView: View {
             }
         }
         .frame(width: w, height: Self.cardShare * w, alignment: .topLeading)
-        .clipped()
+        .clipShape(shape)
+        .background(
+            shape.fill(Theme.bg.color)
+                .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
+                .shadow(color: .black.opacity(0.24), radius: 18, y: 16))
+        .rotationEffect(.degrees(-3))
     }
 }
 

@@ -30,7 +30,7 @@ final class ReminderPages: ObservableObject {
         var kept: KeptProofs?
     }
 
-    /// Starts a card proof, the settings closed: 改成別的帳號 and 拿掉 @alice, each with what it is for.
+    /// Starts a card proof, the settings closed: 把島民證明改到別的 Threads 帳號 and 停用 @alice 的島民證明, each with what it is for.
     var startCardProof: (Intent) -> Void = { _ in }
 
     /// The screens on top of the card proof, the last one showing.
@@ -63,7 +63,7 @@ final class ReminderPages: ObservableObject {
         deps.kept?.observe { [weak self] in self?.drawSettings() }
     }
 
-    /// 改成別的帳號, 拿掉 @alice: a card proof, from the settings (#736, 定了的, 8 and 11).
+    /// 改成別的帳號, 停用 @alice 的島民證明: a card proof, from the settings (#736, 定了的, 8 and 11).
     func changeKeptProof(_ intent: Intent) {
         guard deps.kept?.proof != nil else { return }
         close()

@@ -26,14 +26,33 @@ internal sealed interface Purpose {
     /** 更新島民證明: the account as it is. */
     data object Update : Purpose
 
-    /** 改成別的帳號 of the settings. */
+    /** 把島民證明改到別的 Threads 帳號 of the settings. */
     data object Switch : Purpose
 
-    /** 拿掉 @alice of the settings. */
+    /** 停用 @alice 的島民證明 of the settings. */
     data object Withdraw : Purpose
 
     /** 用自然人憑證簽署後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. */
     data class Face(val code: String) : Purpose
+}
+
+/** What a card proof begun in the settings is to change ([underWay]): its [purpose], and the [account] the card declares, as written (`@alice`). */
+internal data class UnderWay(val purpose: Purpose, val account: String)
+
+/**
+ * What [step] says above itself that this card proof is for, so that a screen every card proof has does not look like another's:
+ * from the settings until the accounts, the confirmation saying it itself. [status]: the card's, once it is read; its account is
+ * said rather than the one [kept], and nothing when the card cannot do it: no account, the day's limit, no switch left.
+ */
+internal fun underWay(step: Step, purpose: Purpose, kept: String?, status: CardProof.Status?): UnderWay? {
+    if (purpose != Purpose.Switch && purpose != Purpose.Withdraw) return null
+    if (step != Step.READ && step != Step.PIN && step != Step.ACCOUNTS) return null
+    if (status?.dailyLimit == true) return null
+    val threads = Platforms.THREADS.platform
+    val slot = status?.slots?.find { it.platform == threads }
+    if (purpose == Purpose.Switch && slot?.switchesLeft == 0) return null
+    val account = if (status == null) kept else slot?.current
+    return account?.let { UnderWay(purpose, Platforms.handle(threads, it)) }
 }
 
 /** The last screen of a card proof, by what it does to the card's list. */
