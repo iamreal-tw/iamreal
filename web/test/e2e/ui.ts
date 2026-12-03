@@ -1500,6 +1500,7 @@ async function faceAtOnce(code: string, others: string[], label: string): Promis
   try {
     const ms = await pressedToChanged(code);
     await sleep(500);
+    await screenshot("first-6-faces-thumbnail");
     const f = await faceShown();
     const blank = await page.eval<boolean>(`document.querySelector("[data-face-card]").getContext("2d").getImageData(700, 250, 250, 120).data.every((x) => x === 0)`);
     check(turnedAway === 1 && ms < 100 && !blank && f.pressed.join() === code && f.credit.startsWith(faceNamed(code).name), `${label}: the preview turned away (${turnedAway}): the card is the face pressed all the same, after ${ms} ms ${JSON.stringify(f)}`);
