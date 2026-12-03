@@ -78,7 +78,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
 | `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證簽署超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
 | `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
-| `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，全部拿掉之後（`proof-page.md` 第 5 段） | 實作版 |
+| `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，停用之後（`proof-page.md` 第 5 段） | 實作版 |
 | `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
 | `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
 | `account-desktop.png`、`account-phone.png` | `/threads/@alice`（查詢頁，有卡片宣告這個帳號） | 實作版 |
@@ -102,7 +102,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
-| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證簽署超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
+| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張，卡面是台灣百合，兩個 app 主畫面的圖裡也是這張卡；和上次用自然人憑證簽署超過三個月的（2026-08-01，卡面是程式畫的那一張）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
 
 ### 網頁的過卡流程（`/proof/`）
 
@@ -123,12 +123,12 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-5-confirm-new-desktop.png` | 第 5 步：確認，新宣告 | 實作版 |
 | `card-proof-web-5-confirm-refresh-desktop.png` | 第 5 步：確認，更新島民證明（再次過卡） | 實作版 |
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
-| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，拿掉 @帳號 | 實作版 |
+| `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，停用 @帳號 的島民證明 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
 | `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
 | `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有「放到 Threads」；點了一張卡面，卡換成那一張。卡面是測試自己的圖 | 實作版 |
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了一張 | 實作版 |
-| `card-proof-web-6-withdrawn-mismatch-desktop.png` | 全部拿掉，後端記下的和第 5 步說的不同時才有的畫面（平常直接打開島民證明頁） | 實作版 |
+| `card-proof-web-6-withdrawn-mismatch-desktop.png` | 停用島民證明，後端記下的和第 5 步說的不同時才有的畫面（平常直接打開島民證明頁） | 實作版 |
 | `card-proof-web-7-hang-desktop.png` | 第 7 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版 |
 
 ### 設計師後台
@@ -159,7 +159,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-3-pin-phone.png` | 第 3 步：輸入 PIN 碼 | 實作版（iOS） |
 | `card-proof-app-3-busy-phone.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
 | `card-proof-app-4-accounts-phone.png` | 第 4 步：你的帳號 | 實作版（Android） |
-| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「拿掉 @bob」進來，只有拿掉帳號這一個選擇 | 實作版（Android） |
+| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「停用 @bob 的島民證明」進來，只有停用這一個選擇 | 實作版（Android） |
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
 | `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
@@ -179,10 +179,10 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
 | `app-home-ask-phone.png` | 主畫面，第一次取得島民證明之後：問一次要不要提醒 | 實作版（iOS） |
 | `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
-| `app-home-withdrawn-phone.png` | 主畫面，剛拿掉所有帳號：最上面的框寫著帳號已經拿掉，以及連結也可以拿掉 | 實作版（Android） |
+| `app-home-withdrawn-phone.png` | 主畫面，剛停用島民證明：最上面的框寫著島民證明已經停用，以及連結也可以拿掉 | 實作版（Android） |
 | `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |
 | `app-reminder-4-from-notification-phone.png` | 從通知點進來的主畫面 | 實作版（iOS） |
-| `app-settings-phone.png` | 設定 | 實作版（iOS） |
+| `app-settings-phone.png` | 設定，手機記著一張島民證明 | 實作版（iOS） |
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
 | `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |
 | `app-splash-phone.png` | 啟動畫面（Android 的實作版由模擬器上的過卡測試拍，同上） | 實作版（Android） |

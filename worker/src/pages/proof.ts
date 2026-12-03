@@ -120,7 +120,7 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
       : withdrawn === null
         ? new Html("")
         : html`
-<p class="small">持卡人在那一天拿掉了 Threads 的 @${withdrawn}。</p>`
+<p class="small">持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @${withdrawn}。</p>`
   }
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">

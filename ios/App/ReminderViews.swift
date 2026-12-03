@@ -275,8 +275,8 @@ struct SettingsView: View {
                 // The island proof kept (#736, 定了的, 8): two card proofs, and forgetting it, which asks first.
                 Parts.label(proof.title).padding(.top, 28)
                 Divider().overlay(Theme.line.color)
-                chevronRow(proof.switchAccount) { pages.changeKeptProof(.switchAccount) }
-                chevronRow(proof.withdraw) { pages.changeKeptProof(.withdraw) }
+                chevronRow(proof.switchAccount, note: proof.switchAccountNow) { pages.changeKeptProof(.switchAccount) }
+                chevronRow(proof.withdraw, note: proof.withdrawMeans) { pages.changeKeptProof(.withdraw) }
                 chevronRow(proof.forget) { asking = true }
                     .alert(proof.forgetAsk, isPresented: $asking) {
                         SwiftUI.Button(proof.forgetConfirm, role: .destructive) { pages.forgetKeptProof() }
@@ -304,12 +304,19 @@ struct SettingsView: View {
         .padding(.bottom, 48)
     }
 
-    /// A row that opens something: its words, and a chevron on the right.
-    private func chevronRow(_ label: String, action: @escaping () -> Void) -> some View {
+    /// A row that opens something: its words, what they come to under them if anything, and a chevron on the right.
+    private func chevronRow(_ label: String, note: String? = nil, action: @escaping () -> Void) -> some View {
         Parts.row {
             SwiftUI.Button(action: action) {
                 HStack {
-                    Text(label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                        if let note { Text(note).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color) }
+                    }
+                    // Room over and under a row of two or three lines; one line has it from the row's height.
+                    .padding(.vertical, 10)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute.color)
                 }

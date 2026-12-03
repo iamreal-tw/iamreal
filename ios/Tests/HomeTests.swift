@@ -263,13 +263,14 @@ final class HomeTests: XCTestCase {
     func testWithoutAProofTheHomeScreenIsTheIntroduction() throws {
         let screen = screens.home(nil, state())
         guard case .intro(let intro) = screen.home else { return XCTFail("not the introduction") }
-        XCTAssertEqual(intro.title, "在 Threads 上證明你是台灣人")
-        XCTAssertEqual(intro.needed, ["自然人憑證的實體卡片", "卡片的 PIN 碼"])
+        XCTAssertEqual(intro.title, ["在 Threads 上", "證明你是台灣人"])
+        XCTAssertEqual(intro.need, "需要自然人憑證的實體卡片和 PIN 碼")
+        XCTAssertEqual(intro.pages.map(\.action), [.openFAQ, .openPrivacy])
         XCTAssertEqual(intro.picture.link, "iamreal.tw/p/7K2Q9FM4XD")
         XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         XCTAssertEqual(screen.buttons.first?.action, .start(.get))
         XCTAssertNil(screen.place)
-        XCTAssertEqual(screen.under.count, 3)
+        XCTAssertEqual(screen.under.count, 2)
         XCTAssertNotNil(screen.settings)
     }
 
@@ -277,15 +278,6 @@ final class HomeTests: XCTestCase {
         let screen = screens.home(nil, state(paused: true))
         XCTAssertEqual(screen.buttons, [])
         XCTAssertTrue(screen.texts.contains(copy("before.paused")))
-    }
-
-    /// home.md's two lines are the app's (design/copy/app.md, 主畫面, 〈兩行介紹〉).
-    func testTheTwoLinesOfTheIntroductionAreHomeMDs() throws {
-        let home = try XCTUnwrap(String(data: try Repository.data("design/copy/home.md"), encoding: .utf8))
-        let section = try XCTUnwrap(home.components(separatedBy: "## 兩行介紹").dropFirst().first)
-        let block = try XCTUnwrap(section.components(separatedBy: "```").dropFirst().first)
-        let lines = block.split(separator: "\n").map(String.init)
-        XCTAssertEqual(lines, [appCopy("home.intro_1"), appCopy("home.intro_2")])
     }
 
     func testAProofKeptIsShownWithHowLongAgo() {
@@ -343,7 +335,7 @@ final class HomeTests: XCTestCase {
     /// No island proof kept and the reminder on: its row is under the introduction; off, there is none, and nothing is asked.
     func testTheIntroductionHasTheReminderOnlyWhileItIsOn() {
         let on = screens.home(nil, state(reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))
-        XCTAssertEqual(Array(on.texts.suffix(2)), ["提醒我更新", "2027-02-08"])
+        XCTAssertEqual(Array(on.texts.suffix(5)), ["提醒我更新", "2027-02-08", appCopy("home.not_official"), "常見問題", "隱私權說明"])
         for reminder in [HomeReminder(), HomeReminder(ask: true)] {
             let off = screens.home(nil, state(reminder: reminder))
             XCTAssertFalse(off.texts.contains("提醒我更新"))
@@ -361,8 +353,10 @@ final class HomeTests: XCTestCase {
         XCTAssertNil(reminders.settings(version: "dev").proof)
         let proof = reminders.settings(version: "dev", kept: Self.alice).proof
         XCTAssertEqual(proof?.title, "這支手機記著的島民證明")
-        XCTAssertEqual(proof?.switchAccount, "改成別的帳號")
-        XCTAssertEqual(proof?.withdraw, "拿掉 @alice")
+        XCTAssertEqual(proof?.switchAccount, "把島民證明改到別的 Threads 帳號")
+        XCTAssertEqual(proof?.switchAccountNow, "現在是 @alice")
+        XCTAssertEqual(proof?.withdraw, "停用 @alice 的島民證明")
+        XCTAssertEqual(proof?.withdrawMeans, "在網站上搜尋這個帳號會找不到它，但以前的紀錄仍會公開。")
         XCTAssertEqual(proof?.forget, "讓這支手機忘記這張島民證明")
     }
 

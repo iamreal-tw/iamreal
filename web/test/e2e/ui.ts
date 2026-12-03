@@ -979,7 +979,7 @@ const lastLine = (daysAgo: number) => (daysAgo === 0 ? C.accounts.last_proof_tod
 /**
  * Step 4 with the card declaring accounts: what it declares ([name, account]; the name "" with one
  * platform), the last card proof, 更新島民證明 and the other actions: with one platform 改成別的帳號 and
- * 拿掉 @…, with more 修改帳號清單.
+ * 停用 @… 的島民證明, with more 修改帳號清單.
  */
 function checkDeclared(label: string, st: AccountsSeen, current: [string, string][], daysAgo: number): void {
   const a = C.accounts;
@@ -1031,7 +1031,7 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
     check(c.said === "" && c.linked === "", `${label}: step 5, more than one platform: no sentence printed`);
   }
   const points = empty
-    ? [fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private]
+    ? [...(single === null ? [] : [fill(f.withdraw_search, { account: want[0]![2] })]), fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private]
     : [fill(f.stays, { cannot_delete: f.cannot_delete }), f.private];
   check(JSON.stringify(c.points) === JSON.stringify(points), `${label}: step 5's points ${JSON.stringify(c.points)}`);
   check(JSON.stringify(c.heed) === JSON.stringify([f.cannot_delete]), `${label}: step 5, "${f.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
@@ -2946,7 +2946,7 @@ await tryStep("everything withdrawn, recorded otherwise than step 5 said: one sc
 // speaks of more than one: it goes by the platforms the build knows, test-example and threads;
 // the production build's step 1 is checked last.) One card, from its first declaration to
 // everything withdrawn, each by the button step 4 has for it: 下一步 with the field filled,
-// 更新島民證明, 改成別的帳號, 拿掉 @….
+// 更新島民證明, 改成別的帳號, 停用 @… 的島民證明.
 const single = await makeCard({ serial: "0a90567890abcdef1234567890abcdef" });
 /** Steps 1 to 4 with the server's table cut to Threads on its way to the page. */
 async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[] } = {}): Promise<AccountsSeen> {
@@ -3066,13 +3066,13 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
   });
 });
 
-await tryStep("Threads only: 拿掉 @yui.tw; the next day, the field again with what was withdrawn under it", async () => {
+await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the field again with what was withdrawn under it", async () => {
   const st = await toAccountsThreadsOnly();
   checkDeclared("one platform, switched today", st, [["", at("yui.tw")]], 0);
   const withdraw = fill(A.withdraw, { account: at("yui.tw") });
   await page.clickButton(withdraw);
   const button = fill(C.confirm.button_withdraw, { account: at("yui.tw") });
-  check(button === withdraw, "step 5's button is step 4's words: 拿掉 @yui.tw");
+  check(button === withdraw, "step 5's button is step 4's words: 停用 @yui.tw 的島民證明");
   checkConfirm("one platform, withdrawn", await waitConfirm(), [[THREADS, THREADS_NAME, at("yui.tw"), [K.withdraw]]], button, THREADS_NAME);
   await screenshotConfirm("single-5-confirm-withdraw");
   const submissions: Record<string, unknown>[] = [];

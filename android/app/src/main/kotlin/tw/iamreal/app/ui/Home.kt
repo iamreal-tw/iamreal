@@ -14,7 +14,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,15 +33,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -51,8 +55,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -65,19 +68,24 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import tw.iamreal.app.R
-import tw.iamreal.app.flow.Platforms
-import tw.iamreal.app.home.KeptProof
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.min
 import kotlin.math.roundToInt
+import tw.iamreal.app.R
+import tw.iamreal.app.flow.Platforms
+import tw.iamreal.app.home.KeptProof
 
 /**
  * The home screen (design/copy/app.md, "主畫面"): what the app shows after the splash, before a card
@@ -104,152 +112,152 @@ private val HOME_BOTTOM = 48.dp
 private val HOME_GAP = 14.dp
 
 /**
- * The introduction (design/copy/app.md, "還沒有島民證明時"): the picture, the headline, what is needed, 取得我的島民證明, and
- * under it the three questions. The button is on the first screen whatever its height: the picture gives up the room.
+ * The introduction (design/copy/app.md, "還沒有島民證明時"), in the order of the site's home page on a phone: the headline,
+ * 取得我的島民證明 and what is needed, which are on the first screen, then the picture, its top showing under them, the two
+ * questions, and at the end 常見問題 and 隱私權說明, which open in the browser.
  */
 @Composable
 private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable () -> Unit) {
     val a = r.app
     val c = m.copy
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val viewport = maxHeight
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = HOME_TOP, bottom = HOME_BOTTOM).testTag("home"),
-            verticalArrangement = Arrangement.spacedBy(HOME_GAP),
-        ) {
-            FirstScreen(
-                viewport - HOME_TOP - HOME_GAP,
-                above = { Column(verticalArrangement = Arrangement.spacedBy(HOME_GAP)) { top() } },
-                picture = { HomePicture(a, m.domain) },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Title(a.say("home.title"))
-                    Body(a.say("home.lede"))
-                    Subhead(a.say("home.need"), Modifier.padding(top = 4.dp))
-                    Column {
-                        Point(a.say("home.need_card"))
-                        Point(a.say("home.need_pin"))
-                    }
-                    // The maintainer stopped taking card proofs: said here, before a card is read, in place of the button (card-proof.md, step 1).
-                    if (m.paused) {
-                        Problem(c.say("before.paused"), Modifier.padding(top = 8.dp))
-                    } else {
-                        // Too many people now: above the button, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
-                        if (m.startTurnedAway) Problem(c.say("before.busy"), Modifier.padding(top = 8.dp))
-                        Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start(Purpose.Get) }
-                    }
-                }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = HOME_TOP, bottom = HOME_BOTTOM).testTag("home"),
+        verticalArrangement = Arrangement.spacedBy(HOME_GAP),
+    ) {
+        top()
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Title(a.say("home.title_1") + "\n" + a.say("home.title_2"), Modifier.testTag("home-title"))
+            Body(a.say("home.lede"))
+            // The maintainer stopped taking card proofs: said here, before a card is read, in place of the button (card-proof.md, step 1).
+            if (m.paused) {
+                Problem(c.say("before.paused"), Modifier.padding(top = 8.dp))
+            } else {
+                // Too many people now: above the button, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
+                if (m.startTurnedAway) Problem(c.say("before.busy"), Modifier.padding(top = 8.dp))
+                Button(a.say("home.get"), Modifier.fillMaxWidth().padding(top = 8.dp).testTag("home-get"), primary = true, enabled = !m.starting) { m.start(Purpose.Get) }
             }
-            Questions {
-                Question(a.say("home.what")) {
-                    Answer(a.say("home.intro_1"))
-                    Answer(a.say("home.intro_2"))
-                    Answer(a.say("home.citizens_only"))
-                }
-                BeforeQuestions(m, outside)
+            Centred(a.say("home.need"), Colours.text)
+        }
+        // Turned, the card is a little wider than the profile: it stays clear of the screen's edges.
+        Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 22.dp), contentAlignment = Alignment.TopCenter) {
+            HomePicture(a, m.domain)
+        }
+        Questions { BeforeQuestions(m, outside) }
+        remindRowWithoutProof(a, r.home)?.let { row ->
+            Column(Modifier.fillMaxWidth()) {
+                Rule()
+                HomeRowLine(row) { r.openSchedule() }
             }
-            remindRowWithoutProof(a, r.home)?.let { row ->
-                Column(Modifier.fillMaxWidth()) {
-                    Rule()
-                    HomeRowLine(row) { r.openSchedule() }
-                }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Centred(a.say("home.not_official"), Colours.mute)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
+                SitePage(a.say("settings.faq"), "home-faq") { outside.open("${m.site}/faq") }
+                SitePage(a.say("settings.privacy"), "home-privacy") { outside.open("${m.site}/privacy") }
             }
         }
     }
 }
 
-/**
- * [above], [picture] and [below] one under the other, within [height] where they can be: the picture is made smaller
- * (never larger than it is), down to nothing, so that what is under it, the button, is not pushed off the first screen.
- */
+/** A small line in the middle of the screen. */
 @Composable
-private fun FirstScreen(height: Dp, above: @Composable () -> Unit, picture: @Composable () -> Unit, below: @Composable () -> Unit) {
-    val gap = with(LocalDensity.current) { HOME_GAP.roundToPx() }
-    val budget = with(LocalDensity.current) { height.roundToPx() }
-    Layout({ above(); picture(); below() }) { (a, p, b), constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
-        val top = a.measure(loose)
-        val under = b.measure(loose)
-        val gaps = (if (top.height > 0) gap else 0) + gap
-        val room = budget - top.height - under.height - gaps
-        val pictureNatural = p.maxIntrinsicHeight(constraints.maxWidth)
-        val pictureHeight = room.coerceIn(0, pictureNatural)
-        val pic = p.measure(loose.copy(maxHeight = pictureHeight))
-        val total = top.height + pic.height + under.height + gaps
-        layout(constraints.maxWidth, total) {
-            var y = 0
-            top.place(0, y)
-            if (top.height > 0) y += top.height + gap
-            pic.place((constraints.maxWidth - pic.width) / 2, y)
-            y += pic.height + gap
-            under.place(0, y)
-        }
-    }
+private fun Centred(text: String, colour: Color) = BasicText(
+    text,
+    Modifier.fillMaxWidth(),
+    style = TextStyle(color = colour, fontSize = Type.sizeSmall, lineHeight = Type.leadingSmall, textAlign = TextAlign.Center),
+)
+
+/** A link to a page of the site, at the end of the introduction. */
+@Composable
+private fun SitePage(text: String, tag: String, onClick: () -> Unit) = Box(
+    Modifier.clickable(role = Role.Button, onClick = onClick).defaultMinSize(minHeight = Type.minTarget).testTag(tag),
+    contentAlignment = Alignment.Center,
+) {
+    BasicText(text, style = TextStyle(color = Colours.text, fontSize = Type.sizeSmall, textDecoration = TextDecoration.Underline))
 }
 
-/** The width the home screen's picture is drawn at, and made smaller from. */
-private val PICTURE_WIDTH = 320.dp
+/** The width the home screen's picture is drawn at: no wider on a wide screen, made smaller as a whole on a narrow one. */
+private val PICTURE_WIDTH = 350.dp
 
 /** The card of the link preview, within its 1200 by 630 image: where its corners are (proof-page.md, section 7). */
-private val CARD_IN_IMAGE = Rect(158f / 1200, 36f / 630, 1042f / 1200, 594f / 630)
+private val CARD_IN_IMAGE = Rect(158f, 36f, 1042f, 594f)
 
 /**
- * The home screen's picture (design/copy/app.md, "還沒有島民證明時"): a Threads profile drawn as an example, the link
- * under its bio framed in ink, and two thin lines from the frame's ends down to the card's top corners. The card is the
- * example the server draws (raw/home_card.png). A screen reader is told one sentence for all of it.
+ * The home screen's picture (design/copy/app.md, "還沒有島民證明時"), as on the site's home page: a Threads profile drawn as
+ * an example, the link under its bio framed in ink, and an island proof card as wide, laid over the profile's lower edge
+ * and turned 3 degrees. The card is the example the server draws (raw/home_card.png). A screen reader is told one
+ * sentence for all of it.
  */
 @Composable
 private fun HomePicture(a: Copy, domain: String) {
     // From raw/, where the build puts it byte for byte (README.md, "內建的檔案"), not from drawable/.
     val resources = LocalContext.current.resources
     val card = remember(resources) { resources.openRawResource(R.raw.home_card).use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
-    // Where the link's frame and the card's image are, in the picture: the two lines join them.
-    var whole by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var frame by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var image by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Scaled(PICTURE_WIDTH, Modifier.clearAndSetSemantics { contentDescription = a.say("home.picture_told"); testTag = "home-picture" }) {
-        Column(
-            Modifier.onGloballyPositioned { whole = it }.drawWithContent {
-                drawContent()
-                val w = whole?.takeIf { it.isAttached } ?: return@drawWithContent
-                val f = frame?.takeIf { it.isAttached }?.let { w.localBoundingBoxOf(it) } ?: return@drawWithContent
-                val i = image?.takeIf { it.isAttached }?.let { w.localBoundingBoxOf(it) } ?: return@drawWithContent
-                val left = Offset(i.left + i.width * CARD_IN_IMAGE.left, i.top + i.height * CARD_IN_IMAGE.top)
-                val right = Offset(i.left + i.width * CARD_IN_IMAGE.right, left.y)
-                drawLine(Colours.ink, f.bottomLeft, left, 1.dp.toPx())
-                drawLine(Colours.ink, f.bottomRight, right, 1.dp.toPx())
-            },
-        ) {
-            BasicText(a.say("home.picture_title"), Modifier.padding(bottom = 6.dp), style = TextStyle(color = Colours.mute, fontSize = 12.sp))
-            Column(
-                Modifier.fillMaxWidth().border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(36.dp).background(Colours.dot, CircleShape))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Bar(90.dp)
-                        BasicText(a.say("home.picture_account"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
+        Column {
+            PictureText(a.say("home.picture_title"), 13.dp, Colours.mute, Modifier.padding(bottom = 6.dp))
+            Column(Modifier.fillMaxWidth().border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 48.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Bar(112.dp)
+                        PictureText(a.say("home.picture_account"), 15.dp, Colours.ink)
                     }
+                    Avatar()
                 }
-                Bar(240.dp)
-                Bar(170.dp)
-                BasicText(
+                Spacer(Modifier.height(12.dp))
+                Bar(272.dp)
+                Spacer(Modifier.height(8.dp))
+                Bar(174.dp)
+                PictureText(
                     a.say("home.picture_link", "domain" to domain),
-                    Modifier.border(1.5.dp, Colours.ink, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .onGloballyPositioned { frame = it },
-                    style = TextStyle(color = Colours.ink, fontSize = 13.sp, fontFamily = Type.mono),
+                    13.dp,
+                    Colours.ink,
+                    Modifier.padding(top = 12.dp).width(272.dp).border(2.dp, Colours.ink, RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 7.dp),
+                    Type.weightHeading,
                 )
             }
-            Spacer(Modifier.height(28.dp))
-            Image(card, null, Modifier.fillMaxWidth().aspectRatio(1200f / 630).onGloballyPositioned { image = it })
+            ExampleCard(card)
         }
     }
 }
 
+/** The card, [PICTURE_WIDTH] wide, cut out of its image at its edges, over the profile's lower 30 dp. */
+@Composable
+private fun ExampleCard(card: ImageBitmap) {
+    val shape = RoundedCornerShape(PICTURE_WIDTH * 0.042f)
+    Canvas(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val over = 30.dp.roundToPx()
+            layout(placeable.width, placeable.height - over) { placeable.place(0, -over) }
+        }.fillMaxWidth().aspectRatio(CARD_IN_IMAGE.width / CARD_IN_IMAGE.height).rotate(-3f).shadow(14.dp, shape).background(Colours.bg, shape),
+    ) {
+        drawImage(
+            card,
+            srcOffset = IntOffset(CARD_IN_IMAGE.left.roundToInt(), CARD_IN_IMAGE.top.roundToInt()),
+            srcSize = IntSize(CARD_IN_IMAGE.width.roundToInt(), CARD_IN_IMAGE.height.roundToInt()),
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            filterQuality = FilterQuality.High,
+        )
+    }
+}
+
+/** Words of the picture: part of a drawing, they keep their size whatever the system's font size is. */
+@Composable
+private fun PictureText(text: String, size: Dp, colour: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Normal) =
+    BasicText(text, modifier, style = TextStyle(color = colour, fontSize = with(LocalDensity.current) { size.toSp() }, fontWeight = weight), maxLines = 1)
+
+/** The example profile's picture: nobody's. */
+@Composable
+private fun Avatar() = Canvas(Modifier.size(56.dp).clip(CircleShape).background(Colours.line)) {
+    val w = size.width
+    drawCircle(Colours.dot, 0.145f * w, Offset(0.5f * w, 0.39f * w))
+    drawOval(Colours.dot, Offset(0.14f * w, 0.66f * w), Size(0.72f * w, 0.5f * w))
+}
+
 /** A grey bar of the example profile: a line of text not written out. */
 @Composable
-private fun Bar(width: Dp) = Box(Modifier.width(width).height(10.dp).background(Colours.dot, RoundedCornerShape(5.dp)))
+private fun Bar(width: Dp) = Box(Modifier.width(width).height(10.dp).background(Colours.line, RoundedCornerShape(5.dp)))
 
 /**
  * [content] drawn [width] wide, and made smaller as a whole, never larger, to fit what it is given: its words keep

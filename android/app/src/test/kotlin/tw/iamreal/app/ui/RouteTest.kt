@@ -77,6 +77,23 @@ class RouteTest {
         assertEquals(listOf(5 to 6, 6 to 6), listOf(Step.FACES, Step.HANG).map { at(it, Purpose.Update, throughAccounts = false, ending = Ending.HANG) })
     }
 
+    /** Above the steps until the confirmation, only for what is begun in the settings (design/copy/app.md, "設定"). */
+    @Test
+    fun `a card proof begun in the settings says what it is for until the confirmation`() {
+        for (purpose in listOf(Purpose.Switch, Purpose.Withdraw)) {
+            for (step in listOf(Step.READ, Step.PIN)) assertEquals(UnderWay(purpose, "@alice"), underWay(step, purpose, "alice", null))
+            // The card's own account once it is read, whatever the phone keeps.
+            assertEquals(UnderWay(purpose, "@bob"), underWay(Step.ACCOUNTS, purpose, "alice", status("bob")))
+            assertNull(underWay(Step.ACCOUNTS, purpose, "alice", status(null)))
+            assertNull(underWay(Step.ACCOUNTS, purpose, "alice", status("alice", dailyLimit = true)))
+            for (step in listOf(Step.HOME, Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(underWay(step, purpose, "alice", status("alice")))
+        }
+        // All 5 changes used: the card cannot be changed to another account, and can still be withdrawn.
+        assertNull(underWay(Step.ACCOUNTS, Purpose.Switch, "alice", status("alice", switchesLeft = 0)))
+        assertEquals(UnderWay(Purpose.Withdraw, "@alice"), underWay(Step.ACCOUNTS, Purpose.Withdraw, "alice", status("alice", switchesLeft = 0)))
+        for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(underWay(Step.READ, purpose, "alice", null))
+    }
+
     @Test
     fun `updated or withdrawn from the three choices, the count says what is left`() {
         assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Get, ending = Ending.FACES) })

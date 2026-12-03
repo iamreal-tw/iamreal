@@ -3,8 +3,8 @@ import XCTest
 @testable import IamrealApp
 
 /// design/copy/card-proof.md, against which a screen's sentences are held;
-/// with app.md and the home page's two lines (home.md, 兩行介紹), whose
-/// sentences the home screen in the place of step 1 has (app.md, 主畫面).
+/// with app.md and home.md, whose sentences the home screen in the place of
+/// step 1 has (app.md, 主畫面).
 struct CopyDocument {
     let text: String
 
@@ -35,6 +35,7 @@ struct CopyDocument {
         ]
         // An account: as it is, or the document's example in that sentence (`@alice`, `@bob`, `@carol.tw`), each account
         // of a sentence that names more than one (改了之後，任何人都看得出 @alice 和 @carol.tw……) by an example of its own.
+        // Or app.json's placeholder, which app.md writes as it is (停用 {account} 的島民證明).
         let candidates = dated.flatMap { sentence in [sentence] + Self.examples(sentence) }
         return candidates.contains { candidate in
             let pattern = NSRegularExpression.escapedPattern(for: candidate).replacingOccurrences(of: #"\d+"#, with: #"\\d+"#, options: .regularExpression)
@@ -49,7 +50,7 @@ struct CopyDocument {
         // From the last account back: the ranges before it stay where they were.
         var made = [sentence]
         for range in ranges.reversed() {
-            made = made.flatMap { partial in ["@alice", "@bob", "@carol.tw"].map { (partial as NSString).replacingCharacters(in: range, with: $0) } }
+            made = made.flatMap { partial in ["@alice", "@bob", "@carol.tw", "{account}"].map { (partial as NSString).replacingCharacters(in: range, with: $0) } }
         }
         return ranges.isEmpty ? [] : made
     }
