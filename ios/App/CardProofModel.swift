@@ -937,15 +937,15 @@ final class CardProofModel: ObservableObject {
 
     private func confirmCardOnce() async {
         guard let flow else { return }
-        // While the field is shut, what it holds is no PIN: the one typed before is kept for this tap.
-        if !screen.takesPIN { pinText = "" }
-        // The tap is made again: the PIN typed before is still here. One typed since takes its place.
+        // What goes to the card is what the field holds, and nothing when it is empty. While the field is shut the tap is made
+        // again, with the PIN typed for it; what came into the field since is no PIN.
+        let before = screen
         let pin: PIN
-        if let kept = self.pin, pinText.isEmpty {
+        if let kept = self.pin, !before.takesPIN {
             pin = kept
         } else {
             self.pin?.clear()
-            pin = PIN(pinText)
+            pin = PIN(before.takesPIN ? pinText : "")
         }
         self.pin = nil
         pinText = ""
@@ -982,9 +982,16 @@ final class CardProofModel: ObservableObject {
                 // The flow dropped the PIN: it is typed again.
                 screen = screens.pin(name: name, state: .waiting(why.first), stop: stop)
             case .card(.cancelled):
-                // The panel was closed: the screen as before the button, no reason; the PIN is still here.
-                self.pin = pin
-                screen = screens.pin(name: name, state: .waiting(nil))
+                // The panel was closed: the screen as before the button, no reason; the PIN is still here. Back in its field where
+                // that is open, so that what goes to the card next is what the field holds.
+                if before.takesPIN {
+                    pinText = pin.text
+                    pin.clear()
+                    screen = screens.pin(name: name, state: .waiting(nil))
+                } else {
+                    self.pin = pin
+                    screen = before
+                }
             case .card(.otherCard), .card(.noTap), .card(.dropped):
                 self.pin = pin
                 screen = screens.pin(name: name, state: .tapAgain(why.first ?? ""))

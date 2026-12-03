@@ -1335,19 +1335,22 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(countsSent.contains { $0["reason"] == "pin_maybe_received" })
     }
 
-    /// The card accepted the PIN and left, and the panel of the next tap was closed: 感應卡片 is there again, with the field. A PIN typed there takes
-    /// the place of the one the card accepted, and nothing is known of it: when the card leaves while it goes to it, it is dropped and typed again.
+    /// The card accepted the PIN and left, and the cardholder went 上一步 and read the card again. Nothing is known of the PIN typed then: when the
+    /// card leaves while it goes to it, it is dropped and typed again.
     func testAPINTypedAfterTheOneTheCardAcceptedIsNotSentAgainByItself() async throws {
         try await onTheLastDay()
         let model = makeModel()
         try await press("取得我的島民證明", in: model)
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
-        card.nextTapsFail = [.dropped(.accepted), .cancelled, .dropped(.sent)]
+        card.nextTapsFail = [.dropped(.accepted)]
         model.pinText = backend.pin
         try await press("感應卡片", in: model)
-        try await press("再感應一次", in: model)
+        try await press("上一步", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+        card.nextTapsFail = [.dropped(.sent)]
         model.pinText = "654321"
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .pin)
@@ -1528,16 +1531,63 @@ final class CardProofTests: XCTestCase {
             XCTAssertTrue(model.holdsPIN, "the PIN is kept for the tap to be made again")
             XCTAssertEqual(model.pinText, "", "and not in the field")
         }
-        // The panel closed: no reason, the screen as before the button; "感應卡片" taps again with the PIN kept.
+        // The panel closed: the screen as before the button, the PIN kept and its field shut.
+        let before = model.screen
         card.nextTapsFail = [.cancelled]
         try await press("再感應一次", in: model)
-        XCTAssertEqual(model.screen.step, .pin)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
-        XCTAssertFalse(model.screen.blocks.contains { if case .message = $0 { return true } else { return false } }, "no reason")
+        XCTAssertEqual(model.screen, before)
         XCTAssertTrue(model.holdsPIN)
-        try await press("感應卡片", in: model)
+        try await press("再感應一次", in: model)
         XCTAssertEqual(model.screen.step, .accounts, "the same tap again, with the PIN that was in memory")
         XCTAssertEqual(card.pinsReceived, 1, "the PIN went to the card once")
+    }
+
+    /// The panel of the first try closed: no reason, the screen as before the button, the PIN in its field. What goes to the
+    /// card is what the field holds: deleted there, the PIN goes to no card.
+    func testThePanelClosedLeavesThePINInItsField() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await press("取得我的島民證明", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        model.pinText = backend.pin
+        for _ in 1...2 {
+            card.nextTapsFail = [.cancelled]
+            try await press("感應卡片", in: model)
+            XCTAssertEqual(model.screen.step, .pin)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+            XCTAssertFalse(model.screen.blocks.contains { if case .message = $0 { return true } else { return false } }, "no reason")
+            XCTAssertEqual(model.pinText, backend.pin, "in the field, as before the button")
+        }
+        let taps = card.taps.count
+        model.pinText = ""
+        XCTAssertFalse(model.holdsPIN, "deleted in the field, it is nowhere")
+        try await press("感應卡片", in: model)
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("app_pin.need_pin")), "\(model.screen.texts)")
+        XCTAssertEqual(card.taps.count, taps, "no panel")
+        XCTAssertEqual(card.pinsReceived, 0)
+        model.pinText = backend.pin
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .accounts)
+    }
+
+    /// The panel closed gives a PIN no more time: its five minutes are still those from its first character.
+    func testAPINBackInItsFieldHasTheTimeItHad() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await press("取得我的島民證明", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        model.pinText = backend.pin
+        now = now.addingTimeInterval(4 * 60)
+        card.nextTapsFail = [.cancelled]
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.pinText, backend.pin)
+        now = now.addingTimeInterval(61)
+        model.cameBack()
+        XCTAssertEqual(model.screen.step, .home)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(card.pinsReceived, 0)
     }
 
     /// 再感應一次 sends the PIN typed for the tap, and no other: not what came into the field while the app waited for the
