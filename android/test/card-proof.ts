@@ -2722,12 +2722,29 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
-  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
-  // shorter, can be above the screen.
+  // Scrolled until the button is the first of the home screen still in sight: what is said in its place is shorter, and was above
+  // the screen (#929). The screen goes back to where all of it is.
   toTop();
-  press(app("notification.snooze"));
+  {
+    const bar = visible().find((n) => n.text === app("settings.open"))!.bottom;
+    const button = find((n) => n.text === app("notification.snooze"), "一週後再提醒我 on the home screen");
+    emulator.scrollBy(button.top - bar - 40);
+    const nodes = visible();
+    const now = nodes.find((n) => n.text === app("notification.snooze"));
+    check(now !== undefined && !nodes.some((n) => n.text === app("from_notification.note") && n.top > bar), "scrolled: 一週後再提醒我 is still on the screen, the beginning of the note is not");
+    emulator.tap(now!);
+  }
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
+  await sleep(1_000);
+  shot("from-notification-snoozed");
+  {
+    const nodes = visible();
+    const bar = nodes.find((n) => n.text === app("settings.open"))!.bottom;
+    const said = nodes.find((n) => n.text === snoozed);
+    const box = nodes.find((n) => n.id === "from-reminder");
+    check(said !== undefined && box !== undefined && box.top >= bar && said.top > box.top && Math.abs(said.top - box.top - (box.bottom - said.bottom)) <= 2, `一週後再提醒我 pressed on a screen scrolled down: the whole sentence is on it, as much of the box above it as under it (the bar ends at ${bar}, the box is ${box?.top} to ${box?.bottom}, the sentence ${said?.top} to ${said?.bottom})`);
+  }
   check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on the home screen: the reminder is 7 days on (${storedDay()})`);
 
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.

@@ -17,23 +17,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
@@ -280,21 +286,39 @@ internal class ReminderModel(
     fun at(day: LocalDate, time: LocalTime): String = words.day(day) + words.time(time)
 }
 
-/** Above the home screen, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). */
+/**
+ * Above the home screen, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). Pressed, its
+ * button goes and the box gets shorter, which would leave what it says then above a screen scrolled down to the button: it is
+ * brought into sight, and a screen that shows all of it does not move. One text, which changes: a screen reader is told it.
+ */
 @Composable
 internal fun FromReminder(r: ReminderModel) {
     if (!r.fromNotification) return
     val snoozed = r.snoozed
     if (snoozed == null && r.plan == null) return
+    val box = remember { BringIntoViewRequester() }
+    var pressed by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed) {
+        if (!pressed) return@LaunchedEffect
+        // Once the box has been laid out without its button.
+        withFrameNanos {}
+        box.bringIntoView()
+        pressed = false
+    }
     Column(
-        Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("from-reminder"),
+        Modifier.fillMaxWidth().bringIntoViewRequester(box).background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("from-reminder"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (snoozed != null) {
-            BasicText(r.app.say("from_notification.snoozed", "day" to r.words.day(snoozed.day), "time" to r.words.time(snoozed.time)), style = TextStyle(color = Colours.ink, fontSize = 15.sp, lineHeight = 1.75.em))
-        } else {
-            BasicText(r.app.say("from_notification.note"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, lineHeight = 1.75.em))
-            Button(r.app.say("notification.snooze"), Modifier.fillMaxWidth(), height = 44.dp) { r.snooze() }
+        BasicText(
+            if (snoozed == null) r.app.say("from_notification.note") else r.app.say("from_notification.snoozed", "day" to r.words.day(snoozed.day), "time" to r.words.time(snoozed.time)),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = TextStyle(color = Colours.ink, fontSize = 15.sp, lineHeight = 1.75.em),
+        )
+        if (snoozed == null) {
+            Button(r.app.say("notification.snooze"), Modifier.fillMaxWidth(), height = 44.dp) {
+                r.snooze()
+                pressed = true
+            }
         }
     }
 }

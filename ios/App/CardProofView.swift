@@ -42,6 +42,9 @@ struct ScreenView: View {
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
+    /// The sentence of a box that VoiceOver is moved to: the reminder's note once its button, which it was on, is gone.
+    @AccessibilityFocusState private var told: String?
+    private static let noticeID = "notice"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,7 +57,15 @@ struct ScreenView: View {
                 content.id(screen.page)
                 Spacer(minLength: 0)
             } else {
-                scroll.id(screen.page)
+                // The reminder's note gets shorter as its button goes, which would leave what it says then above a screen
+                // scrolled down to the button: it is brought into sight, and a screen that shows all of it does not move.
+                ScrollViewReader { place in
+                    scroll.id(screen.page).onChange(of: screen.notice) { [before = screen.notice] notice in
+                        guard let notice, notice.button == nil, before?.button != nil else { return }
+                        place.scrollTo(Self.noticeID)
+                        told = notice.text
+                    }
+                }
             }
         }
         .background(Theme.bg.color.ignoresSafeArea())
@@ -195,7 +206,7 @@ struct ScreenView: View {
     @ViewBuilder
     private var warningsAndNotice: some View {
         ForEach(Array(screen.warnings.enumerated()), id: \.offset) { _, warning in self.notice(warning) }
-        if let notice = screen.notice { self.notice(notice) }
+        if let notice = screen.notice { self.notice(notice).id(Self.noticeID) }
         if let underWay = screen.underWay { self.underWay(underWay) }
     }
 
@@ -264,6 +275,7 @@ struct ScreenView: View {
                 .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityFocused($told, equals: notice.text)
             if let button = notice.button { self.button(button, main: false) }
         }
         .padding(16)

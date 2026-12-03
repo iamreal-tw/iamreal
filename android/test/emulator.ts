@@ -269,6 +269,13 @@ export class Emulator {
     this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.3)} ${width >> 1} ${Math.round(height * 0.7)} 300`);
   }
 
+  /** Moves what is on the screen up by `pixels`, and no further: slow enough that it does not go on by itself. */
+  scrollBy(pixels: number): void {
+    const { width, height } = this.size();
+    const from = Math.round(height * 0.8);
+    this.shell(`input swipe ${width >> 1} ${from} ${width >> 1} ${from - Math.round(pixels)} 2000`);
+  }
+
   /** Types into the field that has the focus. Letters, digits, `.` and `_` only. */
   type(text: string): void {
     if (!/^[A-Za-z0-9._@]+$/.test(text)) throw new Error("not typed: only letters, digits, ., _ and @");

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import IamrealApp
 
@@ -293,6 +294,47 @@ final class ReminderTests: XCTestCase {
         await model.snoozeReminder()
         XCTAssertEqual(model.screen.notice, Notice(text: "會在 2026-11-27（星期五）晚上 9:00 再提醒你。", button: nil))
         XCTAssertEqual(store.kept?.next, Day(2026, 11, 27))
+    }
+
+    /// "一週後再提醒我" pressed with the screen scrolled down to it: the note gets shorter, and what it says then is
+    /// wholly on the screen, with an island proof and without. A screen that shows all of the note does not move.
+    func testWhatTheNoteSaysOnceTheReminderIsPutOffIsOnTheScreen() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let copy = Copy.bundled()
+        let appCopy = Copy.bundled("app")
+        let screens = Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw")
+        let notes = ReminderScreens(appCopy: appCopy)
+        let snoozed = notes.fromNotification(snoozed: ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 15)))
+        // Where the note starts in the content (ScreenView.contentTop).
+        let top: CGFloat = 24
+        for kept in [nil, try ScreensTests.keptAlice()] {
+            // Not scrolled; a little, the whole note still there; the note's sentence gone, the button still there.
+            for (scrolled, after) in [(CGFloat(0), CGFloat(0)), (10, 10), (110, top)] {
+                func view(_ notice: Notice) -> ScreenView {
+                    ScreenView(
+                        screen: screens.home(kept, ScreensTests.homeState(notice: notice)), copy: copy, pinText: .constant(""),
+                        perform: { _ in }, type: { _, _ in }, refresh: {})
+                }
+                let host = UIHostingController(rootView: view(notes.fromNotification(snoozed: nil)))
+                let window = UIWindow(windowScene: scene)
+                // An iPhone SE's: the home screen is longer than it.
+                window.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+                defer { window.isHidden = true }
+                try await Task.sleep(nanoseconds: 500_000_000)
+                func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
+                let scroll = try XCTUnwrap(all(host.view).compactMap { $0 as? UIScrollView }.first)
+                let height = scroll.contentSize.height
+                let rest = -scroll.adjustedContentInset.top
+                scroll.setContentOffset(CGPoint(x: 0, y: rest + scrolled), animated: false)
+                try await Task.sleep(nanoseconds: 300_000_000)
+                host.rootView = view(snoozed)
+                try await Task.sleep(nanoseconds: 500_000_000)
+                XCTAssertLessThan(scroll.contentSize.height, height - 44, "the button is gone")
+                XCTAssertEqual(scroll.contentOffset.y - rest, after, accuracy: 1, "scrolled \(scrolled), \(kept == nil ? "the introduction" : "the island proof")")
+            }
+        }
     }
 
     /// The settings as the phone keeps them: turned off, none of them is left, only that it was asked about.
