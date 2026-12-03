@@ -159,7 +159,7 @@ export interface FaceFields {
   /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, SHADE, `shaded`). */
   readonly shade: boolean;
   readonly licence: Licence;
-  /** Whether it is a political one. No rule reads it yet (#748): it is recorded. */
+  /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
   readonly political: boolean;
 }
 

@@ -138,7 +138,10 @@ describe("an object that is stopped between every two writes", () => {
       // A permit to choose a face is random: what is compared is that there is one, in its form, or none.
       if (answer.status === 201) {
         assert.ok(answer.body.face_permit === null || /^[0-9]+\.[0-9a-f]{64}$/.test(answer.body.face_permit), answer.body.face_permit);
+        // Its moment is the clock's, and is in the permit: what is compared is that the answer says the same.
+        assert.equal(answer.body.face_permit_expires, answer.body.face_permit === null ? null : Number(answer.body.face_permit.split(".")[0]));
         answer.body.face_permit = answer.body.face_permit === null ? null : "a permit";
+        delete answer.body.face_permit_expires;
       }
       answers.push(answer);
       if (restart) await worker.proofLog.restart();

@@ -101,9 +101,12 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    asks the cardholder to put on a profile is the card's page alone.
 6. **`face_permit`**: a string of 1 to 128 characters of `0-9`, `a-f` and
    `.`, or else unknown. The rest of the answer is not affected. It is the
-   permit to choose a face for the card for the next 30 minutes
+   permit to choose a face for the card until it expires: three months on
+   at a site that signs its permits, 30 minutes on at one that does not
    (`POST /api/v1/card-face` of
-   [`docs/api/card-proof.md`](../docs/api/card-proof.md)); the server
+   [`docs/api/card-proof.md`](../docs/api/card-proof.md), which also says
+   when: the answer's `face_permit_expires`, which this document does not
+   read yet); the server
    sends null when it gives none (the card's page does not draw the card:
    no Threads account once the record is applied). The device does not read
    what is in it: it holds it in memory, as it came, and sends it back with
