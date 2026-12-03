@@ -1643,6 +1643,12 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(asked.submitted, [], "\(after) s after the confirmation came up")
             XCTAssertTrue(model.screen.texts.contains("按下後，會公開這一句："), "\(after): still the confirmation")
         }
+        // The system's panel was still over the screen, or the app behind another: it has only now come to be seen.
+        elapsed += 0.6
+        model.cameBack()
+        model.perform(.declare)
+        while let work = model.work { await work.value }
+        XCTAssertEqual(asked.submitted, [], "as the app is in front again")
         elapsed += 0.6
         model.perform(.declare)
         while let work = model.work { await work.value }
@@ -1895,19 +1901,79 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.pinText, "")
     }
 
-    /// The panel of the first try closed: no reason, the screen as before the button, the PIN still here.
-    func testThePanelOfTheSecondTapClosedLeavesTheScreenAsItWas() async throws {
+    /// The panel of the first try closed: no reason, the screen as before the button, the PIN in its field. What goes to the
+    /// card is what the field holds: deleted there, the PIN goes to no card.
+    func testThePanelClosedLeavesThePINInItsField() async throws {
         try await onTheLastDay()
         let model = makeModel()
         try await toPIN(model)
         model.pinText = backend.pin
-        card.nextTapsFail = [.cancelled]
+        for _ in 1...2 {
+            card.nextTapsFail = [.cancelled]
+            try await press("感應卡片", in: model)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+            XCTAssertFalse(model.screen.blocks.contains { if case .message = $0 { return true } else { return false } }, "no reason")
+            XCTAssertEqual(model.pinText, backend.pin, "in the field, as before the button")
+        }
+        let taps = card.taps.count
+        model.pinText = ""
+        XCTAssertFalse(model.holdsPIN, "deleted in the field, it is nowhere")
         try await press("感應卡片", in: model)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
-        XCTAssertFalse(model.screen.blocks.contains { if case .message = $0 { return true } else { return false } }, "no reason")
-        XCTAssertTrue(model.holdsPIN)
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("app_pin.need_pin")), "\(model.screen.texts)")
+        XCTAssertEqual(card.taps.count, taps, "no panel")
+        XCTAssertEqual(card.pinsReceived, 0)
+        model.pinText = backend.pin
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertEqual(card.pinsReceived, 1)
+    }
+
+    /// The panel closed gives a PIN no more time: its five minutes are still those from its first character.
+    func testAPINBackInItsFieldHasTheTimeItHad() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model)
+        model.pinText = backend.pin
+        pass(4 * 60)
+        card.nextTapsFail = [.cancelled]
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.pinText, backend.pin)
+        pass(61)
+        model.cameBack()
+        XCTAssertEqual(model.screen.step, .home)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(card.pinsReceived, 0)
+    }
+
+    /// The server turned the challenge away as too many, before the tap: the PIN is where it was. In its field, before the
+    /// first try; kept and the field shut, where the card may have accepted it already.
+    func testTooManyBeforeTheTapLeavesThePINWhereItWas() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model)
+        let tooMany = Copy.bundled()("stops.too_many")
+        // The challenge of the reading is too old by now: the tap asks for its own.
+        pass(CardProofFlow.heldChallengeSeconds)
+        model.pinText = backend.pin
+        func tapTurnedAway() async {
+            asked.turnAway["challenges"] = [CountingBackend.rateLimited]
+            model.perform(.confirmCard)
+            while let work = model.work { await work.value }
+            XCTAssertTrue(model.screen.texts.contains(tooMany), "\(model.screen.texts)")
+        }
+        await tapTurnedAway()
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+        XCTAssertEqual(model.pinText, backend.pin, "in its field")
+        card.nextTapsFail = [.dropped(.accepted)]
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
+        pass(CardProofFlow.heldChallengeSeconds)
+        await tapTurnedAway()
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
+        XCTAssertFalse(model.screen.takesPIN, "the field is shut")
+        XCTAssertEqual(model.pinText, "")
+        try await press("再感應一次", in: model)
+        XCTAssertEqual(model.screen.step, .confirm, "\(model.screen.texts)")
         XCTAssertEqual(card.pinsReceived, 1)
     }
 

@@ -579,6 +579,8 @@ final class CardProofModel: ObservableObject {
     func cameBack() {
         // The system does not run the app's clock while it is held in the background.
         if endIfHeldTooLong() { return }
+        // The system's panel covered the confirmation, or another app did: it is seen only now.
+        if screen.step == .confirm { confirmShown = deps.flow.elapsed() }
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
         if flow == nil, onHome { askConfigAgain() }
     }
@@ -1010,15 +1012,15 @@ final class CardProofModel: ObservableObject {
     /// the tap where it signs that one.
     private func confirmCard() async {
         guard let flow else { return }
-        // While the field is shut, what it holds is no PIN: the one typed before is kept for this tap.
+        // What goes to the card is what the field holds, and nothing when it is empty. While the field is shut the tap is made
+        // again, with the PIN typed for it; what came into the field since is no PIN.
         let before = screen
-        if !before.takesPIN { pinText = "" }
-        // The tap is made again: the PIN typed before is still here. One typed since takes its place.
         let pin: PIN
-        if let kept = keptPIN, pinText.isEmpty {
+        if let kept = keptPIN, !before.takesPIN {
+            pinText = ""
             pin = kept
         } else {
-            let typed = PIN(pinText, typedAt: fieldSince ?? deps.flow.moment)
+            let typed = PIN(before.takesPIN ? pinText : "", typedAt: fieldSince ?? deps.flow.moment)
             dropField()
             pin = typed
         }
@@ -1035,8 +1037,6 @@ final class CardProofModel: ObservableObject {
         self.pin = pin
         guard status == nil else { return await signAgain(pin) }
         screen = pinScreen(.tapping)
-        // Where a panel the cardholder closes leads back to: the screen as before the button, without a reason said of a PIN typed before.
-        let closed = before.takesPIN ? pinScreen(.waiting([])) : before
         do {
             let signed = try await flow.signBoth(pin: pin, entries: listBefore()) { [weak self] in
                 guard let self, self.flow === flow else { return }
@@ -1046,7 +1046,7 @@ final class CardProofModel: ObservableObject {
             cardStateKnown(signed)
         } catch {
             guard self.flow === flow else { return }
-            pinStopped(error as? CardProofFlow.Stop ?? .state, closed: closed)
+            pinStopped(error as? CardProofFlow.Stop ?? .state, before: before)
         }
     }
 
@@ -1124,8 +1124,8 @@ final class CardProofModel: ObservableObject {
     }
 
     /// A tap with the PIN, or what comes before and after it, stopped: what step 3 says of it, and the way on.
-    /// `closed`: the screen a panel the cardholder closed at tap 2 leads back to.
-    private func pinStopped(_ stop: CardProofFlow.Stop, closed: Screen? = nil) {
+    /// `before`: the screen 感應卡片 or 再感應一次 of tap 2 was pressed on.
+    private func pinStopped(_ stop: CardProofFlow.Stop, before: Screen? = nil) {
         // What came into the field while the tap was prepared or under way is no PIN.
         pinText = ""
         let why = screens.message(stop, tap: status == nil ? 2 : 3)
@@ -1137,13 +1137,15 @@ final class CardProofModel: ObservableObject {
         case .heldTooLong(let pin):
             ended = screens.heldTooLongNote(pin: pin)
             goHome()
+        case _ where stop.tooMany && flow?.signed == true:
+            // The card signed, the flow keeps the PIN, and 再試一次 asks for the card's state again.
+            screen = pinScreen(.retry(why))
         case _ where stop.tooMany:
-            // The card signed, the flow keeps the PIN, and 再試一次 asks for the card's state again; or it has not, the PIN was
-            // not sent, and the button is pressed again.
-            screen = pinScreen(flow?.signed == true ? .retry(why) : .waiting(why))
+            // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
+            screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why.first ?? ""))
         case .card(.cancelled) where status == nil:
-            // The panel was closed: the screen as before the button, no reason; the PIN is still here.
-            screen = closed ?? pinScreen(.waiting([]))
+            // The panel was closed: the screen as before the button, without a reason said of a PIN typed before it.
+            screen = pinBackInField(before) ? pinScreen(.waiting([])) : before ?? pinScreen(.waiting([]))
         case .card(.channel) where status == nil, .card(.dropped(.sent)):
             // The flow dropped the PIN: it is typed again.
             screen = pinScreen(.waiting(why), stop: stop)
@@ -1152,6 +1154,19 @@ final class CardProofModel: ObservableObject {
         default:
             screen = pinScreen(.stopped(why), stop: stop)
         }
+    }
+
+    /// The PIN went to no card, and `before` the tap its field was open: it is there again, with the time it had, so that what
+    /// goes to the card next is what the field holds. False when the field was shut: the PIN stays kept for the tap.
+    private func pinBackInField(_ before: Screen?) -> Bool {
+        guard let before, before.takesPIN else { return false }
+        guard let pin = keptPIN else { return true }
+        let since = pin.typedAt
+        pinText = pin.text
+        fieldSince = since
+        pin.clear()
+        self.pin = nil
+        return true
     }
 
     // The accounts as the card has them ------------------------------------------------

@@ -152,6 +152,9 @@ final class PIN {
         try bytes.withUnsafeBufferPointer(body)
     }
 
+    /// As it was typed, to be in its field again.
+    var text: String { String(decoding: bytes, as: UTF8.self) }
+
     /// Overwrites the PIN with zeros and forgets it.
     func clear() {
         bytes.withUnsafeMutableBufferPointer { buffer in
