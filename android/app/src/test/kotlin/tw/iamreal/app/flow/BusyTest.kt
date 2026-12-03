@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
  *
  *   - The start, `config` with the mark (`?start`), turned away: no card is read.
  *   - A `config` without the mark turned away on the way: the card proof goes on with the start's.
- *   - The card's state, the challenge and the submission turned away: each is asked again, and the card is not held to the
- *     phone again for it.
+ *   - The challenge (before tap 2), the card's state and the submission turned away: each is asked again, and the card is
+ *     not held to the phone again for it.
  */
 class BusyTest : VectorCardProofFixture() {
     @Test
@@ -126,7 +126,7 @@ class BusyTest : VectorCardProofFixture() {
     private fun Server.bodies(line: String) = requests.filter { it.first == line }.map { it.second }
 
     @Test
-    fun `the card's state, the challenge and the submission turned away - each asked again, and the card held to the phone three times in all`() {
+    fun `the challenge, the card's state and the submission turned away - each asked again, and the card held to the phone twice in all`() {
         val server = server()
         val card = VectorCard()
         var clock = now
@@ -135,20 +135,31 @@ class BusyTest : VectorCardProofFixture() {
         // The reading's config turned away too: the card proof goes on with the start's, and goes through.
         server.away("GET /api/v1/config", 429, "rate_limited")
         f.readCard(events)
-        // The PIN comes 5 minutes after the reading: the challenge asked for then is too old, and declare() asks for its own.
+        // The PIN comes 3 minutes after the reading: the challenge asked for then is too old, and tap 2 asks for its own first.
         clock += CardProof.HELD_CHALLENGE_MS
         // Nothing to ask again before something was turned away.
         assertEquals("state", stopOf { f.retryCardState() }.code)
+        val list = mapOf("threads" to "alice")
 
-        // Tap 2: the card signs, and the server turns the card's state away. The card proof does not end.
+        // The challenge turned away: before tap 2, nothing signed, the PIN not handed to a card. The button again asks for one.
+        server.away("POST /api/v1/challenges", 429, "rate_limited")
+        val noChallenge = stopOf { f.signBoth("123456".toByteArray(), list, events) }
+        assertTrue(noChallenge.tooMany)
+        assertNull(noChallenge.values["submitting"])
+        assertEquals(1, card.taps)
+        assertEquals(0, card.pinsHanded)
+        assertFalse(f.signed)
+
+        // Tap 2: the card signs both, and the server turns the card's state away. The card proof does not end.
         server.away("POST /api/v1/card-state", 503, "busy")
-        val turned = stopOf { f.confirmCard("123456".toByteArray(), events) }
+        val turned = stopOf { f.signBoth("123456".toByteArray(), list, events) }
         assertTrue(turned.tooMany)
         assertEquals("busy", turned.values["code"])
         assertEquals("0123456789abcdef", turned.requestId)
         assertEquals(2, card.taps)
         // 再試一次: the same request, the card not held to the phone again.
-        val status = f.retryCardState()
+        val signed = f.retryCardState()
+        val status = signed.status
         assertEquals(2, card.taps)
         assertEquals(1, card.pinsHanded)
         val states = server.bodies("POST /api/v1/card-state")
@@ -156,30 +167,32 @@ class BusyTest : VectorCardProofFixture() {
         assertEquals(states[0], states[1])
         assertEquals(null, status.lastCardProof)
         assertEquals("state", stopOf { f.retryCardState() }.code)
-
-        f.choose(mapOf("threads" to "alice"))
-        // The challenge turned away: before tap 3, the PIN kept. The button again asks for a challenge, then tap 3.
-        server.away("POST /api/v1/challenges", 429, "rate_limited")
-        val noChallenge = stopOf { f.declare(events) }
-        assertTrue(noChallenge.tooMany)
-        assertNull(noChallenge.values["submitting"])
-        assertEquals(2, card.taps)
+        // The list the card signed is a first declaration by the card's state, and the one that would be sent: no tap follows.
+        assertEquals(listOf("first"), signed.consequence?.rows?.map { it.kind })
+        assertTrue(signed.sameList)
+        assertFalse(f.needsTap)
+        assertEquals("state", stopOf { f.signAgain(null, events) }.code)
+        assertTrue(f.pinKept)
+        f.pinDone()
+        assertFalse(f.pinKept)
         assertEquals("state", stopOf { f.resubmit() }.code)
 
-        // Tap 3, the proof, and the submission turned away.
+        // The confirmation: the proof, no card, and the submission turned away.
         server.away("POST /api/v1/records", 503, "busy")
         val notSent = stopOf { f.declare(events) }
         assertTrue(notSent.tooMany)
         assertEquals("true", notSent.values["submitting"])
-        assertEquals(3, card.taps)
-        assertEquals(2, card.pinsHanded)
+        assertEquals(2, card.taps)
+        assertEquals(1, card.pinsHanded)
+        // One request for the card's state went through, after the one turned away.
+        assertEquals(2, server.bodies("POST /api/v1/card-state").size)
         // The reading's, the one turned away, and the one the card signed.
         assertEquals(3, server.bodies("POST /api/v1/challenges").size)
 
         // 再試一次: the same record sent again, nothing signed or computed again.
         val done = f.resubmit()
-        assertEquals(3, card.taps)
-        assertEquals(2, card.pinsHanded)
+        assertEquals(2, card.taps)
+        assertEquals(1, card.pinsHanded)
         val records = server.bodies("POST /api/v1/records")
         assertEquals(2, records.size)
         assertEquals(records[0], records[1])
@@ -200,7 +213,10 @@ class BusyTest : VectorCardProofFixture() {
         )
         assertEquals("step:read", steps.first())
         assertEquals("step:done", steps.last())
-        assertEquals(listOf("retry:server_busy", "retry:server_rate_limited", "retry:server_busy"), said.filter { it.startsWith("retry:") })
+        // In the order the app reaches them at tap 2: the challenge before the card signs, both signatures before the state.
+        val order = listOf("pin", "challenge", "scope_signed", "code_signed", "state", "chosen", "confirmed", "proved", "done").map { "step:$it" }
+        assertEquals(order, steps.filter { it in order })
+        assertEquals(listOf("retry:server_rate_limited", "retry:server_busy", "retry:server_busy"), said.filter { it.startsWith("retry:") })
         assertEquals(listOf("action:resubmit"), said.filter { it.startsWith("action:") })
         assertEquals(setOf("crl", "tree", "proved"), said.filter { it.startsWith("duration:") }.map { it.split(":")[1] }.toSet())
         assertTrue(said.none { it.startsWith("stop:") })

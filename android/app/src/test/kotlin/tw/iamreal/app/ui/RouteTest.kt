@@ -12,8 +12,8 @@ import java.io.File
 import java.time.LocalDate
 
 /**
- * The screens of each way through a card proof (#736, 定了的, 9 to 14), and what is written above them: "第 2 步，共 4 步".
- * The expected ones are the ticket's lists, written out.
+ * The screens of each way through a card proof (#736, 定了的, 9 to 14; the card held to the phone twice, #949), and what is
+ * written above them: "第 2 步，共 4 步". The expected ones are the lists of design/copy/card-proof.md, "app：感應兩次", written out.
  */
 class RouteTest {
     private val messages = Messages(Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText()))
@@ -30,13 +30,16 @@ class RouteTest {
         CardProof.Done(listOf(expected), CardProof.Answer(138, "3f".repeat(32), 128, "5e3d92c8bbb9", recorded, emptyList()), "2026-11-16", "7K2Q9FM4XD", accounts, LocalDate.parse("2031-05-01"))
 
     @Test
-    fun `a first island proof and another account, six screens`() {
+    fun `a first island proof and another account, six screens, the account before the PIN`() {
         for (purpose in listOf(Purpose.Get, Purpose.Switch)) {
             assertEquals(
                 listOf(1 to 6, 2 to 6, 3 to 6, 4 to 6, 4 to 6, 5 to 6, 6 to 6),
-                listOf(at(Step.READ, purpose), at(Step.PIN, purpose), at(Step.ACCOUNTS, purpose)) +
-                    listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG).map { at(it, purpose, ending = Ending.HANG) },
+                listOf(at(Step.READ, purpose), at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose)) +
+                    // The accounts as the card has them were no screen of it.
+                    listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG).map { at(it, purpose, throughAccounts = false, ending = Ending.HANG) },
             )
+            // Back at the accounts, as the card has them: the same step 2, and the PIN after it the same step 3.
+            assertEquals(listOf(2 to 6, 3 to 6), listOf(at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose)))
         }
     }
 
@@ -52,11 +55,16 @@ class RouteTest {
     }
 
     @Test
-    fun `a withdrawal, four screens, the last one step 5's`() {
+    fun `a withdrawal, three screens, the last one step 5's - four when the accounts are shown`() {
         assertEquals(
-            listOf(1 to 4, 2 to 4, 3 to 4, 4 to 4, 4 to 4),
-            listOf(at(Step.READ, Purpose.Withdraw), at(Step.PIN, Purpose.Withdraw), at(Step.ACCOUNTS, Purpose.Withdraw)) +
-                listOf(Step.CONFIRM, Step.PROGRESS).map { at(it, Purpose.Withdraw, ending = Ending.CONFIRM) },
+            listOf(1 to 3, 2 to 3, 3 to 3, 3 to 3),
+            listOf(at(Step.READ, Purpose.Withdraw), at(Step.PIN, Purpose.Withdraw)) +
+                listOf(Step.CONFIRM, Step.PROGRESS).map { at(it, Purpose.Withdraw, throughAccounts = false, ending = Ending.CONFIRM) },
+        )
+        // The card has another account than the phone remembers: the accounts, one step more.
+        assertEquals(
+            listOf(3 to 4, 4 to 4, 4 to 4),
+            listOf(at(Step.ACCOUNTS, Purpose.Withdraw)) + listOf(Step.CONFIRM, Step.PROGRESS).map { at(it, Purpose.Withdraw, ending = Ending.CONFIRM) },
         )
         // The server recorded otherwise than step 5 said: one screen more, outside the count; so is the home screen.
         assertNull(at(Step.WITHDRAWN, Purpose.Withdraw))
@@ -112,22 +120,36 @@ class RouteTest {
     fun `updated or withdrawn from the three choices, the count says what is left`() {
         assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Get, ending = Ending.FACES) })
         assertEquals(4 to 4, at(Step.CONFIRM, Purpose.Get, ending = Ending.CONFIRM))
+        // An update shown the accounts, the account as it is after all: five.
+        assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Update, ending = Ending.FACES) })
     }
 
     @Test
     fun `the day's limit, the length of the way that met it`() {
         assertEquals(
-            listOf(3 to 6, 3 to 6, 3 to 4, 3 to 4, 3 to 4),
+            listOf(2 to 6, 2 to 6, 3 to 4, 3 to 4, 3 to 4),
             listOf(Purpose.Get, Purpose.Switch, Purpose.Update, Purpose.Withdraw, Purpose.Face("x")).map { at(Step.ACCOUNTS, it, dailyLimit = true) },
         )
     }
 
+    /** design/copy/card-proof.md, "app：感應兩次", 來意和步數: straight to the confirmation only when the list the card signed does what was pressed. */
     @Test
-    fun `an update goes past the accounts of a card that has one, not at the day's limit`() {
-        assertEquals(listOf(true, true), listOf(Purpose.Update, Purpose.Face("x")).map { skipsAccounts(it, status("alice")) })
-        assertEquals(listOf(false, false), listOf(Purpose.Update, Purpose.Face("x")).map { skipsAccounts(it, status(null)) })
-        assertEquals(false, skipsAccounts(Purpose.Update, status("alice", dailyLimit = true)))
-        assertEquals(listOf(false, false, false), listOf(Purpose.Get, Purpose.Switch, Purpose.Withdraw).map { skipsAccounts(it, status("alice")) })
+    fun `the confirmation is next only when the list the card signed does what was pressed`() {
+        val pressed = { purpose: Purpose, kind: String, current: String?, accounts: List<Pair<String, String>> ->
+            val rows = listOf(row(kind, "alice", current))
+            asPressed(purpose, messages.ending(CardProof.Consequence(accounts, rows, "2026-11-16", ByteArray(0))), rows, "alice")
+        }
+        val alice = listOf("threads" to "alice")
+        val all = listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"), Purpose.Switch, Purpose.Withdraw)
+        // The account as it is: a first island proof typed with the account the card has, an update, a face. Not another account, nor a withdrawal.
+        assertEquals(listOf(true, true, true, false, false), all.map { pressed(it, "refresh", "alice", alice) })
+        // The card has another account than was typed, or than the phone remembers.
+        assertEquals(listOf(false, false, false, true, false), all.map { pressed(it, "switch", "bob", alice) })
+        // The card never had an account; it withdrew another one, which the record rules count as a switch; it withdrew this one.
+        for (kind in listOf("first", "switch", "refresh")) assertEquals(kind, listOf(true, false, false, false, false), all.map { pressed(it, kind, null, alice) })
+        // A withdrawal, of the account that was named, and of another one.
+        assertEquals(listOf(false, false, false, false, true), all.map { pressed(it, "withdraw", "alice", emptyList()) })
+        assertEquals(listOf(false, false, false, false, false), all.map { pressed(it, "withdraw", "bob", emptyList()) })
     }
 
     @Test

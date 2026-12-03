@@ -66,13 +66,17 @@ internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
  * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several); 停用 @alice 的島民證明 of the
  * settings (one platform): what the card declares, and that action only.
  */
-internal enum class AccountsMode { OPEN, SWITCH, EDIT, WITHDRAW }
+internal enum class AccountsMode {
+    /** Before the PIN: the account typed for a first island proof, or for another account; the card's state is not known. */
+    BEFORE,
+    OPEN, SWITCH, EDIT, WITHDRAW,
+}
 
 /** What stands in the place of the home screen: a phone that cannot read a card, or a version of the app that can no longer do a card proof. */
 internal enum class Gate { NO_NFC, TOO_OLD }
 
 /** The buttons under step 5's list when it stopped. RETRY: the server turned a request away as too many, and it is sent again. */
-internal enum class ProgressButton { NONE, TAP_AGAIN, RETRY, RESTART }
+internal enum class ProgressButton { NONE, RETRY, RESTART }
 
 /**
  * What a step that stopped shows under its sentence besides: the server's request ID, if the stop has one
@@ -95,17 +99,10 @@ internal fun readButtonAfter(stop: Stop): ReadButton {
 }
 
 /**
- * Step 5's button after a stop. Too many people: 再試一次. The tap did not get to a signature: the PIN is still there, and the
- * tap is made again. A PIN the card refused, a card that is locked, a card the secure channel cannot be made with: the flow
- * dropped the PIN with everything else, and the only way on is back to the beginning; so for any other stop of the server,
- * `paused` among them.
+ * Step 5's button after a stop. Too many people: 再試一次 sends the same record again. Anything else: the signatures are
+ * gone with the proof, and the only way on is back to the beginning; so for any stop of the server, `paused` among them.
  */
-internal fun progressButtonAfter(stop: Stop): ProgressButton {
-    // Too many people: the challenge, or the record, is asked for or sent again (design/copy/card-proof.md, "5. 確認", 進行中).
-    if (stop.tooMany) return ProgressButton.RETRY
-    val again = stop.code == "other_card" || (stop.code == "card" && stop.values["reason"] !in CardProof.ENDS_AT_LAST_TAP)
-    return if (again) ProgressButton.TAP_AGAIN else ProgressButton.RESTART
-}
+internal fun progressButtonAfter(stop: Stop): ProgressButton = if (stop.tooMany) ProgressButton.RETRY else ProgressButton.RESTART
 
 /**
  * The PIN as it is typed: characters in an array this class overwrites,
@@ -249,7 +246,7 @@ internal class Model(
     /** What the card proof under way was begun for; the next one's, once its button is pressed ([start]). */
     private var purpose by mutableStateOf<Purpose>(Purpose.Get)
 
-    /** The accounts were a screen of this card proof ([skipsAccounts]): 上一步 of the confirmation makes them one. */
+    /** The accounts, as the card has them, were a screen of this card proof: 上一步 of the confirmation makes them one. */
     private var throughAccounts by mutableStateOf(true)
 
     /** "第 2 步，共 4 步" of the screen that is up, by its own way; null out of the count (#736, 定了的, 14). */
@@ -259,6 +256,9 @@ internal class Model(
             val status = status
             return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true)
         }
+
+    /** The account typed before the PIN is for another account (改成別的帳號), not a first island proof. */
+    val switching: Boolean get() = purpose == Purpose.Switch
 
     /** What the screen that is up says above itself that the card proof is for (design/copy/app.md, "設定"). */
     val underWay: UnderWay? get() = underWay(step, purpose, kept?.account, status)
@@ -329,11 +329,11 @@ internal class Model(
         private set
     val pin = PinField(onFirst = { main.postDelayed({ checkIdle() }, CardProof.IDLE_MS) })
 
-    /** When the PIN the flow keeps for the last tap was first typed: its 5 minutes go on from the field to the flow. */
+    /** When the PIN the flow keeps, until it knows no tap follows, was first typed: its 5 minutes go on from the field to the flow. */
     private var keptPinSince: Long? = null
 
     /**
-     * The PIN, in the field or kept for the last tap, has been on the phone [CardProof.IDLE_MS] since its first character came
+     * The PIN, in the field or kept by the flow, has been on the phone [CardProof.IDLE_MS] since its first character came
      * (issue #133: 5 minutes at most). A clock that was set back does not make it longer.
      */
     private fun pinExpired(): Boolean {
@@ -367,7 +367,7 @@ internal class Model(
 
     /**
      * The card signed and the server turned its state away as too many: 再試一次 asks again, nothing signed again; the PIN is the
-     * flow's, kept for the last tap, and the field is not typed in (design/copy/card-proof.md, "3. 輸入 PIN 碼").
+     * flow's, and the field is not typed in (design/copy/card-proof.md, "3. 輸入 PIN 碼").
      */
     var pinRetry by mutableStateOf(false)
         private set
@@ -375,6 +375,9 @@ internal class Model(
     // Step 4
     var status by mutableStateOf<CardProof.Status?>(null)
         private set
+
+    /** The list the card has signed the declaration code of: every account of it, by platform. Null before tap 2. */
+    private var signedList by mutableStateOf<Map<String, String>?>(null)
     var accountsMode by mutableStateOf(AccountsMode.OPEN)
         private set
     val fields = mutableStateMapOf<String, String>()
@@ -385,7 +388,7 @@ internal class Model(
     // Step 5
     var consequence by mutableStateOf<CardProof.Consequence?>(null)
         private set
-    var progressItems by mutableStateOf(List(4) { ItemState.NONE })
+    var progressItems by mutableStateOf(List(2) { ItemState.NONE })
         private set
     var progressMessage by mutableStateOf<String?>(null)
         private set
@@ -393,10 +396,6 @@ internal class Model(
     var progressStop by mutableStateOf<PastStop?>(null)
         private set
     var progressButton by mutableStateOf(ProgressButton.NONE)
-        private set
-
-    /** The card has signed: it can be taken away. */
-    var signed by mutableStateOf(false)
         private set
 
     /** The server turned the submission away as too many: step 5's 再試一次 sends the same record again. */
@@ -696,7 +695,42 @@ internal class Model(
         tapToRead()
     }
 
-    fun toPin() {
+    /** 下一步 of step 2, the card read: the account first where one is typed (a first island proof, another account), otherwise the PIN. */
+    fun afterRead() {
+        if (!fillsFirst(purpose)) return toPin()
+        accountsMode = AccountsMode.BEFORE
+        fields.clear()
+        fields[Platforms.THREADS.platform] = ""
+        rowMessages.clear()
+        listMessage = null
+        step = Step.ACCOUNTS
+    }
+
+    /** 下一步 of the account typed before the PIN: on to the PIN, or under the field why not. Nothing is asked of the server. */
+    private fun beforeNext() {
+        val f = flow ?: return
+        val platform = Platforms.THREADS.platform
+        val username = typed(platform)
+        rowMessages.clear()
+        when {
+            username.isEmpty() -> rowMessages[platform] = copy.say("accounts.need_one")
+            !inFormat(f, platform, username) -> rowMessages[platform] = messages.formatHint(platform)
+            else -> toPin()
+        }
+    }
+
+    /** Whether [username] is in its platform's format: against the card's state once it is known. A flow that is over reads as in format; its stop is told. */
+    private fun inFormat(f: CardProof, platform: String, username: String): Boolean = try {
+        if (status == null) f.inFormatBefore(platform, username) else f.inFormat(platform, username)
+    } catch (e: Stop) {
+        stopped(e)
+        true
+    }
+
+    /** 上一步 of the account typed before the PIN: the card is read again, a new card proof. */
+    fun backFromBefore() = toRead()
+
+    private fun toPin() {
         pin.clear()
         keptPinSince = null
         pinBusy = null
@@ -710,12 +744,42 @@ internal class Model(
 
     // Step 3 ---------------------------------------------------------------------------
 
-    /** "上一步" of step 3: the card is read again, a new card proof. */
-    fun backToRead() = toRead()
+    /**
+     * "上一步" of step 3. From the accounts as the card has them (the PIN was gone, and the list needs the card again): back to
+     * them. Where the account was typed first, and the card has not signed: back to it, as typed. Otherwise, and whenever the
+     * card proof is over, the card is read again, a new card proof.
+     */
+    fun backFromPin() {
+        val toAccounts = !pinEnded && (status != null || fillsFirst(purpose) && flow?.signed == false)
+        if (!toAccounts) return toRead()
+        pin.clear()
+        // Another PIN may be typed next: what the card did with this one says nothing of it.
+        if (status == null) flow?.pinDone()
+        step = Step.ACCOUNTS
+    }
 
+    /** The list tap 2 has the card sign, decided before it: for every platform the app knows, the account or "" (design/copy/card-proof.md, "app：感應兩次"). */
+    private fun listBefore(): Map<String, String> {
+        val threads = Platforms.THREADS.platform
+        val none = Platforms.known.associate { it.platform to "" }
+        return when (purpose) {
+            Purpose.Get, Purpose.Switch -> none + (threads to typed(threads))
+            Purpose.Withdraw -> none
+            // The account the phone remembers.
+            Purpose.Update, is Purpose.Face -> none + (threads to (kept?.account ?: ""))
+        }
+    }
+
+    /**
+     * "感應卡片" of step 3, and "再感應一次": tap 2, where the card signs the scope string and the declaration code of the
+     * list decided before it; or, once the card's state is known and another list was chosen, the tap where it signs that one.
+     */
     fun confirmCard() {
         val f = flow ?: return
         if (pinExpired()) return stopped(Stop("idle"))
+        val again = status != null
+        // The PIN the flow kept from tap 2, when the field holds none.
+        if (again && f.pinKept && pin.length == 0) return tapAgain(f, null)
         if (pin.length == 0) {
             // Never sent without a PIN: no panel.
             pinMessage = copy.say("app_pin.need_pin")
@@ -733,14 +797,18 @@ internal class Model(
             return
         }
         block.fill(0)
+        if (again) return tapAgain(f, typed)
+        val list = listBefore()
         pinMessage = null
         pinStop = null
         pinBusy = ""
+        // The list the card signs, if it does: read only once the card's state is known, which may be at 再試一次 ([retryCardState]).
+        signedList = list.filterValues { it.isNotEmpty() }
         step(
             f,
             {
                 try {
-                    f.confirmCard(typed, events(f) {})
+                    f.signBoth(typed, list, events(f) {})
                 } finally {
                     typed.fill(0)
                 }
@@ -748,6 +816,43 @@ internal class Model(
             ::cardStateKnown,
             ::pinStopped,
         )
+    }
+
+    /**
+     * The card signs the list chosen on the accounts, which is not the one it signed at tap 2. [typed]: the PIN of the field,
+     * overwritten here; null for the one the flow kept.
+     */
+    private fun tapAgain(f: CardProof, typed: ByteArray?) {
+        pinMessage = null
+        pinStop = null
+        pinBusy = ""
+        step(
+            f,
+            {
+                try {
+                    f.signAgain(typed, events(f) {})
+                } finally {
+                    typed?.fill(0)
+                }
+            },
+            {
+                pinBusy = null
+                pinKept = false
+                signedList = consequence?.accounts?.toMap()
+                toConfirmed()
+            },
+            ::pinStopped,
+        )
+    }
+
+    /** The confirmation is next, and no tap follows: the PIN goes now, in the field and in the flow (design/copy/card-proof.md, "app：感應兩次", 輸入 PIN 碼). */
+    private fun toConfirmed() {
+        flow?.pinDone()
+        pin.clear()
+        keptPinSince = null
+        // Not at the button: no tap comes between it and the submission, only the proof, and the pictures would come after it.
+        if (purpose != Purpose.Withdraw) prepareFaces()
+        step = Step.CONFIRM
     }
 
     /** 再試一次 of step 3: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
@@ -761,26 +866,70 @@ internal class Model(
         step(f, { f.retryCardState() }, ::cardStateKnown, ::pinStopped)
     }
 
-    /** Step 3 is done: the PIN is the flow's now, kept for the last tap. */
-    private fun cardStateKnown(status: CardProof.Status) {
+    /**
+     * The card signed, and its state is known. What the list it signed does is what was pressed: the confirmation, the PIN
+     * dropped. Otherwise the accounts as the card has them, the PIN the flow's until a list is chosen there.
+     */
+    private fun cardStateKnown(signed: CardProof.Signed) {
         keptPinSince = pin.since ?: keptPinSince
+        // What was typed before the PIN, for the field of the accounts as the card has them.
+        val threads = Platforms.THREADS.platform
+        val before = if (fillsFirst(purpose)) typed(threads) else null
         pin.clear()
         pinBusy = null
         pinRetry = false
-        showAccounts(status)
         main.postDelayed({ checkIdle() }, CardProof.IDLE_MS)
+        val q = signed.consequence
+        val pressed = q != null && asPressed(purpose, messages.ending(q), q.rows, kept?.account)
+        if (q == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
+        status = signed.status
+        single = messages.onePlatform(signed.status)
+        // The accounts as the card has them are no screen of this card proof, unless 上一步 of the confirmation makes them one.
+        openAccounts(accountsModeOf(purpose, messages.accountsView(signed.status)))
+        if (before != null && (accountsMode == AccountsMode.SWITCH || messages.accountsView(signed.status) is Messages.FillView)) fields[threads] = before
+        throughAccounts = false
+        consequence = q
+        toConfirmed()
     }
+
+    /**
+     * A PIN the card refused: the card proof is over, the PIN gone, and the home screen says so with the tries the card says
+     * are left (design/copy/card-proof.md, "PIN 碼不正確之後"). False for any other stop.
+     */
+    private fun pinRefused(stop: Stop): Boolean {
+        val lines = messages.pinRefused(stop) ?: return false
+        flow?.end(stop)
+        dropAll()
+        notice = lines.joinToString("\n")
+        askConfigAgain()
+        step = Step.HOME
+        opened()
+        return true
+    }
+
+    /** Where the PIN is, for the third tap: the card's state is known, and another list than the one it signed was chosen. */
+    val thirdTap: Boolean get() = status != null
 
     /** Step 3 stopped: what it says under the PIN's field, and the way on. */
     private fun pinStopped(stop: Stop) {
         pinBusy = null
+        if (pinRefused(stop)) return
         if (replacesHome(stop)) return
-        pinMessage = messages.stop(stop, Messages.At.PIN)
+        if (step != Step.PIN) {
+            // The tap began on the accounts, with the PIN the flow kept: what it stopped at is said where the PIN is.
+            pinEnded = false
+            pinKept = false
+            step = Step.PIN
+        }
+        pinMessage = messages.stop(stop, if (thirdTap) Messages.At.AGAIN else Messages.At.PIN)
         pinStop = PastStop(stop.requestId, Messages.reportable(stop))
         pinRetry = false
         val reason = stop.values["reason"]
         when {
-            // The card signed, and the server turned its state away as too many: the flow keeps the PIN for the last tap,
+            // The server turned the challenge away as too many, before the tap: nothing was signed, the PIN was not sent and
+            // stays in its field; the button is pressed again.
+            stop.tooMany && flow?.signed != true -> {}
+            // The card signed, and the server turned its state away as too many: the flow keeps the PIN,
             // and 再試一次 asks again.
             stop.tooMany -> {
                 keptPinSince = pin.since ?: keptPinSince
@@ -788,15 +937,16 @@ internal class Model(
                 pinKept = false
                 pinRetry = true
             }
-            // The card did not take the PIN, or may have: it is typed again (never sent again by itself).
+            // The card may have got the PIN: it is typed again (never sent again by itself), and the one the flow kept goes.
             // Nor is it kept for a card the secure channel cannot be made with: the sentence sends the cardholder to a card reader,
             // and another tap needs the PIN typed again (design/copy/card-proof.md, "3. 輸入 PIN 碼", app).
             // Nor for an answer of the card the app does not know: it may be its answer to the PIN.
-            stop.code == "card" && reason in setOf(CardException.Reason.PIN_INCORRECT.name, CardException.Reason.PIN_MAYBE_SENT.name, CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name) -> {
+            stop.code == "card" && reason in setOf(CardException.Reason.PIN_MAYBE_SENT.name, CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name) -> {
+                flow?.pinDone()
                 pin.clear()
                 pinKept = false
             }
-            // A locked card takes no PIN: the card proof is over.
+            // A card that was locked before takes no PIN: the card proof is over.
             stop.code == "card" && reason == CardException.Reason.LOCKED.name -> {
                 pin.clear()
                 pinKept = false
@@ -807,7 +957,8 @@ internal class Model(
                 // Cancelling the panel is back to the screen as it was; anything else offers the tap again.
                 // A PIN that was kept stays kept, and its field shut, through a cancelled panel: the card may have taken it already.
                 val cancelled = reason == CardException.Reason.CANCELLED.name
-                pinKept = pinKept || !cancelled
+                // The third tap's panel was opened with the PIN the flow keeps, or with one just typed and handed to it.
+                pinKept = pinKept || !cancelled || thirdTap
                 if (pinMessage == null && !cancelled) pinMessage = copy.say("common.halted")
             }
             else -> {
@@ -821,9 +972,10 @@ internal class Model(
 
     // Step 4 ---------------------------------------------------------------------------
 
+    /** The accounts as the card has them: what the list the card signed does is not what was pressed, or cannot be sent. */
     private fun showAccounts(status: CardProof.Status) {
-        // The card has had its 3 card proofs today: it will not sign again in this one, so the PIN the flow keeps for
-        // the last tap goes now, not when 回到開頭 is pressed (design/copy/card-proof.md, "今天已經到了一天的上限").
+        // The card has had its card proofs of today: nothing of this one is sent, so the PIN and the signatures the flow
+        // keeps go now, not when 回到開頭 is pressed (design/copy/card-proof.md, "今天已經到了一天的上限").
         if (status.dailyLimit) {
             flow?.cancel()
             flow = null
@@ -834,11 +986,6 @@ internal class Model(
         openAccounts(accountsModeOf(purpose, messages.accountsView(status)))
         step = Step.ACCOUNTS
         throughAccounts = true
-        if (skipsAccounts(purpose, status)) {
-            refresh()
-            // Not where the list cannot be signed as it is: the accounts say why.
-            throughAccounts = step != Step.CONFIRM
-        }
     }
 
     /** A screen of step 4 as it first shows: each field holds the account its row has now; the one of accounts.switch is empty. */
@@ -893,21 +1040,48 @@ internal class Model(
         val username = typed(platform)
         if (username.isEmpty()) return null
         rowMessages.remove(platform)
-        return try {
-            if (f.inFormat(platform, username)) {
-                Platforms.of(platform)?.profileUrl?.invoke(username)
-            } else {
-                rowMessages[platform] = messages.formatHint(platform)
-                null
-            }
-        } catch (e: Stop) {
-            stopped(e)
-            null
+        if (!inFormat(f, platform, username)) {
+            rowMessages[platform] = messages.formatHint(platform)
+            return null
+        }
+        return if (flow == null) null else Platforms.of(platform)?.profileUrl?.invoke(username)
+    }
+
+    /** The list 下一步 of a screen with fields would send, as typed now; null where the screen has none, or an empty field goes nowhere. */
+    private fun listTyped(): Map<String, String>? {
+        val status = status ?: return null
+        return when (accountsMode) {
+            AccountsMode.BEFORE, AccountsMode.WITHDRAW -> null
+            AccountsMode.SWITCH -> messages.switchSlot(status)?.platform?.let { platform -> typed(platform).takeIf { it.isNotEmpty() }?.let { listNow(status) + (platform to it) } }
+            AccountsMode.OPEN, AccountsMode.EDIT -> fields.keys.associateWith { typed(it) }
         }
     }
 
+    /**
+     * Whether the card must sign again for the list [entries]: it is not the one the card signed, with the accounts the card
+     * keeps on platforms the app does not know (ADR-0019). The line under the button says so before it is pressed
+     * (app_accounts.tap_again).
+     */
+    private fun tapsAgain(entries: Map<String, String>?): Boolean {
+        val status = status ?: return false
+        val signed = signedList ?: return false
+        if (entries == null || flow == null) return false
+        val kept = status.slots.filter { !it.known && it.current != null }.associate { it.platform to it.current!! }
+        return entries.filterValues { it.isNotEmpty() } + kept != signed
+    }
+
+    /** Under 更新島民證明 of what the card declares. */
+    val refreshTapsAgain: Boolean get() = tapsAgain(status?.let(::listNow))
+
+    /** Under 停用 @alice 的島民證明. */
+    val withdrawTapsAgain: Boolean get() = tapsAgain(status?.let { listNow(it).mapValues { "" } })
+
+    /** Under 下一步 of a screen with fields, by what is typed now. */
+    val nextTapsAgain: Boolean get() = tapsAgain(listTyped())
+
     /** "下一步" of a screen with fields: the list as typed, to step 5. */
     fun toConfirm() {
+        if (accountsMode == AccountsMode.BEFORE) return beforeNext()
         val status = status ?: return
         if (accountsMode != AccountsMode.SWITCH) return choose(fields.keys.associateWith { typed(it) })
         val platform = messages.switchSlot(status)?.platform ?: return
@@ -920,14 +1094,25 @@ internal class Model(
         choose(listNow(status) + (platform to username))
     }
 
-    /** Step 5 for the list [entries], or under a row or the list why it cannot be signed. Whatever was pressed on step 4, what goes on is one list. */
+    /**
+     * Step 5 for the list [entries], or under a row or the list why it cannot be sent. Whatever was pressed on step 4, what
+     * goes on is one list. The card signed it already: the confirmation. Another list: the card signs it first, at a tap with
+     * the PIN the flow kept, or typed again when that one is gone.
+     */
     private fun choose(entries: Map<String, String>) {
         val f = flow ?: return
+        // A tap is under way.
+        if (pinBusy != null) return
         rowMessages.clear()
         listMessage = null
         try {
             consequence = f.choose(entries)
-            step = Step.CONFIRM
+            when {
+                !f.needsTap -> toConfirmed()
+                f.pinKept && pinExpired() -> stopped(Stop("idle"))
+                f.pinKept -> tapAgain(f, null)
+                else -> toPin()
+            }
         } catch (e: Blocked) {
             when (e.reason) {
                 "username" -> rowMessages[e.platform!!] = messages.formatHint(e.platform)
@@ -952,45 +1137,39 @@ internal class Model(
         step = Step.ACCOUNTS
     }
 
-    /** The button of step 5, and "再感應一次" under its list: the challenge, the last tap, the proof, the submission. */
+    /** The button of step 5: the proof of the two signatures the card made, and the submission. No card. */
     fun declare() {
         val f = flow ?: return
-        if (pinExpired()) return stopped(Stop("idle"))
-        if (purpose != Purpose.Withdraw) prepareFaces()
+        if (f.idleExpired()) return stopped(Stop("idle"))
         progress(f, 0) { f.declare(it) }
     }
 
-    /**
-     * 再試一次 under step 5's list, after the server turned a request away as too many: the challenge asked for again, then the
-     * last tap as usual; or, once the card signed and the proof was made, the same record sent again.
-     */
+    /** 再試一次 under step 5's list, after the server turned the submission away as too many: the same record sent again. */
     fun retryDeclare() {
         val f = flow ?: return
-        if (!submitTurnedAway) return declare()
-        progress(f, 3) { f.resubmit() }
+        if (!submitTurnedAway) return
+        progress(f, 1) { f.resubmit() }
     }
 
     /** Step 5 in progress: [run] on the card proof, the first [from] items of the list done already. */
     private fun progress(f: CardProof, from: Int, run: (CardProof.Events) -> CardProof.Done) {
         var doneCount = from
         submitTurnedAway = false
-        progressItems = items(4, from, true)
+        progressItems = items(2, from, true)
         progressMessage = null
         progressStop = null
         progressButton = ProgressButton.NONE
-        if (from == 0) signed = false
         step = Step.PROGRESS
         step(
             f,
             {
                 run(events(f) {
                     doneCount++
-                    if (it == CardProof.Item.SIGNED) signed = true
-                    progressItems = items(4, doneCount, true)
+                    progressItems = items(2, doneCount, true)
                 })
             },
             { done ->
-                progressItems = items(4, 4, false)
+                progressItems = items(2, 2, false)
                 this.done = done
                 dropAll(keepDone = true)
                 keep(done)
@@ -1011,11 +1190,10 @@ internal class Model(
                 if (stop.code == "idle") return@step stopped(stop)
                 if (replacesHome(stop)) return@step
                 if (stop.tooMany && stop.values["submitting"] == "true") {
-                    // The card signed for the last time and the PIN is gone: nothing of it waits now, only the record.
+                    // The signatures went into the proof and the PIN is gone: nothing of the card waits now, only the record.
                     submitTurnedAway = true
-                    keptPinSince = null
                 }
-                progressItems = items(4, doneCount, false, halted = true)
+                progressItems = items(2, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
                 progressStop = PastStop(stop.requestId, Messages.reportable(stop))
                 progressButton = progressButtonAfter(stop)
@@ -1065,7 +1243,7 @@ internal class Model(
 
     /**
      * What 你的島民證明 shows that is the same for every card, the list and the row's thumbnails, asked for with nothing of the
-     * card while it signs and the proof is computed, so that it is here by then (#880).
+     * card while the confirmation is read and the proof is computed, so that it is here by then (#880).
      */
     private fun prepareFaces() = facesWorker.execute {
         for (f in faceLists.get()?.row.orEmpty()) thumbnail(f.thumbnail)
@@ -1522,9 +1700,15 @@ internal class Model(
 
     /** A stop outside the lists: the card proof is over. The counts are told why, unless the flow told them already. */
     private fun stopped(stop: Stop) {
+        // With a PIN still on the phone, the sentence is about it; with none, that the confirmation was not pressed.
+        val pinHeld = pin.length > 0 || flow?.pinKept == true
         flow?.end(stop)
         dropAll()
-        notice = if (stop.code == "idle") copy.say("app_before.idle") else null
+        notice = when {
+            stop.code != "idle" -> null
+            pinHeld -> copy.say("app_before.idle")
+            else -> copy.say("app_before.confirm_idle")
+        }
         askConfigAgain()
         step = Step.HOME
         opened()
@@ -1547,8 +1731,8 @@ internal class Model(
     }
 
     /**
-     * The PIN has been on the phone for [CardProof.IDLE_MS], typed or waiting for the last tap: dropped with the card proof, back
-     * to the home screen, with the reason. Not in the middle of a tap that began in time: that tap is made.
+     * The PIN has been on the phone for [CardProof.IDLE_MS], or the card's signatures have waited that long for the
+     * confirmation: dropped with the card proof, back to the home screen, with the reason. Not in the middle of a tap that began in time: that tap is made.
      */
     fun checkIdle() {
         if (panel != null) return
@@ -1578,6 +1762,7 @@ internal class Model(
         rowMessages.clear()
         listMessage = null
         consequence = null
+        signedList = null
         if (!keepDone) {
             faceChoice = null
             faces = null

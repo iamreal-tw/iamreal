@@ -42,9 +42,7 @@ class InterruptionsViewTest {
         // Android's own: the card is kept still once the screen says it is being read, not while it is looked for.
         assertEquals("卡片在讀取途中離開了手機。請再感應一次；畫面變成「讀取中」之後不要移動卡片，直到畫面說可以拿開。", messages.stop(left, Messages.At.READ))
         assertEquals(copy.say("app_stops.dropped_pin_kept"), messages.stop(left, Messages.At.PIN))
-        assertEquals(copy.say("app_stops.dropped"), messages.stop(left, Messages.At.DECLARE))
         assertEquals(ReadButton.TAP_AGAIN, readButtonAfter(left))
-        assertEquals(ProgressButton.TAP_AGAIN, progressButtonAfter(left))
     }
 
     @Test
@@ -52,19 +50,50 @@ class InterruptionsViewTest {
         val off = card(CardException.Reason.NFC_OFF)
         assertEquals(copy.say("app_stops.nfc_off"), messages.stop(off, Messages.At.READ))
         assertEquals(copy.say("app_stops.nfc_off_tap"), messages.stop(off, Messages.At.PIN))
-        assertEquals(copy.say("app_stops.nfc_off_tap"), messages.stop(off, Messages.At.DECLARE))
         assertEquals(ReadButton.NFC, readButtonAfter(off))
-        assertEquals(ProgressButton.TAP_AGAIN, progressButtonAfter(off))
     }
 
     @Test
     fun `the PIN on its way, a wrong PIN, another card`() {
         assertEquals(copy.say("app_stops.pin_maybe_received"), messages.stop(card(CardException.Reason.PIN_MAYBE_SENT), Messages.At.PIN))
-        assertEquals(copy.say("pin.pin_incorrect"), messages.stop(card(CardException.Reason.PIN_INCORRECT), Messages.At.PIN))
-        assertEquals(ProgressButton.RESTART, progressButtonAfter(card(CardException.Reason.PIN_INCORRECT)))
         assertEquals(copy.say("app_stops.other_card"), messages.stop(Stop("other_card"), Messages.At.PIN))
-        assertEquals(copy.say("app_stops.other_card_declare"), messages.stop(Stop("other_card"), Messages.At.DECLARE))
-        assertEquals(ProgressButton.TAP_AGAIN, progressButtonAfter(Stop("other_card")))
+        // A PIN the card refused is not said where the PIN is typed: the card proof is over, and the home screen says it.
+        assertEquals(null, messages.stop(card(CardException.Reason.PIN_INCORRECT), Messages.At.PIN))
+    }
+
+    @Test
+    fun `the third tap, for another list than the one the card signed, says step 5's sentences`() {
+        // design/copy/card-proof.md, "5. 確認", app, the rows of 感應卡片，卡片確認: written out.
+        assertEquals("這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。", messages.stop(Stop("other_card"), Messages.At.AGAIN))
+        assertEquals("卡片在感應途中離開了手機。請再感應一次。", messages.stop(card(CardException.Reason.DROPPED), Messages.At.AGAIN))
+        assertEquals("已取消感應，沒有公開任何東西。", messages.stop(card(CardException.Reason.CANCELLED), Messages.At.AGAIN))
+        assertEquals(copy.say("app_stops.nfc_off_tap"), messages.stop(card(CardException.Reason.NFC_OFF), Messages.At.AGAIN))
+        // The second tap's panel given up says nothing.
+        assertEquals(null, messages.stop(card(CardException.Reason.CANCELLED), Messages.At.PIN))
+    }
+
+    private fun refused(reason: CardException.Reason, left: Int?) = Stop("card", mapOf("reason" to reason.name) + (left?.let { mapOf("tries_left" to "$it") } ?: emptyMap()))
+
+    /** design/copy/card-proof.md, "PIN 碼不正確之後": the sentences written out, so that a change of the copy's keys shows here. */
+    @Test
+    fun `a PIN the card refused - the home screen says nothing was made public and the tries the card says are left`() {
+        val nothing = "PIN 碼不正確，這次沒有完成，也沒有公開任何東西。"
+        val again = "請先確認 PIN 碼，再重新開始。"
+        assertEquals(listOf(nothing, "卡片回報還剩 2 次輸入機會；累計輸入錯誤三次，卡片會被鎖住。", again), messages.pinRefused(refused(CardException.Reason.PIN_INCORRECT, 2)))
+        assertEquals(listOf(nothing, "卡片回報只剩 1 次輸入機會：再輸入錯誤一次，卡片就會被鎖住。", again), messages.pinRefused(refused(CardException.Reason.PIN_INCORRECT, 1)))
+        // A number that is neither, or none: no number is written.
+        for (left in listOf(null, 3, 7)) {
+            assertEquals("$left", listOf(nothing, "累計輸入錯誤三次，卡片會被鎖住。", again), messages.pinRefused(refused(CardException.Reason.PIN_INCORRECT, left)))
+        }
+        // This PIN locked the card.
+        assertEquals(
+            listOf("PIN 碼不正確，已經累計輸入錯誤三次，卡片被鎖住了。這次沒有完成，也沒有公開任何東西。", "請到內政部憑證管理中心的網站解鎖。"),
+            messages.pinRefused(refused(CardException.Reason.LOCKED, 0)),
+        )
+        // A card that was locked before took no PIN: its own sentence, where the PIN is typed.
+        assertEquals(null, messages.pinRefused(refused(CardException.Reason.LOCKED, null)))
+        assertEquals(copy.say("stops.card_locked"), messages.stop(refused(CardException.Reason.LOCKED, null), Messages.At.PIN))
+        for (stop in listOf(card(CardException.Reason.DROPPED), card(CardException.Reason.PIN_MAYBE_SENT), Stop("other_card"), Stop("idle"))) assertEquals(stop.code, null, messages.pinRefused(stop))
     }
 
     @Test

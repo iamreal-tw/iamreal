@@ -37,6 +37,7 @@ import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.StoredProof
+import tw.iamreal.app.ui.AccountsMode
 import tw.iamreal.app.ui.FeedbackModel
 import tw.iamreal.app.ui.FeedbackScreen
 import tw.iamreal.app.reminder.Phone
@@ -215,11 +216,12 @@ class MainActivity : ComponentActivity() {
                         // Nor can what comes after it: step 5 has submitted.
                         Step.HANG, Step.WITHDRAWN -> finish()
                         Step.READ -> model.backToHome()
-                        Step.PIN -> model.backToRead()
+                        Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()
                         // The whole step 6 shown from step 4's 今天已經到了一天的上限: back to it, as its 上一步. Otherwise no way back
                         // but "取消" (or 回到開頭 on that screen).
-                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit()
+                        // The account typed before the PIN goes back to the reading.
+                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit() else if (model.accountsMode == AccountsMode.BEFORE) model.backFromBefore()
                         Step.PROGRESS -> {}
                     }
                 }

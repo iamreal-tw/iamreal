@@ -84,16 +84,43 @@ internal enum class Ending {
 /** "第 [step] 步，共 [steps] 步". */
 internal class Place(val step: Int, val steps: Int)
 
+/** The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, "app：感應兩次"). */
+internal fun fillsFirst(purpose: Purpose): Boolean = purpose == Purpose.Get || purpose == Purpose.Switch
+
+/**
+ * Whether what the list the card signed does, as the card stands, is what the cardholder pressed: then the confirmation is next;
+ * otherwise the accounts, as the card has them (design/copy/card-proof.md, "app：感應兩次", 來意和步數). [ending] and [rows]: of
+ * that list's consequence. [kept]: the account the phone remembers, which 停用 @alice 的島民證明 named. Looked at by what the
+ * card has now, not by the kind alone: a card that withdrew its account and declares another is a switch by the record rules
+ * (spec/record.md), and has no account to change.
+ */
+internal fun asPressed(purpose: Purpose, ending: Ending, rows: List<CardProof.Row>, kept: String?): Boolean = when (purpose) {
+    // The account as it is.
+    Purpose.Update, is Purpose.Face -> ending == Ending.FACES
+    // A card without an account, or the one typed is the one it has.
+    Purpose.Get -> ending != Ending.CONFIRM && rows.all { it.current == null || it.kind == "refresh" }
+    Purpose.Switch -> rows.any { it.kind == "switch" && it.current != null }
+    // The card having another account than the one named is not what was pressed.
+    Purpose.Withdraw -> ending == Ending.CONFIRM && rows.all { it.kind != "withdraw" || it.current == kept }
+}
+
 /**
  * Where [step] is on its way, or null for a screen that is out of the count. Until the confirmation, the way is as long as
- * [purpose] makes it: 4 for an update and a withdrawal, 6 for the others, and for those two as well once the card turns out
- * to declare nothing ([declares]). From the confirmation on, [ending] says where it ends, and [throughAccounts] whether the
- * accounts were a screen of it.
+ * [purpose] makes it: 6 where the account is typed first, 4 for an update, 3 for a withdrawal. The accounts shown once the
+ * card's state is known are the same step 2 of those 6; of an update and a withdrawal one step more, the third,
+ * and the way goes on as a first island proof's unless the card is at the day's limit, or a withdrawal finds an account to
+ * withdraw ([declares]). From the confirmation on, [ending] says where it ends, and [throughAccounts] whether the accounts
+ * were a screen of it.
  */
 internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, ending: Ending?, declares: Boolean, dailyLimit: Boolean): Place? {
-    val short = purpose != Purpose.Get && purpose != Purpose.Switch
+    val short = !fillsFirst(purpose)
+    val whole = when {
+        !short -> WHOLE
+        purpose == Purpose.Withdraw -> WITHDRAWAL
+        else -> SHORT
+    }
     // An update the server recorded as another account is counted as one, though the accounts were no screen of it.
-    val confirm = if (throughAccounts || ending == Ending.HANG) 4 else 3
+    val confirm = if (!short || throughAccounts || ending == Ending.HANG) 4 else 3
     val last = when (ending) {
         Ending.CONFIRM -> confirm
         Ending.FACES -> confirm + 1
@@ -101,10 +128,13 @@ internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, endin
     }
     return when (step) {
         Step.HOME, Step.WITHDRAWN -> null
-        Step.READ -> Place(1, if (short) SHORT else WHOLE)
-        Step.PIN -> Place(2, if (short) SHORT else WHOLE)
-        // An update that stops here goes on as a first island proof does.
-        Step.ACCOUNTS -> Place(3, if (short && dailyLimit || purpose == Purpose.Withdraw && declares) SHORT else WHOLE)
+        Step.READ -> Place(1, whole)
+        Step.PIN -> Place(if (short) 2 else 3, whole)
+        Step.ACCOUNTS -> when {
+            !short -> Place(2, WHOLE)
+            // An update that stops here goes on as a first island proof does.
+            else -> Place(3, if (dailyLimit || purpose == Purpose.Withdraw && declares) SHORT else WHOLE)
+        }
         Step.CONFIRM, Step.PROGRESS -> Place(confirm, last)
         Step.FACES -> Place(confirm + 1, last)
         Step.HANG -> Place(confirm + 2, last)
@@ -113,14 +143,7 @@ internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, endin
 
 private const val WHOLE = 6
 private const val SHORT = 4
-
-/**
- * Whether the accounts are no screen of this card proof: an update, or a face chosen without the card, of a card that has its
- * account on Threads. A card with none, or at the day's limit, is shown them.
- */
-internal fun skipsAccounts(purpose: Purpose, status: CardProof.Status): Boolean =
-    (purpose == Purpose.Update || purpose is Purpose.Face) && !status.dailyLimit &&
-        status.slots.any { it.known && it.platform == Platforms.THREADS.platform && it.current != null }
+private const val WITHDRAWAL = 3
 
 /** The screen the accounts open as: what was pressed in the settings, where [view] offers it; otherwise as the card is. */
 internal fun accountsModeOf(purpose: Purpose, view: Messages.AccountsView): AccountsMode = when {

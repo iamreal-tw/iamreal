@@ -171,6 +171,11 @@ In the order a card proof reaches them; `config` to `tree` run together and
 come in any order. A client sends each step once in a card proof, when it
 is reached.
 
+An app whose card signs both messages at one tap (Android, issue #949)
+reaches `challenge` after `pin`, and `code_signed` after `scope_signed`,
+both before `state`; `confirmed` then comes right before `proved`. The
+codes and their meanings are the same.
+
 | Code | Clients | Meaning |
 |---|---|---|
 | `open` | web, android, ios | The card proof page was opened, or the app showed the first screen of a card proof |

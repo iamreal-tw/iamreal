@@ -36,8 +36,11 @@ class DailyLimitTest : VectorCardProofFixture() {
         for (limit in listOf(1, 3, 20)) {
             val f = flow(serverWith(limit, limit), VectorCard())
             f.readCard(events)
-            val status = f.confirmCard("123456".toByteArray(), events)
+            val signed = f.signBoth("123456".toByteArray(), mapOf("threads" to "alice"), events)
+            val status = signed.status
             assertEquals("$limit", listOf(true, limit), listOf(status.dailyLimit, status.recordsPerDay))
+            // The list the card signed cannot be sent today: no consequence, and why.
+            assertEquals("$limit", listOf(null, "daily_limit"), listOf(signed.consequence, signed.blocked?.reason))
             val view = messages.accountsView(status) as Messages.DeclaredView
             assertEquals("$limit", sentence(limit), view.dailyLimit)
             assertEquals("$limit", sentence(limit), messages.dailyLimit(status))
@@ -53,9 +56,8 @@ class DailyLimitTest : VectorCardProofFixture() {
             server.away("POST /api/v1/records", 400, "daily_limit")
             val f = flow(server, VectorCard())
             f.readCard(events)
-            val status = f.confirmCard("123456".toByteArray(), events)
+            val status = f.signBoth("123456".toByteArray(), mapOf("threads" to "alice"), events).status
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
-            f.choose(mapOf("threads" to "alice"))
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
             assertEquals("$limit", "$limit", stop.values["records_per_day"])
             assertEquals("$limit", sentence(limit), messages.stop(stop, Messages.At.DECLARE))

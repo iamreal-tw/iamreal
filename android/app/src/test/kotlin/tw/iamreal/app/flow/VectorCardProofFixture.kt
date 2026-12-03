@@ -133,7 +133,10 @@ abstract class VectorCardProofFixture {
         fun close() = socket.close()
     }
 
-    /** The card of the vectors: its certificate, and its two signatures, over the scope string and over the declaration code. */
+    /**
+     * The card of the vectors: its certificate, and its two signatures, over the scope string and over the declaration code of
+     * the vectors' list (@alice on Threads) with the vectors' challenge.
+     */
     protected inner class VectorCard : Card {
         var taps = 0
         var pinsHanded = 0
@@ -148,7 +151,10 @@ abstract class VectorCardProofFixture {
                     return (if (message.contentEquals(DeviceCore.scopeString())) scopeSignature else codeSignature).copyOf()
                 }
 
-                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> = throw UnsupportedOperationException("the card proof does not sign both in one tap yet")
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                    pinsHanded++
+                    return scopeSignature.copyOf() to codeSignature.copyOf()
+                }
 
                 override val pinAccepted = true
             })
