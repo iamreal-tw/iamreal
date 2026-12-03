@@ -937,6 +937,8 @@ final class CardProofModel: ObservableObject {
 
     private func confirmCardOnce() async {
         guard let flow else { return }
+        // While the field is shut, what it holds is no PIN: the one typed before is kept for this tap.
+        if !screen.takesPIN { pinText = "" }
         // The tap is made again: the PIN typed before is still here. One typed since takes its place.
         let pin: PIN
         if let kept = self.pin, pinText.isEmpty {
@@ -964,9 +966,12 @@ final class CardProofModel: ObservableObject {
                 self.screen = self.screens.pin(name: self.name, state: .signed)
             }
             guard self.flow === flow else { return }
+            pinText = ""
             showAccounts(status)
         } catch {
             guard self.flow === flow else { return }
+            // What came into the field while the tap was prepared or under way is no PIN.
+            pinText = ""
             let stop = error as? CardProofFlow.Stop ?? .state
             let why = screens.message(stop, tap: 2)
             switch stop {

@@ -883,7 +883,7 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .pin)
         XCTAssertTrue(model.screen.texts.contains("這不是剛才讀到的那張卡片，PIN 碼沒有送出。請換回剛才那張卡片，再感應一次。"))
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
         XCTAssertEqual(other.taps, [.sign])
         XCTAssertEqual(other.pinsReceived, 0, "the PIN did not go to the other card")
         XCTAssertTrue(model.holdsPIN, "the PIN is kept for the tap to be made again")
@@ -1322,10 +1322,10 @@ final class CardProofTests: XCTestCase {
         card.nextTapsFail = [.dropped(.accepted), .dropped(.sent)]
         model.pinText = backend.pin
         try await press("感應卡片", in: model)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
         try await press("再感應一次", in: model)
         XCTAssertTrue(model.screen.texts.contains("卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"))
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
         XCTAssertTrue(model.holdsPIN)
         try await press("再感應一次", in: model)
         XCTAssertEqual(model.screen.step, .accounts)
@@ -1524,7 +1524,7 @@ final class CardProofTests: XCTestCase {
             try await press(button, in: model)
             XCTAssertEqual(model.screen.step, .pin)
             XCTAssertTrue(model.screen.texts.contains(sentence), "\(failure): \(model.screen.texts)")
-            XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
             XCTAssertTrue(model.holdsPIN, "the PIN is kept for the tap to be made again")
             XCTAssertEqual(model.pinText, "", "and not in the field")
         }
@@ -1538,6 +1538,43 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .accounts, "the same tap again, with the PIN that was in memory")
         XCTAssertEqual(card.pinsReceived, 1, "the PIN went to the card once")
+    }
+
+    /// 再感應一次 sends the PIN typed for the tap, and no other: not what came into the field while the app waited for the
+    /// card, nor what came into it once the tap had ended. A wrong one would use up a try.
+    func testWhatIsTypedAfterTheButtonWasPressedIsNoPIN() async throws {
+        try await onTheLastDay()
+        for failure in [CardFailure.noTap, .dropped(.notSent), .dropped(.accepted)] {
+            for later in [false, true] {
+                let what = "\(failure), typed \(later ? "after the tap" : "during it")"
+                let model = makeModel()
+                try await press("取得我的島民證明", in: model)
+                try await press("感應卡片", in: model)
+                try await press("下一步", in: model)
+                let pins = card.pinsReceived
+                card.nextTapsFail = [failure]
+                if !later { card.whileWaiting = { [unowned model] in await MainActor.run { model.pinText = "654321" } } }
+                model.pinText = backend.pin
+                try await press("感應卡片", in: model)
+                XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"], what)
+                if later { model.pinText = "654321" } else { XCTAssertEqual(model.pinText, "", what) }
+                try await press("再感應一次", in: model)
+                XCTAssertEqual(model.screen.step, .accounts, "\(what): \(model.screen.texts)")
+                XCTAssertEqual(model.pinText, "", what)
+                XCTAssertEqual(card.pinsReceived - pins, 1, what)
+            }
+        }
+        // Another PIN is typed after 上一步, which drops the one kept and reads the card again.
+        let model = makeModel()
+        try await press("取得我的島民證明", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        card.nextTapsFail = [.noTap]
+        model.pinText = "654321"
+        try await press("感應卡片", in: model)
+        try await press("上一步", in: model)
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertFalse(model.holdsPIN)
     }
 
     /// The card left while the PIN was going to it, and has never accepted this PIN: whether it counted a try

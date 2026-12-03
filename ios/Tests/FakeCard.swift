@@ -27,6 +27,8 @@ final class FakeCard: Card {
     /// each tap, in their order: a card that never came, a panel that was
     /// closed, a card that left.
     var nextTapsFail: [CardFailure] = []
+    /// Done once at the next tap, while the panel waits for a card: the app has asked for one, and none came yet.
+    var whileWaiting: (() async -> Void)?
 
     init(certificates: [Data], privateKey: Data, pin: String) {
         self.certificates = certificates
@@ -39,6 +41,9 @@ final class FakeCard: Card {
         let card = nextTapFinds ?? self
         nextTapFinds = nil
         card.taps.append(purpose)
+        let waiting = whileWaiting
+        whileWaiting = nil
+        await waiting?()
         if !nextTapsFail.isEmpty { throw nextTapsFail.removeFirst() }
         return try await body(Connection(card: card))
     }
