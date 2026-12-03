@@ -13,8 +13,9 @@ import java.security.SecureRandom
  * [readCertificates] reads the certificates without the PIN, then opens the
  * secure channel and has the card take one encrypted command: a card the
  * app cannot sign with stops there, before anyone types a PIN for it.
- * [sign] then sends the PIN once, in the channel. Any answer to the PIN
- * other than success stops the tap; nothing is sent again by itself.
+ * [sign] then sends the PIN once, in the channel, and [signTwo] the same
+ * for two messages. Any answer to the PIN other than success stops the
+ * tap; nothing is sent again by itself.
  *
  * Every command first looks at [cancel]: a tap given up ends at the next
  * command, never in the middle of one.
@@ -53,6 +54,22 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
 
     /** Only after [readCertificates] went to its end on this connection: the caller compares the certificates before the PIN goes. */
     override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+        verify(pin)
+        return signVerified(message)
+    }
+
+    /** One VERIFY, then the two signings in the same session: the commands of spec/card-channel.md, `sign_two`. */
+    override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+        verify(pin)
+        val one = signVerified(first)
+        return one to signVerified(second)
+    }
+
+    /**
+     * Sends the PIN, once. Any answer but success ends the tap: with a wrong PIN, the tries the card says are
+     * left (63CX); 63C0 is the wrong PIN that locked the card, 6983 a card locked before.
+     */
+    private fun verify(pin: ByteArray) {
         if (!ready) fail(CardException.Reason.OTHER)
         val s = session ?: fail(CardException.Reason.OTHER)
         // A PIN no card takes is not sent: it would only cost a try.
@@ -63,31 +80,45 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
             block.fill(0)
         }
         // Sent once as it is, whatever the card answers: no 6CXX, no GET RESPONSE. A card that left on the way may have taken it.
-        val verify = send(apdu(wrapped.header[0].toInt() and 0xFF, 0x20, 0x00, 0x01, wrapped.body, 0), CardException.Reason.PIN_MAYBE_SENT)
+        val answer = send(apdu(wrapped.header[0].toInt() and 0xFF, 0x20, 0x00, 0x01, wrapped.body, 0), CardException.Reason.PIN_MAYBE_SENT)
         when {
-            verify.sw == 0x9000 -> pinAccepted = true
-            verify.sw == 0x6983 || verify.sw == 0x63C0 -> fail(CardException.Reason.LOCKED)
-            verify.sw and 0xFFF0 == 0x63C0 -> fail(CardException.Reason.PIN_INCORRECT)
+            answer.sw == 0x9000 -> pinAccepted = true
+            answer.sw == 0x6983 -> fail(CardException.Reason.LOCKED)
+            answer.sw == 0x63C0 -> throw CardException(CardException.Reason.LOCKED, triesLeft = 0)
+            answer.sw and 0xFFF0 == 0x63C0 -> throw CardException(CardException.Reason.PIN_INCORRECT, triesLeft = answer.sw and 0x0F)
             else -> fail(CardException.Reason.OTHER)
         }
-        smSelect(CARD_DF, CardException.Reason.OTHER)
-        smSelect(KEY_EF, CardException.Reason.OTHER)
+    }
+
+    /**
+     * One signing, after the card accepted the PIN on this connection. A command the card refuses ends the tap
+     * with the card's answer; the PIN is not sent again for it (a card that wants it before every signing).
+     */
+    private fun signVerified(message: ByteArray): ByteArray {
+        if (!pinAccepted) fail(CardException.Reason.OTHER)
+        refusedAfterPin(sm(0x00, 0xA4, 0x00, 0x04, fid(CARD_DF), 0, true)) { it.accepted }
+        refusedAfterPin(sm(0x00, 0xA4, 0x00, 0x04, fid(KEY_EF), 0, true)) { it.accepted }
         val toSign = SecureChannel.signBlock(message)
         var out = ByteArray(0)
         for (i in 0 until 2) {
             val more = i == 0
             val r = sm(0x80, 0xEA, if (more) 0x82 else 0x02, keyRef, toSign.copyOfRange(i * 128, i * 128 + 128), if (more) 0 else 0x80, true)
-            if (!r.ok) fail(CardException.Reason.OTHER)
+            refusedAfterPin(r) { it.ok }
             out += r.data
         }
         var guard = 0
         while (out.size < RSA_LEN && guard++ < 4) {
             val r = sm(0x80, 0xC1, 0x00, 0x80, ByteArray(0), 0x80, false)
-            if (!r.ok || r.data.isEmpty()) fail(CardException.Reason.OTHER)
+            refusedAfterPin(r) { it.ok && it.data.isNotEmpty() }
             out += r.data
         }
         if (out.size < RSA_LEN) fail(CardException.Reason.OTHER)
         return out.copyOf(RSA_LEN)
+    }
+
+    /** Ends the tap with the card's answer unless [taken] says the card did what the command was for. */
+    private inline fun refusedAfterPin(r: Response, taken: (Response) -> Boolean) {
+        if (!taken(r)) throw CardException(CardException.Reason.OTHER, statusWord = r.sw)
     }
 
     /** Overwrites the session's keys. */
