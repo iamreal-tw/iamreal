@@ -40,7 +40,7 @@ const CONTENT = html`<section class="intro">
 <h2>寫入證明紀錄的資料</h2>
 <p>你的裝置送出證明，伺服器驗證之後，把下列資料寫入證明紀錄：</p>
 <ul class="fields">
-<li><strong>帳號</strong>：島民證明上寫的 Threads 帳號；停用島民證明時，清單是空的</li>
+<li><strong>帳號</strong>：島民證明上寫的 Threads 帳號；停用島民證明時，這一項是空的</li>
 <li><strong>島民編號</strong>：這張卡片在證明紀錄中的編號</li>
 <li><strong>題目</strong>：伺服器為這一次取得或更新發出的一次性亂數，其中包含當天的日期</li>
 <li><strong>發證金鑰是第幾代</strong>：這張自然人憑證由內政部第二代或第三代的發證金鑰簽發</li>
