@@ -972,7 +972,9 @@ async function cardProof(p: Proof): Promise<string> {
     check(s.includes(act.do === "skipped" ? step(3) : accounts) && s.includes(`@${p.current}`), "step 5: 上一步 goes back to what the card declares");
     check(s.includes(say("accounts.switch")) === (act.do !== "withdraw"), `step 5: 上一步 goes back to ${act.do === "withdraw" ? "停用 only" : "the three choices"}`);
     if (act.do === "skipped") [confirmAt, steps] = [4, 5];
-    press(again);
+    // 停用's words are above the steps too (settings.withdraw_under_way's heading): the button by its name.
+    if (act.do === "withdraw") emulator.tap(field("accounts-withdraw"));
+    else press(again);
     await waitText(say("confirm.title"), "step 5 again");
     check(textsOf(visible()).includes(step(confirmAt, steps)), `step 5 again is "${step(confirmAt, steps)}"`);
   }
