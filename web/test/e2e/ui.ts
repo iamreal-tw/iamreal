@@ -1825,6 +1825,8 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check(st.buttons.filter((b) => b === A.preview).length === 1, "預覽個人檔案 on the Threads row only (no public page for the other)");
   // Nothing typed: the list is empty and the card declares nothing.
   const signs = componentCount();
+  // One challenge for each reading of the card so far (two: the wrong PIN ended the first card proof).
+  const challenges = challengeCount();
   await page.clickButton(C.common.next);
   check((await messageText()) === A.need_one && (await page.eval<boolean>(`!!${step("accounts")}`)), `下一步 with no account: "${await messageText()}"`);
   await screenshot("first-4-accounts-need-one");
@@ -1860,7 +1862,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   const ex = (await rowsOnScreen()).find((r) => r.platform === EXAMPLE)!.why;
   check(ex === A.format_no_hint && (await page.eval<boolean>(`!!${step("accounts")}`)), `an account not in the format of a platform with no hint in the copy: the general sentence under its row ("${ex}")`);
   await screenshot("first-4-accounts-format-no-hint");
-  check(componentCount() === signs && challengeCount() === 1, "step 4's messages: nothing signed, no challenge but the reading's (#553)");
+  check(componentCount() === signs && challengeCount() === challenges && challenges === 2, `step 4's messages: nothing signed, no challenge but the readings' (#553) (${challenges})`);
   await typeRows({ [EXAMPLE]: "", [THREADS]: "alice" });
   const c = await waitConfirm();
   check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");

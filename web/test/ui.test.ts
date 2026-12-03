@@ -155,8 +155,8 @@ describe("stops", () => {
     };
     const first = "PIN 碼不正確，這次沒有完成，也沒有公開任何東西。";
     const last = "請先確認 PIN 碼，再讀一次卡片。";
-    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 2 }), [first, "卡片回報還可以再輸入錯誤 2 次；累計輸入錯誤三次，卡片會被鎖住。", last]);
-    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 1 }), [first, "卡片回報只能再輸入錯誤 1 次：再錯一次，卡片就會被鎖住。", last]);
+    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 2 }), [first, "卡片回報還剩 2 次輸入機會；累計輸入錯誤三次，卡片會被鎖住。", last]);
+    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 1 }), [first, "卡片回報只剩 1 次輸入機會：再輸入錯誤一次，卡片就會被鎖住。", last]);
     // The reader did not say: no number.
     assert.deepEqual(lines({ code: "card", card: "pin_incorrect" }), [first, "累計輸入錯誤三次，卡片會被鎖住。", last]);
   });
