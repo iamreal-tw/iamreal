@@ -25,7 +25,8 @@
 // platform (design/motion/README.md, 框): the page has both ways back from the
 // links, and the player chooses by the browser it runs in, so the Worker sends
 // every device the same page and reads nothing of the device. The player (/demo.js)
-// shows it in place of the pictures and plays it; without the player the
+// shows it in place of the pictures, with a heading over it, still on its
+// first frame until its button there is pressed (#882); without the player the
 // page is the one above. Every box the timeline names is a [data-box]; what a
 // change of the screens shows or moves says so in data-on, data-off and
 // data-shift (demo/player.js). The paste bubble is inside its box, not the box
@@ -131,8 +132,8 @@ const PRESS = html`<span class="pressed"></span><span class="ring"></span>`;
 const row = (words: string, end: Html = html`<span class="blank"></span>`): Html => html`<p class="row"><span>${words}</span>${end}</p>`;
 
 /**
- * The demonstration for the account `account` (without its @) and the card of `short`, with its button and its
- * timeline. No words over its screens but the line a visitor looks for: it goes by too fast to read them.
+ * The demonstration for the account `account` (without its @) and the card of `short`, with its heading, the button
+ * that starts it, the one that stops it and plays it again, and its timeline. No words over its screens but the line a visitor looks for: it goes by too fast to read them.
  */
 function demo(site: Site, account: string, short: string): Html {
   const address = `${site.host}/p/${short}`;
@@ -142,6 +143,8 @@ function demo(site: Site, account: string, short: string): Html {
   // out on the iPhone's and greys 完成 on Android's.
   const linksTop = html`<p class="top"><span class="act close" data-box="x3">✕${mark()}${PRESS}</span><b>連結</b><span class="act" data-box="done3">完成${mark()}${PRESS}</span></p>`;
   return html`<div class="demo" data-demo="${TIMELINE_ID}" hidden>
+<h2>怎麼放到個人檔案</h2>
+<div class="demo-stage">
 <div class="demo-picture" role="img" aria-label="${DEMO_TOLD}">
 <div class="demo-row" aria-hidden="true">
 <div class="shot s0" data-box="s0"><p class="heading"><span>把島民證明掛到</span><span class="cut"><span class="clip">@${account}</span> 的個人檔案</span></p>
@@ -178,7 +181,9 @@ ${row("精選")}
 </div>
 </div>
 </div>
-<p class="demo-control"><button type="button" class="button quiet" data-demo-button data-stop="停止播放" data-replay="再看一次">再看一次</button></p>
+<button type="button" class="demo-start" data-demo-start><span class="button quiet">播放教學</span></button>
+</div>
+<p class="demo-control" hidden><button type="button" class="button quiet" data-demo-button data-stop="停止播放" data-replay="再看一次">再看一次</button></p>
 </div>
 <script type="application/json" id="${TIMELINE_ID}">${new Html(HANG_TIMELINE_JSON.replaceAll("<", "\\u003c"))}</script>`;
 }

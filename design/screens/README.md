@@ -83,9 +83,11 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
 | `account-desktop.png`、`account-phone.png` | `/threads/@alice`（查詢頁，有卡片宣告這個帳號） | 實作版 |
 | `account-none-desktop.png`、`account-none-phone.png` | `/threads/@alice`（查詢頁，沒有卡片宣告這個帳號） | 實作版 |
-| `hang-proof-desktop.png`、`hang-proof-phone.png` | `/hang/7K2Q9FM4XD`（掛上去，從一張島民證明來）：示範停在最後一格 | 實作版 |
+| `hang-proof-start-desktop.png`、`hang-proof-start-phone.png` | `/hang/7K2Q9FM4XD`（掛上去，從一張島民證明來），剛打開時：示範停在第一格，中間是「播放教學」 | 實作版 |
+| `hang-proof-desktop.png`、`hang-proof-phone.png` | 同一頁：示範停在最後一格 | 實作版 |
 | `hang-proof-still-desktop.png`、`hang-proof-still-phone.png` | 同一頁，示範的播放程式沒有載入時：四步各一張示意圖和結果圖 | 實作版 |
-| `hang-desktop.png`、`hang-phone.png` | `/hang`（掛上去，沒有指定哪一張）：示範停在最後一格 | 實作版 |
+| `hang-start-desktop.png`、`hang-start-phone.png` | `/hang`（掛上去，沒有指定哪一張），剛打開時：示範停在第一格，中間是「播放教學」 | 實作版 |
+| `hang-desktop.png`、`hang-phone.png` | 同一頁：示範停在最後一格 | 實作版 |
 | `hang-still-desktop.png`、`hang-still-phone.png` | 同一頁，示範的播放程式沒有載入時：四步各一張示意圖 | 實作版 |
 | `proof-log-desktop.png`、`proof-log-phone.png` | `/proof-log` | 實作版 |
 | `verify-desktop.png`、`verify-phone.png` | `/verify` | 實作版 |

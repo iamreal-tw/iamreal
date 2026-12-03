@@ -170,6 +170,8 @@ if (demo !== null && data !== null && typeof demo.animate === "function") {
   const variant = /Android/.test(navigator.userAgent) ? "android" : "ios";
   const picture = demo.querySelector(".demo-picture");
   const row = demo.querySelector(".demo-row");
+  /** On the first frame, until the demonstration is first played; then the one under the picture, which stops it and plays it again. */
+  const start = demo.querySelector("[data-demo-start]");
   const button = demo.querySelector("[data-demo-button]");
   const page = demo.closest(".hang");
   const steps = [...page.querySelectorAll("[data-step]")];
@@ -299,11 +301,7 @@ if (demo !== null && data !== null && typeof demo.animate === "function") {
       button.textContent = playing ? button.dataset.stop : button.dataset.replay;
       showStep();
     };
-    /** Watches for the picture coming onto the screen, until the demonstration has played once. */
-    let seen = null;
     const play = () => {
-      if (seen !== null) seen.disconnect();
-      seen = null;
       for (const a of animations) {
         a.currentTime = 0;
         a.play();
@@ -320,19 +318,14 @@ if (demo !== null && data !== null && typeof demo.animate === "function") {
     build();
     showPlaying(false);
     button.addEventListener("click", () => (demo.dataset.playing === "true" ? stop() : play()));
-
-    // Once, when most of the picture is on the screen; on a screen lower than the picture, when the picture fills most of the screen.
-    if (typeof IntersectionObserver === "function") {
-      const most = 0.6;
-      seen = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((entry) => entry.intersectionRatio >= most || (entry.rootBounds !== null && entry.intersectionRect.height >= most * entry.rootBounds.height))) return;
-          play();
-        },
-        { threshold: [0.1, 0.2, 0.3, 0.4, 0.5, most] },
-      );
-      seen.observe(picture);
-    } else play();
+    // It never starts by itself (hang.md): whoever comes looks at the buttons above it first. The button that starts it
+    // goes, and who pressed it from the keyboard is on the one that stops it; the page stays where it is.
+    start.addEventListener("click", () => {
+      button.parentElement.hidden = false;
+      play();
+      button.focus({ preventScroll: true });
+      start.hidden = true;
+    });
 
     // Another width, or the headings' typeface arriving, is other places for the boxes: the same moment, aimed again.
     let width = picture.clientWidth;

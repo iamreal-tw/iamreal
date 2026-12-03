@@ -2375,6 +2375,56 @@ body.hang .demo {
   margin: 0 0 32px;
 }
 
+body.hang .demo h2 {
+  font-size: 22px;
+  margin: 0 0 14px;
+}
+
+body.hang .demo-stage {
+  position: relative;
+}
+
+/* The whole first frame is the button that starts it: the panel's grey over the picture, so that the buttons drawn in it are
+   not taken for the page's, and in the middle what looks like a button, a triangle before its word. */
+body.hang .demo-start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: none;
+  cursor: pointer;
+}
+
+body.hang .demo-start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--soft);
+  opacity: 0.8;
+}
+
+body.hang .demo-start .button {
+  position: relative;
+  gap: 12px;
+  margin: 0;
+}
+
+body.hang .demo-start .button::before {
+  content: "";
+  border-style: solid;
+  border-width: 7px 0 7px 12px;
+  border-color: transparent transparent transparent currentcolor;
+}
+
+body.hang .demo-start:hover .button {
+  background: var(--soft);
+}
+
 body.hang .demo-picture {
   position: relative;
   aspect-ratio: 4 / 5;
