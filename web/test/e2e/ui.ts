@@ -1476,6 +1476,16 @@ async function chooseFaces(): Promise<void> {
   for (const code of ["glass-white", "black-bear", "glass-white"]) await pressFace(code);
   await chosenOnServer(sid, "glass-white", `${label}: several in a row`);
   check((await chooseRequests()) === 2, `${label}: several pressed in a row: only the last is sent (${await chooseRequests()})`);
+  // The page left right after a press: sent then, not once the presses stop (QUIET_MS).
+  for (const code of ["black-bear", "glass-white"]) {
+    const before = await chooseRequests();
+    await pressFace(code);
+    await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
+    const at = Date.now();
+    while ((await chooseRequests()) === before && Date.now() < at + 5_000) await sleep(20);
+    check(Date.now() - at < 1_000, `${label}: the page left right after ${code} was pressed: sent at once (${Date.now() - at} ms)`);
+    await chosenOnServer(sid, code, `${label}: the page left`);
+  }
   // Shared, not posted, another face pressed, shared again (#879).
   const first = await shareFace(sid, "black-bear", `${label}: sharing`);
   const second = await shareFace(sid, "glass-white", `${label}: sharing again`);

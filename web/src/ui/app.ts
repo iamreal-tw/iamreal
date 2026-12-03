@@ -170,8 +170,13 @@ function messageNodes(m: Message): Node[] {
   return out;
 }
 
+interface MessageArea {
+  node: HTMLElement;
+  show: (m: Message | null) => void;
+}
+
 /** A message area: an ink frame when it holds a message, nothing otherwise. */
-function messageArea(): { node: HTMLElement; show: (m: Message | null) => void } {
+function messageArea(): MessageArea {
   const node = el("p", { class: "stop", attrs: { role: "alert", "data-message": "" } });
   return { node, show: (m) => (m ? replace(node, ...messageNodes(m)) : replace(node)) };
 }
@@ -1075,6 +1080,9 @@ export function startApp(o: AppOptions): void {
       faceOf: (code) => faceOf(st, code),
       failureOf,
     });
+    // Closed, reloaded, another tab or app in front: not waiting for more presses.
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving());
+    window.addEventListener("pagehide", () => choosing.leaving());
     const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), category: 0 };
     st.listed = cardFaces.list().then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
@@ -1175,10 +1183,17 @@ export function startApp(o: AppOptions): void {
     for (const b of box.querySelectorAll<HTMLElement>("[data-face]")) b.setAttribute("aria-pressed", String(b.dataset.face === st.choosing.shown));
   }
 
-  /** The screen that is up is the one the choosing tells: what changed, and why the face pressed is not the card's. The face to pick. */
-  function listen(st: Faces, message: { show: (m: Message | null) => void }, redraw: () => void): (code: string) => void {
+  /**
+   * What a thumbnail of the screen that is up does when pressed. From now on
+   * the choosing tells this screen what changed, and why the face pressed is
+   * not the card's: brought into view, as it comes on its own.
+   */
+  function pressesOf(st: Faces, message: MessageArea, redraw: () => void): (code: string) => void {
     st.choosing.changed = redraw;
-    st.choosing.notChosen = (why) => message.show(why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId));
+    st.choosing.notChosen = (why) => {
+      message.show(why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId));
+      message.node.scrollIntoView({ block: "nearest" });
+    };
     return (code) => {
       message.show(null);
       st.choosing.pick(code);
@@ -1187,17 +1202,21 @@ export function startApp(o: AppOptions): void {
 
   /**
    * Waits until the server has the face shown, when it does not yet
-   * (FaceChoosing.settle), with nothing on the page to press meanwhile. False
+   * (FaceChoosing.settle), with nothing on the page to press meanwhile, and
+   * common.working on what was pressed. False
    * when the face did not become the card's: the screen says why, the card is
    * as it was, and what was pressed goes on with it when pressed again.
    */
-  async function settled(st: Faces, pressed: HTMLElement, message: { node: HTMLElement; show: (m: Message | null) => void }): Promise<boolean> {
+  async function waitUntilChosen(st: Faces, pressed: HTMLElement, message: MessageArea): Promise<boolean> {
     message.show(null);
     root.inert = true;
+    const label = [...pressed.childNodes];
+    replace(pressed, COPY.common.working);
     const ok = await st.choosing.settle();
+    replace(pressed, ...label);
     root.inert = false;
-    pressed.focus();
-    if (!ok) message.node.scrollIntoView({ block: "nearest" });
+    // Not scrolled to: the reason it was not chosen is in view.
+    pressed.focus({ preventScroll: true });
     return ok;
   }
 
@@ -1233,7 +1252,7 @@ export function startApp(o: AppOptions): void {
    * in the tab it opened, so that the preview the platform fetches is the
    * card the cardholder sees; the face not chosen, that tab is closed.
    */
-  function shareButtons(st: Faces, message: { node: HTMLElement; show: (m: Message | null) => void }): { node: HTMLElement; draw: () => void } {
+  function shareButtons(st: Faces, message: MessageArea): { node: HTMLElement; draw: () => void } {
     const links = viewOf(st).shares.map((sh) => {
       // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
       const a = newTab(sh.url, { class: "btn ghost", "data-share": "" }, say(sh.button));
@@ -1244,11 +1263,13 @@ export function startApp(o: AppOptions): void {
         if (st.choosing.settled) return;
         ev.preventDefault();
         const tab = tabToCome();
-        void settled(st, a, message).then((ok) => {
+        void waitUntilChosen(st, a, message).then((ok) => {
           if (!ok) return tab?.close();
           draw();
-          // No tab: the link is the right one now, to press again.
-          tab?.go(a.href);
+          if (tab !== null) return tab.go(a.href);
+          // No tab could be opened before its page was known: a link pressed opens one, if the click is not too long ago.
+          // If it is, the link on the page is the right one now, to press again.
+          newTab(a.href, {}, "").click();
         });
       };
       a.addEventListener("click", pressed);
@@ -1288,7 +1309,7 @@ export function startApp(o: AppOptions): void {
       share.draw();
       markShown(st, facesPart);
     };
-    const pick = listen(st, message, redraw);
+    const pick = pressesOf(st, message, redraw);
     const drawFaces = (): void => {
       if (st.list === null) return;
       if (st.list === "unavailable") return void replace(facesPart, el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable));
@@ -1301,7 +1322,7 @@ export function startApp(o: AppOptions): void {
       );
     };
     const next = primary(COPY.common.next, async () => {
-      if (!st.choosing.settled && !(await settled(st, next, message))) return;
+      if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
     });
@@ -1371,7 +1392,7 @@ export function startApp(o: AppOptions): void {
       card.render();
       markShown(st, grid);
     };
-    const pick = listen(st, message, redraw);
+    const pick = pressesOf(st, message, redraw);
     show(
       YOUR_CARD_STEP,
       el(

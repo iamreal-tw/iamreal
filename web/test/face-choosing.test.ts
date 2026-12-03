@@ -212,7 +212,85 @@ describe("choosing a face by pressing it", () => {
     const settled = c.settle();
     await asked[0]!.fail(new Error("no answer"));
     assert.equal(await settled, false);
-    assert.deepEqual([c.shown, c.version, told], ["a", "v-first", [{ code: "network", requestId: null }]]);
+    const why = { code: "network", requestId: null };
+    assert.deepEqual([c.shown, c.version, told], ["a", "v-first", [why]]);
+    // Going on without sharing is free to; sharing asks again, and is not told it is the card's until the server says so.
+    assert.deepEqual([c.pending, c.settled], [false, false]);
+    assert.equal(await c.settle(), false);
+    assert.deepEqual([told, asked.length], [[why, why], 1]);
+    up = true;
+    assert.equal(await c.settle(), true);
+    assert.deepEqual([c.shown, c.version, c.settled, told.length], ["a", "v-a", true, 2]);
+  });
+
+  test("carried out, but neither request answered: shared again, the card turns to the face the server has, and is not shared unseen", async () => {
+    let up = true;
+    const { c, asked, server, told } = setUp({ has: "a", cardPage: async () => (up ? { face: face(server.has!), cardImageVersion: `v-${server.has}` } : Promise.reject(new Error("no answer"))) });
+    await c.load();
+    up = false;
+    c.pick("b");
+    const settled = c.settle();
+    server.has = "b";
+    await asked[0]!.fail(new Error("no answer"));
+    assert.equal(await settled, false);
+    up = true;
+    assert.equal(await c.settle(), false);
+    assert.deepEqual([c.shown, c.version, told.length], ["b", "v-b", 2]);
+    assert.equal(await c.settle(), true);
+  });
+
+  test("the card's last known face pressed while the server has not said which it has: sent", async () => {
+    let up = true;
+    const { c, asked } = setUp({ cardPage: async () => (up ? { face: face("a"), cardImageVersion: "v-a" } : Promise.reject(new Error("no answer"))) });
+    await c.load();
+    up = false;
+    c.pick("b");
+    mock.timers.tick(QUIET_MS);
+    c.pick("a");
+    await asked[0]!.fail(new Error("no answer"));
+    assert.deepEqual([c.shown, c.settled], ["a", false]);
+    mock.timers.tick(QUIET_MS);
+    assert.deepEqual(asked.map((x) => x.code), ["b", "a"]);
+    await asked[1]!.answer();
+    assert.equal(c.settled, true);
+  });
+
+  test("the face on its way pressed again: sent once, and nothing is told", async () => {
+    for (const ok of [true, false]) {
+      const { c, asked, told } = setUp({ has: "a" });
+      await c.load();
+      c.pick("b");
+      mock.timers.tick(QUIET_MS);
+      c.pick("b");
+      if (ok) await asked[0]!.answer();
+      else await asked[0]!.fail(new ServerError("busy", 503));
+      mock.timers.tick(QUIET_MS * 2);
+      await flush();
+      assert.deepEqual([asked.length, c.shown, told.length, c.settled], [1, ok ? "b" : "a", ok ? 0 : 1, true]);
+    }
+  });
+
+  test("the card's own face pressed while another, not chosen, is on its way: nothing more is sent", async () => {
+    const { c, asked, told } = setUp({ has: "a" });
+    await c.load();
+    c.pick("b");
+    mock.timers.tick(QUIET_MS);
+    c.pick("a");
+    await asked[0]!.fail(new ServerError("busy", 503));
+    mock.timers.tick(QUIET_MS * 2);
+    assert.deepEqual([asked.length, c.shown, told, c.settled], [1, "a", [], true]);
+  });
+
+  test("the page left before the presses stopped: the face is sent then, once", async () => {
+    const { c, asked } = setUp();
+    await c.load();
+    c.leaving();
+    assert.equal(asked.length, 0);
+    c.pick("a");
+    c.leaving();
+    c.leaving();
+    mock.timers.tick(QUIET_MS * 2);
+    assert.deepEqual(asked.map((x) => x.code), ["a"]);
   });
 
   test("one not chosen, another pressed since: the other is sent, and nothing is told of the first", async () => {
