@@ -33,16 +33,18 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
-import { FACE_MOST_BYTES, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
+import { thumbnailOf } from "../face-copies.ts";
+import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, facePageCopyKey, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
+import { ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
-import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage } from "./arrange-page.ts";
-import { type FaceForm, facesPage, listFacePage, listProblem, unlistPage } from "./faces-page.ts";
+import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
+import { type FaceForm, RELIST_PROBLEMS, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -197,12 +199,15 @@ const FACES = "/admin/faces";
 const LIST_FACE = "/admin/faces/list";
 const ARRANGE = "/admin/face-settings";
 
+/** The copy the pages show of the face of the path, or null: no face of the list has the code, or the copy is not in the bucket. */
+async function pageCopyOfFace({ env, code }: Asked): Promise<R2ObjectBody | null> {
+  const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
+  return face === undefined ? null : env.DATA.get(facePageCopyKey(face.sha256));
+}
+
 /** Room for the fields of the form that lists a face but its picture, and the form's own lines; and the largest body read of it, with the picture. */
 const FACE_FIELDS_BYTES = 64 * 1024;
 const MAX_FACE_FORM_BYTES = FACE_MOST_BYTES + FACE_FIELDS_BYTES;
-
-/** Codes as a maintainer typed them, separated by spaces or commas. */
-const readCodes = (codes: string): string[] => codes.split(/[\s,，、]+/).filter((p) => p !== "");
 
 /** A field of a form that is text, without the white space around it; "" for none, or for a file. */
 const typed = (form: { get(name: string): unknown }, name: string): string => {
@@ -305,23 +310,42 @@ async function listFromForm(asked: Asked): Promise<Response> {
   return refused(status, listProblem(listing.why, listing.contrasts), filled);
 }
 
-/** Unlists a face or lists it again, and says so if nothing changed. */
+/** Unlists a face or lists it again, the second into the categories the form sent too, and says so if nothing changed. */
 async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promise<Response> {
   const { env, code } = asked;
-  const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code));
+  const form = await formOf(asked.request);
+  if (form === null) return notForm(asked, FACES);
+  const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code, form.getAll("category")));
   if (done === "unknown") return notFound(asked);
+  if (done === "no_category" || done === "unknown_category" || done === "official_only") return problem(asked, 400, RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
   if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(FACES);
 }
 
-/** Changes a setting beside the list with what the form sent, and says what is wrong with it if it is not taken. */
-async function setFaces(asked: Asked, set: (form: URLSearchParams) => Promise<Setting> | Setting): Promise<Response> {
+/** Changes a setting beside the list with what the form sent, and leads to where it is on the page (`at`, arrange-page.ts); or says what is wrong with it if it is not taken. */
+async function setFaces(asked: Asked, set: (form: URLSearchParams) => Promise<Setting> | null, at: (form: URLSearchParams) => string): Promise<Response> {
   const form = await formOf(asked.request);
-  if (form === null) return notForm(asked, ARRANGE);
-  const done = await set(form);
-  return done === "done" ? seeOther(ARRANGE) : problem(asked, 400, SETTING_PROBLEMS[done], ARRANGE);
+  const setting = form === null ? null : set(form);
+  if (form === null || setting === null) return notForm(asked, ARRANGE);
+  const done = await setting;
+  const back = `${ARRANGE}#${at(form)}`;
+  return done === "done" ? seeOther(back) : problem(asked, 400, SETTING_PROBLEMS[done], back);
 }
+/** The category a form is of, or null for the row. */
+const categoryOf = (form: URLSearchParams): string | null => typed(form, "category") || null;
+/** Where a category, or the row (null), is on the page, and with `face` where that face is in it; the top of the page for what is no code, which no header is to have in it. */
+const placeOf = (category: string | null, face?: string): string => {
+  if ((category !== null && !isCode(category)) || (face !== undefined && !isCode(face))) return "";
+  return face === undefined ? listId(category) : faceIdIn(category, face);
+};
+
+const atCategory = (form: URLSearchParams): string => placeOf(typed(form, "code"));
+/** The step of the button that was pressed (arrange-page.ts, `steps`), or null for none. */
+const stepOf = (form: URLSearchParams): Step | null => {
+  const [before, after] = [typed(form, "before"), typed(form, "after")];
+  return before !== "" ? { before } : after !== "" ? { after } : null;
+};
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
@@ -438,12 +462,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {
-    const { env, code } = asked;
-    const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
-    const copy = face === undefined ? null : await env.DATA.get(facePageCopyKey(face.sha256));
-    if (copy === null) return notFound(asked);
+    const copy = await pageCopyOfFace(asked);
     // The copy the Worker made itself when the face was listed (faces.ts, `pageCopyOf`): a PNG of its own writing.
-    return answer(200, { "Content-Type": "image/png" }, copy.body);
+    return copy === null ? notFound(asked) : answer(200, { "Content-Type": "image/png" }, copy.body);
+  },
+  "GET /admin/faces/{code}/thumbnail": async (asked) => {
+    const copy = await pageCopyOfFace(asked);
+    if (copy === null) return notFound(asked);
+    const res = answer(200, { "Content-Type": "image/png" }, (await thumbnailOf(await readPng(new Uint8Array(await copy.arrayBuffer()), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT))) as BodyInit);
+    res.headers.set("Cache-Control", ADMIN_THUMBNAIL_CACHE);
+    return res;
   },
   "GET /admin/faces/list": async (asked) => page(200, listFacePage(await frameOf(asked), await facesOf(asked.env).now())),
   "POST /admin/faces/list": listFromForm,
@@ -458,15 +486,64 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return page(200, unlistPage(await frameOf(asked), faces, face, cards));
   },
   "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
+  "GET /admin/faces/{code}/relist": async (asked) => {
+    const now = await facesOf(asked.env).now();
+    const face = now.faces.find((f) => f.code === asked.code);
+    if (face === undefined) return notFound(asked);
+    // Listed, or in a category still: the list has what there is to do.
+    if (face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
+    return page(200, relistPage(await frameOf(asked), now, face));
+  },
   "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
   "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).now())),
-  "POST /admin/face-settings/category": (asked) =>
-    setFaces(asked, (form) => {
-      const position = (form.get("position") ?? "").trim();
-      if (!/^-?\d{1,6}$/.test(position)) return "name";
-      return facesOf(asked.env).setCategory((form.get("code") ?? "").trim(), (form.get("name") ?? "").trim(), Number(position), readCodes(form.get("faces") ?? ""));
-    }),
-  "POST /admin/face-settings/category/remove": (asked) => setFaces(asked, (form) => facesOf(asked.env).removeCategory(form.get("code") ?? "")),
+  "POST /admin/face-settings/category/new": (asked) =>
+    setFaces(
+      asked,
+      (form) => facesOf(asked.env).makeCategory(typed(form, "code"), typed(form, "name")),
+      atCategory,
+    ),
+  "POST /admin/face-settings/category/name": (asked) =>
+    setFaces(
+      asked,
+      (form) => facesOf(asked.env).nameCategory(typed(form, "code"), typed(form, "name")),
+      atCategory,
+    ),
+  "POST /admin/face-settings/category/move": (asked) =>
+    setFaces(
+      asked,
+      (form) => {
+        const step = stepOf(form);
+        return step !== null ? facesOf(asked.env).moveCategory(typed(form, "code"), step) : null;
+      },
+      atCategory,
+    ),
+  "POST /admin/face-settings/category/remove": (asked) =>
+    setFaces(
+      asked,
+      (form) => facesOf(asked.env).removeCategory(typed(form, "code")),
+      () => "categories",
+    ),
+  "POST /admin/face-settings/faces/add": (asked) =>
+    setFaces(
+      asked,
+      (form) => facesOf(asked.env).addFaces(categoryOf(form), [...new Set(form.getAll("face"))]),
+      (form) => placeOf(categoryOf(form)),
+    ),
+  "POST /admin/face-settings/faces/move": (asked) =>
+    setFaces(
+      asked,
+      (form) => {
+        const step = stepOf(form);
+        return step !== null ? facesOf(asked.env).moveFace(categoryOf(form), typed(form, "face"), step) : null;
+      },
+      (form) => placeOf(categoryOf(form), typed(form, "face")),
+    ),
+  "POST /admin/face-settings/faces/drop": (asked) =>
+    setFaces(
+      asked,
+      (form) => facesOf(asked.env).dropFace(categoryOf(form), typed(form, "face")),
+      (form) => placeOf(categoryOf(form)),
+    ),
   "POST /admin/face-settings/series": async (asked) => {
     const { request, env } = asked;
     const form = await formOf(request);
@@ -475,15 +552,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const name = (form.get("name") ?? "").trim();
     // The admin makes and names the series of the official faces; a designer's are made as that designer's faces are listed (#771).
     const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL, name) : await facesOf(env).nameSeries(code, name);
-    if (made.made) return seeOther(ARRANGE);
+    if (made.made) return seeOther(`${ARRANGE}#series`);
     return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], ARRANGE);
   },
-  "POST /admin/face-settings/row": (asked) => setFaces(asked, (form) => facesOf(asked.env).setRow(readCodes(form.get("faces") ?? ""))),
   "POST /admin/face-settings/default": (asked) =>
-    setFaces(asked, (form) => {
-      const face = (form.get("face") ?? "").trim();
-      return facesOf(asked.env).setDefault(face === "" ? null : face);
-    }),
+    setFaces(
+      asked,
+      (form) => {
+        // The face the Worker draws is chosen as any other: nothing chosen is no choice.
+        const face = form.get("face");
+        return face === null ? null : facesOf(asked.env).setDefault(face === "" ? null : face);
+      },
+      () => "default",
+    ),
 };
 
 /** What a part of a route's path in braces may be: a feedback's name (NAME), a screenshot's number, a face's code. */

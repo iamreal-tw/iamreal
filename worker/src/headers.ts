@@ -62,7 +62,8 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
  *   - Content-Security-Policy: no script at all, inline or not; the admin's
  *     style sheet and images of this origin only, nothing of another site;
  *     forms sent to this origin only; the page cannot be framed.
- *   - Cache-Control: no cache keeps anything of it.
+ *   - Cache-Control: no cache keeps anything of it, but the thumbnails of the
+ *     faces (ADMIN_THUMBNAIL_CACHE).
  *   - Referrer-Policy: same-origin. A link on a page (an issue on GitHub)
  *     tells the site it leads to nothing of the page's address; the admin's
  *     own forms carry its real `Origin`. With `no-referrer` a browser sends
@@ -150,6 +151,15 @@ export const VISITOR_FILE_CACHE = "no-cache";
  * cache in front of the Worker would keep a `404` for longer than that.
  */
 export const PROOF_LOG_PAGE_CACHE = "public, max-age=60";
+
+/**
+ * The one answer of the admin that is kept, by the maintainer's own browser
+ * and for a day: the thumbnail of a face (src/admin/index.ts). A page has one
+ * of every face, and each button loads the page again. The face of a code
+ * never has another picture, and the picture is in the public data bucket:
+ * what is kept is nobody's secret.
+ */
+export const ADMIN_THUMBNAIL_CACHE = "private, max-age=86400";
 
 /**
  * How long the link preview's image of a card, at the address with its

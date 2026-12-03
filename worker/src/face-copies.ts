@@ -1,7 +1,7 @@
 // The smaller pictures made from a face's picture (face-list.ts has their
 // sizes): the copy the pages show, stored when a face is listed (faces.ts),
 // and the two that are drawn from that copy when they are asked for
-// (visitor.ts). Nothing here is of the Worker's runtime: the bench for
+// (visitor.ts; the thumbnail by admin/index.ts too). Nothing here is of the Worker's runtime: the bench for
 // candidate faces (scripts/face-bench.ts) and the tests make them too.
 import { type FacePart, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, SMALL_HEIGHT, SMALL_PART, SMALL_WIDTH, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "./face-list.ts";
 import { CARD_VIEW } from "./pages/proof-card.ts";

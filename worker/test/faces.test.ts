@@ -142,14 +142,16 @@ describe("listing a face", () => {
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
   });
 
-  test("the settings beside the list: every face stays in a category, and a setting names only faces of the list", async () => {
+  test("the settings beside the list: every listed face stays in a category, and a setting names only faces of the list", async () => {
     assert.equal(await worker.faces.removeCategory("animals"), "face_without_category", "black-bear is in no other");
     assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["sika-deer"]), "face_without_category");
-    assert.equal(await worker.faces.removeCategory("nowhere"), "unknown_category");
     assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["nobody"]), "unknown_face");
-    assert.equal(await worker.faces.setCategory("Animals", "動物", 1, []), "code");
-    assert.equal(await worker.faces.setCategory("popular", "熱門", 0, []), "code", "熱門 is the server's");
-    assert.equal(await worker.faces.setCategory("birds", "", 3, []), "name");
+    assert.equal(await worker.faces.makeCategory("Animals", "動物"), "code");
+    assert.equal(await worker.faces.makeCategory("popular", "熱門"), "code", "熱門 is the server's");
+    assert.equal(await worker.faces.makeCategory("birds", ""), "name");
+    assert.equal(await worker.faces.makeCategory("animals", "鳥"), "code_taken");
+    assert.equal(await worker.faces.nameCategory("animals", ""), "name");
+    assert.equal(await worker.faces.nameCategory("birds", "鳥"), "unknown_category");
     assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
     assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");
     assert.equal(await worker.faces.setRow(["sika-deer", "black-bear"]), "done");
@@ -158,6 +160,91 @@ describe("listing a face", () => {
     assert.deepEqual(now.row, ["sika-deer", "black-bear"]);
     assert.deepEqual(now.categories.map((c) => [c.code, c.name, c.position, c.faces]), [["plants", "植物", 2, ["sika-deer", "black-deer"]], ["animals", "台灣的動物", 5, ["sika-deer", "black-bear", "written", "phantom"]]]);
     assert.deepEqual(facesOfLines(await listFile()), now.faces, "no setting is a line, and none changed a face");
+  });
+});
+
+describe("the settings, a step at a time", () => {
+  // A world of its own: its faces are no one else's.
+  let own: TestWorker;
+  const HERS = "ds-7k2q9fm4";
+  const inCategory = async (code: string): Promise<readonly string[] | undefined> => (await own.faces.now()).categories.find((c) => c.code === code)?.faces;
+  const categories = async (): Promise<string[]> => (await own.faces.now()).categories.map((c) => c.code);
+  before(async () => {
+    own = await startWorker();
+    for (const [code, name] of [["animals", "動物"], ["plants", "植物"], ["official", "島民證明提供"]] as const) assert.equal(await own.faces.makeCategory(code, name), "done");
+    for (const code of ["one", "two", "three", "four"]) assert.equal((await own.faces.list(fields(code), ["animals"], dark)).listed, true);
+  });
+  after(() => own.close());
+
+  test("a category is made after the others and moves one step at a time; made, moved to the end it is at, or taken away twice, nothing more happens", async () => {
+    assert.deepEqual(await categories(), ["animals", "plants", "official"]);
+    assert.equal(await own.faces.makeCategory("plants", "植物"), "done", "the form sent twice");
+    assert.equal(await own.faces.moveCategory("official", { before: "plants" }), "done");
+    assert.deepEqual(await categories(), ["animals", "official", "plants"]);
+    assert.equal(await own.faces.moveCategory("official", { before: "plants" }), "done", "the button pressed twice is one step");
+    assert.equal(await own.faces.moveCategory("plants", { after: "animals" }), "done");
+    assert.equal(await own.faces.moveCategory("nowhere", { after: "animals" }), "done");
+    assert.deepEqual(await categories(), ["animals", "official", "plants"]);
+    assert.equal(await own.faces.nameCategory("official", "我們畫的"), "done", "its name is the maintainer's");
+    assert.equal(await own.faces.makeCategory("short", "短的"), "done");
+    for (let i = 0; i < 2; i++) assert.equal(await own.faces.removeCategory("short"), "done");
+    assert.deepEqual(await categories(), ["animals", "official", "plants"]);
+  });
+
+  test("a face moves past the listed one next to it, and an unlisted one holds no place; a step that cannot be taken is none, in a category and in the row", async () => {
+    assert.equal(await own.faces.unlist("two"), "done");
+    assert.equal(await own.faces.moveFace("animals", "three", { before: "one" }), "done");
+    assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
+    for (const [face, step] of [["three", { before: "one" }], ["four", { before: "three" }], ["four", { after: "one" }], ["one", { before: "two" }], ["nobody", { before: "one" }], ["one", { before: "nobody" }]] as const) assert.equal(await own.faces.moveFace("animals", face, step), "done");
+    assert.equal(await own.faces.moveFace("nowhere", "three", { before: "one" }), "done");
+    assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
+    assert.equal(await own.faces.relist("two"), "done");
+
+    assert.equal(await own.faces.addFaces(null, ["one", "two"]), "done");
+    assert.equal(await own.faces.addFaces(null, ["two", "three"]), "done", "one that is there stays where it is");
+    assert.deepEqual((await own.faces.now()).row, ["one", "two", "three"]);
+    assert.equal(await own.faces.moveFace(null, "three", { before: "two" }), "done");
+    for (let i = 0; i < 2; i++) assert.equal(await own.faces.dropFace(null, "one"), "done");
+    assert.deepEqual((await own.faces.now()).row, ["three", "two"]);
+    assert.equal(await own.faces.addFaces(null, ["nobody"]), "unknown_face");
+    assert.equal(await own.faces.addFaces("nowhere", ["one"]), "unknown_category");
+  });
+
+  test("a listed face stays in its last category; one with no listed face is taken away, with its unlisted faces, and such a face is listed again only into a category", async () => {
+    assert.equal(await own.faces.dropFace("animals", "one"), "face_without_category");
+    assert.equal(await own.faces.removeCategory("animals"), "face_without_category");
+    assert.equal(await own.faces.addFaces("plants", ["one"]), "done");
+    assert.equal(await own.faces.dropFace("animals", "one"), "done", "it is in another");
+    assert.equal(await own.faces.unlist("one"), "done");
+    assert.equal(await own.faces.setDefault("one"), "unlisted_face", "the default is chosen from the listed ones");
+    assert.equal(await own.faces.removeCategory("plants"), "done");
+    const [before, lines] = [await own.faces.now(), (await own.files(FACES_KEY))[0]!.bytes];
+    assert.ok(before.categories.every((c) => !c.faces.includes("one")));
+    assert.equal(await own.faces.relist("one"), "no_category");
+    assert.equal(await own.faces.relist("one", ["plants"]), "unknown_category");
+    assert.deepEqual([await own.faces.now(), (await own.files(FACES_KEY))[0]!.bytes], [before, lines], "refused before the line is written");
+    assert.equal(await own.faces.relist("one", ["animals"]), "done");
+    assert.deepEqual(await inCategory("animals"), ["three", "two", "four", "one"]);
+    assert.equal(await own.faces.makeCategory("plants", "植物"), "done");
+    assert.deepEqual(await inCategory("plants"), [], "a category made again has none of the faces it had");
+  });
+
+  test("a designer's face is in the category of this project's faces by no way there is, and this project's are", async () => {
+    assert.deepEqual(await own.faces.list(fields("hers", { designer: HERS }), ["animals", "official"], dark), { listed: false, why: "official_only" });
+    assert.equal((await own.faces.list(fields("hers", { designer: HERS }), ["animals"], dark)).listed, true);
+    assert.equal(await own.faces.addFaces("official", ["one", "hers"]), "official_only");
+    assert.deepEqual(await inCategory("official"), [], "none of those sent with it");
+    assert.equal(await own.faces.addFaces("official", ["one"]), "done");
+    assert.equal(await own.faces.unlist("hers"), "done");
+    assert.equal(await own.faces.relist("hers", ["official"]), "official_only");
+    assert.equal(await own.faces.relist("hers"), "done");
+    assert.equal((await own.faces.list(fields("ours"), ["official"], dark)).listed, true);
+  });
+
+  test("a face listed before designers were written down is this project's, and may be in its category", async () => {
+    await own.faces.beforeDesigners();
+    assert.equal((await own.faces.now()).faces.find((f) => f.code === "two")!.designer, null);
+    assert.equal(await own.faces.addFaces("official", ["two"]), "done");
   });
 });
 

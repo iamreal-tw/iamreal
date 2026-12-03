@@ -52,7 +52,7 @@ import { type ApiParts, api, isApiPath } from "../src/api.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
-import type { FaceFields } from "../src/face-list.ts";
+import type { FaceFields, Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
@@ -245,7 +245,28 @@ export class Faces extends DeployedFaces {
     for (const column of ["designer", "series"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
     this.addColumns();
   }
+
+  /** Makes or changes a category, its place and its faces at once; the admin does it a step at a time. */
+  testSetCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
+    return this.set(() => {
+      this.checkFaces(faces, code);
+      this.ctx.storage.sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET name = excluded.name, position = excluded.position", code, name, position);
+      this.put(code, faces);
+    });
+  }
+
+  /** Makes the row under "你的島民證明" these faces. */
+  testSetRow(faces: readonly string[]): Promise<Setting> {
+    return this.set(() => {
+      this.checkFaces(faces, null);
+      this.put(null, faces);
+    });
+  }
 }
+
+/** The object's methods that change a setting a step at a time, by the test build's door (`POST /__test/faces/setting`). */
+const FACE_STEPS = ["makeCategory", "nameCategory", "moveCategory", "removeCategory", "addFaces", "moveFace", "dropFace"] as const;
+type FaceStep = (typeof FACE_STEPS)[number];
 
 /** Whether every call to the object of the list of faces is turned away as overloaded, as the test chose (`PUT /__test/faces-overloaded`). */
 let facesOverloaded = false;
@@ -938,11 +959,14 @@ export default {
     }
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
     if (route === "POST /__test/faces/setting") {
-      const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; remove_category?: string; row?: string[]; default?: string | null };
-      const faces = facesOf(deployedEnv);
-      if (set.category !== undefined) return json(await faces.setCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
-      if (set.remove_category !== undefined) return json(await faces.removeCategory(set.remove_category));
-      if (set.row !== undefined) return json(await faces.setRow(set.row));
+      const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; step?: { method: FaceStep; args: never[] }; row?: string[]; default?: string | null };
+      const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>;
+      if (set.category !== undefined) return json(await faces.testSetCategory(set.category.code, set.category.name, set.category.position, set.category.faces));
+      if (set.step !== undefined) {
+        if (!FACE_STEPS.includes(set.step.method)) throw new Error(`no step ${set.step.method}`);
+        return json(await (faces[set.step.method] as (...args: never[]) => Promise<Setting>)(...set.step.args));
+      }
+      if (set.row !== undefined) return json(await faces.testSetRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
     }
     if (route === "POST /__test/faces/before-designers") {
@@ -956,7 +980,7 @@ export default {
     }
     if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code)));
+      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
     }
     const env = testEnv(deployedEnv);
     if (route === "PUT /__test/faces/chosen") {
