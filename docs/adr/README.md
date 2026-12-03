@@ -27,7 +27,7 @@
 - 所有公開平台共用一個場合、一個匿名編號；同一張卡片宣告的帳號列在一起；一筆紀錄是整份帳號清單。[ADR-0017](0017-public-platforms-share-one-scope.md)
 - 匿名編號、證明和公開輸入都公開在證明紀錄裡；對外承諾的精確說法在這一份。[ADR-0004](0004-scoped-ids-and-proofs-are-public.md)
 - 匿名編號的算法上線後不動。[ADR-0012](0012-write-circuits-in-noir.md)
-- 對卡面喊水啦（`like`）：每張卡面一個水啦場合（`iamreal:like-leopard-cat:0`），卡片簽的第二段字是 `L` 開頭的水啦碼，不改電路；不能收回、可以再喊，數的是不同的卡片；不進證明紀錄，每張卡面另一份水啦紀錄，每天照匿名編號排序公布。[ADR-0042](0042-like-scope-per-face-and-like-log.md)
+- 對卡面喊水啦（`like`）：2026-12-03 拿掉，沒有上線；原本的設計在拿掉之前的提交裡。[ADR-0042](0042-like-scope-per-face-and-like-log.md)
 
 ## 紀錄規則
 
