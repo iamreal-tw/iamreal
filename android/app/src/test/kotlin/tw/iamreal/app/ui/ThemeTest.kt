@@ -27,7 +27,7 @@ class ThemeTest {
     @Test
     fun `the theme has the colours and the phone's sizes of the screens`() {
         // Not an empty theme passing the test above: the ones every screen draws with.
-        for (name in listOf("--bg", "--ink", "--text", "--mute", "--line", "--soft", "--you", "--size-h2-phone", "--size-body-phone", "--button-height", "--gutter-phone")) {
+        for (name in listOf("--bg", "--ink", "--text", "--mute", "--line", "--soft", "--you", "--stop", "--size-h2-phone", "--size-body-phone", "--button-height", "--gutter-phone")) {
             assertTrue("Theme.kt has no $name", name in Tokens.css)
         }
     }

@@ -415,7 +415,7 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
             )
         }
         r.draftExpires?.let { Body(it, Modifier.testTag("schedule-expires")) }
-        if (r.scheduleDenied) Problem(a.say("reminder.denied"))
+        if (r.scheduleDenied) Problem(a.say("reminder.denied"), ground = Colours.soft)
         Actions {
             Button(if (r.plan == null) a.say("reminder.turn_on") else a.say("reminder.save"), Modifier.fillMaxWidth(), primary = true) { r.saveSchedule() }
             Button(a.say("reminder.cancel"), Modifier.fillMaxWidth()) { r.closeSchedule() }

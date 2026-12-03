@@ -257,6 +257,8 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
+    /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.
+    var aboveStops = false
     /// Above the button at the bottom, why the face pressed was not chosen: choosing again takes a card proof
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
@@ -282,9 +284,11 @@ struct FaceTile: Equatable {
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
+/// `stop`: it says why a card proof stopped (drawn on --stop, not on --soft).
 struct Notice: Equatable {
     var text: String
     var button: Button?
+    var stop = false
 
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
 }

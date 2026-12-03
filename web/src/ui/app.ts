@@ -178,7 +178,7 @@ interface MessageArea {
   show: (m: Message | null) => void;
 }
 
-/** A message area: an ink frame when it holds a message, nothing otherwise. */
+/** A message area: on the ground of a stop (--stop) when it holds a message, nothing otherwise. */
 function messageArea(): MessageArea {
   const node = el("p", { class: "stop", attrs: { role: "alert", "data-message": "" } });
   return { node, show: (m) => (m ? replace(node, ...messageNodes(m)) : replace(node)) };

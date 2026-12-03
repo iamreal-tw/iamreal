@@ -24,6 +24,7 @@
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
+  --stop: #FFF6D6;
   --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -265,11 +266,11 @@ code,
   font-weight: 700;
 }
 
-/* A stop, an error or a fact to heed: ink words on the soft grey; never red or green, no thick frame (design/DESIGN.md, the lines). */
+/* A stop or an error: ink words on the pale yellow that is only for them (design/DESIGN.md, --stop); never red or green, no frame. */
 .stop {
   margin: 16px 0 0;
   padding: 10px 14px;
-  background: var(--soft);
+  background: var(--stop);
   border-radius: var(--radius);
   color: var(--ink);
   font-size: 15px;
@@ -532,7 +533,7 @@ code,
   grid-column: 2 / -1;
   margin-top: 6px;
   padding: 10px 14px;
-  background: var(--soft);
+  background: var(--stop);
   border-radius: var(--radius);
   font-size: 15px;
   line-height: 1.7;

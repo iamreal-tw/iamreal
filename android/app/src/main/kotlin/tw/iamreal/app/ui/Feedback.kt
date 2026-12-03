@@ -330,7 +330,7 @@ internal fun FeedbackScreen(f: FeedbackModel, back: String, onBack: () -> Unit, 
         }
         // On its own line above 送出; what is sent of the phone is not listed: the privacy page says it (app.md, "意見回饋").
         LinkInSentence(a.say("feedback.privacy_line", "privacy" to a.say("feedback.privacy")), a.say("feedback.privacy"), "feedback-privacy", small = true) { privacy() }
-        f.problem?.let { Problem(a.say(it), Modifier.testTag("feedback-problem")) }
+        f.problem?.let { Problem(a.say(it), Modifier.testTag("feedback-problem"), ground = Colours.soft) }
         Actions {
             Button(if (f.sending) a.say("feedback.sending") else a.say("feedback.send"), Modifier.fillMaxWidth().testTag("feedback-send"), primary = true, enabled = f.canSend) { f.submit() }
         }

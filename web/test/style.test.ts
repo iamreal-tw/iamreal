@@ -48,6 +48,22 @@ test("every colour is a token: no colour is written outside :root", () => {
   assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
 });
 
+/** WCAG's contrast of two colours written #RRGGBB. */
+function contrast(a: string, b: string): number {
+  const light = (hex: string): number => {
+    const [r, g, bl] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+test("--stop is the ground of why a card proof stopped, and of nothing else; words, links and small print read on it", () => {
+  const rules = [...sheets.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[2]!.includes("var(--stop)")).map((m) => m[1]!.trim());
+  assert.deepEqual(rules, [".stop", ".task .why"]);
+  for (const name of ["--ink", "--you", "--you-hover", "--mute"]) assert.ok(contrast(tokens[name]!, tokens["--stop"]!) >= 4.5, `${name} on --stop: ${contrast(tokens[name]!, tokens["--stop"]!).toFixed(2)}`);
+});
+
 test("the narrow layout starts below --breakpoint", () => {
   const widths = [...sheets.matchAll(/@(media|container)\b([^{]*)\{/g)].map((m) => m[2]!.trim()).filter((q) => /width/.test(q));
   assert.ok(widths.length > 0, "the sheet has a narrow layout");

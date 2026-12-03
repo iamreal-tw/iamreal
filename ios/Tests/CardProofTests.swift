@@ -1082,7 +1082,7 @@ final class CardProofTests: XCTestCase {
         model.cameBack()
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertFalse(model.holdsPIN)
-        XCTAssertEqual(model.screen.warnings, [Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil)])
+        XCTAssertEqual(model.screen.warnings, [Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil, stop: true)])
         checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         XCTAssertEqual(card.signatures, 1, "the card signed the scope string only")
         // Starting again: step 1's note is gone, and the card is read again.
