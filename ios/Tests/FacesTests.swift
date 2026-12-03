@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import IamrealApp
 
@@ -200,11 +201,10 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(faces.image, "nor the card with another face")
     }
 
-    func testWithoutAPermitTheButtonSaysTheCardIsReadAndTheDateChanges() throws {
+    func testWithoutAPermitTheButtonSaysTheIslandProofIsUpdatedFirst() throws {
         var state = try state(permit: false)
         var screen = screens.facesPage(state)
-        XCTAssertEqual(screen.faces?.above, copy("app_faces.confirm_first"))
-        XCTAssertEqual(screen.faces?.aboveStops, false, "what the button takes, not a stop")
+        XCTAssertNil(screen.faces?.above, "what else the update changes is said on its screens, not here (#902)")
         XCTAssertEqual(screen.buttons.map(\.label), [copy("common.back"), copy("app_faces.use_after_check")])
         // Nothing but the card's own face picked: nothing to read the card for.
         XCTAssertEqual(screen.buttons.last?.enabled, false)
@@ -213,7 +213,26 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screen.buttons.last?.enabled, true)
         // Fewer records today than the limit: as before.
         state.today = (2, 3)
-        XCTAssertEqual(screens.facesPage(state).faces?.above, copy("app_faces.confirm_first"))
+        XCTAssertNil(screens.facesPage(state).faces?.above)
+    }
+
+    /// The page on a phone 390 points wide and 844 tall, less its status bar and home indicator (47 and 34 points): with a
+    /// permit, and without one. Pictures for a person to look at (#902): how many faces the page shows when it opens.
+    func testThePageOfFacesAsTheAppDrawsItOnAPhone390Wide() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        let thumbnail = try Repository.data("design/screens/proof-og-image.png")
+        let codes = (1...8).map { "face-\($0)" }
+        let faces = codes.enumerated().map { #"{"code":"\#($1)","name":"台灣百合・\#($0 + 1)","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(Self.thumb("a"))"}"# }
+        let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
+        for (name, permit) in [("app-faces-phone", true), ("app-faces-update-phone", false)] {
+            var state = Screens.FaceState(image: try Repository.data("design/screens/proof-og-image.png"), face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明提供", creditURL: nil), account: "@alice")
+            state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
+            state.thumbnails = Dictionary(uniqueKeysWithValues: codes.map { ($0, thumbnail) })
+            state.permit = permit
+            let screen = screens.facesPage(state)
+            let drawn = await ScreensTests.draw(ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }), height: 844 - 47 - 34)
+            try ScreensTests.save(try XCTUnwrap(drawn), as: name)
+        }
     }
 
     func testAtTheLimitOfADayThePageSaysTomorrowBeforeTheCardIsRead() throws {
@@ -263,9 +282,17 @@ final class FacesTests: XCTestCase {
             return Data(face.utf8)
         }
 
-        func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? {
-            asked.append("card-face \(face)")
-            return "0123456789ab"
+        /// How `card-face` fails, when it does.
+        var chooseFails: BackendFailure?
+        /// What happens while `card-face` is on its way.
+        var onChoose: () -> Void = {}
+
+        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+            // The body's keys, as HTTPBackend sends them.
+            asked.append(card == nil ? "card-face permit=\(permit) face=\(face)" : "card-face \(face)")
+            onChoose()
+            if let chooseFails { throw chooseFails }
+            return "fedcba987654"
         }
     }
 
@@ -303,16 +330,24 @@ final class FacesTests: XCTestCase {
         func count(_ body: Data) async {}
     }
 
-    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend()) -> CardProofModel {
+    /// The phone's clock in the tests of the kept permit.
+    @MainActor
+    final class Clock {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+    }
+
+    static let permit = KeptProof.Permit(text: "2.138.1795327200.1803139200.6a6a", expires: 1_803_139_200)
+
+    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend(), store: MemoryKeptProofStore? = nil, clock: Clock? = nil) -> CardProofModel {
         let kept = KeptProofs(
-            store: MemoryKeptProofStore(KeptProof(
+            store: store ?? MemoryKeptProofStore(KeptProof(
                 shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
                 face: Self.bear, cardImageVersion: "0123456789ab", cardImage: Data([7]), cardImageOf: "0123456789ab")),
             backend: pages)
         return CardProofModel(CardProofModel.Dependencies(
             flow: CardProofFlow.Dependencies(
                 proofLog: .test, backend: backend,
-                card: NoCardReader(), clock: Date.init, crlNumbers: MemoryCRLNumbers(),
+                card: NoCardReader(), clock: { clock?.now ?? Date() }, crlNumbers: MemoryCRLNumbers(),
                 openSession: { try DeviceCore.Session(.test) }, proofFiles: BundledFile.proofFiles(for:)),
             copy: copy, appCopy: appCopy,
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
@@ -333,7 +368,7 @@ final class FacesTests: XCTestCase {
         model.perform(.allFaces)
         XCTAssertEqual(model.screen.faces?.kind, .page)
         try await until("the list and the card's records today") { model.screen.faces?.tiles.count == 3 && pages.asked == ["card-page 7K2Q9FM4XD"] }
-        XCTAssertEqual(model.screen.faces?.above, copy("app_faces.confirm_first"))
+        XCTAssertNil(model.screen.faces?.above)
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
         model.perform(.pickFace("glass-white"))
         try await until("the preview") { model.screen.faces?.image == Data("glass-white".utf8) }
@@ -351,6 +386,126 @@ final class FacesTests: XCTestCase {
         XCTAssertNotNil(model.screen.home)
         XCTAssertNil(model.screen.faces)
         XCTAssertFalse(model.holdsFacePreviews)
+    }
+
+    // MARK: With the permit the phone kept (#900, #902)
+
+    private func keptWithPermit() -> MemoryKeptProofStore {
+        MemoryKeptProofStore(KeptProof(
+            shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
+            face: Self.bear, cardImageVersion: "0123456789ab", cardImage: Data([7]), cardImageOf: "0123456789ab", facePermit: Self.permit))
+    }
+
+    /// No card, no PIN: the permit and the face are all that is sent, and 選好了 is the home screen with the face.
+    func testWithTheKeptPermitAFacePressedIsChosenWithNoCard() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 3)
+        let store = keptWithPermit()
+        let model = model(faces, pages, store: store, clock: Clock())
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        XCTAssertNil(model.screen.faces?.above, "today's records are not asked for: no card is read")
+        XCTAssertFalse(pages.asked.contains { $0.hasPrefix("card-page") })
+        model.perform(.pickFace("glass-white"))
+        XCTAssertEqual(model.screen.faces?.tiles.first { $0.code == "glass-white" }?.picked, true)
+        model.perform(.back)
+        try await until("the home screen") { model.screen.home != nil }
+        XCTAssertEqual(faces.asked.filter { $0.hasPrefix("card-face") }, ["card-face permit=2.138.1795327200.1803139200.6a6a face=glass-white"])
+        XCTAssertEqual(store.proof?.face?.code, "glass-white")
+        XCTAssertEqual(store.proof?.cardImageVersion, "fedcba987654")
+        XCTAssertEqual(store.proof?.facePermit, Self.permit, "good for the next face too")
+    }
+
+    /// The record was replaced from another phone, or the site signs no more: the permit is deleted and the page
+    /// offers the update, the face pressed as its preview. Nothing says an error.
+    func testAKeptPermitTheServerTakesNoMoreIsDeletedAndThePageOffersTheUpdate() async throws {
+        for code in ["permit_unknown", "malformed"] {
+            let faces = Faces()
+            faces.chooseFails = BackendFailure(code: code, requestID: "req-1")
+            let pages = Pages(proofsToday: 1)
+            let store = keptWithPermit()
+            let model = model(faces, pages, store: store, clock: Clock())
+            model.perform(.allFaces)
+            try await until("the list") { model.screen.faces?.tiles.count == 3 }
+            model.perform(.pickFace("glass-white"))
+            model.perform(.back)
+            try await until("\(code): the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
+            XCTAssertNil(store.proof?.facePermit, code)
+            XCTAssertEqual(store.proof?.face?.code, "black-bear")
+            XCTAssertEqual(model.screen.faces?.tiles.first { $0.code == "glass-white" }?.picked, true, "kept as the preview")
+            XCTAssertEqual(model.screen.buttons.last?.enabled, true)
+            XCTAssertFalse(model.screen.texts.contains { $0.contains("req-1") || $0.contains("過期") }, "\(model.screen.texts)")
+            try await until("today's records, asked now") { pages.asked.contains("card-page 7K2Q9FM4XD") }
+            // 上一步 now leaves.
+            model.perform(.back)
+            XCTAssertNotNil(model.screen.home)
+        }
+    }
+
+    /// Refused as expired before its moment by the phone's clock (a political face is chosen within 30 minutes; a slow
+    /// clock): this page goes by the update, the permit stays for another face another time.
+    func testAKeptPermitRefusedAsExpiredBeforeItsMomentIsNotDeleted() async throws {
+        let faces = Faces()
+        faces.chooseFails = BackendFailure(code: "permit_expired", requestID: nil)
+        let store = keptWithPermit()
+        let clock = Clock()
+        let model = model(faces, Pages(proofsToday: 1), store: store, clock: clock)
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        model.perform(.pickFace("glass-white"))
+        model.perform(.back)
+        try await until("the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
+        XCTAssertEqual(store.proof?.facePermit, Self.permit)
+        // Its moment come by the phone's clock while the request was on its way: deleted.
+        model.perform(.back)
+        model.perform(.allFaces)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        model.perform(.pickFace("glass-white"))
+        faces.onChoose = { clock.now = Date(timeIntervalSince1970: 1_803_139_200) }
+        model.perform(.back)
+        try await until("the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
+        XCTAssertNil(store.proof?.facePermit)
+    }
+
+    /// Three months on by the phone's clock: the permit is deleted when the page opens, and the page is the one without.
+    func testAKeptPermitPastItsMomentIsDeletedWhenThePageOpens() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 1)
+        let store = keptWithPermit()
+        let clock = Clock()
+        clock.now = Date(timeIntervalSince1970: 1_803_139_200)
+        let model = model(faces, pages, store: store, clock: clock)
+        model.perform(.allFaces)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
+        XCTAssertNil(store.proof?.facePermit)
+        XCTAssertEqual(store.proof?.shortID, "7K2Q9FM4XD")
+        try await until("today's records") { pages.asked.contains("card-page 7K2Q9FM4XD") }
+        model.perform(.pickFace("glass-white"))
+        try await until("the preview") { model.screen.faces?.image == Data("glass-white".utf8) }
+        XCTAssertFalse(faces.asked.contains { $0.hasPrefix("card-face") })
+    }
+
+    /// Any other failure: the permit stays, the page says the failure, and 選好了 does not leave with a face unseen.
+    func testAnyOtherFailureWithTheKeptPermitKeepsItAndSaysSo() async throws {
+        let faces = Faces()
+        faces.chooseFails = BackendFailure(code: "rate_limited", requestID: "5d0b7e3a9c2f4e61")
+        let store = keptWithPermit()
+        let model = model(faces, Pages(proofsToday: 1), store: store, clock: Clock())
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        model.perform(.pickFace("glass-white"))
+        model.perform(.back)
+        try await until("the failure said") { model.screen.texts.contains { $0.contains("5d0b7e3a9c2f4e61") } }
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(store.proof?.facePermit, Self.permit)
+        XCTAssertNil(model.screen.home)
+        // 選好了 again, nothing else pressed: the page is left (without a network it would never be), the card as the phone keeps it.
+        let asked = faces.asked.count
+        model.perform(.back)
+        XCTAssertNotNil(model.screen.home)
+        XCTAssertEqual(faces.asked.count, asked, "nothing more is sent")
+        XCTAssertEqual(store.proof?.face?.code, "black-bear")
     }
 
     /// 上一步 before the server has drawn the preview: the home screen, and the picture that comes late is not kept
@@ -440,7 +595,7 @@ final class FacesTests: XCTestCase {
             return Data(face.utf8)
         }
 
-        func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? { "0123456789ab" }
+        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? { "0123456789ab" }
     }
 
     private func seconds(until condition: () -> Bool) async throws -> Double {

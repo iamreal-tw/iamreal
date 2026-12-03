@@ -206,10 +206,12 @@ class CardProof(
         /** The platforms on which [kinds] differs from the confirmation screen's rows, in ascending order; empty when [kinds] is null. */
         val mismatches: List<String>,
         /**
-         * The permit to choose a face for the card (`face_permit`), for 30 minutes; null when the answer had none (the card
-         * declares no account on Threads) or it cannot be read. In memory only (#687, 定了的, 3).
+         * The permit to choose a face for the card (`face_permit`); null when the answer had none (the card declares no
+         * account on Threads) or it cannot be read. The phone keeps it with the island proof (home/KeptProofs.kt; #900).
          */
         val facePermit: String? = null,
+        /** The moment [facePermit] expires, in seconds since the epoch (`face_permit_expires`); null when the answer did not say, or there is no permit. */
+        val facePermitExpires: Long? = null,
     ) {
         companion object {
             /** An answer of which nothing is told. */
@@ -247,6 +249,7 @@ class CardProof(
                     },
                     (0 until mismatches.length()).map { mismatches.getString(it) },
                     if (read.isNull("face_permit")) null else read.optString("face_permit").takeIf { it.isNotEmpty() },
+                    if (read.isNull("face_permit_expires")) null else read.optLong("face_permit_expires").takeIf { it > 0 },
                 )
             }
         }
@@ -267,7 +270,7 @@ class CardProof(
          * memory only, for the reminder's sentence of a card that expires before it (ui/Reminder.kt); never stored.
          */
         val validUntil: java.time.LocalDate?,
-        /** The card the record is of, to choose a face for it with [Answer.facePermit]; in memory only. */
+        /** The card the record is of, to choose a face for it with [Answer.facePermit] while its screens are there; in memory only, never stored. */
         val card: CardKey? = null,
     )
 

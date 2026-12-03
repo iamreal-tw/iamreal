@@ -27,13 +27,22 @@ data class KeptProof(
 data class KeptFace(val code: String, val name: String, val credit: String)
 
 /**
+ * The permit to choose a face for the island proof kept (ADR-0016, "app 在手機上留下什麼"): [text] as the server's answer
+ * had it (`face_permit`; the app does not read what is in it), good until [expires], the answer's `face_permit_expires`
+ * in seconds since the epoch. Its text is in no line of a log, no count and no feedback: [toString] does not have it.
+ */
+class KeptPermit(val text: String, val expires: Long) {
+    override fun toString() = "KeptPermit(until $expires)"
+}
+
+/**
  * What a card proof done on this phone got: the card's short ID, the account it declares on Threads now (null when it
  * declares none: everything was withdrawn), the ordinal and the version of the link preview from the server's answer,
- * and the date of the record (`YYYY-MM-DD`).
+ * the date of the record (`YYYY-MM-DD`), and the permit to choose a face, when the answer had one with its moment.
  */
-data class Got(val shortId: String, val account: String?, val ordinal: Long?, val date: String, val cardImageVersion: String?)
+data class Got(val shortId: String, val account: String?, val ordinal: Long?, val date: String, val cardImageVersion: String?, val permit: KeptPermit? = null)
 
-/** Where it is kept: a few values, and the card's image. Both outside the system's backups (AndroidManifest.xml). */
+/** Where it is kept: a few values, and the card's image. Both outside the system's backups and the transfer to another device (AndroidManifest.xml). */
 interface KeptStorage {
     fun read(): Map<String, String>
 
@@ -61,8 +70,9 @@ enum class Refreshed { KEPT, GONE, FAILED }
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
  * asked for then ([afterCardProof]); given the face chosen ([chose]); asked for again when the cardholder pulls down ([refresh]); forgotten from the
- * settings ([forget]). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
- * thread, except [kept] and [image].
+ * settings ([forget]). With it, and gone with it, the one permit to choose a face for it ([permit], #900). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
+ * thread, except [kept], [image] and [permit], which the screen asks as the page of faces opens (it writes the storage
+ * only the once the permit's moment has come).
  *
  * Nothing kept here goes into the counts (spec/counts.md): with the card proof device ID, a short ID that does not
  * change would join a phone's counts of a month ago to today's (ADR-0039, "不動的線").
@@ -85,13 +95,40 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             return imageBytes
         }
 
+    /** The permit as the storage has it, whatever the time. */
+    private var keptPermit: KeptPermit? = readPermit(storage.read())
+
+    /**
+     * The permit to choose a face for [kept], while it is good at [now] (the phone's clock, in milliseconds). One whose
+     * moment has come is deleted here: the phone keeps no permit it cannot use.
+     */
+    @Synchronized
+    fun permit(now: Long): KeptPermit? {
+        val p = keptPermit ?: return null
+        if (now < p.expires * 1000) return p
+        dropPermit(p)
+        return null
+    }
+
+    /** The server takes [permit] no more, or its moment has come: it is deleted, if it is still the one kept. */
+    @Synchronized
+    fun dropPermit(permit: KeptPermit) {
+        val p = kept ?: return
+        if (keptPermit?.text != permit.text) return
+        keptPermit = null
+        write(p, imageVersion)
+    }
+
     /** The version of the link preview [image] was drawn for. */
     private var imageVersion: String? = storage.read()[IMAGE_VERSION]
 
     /** Changed by every keep, face chosen and forget: an answer to a request sent before is not written over them. */
     private var generation = 0
 
-    /** A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. */
+    /**
+     * A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. The
+     * permit is the one it got, or none: the record it wrote ended the one before, the same card's too.
+     */
     @Synchronized
     fun keep(got: Got) {
         generation++
@@ -102,6 +139,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // The same card keeps its face and its image until the server says otherwise; another card's go.
         val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
         if (!same) clear()
+        keptPermit = got.permit
         write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion), if (same) imageVersion else null)
     }
 
@@ -234,6 +272,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
         storage.write(emptyMap())
         kept = null
+        keptPermit = null
         imageBytes = null
         imageRead = true
         imageVersion = null
@@ -253,6 +292,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                 }
                 p.cardImageVersion?.let { put(CARD_IMAGE_VERSION, it) }
                 imageVersion?.let { put(IMAGE_VERSION, it) }
+                keptPermit?.let {
+                    put(FACE_PERMIT, it.text)
+                    put(FACE_PERMIT_EXPIRES, it.expires.toString())
+                }
             },
         )
         kept = p
@@ -288,6 +331,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         const val FACE_CREDIT = "face_credit"
         const val CARD_IMAGE_VERSION = "card_image_version"
         const val IMAGE_VERSION = "image_version"
+        const val FACE_PERMIT = "face_permit"
+        const val FACE_PERMIT_EXPIRES = "face_permit_expires"
 
         val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
 
@@ -302,6 +347,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             if (Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) LocalDate.parse(s) else null
         } catch (e: DateTimeParseException) {
             null
+        }
+
+        /** The permit kept with the island proof; none without both of its values, or without an island proof. */
+        fun readPermit(values: Map<String, String>): KeptPermit? {
+            if (read(values) == null) return null
+            val text = values[FACE_PERMIT] ?: return null
+            return KeptPermit(text, values[FACE_PERMIT_EXPIRES]?.toLongOrNull() ?: return null)
         }
 
         fun read(values: Map<String, String>): KeptProof? {

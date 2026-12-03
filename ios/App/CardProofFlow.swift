@@ -204,11 +204,15 @@ final class CardProofFlow {
         /// suggested for sharing (`?v=`); nil when it cannot be read, or
         /// nothing of the answer is told.
         var cardImageVersion: String?
-        /// The permit to choose a face for the card, for its 30 minutes
-        /// (docs/api/card-proof.md, `card-face`): in memory only, never
-        /// read, never kept (#687, 定了的, 3). Nil when the card page draws
-        /// no card, or it cannot be read.
+        /// The permit to choose a face for the card
+        /// (docs/api/card-proof.md, `card-face`): never read; the phone
+        /// keeps it with the island proof (KeptProof.Permit; #900). Nil
+        /// when the card page draws no card, or it cannot be read.
         var facePermit: String? = nil
+        /// The moment `facePermit` expires, in seconds since the epoch
+        /// (`face_permit_expires`); nil when the answer did not say, or
+        /// there is no permit.
+        var facePermitExpires: Int? = nil
         /// What the server says the record is on each platform, in
         /// ascending order; nil when it cannot be read.
         let kinds: [Recorded]?
@@ -240,6 +244,7 @@ final class CardProofFlow {
                 ordinal: read["ordinal"] as? Int,
                 cardImageVersion: read["card_image_version"] as? String,
                 facePermit: read["face_permit"] as? String,
+                facePermitExpires: read["face_permit_expires"] as? Int,
                 kinds: kinds,
                 mismatches: read["mismatches"] as? [String] ?? [])
         }

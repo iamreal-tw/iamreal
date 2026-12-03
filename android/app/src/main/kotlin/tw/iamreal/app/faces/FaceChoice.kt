@@ -5,6 +5,7 @@ import org.json.JSONObject
 import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.home.CardPages
 import tw.iamreal.app.home.KeptFace
+import tw.iamreal.app.home.KeptPermit
 
 /** The requests of choosing a face (docs/api/card-proof.md): the short ID and the scoped ID always in the body, never in the address. */
 interface FaceServer : CardPages {
@@ -14,19 +15,21 @@ interface FaceServer : CardPages {
     /** `POST /api/v1/face-preview`: the card of [shortId] drawn with [face], a PNG. */
     fun facePreview(shortId: String, face: String): ByteArray
 
-    /** `POST /api/v1/card-face`: [face] chosen for [card] with [permit]; the body of the answer. */
-    fun cardFace(card: CardKey, permit: String, face: String): ByteArray
+    /** `POST /api/v1/card-face`: [face] chosen with [permit], for [card] when the request names it; the body of the answer. */
+    fun cardFace(card: CardKey?, permit: String, face: String): ByteArray
 }
 
 /** Which card a face is chosen for: the scope string and the scoped ID of its card proof, as `card-state` was asked with them. */
 data class CardKey(val scopeString: String, val scopedId: String)
 
 /**
- * The permit to choose a face for [card], from the answer of its card proof (`face_permit`), taken as good until [until]
- * (the phone's clock, in milliseconds): the server's 30 minutes, counted a little short from when the answer came (ui/Model.kt, PERMIT_MS). The app does not read what is in it. In memory
- * only, never in the phone's storage (#687, 定了的, 3).
+ * The permit to choose a face, from the answer of a card proof (`face_permit`), taken as good until [until] (the phone's
+ * clock, in milliseconds): the moment the answer gave (`face_permit_expires`), or, when it gave none, the server's 30
+ * minutes counted a little short from when the answer came (ui/Model.kt, PERMIT_MS). The app does not read what is in it.
+ * [card]: the card the request names, right after its card proof; null for the permit the phone kept, which is sent alone.
+ * [kept]: what the phone keeps of it (home/KeptProofs.kt), null when it keeps none.
  */
-class Permit(val text: String, val card: CardKey, val until: Long)
+class Permit(val text: String, val card: CardKey?, val until: Long, val kept: KeptPermit? = null)
 
 /**
  * What the server said the card has now: [face] (null: the one the server draws itself), its link preview of version
@@ -79,7 +82,7 @@ data class FacesState(
     val permitUntil: Long?,
     val limit: Int? = null,
     val failed: Failed? = null,
-    /** [picked] is only shown: there is no permit, and a card proof has to be done to choose it (用自然人憑證簽署後換上). */
+    /** [picked] is only shown: there is no permit, and a card proof has to be done to choose it (更新島民證明後換上). */
     val previewOnly: Boolean = false,
     /** The face picked here is the card's: [image] is its preview, none while it has not come. Otherwise the phone may have the card's image. */
     val chosen: Boolean = false,
@@ -131,6 +134,17 @@ class FaceChoice(
     var gone = false
         private set
 
+    /**
+     * The permit the phone kept that the server takes no more (another record of the card, another key), to be deleted
+     * from the phone. Not one the server only refused for now: a political face, or a phone whose clock is slow.
+     */
+    @Volatile
+    var ended: KeptPermit? = null
+        private set
+
+    /** The face picked stays as a preview when the permit turns out not to be good: on the page of faces, which then offers the update ([pick]). */
+    private var keeps = false
+
     /** The server has the face shown, and what it said of it was told: going on from here shares the right link. */
     val settled: Boolean
         @Synchronized get() = !pending && unsure == null
@@ -156,14 +170,17 @@ class FaceChoice(
 
     /**
      * [code] picked: the one shown from now on. [chooses]: it is the one chosen, to be sent; without a permit that is still
-     * good it is not, and the screen says what changing the face takes. Not [chooses]: only previewed. The card's own face
+     * good it is not, and the screen says what changing the face takes, or, on the page of faces ([onPage]), it stays as a
+     * preview there, for the update that chooses it (#902). Not [chooses]: only previewed. The card's own face
      * again is the card as it is, with nothing to send, unless another is on its way or the server may have another.
      */
     @Synchronized
-    fun pick(code: String, chooses: Boolean) {
+    fun pick(code: String, chooses: Boolean, onPage: Boolean = false) {
+        keeps = onPage
         if (code == state.face?.code && !sending && unsure == null) {
             state = state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false)
         } else if (chooses && good() == null) {
+            state = state.copy(picked = code, pickedImage = previews[code])
             notChosen(Failed.Expired)
         } else {
             state = state.copy(picked = code, pickedImage = previews[code] ?: state.image.takeIf { code == state.face?.code }, failed = null, previewOnly = !chooses)
@@ -283,11 +300,12 @@ class FaceChoice(
     /** The permit, while it is good by the phone's clock. */
     private fun good(): Permit? = permit?.takeIf { now() < it.until }
 
-    /** The face picked is not the card's: [why]. */
+    /** The face picked is not the card's: [why]. For want of a permit on the page of faces, it stays as a preview, and nothing is said: the page offers the update. */
     private fun notChosen(why: Failed) {
         failures++
         if (why == Failed.Expired || good() == null) permit = null
-        state = state.copy(picked = null, pickedImage = null, failed = why, previewOnly = false, permitUntil = permit?.until)
+        state = if (why == Failed.Expired && keeps && state.picked != null) state.copy(failed = null, previewOnly = true, permitUntil = null)
+        else state.copy(picked = null, pickedImage = null, failed = why, previewOnly = false, permitUntil = permit?.until)
     }
 
     /** [code] chosen with the permit; [failed] says why not, from the server's refusal (null: no permit that is still good). */
@@ -311,14 +329,17 @@ class FaceChoice(
         } catch (e: ServerException) {
             refused = e
             // It may have been carried out all the same, unless the permit is the reason.
-            if (e.code in PERMIT_GONE) null else cardNow()
+            if (gone(p, e)) null else cardNow()
         }
         synchronized(this) {
             sending = false
-            if (refused != null && refused.code in PERMIT_GONE) {
-                // The server takes this permit no more: another card proof gives one.
+            if (refused != null && gone(p, refused)) {
+                // The server takes this permit no more: another card proof gives one. Its moment not come by the phone's
+                // clock, `permit_expired` is of this face (a political one) or of the clock: the phone keeps the permit.
+                if (refused.code != "permit_expired" || now() >= p.until) ended = p.kept
                 permit = null
-                notChosen(failed(refused))
+                // Sent alone and not read: as with no permit.
+                notChosen(failed(refused.takeIf { it.code in PERMIT_GONE }))
                 return Chosen.NotChanged(null)
             }
             unsure = if (onServer == null && !gone) failed(refused) else null
@@ -374,6 +395,9 @@ class FaceChoice(
         }
         synchronized(this) { state = state.copy(limit = limit) }
     }
+
+    /** The server's refusal [e] is of the permit [p]: its own codes, and for the permit sent alone, that such a request cannot be read (a site that signs none). */
+    private fun gone(p: Permit, e: ServerException) = e.code in PERMIT_GONE || (p.card == null && e.code == "malformed")
 
     private companion object {
         /** The server's codes for a permit it takes no more (docs/api/card-proof.md, `card-face`). */

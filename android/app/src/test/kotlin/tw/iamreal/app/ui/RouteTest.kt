@@ -91,7 +91,21 @@ class RouteTest {
         // All 5 changes used: the card cannot be changed to another account, and can still be withdrawn.
         assertNull(underWay(Step.ACCOUNTS, Purpose.Switch, "alice", status("alice", switchesLeft = 0)))
         assertEquals(UnderWay(Purpose.Withdraw, "@alice"), underWay(Step.ACCOUNTS, Purpose.Withdraw, "alice", status("alice", switchesLeft = 0)))
-        for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(underWay(Step.READ, purpose, "alice", null))
+        for (purpose in listOf(Purpose.Get, Purpose.Update)) assertNull(underWay(Step.READ, purpose, "alice", null))
+    }
+
+    /** #902: every step before the card signs says which face the update is for, the confirmation too, which says nothing of a face. */
+    @Test
+    fun `an update for another face says which face on every step up to the confirmation`() {
+        val face = Purpose.Face("sika-deer", "梅花鹿・沙色", "/face-img/a.360.png")
+        for (step in listOf(Step.READ, Step.PIN)) assertEquals(UnderWay(face, ""), underWay(step, face, "alice", null))
+        assertEquals(UnderWay(face, ""), underWay(Step.CONFIRM, face, "alice", status("alice")))
+        for (step in listOf(Step.HOME, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(underWay(step, face, "alice", status("alice")))
+        // A card with no account goes the way of a first card proof, and one at the day's limit goes nowhere: no face is chosen.
+        assertNull(underWay(Step.ACCOUNTS, face, "alice", status(null)))
+        assertNull(underWay(Step.ACCOUNTS, face, "alice", status("alice", dailyLimit = true)))
+        // A face the list did not name: nothing to say.
+        assertNull(underWay(Step.READ, Purpose.Face("sika-deer"), "alice", null))
     }
 
     @Test

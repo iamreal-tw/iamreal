@@ -1,6 +1,7 @@
 # The screens a workflow takes are not committed (README.md, #859). These are: no workflow takes them.
 *.png
 !app-faces-phone.png
+!app-faces-update-phone.png
 !app-home-withdrawn-phone.png
 !app-reminder-3-notification-phone.png
 !app-splash-phone.png

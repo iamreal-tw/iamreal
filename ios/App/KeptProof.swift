@@ -28,6 +28,21 @@ struct KeptProof: Equatable, Codable {
     /// The card's image as the server drew it (`card-image`), a PNG, and the version it is of. None until it came.
     var cardImage: Data?
     var cardImageOf: String?
+    /// The permit to choose a face for this island proof (#900), kept with it and gone with it; none when the last
+    /// card proof gave none with its moment, or it is over.
+    var facePermit: Permit? = nil
+
+    /// A permit to choose a face as the server's answer had it (`face_permit`, never read), and the moment it
+    /// expires, in seconds since the epoch (`face_permit_expires`). Its text is in no line of a log, no count and no
+    /// feedback: nothing that describes it has the text.
+    struct Permit: Equatable, Codable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+        var text: String
+        var expires: Int
+
+        var description: String { "Permit(until \(expires))" }
+        var debugDescription: String { description }
+        var customMirror: Mirror { Mirror(self, children: ["expires": expires]) }
+    }
 }
 
 /// Where the kept proof is. One proof at most; saving another puts it in the place of the one before.
@@ -41,7 +56,10 @@ protocol KeptProofStore: AnyObject {
 /// The kept proof in one file, `kept-proof.json` in the app's Application
 /// Support, written whole each time and excluded from the system's backups
 /// (`isExcludedFromBackup`): not in iCloud's nor the computer's, so that a
-/// backup made before it was forgotten does not bring it back. Not in
+/// backup made before it was forgotten does not bring it back. The file is
+/// in no iCloud container and not in the keychain, so nothing syncs it to another
+/// device; it cannot be read before the phone is first unlocked after it
+/// starts (`completeFileProtectionUntilFirstUserAuthentication`). Not in
 /// the app's preferences (user defaults), which go into the backups and
 /// cannot be left out of them (ADR-0016). Without Application Support, nothing is kept.
 final class FileKeptProofStore: KeptProofStore {
@@ -134,6 +152,22 @@ final class KeptProofs {
         for changed in observers { changed() }
     }
 
+    /// The permit to choose a face for the kept proof, while it is good at `now`. One whose moment has come is
+    /// deleted here: the phone keeps no permit it cannot use.
+    func permit(at now: Date) -> KeptProof.Permit? {
+        guard let permit = proof?.facePermit else { return nil }
+        if now.timeIntervalSince1970 < TimeInterval(permit.expires) { return permit }
+        dropPermit(permit)
+        return nil
+    }
+
+    /// The server takes `permit` no more, or its moment has come: deleted, if it is still the one kept.
+    func dropPermit(_ permit: KeptProof.Permit) {
+        guard var now = proof, now.facePermit?.text == permit.text else { return }
+        now.facePermit = nil
+        keep(now)
+    }
+
     /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
     func forget() {
         generation += 1
@@ -159,6 +193,8 @@ final class KeptProofs {
     /// place of whatever was (#736, 定了的, 7), from the server's answer;
     /// the rest (the face, the image) is the server's to give, as when the
     /// cardholder pulls down (`refresh`), which the caller asks next.
+    /// The permit is the one the answer gave with its moment, or none: the
+    /// record ended the one before, the same card's too (#900).
     /// Everything withdrawn: none is kept. True when one is.
     @discardableResult
     func keep(_ done: CardProofFlow.Done) -> Bool {
@@ -180,8 +216,15 @@ final class KeptProofs {
             face: before?.face,
             cardImageVersion: done.answer.cardImageVersion,
             cardImage: before?.cardImage,
-            cardImageOf: before?.cardImageOf))
+            cardImageOf: before?.cardImageOf,
+            facePermit: Self.permit(of: done.answer)))
         return true
+    }
+
+    /// What the phone keeps of the permit of an answer: the permit with its moment; none when the answer gave no moment.
+    static func permit(of answer: CardProofFlow.Answer) -> KeptProof.Permit? {
+        guard let text = answer.facePermit, let expires = answer.facePermitExpires else { return nil }
+        return KeptProof.Permit(text: text, expires: expires)
     }
 
     /// What asking the server came to.

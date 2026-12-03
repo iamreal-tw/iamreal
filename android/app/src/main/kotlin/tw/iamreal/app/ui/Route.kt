@@ -32,12 +32,21 @@ internal sealed interface Purpose {
     /** 停用 @alice 的島民證明 of the settings. */
     data object Withdraw : Purpose
 
-    /** 用自然人憑證簽署後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. */
-    data class Face(val code: String) : Purpose
+    /**
+     * 更新島民證明後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. [name] and
+     * [thumbnail] as the list has them, for what its steps say above themselves ([underWay]).
+     */
+    data class Face(val code: String, val name: String = "", val thumbnail: String? = null) : Purpose
 }
 
-/** What a card proof begun in the settings is to change ([underWay]): its [purpose], and the [account] the card declares, as written (`@alice`). */
+/**
+ * What a card proof is to change, said above its steps ([underWay]): its [purpose], and, of one begun in the settings, the
+ * [account] the card declares, as written (`@alice`); of one for another face, the face is the purpose's.
+ */
 internal data class UnderWay(val purpose: Purpose, val account: String)
+
+/** The step is before the card signs: every screen of a card proof up to the confirmation. */
+private fun beforeSigning(step: Step) = step == Step.READ || step == Step.PIN || step == Step.ACCOUNTS || step == Step.CONFIRM
 
 /**
  * What [step] says above itself that this card proof is for, so that a screen every card proof has does not look like another's:
@@ -45,6 +54,11 @@ internal data class UnderWay(val purpose: Purpose, val account: String)
  * said rather than the one [kept], and nothing when the card cannot do it: no account, the day's limit, no switch left.
  */
 internal fun underWay(step: Step, purpose: Purpose, kept: String?, status: CardProof.Status?): UnderWay? {
+    // For another face (#902), on the confirmation too, which says nothing of a face; a card with no account chooses none.
+    if (purpose is Purpose.Face) {
+        val declares = status == null || status.slots.any { it.current != null }
+        return if (beforeSigning(step) && status?.dailyLimit != true && declares && purpose.name.isNotEmpty()) UnderWay(purpose, "") else null
+    }
     if (purpose != Purpose.Switch && purpose != Purpose.Withdraw) return null
     if (step != Step.READ && step != Step.PIN && step != Step.ACCOUNTS) return null
     if (status?.dailyLimit == true) return null

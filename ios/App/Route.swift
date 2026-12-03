@@ -12,7 +12,7 @@ enum Intent: Equatable {
     case switchAccount
     /// 停用 @alice 的島民證明 of the settings.
     case withdraw
-    /// 用自然人憑證簽署後換上 of the page of faces: an update, and the face is chosen once it is done.
+    /// 更新島民證明後換上 of the page of faces: an update, and the face is chosen once it is done.
     case face(String)
 
     /// The card proof updates what the card declares: no step 4 for a card that declares an account.
@@ -76,10 +76,13 @@ struct Route: Equatable {
     }
 
     /// The step says above itself what the card proof is for (`Screen.underWay`), so that a screen every card proof has does not
-    /// look like another's: one begun in the settings, until the accounts; the confirmation says it itself.
+    /// look like another's: one begun in the settings, until the accounts; the confirmation says it itself. One for
+    /// another face (#902), on the confirmation too, which says nothing of a face: every step before the card signs.
     func saysPurpose(on step: Screen.Step) -> Bool {
+        let before = step == .read || step == .pin || (step == .accounts && accounts != .fill)
+        if case .face = intent { return before || step == .confirm }
         guard intent == .switchAccount || intent == .withdraw else { return false }
-        return step == .read || step == .pin || (step == .accounts && accounts != .fill)
+        return before
     }
 
     /// Where `step` is in the card proof; nil for a screen that is none of its steps.

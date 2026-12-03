@@ -40,7 +40,8 @@ final class FaceChoosing {
         var face: () -> String?
         /// What the screen shows changed.
         var changed: () -> Void
-        var notChosen: (NotChosen) -> Void
+        /// The face pressed (its code) is not the card's, and why.
+        var notChosen: (NotChosen, String) -> Void
     }
 
     /// How long the presses must have stopped before the face is sent: of
@@ -75,7 +76,7 @@ final class FaceChoosing {
         letGo()
         left = false
         if code == card.face(), sending == nil, unsure == nil { return card.changed() }
-        guard card.permitted() else { return fail(.expired) }
+        guard card.permitted() else { return fail(.expired, code) }
         picked = code
         wait()
         card.changed()
@@ -111,10 +112,10 @@ final class FaceChoosing {
         picked = nil
     }
 
-    private func fail(_ why: NotChosen) {
+    private func fail(_ why: NotChosen, _ code: String) {
         failures += 1
         letGo()
-        card.notChosen(why)
+        card.notChosen(why, code)
     }
 
     /// The request on its way, or the one for the face pressed. Not given up when the screens go: what it does is kept.
@@ -136,20 +137,20 @@ final class FaceChoosing {
     }
 
     private func send(_ code: String) async {
-        guard card.permitted() else { return fail(.expired) }
+        guard card.permitted() else { return fail(.expired, code) }
         do {
             let version = try await card.choose(code)
             unsure = nil
             card.chosen(code, version)
         } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
-            fail(.expired)
+            fail(.expired, code)
         } catch {
             let failure = error as? BackendFailure
             let why = NotChosen.failed(code: failure?.code ?? "network", requestID: failure?.requestID)
             unsure = why
             if await card.ask() { unsure = nil }
             // It was carried out after all, or another was pressed since: nothing to tell.
-            if picked == code, unsure != nil || card.face() != code { fail(why) }
+            if picked == code, unsure != nil || card.face() != code { fail(why, code) }
         }
     }
 
@@ -159,6 +160,6 @@ final class FaceChoosing {
         guard let why = unsure else { return }
         let shown = card.face()
         if await card.ask() { unsure = nil }
-        if picked == nil, unsure != nil || card.face() != shown { fail(why) }
+        if picked == nil, unsure != nil || card.face() != shown { fail(why, shown ?? "") }
     }
 }

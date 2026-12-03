@@ -321,7 +321,9 @@ Submits one card proof: the card's whole list of accounts.
   one before, whether or not it gives another. The device does not read
   what is in the permit. A client that shows how long the cardholder can
   still choose is to follow `face_permit_expires`, not a length of time
-  written into it; no client reads the field yet ([#902](https://github.com/iamreal-tw/iamreal/issues/902)).
+  written into it. The two apps read the field and keep the permit on the
+  phone until that moment ([#902](https://github.com/iamreal-tw/iamreal/issues/902));
+  the web page does not read it and holds the permit in memory only.
 
   A site gives permits of one of two kinds, and takes only the kind it
   gives ([`worker/src/face-permits.ts`](../../worker/src/face-permits.ts)):
@@ -559,11 +561,14 @@ holds a permit chooses with it: a device keeps it to itself.
   the server has it (`permit_unknown`); its card (`permit_card`); the face.
 
 What the device does with it: the web page keeps the permit in memory,
-never in storage, and it is gone once the page is left. The apps do the
-same until they keep it on the phone ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
-ADR-0016, "app 在手機上留下什麼"): out of backups, deleted when the phone
-forgets the card. With `permit_unknown` or `permit_expired` the device
-tells the cardholder that changing the face takes another card proof.
+never in storage, and it is gone once the page is left. The apps keep it
+on the phone with the island proof ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
+ADR-0016, "app 在手機上留下什麼"): out of backups, replaced by the next
+card proof's, deleted when the phone forgets the card, when its moment has
+come and the page of faces is opened, and when the server refuses it. From
+their home screen they send it alone, with the face. With `permit_unknown`
+or `permit_expired` the device tells the cardholder that changing the face
+takes another card proof.
 
 ## `GET /api/v1/config`
 

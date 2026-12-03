@@ -380,7 +380,7 @@ export interface AcceptedKind {
 /**
  * The answer to a submission with status 201: the record is in the proof log.
  * An answer whose body the device cannot read (no `seq` or `record_hash` in
- * their form) is still a 201: `seq`, `recordHash`, `ordinal`, `cardImageVersion`, `facePermit` and `kinds` are then null,
+ * their form) is still a 201: `seq`, `recordHash`, `ordinal`, `cardImageVersion`, `facePermit`, `facePermitExpires` and `kinds` are then null,
  * and the screen says only that the record was made
  * (docs/api/card-proof.md: "says only that the list was recorded").
  */
@@ -401,12 +401,19 @@ export interface Accepted {
    */
   cardImageVersion: string | null;
   /**
-   * `face_permit`: the permit to choose a face for the card for 30 minutes
-   * (docs/api/card-proof.md, `card-face`), held in memory as it came and
-   * never stored. null if it is not 1 to 128 characters of 0-9, a-f and `.`,
-   * or the server gave none (spec/records-response.md).
+   * `face_permit`: the permit to choose a face for the card until it
+   * expires (docs/api/card-proof.md, `card-face`), held in memory as it came
+   * and never stored by this page. null if it is not 1 to 128 characters of
+   * 0-9, a-f and `.`, or the server gave none (spec/records-response.md).
    */
   facePermit: string | null;
+  /**
+   * `face_permit_expires`: the moment the permit expires, in seconds since
+   * the epoch. null if it is not a count from 1, or there is no permit
+   * (spec/records-response.md). This page does not read it: it holds a
+   * permit no longer than the page is open.
+   */
+  facePermitExpires: number | null;
   /**
    * `kinds`, in ascending order of platform; null if the device cannot read
    * it (not a non-empty list of readable elements in that order, or a kind it
@@ -417,7 +424,7 @@ export interface Accepted {
 }
 
 /** An answer of which nothing is told: a 201 all the same (Accepted). */
-export const NOTHING_TOLD: Readonly<Accepted> = Object.freeze({ seq: null, recordHash: null, ordinal: null, cardImageVersion: null, facePermit: null, kinds: null });
+export const NOTHING_TOLD: Readonly<Accepted> = Object.freeze({ seq: null, recordHash: null, ordinal: null, cardImageVersion: null, facePermit: null, facePermitExpires: null, kinds: null });
 
 const KINDS: readonly string[] = ["first", "refresh", "switch", "withdraw"];
 
@@ -466,8 +473,9 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   const ordinal = Number.isSafeInteger(b.ordinal) && (b.ordinal as number) >= 1 ? (b.ordinal as number) : null;
   const cardImageVersion = imageVersionOf(b.card_image_version);
   const facePermit = typeof b.face_permit === "string" && /^[0-9a-f.]{1,128}$/.test(b.face_permit) ? b.face_permit : null;
+  const facePermitExpires = facePermit !== null && Number.isSafeInteger(b.face_permit_expires) && (b.face_permit_expires as number) >= 1 ? (b.face_permit_expires as number) : null;
   // kinds and account_cards are only told to the cardholder (Accepted.kinds).
-  return { seq, recordHash, ordinal, cardImageVersion, facePermit, kinds: readKinds(b.kinds) };
+  return { seq, recordHash, ordinal, cardImageVersion, facePermit, facePermitExpires, kinds: readKinds(b.kinds) };
 }
 
 /** A static file of the mirror, as bytes. */

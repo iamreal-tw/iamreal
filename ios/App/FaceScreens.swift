@@ -26,11 +26,11 @@ extension Screens {
         var stale = false
         /// The face named before the card proof was not chosen: the card is as it was.
         var notChanged = false
-        /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
+        /// The server did not take the permit, or its time was over: the card is as it was.
         var expired = false
         /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
         var failure: (code: String, requestID: String?)?
-        /// A permit to choose a face is in memory: the page's button chooses at once.
+        /// There is a permit to choose a face, still good: a face pressed is chosen at once.
         var permit = false
         /// The card's records today and the limit of a day, as the server last said them.
         var today: (proofs: Int, limit: Int)?
@@ -78,7 +78,7 @@ extension Screens {
     }
 
     /// "你的島民證明", after the record was sent: the card, a row of faces
-    /// and 看全部, 下一步. With the permit's 30 minutes over the row stays:
+    /// and 看全部, 下一步. With the permit's time over the row stays:
     /// the page of faces then says what changing the face takes.
     func yours(_ state: FaceState) -> Screen {
         var picker = picker(.yours, state, codes: state.list?.row ?? [])
@@ -95,8 +95,8 @@ extension Screens {
     /// The page of faces: the card on top, the categories and the faces of
     /// the one chosen. With a permit a face pressed is chosen, and the one
     /// button is 選好了, back (#879); without one, 上一步 and
-    /// 用自然人憑證簽署後換上, and what it takes above it, or that the card
-    /// cannot be read again today.
+    /// 更新島民證明後換上 in one row, and above them only that the card
+    /// cannot be read again today (#900, 5).
     func facesPage(_ state: FaceState) -> Screen {
         let categories = state.list?.categories ?? []
         let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
@@ -104,13 +104,13 @@ extension Screens {
         picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen
         if state.permit {
-            return Screen(step: .faces, blocks: [], buttons: [Button(label: copy("faces.back"), action: .back)], faces: picker)
+            // From the home screen, 選好了 waits until the server has the face pressed (CardProofModel.back).
+            return Screen(step: .faces, blocks: [], buttons: [Button(label: copy(state.goingOn ? "common.working" : "faces.back"), action: .back, enabled: !state.goingOn)], faces: picker)
         }
         let full = state.today.map { $0.proofs >= $0.limit } ?? false
         picker.aboveStops = full
-        picker.above = full
-            ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)])
-            : copy("app_faces.confirm_first")
+        // What the card proof changes besides the face is said on its screens (ReminderScreens.underWay): here, only what stops it.
+        picker.above = full ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)]) : nil
         // Nothing other than the card's face picked: nothing to read the card for.
         let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil && !state.goingOn)
         let back = Button(label: copy("common.back"), action: .back)

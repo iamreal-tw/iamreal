@@ -48,7 +48,7 @@ final class FacePicturesTests: XCTestCase {
             return Data(face.utf8)
         }
 
-        func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? { nil }
+        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? { nil }
     }
 
     private func until(_ what: String, _ condition: () -> Bool) async throws {

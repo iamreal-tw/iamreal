@@ -53,6 +53,8 @@ const EXAMPLES: Record<string, string> = {
   // confirm.read_privacy: the link in the sentence.
   privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
+  // app_faces.under_way_title: the name of the face the update changes the card to.
+  face: "台灣藍鵲",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
   steps: "7",
@@ -185,11 +187,16 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     .filter(([key]) => !NOT_IN_MD.has(key))
     .map(([key, text]) => example(key, text))
     .sort((a, b) => b.length - a.length);
+  const namingFace = entries()
+    .filter(([key, text]) => !NOT_IN_MD.has(key) && text.includes("{face}"))
+    .map(([key, text]) => example(key, text));
   for (const line of screenText()) {
     // Notes of the document, not text of the screen: where the QR code or the demonstration goes, a cell that points at another table,
     // the pictures of the faces' screens (the card, the row of faces, the grid).
     // The link first: the site's name in the header (common.site_name) is the start of it.
     let rest = line.replace(/（QR code）|（示範）|第 2 步那張表裡同一種情況的句子|（卡(，固定在上面)?）|（一排卡面）|（格狀的清單）/g, "").split(SHARED_LINK).join(" ").split(LINK).join(" ");
+    // An entry that names a face ({face}) first: taking the face's name out would cut it apart.
+    for (const r of namingFace) rest = rest.split(r).join(" ");
     for (const v of FACE_VALUES) rest = rest.split(v).join(" ");
     for (const r of rendered) rest = rest.split(r).join(" ");
     // What may remain: bullets, the input boxes, the buttons' brackets, the arrows of

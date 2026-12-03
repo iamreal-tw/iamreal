@@ -2,6 +2,7 @@ package tw.iamreal.app.home
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,92 @@ class KeptProofsTest {
         assertNull(proofs.kept)
         assertTrue(storage.values.isEmpty())
         assertNull(storage.image)
+    }
+
+    // The permit to choose a face (ADR-0016, "app 在手機上留下什麼"; #900, #902) ----------------------------------------
+
+    private val permit = KeptPermit("2.138.1795327200.1803139200.6a6a", 1_803_139_200)
+    private val before = 1_803_139_200_000L - 1
+
+    private fun keepAliceWithPermit(p: KeptPermit? = permit) = proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", p))
+
+    @Test
+    fun `the permit of the card proof is kept with the island proof, and is there when the app starts again`() {
+        keepAliceWithPermit()
+        assertEquals(permit.text, proofs.permit(before)?.text)
+        val again = KeptProofs(storage, server).permit(before)
+        assertEquals(permit.text, again?.text)
+        assertEquals(permit.expires, again?.expires)
+        assertEquals("only the permit and its moment more than the island proof", setOf("face_permit", "face_permit_expires"), storage.values.keys - setOf("short_id", "account", "ordinal", "last_card_proof", "card_image_version"))
+    }
+
+    @Test
+    fun `what the server says of the card, and a face chosen, leave the permit as it is`() {
+        keepAliceWithPermit()
+        server.page = cards(card(date = "2026-12-01"))
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "fedcba987654", png)
+        assertEquals(permit.text, KeptProofs(storage, server).permit(before)?.text)
+    }
+
+    @Test
+    fun `the next card proof replaces the permit, another card's too, and one that gives none leaves none`() {
+        keepAliceWithPermit()
+        val next = KeptPermit("2.139.1795330000.1803141000.7b7b", 1_803_141_000)
+        proofs.keep(Got("AB3CD4EF5G", "bob", 7, "2026-11-07", "fedcba987654", next))
+        assertEquals(next.text, proofs.permit(before)?.text)
+        // The same card again, the answer with no permit it could keep: the record ended the one before.
+        proofs.keep(Got("AB3CD4EF5G", "bob", 7, "2026-11-08", "fedcba987654"))
+        assertNull(proofs.permit(before))
+        assertFalse(storage.values.keys.any { it.startsWith("face_permit") })
+        // Everything withdrawn: nothing kept, no permit.
+        keepAliceWithPermit()
+        proofs.keep(Got("7K2Q9FM4XD", null, 128, "2026-11-09", null, permit))
+        assertNull(proofs.permit(before))
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `forgetting the island proof, or the server having no such card, leaves no permit`() {
+        keepAliceWithPermit()
+        proofs.forget()
+        assertNull(proofs.permit(before))
+        assertTrue(storage.values.isEmpty())
+        keepAliceWithPermit()
+        server.fail = ServerException("proof_unknown", 404, null)
+        assertEquals(Refreshed.GONE, proofs.refresh())
+        assertNull(proofs.permit(before))
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `a permit whose moment has come is deleted when it is asked for, the island proof stays`() {
+        keepAliceWithPermit()
+        assertNull(proofs.permit(before + 1))
+        assertFalse(storage.values.keys.any { it.startsWith("face_permit") })
+        assertEquals("7K2Q9FM4XD", proofs.kept?.shortId)
+        assertNull("not back a moment earlier", proofs.permit(before))
+    }
+
+    @Test
+    fun `a permit the server takes no more is deleted, but not the one a later card proof gave`() {
+        keepAliceWithPermit()
+        val next = KeptPermit("2.139.1795330000.1803141000.7b7b", 1_803_141_000)
+        keepAliceWithPermit(next)
+        proofs.dropPermit(permit)
+        assertEquals(next.text, proofs.permit(before)?.text)
+        proofs.dropPermit(next)
+        assertNull(proofs.permit(before))
+        assertEquals("7K2Q9FM4XD", proofs.kept?.shortId)
+    }
+
+    @Test
+    fun `a permit without its moment in the storage is no permit, and nothing written of the permit names its text`() {
+        keepAliceWithPermit()
+        storage.values.remove("face_permit_expires")
+        assertNull(KeptProofs(storage, server).permit(before))
+        assertFalse(permit.toString().contains(permit.text))
+        assertFalse(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", null, permit).toString().contains(permit.text))
     }
 
     @Test

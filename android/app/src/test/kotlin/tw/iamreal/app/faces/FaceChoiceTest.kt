@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.home.KeptFace
+import tw.iamreal.app.home.KeptPermit
 
 /**
  * Choosing a face (#736, 定了的, 19 to 23; #879; docs/api/card-proof.md): with a permit that is still good, a face picked is the
@@ -321,6 +322,78 @@ class FaceChoiceTest {
         }
     }
 
+    // The permit the phone kept (#900, #902) -------------------------------------------------------------------------
+
+    private val keptPermit = KeptPermit("2.138.1795327200.1803139200.6a6a", 1_803_139_200)
+
+    /** The page of faces from the home screen: the kept permit, sent alone. */
+    private fun fromHome() = choice(Permit(keptPermit.text, null, clock + 60_000L, keptPermit))
+
+    @Test
+    fun `the permit the phone kept chooses with nothing but itself and the face`() {
+        val c = fromHome()
+        c.pick("black-bear", chooses = true, onPage = true)
+        assertTrue(c.send() is Chosen.Face)
+        assertEquals(listOf("""card-face {"face_permit":"2.138.1795327200.1803139200.6a6a","face":"black-bear"}"""), server.asked)
+        assertNull("it is still the one kept", c.ended)
+        assertTrue(c.state.permitted(clock))
+    }
+
+    @Test
+    fun `a kept permit the server takes no more is to be deleted, and the face picked on the page stays as a preview for the update`() {
+        for (code in listOf("permit_unknown", "malformed")) {
+            server.chooseFails = ServerException(code, 400, "req-1")
+            val c = fromHome()
+            c.pick("black-bear", chooses = true, onPage = true)
+            assertFalse(c.settle(c.failures) {})
+            assertEquals(code, keptPermit, c.ended)
+            assertEquals("black-bear", c.state.picked)
+            assertTrue(c.state.previewOnly)
+            assertNull("the page offers the update: no sentence of an error", c.state.failed)
+            assertFalse(c.state.permitted(clock))
+            assertFalse("nothing more to send", c.pending)
+            assertFalse(server.asked.any { it.startsWith("card-page") })
+        }
+    }
+
+    @Test
+    fun `a kept permit refused as expired before its moment (a political face, a slow clock) is not deleted, and this page goes by the update`() {
+        server.chooseFails = ServerException("permit_expired", 400, null)
+        val c = fromHome()
+        c.pick("black-bear", chooses = true, onPage = true)
+        assertFalse(c.settle(c.failures) {})
+        assertNull(c.ended)
+        assertTrue(c.state.previewOnly)
+        assertFalse(c.state.permitted(clock))
+        // Its moment come by the phone's clock too: deleted.
+        val late = fromHome()
+        late.pick("black-bear", chooses = true, onPage = true)
+        server.onChoose = { clock += 120_000L }
+        assertFalse(late.settle(late.failures) {})
+        assertEquals(keptPermit, late.ended)
+    }
+
+    @Test
+    fun `a kept permit whose moment comes while the page is up, the face pressed is a preview, and nothing is sent`() {
+        val c = fromHome()
+        clock += 60_000L
+        c.pick("black-bear", chooses = true, onPage = true)
+        assertEquals("black-bear", c.state.picked)
+        assertTrue(c.state.previewOnly)
+        assertNull(c.state.failed)
+        assertTrue(server.asked.isEmpty())
+    }
+
+    @Test
+    fun `malformed is of the permit only when the permit was sent alone`() {
+        server.chooseFails = ServerException("malformed", 400, "req-2")
+        val c = choice()
+        c.press("black-bear")
+        assertFalse(c.settle(c.failures) {})
+        assertEquals(Failed.Code("malformed", "req-2"), c.state.failed)
+        assertTrue(c.state.permitted(clock))
+    }
+
     @Test
     fun `any other failure, its code and request ID, the card the server says it has, and the permit kept to pick again`() {
         server.chooseFails = ServerException("rate_limited", 429, "5d0b7e3a9c2f4e61")
@@ -596,8 +669,9 @@ class FakeFaces : FaceServer {
         return previewOf(face)
     }
 
-    override fun cardFace(card: CardKey, permit: String, face: String): ByteArray {
-        asked += """card-face {"scope_string":"${card.scopeString}","scoped_id":"${card.scopedId}","face_permit":"$permit","face":"$face"}"""
+    override fun cardFace(card: CardKey?, permit: String, face: String): ByteArray {
+        asked += if (card == null) """card-face {"face_permit":"$permit","face":"$face"}"""
+        else """card-face {"scope_string":"${card.scopeString}","scoped_id":"${card.scopedId}","face_permit":"$permit","face":"$face"}"""
         onChoose()
         chooseFails?.let { throw it }
         return """{"card_image_version":"aaaaaaaaaaaa"}""".toByteArray()
