@@ -10,22 +10,27 @@
 import type { FacesNow } from "../face-list.ts";
 import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
 
-/** The three cards of 現在有幾張: far apart in colour (blue, beige, black), and the one in front is not the default face's lily. */
-export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "island-gold" } as const;
+/** The three cards of 現在有幾張: far apart in colour (blue, green, black), and the one in front, the bear's face, is not the default face. */
+export const FAN_FACES = { left: "lily-night", front: "p-bear-face", right: "island-gold" } as const;
 
 /** The deck of 現在有幾張 from the top card down: its first three are the fan's (front, right, left), and no two that follow each other are alike in colour. */
-export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "magpie-pale", "leopard-cat", "deer-sand"] as const;
+export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "p-magpie", "p-hsr", "p-cloudpeak"] as const;
 
 /**
- * The row at the end of the home page, from left to right: one face of an
- * animal (one bear, one magpie, one deer), and no two neighbours alike in
- * colour: a pale face and one that is not, in turn. The row begins at its
- * middle.
+ * The row at the end of the home page, from left to right: every face
+ * listed at the launch (#925), in the order the maintainer gave them, the
+ * series mixed: no two neighbours are of one series but the posters. The row
+ * begins at its middle.
  */
-export const ROW_FACES = ["glass-night", "glass-white", "deer-sand", "island-line", "lily-night", "magpie-pale", "macaque", "lily", "island-gold", "bear-walk", "leopard-cat", "fruit", "salmon", "island-dark"] as const;
+export const ROW_FACES = [
+  "island-line", "p-bear-face", "lily-night", "p-hsr", "p-magpie", "glass-night", "p-cloudpeak",
+  "p-leopard", "island-gold", "p-alishan", "p-sika", "p-taroko", "lily", "p-pheasant",
+  "p-turtle", "p-temple", "p-pangolin", "glass-white", "p-eastcoast", "p-bear", "p-tea",
+  "p-salmon", "island-dark", "p-eluanbi", "p-macaque", "p-paddy", "p-sambar", "p-cloudsea",
+] as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
-export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;
+export const COMMENT_FACES = ["island-dark", "p-bear-face", "p-turtle"] as const;
 
 /** The faces of the example cards, each ready to be drawn. */
 export interface ExampleFaces {
