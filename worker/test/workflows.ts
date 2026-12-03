@@ -77,7 +77,7 @@
 //   and folded the command after the `#` into a `run`. Every byte outside
 //   printable ASCII is now a problem, and only the ASCII space (0x20) counts
 //   as a space here.
-import { uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
+import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
@@ -282,7 +282,7 @@ export const BROWSER_PATHS: readonly string[] = [
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
+export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "docs/api/card-proof.md", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
@@ -844,10 +844,15 @@ export const CIRCUITS_JOB_STEPS: YamlMap = {
   ],
 };
 
-/** The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet. */
-export const UPLOAD = `${Object.entries(WRANGLER_QUIET)
-  .map(([k, v]) => `${k}=${v}`)
-  .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`;
+/**
+ * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
+ * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
+ */
+export const UPLOAD = hidingRemoteValues(
+  `${Object.entries(WRANGLER_QUIET)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
+);
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
@@ -914,9 +919,11 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  * and a failed upload fails the run as before. An empty token is the only
  * thing it looks at: a token that is set and wrong is wrangler's to refuse.
  */
-export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${Object.entries(WRANGLER_QUIET)
-  .map(([k, v]) => `${k}=${v}`)
-  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}; fi`;
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
+  `${Object.entries(WRANGLER_QUIET)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`,
+)}; fi`;
 
 /** The studio's deploy workflow's jobs, exactly. */
 export const STUDIO_DEPLOY_JOBS: YamlMap = {
@@ -1574,7 +1581,7 @@ export const GO_PATHS: readonly string[] = [
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and the workflows, which test/workflows.test.ts reads. That is every
- * directory of the repository but docs/.
+ * directory of the repository but docs/, of which the tests read one file.
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
@@ -1583,6 +1590,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "studio/**",
   "web/**",
   "design/**",
+  "docs/api/card-proof.md",
   "spec/**",
   "cmd/**",
   "crl/**",
@@ -1602,7 +1610,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  */
 export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof.md", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */

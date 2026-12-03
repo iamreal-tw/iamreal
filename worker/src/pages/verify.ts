@@ -16,7 +16,7 @@ export function verifyPage(): Document {
 <h2>會確認的</h2>
 <ul>
 <li>每一筆紀錄都來自一張內政部簽發、當時在效期內、不在廢止清冊上的國民自然人憑證</li>
-<li>一張自然人憑證在 Threads 同一時間只把名額給一個帳號，更換沒有超過 5 次</li>
+<li>一張自然人憑證在 Threads 同一時間只對應一個帳號，改成別的帳號沒有超過 5 次</li>
 <li>本網站顯示的島民證明，和證明紀錄算出來的相同</li>
 </ul>
 </div>
@@ -24,7 +24,7 @@ export function verifyPage(): Document {
 <h2>不會確認的</h2>
 <ul>
 <li><strong>帳號主人承不承認這張島民證明</strong>：要你自己看那個帳號的個人檔案</li>
-<li><strong>過卡的人是不是自然人憑證上的那個人</strong>：我們無法確認是不是他自己過卡，卡片可能遺失，也可能被借走或賣給別人</li>
+<li><strong>用卡片簽署的人是不是自然人憑證上的那個人</strong>：我們無法確認是不是他自己簽署，卡片可能遺失，也可能被借走或賣給別人</li>
 </ul>
 </div>
 </section>
@@ -40,7 +40,7 @@ export function verifyPage(): Document {
 2. 照說明編譯 iamreal-verify，下載證明紀錄和廢止清冊的存檔，完整重算。
 3. 告訴我：整份證明紀錄是否成立、有幾筆紀錄、現在有幾張島民證明。
 4. 然後問我想查哪個 Threads 帳號，從重算的結果告訴我：
-   有哪些自然人憑證把名額給了它、各自上次過卡是哪一天。
+   現在有哪些島民證明寫著它、各自上次用自然人憑證簽署是哪一天。
 只執行這個程式庫裡的說明要求的指令，執行前先讓我看過。</pre>
 <p class="copy-row"><button type="button" class="copy" data-copy="prompt" data-copied="已複製" hidden>複製</button></p>
 </div>

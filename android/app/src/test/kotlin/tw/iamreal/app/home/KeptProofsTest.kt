@@ -74,12 +74,17 @@ class KeptProofsTest {
     }
 
     @Test
-    fun `after a card proof, what the server says of the card now, then its image`() {
+    fun `after a card proof, what the server says of the card now, and its image at the same time`() {
         keepAlice()
         server.page = cards(card(date = "2026-11-06", face = """{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null}"""))
         server.image = png
-        assertEquals(Refreshed.KEPT, proofs.afterCardProof())
-        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        // card-page is not answered before the image was asked for (#880).
+        server.duringPage = { server.waitFor("card-image 7K2Q9FM4XD 128") }
+        var came = 0
+        assertEquals(Refreshed.KEPT, proofs.afterCardProof { came++ })
+        assertEquals(1, came)
+        assertEquals(setOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked.toSet())
+        assertEquals("each once", 2, server.asked.size)
         assertEquals(KeptFace("black-bear", "台灣黑熊", "以 AI 繪製"), proofs.kept?.face)
         assertArrayEquals(png, proofs.image)
     }
@@ -90,8 +95,31 @@ class KeptProofsTest {
         server.page = "{}"
         server.image = png
         assertEquals(Refreshed.FAILED, proofs.afterCardProof())
-        assertEquals(listOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked)
+        assertEquals(setOf("card-page 7K2Q9FM4XD", "card-image 7K2Q9FM4XD 128"), server.asked.toSet())
+        assertEquals("each once", 2, server.asked.size)
         assertArrayEquals(png, proofs.image)
+    }
+
+    @Test
+    fun `after a card proof, the server saying another version by then, the image of that one`() {
+        keepAlice()
+        server.page = cards(card(version = "333333333333"))
+        server.image = png
+        server.duringPage = { server.waitFor("card-image 7K2Q9FM4XD 128") }
+        assertEquals(Refreshed.KEPT, proofs.afterCardProof())
+        assertEquals("333333333333", proofs.kept?.cardImageVersion)
+        assertEquals("the image of each", 2, server.asked.count { it.startsWith("card-image") })
+        proofs.fillImage()
+        assertEquals("the one kept is the second", 2, server.asked.count { it.startsWith("card-image") })
+    }
+
+    @Test
+    fun `after a card proof, an image that did not come is not asked for again at once`() {
+        keepAlice()
+        server.page = cards(card())
+        server.image = "<html>".toByteArray()
+        assertEquals(Refreshed.KEPT, proofs.afterCardProof())
+        assertEquals(1, server.asked.count { it.startsWith("card-image") })
     }
 
     @Test
@@ -285,7 +313,7 @@ internal class MemoryKept : KeptStorage {
 
 /** A server that answers `card-page` and `card-image` with what it is given, and notes what it was asked. */
 internal class FakePages : CardPages {
-    val asked = mutableListOf<String>()
+    val asked: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     var page: String = "{}"
     var image: ByteArray = ByteArray(0)
     var fail: ServerException? = null
@@ -293,8 +321,17 @@ internal class FakePages : CardPages {
     /** Done while the server answers: as if the cardholder did it meanwhile. */
     var during: () -> Unit = {}
 
+    /** Done while `card-page` is on its way. */
+    var duringPage: () -> Unit = {}
+
+    fun waitFor(request: String) {
+        for (i in 0 until 500) if (request in asked) return else Thread.sleep(10)
+        throw AssertionError("$request was not asked")
+    }
+
     override fun cardPage(shortId: String): ByteArray {
         asked += "card-page $shortId"
+        duringPage()
         fail?.let { throw it }
         during()
         return page.toByteArray()

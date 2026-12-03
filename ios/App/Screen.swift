@@ -242,7 +242,9 @@ struct FacePicker: Equatable {
     var title: String
     /// The card as the server drew it, with its face now or the one picked; none until it came.
     var image: Data?
-    /// The card as drawn until the image came: the account, and the service's name over it.
+    /// Until it came, or when it did not, the face's thumbnail in its place.
+    var interim: InterimCard?
+    /// The card as drawn with neither: the account, and the service's name over it.
     var account: String
     /// The card in words for VoiceOver: all the card writes (Screens.cardTold); none when there is no card.
     var told: String?
@@ -281,6 +283,25 @@ struct FacePicker: Equatable {
             + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
             + failed
     }
+}
+
+/// The card while the server has not drawn it: the face's thumbnail, which has no words on it, at the place the card has
+/// on the server's image, so that nothing moves when that image comes (#880). The words are the server's only.
+struct InterimCard: Equatable {
+    /// Where the card is on the server's image, in its pixels, and the radius of its corners (docs/api/card-proof.md, `face-preview`).
+    struct Place: Equatable {
+        static let image = CGSize(width: 1200, height: 630)
+
+        var card: CGRect
+        var radius: CGFloat
+
+        static let recent = Place(card: CGRect(x: 158, y: 36, width: 884, height: 558), radius: 37)
+        /// More than 90 days after the last card proof.
+        static let stale = Place(card: CGRect(x: 206, y: 36, width: 788, height: 498), radius: 33)
+    }
+
+    var thumbnail: Data
+    var place: Place
 }
 
 /// One face to pick: its thumbnail, marked when it is the one shown.

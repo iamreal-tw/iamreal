@@ -266,6 +266,27 @@ const failNext = new Map<string, { status: number; code: string; requestId: stri
  */
 let firstCardState: Buffer | undefined;
 let cardStateFromBefore = false;
+/**
+ * How long the server takes to answer what 你的島民證明 is made of, on an ordinary network: about what the test site took on
+ * 2026-12-03 (#880). [slow]: the server here takes that long.
+ */
+const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
+  [/^\/api\/v1\/faces$/, 900],
+  [/^\/face-img\//, 230],
+  [/^\/api\/v1\/card-page$/, 300],
+  [/^\/api\/v1\/(card-image|face-preview)$/, 1_000],
+];
+let slow = false;
+/**
+ * From the submission's answer, while [slow], until what 你的島民證明 is made of was answered: the screen is not read meanwhile.
+ * Reading it holds up this process for seconds, the answers with it.
+ */
+let pictures: Promise<void> | undefined;
+/** When each answer was sent, by `METHOD /path?query`: the last one. */
+const sentAt = new Map<string, number>();
+/** When each was asked, and how long the back end here took to answer, without the wait of [ANSWERS_IN]: the last one. */
+const askedAt = new Map<string, number>();
+const tookMs = new Map<string, number>();
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
 /** What the app's requests called themselves (User-Agent), each once. */
@@ -314,6 +335,7 @@ const front = createServer(async (req, res) => {
     // What the app itself asks: the API and the CRL archive.
     if (path.startsWith("/api/") || path.startsWith("/crl/")) userAgents.add(req.headers["user-agent"] ?? "");
     const line = `${req.method} ${req.url}`;
+    askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
     const failed = failNext.get(line);
     if (failed !== undefined) {
@@ -368,6 +390,10 @@ const front = createServer(async (req, res) => {
       cardStateFromBefore = false;
     }
     answered.set(line, answer.status);
+    tookMs.set(line, Date.now() - askedAt.get(line)!);
+    if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
+    sentAt.set(line, Date.now());
+    if (slow && line === "POST /api/v1/records" && answer.status < 300) pictures ??= picturesAnswered();
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
     res.writeHead(502).end(String(e));
@@ -523,6 +549,7 @@ async function waitText(text: string, what: string, ms = 60_000): Promise<Node> 
   const until = clock() + ms;
   let last: Node[] = [];
   while (clock() < until) {
+    await pictures;
     last = visible();
     const found = last.find((n) => n.text === text);
     if (found) return found;
@@ -562,9 +589,12 @@ function wholeScreen(): string[] {
 /** Scrolls the step back to its top. */
 function toTop(): void {
   let before = "";
-  for (let i = 0; i < 12; i++) {
+  let unmoved = 0;
+  for (let i = 0; i < 14; i++) {
     const now = JSON.stringify(visible().map((n) => [n.text, n.top]));
-    if (now === before) break;
+    // Twice, as in `find`: a swipe is now and then lost on a busy emulator.
+    unmoved = now === before ? unmoved + 1 : 0;
+    if (unmoved === 2) break;
     before = now;
     emulator.scrollUp();
   }
@@ -1777,6 +1807,7 @@ async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000):
   const until = clock() + ms;
   let last: Node[] = [];
   while (clock() < until) {
+    await pictures;
     last = visible();
     const found = last.find(match);
     if (found) return found;
@@ -2127,18 +2158,47 @@ const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("face
 const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
+/** The card's image and the row's thumbnails: the requests of what 你的島民證明 shows first. */
+let pictureLines: string[] = [];
+
+/** Waits until each of [pictureLines] was answered, for 20 seconds at most. */
+async function picturesAnswered(): Promise<void> {
+  const submitted = sentAt.get("POST /api/v1/records")!;
+  const list = JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] };
+  pictureLines = ["POST /api/v1/card-image", ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
+  const came = (line: string): boolean => (line.startsWith("GET") ? sentAt.has(line) : (sentAt.get(line) ?? 0) > submitted);
+  await waitUntil(() => pictureLines.every(came), 20_000);
+}
+
+/** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
+function soonAfterTheSubmission(): void {
+  const submitted = sentAt.get("POST /api/v1/records")!;
+  const ms = Math.max(...pictureLines.map((line) => (sentAt.get(line) ?? Infinity) - submitted));
+  console.log(`#880 Android: the card and the row's thumbnails came ${ms} ms after the submission's answer`);
+  for (const line of ["POST /api/v1/card-page", "GET /api/v1/faces", ...pictureLines]) {
+    console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
+  }
+  // Whatever this machine is busy with: the image is not asked for after card-page said the version again, and the row's thumbnails are here before the submission.
+  check(askedAt.get("POST /api/v1/card-image")! < sentAt.get("POST /api/v1/card-page")!, "你的島民證明: the card's image is asked for with card-page, not after it");
+  check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "你的島民證明: the row's thumbnails came before the submission");
+  check(ms < 1_500, `你的島民證明: the card and the row's thumbnails came within 1.5 s of the submission's answer, the server taking 1 s to draw (${ms} ms)`);
+  slow = false;
+}
+
 /**
  * 你的島民證明, right after the submission (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the row of faces as the
  * server lists them, 看全部, 下一步. A face pressed is the one chosen (#879): the card is shown with it, and it is sent once
  * the presses stop, or by 下一步, once in all. Nothing pressed, nothing is sent.
- * `wanted`: the face chosen before the card proof (from the page of faces), which is the card's already, chosen once.
+ * `wanted`: the face chosen before the card proof (from the page of faces), which the app sends by itself once this screen is
+ * there; `chosenBefore`: how many were sent before that card proof.
  * `at`: its number. `then`: what 下一步 leads to, step 6 where an account is new or changed, the home screen otherwise.
  */
-async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
+async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: { face: keyof typeof FACES; chosenBefore: number }; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
-  const before = faceRequests();
+  if (slow) soonAfterTheSubmission();
+  let before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
     if (o.design !== undefined) await designShot(o.design);
@@ -2148,18 +2208,23 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
     check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
     check(![say("common.back"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "你的島民證明: no 上一步, nothing of step 6 yet");
     if (o.wanted !== undefined) {
-      await waitText(faceLine(FACES[o.wanted].name), "the face chosen before the card proof, under the card", 20_000);
-      check(true, `你的島民證明: the face picked before the card proof (${FACES[o.wanted].name}) is the card's`);
+      const { face, chosenBefore } = o.wanted;
+      await waitText(faceLine(FACES[face].name), "the face chosen before the card proof, under the card", 20_000);
+      check(true, `你的島民證明: the face picked before the card proof (${FACES[face].name}) is the card's`);
+      // Sent while this screen is up, maybe after `before` was read: what 下一步 sends is counted from there on.
+      check(await waitUntil(() => faceRequests().chosen > chosenBefore, 20_000), "你的島民證明: the face picked before the card proof was sent before 下一步");
+      before = faceRequests();
     }
   }
   if (o.pick !== undefined) {
     const f = FACES[o.pick];
+    // The row's faces are drawn before one is pressed (#880), each once; the card has the one the server draws itself.
+    const row = 2;
+    await waitUntil(() => faceRequests().previews >= row, 20_000);
     emulator.tap(find((n) => n.id === `face-${f.code}`, `the face ${f.code} in the row`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
-    // The line is there at the press, before the request.
-    await waitUntil(() => faceRequests().previews > before.previews, 10_000);
-    const now = faceRequests();
-    check(now.previews === before.previews + 1, `你的島民證明: pressing a face shows the card with it, drawn by the server (face-preview: ${now.previews - before.previews})`);
+    await sleep(1_000);
+    check(faceRequests().previews === row, `你的島民證明: the server drew the row's faces before one was pressed, and nothing more once it was (face-preview: ${faceRequests().previews})`);
   }
   if (o.viaPage !== undefined) {
     // 看全部, with the permit of the card proof just done: a face pressed is chosen, and 選好了 goes back to 你的島民證明.
@@ -2256,7 +2321,7 @@ async function facesFromHome(shortId: string): Promise<void> {
     after: "faces",
     date: today,
   });
-  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: "light" });
+  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: { face: "light", chosenBefore } });
   check(faceRequests().chosen === chosenBefore + 1, `the face picked before the card proof was chosen right after it, once (${faceRequests().chosen - chosenBefore})`);
   // The card's page draws the face, and the home screen keeps its new link.
   const page = (await toBackend("GET", `/p/${shortId}`)).text;
@@ -2647,6 +2712,9 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
+  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
+  // shorter, can be above the screen.
+  toTop();
   press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
@@ -2655,7 +2723,8 @@ async function reminderComes(day: string): Promise<void> {
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
   check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
   press(app("home.remind"));
-  await waitText(app("reminder.turn_off"), "the screen of the interval and the time, from the introduction");
+  // Not 關閉提醒, which is the last of that screen: `press` scrolls to it.
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, from the introduction");
   press(app("reminder.turn_off"));
   await atHome("the home screen, after 關閉提醒", 10_000);
   {
@@ -2723,6 +2792,7 @@ try {
   await stoppedTakingCardProofs();
 
   // A first declaration: @alice.
+  slow = true;
   const shortId = await cardProof({
     what: "a first declaration: @alice",
     name: "first",
@@ -2894,7 +2964,9 @@ try {
     emulator.shell(`am force-stop ${APP}`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(HOME_GET, "the app opened again, after the withdrawal", 20_000);
-    check(!said.some((x) => wholeScreen().includes(x)), "the app opened again says nothing of the withdrawal");
+    // Read once, from the top: the screen is left at the bottom.
+    const reopened = wholeScreen();
+    check(!said.some((x) => reopened.includes(x)), "the app opened again says nothing of the withdrawal");
   }
 
   await reminderComes(weeksAfter(tomorrow, 12));

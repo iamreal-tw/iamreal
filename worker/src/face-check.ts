@@ -13,6 +13,15 @@
 // by how much of it is covered, as relative luminance. The least of a
 // block's characters is the block's; every block must come to CONTRAST_LEAST.
 //
+// CONTRAST_LEAST is 3 (#922): what WCAG 2 asks of large text and of the
+// graphics of an interface, and less than the 4.5 it asks of text of an
+// ordinary size. On a phone the account is large text; the ordinal, the day
+// and the sentence are small, and at 3 they do not meet WCAG's level AA.
+// That is this card's trade, written in design/DESIGN.md (無障礙): 4.5 had
+// the sky of a picture of daytime darkened until it looked wrong. What the
+// card says is therefore also said outside its picture, in the page's own
+// words and to a screen reader.
+//
 // The mean under one character, not the darkest or lightest pixel under it:
 // a picture has grain, and one pixel in a stroke does not make a character
 // unreadable; a character half of which is on something as light as itself
@@ -22,8 +31,8 @@ import { REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "./pages/ca
 import type { PictureFace } from "./pages/proof-card.ts";
 import { type Outline, type Pixels, colour } from "./raster.ts";
 
-/** The least contrast between the words and the face: WCAG's for text. */
-export const CONTRAST_LEAST = 4.5;
+/** The least contrast between the card's words and the face: 3, under the 4.5 that WCAG's level AA asks of small text (above). */
+export const CONTRAST_LEAST = 3;
 
 /** The two accounts the words are measured with: the examples' short one, and one of 30 characters. */
 export const CHECK_ACCOUNTS = ["alice", "the.longest_threads.username30"] as const;
@@ -82,3 +91,6 @@ export function faceContrast(face: PictureFace, picture: Pixels): BlockContrast[
 
 /** The blocks of `contrasts` that do not come to CONTRAST_LEAST. */
 export const tooFaint = (contrasts: readonly BlockContrast[]): BlockContrast[] => contrasts.filter((c) => c.contrast < CONTRAST_LEAST);
+
+/** A measured contrast as a page writes it: two places, cut and not rounded, so that 2.996 is not written as the 3.00 it does not come to. */
+export const contrastShown = (contrast: number): string => (Math.floor(contrast * 100) / 100).toFixed(2);

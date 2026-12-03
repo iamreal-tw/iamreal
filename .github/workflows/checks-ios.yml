@@ -53,6 +53,7 @@ on:
       - design/motion/**
       - design/tokens.json
       - design/screens/proof-og-image.png
+      - docs/api/card-proof.md
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs
@@ -70,6 +71,7 @@ on:
       - design/motion/**
       - design/tokens.json
       - design/screens/proof-og-image.png
+      - docs/api/card-proof.md
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs

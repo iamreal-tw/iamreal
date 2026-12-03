@@ -100,7 +100,7 @@ internal fun Home(m: Model, r: ReminderModel, outside: Outside, top: @Composable
 }
 
 /** Today in Taiwan: the days since the last card proof are counted as the island proof page counts them (proof-page.md, section 3). */
-private fun taiwanToday(): LocalDate = LocalDate.now(ZoneId.of("Asia/Taipei"))
+internal fun taiwanToday(): LocalDate = LocalDate.now(ZoneId.of("Asia/Taipei"))
 
 // Without an island proof ----------------------------------------------------------------
 
