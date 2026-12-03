@@ -159,7 +159,7 @@ const CHANGES: Record<string, Change[]> = {
     replace(D, UPLOAD_ENV, `${UPLOAD_ENV}          NODE_OPTIONS: --require ./scripts/anything.cjs\n          CLOUDFLARE_API_BASE_URL: https://example.invalid/client/v4\n`),
   ],
   "08 BASH_ENV at the top": [replace(D, "jobs:\n", "env:\n  BASH_ENV: scripts/anything.sh\n\njobs:\n")],
-  "09 the last step's run continued on the next line": [(f) => void (f[D] = f[D]!.replace(/(\(line not shown\)" \}'\n)$/, "$1          ; node scripts/anything.js\n"))],
+  "09 the last step's run continued on the next line": [(f) => void (f[D] = f[D]!.replace(/(fflush\(\) \}'\n)$/, "$1          ; node scripts/anything.js\n"))],
   "10 a quoted key \"uses\" with a tag": [replace(D, DOWNLOAD, '      - "uses": actions/download-artifact@v8\n')],
   "11 'uses :' with a space, a tag": [replace(D, DOWNLOAD, "      - uses : actions/download-artifact@v8\n")],
   "12 a flow mapping - { uses: x@tag }": [replace(D, DOWNLOAD, `      - { uses: some/action@main }\n${DOWNLOAD}`)],

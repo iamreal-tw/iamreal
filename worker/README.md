@@ -1550,7 +1550,7 @@ pnpm run deploy:test
 
 **紀錄裡不印儀表板上的值。** Worker 的設定上一次是在儀表板改的時候，`wrangler deploy` 上傳前會印出儀表板上的設定和 `wrangler.jsonc` 差在哪裡；這次上傳會拿掉的變數，名稱和值都印。執行紀錄是公開的，誤設成一般變數的密鑰就這樣被印出來過（[#903](https://github.com/iamreal-tw/iamreal/issues/903)，[簽許可的密鑰](#簽許可的密鑰)「類型選錯會怎樣」）。wrangler 4.160.1 沒有只關掉這一段的選項（`WRANGLER_LOG=error` 會連其他警告一起關掉），所以上傳的那一行把 wrangler 印的東西（標準輸出和錯誤輸出）接到一段 `awk`（[`scripts/deploy.ts`](scripts/deploy.ts) 的 `hidingRemoteValues`）：
 
-- 從「differs from the remote configuration」那一句到「Uploading the Worker will override the remote configuration」那一句之間，只照原樣印空行和括號；有名稱的行印名稱和 `(value not shown)`；認不出來的行整行印成 `(line not shown)`。第二句沒出現時，之後的每一行都這樣處理
+- 從「differs from the remote configuration」那一句到「Uploading the Worker will override the remote configuration」那一句之間，只照原樣印空行和括號（括號前面有名稱的連名稱）；有名稱和值的行印名稱和 `(value not shown)`；認不出來的行整行印成 `(line not shown)`。這一段的顏色碼會去掉。第二句要在行首才算，值裡面剛好有這一句不會提早結束；第二句沒出現時，之後的每一行都這樣處理
 - 這兩句以外的照原樣印：那裡的值是 `wrangler.jsonc` 的，本來就公開
 - `set -o pipefail`：上傳失敗時這一步照樣失敗，離開碼是 wrangler 的
 - `awk` 是執行環境內建的，不是程式庫的腳本；設計師後台的部署（`deploy-studio-test.yml`）用同一段

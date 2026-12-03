@@ -186,11 +186,14 @@ export const REMOTE_DIFF_ENDS = "Uploading the Worker will override the remote c
  * drops every warning with them).
  *
  * Between the two sentences a line is printed as it is only when it is
- * empty or a bracket of the differences; of a line with a name, the name
- * and "(value not shown)"; of any other line, nothing of it. So what this
+ * empty or a bracket of the differences (with the name before it, if it
+ * has one); of a line with a name and a value, the name and "(value not
+ * shown)"; of any other line, nothing of it. The second sentence counts
+ * only at the start of a line, so a value that holds it ends nothing. So what this
  * does not recognise is hidden, not shown, and if the second sentence never
  * comes, the rest of the output is treated the same. Colours are taken out
- * of those lines first. Outside the two sentences every line is printed as
+ * of those lines first, and each line is flushed, so the log shows them
+ * as they come. Outside the two sentences every line is printed as
  * it is: the values wrangler prints there are wrangler.jsonc's.
  *
  * If a later wrangler words the first sentence differently, nothing is
@@ -199,13 +202,15 @@ export const REMOTE_DIFF_ENDS = "Uploading the Worker will override the remote c
  * can stand in single quotes in a line of a workflow.
  */
 export const HIDE_REMOTE_VALUES = [
-  `/${REMOTE_DIFF_STARTS}/ { hidden = 1; print; next }`,
-  "!hidden { print; next }",
-  `/${REMOTE_DIFF_ENDS}/ { hidden = 0; print; next }`,
-  '{ gsub(/\\033\\[[0-9;]*m/, "");',
+  `/${REMOTE_DIFF_STARTS}/ { hidden = 1; print; fflush(); next }`,
+  "!hidden { print; fflush(); next }",
+  '{ gsub(/\\033\\[[0-9;]*m/, "") }',
+  `/^ *${REMOTE_DIFF_ENDS}/ { hidden = 0; print; fflush(); next }`,
+  "{",
   "if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print;",
   'else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)";',
-  'else print "  (line not shown)" }',
+  'else print "  (line not shown)";',
+  "fflush() }",
 ].join(" ");
 
 /**
