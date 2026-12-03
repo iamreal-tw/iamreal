@@ -220,6 +220,8 @@ export interface TestWorker {
     overload(overloaded: boolean): Promise<void>;
     /** From now on every write of the object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. */
     failWrites(fails: false | "before" | "after"): Promise<void>;
+    /** Makes the table of faces what an object made before authors were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
+    beforeAuthors(): Promise<void>;
   };
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
@@ -946,6 +948,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         async failWrites(fails) {
           const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
           if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
+        },
+        async beforeAuthors() {
+          const res = await send("/__test/faces/before-authors", { method: "POST" });
+          if (res.status !== 204) throw new Error(`the faces before authors: HTTP ${res.status}`);
         },
       };
     })(),

@@ -29,7 +29,8 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
-import { FACE_MOST_BYTES, OFFICIAL_AUTHOR, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
+import { FACE_MOST_BYTES, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
+import { OFFICIAL_AUTHOR } from "../generated-id.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";

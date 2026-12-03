@@ -47,7 +47,8 @@ export class Accounts extends DeployedAccounts {
   }
 
   beforeAuthors(): void {
-    this.ctx.storage.sql.exec("UPDATE accounts SET author = NULL");
+    this.ctx.storage.sql.exec("DROP INDEX accounts_author");
+    this.ctx.storage.sql.exec("ALTER TABLE accounts DROP COLUMN author");
     this.numberAccounts();
   }
 

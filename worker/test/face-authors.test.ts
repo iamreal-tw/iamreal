@@ -6,7 +6,8 @@
 // before authors were are read as faces with neither.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { FACES_KEY, type Face, type FaceFields, OFFICIAL_AUTHOR, facesOfLines, generatedAuthor, generatedSeriesCode, isAuthor, isSeriesCode, listLine, seriesOfLines, wrongField } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, type Face, type FaceFields, facesOfLines, generatedSeriesCode, isSeriesCode, listLine, seriesOfLines, wrongField } from "../src/face-list.ts";
+import { OFFICIAL_AUTHOR, generatedAuthor, isAuthor } from "../src/generated-id.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 
@@ -144,6 +145,33 @@ test("when the public file cannot be written, no series is made or named", async
   }
   assert.deepEqual(await worker.faces.now(), before);
   assert.equal(await listFile(), text);
+});
+
+test("a series whose line was written though the write seemed to fail is made by trying again, under that line's code; an author's series of a name is made once", async () => {
+  // As a write that was done only after the object had read the file again and given up (src/append-line.ts): the line, and no series.
+  const phantom = { time: "2026-12-03T04:00:00Z", action: "series", code: "s-wr1tten0", author: ALICE, name: "寫了卻不知道的" };
+  await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
+  const lines = (await listFile()).trimEnd().split("\n").length;
+  const written = seriesOfLines(await listFile()).find((s) => s.name === "寫了卻不知道的")!;
+  assert.equal(written.code, "s-wr1tten0");
+  assert.equal((await worker.faces.now()).series.find((s) => s.code === written.code), undefined, "the line is in the file and the series is not made");
+  // Another author's series of the same name is not that line's.
+  const official = await worker.faces.makeSeries(OFFICIAL_AUTHOR, "寫了卻不知道的");
+  assert.ok(official.made && official.series.code !== written.code);
+  assert.deepEqual(await worker.faces.makeSeries(ALICE, "寫了卻不知道的"), { made: true, series: written });
+  assert.deepEqual(await worker.faces.makeSeries(ALICE, "寫了卻不知道的"), { made: true, series: written }, "and once more: the one that is there");
+  const text = await listFile();
+  assert.equal(text.trimEnd().split("\n").length, lines + 1, "no second line for hers; one for the official one");
+  assert.deepEqual(seriesOfLines(text), (await worker.faces.now()).series);
+});
+
+test("an object made before authors were written down: its faces have neither, and it lists with both from then on", async () => {
+  const before = await worker.faces.now();
+  await worker.faces.beforeAuthors();
+  const now = await worker.faces.now();
+  assert.deepEqual(now.faces, before.faces.map((f) => ({ ...f, author: null, series: null })));
+  assert.equal((await worker.faces.list(fields("after-old"), ["animals"], dark)).listed, true);
+  assert.equal((await worker.faces.now()).faces.find((f) => f.code === "after-old")!.author, OFFICIAL_AUTHOR);
 });
 
 test("the lines written before authors were: a listing with neither key is a face with no author and no series, and it is listed again as it was", () => {

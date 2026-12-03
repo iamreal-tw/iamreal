@@ -38,7 +38,8 @@ import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isAuthor, isCode, isSeriesCode, isServerCategory, isWords, listLine, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
+import { isAuthor } from "./generated-id.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
@@ -65,6 +66,8 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   unlisted_at: string | null;
 }
 
+type SeriesRow = Series & Record<string, SqlStorageValue>;
+const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, author: r.author, name: r.name });
 const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, author: r.author, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
@@ -107,9 +110,13 @@ export class Faces extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     for (const table of TABLES) ctx.storage.sql.exec(table);
-    // An object made before authors were written down (#919) has faces without the two columns: those faces have neither.
+    this.addColumns();
+  }
+
+  /** An object made before authors were written down (#919) has faces without the two columns: those faces have neither. Protected for the test build's door to it. */
+  protected addColumns(): void {
     for (const column of ["author", "series"]) {
-      if (ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
+      if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
   }
 
@@ -144,7 +151,7 @@ export class Faces extends DurableObject<Env> {
       .map((c) => ({ code: c.code, name: c.name, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
-    const series = sql.exec<Series & Record<string, SqlStorageValue>>("SELECT code, author, name FROM series ORDER BY code").toArray().map((r) => ({ code: r.code, author: r.author, name: r.name }));
+    const series = sql.exec<SeriesRow>("SELECT code, author, name FROM series ORDER BY code").toArray().map(seriesOfRow);
     return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
   }
 
@@ -180,8 +187,8 @@ export class Faces extends DurableObject<Env> {
   }
 
   #series(code: string): Series | null {
-    const rows = this.#sql.exec<Series & Record<string, SqlStorageValue>>("SELECT code, author, name FROM series WHERE code = ?", code).toArray();
-    return rows.length === 0 ? null : { code: rows[0]!.code, author: rows[0]!.author, name: rows[0]!.name };
+    const rows = this.#sql.exec<SeriesRow>("SELECT code, author, name FROM series WHERE code = ?", code).toArray();
+    return rows.length === 0 ? null : seriesOfRow(rows[0]!);
   }
 
   /** What keeps a face of this code, by `author`, from being listed in `series` and `categories` before its picture is looked at, or null: the answer `add` would give for them now. A face goes into a series of its own author only. */
@@ -200,7 +207,7 @@ export class Faces extends DurableObject<Env> {
    */
   add(fields: FaceFields, sha256: string, categories: readonly string[]): Promise<Listing> {
     return this.#one(async () => {
-      const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.author as string, fields.series, categories);
+      const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.author, fields.series, categories);
       if (wrong !== null) return { listed: false, why: wrong };
       const time = thisSecond();
       const { code, name, credit, creditUrl, ink, shade, licence, political, author, series } = fields;
@@ -251,18 +258,26 @@ export class Faces extends DurableObject<Env> {
 
   /**
    * Makes a series of `author`'s with this name, under a code the server
-   * makes: its line, then its row. Naming one that is there again
-   * (`nameSeries`) is the same line with the new name.
+   * makes: its line, then its row. An author has one series of a name:
+   * making it again gives the one that is there, and writes nothing. So
+   * does a line of it that is in the file although its series is not here
+   * (written while the object could not tell, append-line.ts): trying
+   * again makes that line's series, and the file has no second one.
+   * Naming one that is there again (`nameSeries`) is the same line with
+   * the new name.
    */
   makeSeries(author: string, name: string): Promise<SeriesMade> {
     return this.#one(async () => {
       if (!isAuthor(author)) return { made: false, why: "author" };
       if (!isWords(name, SERIES_NAME_MOST)) return { made: false, why: "name" };
-      // A line of a code that is in the file although its series is not here (written while the object could not tell) holds the code.
+      const here = this.#sql.exec<SeriesRow>("SELECT code, author, name FROM series WHERE author = ? AND name = ?", author, name).toArray()[0];
+      if (here !== undefined) return { made: true, series: seriesOfRow(here) };
       const inFile = await this.#seriesInFile();
       if (inFile === "not_read") return { made: false, why: "not_written" };
-      const code = unusedCode((c) => this.#series(c) !== null || inFile.some((s) => s.code === c), generatedSeriesCode);
-      if (!(await this.#line({ time: thisSecond(), action: "series", code, author, name }))) return { made: false, why: "not_written" };
+      const written = inFile.find((s) => s.author === author && s.name === name && this.#series(s.code) === null);
+      // A code that is in the file holds it, whether its series is here or not.
+      const code = written?.code ?? unusedCode((c) => this.#series(c) !== null || inFile.some((s) => s.code === c), generatedSeriesCode);
+      if (written === undefined && !(await this.#line({ time: thisSecond(), action: "series", code, author, name }))) return { made: false, why: "not_written" };
       this.#sql.exec("INSERT INTO series (code, author, name) VALUES (?, ?, ?)", code, author, name);
       console.log(JSON.stringify({ event: "series_made", code }));
       return { made: true, series: { code, author, name } };
@@ -407,7 +422,7 @@ export async function listFace(env: Env, fields: TypedFields, categories: readon
   const wrong = wrongField(typed);
   if (wrong !== null) return { listed: false, why: wrong };
   const face = typed as FaceFields;
-  const early = await faces.mayAdd(face.code, face.author as string, face.series, categories);
+  const early = await faces.mayAdd(face.code, face.author, face.series, categories);
   if (early !== null) return { listed: false, why: early };
   if (file.length > FACE_MOST_BYTES) return { listed: false, why: "too_large" };
   let picture: Pixels;

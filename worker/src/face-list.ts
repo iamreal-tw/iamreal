@@ -98,8 +98,6 @@ const KEPT_CODES: readonly string[] = ["island"];
  */
 export const isFaceCode = (code: unknown): code is string => typeof code === "string" && isFaceId(code) && !KEPT_CODES.includes(code);
 
-export { OFFICIAL_AUTHOR, generatedAuthor, isAuthor } from "./generated-id.ts";
-
 /**
  * A series' code (#919): `s-` and 8 lowercase letters or digits, which the
  * server makes when the series is made. A series is one author's faces in
@@ -169,14 +167,16 @@ export interface FaceFields {
   readonly licence: Licence;
   /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
   readonly political: boolean;
-  /** Who made it (`isAuthor`); null only for a face listed before authors were written down. */
-  readonly author: string | null;
+  /** Who made it (`isAuthor`). */
+  readonly author: string;
   /** The series it is in, a series of its author's, or null for none. */
   readonly series: string | null;
 }
 
 /** A face of the list. */
-export interface Face extends FaceFields {
+export interface Face extends Omit<FaceFields, "author"> {
+  /** Who made it; null only for a face listed before authors were written down (#919). */
+  readonly author: string | null;
   /** The SHA-256 of its picture as it was uploaded, in lowercase hex. */
   readonly sha256: string;
   /** When it was last listed (UTC, to the second). */

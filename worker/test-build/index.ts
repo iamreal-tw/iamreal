@@ -238,6 +238,12 @@ export class Faces extends DeployedFaces {
   testFailWrites(fails: false | "before" | "after"): void {
     this.#failWrites = fails;
   }
+
+  /** Makes the table of faces what an object made before authors were written down (#919) has, then does what the object does to it when it starts. */
+  testBeforeAuthors(): void {
+    for (const column of ["author", "series"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
+    this.addColumns();
+  }
 }
 
 /** Whether every call to the object of the list of faces is turned away as overloaded, as the test chose (`PUT /__test/faces-overloaded`). */
@@ -931,6 +937,10 @@ export default {
       if (set.remove_category !== undefined) return json(await faces.removeCategory(set.remove_category));
       if (set.row !== undefined) return json(await faces.setRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
+    }
+    if (route === "POST /__test/faces/before-authors") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeAuthors();
+      return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/series") {
       // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.

@@ -127,15 +127,14 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
     // An object made before the review pages has accounts without `told`: none of them was told of.
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
-    // An object made before author numbers (#919) has accounts without one: each gets its own now.
-    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'author'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN author TEXT");
-    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_author ON accounts (author)");
     this.numberAccounts();
   }
 
-  /** Gives every account that has no author number one of its own. Public for the test build's door to it. */
+  /** An object made before author numbers (#919) has accounts without one: each gets its own. Public for the test build's door to it. */
   numberAccounts(): void {
     const sql = this.ctx.storage.sql;
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'author'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN author TEXT");
+    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_author ON accounts (author)");
     for (const { email } of sql.exec<{ email: string }>("SELECT email FROM accounts WHERE author IS NULL").toArray()) sql.exec("UPDATE accounts SET author = ? WHERE email = ?", this.#newAuthor(), email);
   }
 
@@ -241,13 +240,13 @@ export class Accounts extends DurableObject<Env> {
   /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
   async accountOf(token: string, time: number): Promise<Account | null> {
     const row = this.ctx.storage.sql
-      .exec<{ email: string; name: string; link: string; state: AccountState; author: string }>(
-        "SELECT a.email AS email, a.name AS name, a.link AS link, a.state AS state, a.author AS author FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
+      .exec<{ email: string; name: string; link: string; state: AccountState }>(
+        "SELECT a.email AS email, a.name AS name, a.link AS link, a.state AS state FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
         await tokenHash(token),
         time,
       )
       .toArray()[0];
-    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state, author: row.author };
+    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state };
   }
 
   /** Ends the session of a token: the cookie logs in no more, wherever a copy of it is. */

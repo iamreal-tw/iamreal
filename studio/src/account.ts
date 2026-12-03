@@ -16,8 +16,6 @@ export interface Account {
   readonly name: string;
   readonly link: string;
   readonly state: AccountState;
-  /** Its author number (accounts.ts): what the public list of faces says of who made its faces. */
-  readonly author: string;
 }
 
 /** What the sign-up form said besides the email. */

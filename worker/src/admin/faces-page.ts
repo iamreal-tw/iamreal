@@ -12,7 +12,8 @@
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
 import { CONTRAST_LEAST, type BlockContrast, tooFaint } from "../face-check.ts";
-import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_AUTHOR, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
+import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
+import { OFFICIAL_AUTHOR } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
@@ -44,7 +45,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     political: "沒有選是不是政治類。",
-    author: "沒有作者的編號，或格式不對。",
+    author: "沒有作者編號，或格式不對。",
     series: "沒有這個系列，或它是別的作者的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     too_large: `圖檔超過 ${FACE_MOST_BYTES / 1024 / 1024} MB。`,
@@ -68,9 +69,12 @@ export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>
   face_without_category: "這樣改會讓一張卡面不屬於任何分類。先把它放進別的分類。",
 };
 
+/** An author as the page says it: 官方, or a designer's author number. */
+const authorLabel = (author: string): Html | string => (author === OFFICIAL_AUTHOR ? "官方" : html`作者編號 <code>${author}</code>`);
+
 /** Why a series was not made or named, as the page says it. */
 export const SERIES_PROBLEMS: Readonly<Record<Extract<SeriesMade, { made: false }>["why"], string>> = {
-  author: "作者的編號格式不對。",
+  author: "作者編號的格式不對。",
   name: `系列的名稱要填，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   unknown: "沒有這個系列。",
   not_written: "公開的清單檔現在寫不進去，系列沒有變。請稍後再試。",
@@ -81,7 +85,7 @@ const codes = (faces: readonly string[]): string => faces.join(" ");
 /** One face of the list: its picture, what was said of it when it was listed, and the button that unlists it or lists it again. */
 function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Html {
   const inSeries = series.find((s) => s.code === face.series);
-  const author = face.author === null ? "作者沒有記" : face.author === OFFICIAL_AUTHOR ? "官方" : html`作者 <code>${face.author}</code>`;
+  const author = face.author === null ? "作者編號沒有記" : authorLabel(face.author);
   const listed = face.unlistedAt === null;
   const credit = face.creditUrl === "" ? html`${face.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${face.credit}</a>`;
   return html`<li class="face${listed ? "" : " unlisted"}">
@@ -144,12 +148,14 @@ ${now.categories.map(
 <p class="due">一位作者用同一種畫法畫的一套。這裡建立的是官方的系列，每個系列的名稱都在這裡改；卡面屬於哪個系列在上架時選，之後不能改。</p>
 ${now.series.map(
   (s) => html`<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="${s.code}">
-<label class="field"><span><code>${s.code}</code> · ${s.author === OFFICIAL_AUTHOR ? "官方" : html`作者 <code>${s.author}</code>`} · ${String(now.faces.filter((f) => f.series === s.code).length)} 張</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off" value="${s.name}"></label>
+<label class="field"><span><code>${s.code}</code> · ${authorLabel(s.author)} · ${String(now.faces.filter((f) => f.series === s.code).length)} 張</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off" value="${s.name}"></label>
 <p><button type="submit">改名</button></p></form>`,
 )}
 <form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="">
 <label class="field"><span>新的官方系列的名稱（最多 ${SERIES_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off"></label>
 <p><button type="submit">建立系列</button></p></form>
+</section>
+<section class="panel">
 <h2>「你的島民證明」那一排</h2>
 <form method="post" action="/admin/face-settings/row">
 <label class="field"><span>卡面的代號，照顯示的順序，用空白隔開</span><input type="text" name="faces" value="${codes(now.row)}" autocomplete="off"></label>
