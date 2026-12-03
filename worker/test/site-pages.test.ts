@@ -324,7 +324,7 @@ describe("hanging a proof on a profile", () => {
     wantPreview(page, title, site);
   });
 
-  test("/hang/<short ID> has the demonstration of hang.md, hidden until its player shows it: the five screens with the card's account and address, the timeline of design/motion/ as data, the one sentence for a screen reader, the button's two words", async () => {
+  test("/hang/<short ID> has the demonstration of hang.md, hidden until its player shows it: the five screens with the card's account and address, the timeline of design/motion/ as data, the one sentence for a screen reader, its heading, the button that starts it, the other button's two words", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:carol.tw")]);
     const { page } = await getPage(worker, `/hang/${CARD_A}`);
     const demo = /<div class="demo" data-demo="hang-timeline" hidden>([\s\S]*?)<script type="application\/json" id="hang-timeline">([^<]*)<\/script>/.exec(page);
@@ -335,11 +335,11 @@ describe("hanging a proof on a profile", () => {
     // One element for a screen reader, told the one sentence; everything in it hidden.
     const told = /\| 畫面寫 \|\n\|---\|\n\| (.*) \|/.exec(section)?.[1];
     assert.ok(told !== undefined && told.startsWith("示範："), "hang.md has the sentence for a screen reader");
-    const picture = /<div class="demo-picture" role="img" aria-label="([^"]*)">\s*<div class="demo-row" aria-hidden="true">([\s\S]*)<\/div>\s*<\/div>\s*<p class="demo-control">/.exec(demo[1]!);
+    const picture = /<div class="demo-picture" role="img" aria-label="([^"]*)">\s*<div class="demo-row" aria-hidden="true">([\s\S]*)<\/div>\s*<\/div>\s*<button [^>]*data-demo-start/.exec(demo[1]!);
     assert.ok(picture !== null, "the picture is one image with a label, its screens hidden from a screen reader");
     assert.equal(unescapeHtml(picture[1]!), told);
     // The words of the five screens, in order, with the card's account and the site's own address.
-    const words = demoWords("把島民證明掛到");
+    const words = demoWords("把島民證明放到");
     assert.equal(squash(visibleText(picture[2]!)), squash(copyLines(words, "@alice", "@carol.tw", "iamreal.tw/p/", "test.iamreal.tw/p/").join("")));
     // No small titles over the screens, no labels beside what is pressed: only the line a visitor looks for has one.
     assert.ok(!picture[2]!.includes('class="kick"') && !picture[2]!.includes("mark-tag"), "the demonstration has no titles over its screens and no labels on what is pressed");
@@ -350,6 +350,12 @@ describe("hanging a proof on a profile", () => {
     // What a change of the screens shows or moves is one of the timeline's six.
     const changes = [...picture[2]!.matchAll(/data-(?:on|off)="([^"]*)"|data-shift="([^"]*)"/g)].flatMap((m) => (m[1] !== undefined ? [m[1]] : m[2]!.split(" ").map((s) => s.split(":")[0]!)));
     assert.deepEqual([...new Set(changes)].sort(), ["copied", "linkListed", "linkOnProfile", "pasteMenu", "pasted", "resultLabel"]);
+    // Before it has played: a heading over it, and the button on its first frame (#882). Both words are hang.md's, and neither is on the page without the player.
+    const [title, start] = [/\n\n(.*)\n（示範，中間一顆 \[ (.*) \]）\n/.exec(section)?.[1], /\| 還沒播過（在第一格的中間） \| (.*) \|/.exec(section)?.[1]];
+    assert.deepEqual([title, start], ["怎麼放到個人檔案", "播放教學"]);
+    assert.ok(demo[1]!.includes(`<h2>${title}</h2>`), "the heading is over the demonstration, inside what is hidden without its player");
+    assert.ok(demo[1]!.includes(`<button type="button" class="demo-start" data-demo-start><span class="button quiet">${start}</span></button>`));
+    assert.ok(demo[1]!.includes('<p class="demo-control" hidden>'), "nothing to stop or play again before it has played");
     // The button's two words are hang.md's; as sent it says the one that plays.
     const [stop, replay] = [/\| 示範還在動 \| (.*) \|/.exec(section)?.[1], /\| 停了或動完了 \| (.*) \|/.exec(section)?.[1]];
     assert.deepEqual([stop, replay], ["停止播放", "再看一次"]);
@@ -374,9 +380,9 @@ describe("hanging a proof on a profile", () => {
     assert.equal(status, 200);
     const page = withoutDemo(whole);
     // The demonstration: the example account and address, in the site's own domain; no card's.
-    const row = /<div class="demo-row" aria-hidden="true">([\s\S]*)<\/div>\s*<\/div>\s*<p class="demo-control">/.exec(whole)?.[1];
+    const row = /<div class="demo-row" aria-hidden="true">([\s\S]*)<\/div>\s*<\/div>\s*<button [^>]*data-demo-start/.exec(whole)?.[1];
     assert.ok(row !== undefined, "the demonstration is in the page");
-    const words = demoWords("把島民證明掛到");
+    const words = demoWords("把島民證明放到");
     assert.equal(squash(visibleText(row)), squash(copyLines(words, "iamreal.tw/p/", "test.iamreal.tw/p/").join("")));
     // The player and nothing else: no copy button, so not its script.
     assert.deepEqual(whole.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/demo.js"']);

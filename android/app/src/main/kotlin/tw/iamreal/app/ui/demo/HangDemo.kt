@@ -73,7 +73,7 @@ import tw.iamreal.app.ui.Type
 /** The platform whose way back the app shows: on Threads for Android, the cross at the top left. */
 private const val VARIANT = "android"
 
-/** How much of the picture must be on the screen, or how much of the screen it must fill, before the demonstration starts by itself: as on the site's page. */
+/** How much of the picture must be on the screen, or how much of the screen it must fill, before the demonstration starts by itself. The site's page waits for its button instead (design/motion/README.md). */
 private const val MOST = 0.6f
 
 
