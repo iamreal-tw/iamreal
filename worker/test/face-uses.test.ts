@@ -78,7 +78,7 @@ describe("熱門", () => {
     const list = await faceList();
     assert.deepEqual(list.categories.map((c) => c.code), ["popular", "animals"], "最多人覺得水（好看） is no category any more");
     assert.deepEqual(list.categories[1]!.faces, [...FACES], "the maintainer's category keeps its own order");
-    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "likes"]);
+    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "likes", "designer", "series"]);
 
     // A card that chooses another face: one fewer of the face it had, one more of the one it has.
     await choose(a, "leopard-cat");
