@@ -299,10 +299,20 @@ const askedAt = new Map<string, number>();
 const tookMs = new Map<string, number>();
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
+/**
+ * Every request of the app, as this server got it and as its answer was sent or its connection closed, by this machine's clock: kept with a
+ * failure. A count says its event and its code; nothing else of a body is here. This process reads the screen too, and answers nothing
+ * meanwhile: a request is here when it was read, which may be seconds after the app sent it.
+ */
+const requests: string[] = [];
+const noted = (what: string): void => void requests.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
+let requestNumber = 0;
 /** What the app's requests called themselves (User-Agent), each once. */
 const userAgents = new Set<string>();
 /** The counts the app sent (`POST /api/v1/counts`), read, in the order they came. */
 const countsSent: Record<string, unknown>[] = [];
+/** How many card proofs sent their step `done`. */
+const countsOfDone = (): number => countsSent.filter((c) => c.event === "step" && c.step === "done").length;
 /** The `device_id` of each submission (`POST /api/v1/records`), or null for one without it. */
 const submittedDeviceIds: (string | null)[] = [];
 /** Holds a card to the phone: answers the tap the app is waiting with. */
@@ -315,6 +325,9 @@ const hold = async (held: string): Promise<void> => {
 };
 
 const front = createServer(async (req, res) => {
+  const number = ++requestNumber;
+  noted(`#${number} ${req.method} ${req.url}`);
+  res.on("close", () => noted(`#${number} ${res.writableFinished ? `answered ${res.statusCode}` : "closed without its answer"}`));
   try {
     const path = (req.url ?? "/").split("?")[0]!;
     if (path === "/__test/issuers") return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(backend.issuers));
@@ -367,7 +380,12 @@ const front = createServer(async (req, res) => {
       } catch {
         // Not JSON: checked below as a count with nothing.
       }
-      if (path === "/api/v1/counts") countsSent.push(said);
+      if (path === "/api/v1/counts") {
+        countsSent.push(said);
+        noted(`#${number} is ${[said.event, said.step, said.reason, said.action, said.tap].filter((v) => v !== undefined).join(" ")}`);
+        // The trial of #911: what becomes of `done` when the answer to the count before it is late.
+        if (said.step === "proved" && said.event === "step") await sleep(Number(process.env.IAMREAL_TRIAL_HOLD_PROVED ?? 0));
+      }
       else submittedDeviceIds.push(typeof said.device_id === "string" ? said.device_id : null);
     }
     const headers: Record<string, string> = {};
@@ -435,6 +453,7 @@ function saveFailure(): void {
     "gfxinfo.txt": () => emulator.shell(`dumpsys gfxinfo ${APP}`),
     "window.txt": () => emulator.shell("dumpsys window windows"),
     "nodes.json": () => JSON.stringify(emulator.dump(), null, 1),
+    "requests.txt": () => `${requests.join("\n")}\n`,
   })) {
     try {
       writeFileSync(join(dir, file), read());
@@ -757,6 +776,7 @@ interface Proof {
 async function cardProof(p: Proof): Promise<string> {
   console.log(`\n${p.what}`);
   const tapsBefore = taps;
+  const doneBefore = countsOfDone();
   const [read, pin, accounts] = [step(1, p.steps.before), step(2, p.steps.before), step(3, p.steps.before)];
   /** Step 5's number: one less where step 4 was no screen. */
   let confirmAt = p.accounts.act.do === "skipped" ? 3 : 4;
@@ -1082,6 +1102,9 @@ async function cardProof(p: Proof): Promise<string> {
     await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
   } else await waitText(step(confirmAt + 1, steps), "你的島民證明", 300_000);
   check(taps - tapsBefore === 3, `the card was held to the phone three times (${taps - tapsBefore})`);
+  // The app sends its counts one after the other, each once the one before was answered, and this server answers nothing while the screen
+  // is read: an app stopped right after this would take `done` with it, never sent (#911).
+  if (process.env.IAMREAL_TRIAL_NO_DONE_WAIT !== "1") check(await waitUntil(() => countsOfDone() === doneBefore + 1, 40_000), "the app sent the count of its step done");
   return shortId;
 }
 
@@ -2671,6 +2694,21 @@ function posted(): string | undefined {
   return lines.slice(at, end < 0 ? undefined : end).join("\n");
 }
 
+/**
+ * Opens the system's panel of notifications, once it is closed: asked to open while it still closes, the system now and then leaves it closed
+ * (Android 10; 14 of 48 times, asked 0.12 to 0.24 s after `collapse`; none of 48 once it was closed, #911). Its window is as tall as the
+ * status bar when it is closed, and as the screen otherwise.
+ */
+async function openNotifications(): Promise<void> {
+  const closed = (): boolean => {
+    const height = /Window\{\S+ \S+ StatusBar\}:[\s\S]*?Requested w=\d+ h=(\d+)/.exec(emulator.shell("dumpsys window windows"))?.[1];
+    if (height === undefined) throw new Error("the system's status bar has no window");
+    return Number(height) < emulator.size().height / 2;
+  };
+  if (!(await waitUntil(closed, 10_000))) throw new Error("the system's panel of notifications did not close");
+  emulator.shell("cmd statusbar expand-notifications");
+}
+
 /** Waits for the reminder's notification; returns what the system says of it. */
 async function notification(what: string): Promise<string> {
   for (const until = clock() + 60_000; clock() < until; await sleep(500)) {
@@ -2701,7 +2739,7 @@ async function reminderComes(day: string): Promise<void> {
     check(!n.includes("alice") && !n.includes("bob"), "the notification names no account");
   }
   // The system's own panel: design/screens/ keeps its sketch of it (design/screens/README.md).
-  emulator.shell("cmd statusbar expand-notifications");
+  await openNotifications();
   emulator.tap(await waitText(app("notification.snooze"), "一週後再提醒我 on the notification", 10_000));
   await sleep(2_000);
   emulator.shell("cmd statusbar collapse");
@@ -2712,7 +2750,7 @@ async function reminderComes(day: string): Promise<void> {
   const later = weeksAfter(day, 1);
   eveningOf(later);
   await notification("a week on");
-  emulator.shell("cmd statusbar expand-notifications");
+  await openNotifications();
   emulator.tap(await waitText(app("notification.title"), "the notification a week on", 10_000));
   await waitText(app("from_notification.note"), "the home screen, opened from the notification", 20_000);
   {
@@ -3032,6 +3070,7 @@ try {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
   if (failures > 5) saveFailure();
 } finally {
+  writeFileSync(join(out, "requests.txt"), `${requests.join("\n")}\n`);
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
     emulator.shell(`date @${Math.floor(Date.now() / 1000)}; settings put global auto_time 1; svc wifi enable; svc data enable`);

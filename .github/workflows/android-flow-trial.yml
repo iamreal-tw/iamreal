@@ -41,16 +41,10 @@ jobs:
       max-parallel: 5
       matrix:
         run:
-          - 1
-          - 2
-          - 3
-          - 4
-          - 5
-          - 6
-          - 7
-          - 8
-          - 9
-          - 10
+          - hold-1
+          - hold-2
+          - wait-1
+          - wait-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +113,9 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
+          # The answer to the count of the step proved comes 2 s late; hold-*: the test does not wait for the count of the step done.
+          IAMREAL_TRIAL_HOLD_PROVED: "2000"
+          IAMREAL_TRIAL_NO_DONE_WAIT: ${{ startsWith(matrix.run, 'hold') && '1' || '0' }}
         run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

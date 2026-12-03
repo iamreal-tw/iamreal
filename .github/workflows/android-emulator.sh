@@ -71,19 +71,43 @@ nohup "$sdk/emulator/emulator" -avd iamreal-api29 -port "$port" -skin 1080x2280 
 pid=$!
 
 adb=$sdk/platform-tools/adb
-for _ in $(seq 150); do
-  if ! kill -0 "$pid" 2> /dev/null; then
-    echo "::error::the emulator ended before it booted"
-    tail -50 "$log"
-    exit 1
-  fi
-  if [ "$("$adb" -s "emulator-$port" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then
-    echo "booted after $SECONDS seconds, the downloads included"
-    "$adb" -s "emulator-$port" shell getprop ro.build.fingerprint
-    exit 0
-  fi
-  sleep 2
-done
-echo "::error::the emulator did not boot in five minutes"
-tail -50 "$log"
-exit 1
+on() { "$adb" -s "emulator-$port" "$@"; }
+# Waits until the system has booted, five minutes at most.
+booted() {
+  for _ in $(seq 150); do
+    if ! kill -0 "$pid" 2> /dev/null; then
+      echo "::error::the emulator ended before it booted"
+      tail -50 "$log"
+      exit 1
+    fi
+    if [ "$(on shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then return; fi
+    sleep 2
+  done
+  echo "::error::the emulator did not boot in five minutes"
+  tail -50 "$log"
+  exit 1
+}
+# The most memory the system's own start of the apps' process (zygote) was given for Java objects: its first -Xmx in the log.
+heap() {
+  local all
+  all=$(on logcat -d -s zygote64:I)
+  grep -oE -m1 -e '-Xmx[0-9]+[mk]' <<< "$all" || echo "no -Xmx in the log"
+}
+
+booted
+echo "booted after $SECONDS seconds, the downloads included; $(heap)"
+# The emulator hands dalvik.vm.heapsize to the system while it boots. When zygote starts before that, every app has 16 MiB (its default), and
+# the app's files of the proof do not fit (one run of ten, #911). The property is there now: zygote is started once more, always.
+on root
+on wait-for-device
+on logcat -c
+on shell 'stop; setprop sys.boot_completed 0; start'
+booted
+got=$(heap)
+want=-Xmx$(on shell getprop dalvik.vm.heapsize | tr -d '\r')
+echo "started again after $SECONDS seconds; $got"
+if [ "$got" != "$want" ]; then
+  echo "::error::the apps of the emulator have $got, not $want"
+  exit 1
+fi
+on shell getprop ro.build.fingerprint
