@@ -482,10 +482,12 @@ h2 {
 
 /* The profile on Threads. A fixed height that holds three lines of bio and
    two links; more than that scrolls inside the frame, rather than cut a
-   link off. Threads draws its own card with its own frame at the top, as
-   wide as the frame here, also when it has no profile to show, and its page
-   is white below: no frame of this page's around it. The soft grey is only
-   seen while nothing has come from Threads. */
+   link off. Threads draws its own card with its own frame at the top, also
+   when it has no profile to show, and its page is white below: no frame of
+   this page's around it. The card is as wide as the frame here, but for the
+   scroll bar Threads' page always keeps a place for (overflow-y: scroll),
+   seen where scroll bars take up room. The soft grey is only seen while
+   nothing has come from Threads. */
 iframe.threads-profile {
   display: block;
   width: 100%;
