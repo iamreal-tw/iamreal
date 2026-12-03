@@ -37,11 +37,20 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # Two at a time: the checks of pull requests share the account's runners.
-      max-parallel: 2
+      # Not all at once: the checks of pull requests share the account's runners.
+      max-parallel: 5
       matrix:
         run:
           - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,7 +119,7 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        run: set -o pipefail; ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts 2>&1 | while IFS= read -r l; do printf '%(%H:%M:%S)T %s\n' -1 "$l"; done | tee "$RUNNER_TEMP/flow/flow.log"
+        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
