@@ -87,8 +87,7 @@ enum FacesView {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let notChanged = faces.notChanged {
-                    Text(notChanged).font(Theme.body(Theme.sizeSmall, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
+                    StopBox(lines: [notChanged])
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

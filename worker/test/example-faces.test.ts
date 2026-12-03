@@ -50,7 +50,7 @@ describe("which face goes where", () => {
     const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「現在有幾張」的那一疊卡"))!;
     assert.deepEqual([...line.split("`deck.js` 沒有載入時")[0]!.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...DECK_FACES]);
     // One that is not listed is the default face, like any other card; with no list, each is the one this site draws.
-    const some = exampleFaces(listOf({ a: ["lily", "bear-walk", "temple", "deer-sand"] }, { usual: "lily", gone: ["temple"] }));
+    const some = exampleFaces(listOf({ a: ["lily", "bear-walk", "leopard-cat", "deer-sand"] }, { usual: "lily", gone: ["leopard-cat"] }));
     assert.deepEqual(names(some.deck), ["bear-walk", "lily", "lily", "lily", "lily", "lily", "deer-sand"]);
     for (const nothing of [listOf({}), null]) assert.deepEqual(exampleFaces(nothing).deck, Array(7).fill(ISLAND_FACE));
   });
@@ -72,7 +72,7 @@ describe("which face goes where", () => {
   test("the row is home.md's list of faces from left to right, whatever the categories are and however many cards are asked for; one that is not listed is left out, and with none of them listed the row is that many cards of the default face", () => {
     const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「結尾」那一排"))!;
     assert.deepEqual([...line.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...ROW_FACES], "home.md names the row's faces, in order");
-    assert.ok(line.includes(`由左到右十九張`) && ROW_FACES.length === 19 && new Set(ROW_FACES).size === 19, "nineteen, each once");
+    assert.ok(line.includes(`由左到右十四張`) && ROW_FACES.length === 14 && new Set(ROW_FACES).size === 14, "fourteen, each once");
     // In the list's own order, not the categories': the same row from categories the other way round.
     const all = [...ROW_FACES];
     const ways: Readonly<Record<string, readonly string[]>>[] = [{ a: all }, { b: all.toReversed().slice(0, 9), a: all.toReversed().slice(9) }];

@@ -14,14 +14,15 @@ import { type CardFace, ISLAND_FACE, pictureFaceOf } from "./proof-card.ts";
 export const FAN_FACES = { left: "lily-night", front: "bear-walk", right: "island-gold" } as const;
 
 /** The deck of 現在有幾張 from the top card down: its first three are the fan's (front, right, left), and no two that follow each other are alike in colour. */
-export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "magpie-pale", "temple", "deer-sand"] as const;
+export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "island-line", "magpie-pale", "leopard-cat", "deer-sand"] as const;
 
 /**
  * The row at the end of the home page, from left to right: one face of an
  * animal (one bear, one magpie, one deer), and no two neighbours alike in
- * colour. The row begins at its middle.
+ * colour: a pale face and one that is not, in turn. The row begins at its
+ * middle.
  */
-export const ROW_FACES = ["old-street", "glass-white", "banquet", "deer-sand", "station", "lily-night", "macaque", "breakfast", "island-gold", "magpie-pale", "lily", "bear-walk", "temple", "fruit", "wetmarket", "island-dark", "salmon", "leopard-cat", "arcade"] as const;
+export const ROW_FACES = ["glass-night", "glass-white", "deer-sand", "island-line", "lily-night", "magpie-pale", "macaque", "lily", "island-gold", "bear-walk", "leopard-cat", "fruit", "salmon", "island-dark"] as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
 export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;

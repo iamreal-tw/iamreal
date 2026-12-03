@@ -197,6 +197,7 @@ final class FacesTests: XCTestCase {
         var state = try state(permit: false)
         var screen = screens.facesPage(state)
         XCTAssertEqual(screen.faces?.above, copy("app_faces.confirm_first"))
+        XCTAssertEqual(screen.faces?.aboveStops, false, "what the button takes, not a stop")
         XCTAssertEqual(screen.buttons.map(\.label), [copy("common.back"), copy("app_faces.use_after_check")])
         // Nothing but the card's own face picked: nothing to read the card for.
         XCTAssertEqual(screen.buttons.last?.enabled, false)
@@ -214,6 +215,7 @@ final class FacesTests: XCTestCase {
         state.today = (3, 3)
         let screen = screens.facesPage(state)
         XCTAssertEqual(screen.faces?.above, "這張島民證明今天已經簽署 3 次，明天才能換卡面。")
+        XCTAssertEqual(screen.faces?.aboveStops, true)
         XCTAssertEqual(screen.buttons.last?.enabled, false)
     }
 

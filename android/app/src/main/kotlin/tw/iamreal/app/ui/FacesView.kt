@@ -42,6 +42,8 @@ internal class FacesPageView(
     val unavailable: String?,
     val notChanged: String?,
     val above: String?,
+    /** [above] says why it goes no further, not what pressing the button takes. */
+    val aboveStops: Boolean,
     val aboveRequest: String?,
     val button: String,
     val enabled: Boolean,
@@ -119,11 +121,11 @@ internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
 internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): FacesPageView {
     val permitted = s.permitted(now)
     val limit = s.limit
-    val above = failure(c, s) ?: when {
+    val stopped = failure(c, s) ?: when {
         permitted -> null
         paused -> c.say("before.paused")
         limit != null -> c.say("app_faces.daily_limit", "count" to limit)
-        else -> c.say("app_faces.confirm_first")
+        else -> null
     }
     val credit = creditLine(s)
     return FacesPageView(
@@ -135,7 +137,8 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         marked = s.picked ?: s.face?.code,
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
         notChanged = notChanged(c, s),
-        above = above,
+        above = stopped ?: if (permitted) null else c.say("app_faces.confirm_first"),
+        aboveStops = stopped != null,
         aboveRequest = failureRequest(c, s),
         button = if (permitted) c.say("faces.back") else c.say("app_faces.use_after_check"),
         enabled = permitted || (s.picked != null && !paused && limit == null),

@@ -28,6 +28,7 @@ internal object Tokens {
         "--you" to "#BF2150",
         "--you-hover" to "#A51A44",
         "--stale" to "#8A5A00",
+        "--stop" to "#FFF6D6",
         "--size-h2-phone" to "28px",
         "--size-h3-phone" to "21px",
         "--size-lead-phone" to "19px",
@@ -75,6 +76,9 @@ internal object Colours {
 
     /** The amber of a last card proof over three months ago (design/DESIGN.md, "島民證明卡"). */
     val stale = Color(Tokens.colour("--stale"))
+
+    /** The ground of why a card proof stopped, and of what went wrong in it; of nothing else (design/DESIGN.md, "顏色"). */
+    val stop = Color(Tokens.colour("--stop"))
 }
 
 /** Type and the sizes of things (design/DESIGN.md, "字", "元件"). */

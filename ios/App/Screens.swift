@@ -373,7 +373,7 @@ struct Screens {
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
         let rehang = Self.hangable(status).isEmpty ? [] : [Button(label: copy("hang.rehang"), action: .hangFromLimit)]
         return Screen(
-            step: .accounts, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
+            step: .accounts, blocks: blocks + [.message(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
             buttons: rehang + [Button(label: copy("accounts.restart"), action: .restart)], mainButton: false)
     }
 
@@ -516,6 +516,9 @@ struct Screens {
             blocks.append(points)
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
+        // Above the buttons: the one link out of this screen, and the card proof is still here on the way back.
+        let (before, after) = Copy.around(copy("confirm.read_privacy"), "privacy_statement")
+        blocks.append(.linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true))
         return Screen(
             step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],
