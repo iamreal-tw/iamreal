@@ -604,7 +604,7 @@ const THREADS = "Threads";
 const HOME_GET = app("home.get");
 const HOME_UPDATE = app("home.update");
 const atHomeButton = (n: Node): boolean => n.text === HOME_GET || n.text === HOME_UPDATE;
-/** Waits for the home screen. */
+/** Waits for the home screen. The introduction read past its button, which is near its top, is scrolled back to it. */
 async function atHome(what: string, ms = 60_000): Promise<Node> {
   const until = Date.now() + ms;
   let last: Node[] = [];
@@ -612,6 +612,7 @@ async function atHome(what: string, ms = 60_000): Promise<Node> {
     last = visible();
     const found = last.find(atHomeButton);
     if (found) return found;
+    if (last.some((n) => n.text === say("before.why_physical") || n.text === say("before.how_to_get"))) emulator.scrollUp();
     await sleep(300);
   }
   throw new Error(`${what}: the screen never showed the home screen. It shows: ${JSON.stringify(textsOf(last))}`);
