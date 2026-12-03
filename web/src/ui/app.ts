@@ -162,7 +162,10 @@ const reportHref = (requestId: string | undefined): string => (requestId ? `/fee
 function messageNodes(m: Message): Node[] {
   const out: Node[] = [];
   if ("code" in m) out.push(el("code", { attrs: { "data-code": "" } }, m.code));
-  else out.push(say(m));
+  else {
+    out.push(say(m));
+    for (const s of m.more ?? []) out.push(el("br"), say(s));
+  }
   if ("link" in m && m.link) out.push(document.createTextNode(" "), helpLink(m.link));
   if (m.requestId) {
     const line = parts(COPY.stops.request_id, { request_id: m.requestId }).map((p) =>
@@ -422,9 +425,12 @@ export function startApp(o: AppOptions): void {
   /**
    * Step 2, with nothing read. Going back to it (from step 3) starts a new
    * card proof. `now`: read the card at once (read.read_again pressed on step
-   * 5: called in that click, so the component's window may open).
+   * 5: called in that click, so the component's window may open). `why`:
+   * the reason the screen came back here (the card refused the PIN: the
+   * card proof ended, and the card is read and its name seen again before
+   * another PIN is typed).
    */
-  function read(o: { now?: boolean } = {}): void {
+  function read(o: { now?: boolean; why?: Message } = {}): void {
     drop();
     const c = COPY.read;
     const message = messageArea();
@@ -499,6 +505,7 @@ export function startApp(o: AppOptions): void {
     }
 
     show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, buttons));
+    message.show(o.why ?? null);
     if (o.now && readButton) onRead(readButton);
   }
 
@@ -548,9 +555,12 @@ export function startApp(o: AppOptions): void {
     function stopped(e: unknown): void {
       if (flow !== f) return;
       card.release();
+      const stop = stopOf(e);
+      // The card refused the PIN: the card proof ended with nothing kept. Back to step 2, which says so.
+      if (stop.code === "card" && stop.card === "pin_incorrect") return read({ why: stopMessage(stop) });
       replace(working);
       back.disabled = false;
-      message.show(stopMessage(stopOf(e)));
+      message.show(stopMessage(stop));
       if (retryable(f, e) && f.phase === "card_state_failed") {
         // The card signed; the server said too many people to its state (card-proof.md, step 3): asked again
         // with nothing signed again, so neither the PIN nor the card is needed.
@@ -566,7 +576,7 @@ export function startApp(o: AppOptions): void {
         working.after(again);
         return;
       }
-      // A wrong PIN or a blocked window leaves the step to be tried again; nothing is resent by itself.
+      // A blocked window leaves the step to be tried again; nothing is resent by itself.
       if (retryable(f, e)) {
         field.disabled = false;
         field.focus();
@@ -979,6 +989,9 @@ export function startApp(o: AppOptions): void {
           card.release();
           if (flow !== f) return;
           onProgress = null;
+          const stop = stopOf(e);
+          // The card refused the PIN at the second signature: as at the first, back to step 2. Nothing was submitted.
+          if (stop.code === "card" && stop.card === "pin_incorrect") return read({ why: stopMessage(stop) });
           const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
           const at = firstNotDone(states);
           const m = stopMessage(stopOf(e), f.phase === "submit_failed");

@@ -586,10 +586,10 @@ describe("the copy buttons' script", () => {
   });
 });
 
-/** card-proof.json's sentences that prepare.md says again. */
+/** card-proof.json's sentences that prepare.md says again. `pinIncorrect`: what the web's screen says of the card locking after a wrong PIN, when the number of tries left is not known. */
 function cardProofSentences(): { componentUnreachable: string; noReader: string; readAgain: string; popupBlocked: string; pinIncorrect: string } {
   const c = JSON.parse(readCopy("card-proof.json")) as { stops: Record<string, string>; read: Record<string, string>; common: Record<string, string>; pin: Record<string, string> };
-  return { componentUnreachable: c.stops.component_unreachable!, noReader: c.stops.no_reader!, readAgain: c.read.read_again!, popupBlocked: c.common.popup_blocked!, pinIncorrect: c.pin.pin_incorrect! };
+  return { componentUnreachable: c.stops.component_unreachable!, noReader: c.stops.no_reader!, readAgain: c.read.read_again!, popupBlocked: c.common.popup_blocked!, pinIncorrect: c.read.pin_tries_unknown! };
 }
 
 describe("what a card proof needs", () => {
@@ -623,7 +623,7 @@ describe("what a card proof needs", () => {
     const [unreachable] = s.componentUnreachable.split("。");
     const [noReader, checkReader] = s.noReader.split("。");
     const [popupHeading, popupBody] = [s.popupBlocked.slice(0, s.popupBlocked.indexOf("。")), s.popupBlocked.slice(s.popupBlocked.indexOf("。") + 1)];
-    for (const shared of [`畫面寫「${unreachable}」`, `按「${s.readAgain}」`, `畫面寫「${noReader}」`, `${checkReader}。`, `${popupHeading}\n${popupBody}`, s.pinIncorrect.slice(s.pinIncorrect.indexOf("。") + 1)]) {
+    for (const shared of [`畫面寫「${unreachable}」`, `按「${s.readAgain}」`, `畫面寫「${noReader}」`, `${checkReader}。`, `${popupHeading}\n${popupBody}`, s.pinIncorrect]) {
       assert.ok(situations.includes(shared), `prepare.md section 4 says ${JSON.stringify(shared)}`);
     }
   });

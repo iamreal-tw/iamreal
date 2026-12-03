@@ -83,7 +83,7 @@ describe("stops", () => {
     [{ code: "card", card: "component_unreachable" }, COPY.stops.component_unreachable, 0],
     [{ code: "card", card: "no_reader" }, "找不到讀卡機。請確認讀卡機已經接上電腦。", 1],
     [{ code: "card", card: "no_card" }, COPY.stops.no_card, 1],
-    [{ code: "card", card: "pin_incorrect" }, COPY.pin.pin_incorrect, null],
+    [{ code: "card", card: "pin_incorrect" }, "PIN 碼不正確，這次沒有完成，也沒有公開任何東西。", null],
     [{ code: "card", card: "popup_blocked" }, COPY.common.popup_blocked, null],
     [{ code: "card", card: "card_locked" }, COPY.stops.card_locked, 2],
     [{ code: "card", card: "card_error", detail: "76100009" }, "讀卡時發生錯誤（代碼 76100009）。請重新插卡再試一次。", 2],
@@ -146,6 +146,20 @@ describe("stops", () => {
       assert.equal(readItemOf(stop), item);
     });
   }
+
+  test("a wrong PIN: what happened, the tries the card's reader said are left, what to do", () => {
+    const lines = (stop: Stop): string[] => {
+      const m = stopMessage(stop);
+      assert.ok(!("code" in m));
+      return [t(m), ...(m.more ?? []).map(t)];
+    };
+    const first = "PIN 碼不正確，這次沒有完成，也沒有公開任何東西。";
+    const last = "請先確認 PIN 碼，再讀一次卡片。";
+    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 2 }), [first, "卡片回報還可以再輸入錯誤 2 次；累計輸入錯誤三次，卡片會被鎖住。", last]);
+    assert.deepEqual(lines({ code: "card", card: "pin_incorrect", triesLeft: 1 }), [first, "卡片回報只能再輸入錯誤 1 次：再錯一次，卡片就會被鎖住。", last]);
+    // The reader did not say: no number.
+    assert.deepEqual(lines({ code: "card", card: "pin_incorrect" }), [first, "累計輸入錯誤三次，卡片會被鎖住。", last]);
+  });
 
   test("回報問題 under every stop that is an error (card-proof.md, step 5, the request ID and stops.report); not under 暫停受理, 人太多, nor a hint about what was typed or clicked", () => {
     // The stops of `cases` with no 回報問題, written out: every other one has it.

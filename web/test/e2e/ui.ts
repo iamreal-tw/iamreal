@@ -895,14 +895,24 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
     await confirmPin("000000");
+    // The card proof ends: back at step 2 with nothing read, which says what happened and what the component said is left (#951).
+    await waitStep("read", "wrong PIN: back to step 2");
     const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
-    check(m === C.pin.pin_incorrect, `wrong PIN: "${m}"`);
-    check(await pinGone(), "wrong PIN: the field is empty");
-    check(await page.eval<boolean>(`document.querySelector('#pin')?.disabled === false`), "wrong PIN: the field can be typed in again");
-    if (o.screenshots) await screenshot(`${o.screenshots}-3-pin-wrong`);
+    check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `wrong PIN: "${m}"`);
+    check(await pinGone(), "wrong PIN: no PIN field, the PIN nowhere");
+    check(!(await page.text()).includes("測試用戶"), "wrong PIN: the name is gone");
+    check(!(await readListShown()), "wrong PIN: step 2 as before the card is read, no list");
+    check((await buttons()).some((b) => b.text === C.read.read_card && !b.disabled), "wrong PIN: 讀取卡片 can be pressed");
+    if (o.screenshots) await screenshot(`${o.screenshots}-2-read-pin-wrong`);
     await sleep(1500);
-    check(componentCount("MakeSignature") === signsBefore + 1, "wrong PIN: sent once, not again by itself");
-    check((await buttons()).find((b) => b.text === C.pin.confirm_card)?.disabled === true, "wrong PIN: the button waits for a new PIN");
+    check(componentCount("MakeSignature") === signsBefore + 1 && cardStateCount() === cardStates, "wrong PIN: sent once, not again by itself; the card's state not asked");
+    // Another try reads the card and shows its name again before a PIN is typed.
+    const again = await readCard();
+    check(again.done, `wrong PIN: the card is read again ${again.item} ${again.why} ${again.message}`);
+    await page.clickButton(C.common.next);
+    await waitStep("pin", "wrong PIN: step 3 again");
+    check((await page.text("[data-card-read]")).includes("測試用戶"), "wrong PIN: the name is shown again");
+    check(await page.eval<boolean>(`document.querySelector('#pin')?.value === ""`), "wrong PIN: the PIN field is empty");
   }
   if (o.blockClicks) {
     // The PIN is typed without a click (a click would give the page a user activation).
