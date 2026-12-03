@@ -16,7 +16,7 @@ export interface AdminRoute {
   readonly path: string;
   /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
-  /** Who may ask it: the AI may not delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
+  /** Who may ask it: the AI may not see a screenshot or delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
   readonly who: readonly Who[];
   /** What it answers, in a few words. */
   readonly what: string;
@@ -27,8 +27,8 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the list (303)" },
   { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
   { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: "the admin's style sheet" },
-  { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks and the button that deletes it; to the AI, as JSON, its screenshots by their paths" },
-  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer", "ai"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as" },
+  { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks and the button that deletes it; to the AI, as JSON, how many screenshots it has" },
+  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as; the maintainer's only: words can be hidden in a picture from who looks at it, and a model reads them" },
   { method: "POST", path: "/admin/feedback/{name}/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page, to the AI 200 and its marks as JSON" },
   { method: "POST", path: "/admin/feedback/{name}/delete", changes: true, who: ["maintainer"], what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list" },
   { method: "GET", path: "/admin/card-proofs", changes: false, who: ["maintainer"], what: "the switch that stops taking card proofs: the admin's and the setting CARD_PROOFS_PAUSED, and the form that turns the admin's; the maintainer's only, as turning it is (ADR-0041)" },

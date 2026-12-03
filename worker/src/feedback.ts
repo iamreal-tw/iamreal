@@ -13,7 +13,8 @@
 // anything here runs, and is not handed to this module; no header; not the
 // request ID. A feedback carries no card proof device ID, attempt ID,
 // request ID or visit ID: a request with one is refused whole, as is any
-// member this module does not know (ADR-0041, "不和過卡連起來").
+// member this module does not know (ADR-0041, "不和過卡連起來"). The text is
+// kept with only the characters that can be seen (visible-text.ts).
 //
 // A feedback may come with up to three screenshots (`readFeedbackForm`):
 // each is an object of its own, the bytes as they were sent, of the type
@@ -32,6 +33,7 @@ import { VERSION, BROWSERS, CLIENTS, MODEL, OSES } from "iamreal-protocol/counts
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_MOST_BYTES } from "./feedback-limits.ts";
 import { parseJson } from "./json.ts";
+import { visibleText } from "./visible-text.ts";
 
 export { MESSAGE_MOST, SCREENSHOTS_MOST, SCREENSHOT_MOST_BYTES };
 
@@ -69,10 +71,11 @@ const EMAIL_MOST = 254;
 
 /**
  * An email as the form takes one: something before an @ and something after
- * it, with no space or control character anywhere. The maintainers write to
- * it by hand; it is not checked further.
+ * it, with no space anywhere, and no character that cannot be seen
+ * (visible-text.ts). The maintainers write to it by hand; it is not checked
+ * further.
  */
-const EMAIL = /^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+$/u;
+const EMAIL = /^[^\s@\p{C}\p{DI}]+@[^\s@\p{C}\p{DI}]+$/u;
 
 /**
  * An app's build number (docs/api/feedback.md, "A build number"): 1 to 7
@@ -111,15 +114,18 @@ export interface Feedback {
  * refused whole. `too_large` for a text over MESSAGE_MOST characters;
  * `malformed` for anything that is not one JSON object with a text that is
  * not only white space, an email if any in its form, and no member but
- * MEMBERS. A device's field that is not a string in its form is dropped, and
+ * MEMBERS. The text is measured, and kept, without the characters that
+ * cannot be seen (visible-text.ts). A device's field that is not a string in its form is dropped, and
  * the rest is taken.
  */
 export function readFeedback(text: string): Feedback | "malformed" | "too_large" {
   const v = parseJson(text);
   if (!(v instanceof Map)) return "malformed";
   for (const name of v.keys()) if (!MEMBERS.has(name)) return "malformed";
-  const message = v.get("message");
-  if (typeof message !== "string" || message.trim() === "") return "malformed";
+  const given = v.get("message");
+  if (typeof given !== "string") return "malformed";
+  const message = visibleText(given);
+  if (message.trim() === "") return "malformed";
   if ([...message].length > MESSAGE_MOST) return "too_large";
   // Left out, or a string in its form: `null` is neither (docs/api/feedback.md).
   const email = v.has("email") ? v.get("email") : undefined;

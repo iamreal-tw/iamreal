@@ -3,7 +3,8 @@
 // connection log's query (scripts/connection-log.ts; README.md, "查連線紀錄"),
 // which reads the same bucket. It takes the UTC days of a range and prints
 // every feedback of those days, one JSON line each, oldest first: the key,
-// then what the object holds (src/feedback.ts, `feedbackFile`).
+// then what the object holds (src/feedback.ts, `feedbackFile`), with only the
+// characters that can be seen (src/visible-text.ts).
 //
 //   node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-11-29
 //   node --experimental-strip-types scripts/feedback.ts --key feedback/2026-11-29/<…>.json
@@ -16,6 +17,7 @@
 // a feedback is read. What it prints is someone's text and email: keep it
 // off anything public, as the connection log's lines.
 import { fileURLToPath } from "node:url";
+import { visibleStrings } from "../src/visible-text.ts";
 import { type Store, daysOf, keysIn, r2Store } from "./connection-log.ts";
 
 /** The prefix of src/feedback.ts (FEEDBACK_PREFIX), written again: that file needs the Workers runtime's types. test/feedback-query.test.ts reads it there. */
@@ -27,7 +29,7 @@ export async function oneFeedback(store: Store, key: string): Promise<{ key: str
   const text = await store.text(key);
   if (text === null) return null;
   try {
-    return { key, feedback: JSON.parse(text) };
+    return { key, feedback: JSON.parse(text, visibleStrings) };
   } catch {
     throw new Error(`${key} is not a feedback`);
   }
@@ -43,7 +45,7 @@ export async function feedbackOf(store: Store, from: string, to: string): Promis
       if (text === null) continue; // removed by the lifecycle rule since it was listed
       let feedback: unknown;
       try {
-        feedback = JSON.parse(text);
+        feedback = JSON.parse(text, visibleStrings);
       } catch {
         throw new Error(`${key} is not a feedback`);
       }
