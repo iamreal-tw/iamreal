@@ -675,6 +675,8 @@ describe("the home page", () => {
     assert.ok(profile.includes('<span class="handle">@alice</span>'), "the account, with nothing after it");
     assert.ok(!/<svg|tick|✓|✔|☑/.test(profile), "no mark in the profile");
     assert.ok(profile.includes(`${testSiteCardAddress("7K2Q9FM4XD")}</p>`), "the link under the bio is the card's address on this site");
+    // No link's mark before an address, here or in the picture of step 3 (home.md, 第一屏, 三個步驟).
+    assert.ok(profile.includes(`<p class="link-row boxed">${testSiteCardAddress("7K2Q9FM4XD")}</p>`) && !page.includes("link-icon"), "the address alone in its frame");
     // Under the drawing, the two lines (home.md, 兩行介紹: written once, the page's from src/pages/layout.ts), then the link for a holder.
     const lines = intro();
     assert.deepEqual([...INTRO], [...lines]);
