@@ -84,7 +84,40 @@ The expected length (Le) the app sends after `body` is not covered by the
 MAC and is not in the vectors. The steps are those of one signing
 (VERIFY, SELECT `5030`, SELECT `0810`, the two halves of `sign_block`, the
 commands that read the rest of the signature) and a second VERIFY in the
-same session, after two commands without data.
+same session, after two commands without data. The commands of a tap that
+signs twice are in `sign_two`.
+
+## `sign_two`: one tap that signs two messages
+
+Every command of one tap after EXTERNAL AUTHENTICATE, in order, in one
+session: the two messages of a card proof (the scope string and the
+declaration code) signed with the PIN sent once.
+
+| Field | |
+|---|---|
+| `pin` | The PIN typed; VERIFY carries its `pin_block` |
+| `key_reference` | The signing key's reference on the card, `p2` of the signing commands |
+| `messages` | The two messages, each 31 bytes, in the order they are signed |
+| `s_enc`, `s_mac`, `mcv`, `steps` | As in `sequence` |
+
+The steps:
+
+1. SELECT `5030` and SELECT `0810`, encrypted. They try the channel: a card
+   that refuses one gets no PIN.
+2. VERIFY, once.
+3. For each message, in order: SELECT `5030`, SELECT `0810`, the two
+   halves of the message's `sign_block`, then two commands without data
+   that read the signature (`80 c1 00 80`).
+
+There is one VERIFY, whatever the card answers to it and to anything after
+it. A card that asks for the PIN again before the second signing is not
+given it by the app itself: the tap ends there.
+
+The commands that read a signature are sent until 256 bytes have come, so
+their number depends on the card. The steps are those for a card that
+answers the signing commands with no data and each read with 128 bytes;
+with another card the commands after the first read differ, each one still
+taking the next number of the counter.
 
 ## `pin_block`
 

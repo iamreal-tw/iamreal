@@ -113,6 +113,8 @@ async function setup(o: {
   countsAre?: "answered" | "failing" | "held";
   /** The card reader's name the card reports; none by default. */
   readerName?: string;
+  /** The fake card's tries before it locks, and whether its reader says how many are left. */
+  card?: { triesLeft?: number; silentTries?: boolean };
   /** Until it settles, the CRL's files are not answered. */
   crlHeld?: Promise<void>;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
@@ -130,7 +132,7 @@ async function setup(o: {
   const backend = new FakeBackend({ files, clock: () => NOW, ...o.backend });
   const data = new FakeBackend({ files: crlFiles, clock: () => NOW });
   const signingCertificate = o.signer === "signing" ? w.signingCert : o.signer === "encryption" ? w.encryptionCert : undefined;
-  const card = new FakeCard({ certificates: [w.encryptionCert, w.signingCert], signingKey: w.card.privateKey, pin: PIN, signingCertificate, readerName: o.readerName });
+  const card = new FakeCard({ certificates: [w.encryptionCert, w.signingCert], signingKey: w.card.privateKey, pin: PIN, signingCertificate, readerName: o.readerName, ...o.card });
   const p = await poseidon();
   const proveCalls: Record<string, unknown>[] = [];
   const prover: Prover = {
@@ -1200,14 +1202,53 @@ describe("the PIN, the card and the windows", () => {
     assert.equal(s.backend.log.length, 0);
   });
 
-  test("a wrong PIN can be tried again", async () => {
+  test("a wrong PIN ends the card proof, with the tries the card says are left; nothing is kept or sent", async () => {
     const s = await setup();
     await s.flow.readCard();
-    assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), { code: "card", card: "pin_incorrect" });
-    assert.equal(s.flow.stop, null);
+    const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
+    assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), stop);
+    assert.deepEqual(s.flow.stop, stop);
     assert.equal(heldPin(s.flow), null);
+    assert.equal(s.card.signed.length, 0);
+    // The card's state was not asked, and nothing was submitted.
+    assert.deepEqual(s.backend.log.filter((r) => r.path.includes("card-state") || r.path === "/api/v1/records"), []);
+    // The right PIN is not taken by this card proof any more: the card is read again first.
+    assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), stop);
+    assert.equal(s.card.signed.length, 0);
+  });
+
+  test("a wrong PIN, one try left; and from a reader that does not say how many", async () => {
+    const one = await setup({ card: { triesLeft: 2 } });
+    await one.flow.readCard();
+    assert.deepEqual(await stopOf(one.flow.confirmCard("000000")), { code: "card", card: "pin_incorrect", triesLeft: 1 });
+    const silent = await setup({ card: { silentTries: true } });
+    await silent.flow.readCard();
+    assert.deepEqual(await stopOf(silent.flow.confirmCard("000000")), { code: "card", card: "pin_incorrect" });
+  });
+
+  test("the wrong PIN that locks the card, and a card locked already: the card is locked", async () => {
+    const s = await setup({ card: { triesLeft: 1 } });
+    await s.flow.readCard();
+    assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), { code: "card", card: "card_locked" });
+    const again = await setup({ card: { triesLeft: 0 } });
+    await again.flow.readCard();
+    assert.deepEqual(await stopOf(again.flow.confirmCard(PIN)), { code: "card", card: "card_locked" });
+  });
+
+  test("the card refuses the PIN at the second signature: the card proof ends the same way, nothing submitted", async () => {
+    const s = await setup();
+    await s.flow.readCard();
     const status = await s.flow.confirmCard(PIN);
-    assert.equal(status.slots.length, 2);
+    const sign = s.card.sign.bind(s.card);
+    s.card.sign = async () => {
+      s.card.sign = sign;
+      throw new CardError("pin_incorrect", "", 2);
+    };
+    const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
+    assert.deepEqual(await stopOf(s.flow.proceed(s.flow.choose(listOf(status, { threads: "alice" })).accounts)), stop);
+    assert.deepEqual(s.flow.stop, stop);
+    assert.equal(heldPin(s.flow), null);
+    assert.equal(s.backend.submissions.length, 0);
   });
 
   test("a certificate not yet valid: stopped before any request, with the date", async () => {
@@ -2314,10 +2355,17 @@ describe("the counts the page sends (spec/counts.md; ADR-0032, ADR-0039)", () =>
     for (const part of [done.scopedId, done.shortId, "alice", "threads", PIN, done.record.challenge, done.record.smt_root, "2026-11-16"]) assert.ok(!all.includes(part), part);
   });
 
-  test("a wrong PIN and a blocked window: `retry` with the code, the same attempt goes on, and `pin` is sent once", async () => {
+  test("a wrong PIN: `stop` with the code, as any stop", async () => {
+    const s = await setup();
+    await s.flow.readCard();
+    await stopOf(s.flow.confirmCard("000000"));
+    const counted = await sent(s);
+    assert.deepEqual(counted.filter((c) => c.event !== "step" && c.event !== "duration").map((c) => [c.event, c.reason]), [["stop", "pin_incorrect"]]);
+  });
+
+  test("a blocked window: `retry` with the code, the same attempt goes on, and `pin` is sent once", async () => {
     const s = await setup({ echoPublicInputs: true });
     await s.flow.readCard();
-    assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), { code: "card", card: "pin_incorrect" });
     blockWindows(s.card, "sign", 1);
     assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "card", card: "popup_blocked" });
     const status = await s.flow.confirmCard(PIN);
@@ -2326,7 +2374,6 @@ describe("the counts the page sends (spec/counts.md; ADR-0032, ADR-0039)", () =>
     await s.flow.proceed(s.flow.choose(listOf(status, { threads: "alice" })).accounts);
     const counted = await sent(s);
     assert.deepEqual(counted.filter((c) => c.event !== "step" && c.event !== "duration").map((c) => [c.event, c.reason]), [
-      ["retry", "pin_incorrect"],
       ["retry", "popup_blocked"],
       ["retry", "username"],
     ]);

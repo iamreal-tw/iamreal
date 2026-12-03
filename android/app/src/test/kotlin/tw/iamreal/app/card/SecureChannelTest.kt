@@ -95,8 +95,13 @@ class SecureChannelTest {
     }
 
     @Test
-    fun `every command of a session counts, with or without data`() {
-        val sequence = vectors.getJSONObject("sequence")
+    fun `every command of a session counts, with or without data`() = wrapsAsTheVectors("sequence")
+
+    @Test
+    fun `the commands of a tap that signs twice`() = wrapsAsTheVectors("sign_two")
+
+    private fun wrapsAsTheVectors(which: String) {
+        val sequence = vectors.getJSONObject(which)
         val session = SecureChannel.Session(unhex(sequence.getString("s_enc")), unhex(sequence.getString("s_mac")), unhex(sequence.getString("mcv")))
         val steps = sequence.getJSONArray("steps")
         for (i in 0 until steps.length()) {
@@ -130,5 +135,6 @@ class SecureChannelTest {
         // A file cut short would pass the loops above with nothing in them.
         assertEquals(listOf(3, 6, 6, 4, 5, 6), listOf("diversify", "card_id", "key_information", "initialize_update", "session", "pin_block").map { cases(it).size })
         assertEquals(9, vectors.getJSONObject("sequence").getJSONArray("steps").length())
+        assertEquals(15, vectors.getJSONObject("sign_two").getJSONArray("steps").length())
     }
 }

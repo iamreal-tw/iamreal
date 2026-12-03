@@ -11,8 +11,7 @@
 //   the picture in the data bucket under its SHA-256, and only then adds the
 //   face to the list. What does not pass is not listed, and the answer says
 //   which check it was.
-// - A face's code is a face ID (spec/scope.md, "Face ID"): it is in the
-//   face's like scope string. A code that a face of the list has, listed or
+// - A face's code is a face ID (spec/scope.md, "Face ID"). A code that a face of the list has, listed or
 //   unlisted, is never another face's; a face listed with no code gets one
 //   the server makes.
 // - A listed face is never changed: no method here writes its picture, name
@@ -169,7 +168,7 @@ export class Faces extends DurableObject<Env> {
     return null;
   }
 
-  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`), and a like is taken only of such a face (`postLike`). */
+  /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`). */
   listed(code: string): PictureFace | null {
     const face = this.#face(code);
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);

@@ -4,7 +4,9 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
+import java.io.File
 import java.io.IOException
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -21,7 +23,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 class GpkiCardTest {
     private val message = "iamreal-test:public:0".toByteArray()
+    private val second = "iamreal-test:public:1".toByteArray()
     private val pin = "123456".toByteArray()
+    private val vectors = JSONObject(File(System.getProperty("iamreal.vectors"), "card-channel.json").readText())
 
     @Test
     fun `the certificates are read in the card's order, and the channel is tried, without the PIN`() {
@@ -39,8 +43,8 @@ class GpkiCardTest {
             it.readCertificates()
             it.sign(message, pin)
         }
-        assertArrayEquals(card.signature, signature)
-        assertEquals(hex(SecureChannel.signBlock(message)), card.signed?.let { hex(it) })
+        assertArrayEquals(card.signatureOf(0), signature)
+        assertEquals(listOf(hex(SecureChannel.signBlock(message))), card.signedBlocks.map { hex(it) })
         assertEquals(1, card.pinsReceived)
         assertEquals(SimulatedCard.SIGNING_KEY, card.signedWith)
     }
@@ -103,6 +107,130 @@ class GpkiCardTest {
     }
 
     @Test
+    fun `a PIN the card refuses says how many tries the card has left - the one that locks it, and a card locked before, are told apart`() {
+        val answers = listOf(
+            Triple(0x63C2, CardException.Reason.PIN_INCORRECT, 2),
+            Triple(0x63C1, CardException.Reason.PIN_INCORRECT, 1),
+            Triple(0x63C0, CardException.Reason.LOCKED, 0),
+            Triple(0x6983, CardException.Reason.LOCKED, null),
+        )
+        for ((answer, reason, left) in answers) {
+            for (two in listOf(false, true)) {
+                val card = SimulatedCard(pinAnswer = answer)
+                val e = runCatching {
+                    GpkiCard(card::transceive, TapCancel()).use {
+                        it.readCertificates()
+                        if (two) it.signTwo(message, second, pin) else it.sign(message, pin)
+                    }
+                }.exceptionOrNull() as CardException
+                val name = "%04X, two %s".format(answer, two)
+                assertEquals(name, reason, e.reason)
+                assertEquals(name, left, e.triesLeft)
+                assertEquals("$name: one VERIFY sent", 1, card.commands.count { it[1].toInt() and 0xFF == 0x20 })
+                assertEquals("$name: nothing after the PIN", 0x20, card.commands.last()[1].toInt())
+                assertEquals("$name: nothing signed", 0, card.signedBlocks.size)
+            }
+        }
+    }
+
+    @Test
+    fun `one tap signs two messages with the PIN sent once - the commands of the vectors, one for one`() {
+        val vector = vectors.getJSONObject("sign_two")
+        val messages = vector.getJSONArray("messages").let { m -> (0 until m.length()).map { unhex(m.getString(it)) } }
+        assertEquals(SimulatedCard.SIGNING_KEY, vector.getInt("key_reference"))
+        val card = SimulatedCard()
+        val (one, two) = GpkiCard(card::transceive, TapCancel()).use {
+            it.readCertificates()
+            it.signTwo(messages[0], messages[1], vector.getString("pin").toByteArray())
+        }
+        // Every command the card took in the channel, as the card decrypted it with its own count of commands:
+        // the same plain commands in the same order as the vectors' steps (the simulated card, as the vectors' card,
+        // answers the signing commands with no data and each read with 128 bytes). That those wrap to the vectors' bytes
+        // is SecureChannelTest's (`the commands of a tap that signs twice`).
+        val steps = vector.getJSONArray("steps")
+        val expected = (0 until steps.length()).map { steps.getJSONObject(it) }.map {
+            "%d %02x %02x %02x %02x %s".format(it.getInt("counter"), it.getInt("cla"), it.getInt("ins"), it.getInt("p1"), it.getInt("p2"), it.getString("data"))
+        }
+        assertEquals(expected, card.plain)
+        assertEquals(1, card.pinsReceived)
+        assertEquals(messages.map { hex(SecureChannel.signBlock(it)) }, card.signedBlocks.map { hex(it) })
+        assertArrayEquals(card.signatureOf(0), one)
+        assertArrayEquals(card.signatureOf(1), two)
+        assertFalse("the two signatures differ", one.contentEquals(two))
+    }
+
+    @Test
+    fun `a card that leaves at the second signing - the tap fails, the PIN was accepted, and it was sent once`() {
+        // Each signing is two commands: the third is the first of the second signing.
+        val card = SimulatedCard(leaveAt = 0xEA, leaveAfter = 3)
+        var accepted = false
+        val e = runCatching {
+            GpkiCard(card::transceive, TapCancel()).use {
+                it.readCertificates()
+                try { it.signTwo(message, second, pin) } finally { accepted = it.pinAccepted }
+            }
+        }.exceptionOrNull()
+        assertEquals(CardException.Reason.DROPPED, (e as CardException).reason)
+        assertTrue("the card had accepted the PIN", accepted)
+        assertEquals("the first message was signed", 1, card.signedBlocks.size)
+        assertEquals(1, card.pinsReceived)
+    }
+
+    @Test
+    fun `a card that leaves while the PIN of two signings is on its way - not known whether it took it`() {
+        val card = SimulatedCard(leaveAt = 0x20)
+        var accepted = true
+        val e = runCatching {
+            GpkiCard(card::transceive, TapCancel()).use {
+                it.readCertificates()
+                try { it.signTwo(message, second, pin) } finally { accepted = it.pinAccepted }
+            }
+        }.exceptionOrNull()
+        assertEquals(CardException.Reason.PIN_MAYBE_SENT, (e as CardException).reason)
+        assertFalse(accepted)
+        assertEquals(0, card.signedBlocks.size)
+    }
+
+    @Test
+    fun `a card that wants the PIN again before the second signing - the tap ends with its answer, and the PIN is not sent again`() {
+        for (answer in listOf(0x6982, 0x6985)) {
+            val card = SimulatedCard(secondSigningAnswer = answer)
+            val e = runCatching { GpkiCard(card::transceive, TapCancel()).use { it.readCertificates(); it.signTwo(message, second, pin) } }.exceptionOrNull() as CardException
+            assertEquals(CardException.Reason.OTHER, e.reason)
+            assertEquals(answer, e.statusWord)
+            assertEquals(null, e.triesLeft)
+            assertEquals("one VERIFY", 1, card.commands.count { it[1].toInt() and 0xFF == 0x20 })
+            assertEquals("nothing after the command the card refused", 0xEA, card.commands.last()[1].toInt() and 0xFF)
+        }
+    }
+
+    @Test
+    fun `a connection sends one PIN - a second call sends nothing`() {
+        for (two in listOf(false, true)) {
+            val card = SimulatedCard()
+            val e = runCatching {
+                GpkiCard(card::transceive, TapCancel()).use {
+                    it.readCertificates()
+                    it.sign(message, pin)
+                    val sent = card.commands.size
+                    try { if (two) it.signTwo(message, second, pin) else it.sign(second, pin) } finally { assertEquals(sent, card.commands.size) }
+                }
+            }.exceptionOrNull()
+            assertEquals(CardException.Reason.OTHER, (e as CardException).reason)
+            assertEquals(1, card.pinsReceived)
+        }
+    }
+
+    @Test
+    fun `two signings on a connection whose certificates were not read send nothing`() {
+        // The card proof compares the certificates before it hands over the PIN: a card that is not the one read first gets none.
+        val card = SimulatedCard()
+        val e = runCatching { GpkiCard(card::transceive, TapCancel()).use { it.signTwo(message, second, pin) } }.exceptionOrNull()
+        assertEquals(CardException.Reason.OTHER, (e as CardException).reason)
+        assertEquals(0, card.commands.size)
+    }
+
+    @Test
     fun `a PIN no card takes is not sent`() {
         for (typed in listOf("12345", "12345678901", "12345é")) {
             val card = SimulatedCard()
@@ -161,6 +289,8 @@ class GpkiCardTest {
     }
 
     private fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
+
+    private fun unhex(s: String): ByteArray = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
 
 /**
@@ -178,13 +308,25 @@ private class SimulatedCard(
     val pinAnswer: Int = 0x9000,
     /** The INS of the command during which the card leaves. */
     val leaveAt: Int? = null,
+    /** Which command of that INS it leaves at: the first by default. */
+    val leaveAfter: Int = 1,
+    /** What the card answers to the first signing command after it has signed once, in place of signing: a card that wants the PIN again. */
+    val secondSigningAnswer: Int? = null,
 ) {
     val commands = mutableListOf<ByteArray>()
     var pinsReceived = 0
-    var signed: ByteArray? = null
+
+    /** The block of each signing, in order. */
+    val signedBlocks = mutableListOf<ByteArray>()
     var signedWith: Int? = null
     var encryptedCommands = 0
-    val signature = ByteArray(256) { (it * 7).toByte() }
+
+    /** Each command the card took in the channel, as it read it: its number in the session, CLA without the channel's bit, INS, P1, P2, and the data in hex. */
+    val plain = mutableListOf<String>()
+    private var leaveCount = 0
+
+    /** What the card answers as its signature of the [n]th signing: bytes of its own, different for each. */
+    fun signatureOf(n: Int) = ByteArray(256) { (it * 7 + n).toByte() }
 
     private var application: String? = null
     private var file: Int? = null
@@ -205,7 +347,7 @@ private class SimulatedCard(
         val p1 = apdu[2].toInt() and 0xFF
         val p2 = apdu[3].toInt() and 0xFF
         val data = if (apdu.size > 5) apdu.copyOfRange(5, 5 + (apdu[4].toInt() and 0xFF)) else ByteArray(0)
-        if (ins == leaveAt) throw IOException("the card left")
+        if (ins == leaveAt && ++leaveCount == leaveAfter) throw IOException("the card left")
         if (cla and 0x04 != 0 && ins != 0x82) return secured(cla, ins, p1, p2, data)
         return when (ins) {
             0xA4 -> when {
@@ -283,6 +425,7 @@ private class SimulatedCard(
         val data = if (cipher.isEmpty()) ByteArray(0) else decrypt(s, cipher) ?: return status(0x6988)
         encryptedCommands++
         if (refuseEncrypted) return status(0x6988)
+        plain += "%d %02x %02x %02x %02x %s".format(counter, cla and 0x04.inv(), ins, p1, p2, hex(data))
         return when (ins) {
             0xA4 -> selectFile(data)
             0x20 -> {
@@ -294,13 +437,15 @@ private class SimulatedCard(
             }
             0xEA -> {
                 if (!pinVerified || file != 0x0810) return status(0x6982)
+                if (secondSigningAnswer != null && signedBlocks.size == 1) return status(secondSigningAnswer)
                 if (p1 == 0x82) {
                     firstHalf = data
                     return ok()
                 }
-                signed = (firstHalf ?: return status(0x6985)) + data
+                unread = signatureOf(signedBlocks.size)
+                signedBlocks += (firstHalf ?: return status(0x6985)) + data
+                firstHalf = null
                 signedWith = p2
-                unread = signature
                 ok()
             }
             0xC1 -> {

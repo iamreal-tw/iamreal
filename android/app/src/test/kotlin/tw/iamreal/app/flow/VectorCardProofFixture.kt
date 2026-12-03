@@ -148,6 +148,8 @@ abstract class VectorCardProofFixture {
                     return (if (message.contentEquals(DeviceCore.scopeString())) scopeSignature else codeSignature).copyOf()
                 }
 
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> = throw UnsupportedOperationException("the card proof does not sign both in one tap yet")
+
                 override val pinAccepted = true
             })
         }

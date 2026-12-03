@@ -140,7 +140,8 @@ export class FakeComponent {
       if (card.tries <= 0) return { ret_code: 0x76100006, last_error: 0xa4 };
       if (r.pin !== card.pin) {
         card.tries--;
-        return { ret_code: 0x76100006, last_error: card.tries <= 0 ? 0xa4 : 0xa0 };
+        // The tries left, as the component's own page reads them (src/card/hipki.ts, replyError): 0x8000000N.
+        return { ret_code: 0x76100006, last_error: card.tries <= 0 ? 0xa4 : card.tries <= 2 ? 0x80000000 + card.tries : 0xa0 };
       }
       if (typeof r.tbs !== "string" || r.hashAlgorithm !== "SHA256" || r.signatureType !== "PKCS1") return { ret_code: 0x7600000c, last_error: 0, message: "參數錯誤" };
       const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", card.signingKey, new TextEncoder().encode(r.tbs)));

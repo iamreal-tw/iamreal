@@ -7,6 +7,10 @@
 // refuses (403), and this test fails. worker/test/admin.test.ts sends the
 // headers it writes itself, and cannot see that.
 //
+// Then a face is listed with the form (#935), after a picture that is too
+// small was refused and what was typed was still there, unlisted on the page
+// that asks first, and listed again, at a phone's width.
+//
 // Then the page of the switch that stops taking card proofs (#615): a
 // reason typed and 停止收過卡 pressed, then 恢復收過卡, at a phone's width;
 // the API says it stopped, and the public file has the two lines.
@@ -31,7 +35,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
@@ -176,6 +180,8 @@ try {
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.unlist("light");
+  // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
+  must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
   /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
   const PAGES: readonly (readonly [string, string, string | null, string])[] = [
@@ -183,6 +189,9 @@ try {
     ["/admin/feedback?show=all", "回饋", "回饋", "list"],
     [feedbackPath, "收到的回饋", "回饋", "feedback"],
     ["/admin/faces", "卡面", "卡面", "faces"],
+    ["/admin/faces/list", "上架一張卡面", "卡面", "faces-list"],
+    ["/admin/faces/dark/unlist", "下架「範例的卡面一」", "卡面", "faces-unlist"],
+    ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
@@ -285,6 +294,49 @@ try {
   check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
   const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
   check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
+
+  // A face, at a phone's width: one whose picture is too small is refused, and the form is there again with what was typed and chosen.
+  await page.goto(`${ORIGIN}/admin/faces/list`);
+  const another = (): Promise<string> => page.eval<string>(`getComputedStyle(document.querySelector(".licence > .another")).display`);
+  check((await another()) === "none", "nothing more is said of the licence that is chosen at first");
+  await page.click('input[name="category"][value="sample"]');
+  await page.type('input[name="name"]', "範例的卡面三");
+  await page.type('input[name="code"]', "third");
+  await page.type('input[name="credit"]', "島民證明提供");
+  for (const [field, value] of [["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  check((await another()) !== "none", "with another licence the form says once more that it never changes");
+  const pick = async (file: string, bytes: Uint8Array): Promise<void> => {
+    writeFileSync(join(out, file), bytes);
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[name="picture"]' });
+    await page.send("DOM.setFileInputFiles", { nodeId, files: [join(out, file)] });
+  };
+  await pick("small.png", await smallPicture());
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.text(".wrong")).includes("圖要是 2022 × 1276 像素。"), "a picture that is too small is refused, on the form", await page.text("body"));
+  // One larger than any form that is read whole: the browser still gets the page, though the Worker stopped reading.
+  await pick("large.png", new Uint8Array(14 * 1024 * 1024));
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
+  const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]];
+  check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await lookHere(which, ["/admin/faces/list", "上架一張卡面", "卡面", "faces-refused"]);
+  }
+  await pick("dark.png", await darkPicture());
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
+
+  // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
+  const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
+  await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
+  must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
+  await loads(page, () => page.clickButton("下架"));
+  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
+  await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
+  check(!(await unlisted()), "重新上架 lists it again");
 
   // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
   await page.goto(`${ORIGIN}/admin/card-proofs`);

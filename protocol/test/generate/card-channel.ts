@@ -307,31 +307,73 @@ const sequenceSteps: { name: string; cla: number; ins: number; p1: number; p2: n
 ];
 const opened = establish(card0.k_enc, card0.k_mac, HOST, CHALLENGE, cardCryptogram(card0.k_mac, HOST, CHALLENGE));
 if (!opened.accepted) throw new Error("the sequence's session");
-const session: Session = { s_enc: opened.s_enc, s_mac: opened.s_mac, mcv: opened.mcv, counter: 1 };
-const sequence = {
-  name: "one session: a PIN, two selects, a signing, two commands without data, then a second PIN",
-  s_enc: hex(session.s_enc),
-  s_mac: hex(session.s_mac),
-  mcv: hex(session.mcv),
-  steps: sequenceSteps.map((st) => {
-    const w = wrap(session, st.cla, st.ins, st.p1, st.p2, st.data, st.encrypt);
-    return {
-      name: st.name,
-      cla: st.cla,
-      ins: st.ins,
-      p1: st.p1,
-      p2: st.p2,
-      data: hex(st.data),
-      encrypt: st.encrypt,
-      counter: w.counter,
-      iv: w.iv === null ? null : hex(w.iv),
-      header: hex(w.header),
-      body: hex(w.body),
-      mcv: hex(w.mcv),
-    };
-  }),
-};
+const openedSession = { s_enc: opened.s_enc, s_mac: opened.s_mac, mcv: opened.mcv };
+type Step = (typeof sequenceSteps)[number];
+/** The steps wrapped in order in a session opened as `session`'s first case. */
+function wrapped(name: string, steps: Step[]) {
+  const s: Session = { ...openedSession, counter: 1 };
+  return {
+    name,
+    s_enc: hex(s.s_enc),
+    s_mac: hex(s.s_mac),
+    mcv: hex(s.mcv),
+    steps: steps.map((st) => {
+      const w = wrap(s, st.cla, st.ins, st.p1, st.p2, st.data, st.encrypt);
+      return {
+        name: st.name,
+        cla: st.cla,
+        ins: st.ins,
+        p1: st.p1,
+        p2: st.p2,
+        data: hex(st.data),
+        encrypt: st.encrypt,
+        counter: w.counter,
+        iv: w.iv === null ? null : hex(w.iv),
+        header: hex(w.header),
+        body: hex(w.body),
+        mcv: hex(w.mcv),
+      };
+    }),
+  };
+}
+const sequence = wrapped("one session: a PIN, two selects, a signing, two commands without data, then a second PIN", sequenceSteps);
 if (sequence.steps.map((x) => x.counter).join() !== "1,2,3,4,5,6,7,8,9") throw new Error("counter");
+
+// One tap that signs two messages: every command after EXTERNAL AUTHENTICATE,
+// in order. The channel is tried with two selects, the PIN goes once, and
+// each message is signed after the same two selects and its signature read
+// in two commands without data (a card that answers the signing commands
+// with no data and each read with 128 bytes). Both messages are 31 bytes,
+// as a scope string and a declaration code are.
+const MESSAGES = [Buffer.from("iamreal-test:vectors:first_____", "ascii"), Buffer.from("iamreal-test:vectors:second____", "ascii")];
+if (MESSAGES.some((m) => m.length !== 31)) throw new Error("the two messages are 31 bytes");
+const selects = (what: string): Step[] => [
+  { name: `SELECT 5030, ${what}`, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: unhex("5030"), encrypt: true },
+  { name: `SELECT 0810, ${what}`, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: unhex("0810"), encrypt: true },
+];
+const signing = (which: string, message: Buffer): Step[] => {
+  const b = signBlock(message);
+  return [
+    ...selects(`before the ${which} signing`),
+    { name: `sign the ${which} message, first half of its block`, cla: 0x80, ins: 0xea, p1: 0x82, p2: KEY_REF, data: b.subarray(0, 128), encrypt: true },
+    { name: `sign the ${which} message, second half of its block`, cla: 0x80, ins: 0xea, p1: 0x02, p2: KEY_REF, data: b.subarray(128), encrypt: true },
+    { name: `read the ${which} signature, no data`, cla: 0x80, ins: 0xc1, p1: 0x00, p2: 0x80, data: Buffer.alloc(0), encrypt: false },
+    { name: `read the rest of the ${which} signature, no data`, cla: 0x80, ins: 0xc1, p1: 0x00, p2: 0x80, data: Buffer.alloc(0), encrypt: false },
+  ];
+};
+const signTwo = {
+  pin: PIN,
+  key_reference: KEY_REF,
+  messages: MESSAGES.map((m) => hex(m)),
+  ...wrapped("one tap, one session: the channel tried, one PIN, two signings", [
+    ...selects("before the PIN"),
+    { name: "VERIFY, the PIN block, once", cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: pinBlock(PIN)!, encrypt: true },
+    ...signing("first", MESSAGES[0]!),
+    ...signing("second", MESSAGES[1]!),
+  ]),
+};
+if (signTwo.steps.map((x) => x.counter).join() !== "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15") throw new Error("counter, two signings");
+if (signTwo.steps.filter((x) => x.ins === 0x20).length !== 1) throw new Error("one VERIFY");
 
 const pinCases = ["123456", "1234567890", "00000000", "12345", "12345678901", "12345é"].map((pin) => {
   const b = pinBlock(pin);
@@ -363,5 +405,6 @@ const out = {
   pin_block: pinCases,
   sign_block: signBlockCase,
   sequence,
+  sign_two: signTwo,
 };
 writeFileSync(new URL("../../../spec/vectors/card-channel.json", import.meta.url), JSON.stringify(out, null, 2) + "\n");

@@ -35,12 +35,14 @@ import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { FACE_MOST_BYTES, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
+import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
-import { SERIES_PROBLEMS, SETTING_PROBLEMS, facesPage, listProblem } from "./faces-page.ts";
+import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage } from "./arrange-page.ts";
+import { type FaceForm, facesPage, listFacePage, listProblem, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -105,7 +107,7 @@ function pausedSettingOf(env: Env): string | undefined {
   return paused === undefined ? undefined : String(paused);
 }
 
-/** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch. */
+/** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch; and a face is unlisted whether its cards can be counted or not. */
 async function orNull<T>(what: string, read: () => Promise<T>): Promise<T | null> {
   try {
     return await read();
@@ -190,11 +192,14 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
   return seeOther(back);
 }
 
-/** Where the routes of the faces lead back to. */
+/** The list of faces, the form that lists one, and the settings beside the list: where the routes of each lead back to. */
 const FACES = "/admin/faces";
+const LIST_FACE = "/admin/faces/list";
+const ARRANGE = "/admin/face-settings";
 
-/** The largest body read of the form that lists a face: the picture, and room for the other fields and the form's own lines. */
-const MAX_FACE_FORM_BYTES = FACE_MOST_BYTES + 64 * 1024;
+/** Room for the fields of the form that lists a face but its picture, and the form's own lines; and the largest body read of it, with the picture. */
+const FACE_FIELDS_BYTES = 64 * 1024;
+const MAX_FACE_FORM_BYTES = FACE_MOST_BYTES + FACE_FIELDS_BYTES;
 
 /** Codes as a maintainer typed them, separated by spaces or commas. */
 const readCodes = (codes: string): string[] => codes.split(/[\s,，、]+/).filter((p) => p !== "");
@@ -205,59 +210,99 @@ const typed = (form: { get(name: string): unknown }, name: string): string => {
   return typeof v === "string" ? v.trim() : "";
 };
 
-/** The body of a request, or null once it is longer than `most` bytes: no more of it is read then. */
-async function bodyUpTo(request: Request, most: number): Promise<Uint8Array | null> {
-  if (request.body === null) return new Uint8Array(0);
-  const reader = request.body.getReader();
+/** The first `most` bytes of a request's body, and whether that is all of it: no more is read. */
+async function bodyUpTo(request: Request, most: number): Promise<{ bytes: Uint8Array; whole: boolean }> {
   const chunks: Uint8Array[] = [];
   let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.length;
-    if (length > most) {
-      await reader.cancel().catch(() => {});
-      return null;
+  let whole = true;
+  if (request.body !== null) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const taken = value.subarray(0, most - length);
+      chunks.push(taken);
+      length += taken.length;
+      if (taken.length < value.length) {
+        whole = false;
+        await reader.cancel().catch(() => {});
+        break;
+      }
     }
-    chunks.push(value);
   }
-  const body = new Uint8Array(length);
+  const bytes = new Uint8Array(length);
   let at = 0;
   for (const chunk of chunks) {
-    body.set(chunk, at);
+    bytes.set(chunk, at);
     at += chunk.length;
   }
-  return body;
+  return { bytes, whole };
 }
+
+/** The fields of a multipart form that come before its picture, of the form's first bytes; null if they do not hold them. */
+async function fieldsBeforePicture(first: Uint8Array, type: string): Promise<FormData | null> {
+  const boundary = /;\s*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+  if (boundary === null) return null;
+  const line = `\r\n--${boundary[1] ?? boundary[2]}`;
+  // One character for each byte, so that a place in the text is the place in the bytes.
+  const at = new TextDecoder("latin1").decode(first).indexOf(`${line}\r\nContent-Disposition: form-data; name="picture"`);
+  if (at < 0) return null;
+  return formData(new Blob([first.slice(0, at), `${line}--\r\n`]), type);
+}
+
+/** A body read as a form of its type, or null if it is not one. */
+async function formData(body: BodyInit, type: string): Promise<FormData | null> {
+  try {
+    return await new Response(body, { headers: { "Content-Type": type } }).formData();
+  } catch {
+    return null;
+  }
+}
+
+/** What was typed in the form that lists a face, its picture apart. */
+const fieldsOf = (form: FormData): FaceForm => ({
+  code: typed(form, "code"),
+  name: typed(form, "name"),
+  credit: typed(form, "credit"),
+  creditUrl: typed(form, "credit_url"),
+  ink: typed(form, "ink"),
+  shade: typed(form, "shade"),
+  licence: typed(form, "licence"),
+  political: typed(form, "political"),
+  series: typed(form, "series"),
+  categories: (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string"),
+});
 
 /**
  * Lists a face with what the form sent (faces.ts, `listFace`): the fields as
  * they were typed and the picture as it was uploaded. A choice that was not
- * made is left out, and the action says which.
+ * made is left out, and the action says which. One that is refused is
+ * answered with the form again: what was typed, and what was wrong.
  */
 async function listFromForm(asked: Asked): Promise<Response> {
   const { request, env } = asked;
-  if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("multipart/form-data")) return notForm(asked, FACES);
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!type.toLowerCase().startsWith("multipart/form-data")) return notForm(asked, LIST_FACE);
+  const refused = async (status: number, says: string, form: FaceForm): Promise<Response> => page(status, listFacePage(await frameOf(asked), await facesOf(env).now(), form, says));
+  // Read to the most a form may be and no further, whatever the request says its length is; of one that says it is longer, only what was typed.
   const declared = request.headers.get("Content-Length");
-  if (declared !== null && !(Number(declared) <= MAX_FACE_FORM_BYTES)) return problem(asked, 413, listProblem("too_large"), FACES);
-  // Read to MAX_FACE_FORM_BYTES and no further, whatever the request says its length is, and only then taken as a form.
-  const body = await bodyUpTo(request, MAX_FACE_FORM_BYTES);
-  if (body === null) return problem(asked, 413, listProblem("too_large"), FACES);
-  let form: FormData;
-  try {
-    form = await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData();
-  } catch {
-    return notForm(asked, FACES);
+  const tooLong = declared !== null && !(Number(declared) <= MAX_FACE_FORM_BYTES);
+  const { bytes, whole } = await bodyUpTo(request, tooLong ? FACE_FIELDS_BYTES : MAX_FACE_FORM_BYTES);
+  if (tooLong || !whole) {
+    const before = await fieldsBeforePicture(bytes.subarray(0, FACE_FIELDS_BYTES), type);
+    return before === null ? problem(asked, 413, listProblem("too_large"), LIST_FACE) : refused(413, listProblem("too_large"), fieldsOf(before));
   }
+  const form = await formData(bytes, type);
+  if (form === null) return notForm(asked, LIST_FACE);
+  const filled = fieldsOf(form);
   const picture = form.get("picture") as unknown;
-  if (picture === null || typeof picture === "string") return problem(asked, 400, "沒有選圖檔。", FACES);
-  const yesNo = (name: string): boolean | undefined => ({ yes: true, no: false })[typed(form, name)];
-  const fields = { code: typed(form, "code"), name: typed(form, "name"), credit: typed(form, "credit"), creditUrl: typed(form, "credit_url"), ink: typed(form, "ink"), shade: yesNo("shade"), licence: typed(form, "licence"), political: yesNo("political"), designer: OFFICIAL, series: typed(form, "series") || null };
-  const categories = (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string");
-  const listing = await listFace(env, fields, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
+  if (picture === null || typeof picture === "string") return refused(400, "沒有選圖檔。", filled);
+  const yesNo = (v: string): boolean | undefined => ({ yes: true, no: false })[v];
+  const { categories, ...fields } = filled;
+  const listing = await listFace(env, { ...fields, shade: yesNo(filled.shade), political: yesNo(filled.political), designer: OFFICIAL, series: filled.series || null }, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
   if (listing.listed) return seeOther(FACES);
   const status = listing.why === "not_written" ? 503 : listing.why === "code_taken" ? 409 : listing.why === "too_large" ? 413 : 400;
-  return problem(asked, status, listProblem(listing.why, listing.contrasts), FACES);
+  return refused(status, listProblem(listing.why, listing.contrasts), filled);
 }
 
 /** Unlists a face or lists it again, and says so if nothing changed. */
@@ -265,7 +310,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   const { env, code } = asked;
   const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code));
   if (done === "unknown") return notFound(asked);
-  if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", FACES);
+  if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(FACES);
 }
@@ -273,9 +318,9 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
 /** Changes a setting beside the list with what the form sent, and says what is wrong with it if it is not taken. */
 async function setFaces(asked: Asked, set: (form: URLSearchParams) => Promise<Setting> | Setting): Promise<Response> {
   const form = await formOf(asked.request);
-  if (form === null) return notForm(asked, FACES);
+  if (form === null) return notForm(asked, ARRANGE);
   const done = await set(form);
-  return done === "done" ? seeOther(FACES) : problem(asked, 400, SETTING_PROBLEMS[done], FACES);
+  return done === "done" ? seeOther(ARRANGE) : problem(asked, 400, SETTING_PROBLEMS[done], ARRANGE);
 }
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -400,9 +445,21 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // The copy the Worker made itself when the face was listed (faces.ts, `pageCopyOf`): a PNG of its own writing.
     return answer(200, { "Content-Type": "image/png" }, copy.body);
   },
+  "GET /admin/faces/list": async (asked) => page(200, listFacePage(await frameOf(asked), await facesOf(asked.env).now())),
   "POST /admin/faces/list": listFromForm,
+  "GET /admin/faces/{code}/unlist": async (asked) => {
+    const { env, code } = asked;
+    const [faces, uses] = await Promise.all([facesOf(env).now(), orNull("face_uses", () => cardFacesOf(env).uses())]);
+    const face = faces.faces.find((f) => f.code === code);
+    if (face === undefined) return notFound(asked);
+    // Unlisted already, from another window or by going back: the list says so.
+    if (face.unlistedAt !== null) return seeOther(FACES);
+    const cards = uses === null ? null : Object.hasOwn(uses, code) ? uses[code]! : 0;
+    return page(200, unlistPage(await frameOf(asked), faces, face, cards));
+  },
   "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
   "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
+  "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).now())),
   "POST /admin/face-settings/category": (asked) =>
     setFaces(asked, (form) => {
       const position = (form.get("position") ?? "").trim();
@@ -413,13 +470,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/face-settings/series": async (asked) => {
     const { request, env } = asked;
     const form = await formOf(request);
-    if (form === null) return notForm(asked, FACES);
+    if (form === null) return notForm(asked, ARRANGE);
     const code = (form.get("code") ?? "").trim();
     const name = (form.get("name") ?? "").trim();
     // The admin makes and names the series of the official faces; a designer's are made as that designer's faces are listed (#771).
     const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL, name) : await facesOf(env).nameSeries(code, name);
-    if (made.made) return seeOther(FACES);
-    return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], FACES);
+    if (made.made) return seeOther(ARRANGE);
+    return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], ARRANGE);
   },
   "POST /admin/face-settings/row": (asked) => setFaces(asked, (form) => facesOf(asked.env).setRow(readCodes(form.get("faces") ?? ""))),
   "POST /admin/face-settings/default": (asked) =>

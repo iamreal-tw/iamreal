@@ -9,7 +9,7 @@
 import { type Html, html } from "../pages/html.ts";
 
 /** An item of the sidebar that a page of the admin may be under. */
-export type Section = "overview" | "feedback" | "faces" | "card-proofs";
+export type Section = "overview" | "feedback" | "faces" | "arrange" | "card-proofs";
 
 /** Whether card proofs are taken, as far as it could be read. */
 export type CardProofs = "taken" | "stopped" | "unknown";
@@ -29,7 +29,7 @@ export interface Frame {
 export function sectionOf(pathname: string): Section | null {
   if (pathname === "/admin/") return "overview";
   const first = pathname.startsWith("/admin/") ? pathname.split("/")[2]! : "";
-  return first === "feedback" ? "feedback" : first === "faces" || first === "face-settings" ? "faces" : first === "card-proofs" ? "card-proofs" : null;
+  return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : null;
 }
 
 /**
@@ -49,7 +49,7 @@ export function reviewAddress(host: string): string | null {
 
 /** The sidebar: its items in #931's order, each with the number or the state it has. */
 function sidebar(frame: Frame): Html {
-  const item = (section: Section | null, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${section !== null && section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
+  const item = (section: Section, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
   const unknown = html` <span class="badge unknown">讀不到</span>`;
   const review = reviewAddress(frame.host);
   const newFeedback = frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
@@ -61,7 +61,7 @@ ${item("overview", "/admin/", "總覽")}
 ${item("feedback", "/admin/feedback", "回饋", newFeedback)}
 ${review === null ? html`` : html`<li><a href="${review}" rel="noreferrer">審核</a></li>`}
 ${item("faces", "/admin/faces", "卡面")}
-${item(null, "/admin/faces#arrange", "分類和排列")}
+${item("arrange", "/admin/face-settings", "分類和排列")}
 ${item("card-proofs", "/admin/card-proofs", "過卡", cardProofs)}
 </ul>
 </nav>`;

@@ -9,11 +9,7 @@
 // <work dir>/output.json (per record: the root of its tree, built here with
 // the reference tree of circuits/, the declaration code computed here from
 // the scope string, the record's accounts and its challenge, and the
-// nullifier) and <work dir>/record-<n>.proof. A record with `like` true is
-// a like (generate-likes.go, like-proofs/generate.go): its code, still under
-// declaration_code in the output, is the like code of the scope string and
-// the challenge. A record with a `scope` of its own signs that scope string,
-// not the input's: each card face has its own like scope.
+// nullifier) and <work dir>/record-<n>.proof.
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
 // circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
@@ -60,27 +56,15 @@ const VK_SHA256 = {
 // list, and the challenge. Written here: circuits/ computes no declaration
 // code (its tests read the answers of spec/vectors/declaration-code.json).
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-// codeOf returns letter followed by the first 30 characters of the base32
-// of SHA-256 of the lines joined by LF.
-function codeOf(letter, lines) {
+function declarationCode({ scopeString, accounts, challenge }) {
+  const lines = ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge];
   const digest = createHash("sha256").update(lines.join("\n"), "utf8").digest();
   let bits = "";
   for (const b of digest) bits += b.toString(2).padStart(8, "0");
   bits = bits.padEnd(Math.ceil(bits.length / 5) * 5, "0");
   let out = "";
   for (let i = 0; i < bits.length; i += 5) out += CROCKFORD[parseInt(bits.slice(i, i + 5), 2)];
-  return Buffer.from(letter + out.slice(0, 30), "ascii");
-}
-function declarationCode({ scopeString, accounts, challenge }) {
-  return codeOf("D", ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge]);
-}
-
-// The like code of spec/like.md: the version tag, the like scope string
-// and the challenge. A record of the input with `like` set is a like: the
-// card signs its like scope string and the like code in place of a
-// declaration code.
-function likeCode({ scopeString, challenge }) {
-  return codeOf("L", ["iamreal-like-v1", scopeString, challenge]);
+  return Buffer.from("D" + out.slice(0, 30), "ascii");
 }
 
 // current_time: the last second of the challenge's date in Taiwan, in UTC.
@@ -114,13 +98,10 @@ for (const [i, r] of input.records.entries()) {
   for (const s of r.revoked) tree.insert(BigInt("0x" + s));
   const { key, tbs } = cards[r.issuer];
   const smt = tree.proveAbsent(serialOf(tbs));
-  const scopeString = r.scope ?? input.scope;
-  const code = r.like === true
-    ? likeCode({ scopeString, challenge: r.challenge })
-    : declarationCode({ scopeString, accounts: r.accounts, challenge: r.challenge });
+  const code = declarationCode({ scopeString: input.scope, accounts: r.accounts, challenge: r.challenge });
   const inputs = noirCardProofInputs({
     chain: chainCase({ ca: issuers[r.issuer], tbs, currentTime: currentTime(r.challenge), smt }),
-    key, scope: Buffer.from(scopeString, "ascii"), code,
+    key, scope: Buffer.from(input.scope, "ascii"), code,
   });
   const result = await runNoir(r.circuit, inputs);
   if (!result.ok) throw new Error(`record ${i + 1}: ${result.error}`);
