@@ -41,7 +41,7 @@ fn first() -> String {
 }
 
 fn nothing() -> Value {
-    json!({"seq": null, "record_hash": null, "ordinal": null, "card_image_version": null, "face_permit": null, "kinds": null, "mismatches": []})
+    json!({"seq": null, "record_hash": null, "ordinal": null, "card_image_version": null, "face_permit": null, "face_permit_expires": null, "kinds": null, "mismatches": []})
 }
 
 /// Every case of spec/vectors/records-response.json.
@@ -49,7 +49,7 @@ fn nothing() -> Value {
 fn every_case_of_the_vectors() {
     let v = vectors("records-response.json");
     let cases = v["cases"].as_array().unwrap();
-    assert!(cases.len() >= 115);
+    assert!(cases.len() >= 129);
     let (
         mut nothing_told,
         mut kinds_unknown,

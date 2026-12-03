@@ -6,5 +6,8 @@ local.properties
 vendor/
 # What the emulator test leaves (test/card-proof.ts)
 test-output/
+test-failures/
 # The Kotlin compiler daemon's session files
 .kotlin/
+gradle-test.log
+flow.log

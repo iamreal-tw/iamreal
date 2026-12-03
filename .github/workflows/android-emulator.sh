@@ -98,8 +98,18 @@ booted
 echo "booted after $SECONDS seconds, the downloads included; $(heap)"
 # The emulator hands dalvik.vm.heapsize to the system while it boots. When zygote starts before that, every app has 16 MiB (its default), and
 # the app's files of the proof do not fit (one run of ten, #911). The property is there now: zygote is started once more, always.
-on root
-on wait-for-device
+# Asked to be root, adbd starts again, and what it answers may be lost with the connection ("unable to connect for root: closed", one start of
+# eight): what counts is who it is after.
+on root || true
+for _ in $(seq 30); do
+  user=$(timeout 10 "$adb" -s "emulator-$port" shell id -u 2> /dev/null | tr -d '\r') || user=
+  if [ "$user" = 0 ]; then break; fi
+  sleep 2
+done
+if [ "$user" != 0 ]; then
+  echo "::error::adbd did not become root in a minute"
+  exit 1
+fi
 on logcat -c
 on shell 'stop; setprop sys.boot_completed 0; start'
 booted

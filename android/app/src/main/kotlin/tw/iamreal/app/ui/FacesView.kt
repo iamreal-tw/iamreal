@@ -33,7 +33,6 @@ internal class YourProofView(
  * after it (#736, 定了的, 22).
  */
 internal class FacesPageView(
-    val title: String,
     val credit: String?,
     val creditLinked: String?,
     val creditUrl: String?,
@@ -114,8 +113,8 @@ internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
 
 /**
  * The page of faces at [now] (the phone's clock, as the permit's time is counted). With a permit, a face pressed is chosen,
- * and the button is 選好了, back to 你的島民證明 (#879); without one, 用自然人憑證簽署後換上 and the line that says what it takes,
- * or, the card at the day's limit or card proofs [paused], the sentence that says so, and the button cannot be pressed, nor
+ * and the button is 選好了, back to where the page was opened from (#879); without one, 更新島民證明後換上 (#902), and, the card
+ * at the day's limit or card proofs [paused], the sentence that says so above it, and the button cannot be pressed, nor
  * before a face other than the card's is picked. The last choosing not done, why, in that line's place.
  */
 internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): FacesPageView {
@@ -129,7 +128,6 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
     }
     val credit = creditLine(s)
     return FacesPageView(
-        title = c.say("faces.page_title"),
         credit = credit?.text,
         creditLinked = credit?.linked,
         creditUrl = credit?.url,
@@ -137,7 +135,8 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         marked = s.picked ?: s.face?.code,
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
         notChanged = notChanged(c, s),
-        above = stopped ?: if (permitted) null else c.say("app_faces.confirm_first"),
+        // What the update changes besides the face is said on its screens (ui/Route.kt, underWay): here, only what stops it.
+        above = stopped,
         aboveStops = stopped != null,
         aboveRequest = failureRequest(c, s),
         button = if (permitted) c.say("faces.back") else c.say("app_faces.use_after_check"),

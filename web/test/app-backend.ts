@@ -17,7 +17,10 @@
 //    cards (worker/test/face-pictures.ts, drawn by the tests): `test-dark`
 //    (測試卡面甲) in the category `first` (第一類) and `test-light`
 //    (測試卡面乙) in `second` (第二類), both in the row under 你的島民證明,
-//    for the tests of choosing a face (#727 to #729).
+//    for the tests of choosing a face (#727 to #729). The Worker has a
+//    made-up key to sign its permits to choose a face with (`FACE_PERMIT_KEY`,
+//    worker/README.md): the permits last three months, and the apps keep
+//    them (#900, #902).
 // 3. Puts a small server in front of it (e2e/worker-site.ts, the one the
 //    browser tests use), in the place of both hosts an app talks to: the
 //    site and the data domain. It also
@@ -139,6 +142,11 @@ const bodyOf = async (req: IncomingMessage): Promise<string> => {
   for await (const c of req) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString();
 };
+/**
+ * The Worker's settings throughout. The key is made up: with one, the site signs its permits to choose a face, which then
+ * last three months, and the apps keep them (#900, #902).
+ */
+const SETTINGS = { FACE_PERMIT_KEY: "5a".repeat(32) };
 /** The tests' own paths (3.), each taking PUT: what it does with the body, and the status to answer with (no body). */
 const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
   "/__app-test/clock": async (body) => {
@@ -150,7 +158,7 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
   },
   "/__app-test/paused": async (body) => {
     if (body !== "true" && body !== "false") return 400;
-    await worker.setSettings(body === "true" ? { CARD_PROOFS_PAUSED: "true" } : {});
+    await worker.setSettings(body === "true" ? { ...SETTINGS, CARD_PROOFS_PAUSED: "true" } : SETTINGS);
     return 204;
   },
   "/__app-test/crl": async (body) => {
@@ -176,6 +184,7 @@ const keptFeedback = async (): Promise<string> => {
 };
 const front = await startWorkerSite({
   issuers,
+  settings: SETTINGS,
   own: async (req, res, path) => {
     if (req.method === "GET" && path === "/__app-test/feedback") {
       res.writeHead(200, { "Content-Type": "application/json" }).end(await keptFeedback());

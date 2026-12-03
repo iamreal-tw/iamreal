@@ -138,7 +138,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertNotNil(doneAt)
         for count in after { XCTAssertGreaterThan(first.firstIndex(of: count) ?? -1, doneAt ?? Int.max, "\(count)") }
         let ids = Set(countsSent.compactMap { $0["device_id"] })
-        XCTAssertEqual(ids.count, 1)
+        XCTAssertEqual(ids.count, 1, "\(countsSent.enumerated().filter { $0.element["device_id"] != countsSent.first?["device_id"] }.map { "\($0.offset)/\(countsSent.count): \($0.element)" })")
         let records = submitted + (asked?.submitted ?? [])
         XCTAssertGreaterThanOrEqual(records.count, 6)
         for body in records {
@@ -517,24 +517,80 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(keptStore.proof?.face?.code, "test-dark")
     }
 
-    /// From the home screen, with no card at hand: 換一張卡面, the page of faces says what the button takes; a face picked;
-    /// 用自然人憑證簽署後換上 reads the card and goes to step 5 without step 4; once the record is written the face is chosen
-    /// with the new permit, and 你的島民證明 shows it; 下一步 goes back home, whose card is the new one. The card's records
-    /// today are then the limit: the page says so before the card is read (#736, 定了的, 22 and 23).
+    /// The app as it starts again: what the phone keeps goes through the file the app keeps it in, and a new model reads it.
+    private func startedAgain() throws -> CardProofModel {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        FileKeptProofStore(directory: directory).save(try XCTUnwrap(keptStore.proof))
+        keptStore = MemoryKeptProofStore(try XCTUnwrap(FileKeptProofStore(directory: directory).load()))
+        return makeModel(keeping: true)
+    }
+
+    /// From the home screen, with no card at hand (#900, #902). The app started again, with the permit the phone kept:
+    /// 換一張卡面, a face pressed, 選好了, and the server has it, of a request with the permit and the face alone; no
+    /// card is tapped, no PIN typed. Three months on by the phone's clock, the permit is deleted and the page offers
+    /// 更新島民證明後換上, which reads the card and goes to step 5 without step 4, each screen saying which face; once
+    /// the record is written the face is chosen with the new permit, and 你的島民證明 shows it. The permit of before that
+    /// record, as a phone that did not do it would still keep it, is refused: deleted, and the page offers the update,
+    /// where the card's records today are the limit: the page says so before the card is read (#736, 定了的, 22 and 23).
     private func changesTheFaceFromTheHomeScreen() async throws {
-        let model = makeModel(keeping: true)
+        var model = try startedAgain()
         while let work = model.work { await work.value }
         guard case .kept = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
-        let asked = pagesAsked.count
+        let earlier = try XCTUnwrap(keptStore.proof?.facePermit, "the card proof before left its permit on the phone")
         let taps = card.taps.count
+        var asked = pagesAsked.count
+        for (category, name, code) in [("第二類", "測試卡面乙", "test-light"), ("第一類", "測試卡面甲", "test-dark")] {
+            let alone = facesAsked.filter { $0.hasPrefix("alone") }.count
+            try await press("換一張卡面", in: model)
+            try await until("the list") { model.screen.faces?.tiles.isEmpty == false }
+            XCTAssertEqual(model.screen.faces?.kind, .page)
+            XCTAssertNil(model.screen.faces?.above)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+            try await press(category, in: model)
+            try await press(name, in: model)
+            try await until("the preview") { model.screen.faces?.loading == false }
+            if code == "test-light" { await Snapshot.save(model, as: "faces-kept-permit") }
+            try await press("選好了", in: model)
+            try await until("the home screen, the server having the face") { model.screen.home != nil }
+            XCTAssertEqual(facesAsked.filter { $0.hasPrefix("alone") }.dropFirst(alone), ["alone \(code)"], "the permit and the face, nothing of the card")
+            XCTAssertEqual(keptStore.proof?.face?.code, code)
+            XCTAssertEqual(keptStore.proof?.facePermit, earlier, "good for another face")
+        }
+        XCTAssertEqual(card.taps.count, taps, "no card was read")
+        XCTAssertEqual(pagesAsked.dropFirst(asked).filter { $0 == "card-page" }.count, 0, "with a permit, the day's records are not asked for")
+        let shortID = try XCTUnwrap(keptStore.proof?.shortID)
+        let (drawn, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
+        XCTAssertTrue(String(decoding: drawn, as: UTF8.self).contains("卡面：測試卡面甲"))
+
+        // The permit's moment come by the phone's clock: the permit is deleted, the page is the one without. The moment the
+        // phone keeps is put in the past, not the clock three months on: the home screen would say how old the card proof
+        // is, and its count go under a new card proof device ID (changed after 31 days, ADR-0039).
+        let today = now
+        let device = deviceIDStored
+        var past = try XCTUnwrap(keptStore.proof)
+        past.facePermit?.expires = Int(now.timeIntervalSince1970)
+        keptStore.proof = past
+        model = try startedAgain()
+        while let work = model.work { await work.value }
+        try await press("換一張卡面", in: model)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
+        XCTAssertNil(keptStore.proof?.facePermit, "past its moment: not kept")
+        XCTAssertEqual(keptStore.proof?.shortID, shortID)
+        try await press("上一步", in: model)
+
+        // No permit: the page asks the day's records once, a face is only previewed, and its button is the update.
+        model = try startedAgain()
+        while let work = model.work { await work.value }
+        asked = pagesAsked.count
         try await press("換一張卡面", in: model)
         try await until("the list and the card's records today") { model.screen.faces?.tiles.isEmpty == false && pagesAsked.count > asked }
         XCTAssertEqual(pagesAsked[asked], "card-page")
         let faces = try XCTUnwrap(model.screen.faces)
         XCTAssertEqual(faces.kind, .page)
         XCTAssertEqual(faces.caption, "測試卡面甲\u{3000}島民證明提供")
-        XCTAssertEqual(faces.above, "換卡面要用自然人憑證簽署一次，島民證明上的簽署日期也會更新成今天。")
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "用自然人憑證簽署後換上"])
+        XCTAssertNil(faces.above, "the date's sentence is on the update's screens")
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
         XCTAssertEqual(model.screen.buttons.last?.enabled, false, "the card's own face: nothing to read the card for")
         try await press("第二類", in: model)
         try await press("測試卡面乙", in: model)
@@ -542,14 +598,16 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "faces-no-permit")
         XCTAssertEqual(card.taps.count, taps, "nothing tapped while choosing")
 
-        try await press("用自然人憑證簽署後換上", in: model)
+        try await press("更新島民證明後換上", in: model)
         XCTAssertEqual(model.screen.step, .read)
         XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 4))
+        XCTAssertEqual(model.screen.underWay?.texts, ["換成「測試卡面乙」", "島民證明上的簽署日期也會更新成今天。"])
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin
         try await press("感應卡片", in: model)
         // The card declares @alice: an update, without step 4.
+        XCTAssertEqual(model.screen.underWay?.texts.first, "換成「測試卡面乙」")
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertEqual(model.screen.place, Route.Place(step: 3, of: 4))
         XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，簽署日期更新成今天")
@@ -560,6 +618,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertNil(model.screen.faces?.notChanged)
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供")
         XCTAssertEqual(keptStore.proof?.face?.code, "test-light")
+        let newer = try XCTUnwrap(keptStore.proof?.facePermit, "the update's permit is the one kept now")
+        XCTAssertNotEqual(newer, earlier)
 
         // With the permit, a face pressed is chosen, once each time, and 你的島民證明 shows it; no card is read.
         let tapsWithPermit = card.taps.count
@@ -583,18 +643,18 @@ final class CardProofTests: XCTestCase {
         }
         XCTAssertEqual(card.taps.count, tapsWithPermit)
 
-        // The permit's 30 minutes run out with the page up: a face pressed draws the page as it is without one, and
+        // The permit's time runs out with the page up: a face pressed draws the page as it is without one, and
         // is only previewed; back on 你的島民證明 it is let go, and a face pressed says choosing takes a card proof.
         try await press("看全部", in: model)
         XCTAssertEqual(model.screen.buttons.last?.label, "選好了")
         try await press("第一類", in: model)
-        now = now.addingTimeInterval(31 * 60)
+        now = Date(timeIntervalSince1970: TimeInterval(newer.expires))
         let tapsBefore = card.taps.count
         let choices = facesAsked.filter { $0.hasPrefix("card-face") }.count
         try await press("測試卡面甲", in: model)
         try await until("the preview") { model.screen.faces?.loading == false }
         XCTAssertEqual(model.screen.faces?.kind, .page)
-        XCTAssertEqual(model.screen.buttons.last?.label, "用自然人憑證簽署後換上")
+        XCTAssertEqual(model.screen.buttons.last?.label, "更新島民證明後換上")
         XCTAssertEqual(card.taps.count, tapsBefore)
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, choices, "no permit: nothing chosen")
         try await press("上一步", in: model)
@@ -603,23 +663,44 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.faces?.failed, ["要換卡面，請再用自然人憑證簽署一次。"])
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "the card as it was")
         await Snapshot.save(model, as: "yours-expired")
+        now = today
+        deviceIDStored = device
         try await press("下一步", in: model)
         guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
         // The card's page has the face; the link shared has its image's version.
-        let shortID = try XCTUnwrap(keptStore.proof?.shortID)
         // Not the copy fetched after the first declaration: no cache.
         let (page, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
         XCTAssertTrue(String(decoding: page, as: UTF8.self).contains("卡面：測試卡面乙"))
         try await press("用其他 app 分享", in: model)
         XCTAssertEqual(shared.last?.hasSuffix("?v=\(try XCTUnwrap(keptStore.proof?.cardImageVersion))"), true)
 
-        // Three records today: the page says it before the card is read, and its button cannot be pressed.
+        // A phone that did not do that update still keeps the permit of before it, which the record ended: a face pressed,
+        // 選好了, and the server refuses it. The permit is deleted, the page offers the update with the face as its preview,
+        // and says nothing went wrong. Three records today: it says that, before the card is read, and its button cannot be pressed.
+        var other = try XCTUnwrap(keptStore.proof)
+        other.facePermit = earlier
+        keptStore.proof = other
+        model = try startedAgain()
+        while let work = model.work { await work.value }
+        let sentBefore = facesAsked.filter { $0.hasPrefix("card-face") }.count
         try await press("換一張卡面", in: model)
-        try await until("the card's records today") { model.screen.faces?.above == "這張島民證明今天已經簽署 3 次，明天才能換卡面。" }
+        try await until("the list") { model.screen.faces?.tiles.isEmpty == false }
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        try await press("第一類", in: model)
         try await press("測試卡面甲", in: model)
+        try await press("選好了", in: model)
+        try await until("the update offered, and the card's records today") { model.screen.faces?.above == "這張島民證明今天已經簽署 3 次，明天才能換卡面。" }
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.dropFirst(sentBefore), ["card-face test-dark"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
+        XCTAssertEqual(model.screen.faces?.tiles.first { $0.code == "test-dark" }?.picked, true, "kept as the preview")
+        XCTAssertEqual(model.screen.faces?.failed, [])
+        XCTAssertNil(keptStore.proof?.facePermit, "refused: not kept")
+        XCTAssertEqual(keptStore.proof?.face?.code, "test-light", "the card as it was")
+        XCTAssertEqual(card.taps.count, tapsBefore)
         await Snapshot.save(model, as: "faces-daily-limit")
         try await press("上一步", in: model)
+        guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
     }
 
     /// Waits for what the model does without a button: a request it made by itself.
@@ -1949,8 +2030,10 @@ private struct RecordingFaces: FaceBackend {
         return try await backend.facePreview(shortID: shortID, face: face)
     }
 
-    func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? {
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
         await asked("card-face \(face)")
+        // Sent with the permit alone: no scope string, no scoped ID (HTTPBackend.chooseFace).
+        if card == nil { await asked("alone \(face)") }
         return try await backend.chooseFace(card, permit: permit, face: face)
     }
 }

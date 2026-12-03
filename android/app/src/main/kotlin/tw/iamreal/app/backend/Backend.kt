@@ -104,10 +104,14 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     override fun facePreview(shortId: String, face: String): ByteArray =
         request("POST", "$site/api/v1/face-preview", JSONObject().put("short_id", shortId).put("face", face).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)
 
-    /** `POST /api/v1/card-face`: [face] chosen for [card] with its [permit]; the body of the answer. */
-    override fun cardFace(card: CardKey, permit: String, face: String): ByteArray = request(
+    /**
+     * `POST /api/v1/card-face`: [face] chosen with [permit]; the body of the answer. With [card], the card proof's own, the
+     * request names it; without (the permit the phone kept: it keeps no scoped ID), the permit and the face alone, which
+     * a site that signs its permits takes (#907).
+     */
+    override fun cardFace(card: CardKey?, permit: String, face: String): ByteArray = request(
         "POST", "$site/api/v1/card-face",
-        JSONObject().put("scope_string", card.scopeString).put("scoped_id", card.scopedId).put("face_permit", permit).put("face", face).toString().toByteArray(),
+        JSONObject().apply { card?.let { put("scope_string", it.scopeString).put("scoped_id", it.scopedId) } }.put("face_permit", permit).put("face", face).toString().toByteArray(),
         API_TIMEOUT_MS, MAX_ANSWER,
     )
 

@@ -38,13 +38,15 @@ jobs:
     strategy:
       fail-fast: false
       # Not all at once: the checks of pull requests share the account's runners.
-      max-parallel: 5
+      max-parallel: 3
       matrix:
         run:
-          - hold-1
-          - hold-2
-          - wait-1
-          - wait-2
+          - quiet
+          - busy-4
+          - busy-12
+          - app-waits
+          - app-late
+          - app-late-first
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +103,8 @@ jobs:
       - name: Get the parameter files
         working-directory: device-core
         run: ./fetch-crs.sh
+      - name: The app made wrong, where that is tried
+        run: bash .github/workflows/android-mutant.sh ${{ matrix.run }}
       - name: Build the app of the test (build type fake)
         working-directory: android
         env:
@@ -113,9 +117,8 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-          # The answer to the count of the step proved comes 2 s late; hold-*: the test does not wait for the count of the step done.
-          IAMREAL_TRIAL_HOLD_PROVED: "2000"
-          IAMREAL_TRIAL_NO_DONE_WAIT: ${{ startsWith(matrix.run, 'hold') && '1' || '0' }}
+          # What is tried: quiet, busy-<processes that keep the CPU busy>, or an app made wrong (android-mutant.sh).
+          TRIAL: ${{ matrix.run }}
         run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -124,4 +127,5 @@ jobs:
           path: |
             ${{ runner.temp }}/flow
             android/test-output
+            android/test-failures
           retention-days: 14

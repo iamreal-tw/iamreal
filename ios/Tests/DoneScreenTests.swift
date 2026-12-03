@@ -23,7 +23,7 @@ final class DoneScreenTests: XCTestCase {
 
     func testTheAnswerIsWhatTheVectorsSayCaseByCase() throws {
         let cases = try XCTUnwrap(try Repository.vectors("records-response.json")["cases"] as? [[String: Any]])
-        XCTAssertGreaterThanOrEqual(cases.count, 91)
+        XCTAssertGreaterThanOrEqual(cases.count, 129)
         for item in cases {
             let name = try XCTUnwrap(item["name"] as? String)
             let body = Data(try XCTUnwrap(item["body"] as? String).utf8)
@@ -37,6 +37,7 @@ final class DoneScreenTests: XCTestCase {
             let expected = Flow.Answer(
                 seq: result["seq"] as? Int, recordHash: result["record_hash"] as? String, ordinal: result["ordinal"] as? Int,
                 cardImageVersion: result["card_image_version"] as? String, facePermit: result["face_permit"] as? String,
+                facePermitExpires: result["face_permit_expires"] as? Int,
                 kinds: kinds, mismatches: try XCTUnwrap(result["mismatches"] as? [String]))
             XCTAssertEqual(Flow.Answer.read(body, rows: rows), expected, name)
         }

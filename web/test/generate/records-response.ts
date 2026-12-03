@@ -30,15 +30,18 @@ const SHOWN_FIRST = [shown("threads", "first", "alice")];
 const VERSION = "5e3d92c8bbb9";
 /** A permit to choose a face as the server makes one (worker/src/face-permits.ts): when it expires, a `.`, 32 bytes in hex. */
 const PERMIT = `1795321800.${"6a".repeat(32)}`;
-const answer = (kinds: unknown, more: Record<string, unknown> = {}) => ({ seq: 138, record_hash: HASH, ordinal: 42, card_image_version: VERSION, kinds, face_permit: PERMIT, ...more });
+/** The moment the permit expires, as the answer says it (`face_permit_expires`). */
+const EXPIRES = 1795321800;
+const answer = (kinds: unknown, more: Record<string, unknown> = {}) => ({ seq: 138, record_hash: HASH, ordinal: 42, card_image_version: VERSION, kinds, face_permit: PERMIT, face_permit_expires: EXPIRES, ...more });
 
-/** The answer is read: `seq`, `record_hash`, the ordinal 42, the version, the permit and these kinds. */
-const read = (kinds: Kind[] | null, mismatches: string[] = [], seq = 138, ordinal: number | null = 42, version: string | null = VERSION, permit: string | null = PERMIT): RecordsResponseResult => ({
+/** The answer is read: `seq`, `record_hash`, the ordinal 42, the version, the permit, the moment it expires (none without a permit) and these kinds. */
+const read = (kinds: Kind[] | null, mismatches: string[] = [], seq = 138, ordinal: number | null = 42, version: string | null = VERSION, permit: string | null = PERMIT, expires: number | null = permit === null ? null : EXPIRES): RecordsResponseResult => ({
   seq,
   record_hash: HASH,
   ordinal,
   card_image_version: version,
   face_permit: permit,
+  face_permit_expires: expires,
   kinds,
   mismatches,
 });
@@ -48,8 +51,10 @@ const noOrdinal = (kinds: Kind[] | null = FIRST): RecordsResponseResult => read(
 const noVersion = (kinds: Kind[] | null = FIRST): RecordsResponseResult => read(kinds, [], 138, 42, null);
 /** The answer is read, the permit not. */
 const noPermit = (kinds: Kind[] | null = FIRST): RecordsResponseResult => read(kinds, [], 138, 42, VERSION, null);
+/** The answer is read, the moment the permit expires not. */
+const noMoment = (kinds: Kind[] | null = FIRST): RecordsResponseResult => read(kinds, [], 138, 42, VERSION, PERMIT, null);
 /** Nothing of the answer is told. */
-const NOTHING: RecordsResponseResult = { seq: null, record_hash: null, ordinal: null, card_image_version: null, face_permit: null, kinds: null, mismatches: [] };
+const NOTHING: RecordsResponseResult = { seq: null, record_hash: null, ordinal: null, card_image_version: null, face_permit: null, face_permit_expires: null, kinds: null, mismatches: [] };
 
 // The screen said threads' account is switched to bob and test-example's is
 // not touched.
@@ -84,8 +89,8 @@ const CASES: Case[] = [
     body: answer([{ ...kind("threads", "first", "alice"), note: "x" }], { more: [1, 2] }),
     result: read(FIRST),
   },
-  { name: "the keys in another order, whitespace between the tokens", body: ` {\n "kinds" : [ { "username" : "alice", "account_cards" : 1, "kind" : "first", "platform" : "threads" } ],\n "face_permit" : "${PERMIT}", "card_image_version" : "${VERSION}" , "ordinal" : 42 , "record_hash" : "${HASH}", "seq" : 138 }\n`, result: read(FIRST) },
-  { name: "numbers are read by their value: 138.0, 4.2e1 and 1e0", body: `{"seq":138.0,"record_hash":"${HASH}","ordinal":4.2e1,"card_image_version":"${VERSION}","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1e0}],"face_permit":"${PERMIT}"}`, result: read(FIRST) },
+  { name: "the keys in another order, whitespace between the tokens", body: ` {\n "kinds" : [ { "username" : "alice", "account_cards" : 1, "kind" : "first", "platform" : "threads" } ],\n "face_permit" : "${PERMIT}", "face_permit_expires" : ${EXPIRES} , "card_image_version" : "${VERSION}" , "ordinal" : 42 , "record_hash" : "${HASH}", "seq" : 138 }\n`, result: read(FIRST) },
+  { name: "numbers are read by their value: 138.0, 4.2e1 and 1e0", body: `{"seq":138.0,"record_hash":"${HASH}","ordinal":4.2e1,"card_image_version":"${VERSION}","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1e0}],"face_permit":"${PERMIT}","face_permit_expires":${EXPIRES}}`, result: read(FIRST) },
   { name: "the first record of a proof log: seq 1, ordinal 1", body: answer(FIRST, { seq: 1, ordinal: 1 }), result: read(FIRST, [], 1, 1) },
   { name: "the largest seq read", body: answer(FIRST, { seq: 9007199254740991 }), result: read(FIRST, [], 9007199254740991) },
   { name: "the largest ordinal read", body: answer(FIRST, { ordinal: 9007199254740991 }), result: read(FIRST, [], 138, 9007199254740991) },
@@ -129,7 +134,7 @@ const CASES: Case[] = [
   { name: "nothing told, not even an ordinal or a version that could be read", body: answer(FIRST, { seq: 0 }), result: NOTHING },
 
   // --- seq and record_hash read, the kinds not ----------------------------
-  { name: "kinds not read: none", body: { seq: 138, record_hash: HASH, ordinal: 42, card_image_version: VERSION, face_permit: PERMIT }, result: read(null) },
+  { name: "kinds not read: none", body: { seq: 138, record_hash: HASH, ordinal: 42, card_image_version: VERSION, face_permit: PERMIT, face_permit_expires: EXPIRES }, result: read(null) },
   { name: "kinds not read: null", body: answer(null), result: read(null) },
   { name: "kinds not read: an empty list", body: answer([]), result: read(null) },
   { name: "kinds not read: an object", body: answer({ threads: "first" }), result: read(null) },
@@ -157,7 +162,7 @@ const CASES: Case[] = [
   { name: "kinds not read, and nothing compared: the screen's rows would differ from these kinds", body: answer([kind("threads", "switch", "bob"), "x"]), result: read(null) },
 
   // --- An ordinal that is not a count of at least 1: that number alone is not known ---
-  { name: "ordinal not known: none", body: { seq: 138, record_hash: HASH, card_image_version: VERSION, kinds: FIRST, face_permit: PERMIT }, result: noOrdinal() },
+  { name: "ordinal not known: none", body: { seq: 138, record_hash: HASH, card_image_version: VERSION, kinds: FIRST, face_permit: PERMIT, face_permit_expires: EXPIRES }, result: noOrdinal() },
   { name: "ordinal not known: null", body: answer(FIRST, { ordinal: null }), result: noOrdinal() },
   { name: "ordinal not known: 0", body: answer(FIRST, { ordinal: 0 }), result: noOrdinal() },
   { name: "ordinal not known: negative", body: answer(FIRST, { ordinal: -42 }), result: noOrdinal() },
@@ -165,7 +170,7 @@ const CASES: Case[] = [
   { name: "ordinal not known: in a string", body: answer(FIRST, { ordinal: "42" }), result: noOrdinal() },
   { name: "ordinal not known: true", body: answer(FIRST, { ordinal: true }), result: noOrdinal() },
   { name: "ordinal not known: an array", body: answer(FIRST, { ordinal: [42] }), result: noOrdinal() },
-  { name: "ordinal not known: 2^53", body: `{"seq":138,"record_hash":"${HASH}","ordinal":9007199254740992,"card_image_version":"${VERSION}","kinds":${JSON.stringify(FIRST)},"face_permit":"${PERMIT}"}`, result: noOrdinal() },
+  { name: "ordinal not known: 2^53", body: `{"seq":138,"record_hash":"${HASH}","ordinal":9007199254740992,"card_image_version":"${VERSION}","kinds":${JSON.stringify(FIRST)},"face_permit":"${PERMIT}","face_permit_expires":${EXPIRES}}`, result: noOrdinal() },
   { name: "ordinal not known, and the kinds not read: seq and record_hash still told", body: answer([], { ordinal: "42" }), result: noOrdinal(null) },
   {
     name: "ordinal not known: what the screen said is still compared",
@@ -177,7 +182,7 @@ const CASES: Case[] = [
   // --- A card_image_version that is not 1 to 64 of 0-9a-f: that version alone is not known ---
   { name: "a version of one character", body: answer(FIRST, { card_image_version: "0" }), result: read(FIRST, [], 138, 42, "0") },
   { name: "a version of 64 characters", body: answer(FIRST, { card_image_version: HASH }), result: read(FIRST, [], 138, 42, HASH) },
-  { name: "version not known: none (an answer before the version was sent, and before the permit)", body: { seq: 138, record_hash: HASH, ordinal: 42, kinds: FIRST }, result: { ...noVersion(), face_permit: null } },
+  { name: "version not known: none (an answer before the version was sent, and before the permit)", body: { seq: 138, record_hash: HASH, ordinal: 42, kinds: FIRST }, result: { ...noVersion(), face_permit: null, face_permit_expires: null } },
   { name: "version not known: null (the card's page has no image of its own)", body: answer(FIRST, { card_image_version: null }), result: noVersion() },
   { name: "version not known: empty", body: answer(FIRST, { card_image_version: "" }), result: noVersion() },
   { name: "version not known: 65 characters", body: answer(FIRST, { card_image_version: HASH + "0" }), result: noVersion() },
@@ -206,6 +211,22 @@ const CASES: Case[] = [
   { name: "permit not known: an object", body: answer(FIRST, { face_permit: { permit: PERMIT } }), result: noPermit() },
   { name: "permit not known, and the kinds not read: seq, record_hash, the ordinal and the version still told", body: answer(null, { face_permit: [PERMIT] }), result: noPermit(null) },
 
+  // --- A face_permit_expires that is not a count from 1, or with no permit: that moment alone is not known ---
+  { name: "the earliest moment read", body: answer(FIRST, { face_permit_expires: 1 }), result: read(FIRST, [], 138, 42, VERSION, PERMIT, 1) },
+  { name: "the latest moment read", body: answer(FIRST, { face_permit_expires: 9007199254740991 }), result: read(FIRST, [], 138, 42, VERSION, PERMIT, 9007199254740991) },
+  { name: "a moment read by its value: 1.7953218e9", body: `{"seq":138,"record_hash":"${HASH}","ordinal":42,"card_image_version":"${VERSION}","kinds":${JSON.stringify(FIRST)},"face_permit":"${PERMIT}","face_permit_expires":1.7953218e9}`, result: read(FIRST) },
+  { name: "moment not known: none (an answer before the moment was sent): the permit still told", body: { seq: 138, record_hash: HASH, ordinal: 42, card_image_version: VERSION, kinds: FIRST, face_permit: PERMIT }, result: noMoment() },
+  { name: "moment not known: null", body: answer(FIRST, { face_permit_expires: null }), result: noMoment() },
+  { name: "moment not known: 0", body: answer(FIRST, { face_permit_expires: 0 }), result: noMoment() },
+  { name: "moment not known: negative", body: answer(FIRST, { face_permit_expires: -1795321800 }), result: noMoment() },
+  { name: "moment not known: with a fraction", body: answer(FIRST, { face_permit_expires: 1795321800.5 }), result: noMoment() },
+  { name: "moment not known: in a string", body: answer(FIRST, { face_permit_expires: "1795321800" }), result: noMoment() },
+  { name: "moment not known: true", body: answer(FIRST, { face_permit_expires: true }), result: noMoment() },
+  { name: "moment not known: 2^53", body: `{"seq":138,"record_hash":"${HASH}","ordinal":42,"card_image_version":"${VERSION}","kinds":${JSON.stringify(FIRST)},"face_permit":"${PERMIT}","face_permit_expires":9007199254740992}`, result: noMoment() },
+  { name: "moment not known: a permit that is not known has none, whatever the answer says", body: answer(FIRST, { face_permit: PERMIT.toUpperCase() }), result: noPermit() },
+  { name: "moment not known: no permit, and a moment all the same", body: answer(FIRST, { face_permit: null }), result: noPermit() },
+  { name: "moment not known, and the kinds not read: the permit and the rest still told", body: answer(null, { face_permit_expires: [EXPIRES] }), result: noMoment(null) },
+
   // --- account_cards that is not a count: that number alone is not known ---
   { name: "account_cards not known: none", body: answer([{ platform: "threads", kind: "first", username: "alice" }]), result: read([kind("threads", "first", "alice", null)]) },
   { name: "account_cards not known: null", body: answer([kind("threads", "first", "alice", null)]), result: read([kind("threads", "first", "alice", null)]) },
@@ -213,7 +234,7 @@ const CASES: Case[] = [
   { name: "account_cards not known: negative", body: answer([kind("threads", "first", "alice", -1)]), result: read([kind("threads", "first", "alice", null)]) },
   { name: "account_cards not known: with a fraction", body: answer([kind("threads", "first", "alice", 1.5)]), result: read([kind("threads", "first", "alice", null)]) },
   { name: "account_cards not known: true", body: answer([{ ...FIRST[0], account_cards: true }]), result: read([kind("threads", "first", "alice", null)]) },
-  { name: "account_cards not known: 2^53", body: `{"seq":138,"record_hash":"${HASH}","ordinal":42,"card_image_version":"${VERSION}","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":9007199254740992}],"face_permit":"${PERMIT}"}`, result: read([kind("threads", "first", "alice", null)]) },
+  { name: "account_cards not known: 2^53", body: `{"seq":138,"record_hash":"${HASH}","ordinal":42,"card_image_version":"${VERSION}","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":9007199254740992}],"face_permit":"${PERMIT}","face_permit_expires":${EXPIRES}}`, result: read([kind("threads", "first", "alice", null)]) },
   {
     name: "account_cards not known on one platform: the other's is read",
     body: answer([kind("test-example", "refresh", "a-b", 2), { platform: "threads", kind: "switch", username: "bob" }]),
@@ -285,7 +306,7 @@ writeFileSync(
     {
       spec: "records-response",
       status: "draft",
-      note: "The answer to a submission (the 201 of POST /api/v1/records) as the device reads it, and where it differs from what the confirmation screen said. Each case has the body's text as the server sent it (body), the rows the confirmation screen showed (rows) and the result: seq, record_hash, ordinal, card_image_version, face_permit, kinds and mismatches.",
+      note: "The answer to a submission (the 201 of POST /api/v1/records) as the device reads it, and where it differs from what the confirmation screen said. Each case has the body's text as the server sent it (body), the rows the confirmation screen showed (rows) and the result: seq, record_hash, ordinal, card_image_version, face_permit, face_permit_expires, kinds and mismatches.",
       generated_by: "web/test/generate/records-response.ts",
       cases,
     },

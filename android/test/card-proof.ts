@@ -100,7 +100,7 @@
 // android/README.md, "商店頁的圖片").
 import { execFileSync } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -112,6 +112,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const android = join(here, "..");
 const repo = join(android, "..");
 const out = join(android, "test-output");
+/** What is kept of this run's failures: a directory of its own, which the next run leaves there. The newest ten runs that failed stay. */
+const failed = join(android, "test-failures");
+const failedNow = join(failed, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
 const APP = "tw.iamreal.app.dev.fake";
 /** The build number of the development build and of the fake build (app/build.gradle.kts, buildNumbers). */
 const DEV_BUILD = "2000000";
@@ -288,10 +291,91 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
 ];
 let slow = false;
 /**
- * From the submission's answer, while [slow], until what 你的島民證明 is made of was answered: the screen is not read meanwhile.
- * Reading it holds up this process for seconds, the answers with it.
+ * From the submission's answer until the app asked for what it shows of the card ([Asking]) and, while [slow], until what 你的島民證明 is
+ * made of was answered: the screen is not read meanwhile. Reading it holds up this process for seconds, the answers with it.
  */
 let pictures: Promise<void> | undefined;
+
+/**
+ * What the app asks of the card as soon as a submission is answered (#880): `card-page`, and the image where the answer gave a version the
+ * phone has no image of. Both at once: until it asked for all of it, the server answers nothing else, so an app that waits for another
+ * answer first never gets to it, however fast or slow this machine is (#911).
+ */
+interface Asking {
+  proof: string;
+  /** What has not been asked yet. */
+  left: Set<string>;
+  submitted: number;
+  /** The requests whose answers are held back. */
+  held: Set<string>;
+  /** Until all of it was asked, or [ASKED_WITHIN] went by: the answers held back are sent then. */
+  over: Promise<void>;
+  end: () => void;
+  /** How long after the submission's answer the last of it was asked; without it, what the app was waiting for. */
+  ms?: number;
+  waitedFor?: string[];
+}
+const CARD_PAGE = "POST /api/v1/card-page";
+const CARD_IMAGE = "POST /api/v1/card-image";
+const SUBMISSION = "POST /api/v1/records";
+const ASKED_WITHIN = 15_000;
+/** The card proof under way, before its submission: what the app is to ask after it. */
+let toAsk: { proof: string; lines: string[] } | undefined;
+/** Of each card proof that ended in 你的島民證明, the last one last. */
+const askings: Asking[] = [];
+/** The submission is answered now. */
+function submissionAnswered(): void {
+  if (toAsk === undefined) return;
+  let end!: () => void;
+  const over = new Promise<void>((r) => (end = r));
+  const asking: Asking = { proof: toAsk.proof, left: new Set(toAsk.lines), submitted: Date.now(), held: new Set(), over, end };
+  toAsk = undefined;
+  askings.push(asking);
+  const late = setTimeout(() => {
+    asking.waitedFor = [...asking.held];
+    noted(`not asked in ${ASKED_WITHIN} ms: ${[...asking.left].join(", ")}; held back: ${asking.waitedFor.join(", ") || "nothing"}`);
+    end();
+  }, ASKED_WITHIN);
+  pictures = over.then(() => clearTimeout(late)).then(() => (slow ? picturesAnswered() : undefined));
+}
+/** The app asks for [line], as it comes in. */
+function askedOfCard(line: string): void {
+  const asking = askings.at(-1);
+  if (asking === undefined || !asking.left.delete(line) || asking.left.size > 0 || asking.waitedFor !== undefined) return;
+  asking.ms = Date.now() - asking.submitted;
+  noted(`asked for the card ${asking.ms} ms after the submission's answer (${asking.proof})`);
+  asking.end();
+}
+/** Holds the answer to [line] back while the app has not asked for what it is to ask. */
+async function heldBack(line: string): Promise<void> {
+  const asking = askings.at(-1);
+  if (asking === undefined || line === SUBMISSION) return;
+  asking.held.add(line);
+  await asking.over;
+  asking.held.delete(line);
+}
+/**
+ * The app's own time, from the submission's answer to its last request for the card; what the server and the drawing take is in none of
+ * it. What else this machine does can only add to it, so the shortest of the card proofs tells the app's: an app that waits longer each
+ * time does in the shortest too. The first, where a wait of the first time only would be, has a limit of its own.
+ */
+const APP_MS = 500;
+const FIRST_MS = 1_000;
+function ownTimeChecked(): void {
+  const said = askings.map((a) => `${a.proof} ${a.ms ?? "never"}`).join(", ");
+  console.log(`#880 Android: asked for the card after the submission's answer, in ms: ${said}`);
+  check(askings.length === 5, `five card proofs ended in 你的島民證明 (${askings.length})`);
+  check(Math.min(...askings.map((a) => a.ms ?? Infinity)) < APP_MS, `你的島民證明: the app asked for the card within ${APP_MS} ms of the submission's answer, in the shortest of them (${said})`);
+}
+
+/**
+ * Every request of the app, as this process read it and as its answer was sent or its connection closed, by this machine's clock: kept with
+ * a failure. A count is told by its event and its codes; nothing else of a body is here. While the screen is read this process answers
+ * nothing, so a request may be here seconds after the app sent it.
+ */
+const requests: string[] = [];
+const noted = (what: string): void => void requests.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
+let requestNumber = 0;
 /** When each answer was sent, by `METHOD /path?query`: the last one. */
 const sentAt = new Map<string, number>();
 /** When each was asked, and how long the back end here took to answer, without the wait of [ANSWERS_IN]: the last one. */
@@ -299,18 +383,12 @@ const askedAt = new Map<string, number>();
 const tookMs = new Map<string, number>();
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
-/**
- * Every request of the app, as this server got it and as its answer was sent or its connection closed, by this machine's clock: kept with a
- * failure. A count says its event and its code; nothing else of a body is here. This process reads the screen too, and answers nothing
- * meanwhile: a request is here when it was read, which may be seconds after the app sent it.
- */
-const requests: string[] = [];
-const noted = (what: string): void => void requests.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
-let requestNumber = 0;
 /** What the app's requests called themselves (User-Agent), each once. */
 const userAgents = new Set<string>();
 /** The counts the app sent (`POST /api/v1/counts`), read, in the order they came. */
 const countsSent: Record<string, unknown>[] = [];
+/** The keys of the body of each choice of a face (`POST /api/v1/card-face`), sorted, in the order they came. */
+const faceChoices: string[][] = [];
 /** How many card proofs sent their step `done`. */
 const countsOfDone = (): number => countsSent.filter((c) => c.event === "step" && c.step === "done").length;
 /** The `device_id` of each submission (`POST /api/v1/records`), or null for one without it. */
@@ -360,6 +438,7 @@ const front = createServer(async (req, res) => {
     const line = `${req.method} ${req.url}`;
     askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
+    askedOfCard(line);
     const failed = failNext.get(line);
     if (failed !== undefined) {
       failNext.delete(line);
@@ -373,6 +452,13 @@ const front = createServer(async (req, res) => {
     }
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    if (req.method === "POST" && path === "/api/v1/card-face") {
+      try {
+        faceChoices.push(Object.keys(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>).sort());
+      } catch {
+        faceChoices.push([]);
+      }
+    }
     if (req.method === "POST" && (path === "/api/v1/counts" || path === "/api/v1/records")) {
       let said: Record<string, unknown> = {};
       try {
@@ -383,8 +469,6 @@ const front = createServer(async (req, res) => {
       if (path === "/api/v1/counts") {
         countsSent.push(said);
         noted(`#${number} is ${[said.event, said.step, said.reason, said.action, said.tap].filter((v) => v !== undefined).join(" ")}`);
-        // The trial of #911: what becomes of `done` when the answer to the count before it is late.
-        if (said.step === "proved" && said.event === "step") await sleep(Number(process.env.IAMREAL_TRIAL_HOLD_PROVED ?? 0));
       }
       else submittedDeviceIds.push(typeof said.device_id === "string" ? said.device_id : null);
     }
@@ -420,8 +504,9 @@ const front = createServer(async (req, res) => {
     answered.set(line, answer.status);
     tookMs.set(line, Date.now() - askedAt.get(line)!);
     if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
+    await heldBack(line);
     sentAt.set(line, Date.now());
-    if (slow && line === "POST /api/v1/records" && answer.status < 300) pictures ??= picturesAnswered();
+    if (line === SUBMISSION && answer.status < 300) submissionAnswered();
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
     res.writeHead(502).end(String(e));
@@ -442,10 +527,11 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
-/** What there is to find out why a check failed, in test-output/failures/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
+/** What there is to find out why a check failed, in test-failures/<when the test began>/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
 function saveFailure(): void {
-  const dir = join(out, "failures", String(failures));
+  const dir = join(failedNow, String(failures));
   mkdirSync(dir, { recursive: true });
+  for (const old of readdirSync(failed).sort().slice(0, -10)) rmSync(join(failed, old), { recursive: true, force: true });
   for (const [file, read] of Object.entries<() => string | Buffer>({
     "screen.png": () => emulator.screenshot(),
     "logcat.txt": () => emulator.adb("logcat", "-d", "-v", "threadtime"),
@@ -769,6 +855,8 @@ interface Proof {
   confirm: { intro: string; sentence: string; unchanged: boolean; linked: string | null; button: string; shows: string[]; absent: string[] };
   /** What comes after the submission: 你的島民證明, or the home screen for a card proof that withdrew everything. */
   after: "faces" | "home";
+  /** The submission's answer has a version of the card's image the phone has no image of, which the app asks for with `card-page`. */
+  newImage?: true;
   date: string;
 }
 
@@ -777,6 +865,7 @@ async function cardProof(p: Proof): Promise<string> {
   console.log(`\n${p.what}`);
   const tapsBefore = taps;
   const doneBefore = countsOfDone();
+  toAsk = p.after === "faces" ? { proof: p.name, lines: p.newImage ? [CARD_PAGE, CARD_IMAGE] : [CARD_PAGE] } : undefined;
   const [read, pin, accounts] = [step(1, p.steps.before), step(2, p.steps.before), step(3, p.steps.before)];
   /** Step 5's number: one less where step 4 was no screen. */
   let confirmAt = p.accounts.act.do === "skipped" ? 3 : 4;
@@ -1102,9 +1191,19 @@ async function cardProof(p: Proof): Promise<string> {
     await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
   } else await waitText(step(confirmAt + 1, steps), "你的島民證明", 300_000);
   check(taps - tapsBefore === 3, `the card was held to the phone three times (${taps - tapsBefore})`);
-  // The app sends its counts one after the other, each once the one before was answered, and this server answers nothing while the screen
-  // is read: an app stopped right after this would take `done` with it, never sent (#911).
-  if (process.env.IAMREAL_TRIAL_NO_DONE_WAIT !== "1") check(await waitUntil(() => countsOfDone() === doneBefore + 1, 40_000), "the app sent the count of its step done");
+  // The app sends its counts one after the other, each once the one before was answered, and this process answers nothing while it reads
+  // the screen: an app stopped right after this would take `done` with it, never sent (#911).
+  check(await waitUntil(() => countsOfDone() === doneBefore + 1, 40_000), "the app sent the count of its step done");
+  if (p.after === "faces") {
+    const a = askings.at(-1);
+    const what = p.newImage ? "card-page and the card's image" : "card-page";
+    check(
+      a?.proof === p.name && a.ms !== undefined,
+      a?.waitedFor === undefined
+        ? `你的島民證明 (${p.name}): the app asked for ${what} without waiting for any other answer`
+        : `你的島民證明 (${p.name}): the app did not ask for ${[...a.left].join(" and ")} in ${ASKED_WITHIN / 1000} s of the submission's answer; meanwhile it had no answer to ${a.waitedFor.join(", ") || "nothing: it asked for nothing"}`,
+    );
+  }
   return shortId;
 }
 
@@ -2077,7 +2176,20 @@ async function feedbackForms(): Promise<void> {
 const KEPT_PREFS = `/data/data/${APP}/shared_prefs/island_proof.xml`;
 const KEPT_IMAGE = `/data/data/${APP}/files/island_proof_card.png`;
 /** The names it keeps its values under (src/main/…/home/KeptProofs.kt). */
-const KEPT_NAMES = new Set(["short_id", "account", "ordinal", "last_card_proof", "face_code", "face_name", "face_credit", "card_image_version", "image_version"]);
+const KEPT_NAMES = new Set(["short_id", "account", "ordinal", "last_card_proof", "face_code", "face_name", "face_credit", "card_image_version", "image_version", "face_permit", "face_permit_expires"]);
+/** The permit to choose a face the phone keeps with the island proof (#900, #902), and the moment it expires; undefined when it keeps none. */
+const keptPermit = (): { text: string; expires: number } | undefined => {
+  const prefs = emulator.shell(`cat ${KEPT_PREFS}`);
+  const text = /name="face_permit">([^<]+)</.exec(prefs)?.[1];
+  const expires = /name="face_permit_expires"(?:>| value=")(\d+)/.exec(prefs)?.[1];
+  return text === undefined || expires === undefined ? undefined : { text, expires: Number(expires) };
+};
+/** The app as it starts again, at the home screen with its card. */
+async function startAgain(): Promise<void> {
+  emulator.shell(`am force-stop ${APP}`);
+  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await waitNode((n) => n.id === "home-card", "the home screen with the island proof, the app started again", 20_000);
+}
 const keptFiles = (): string[] => emulator.shell(`find /data/data/${APP} -type f -name 'island_proof*'`).split("\n").map((l) => l.trim()).filter(Boolean).sort();
 /** The requests that carry a short ID in their bodies: the card's page, its image, and a face's preview. */
 const cardRequests = (): number => (asked.get("POST /api/v1/card-page") ?? 0) + (asked.get("POST /api/v1/card-image") ?? 0) + (asked.get("POST /api/v1/face-preview") ?? 0);
@@ -2112,7 +2224,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     check(JSON.stringify(all) === JSON.stringify(allowed), `the app's storage holds what it held before and the island proof, and nothing else: ${JSON.stringify(all)}`);
     const prefs = emulator.shell(`cat ${KEPT_PREFS}`);
     const names = [...prefs.matchAll(/name="([^"]+)"/g)].map((m) => m[1]!);
-    check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account and the island proof's other public values only: ${names.join(",")}`);
+    check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account, the island proof's other public values and the permit to choose a face only: ${names.join(",")}`);
     check(![PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))].some((x) => prefs.includes(x)), "it holds no PIN, no name and nothing of the certificate");
   }
 
@@ -2211,10 +2323,9 @@ function soonAfterTheSubmission(): void {
   for (const line of ["POST /api/v1/card-page", "GET /api/v1/faces", ...pictureLines]) {
     console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
   }
-  // Whatever this machine is busy with: the image is not asked for after card-page said the version again, and the row's thumbnails are here before the submission.
-  check(askedAt.get("POST /api/v1/card-image")! < sentAt.get("POST /api/v1/card-page")!, "你的島民證明: the card's image is asked for with card-page, not after it");
   check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "你的島民證明: the row's thumbnails came before the submission");
-  check(ms < 1_500, `你的島民證明: the card and the row's thumbnails came within 1.5 s of the submission's answer, the server taking 1 s to draw (${ms} ms)`);
+  const own = askings.at(-1)!.ms ?? Infinity;
+  check(own < FIRST_MS, `你的島民證明, the first time: the app asked for the card within ${FIRST_MS} ms of the submission's answer (${own} ms)`);
   slow = false;
 }
 
@@ -2267,9 +2378,9 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
     {
       shot(`faces-page-${o.name}`);
       const s = wholeScreen();
-      shows(s, "the page of faces with a permit", [say("faces.page_title")]);
+      check(!s.includes(say("faces.page_title")), "the page of faces: no title (#900, 5)");
       check(categoryTabs().some((n) => n.description === f.categoryName), `the page of faces with a permit: the category ${f.categoryName}`);
-      check(![say("app_faces.use_after_check"), say("app_faces.confirm_first")].some((x) => s.includes(x)), "the page of faces with a permit: 選好了, no card proof asked for");
+      check(!s.includes(say("app_faces.use_after_check")), "the page of faces with a permit: 選好了, no card proof asked for");
     }
     emulator.tap(find((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
     emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
@@ -2296,30 +2407,92 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
 }
 
 /**
- * 換一張卡面 of the home screen (#736, 定了的, 21 to 23): the page of faces, without a permit, asks card-page once for the day's
- * records; a face is previewed without the card; 用自然人憑證簽署後換上 is 更新島民證明 without step 4, and the face is the card's
- * right after it, on 你的島民證明. With the card at the day's limit, the page says so before a card is read.
+ * 換一張卡面 of the home screen (#736, 定了的, 21 to 23; #900, #902). The app started again, with the permit the phone kept:
+ * a face pressed, 選好了, and the server has it, of a request with the permit and the face alone; no card is held to the
+ * phone and no PIN typed. Three months on by the phone's clock, the permit is deleted and the page is the one without a
+ * permit: it asks card-page once for the day's records; a face is previewed without the card; 更新島民證明後換上 is
+ * 更新島民證明 without step 4, and the face is the card's right after it, on 你的島民證明. The permit of before that record,
+ * as a phone that did not do it would still keep it, is refused: deleted, and the page offers the update, where the card is
+ * at the day's limit: the page says so before a card is read.
  */
 async function facesFromHome(shortId: string): Promise<void> {
   console.log("\n換一張卡面 from the home screen");
   await atHome("the home screen", 10_000);
   const pages = (): number => asked.get("POST /api/v1/card-page") ?? 0;
+  const records = (): number => asked.get("POST /api/v1/records") ?? 0;
+  const designPage = async (file: string): Promise<void> => {
+    if (DESIGN_SCREENS === undefined) return;
+    // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
+    // Two more than that: sips does not crop to the very edge of a picture.
+    await designSize(STATUS_BAR + 844 + 2);
+    designCapture(file, 844);
+    await testSize();
+  };
+
+  // With the permit the phone kept.
+  const earlier = keptPermit();
+  check(earlier !== undefined, "the card proof before left its permit to choose a face on the phone");
+  if (earlier === undefined) return;
+  const recordsBefore = records();
+  let first = true;
+  for (const f of [FACES.light, FACES.dark]) {
+    await startAgain();
+    const before = pages();
+    const sent = faceChoices.length;
+    press(app("home.faces"));
+    await waitText(say("faces.back"), "the page of faces, with the permit the phone kept", 20_000);
+    await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
+    if (first) {
+      shot("faces-page-kept-permit");
+      await designPage("app-faces-phone.png");
+      const s = wholeScreen();
+      check(![say("faces.page_title"), say("app_faces.use_after_check"), say("app_faces.daily_limit", { count: 3 })].some((x) => s.includes(x)), "the page of faces with the kept permit: 選好了 only, no title, nothing of an update");
+      await sleep(1_000);
+      check(pages() === before, `with a permit, the day's records are not asked for (${pages() - before})`);
+      first = false;
+    }
+    emulator.tap(await waitNode((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
+    emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
+    await waitText(faceLine(f.name), "the line of the face picked", 20_000);
+    press(say("faces.back"));
+    await atHome("the home screen, the server having the face", 20_000);
+    check(JSON.stringify(faceChoices.slice(sent)) === JSON.stringify([["face", "face_permit"]]), `選好了 chose the face once, with the permit and the face alone: ${JSON.stringify(faceChoices.slice(sent))}`);
+    check((await toBackend("GET", `/p/${shortId}`)).text.includes(f.name), `the card's page, /p/${shortId}, names the face ${f.name}`);
+    check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${f.code}<`) && keptPermit()?.text === earlier.text, "the phone keeps the face chosen, and the permit for another");
+  }
+  check(records() === recordsBefore, "no card proof was done to choose them");
+
+  // The permit's moment come by the phone's clock: the permit is deleted, and the page is the one without. The moment the
+  // phone keeps is put in the past (with adb's root), not the clock three months on: the reminder would ring and the card
+  // proof device ID be changed (ADR-0039).
+  {
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`sed -i 's|name="face_permit_expires">[0-9]*<|name="face_permit_expires">${emulatorNow() - 1}<|' ${KEPT_PREFS}`);
+    check((keptPermit()?.expires ?? Infinity) < emulatorNow(), "the test put the permit's moment in the past");
+    await startAgain();
+    const pagesBefore = pages();
+    press(app("home.faces"));
+    await waitText(say("app_faces.use_after_check"), "the page of faces, the permit past its moment", 20_000);
+    check(keptPermit() === undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "past its moment, the permit is deleted; the island proof stays");
+    // The day's records are asked for after the list of faces (the app just started has none): waited for here, so that
+    // the request is not counted as the next page's.
+    await waitUntil(() => pages() > pagesBefore, 20_000);
+    await sleep(1_000);
+    check(pages() === pagesBefore + 1, `without a permit any more, the page asked card-page once (${pages() - pagesBefore})`);
+    emulator.shell("input keyevent KEYCODE_BACK");
+    await atHome("the home screen, after the page of faces", 10_000);
+  }
+
   let before = pages();
   press(app("home.faces"));
   await waitText(say("app_faces.use_after_check"), "the page of faces, without a permit", 20_000);
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   {
     shot("faces-page-home");
-    if (DESIGN_SCREENS !== undefined) {
-      // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
-      // Two more than that: sips does not crop to the very edge of a picture.
-      await designSize(STATUS_BAR + 844 + 2);
-      designCapture("app-faces-phone.png", 844);
-      await testSize();
-    }
+    await designPage("app-faces-update-phone.png");
     const s = wholeScreen();
-    shows(s, "the page of faces from the home screen", [say("faces.page_title"), say("app_faces.confirm_first"), say("app_faces.use_after_check")]);
-    check(!s.includes(say("faces.back")) && !s.includes(app("settings.open")), "the page of faces without a permit: no 選好了, no 設定");
+    shows(s, "the page of faces from the home screen", [say("app_faces.use_after_check")]);
+    check(!s.includes(say("faces.back")) && !s.includes(app("settings.open")) && !s.includes(say("faces.page_title")), "the page of faces without a permit: no 選好了, no 設定, no title");
     // Which categories there are, and their order, is the server's to say (docs/api/card-proof.md, `faces`): as it answers.
     const listed = (JSON.parse((await toBackend("GET", "/api/v1/faces")).text) as { categories: { name: string }[] }).categories.map((c) => c.name);
     const tabs = categoryTabs().map((n) => n.description);
@@ -2368,16 +2541,35 @@ async function facesFromHome(shortId: string): Promise<void> {
   check(onTop().includes(encodeURIComponent(`/p/${shortId}?v=${version}`)), "the home screen shares the link with the new version");
   await backHome();
 
-  // Three records today: the page says so before a card is read, and its button cannot be pressed.
-  before = pages();
+  // A phone that did not do that update still keeps the permit of before it, which the record ended: put in the place of the
+  // one kept (with adb's root). A face pressed, 選好了: the server refuses it, the permit is deleted, and the page offers the
+  // update with the face as its preview, saying nothing went wrong. Three records today: the page says so before a card is
+  // read, and its button cannot be pressed.
+  const newer = keptPermit();
+  check(newer !== undefined && newer.text !== earlier.text, "the update's permit is the one the phone keeps now");
+  emulator.shell(`am force-stop ${APP}`);
+  emulator.shell(`sed -i 's|name="face_permit">[^<]*<|name="face_permit">${earlier.text}<|' ${KEPT_PREFS}`);
+  check(keptPermit()?.text === earlier.text, "the test put the earlier permit in the place of the one kept");
+  await startAgain();
+  const sent = faceChoices.length;
   press(app("home.faces"));
-  const limit = say("app_faces.daily_limit", { count: 3 });
-  await waitText(limit, "the page of faces, the card at the day's limit", 20_000);
-  shot("faces-page-limit");
-  emulator.tap(find((n) => n.id === `face-${FACES.dark.code}`, `the face ${FACES.dark.code}`));
+  await waitText(say("faces.back"), "the page of faces, with the earlier permit", 20_000);
+  before = pages();
+  emulator.tap(await waitNode((n) => n.id === `face-${FACES.dark.code}`, `the face ${FACES.dark.code}`));
   await waitText(faceLine(FACES.dark.name), "the line of the face picked", 20_000);
+  press(say("faces.back"));
+  const limit = say("app_faces.daily_limit", { count: 3 });
+  await waitText(limit, "the page of faces, the permit refused and the card at the day's limit", 20_000);
+  shot("faces-page-limit");
+  {
+    const s = wholeScreen();
+    shows(s, "the page of faces, the permit refused,", [say("app_faces.use_after_check"), faceLine(FACES.dark.name)]);
+    check(![say("faces.back"), say("faces.expired"), say("app_faces.not_changed")].some((x) => s.includes(x)), "the permit refused: the update is offered, and nothing says an error");
+  }
+  check(faceChoices.length === sent + 1 && keptPermit() === undefined, "the server refused the permit of before the last record, once, and the phone deleted it");
+  check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${FACES.light.code}<`), "the card is as it was");
   check(!(await useButton()).enabled, "the card at the day's limit: the page says so before a card is read, and the button cannot be pressed");
-  check(pages() === before + 1, "the page of faces asked card-page once");
+  check(pages() === before + 1, `the page of faces asked card-page once, when it had no permit any more (${pages() - before})`);
   emulator.shell("input keyevent KEYCODE_BACK");
   await atHome("the home screen, after the page of faces", 10_000);
 }
@@ -2695,9 +2887,9 @@ function posted(): string | undefined {
 }
 
 /**
- * Opens the system's panel of notifications, once it is closed: asked to open while it still closes, the system now and then leaves it closed
- * (Android 10; 14 of 48 times, asked 0.12 to 0.24 s after `collapse`; none of 48 once it was closed, #911). Its window is as tall as the
- * status bar when it is closed, and as the screen otherwise.
+ * Opens the system's panel of notifications, once it is closed: asked to open while it still closes, Android 10 now and then leaves it
+ * closed (14 of 48 times, asked 0.12 to 0.24 s after `collapse`; none of 48 once it was closed, #911). Its window is as tall as the status
+ * bar when it is closed, and as the screen otherwise.
  */
 async function openNotifications(): Promise<void> {
   const closed = (): boolean => {
@@ -2880,6 +3072,7 @@ try {
     steps: { before: 6, from: 6 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: false, linked: null, button: say("confirm.button_get"), shows: KEPT, absent: NOT_KEPT },
     after: "faces",
+    newImage: true,
     date: today,
   });
   // 你的島民證明: the first face of the row picked, and chosen with 下一步.
@@ -2957,6 +3150,7 @@ try {
     steps: { before: 6, from: 5 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: true, linked: null, button: say("confirm.button_refresh"), shows: KEPT, absent: NOT_KEPT },
     after: "faces",
+    newImage: true,
     date: tomorrow,
   });
   await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
@@ -2991,6 +3185,7 @@ try {
       absent: NOT_KEPT,
     },
     after: "faces",
+    newImage: true,
     date: tomorrow,
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
@@ -3052,6 +3247,7 @@ try {
   // What the app's requests say of the phone: nothing. Not Android's own User-Agent, which names the model and the version.
   check(JSON.stringify([...userAgents]) === JSON.stringify(["iamreal"]), `every request of the app to the API and the CRL archive calls itself "iamreal" and nothing more: ${JSON.stringify([...userAgents])}`);
 
+  ownTimeChecked();
   countsChecked(shortId);
   // The short ID goes to the API in the bodies of requests only (ADR-0016), never in an address.
   const inAddress = [...asked.keys()].filter((l) => / \/api\//.test(l) && [shortId, switched].some((id) => l.includes(id)));
@@ -3070,7 +3266,6 @@ try {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
   if (failures > 5) saveFailure();
 } finally {
-  writeFileSync(join(out, "requests.txt"), `${requests.join("\n")}\n`);
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
     emulator.shell(`date @${Math.floor(Date.now() / 1000)}; settings put global auto_time 1; svc wifi enable; svc data enable`);

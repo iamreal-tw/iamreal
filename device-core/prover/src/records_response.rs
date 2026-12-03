@@ -34,6 +34,9 @@ pub struct Answer {
     /// The permit to choose a face, held as it came and sent back with the
     /// face chosen; `None` when it is not 1 to 128 of `0-9a-f` and `.`.
     pub face_permit: Option<String>,
+    /// The moment the permit expires, in seconds since the epoch; `None`
+    /// when it is not a count of at least 1, or there is no permit.
+    pub face_permit_expires: Option<u64>,
     /// `None`: the kinds are unknown.
     pub kinds: Option<Vec<PlatformKind>>,
 }
@@ -107,6 +110,11 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         .and_then(Json::as_str)
         .filter(|permit| is_face_permit(permit))
         .map(str::to_owned);
+    let face_permit_expires = face_permit.as_ref().and_then(|_| {
+        body.get("face_permit_expires")
+            .and_then(Json::as_count)
+            .filter(|moment| *moment >= 1)
+    });
     let kinds = body
         .get("kinds")
         .and_then(Json::as_array)
@@ -118,6 +126,7 @@ pub fn read_answer(body: &[u8]) -> Option<Answer> {
         ordinal,
         card_image_version,
         face_permit,
+        face_permit_expires,
         kinds,
     })
 }
