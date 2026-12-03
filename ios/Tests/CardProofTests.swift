@@ -334,7 +334,7 @@ final class CardProofTests: XCTestCase {
         }
         Answers.slow = false
         let first = try XCTUnwrap(askings.first)
-        XCTAssertEqual(first.thumbnailsBefore, 2, "the row's thumbnails came before the submission's answer")
+        XCTAssertEqual(Answers.thumbnails, first.thumbnailsBefore, "the row's thumbnails, all on the screen, came before the submission's answer: none after it")
         XCTAssertLessThan(first.ms ?? .infinity, Asking.firstLimit, "the first time: the card was asked for soon after the submission's answer")
         try await yoursPicksAFace(model)
         // The link, to hang on the profile: the last screen.
@@ -2045,7 +2045,7 @@ private final class Asking {
     /// How long after the submission's answer the last of it was asked; without it, what the app was waiting for.
     private(set) var ms: Double?
     private(set) var waitedFor: [String] = []
-    private let submitted = ContinuousClock.now
+    private let submitted = ProcessInfo.processInfo.systemUptime
     private var held: [(what: String, go: CheckedContinuation<Void, Never>)] = []
     private var over = false
 
@@ -2063,7 +2063,7 @@ private final class Asking {
     /// The app asks for `what`, as it comes in.
     func asked(_ what: String) {
         guard !over, left.remove(what) != nil, left.isEmpty else { return }
-        ms = (ContinuousClock.now - submitted) / .milliseconds(1)
+        ms = (ProcessInfo.processInfo.systemUptime - submitted) * 1_000
         end()
     }
 
