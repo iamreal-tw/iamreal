@@ -198,7 +198,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(CardProofModel.moica.absoluteString, "https://moica.nat.gov.tw/rac.html")
     }
 
-    /// Step 3 says two things under the field; who holds the card and the PIN is step 5's to say.
+    /// Step 3 says two things under the field; what who holds the card and the PIN can look up is in the FAQ (ADR-0004).
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
             "這一步只是查這張卡片現在對應哪個 Threads 帳號，還不會公開任何東西。",
@@ -309,7 +309,7 @@ final class ScreensTests: XCTestCase {
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再更新島民證明。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -330,7 +330,7 @@ final class ScreensTests: XCTestCase {
                 "這張卡片現在對應：",
                 "@alice",
                 "上次用自然人憑證簽署：今天",
-                "這張卡片今天已經到了一天 3 次的上限，明天才能再更新島民證明。",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。",
                 "打開你的島民證明看看。",
                 "重新放上連結", "回到開頭",
             ])
@@ -455,7 +455,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.blocks, [
             .title("確認"),
             .text("按下後，會公開這一句："),
-            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，日期更新成今天"]),
+            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，簽署日期更新成今天"]),
             points,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "更新島民證明"])
@@ -464,7 +464,7 @@ final class ScreensTests: XCTestCase {
         let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
         let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], today: "2026-11-16"))
         XCTAssertEqual(back.buttons.map(\.label), ["上一步", "取得島民證明"])
-        XCTAssertFalse(back.texts.contains("帳號不變，日期更新成今天"))
+        XCTAssertFalse(back.texts.contains("帳號不變，簽署日期更新成今天"))
     }
 
     /// A switch: the new account's sentence, and above the points what anyone

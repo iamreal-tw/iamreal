@@ -809,7 +809,7 @@ async function cardProof(p: Proof): Promise<string> {
     if (p.thorough) {
       shows(s, "step 3", [say("pin.title"), say("pin.card_read"), say("pin.label"), say("pin.purpose_single", { platform: THREADS }), say("app_pin.stays"), say("common.back"), say("app_read.tap_card")]);
       check(!s.includes(say("pin.stays")) && !s.includes(say("pin.pin_characters")), "step 3 says 這支手機, and nothing about characters a PIN may not have");
-      // Who can look the card's accounts up with the card and the PIN is step 5's to say, once.
+      // Who can look the card's accounts up with the card and the PIN is in the FAQ (ADR-0004).
       check(!s.some((t) => t.includes(say("pin.label")) && t !== say("pin.label") && t !== say("pin.title") && t !== say("pin.purpose_single", { platform: THREADS }) && t !== say("app_pin.stays")), "step 3 has the two points and no third");
       // Without a PIN, no panel.
       press(say("app_read.tap_card"));
@@ -2658,8 +2658,9 @@ try {
   const cannotDelete = say("confirm.cannot_delete");
   const KEPT = [say("confirm.stays", { cannot_delete: cannotDelete }), say("confirm.private")];
   const WITHDRAWN = [say("confirm.stays_withdraw", { cannot_delete: cannotDelete }), say("confirm.private")];
-  const NOT_WITHDRAWN = [KEPT[0]!, KEPT[2]!];
-  const NOT_KEPT = [WITHDRAWN[0]!, WITHDRAWN[2]!];
+  // The second point is the same in both.
+  const NOT_WITHDRAWN = [KEPT[0]!];
+  const NOT_KEPT = [WITHDRAWN[0]!];
   const sentence = (account: string): string => say("confirm.sentence", { platform: THREADS, account });
 
   await anotherCardThenCancel();

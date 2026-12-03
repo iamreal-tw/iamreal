@@ -532,7 +532,7 @@ final class CardProofTests: XCTestCase {
         // The card declares @alice: an update, without step 4.
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertEqual(model.screen.place, Route.Place(step: 3, of: 4))
-        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，日期更新成今天")
+        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，簽署日期更新成今天")
         try await press("更新島民證明", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .yours)
         XCTAssertEqual(model.screen.place, Route.Place(step: 4, of: 4))
@@ -634,7 +634,7 @@ final class CardProofTests: XCTestCase {
 
         try await press("更新島民證明", in: model)
         XCTAssertEqual(model.screen.step, .confirm)
-        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，日期更新成今天")
+        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，簽署日期更新成今天")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明"])
         XCTAssertEqual(model.screen.place, Route.Place(step: 4, of: 5))
         // Back: the screen the button was pressed on.
@@ -786,7 +786,7 @@ final class CardProofTests: XCTestCase {
         // The account it declares now, typed again: the card proof again, as "更新島民證明".
         model.type("@Alice", on: "threads")
         try await press("下一步", in: model)
-        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，日期更新成今天")
+        XCTAssertEqual(printed(on: model.screen)?.notes.last, "帳號不變，簽署日期更新成今天")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明"])
         try await press("上一步", in: model)
         // 上一步: what the card declares again; then to the field once more.
@@ -967,7 +967,7 @@ final class CardProofTests: XCTestCase {
         let atIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: 20)
         try await toAccounts(atIt)
-        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再更新島民證明。"), "\(atIt.screen.texts)")
+        XCTAssertTrue(atIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。"), "\(atIt.screen.texts)")
 
         let reachedIt = makeModel()
         asked.cardStateAnswer = limit(20, recordsToday: nil)
@@ -976,7 +976,7 @@ final class CardProofTests: XCTestCase {
         asked.turnAway["records"] = [BackendFailure(code: "daily_limit", requestID: "3f9c2a7e5b1d4c80", status: 400)]
         try await press(try XCTUnwrap(reachedIt.screen.buttons.last?.label), in: reachedIt)
         XCTAssertEqual(reachedIt.screen.step, .confirm)
-        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再更新島民證明。"), "\(reachedIt.screen.texts)")
+        XCTAssertTrue(reachedIt.screen.texts.contains("這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。"), "\(reachedIt.screen.texts)")
     }
 
     /// The card has had its 3 card proofs today (card-proof.md, 今天已經到了一天的上限): step 4 drops the PIN as it comes
@@ -1001,7 +1001,7 @@ final class CardProofTests: XCTestCase {
         }
         try await toAccounts(model)
         XCTAssertFalse(model.holdsPIN, "dropped as the screen came up")
-        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經到了一天 3 次的上限，明天才能再更新島民證明。", "打開你的島民證明看看。", "重新放上連結", "回到開頭"])
+        XCTAssertEqual(Array(model.screen.texts.suffix(4)), ["這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。", "打開你的島民證明看看。", "重新放上連結", "回到開頭"])
         try await press("打開你的島民證明", in: model)
         let shortID = try XCTUnwrap(opened.last?.lastPathComponent)
         XCTAssertEqual(opened.last, backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
