@@ -16,21 +16,24 @@ extension Screens {
         var list: FaceList?
         var listFailed = false
         var thumbnails: [String: Data] = [:]
-        /// The face picked, other than the card's now, and the card as the server drew it with that face, once it came.
+        /// The face pressed, other than the card's now, and the card as the server drew it with that face, once it came; `previewLost`: it did not.
         var picked: String?
         var preview: Data?
-        /// Choosing the face picked did not go through: the card is as it was.
+        var previewLost = false
+        /// The face named before the card proof was not chosen: the card is as it was.
         var notChanged = false
         /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
         var expired = false
+        /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
+        var failure: (code: String, requestID: String?)?
         /// A permit to choose a face is in memory: the page's button chooses at once.
         var permit = false
         /// The card's records today and the limit of a day, as the server last said them.
         var today: (proofs: Int, limit: Int)?
         /// The category of the page that is chosen; none: the first.
         var category: String?
-        /// The face is being chosen: the buttons wait.
-        var choosing = false
+        /// 下一步 waits until the server has the face pressed.
+        var goingOn = false
         /// 你的島民證明 only: what to say of the record above the title (yoursNotes) and above 下一步 (yoursRecord).
         var notes: [Block] = []
         var record: [Block] = []
@@ -56,14 +59,15 @@ extension Screens {
             image: state.picked == nil ? state.image : state.preview,
             account: state.account,
             name: copy("common.service_name"),
-            loading: state.picked != nil && state.preview == nil,
+            loading: state.picked != nil && state.preview == nil && !state.previewLost,
             caption: caption,
             credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
             creditURL: shown.creditURL,
             notChanged: state.notChanged ? copy("app_faces.not_changed") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
-            tiles: tiles)
+            tiles: tiles,
+            failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
     }
 
     /// "你的島民證明", after the record was sent: the card, a row of faces
@@ -75,35 +79,34 @@ extension Screens {
             picker.pick = copy("faces.pick")
             picker.all = Button(label: copy("faces.all"), action: .allFaces)
         }
-        if state.expired { picker.expired = copy("faces.expired") }
+        if state.expired { picker.failed = [copy("faces.expired")] }
         picker.notes = state.notes
-        let next = Button(label: copy("common.next"), action: .afterYours, enabled: !state.choosing)
+        let next = Button(label: copy(state.goingOn ? "common.working" : "common.next"), action: .afterYours, enabled: !state.goingOn)
         return Screen(step: .yours, blocks: state.record, buttons: [next], faces: picker)
     }
 
     /// The page of faces: the card on top, the categories and the faces of
-    /// the one chosen, 上一步 and the button whose words follow the state:
-    /// with a permit 用這一張, without one 用自然人憑證簽署後換上 and what it
-    /// takes above it, or that the card cannot be read again today.
+    /// the one chosen. With a permit a face pressed is chosen, and the one
+    /// button is 選好了, back (#879); without one, 上一步 and
+    /// 用自然人憑證簽署後換上, and what it takes above it, or that the card
+    /// cannot be read again today.
     func facesPage(_ state: FaceState) -> Screen {
         let categories = state.list?.categories ?? []
         let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
         var picker = picker(.page, state, codes: chosen.map { categories[$0].faces } ?? [])
         picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen
-        let use: Button
         if state.permit {
-            use = Button(label: copy("faces.use"), action: .useFace, enabled: !state.choosing)
-        } else {
-            let full = state.today.map { $0.proofs >= $0.limit } ?? false
-            picker.aboveStops = full
-            picker.above = full
-                ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)])
-                : copy("app_faces.confirm_first")
-            // Nothing other than the card's face picked: nothing to read the card for.
-            use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil)
+            return Screen(step: .faces, blocks: [], buttons: [Button(label: copy("faces.back"), action: .back)], faces: picker)
         }
-        let back = Button(label: copy("common.back"), action: .back, enabled: !state.choosing)
+        let full = state.today.map { $0.proofs >= $0.limit } ?? false
+        picker.aboveStops = full
+        picker.above = full
+            ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)])
+            : copy("app_faces.confirm_first")
+        // Nothing other than the card's face picked: nothing to read the card for.
+        let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil && !state.goingOn)
+        let back = Button(label: copy("common.back"), action: .back)
         return Screen(step: .faces, blocks: [], buttons: [back, use], faces: picker)
     }
 }

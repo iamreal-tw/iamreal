@@ -151,8 +151,8 @@ struct ScreenView: View {
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                     self.block(block, first: index == 0)
                 }
-                if let expired = screen.faces?.expired {
-                    StopBox(lines: [expired]).padding(.top, 28)
+                if let failed = screen.faces?.failed, !failed.isEmpty {
+                    StopBox(lines: failed).padding(.top, 28)
                 }
                 buttonRows
                 if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
@@ -194,7 +194,9 @@ struct ScreenView: View {
             .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
-                if let above = faces.above, faces.aboveStops {
+                if !faces.failed.isEmpty {
+                    StopBox(lines: faces.failed)
+                } else if let above = faces.above, faces.aboveStops {
                     StopBox(lines: [above])
                 } else if let above = faces.above {
                     Text(above).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
@@ -249,7 +251,7 @@ struct ScreenView: View {
                         self.button(button, main: screen.mainButton && index == screen.buttons.count - 1)
                     }
                 }
-                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil ? 0 : 12) : 36)
+                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil && screen.faces?.failed.isEmpty != false ? 0 : 12) : 36)
                 .background(GeometryReader { place in
                     Color.clear.preference(key: MainButtonFrame.self, value: place.frame(in: .named("content")))
                 })

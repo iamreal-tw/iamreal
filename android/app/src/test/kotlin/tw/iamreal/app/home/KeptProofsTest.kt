@@ -242,6 +242,9 @@ class KeptProofsTest {
         keepAlice()
         server.image = png
         proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "bbbbbbbbbbbb", null)
+        assertTrue("the version is there before anything is asked", server.asked.isEmpty())
+        assertEquals("bbbbbbbbbbbb", proofs.kept?.cardImageVersion)
+        proofs.fillImage()
         assertEquals(listOf("card-image 7K2Q9FM4XD 128"), server.asked)
         assertArrayEquals(png, proofs.image)
     }

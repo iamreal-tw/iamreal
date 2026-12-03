@@ -56,16 +56,17 @@ import tw.iamreal.app.flow.Platforms
  */
 private fun shown(m: Model, s: FacesState): FacesState {
     val k = m.kept?.takeIf { it.shortId == m.facesShortId }
-    return s.copy(face = s.face ?: k?.face, image = s.image ?: k?.let { m.keptImage })
+    // Once a face was chosen here, the image the phone has may be of the face before it.
+    return s.copy(face = s.face ?: k?.face, image = s.image ?: if (s.chosen) null else k?.let { m.keptImage })
 }
 
 /** The account the card declares on Threads, for the card drawn until its image comes. */
 private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first == Platforms.THREADS.platform }?.second ?: m.kept?.account ?: ""
 
-/** The card shown: the preview of the face picked, else the card as it is; a face picked whose preview did not come, an empty place. */
+/** The card shown: the preview of the face picked or chosen, else the card as it is; one whose preview has not come, an empty place. */
 @Composable
 private fun FacesCard(m: Model, app: Copy, s: FacesState) {
-    if (s.picked != null && s.shown == null) {
+    if ((s.picked != null || s.chosen) && s.shown == null) {
         Box(Modifier.fillMaxWidth().aspectRatio(1200f / 630).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
         return
     }
@@ -75,7 +76,7 @@ private fun FacesCard(m: Model, app: Copy, s: FacesState) {
 
 /**
  * 你的島民證明 (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the line of its face's name and credit, the row
- * of faces and 看全部, 下一步. A face pressed is previewed only; 下一步 chooses it (Model.facesNext).
+ * of faces and 看全部, 下一步. A face pressed is the one chosen (Model.pickFace); 下一步 waits until the server has it (Model.facesNext).
  */
 @Composable
 internal fun YourProof(m: Model, app: Copy, outside: Outside) {
@@ -106,7 +107,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     if (m.messages.ending(d) != Ending.HANG) for (note in record.notes) Small(note)
     Recorded(m.copy, d, record)
     Actions {
-        Button(v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
+        Button(if (m.facesGoingOn) m.copy.say("common.working") else v.next, Modifier.testTag("faces-next"), primary = true, enabled = !m.facesBusy) { m.facesNext() }
     }
 }
 
@@ -180,7 +181,7 @@ private fun Credit(text: String?, linked: String?, url: String?, outside: Outsid
 
 /**
  * A face of the row or of the grid: its thumbnail, with room on it for a small label (none in this first lot), and its
- * name under it; the one shown on the card is framed. Pressed, the card is previewed with it.
+ * name under it; the one shown on the card is framed. Pressed: Model.pickFace.
  */
 @Composable
 private fun Tile(m: Model, f: Face, marked: Boolean, modifier: Modifier = Modifier) {

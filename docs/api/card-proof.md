@@ -299,7 +299,7 @@ Submits one card proof: the card's whole list of accounts.
 - Response `201`:
 
   ```
-  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"1795321800.6a6a…"}
+  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"2.138.1795327200.1803139200.6a6a…","face_permit_expires":1803139200}
   ```
 
   `ordinal` is the card's ordinal once the record is applied: the place of
@@ -318,13 +318,33 @@ Submits one card proof: the card's whole list of accounts.
   card.
 
   `face_permit` is the permit to choose a face for the card (`card-face`,
-  below), for the 30 minutes after the record was written. It is null when
-  the page of the card's short ID does not draw the card once the record is
-  applied: the card declares no Threads account. A card has one permit at
-  most: a new record of the card ends the one before, whether or not it
-  gives another. The server makes it: the moment it expires, in seconds
-  since the epoch, a `.`, and 32 random bytes in lowercase hex. The device
-  does not read what is in it.
+  below), and `face_permit_expires` the moment it expires, in seconds since
+  the epoch. Both are null when the page of the card's short ID does not
+  draw the card once the record is applied: the card declares no Threads
+  account. A card has one permit at most: a new record of the card ends the
+  one before, whether or not it gives another. The device does not read
+  what is in the permit. A client that shows how long the cardholder can
+  still choose is to follow `face_permit_expires`, not a length of time
+  written into it; no client reads the field yet ([#902](https://github.com/iamreal-tw/iamreal/issues/902)).
+
+  A site gives permits of one of two kinds, and takes only the kind it
+  gives ([`worker/src/face-permits.ts`](../../worker/src/face-permits.ts)):
+
+  - **Signed**, when the site has the key for it (`worker/README.md`,
+    "選卡面"): `2.<seq>.<issued>.<expires>.<mac>`. `seq` is this record's;
+    `issued` and `expires` are moments in seconds since the epoch; `mac` is
+    an HMAC-SHA-256 under the site's key, in lowercase hex, over the
+    purpose and version, which proof log the site serves, the record's
+    scope string, scoped ID, `seq` and record hash, and the two moments.
+    It expires at the first moment, in Taiwan, of the date on which the
+    card's page begins to say that the last card proof is more than three
+    months old: the record's date and 91 days. The server keeps nothing of
+    it; what it checks one against is the `seq` and record hash of each
+    card's last record, which the proof log has anyway. A site's permits are of no use at another site, and a new key ends
+    every permit the key before it signed.
+  - **Unsigned**, when the site has no key: the moment it expires, in
+    seconds since the epoch, a `.`, and 32 random bytes in lowercase hex.
+    It expires 30 minutes after the record was written.
 
   `kinds` has one entry for every platform on which the record has a kind
   ([`spec/record-rules.md`](../../spec/record-rules.md)), in ascending order
@@ -482,13 +502,26 @@ Submits one card proof: the card's whole list of accounts.
 Chooses a face for a card, with the permit its last card proof gave
 (`face_permit`, under `records`). From then on the card's page and its link
 preview draw the card with that face. The card can choose again, another
-face or the same, until the permit expires; after that, it chooses only
-with a new card proof. A face is never chosen without the card: the permit
-is given only to a card proof that the card signed (ADR-0006).
+face or the same, until the permit expires or the card's next record is
+written; after that, it chooses only with a new card proof. The permit is
+given only to a card proof that the card signed, and it chooses a face and
+nothing else: it writes no record, and changes no account and no date
+(ADR-0006 is about records; ADR-0016, "app 在手機上留下什麼"). Whoever
+holds a permit chooses with it: a device keeps it to itself.
 
 - Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
   `face` is the code of a face of the list (`faces/index.jsonl`, "Public
   files"). It is read as `card-state` reads its own, with these four keys.
+  With a signed permit the request may also be
+  `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
+  is the one of the record the permit names. A request that names another
+  card than that one is refused as `permit_unknown`.
+- A political face (`worker/README.md`, "卡面的清單") is chosen only in the
+  30 minutes after the permit was issued, whatever the permit's own
+  moment: for such a face the card is there each time.
+- A choice counts toward no limit of a day (`daily_limit` is of records):
+  the limit of this endpoint is the one by IP address ("Rules for every
+  endpoint").
 - Response `200`: `{"card_image_version":"5e3d92c8bbb9"}`: the version of
   the link preview of the page of the card's short ID with the face, as
   `card_image_version` under `records`; null when that page has no image of
@@ -498,26 +531,42 @@ is given only to a card proof that the card signed (ADR-0006).
   from the proof log keeps it. The server keeps, for each card that chose
   one, the code of the face; a face that is taken off the list is drawn as
   the default face on the cards that chose it, until it is back. Of a
-  permit it keeps the SHA-256, the card and when it expires, until it
-  expires.
+  signed permit it keeps nothing; of an unsigned one the SHA-256, the card
+  and when it expires, until it expires.
 - The server writes nothing else for this request: it has no entry in the
   connection log ("Rules for every endpoint").
-- Errors, in the order they are looked at:
+- Errors:
 
   | Status | Code | Meaning |
   |---|---|---|
   | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
-  | `400` | `permit_expired` | The permit's 30 minutes are over: the moment in it has come. This is looked at first, so a text in the form of a permit whose moment has come is `permit_expired` whether or not the server gave it |
-  | `400` | `permit_unknown` | Not a permit this server gave, or one the card's next card proof ended |
-  | `400` | `permit_card` | The permit is another card's |
+  | `400` | `permit_unknown` | Not a permit this site takes, or one the card's next record ended |
+  | `400` | `permit_expired` | The permit's moment has come; or the face is a political one and the permit was issued 30 minutes ago or more |
+  | `400` | `permit_card` | An unsigned permit of another card |
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
   | `503` | `busy` | ("Rules for every endpoint") |
 
-What the device does with it: the permit stays in memory, never in
-storage, and is gone once the card proof's flow ends or the app is closed.
-With `permit_unknown` or `permit_expired` the device tells
-the cardholder that changing the face takes another card proof.
+  At a site that signs its permits, the permit is looked at in this order:
+  its format; whether its `seq` is that of a card's last record, one that
+  gave a permit; the card the request names, if it names one; its HMAC;
+  then its moment, the 30 minutes of a political face, and last the face.
+  Everything up to the HMAC answers `permit_unknown`: a permit with any
+  part changed, another card's, another site's, one an earlier key signed
+  and a text that is no permit are not told apart, and `permit_expired` is
+  answered only for a permit the site's key signed. `permit_card` is never
+  answered there.
+
+  At a site without the key: the format (`permit_unknown`); the moment in
+  the permit (`permit_expired`, whether or not the server gave it); whether
+  the server has it (`permit_unknown`); its card (`permit_card`); the face.
+
+What the device does with it: the web page keeps the permit in memory,
+never in storage, and it is gone once the page is left. The apps do the
+same until they keep it on the phone ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
+ADR-0016, "app 在手機上留下什麼"): out of backups, deleted when the phone
+forgets the card. With `permit_unknown` or `permit_expired` the device
+tells the cardholder that changing the face takes another card proof.
 
 ## `GET /api/v1/config`
 
@@ -780,7 +829,8 @@ everything drawn is public.
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 
 What the device does with it: shows the image in place of the card until
-the cardholder chooses or picks another. It does not keep it.
+the cardholder chooses or picks another. The web page does not keep it; an
+app keeps the preview of the face that was chosen, as the card's image.
 
 ## `POST /api/v1/card-page`
 
@@ -824,7 +874,8 @@ it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow. An app does not ask it when it is opened: it shows what it keeps,
 and asks only when the cardholder pulls down or opens the page of faces,
-once a card proof is done, and once a face is chosen (ADR-0016).
+once a card proof is done, and once a face was chosen, or may have been:
+`card-face` failed for a reason other than the permit (ADR-0016).
 
 - **A field it does not know**: the device ignores it.
 
@@ -868,7 +919,7 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/count-events/oldest.json` | The same of the counts the server keeps (`counts`): `{"checked":"2026-11-26T12:00:07.123Z","oldest":"2026-10-27"}`, when the server last looked (UTC), every hour, and the date (UTC) of the oldest minute of counts it then held, `null` if it held none. Nothing else of the counts is published. Read in the same way: an `oldest` more than 33 days before today means the counts are not being deleted after their 31 days. No device reads this file |
 | `https://data.iamreal.tw/feedback/oldest.json` | The same of the feedback the server keeps, which is kept 90 days: [`feedback.md`](feedback.md), "Public file" |
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin (ADR-0041, "停止和恢復收過卡"), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause` or `resume`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change: two lines of the same `action` in a row mean that the earlier is such a line, and the later is when the switch changed. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
-| `https://data.iamreal.tw/faces/index.jsonl` | The list of card faces (#687): one line each time a maintainer listed or unlisted a face, oldest first. A listing is `{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"<64 hex>","licence":"repository","political":false}`: `time` is when (UTC, to the second); `code` the face's code, a face ID (`spec/scope.md`, "Face ID"), which no other face ever has, listed or unlisted; `name` and `credit` its name and who made it; `credit_url` an `https:` address or `""`; `ink` the colour of the words on it, `light` (white) or `dark` (ink); `shade` whether a shade is laid between the picture and the words; `sha256` the SHA-256 of its picture; `licence` is `repository` (this repository's licence) or `face-terms` (the terms for its author); `political` whether it is marked political (no rule reads it yet). An unlisting is `{"time":"…","action":"unlist","code":"black-bear"}`. Read from the first line, the lines give the list as it is now: `list` lists the face of that code, `unlist` unlists it, and a `list` of a code listed before lists it again with the same fields, as a listed face is never changed. The server only adds lines at the end and never changes one. A line is written before the list changes, and the list does not change when it cannot be written; rarely, a line is written while the server could not tell, and the same line follows it when the maintainer tries again. Which categories a face is in and which face is the default are not in this file. No file until the first listing; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
+| `https://data.iamreal.tw/faces/index.jsonl` | The list of card faces (#687): one line each time a maintainer listed or unlisted a face, oldest first. A listing is `{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"<64 hex>","licence":"repository","political":false}`: `time` is when (UTC, to the second); `code` the face's code, a face ID (`spec/scope.md`, "Face ID"), which no other face ever has, listed or unlisted; `name` and `credit` its name and who made it; `credit_url` an `https:` address or `""`; `ink` the colour of the words on it, `light` (white) or `dark` (ink); `shade` the setting of the shade between the picture and the words, which is laid only when `ink` is `light` (ink words have none, whatever it says); `sha256` the SHA-256 of its picture; `licence` is `repository` (this repository's licence) or `face-terms` (the terms for its author); `political` whether it is marked political (no rule reads it yet). An unlisting is `{"time":"…","action":"unlist","code":"black-bear"}`. Read from the first line, the lines give the list as it is now: `list` lists the face of that code, `unlist` unlists it, and a `list` of a code listed before lists it again with the same fields, as a listed face is never changed. The server only adds lines at the end and never changes one. A line is written before the list changes, and the list does not change when it cannot be written; rarely, a line is written while the server could not tell, and the same line follows it when the maintainer tries again. Which categories a face is in and which face is the default are not in this file. No file until the first listing; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. What is at an address never changes, and the file stays when the face is unlisted; `Cache-Control: public, max-age=31536000, immutable`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from |
 | `https://data.iamreal.tw/likes/` | The like logs of the card faces, published whole once a day: `likes/likes.json`, the like counts file, and `likes/<face ID>/<16 digits>.jsonl`, the files of each face that has a like ([`spec/like.md`](../../spec/like.md), "The published like logs"; [`likes.md`](likes.md), "The like logs and the numbers"). `Cache-Control: public, max-age=60`; `Content-Type` is `application/json` for `likes.json` and `application/x-ndjson` for the others. No device reads these files |
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../developers.md)); no device reads these files |

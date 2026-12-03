@@ -98,9 +98,9 @@ class FacesViewTest {
         assertEquals("rate_limited", v.failure)
         assertEquals(card.say("stops.request_id", "request_id" to "5d0b7e3a9c2f4e61"), v.failureRequest)
         assertNull(yourProofView(card, state(failed = Failed.Code("network", null))).failureRequest)
-        val page = facesPageView(card, state(picked = "black-bear", failed = Failed.Code("network", null)), now, paused = false)
+        val page = facesPageView(card, state(failed = Failed.Code("network", null)), now, paused = false)
         assertEquals("network", page.above)
-        assertEquals("用這一張", page.button)
+        assertEquals("選好了", page.button)
         assertTrue(page.enabled)
     }
 
@@ -113,12 +113,11 @@ class FacesViewTest {
     }
 
     @Test
-    fun `with a permit, 用這一張, which chooses once a face other than the card's is picked`() {
+    fun `with a permit, a face pressed is chosen, and 選好了 goes back, pressed or not`() {
         val none = facesPageView(card, state(), now, paused = false)
-        assertEquals("用這一張", none.button)
+        assertEquals("選好了", none.button)
         assertNull(none.above)
-        assertFalse(none.enabled)
-        assertFalse(none.needsCardProof)
+        assertTrue(none.enabled)
         val picked = facesPageView(card, state(picked = "black-bear"), now, paused = false)
         assertTrue(picked.enabled)
     }
@@ -130,7 +129,6 @@ class FacesViewTest {
             assertFalse("what the button takes, not a stop", v.aboveStops)
             assertEquals("用自然人憑證簽署後換上", v.button)
             assertTrue(v.enabled)
-            assertTrue(v.needsCardProof)
         }
     }
 
@@ -146,7 +144,7 @@ class FacesViewTest {
     @Test
     fun `with a permit, the day's limit is nothing to the page, choosing makes no record`() {
         val v = facesPageView(card, state(picked = "black-bear", limit = 3), now, paused = false)
-        assertEquals("用這一張", v.button)
+        assertEquals("選好了", v.button)
         assertNull(v.above)
         assertTrue(v.enabled)
     }

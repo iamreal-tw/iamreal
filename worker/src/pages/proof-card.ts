@@ -46,7 +46,7 @@ export interface PictureFace extends FaceOfAnyKind {
   readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
-  /** Whether the shade is laid between the picture and the words (SHADES). */
+  /** The face's own setting of the shade (SHADE); whether it is laid, `shaded` says. */
   readonly shade: boolean;
 }
 
@@ -63,22 +63,20 @@ export const isPicture = (face: CardFace): face is PictureFace => "sha256" in fa
 export const facePicturePath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.png`;
 
 /**
- * The shade between a face's picture and the words, for a face that has it
- * (#687, 定了的, 13): the colour of the words' opposite, most of it under the
+ * The shade between a face's picture and the words, for a face of white
+ * words that has it (#687, 定了的, 13; #881): dark, most of it under the
  * sentence and the account at the bottom left and under the two lines at the
  * top, none at the right of the middle. Two CSS gradients, of one colour
- * each (design/tokens.json, --card-shade-light and --card-shade-dark, have the same numbers; the link
+ * each (design/tokens.json, --card-shade, has the same numbers; the link
  * preview draws them, card-image.ts):
  *
  *   radial-gradient(130% 105% at 0% 100%, <colour, low[0]>, <colour, low[1]> 40%, <colour, 0> 74%)
  *   linear-gradient(180deg, <colour, top>, <colour, 0> 30%)
- *
- * `light` is under white words, `dark` under ink ones.
  */
-export const SHADES = {
-  light: { colour: "#0C0A1C", low: [0.86, 0.62], top: 0.55 },
-  dark: { colour: "#FFFFFF", low: [0.9, 0.66], top: 0.62 },
-} as const;
+export const SHADE = { colour: "#0C0A1C", low: [0.86, 0.62], top: 0.55 } as const;
+
+/** Whether a face's shade is laid: under white words only. A face of ink words has none, whatever its setting says: the white one made the picture look washed (#881). */
+export const shaded = (face: Pick<PictureFace, "ink" | "shade">): boolean => face.shade && face.ink === "light";
 
 /** Where the low shade's ellipse ends and its two stops are, and where the top one ends: the numbers of the gradients above. */
 export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], topEnds: 0.3 } as const;
@@ -213,7 +211,7 @@ const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =
 
 /** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */
 const faceLayer = (face: CardFace, lazy: boolean): Html =>
-  isPicture(face) ? html`${facePicture(facePicturePath(face.sha256), lazy)}${face.shade ? html`\n<div class="shade"></div>` : new Html("")}` : faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
+  isPicture(face) ? html`${facePicture(facePicturePath(face.sha256), lazy)}${shaded(face) ? html`\n<div class="shade"></div>` : new Html("")}` : faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
 
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
 const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;

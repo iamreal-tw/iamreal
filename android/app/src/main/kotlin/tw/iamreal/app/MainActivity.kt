@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         wiring(applicationContext).front?.paused(this)
+        model(applicationContext).facesLeft()
         super.onPause()
     }
 
@@ -277,7 +278,7 @@ class MainActivity : ComponentActivity() {
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()
         // As their last button does: a withdrawal is told above the home screen.
-        if (model.step.submitted) model.finish()
+        model.finishForReminder()
         if (model.hangFromHome) model.backFromHangFromHome()
         if (model.facesPage && model.step == Step.HOME) model.closeFaces()
     }

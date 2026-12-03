@@ -141,7 +141,7 @@ describe("the home page and /why with the list's faces", () => {
     const fan = section(page, "tally");
     const inFan = (at: string): string => new RegExp(`<div class="${at}">\n(<div class="proof-card[\\s\\S]*?)<p class="card-name">`).exec(fan)![1]!;
     assert.equal(inFan("left"), `<div class="proof-card face-picture ink-light">\n<img class="face" loading="lazy" src="/face-img/${d}.png" alt="">\n<div class="shade"></div>\n`);
-    assert.equal(inFan("front"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n<div class="shade"></div>\n`);
+    assert.equal(inFan("front"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "ink words: no shade, though the face is set to have one");
     assert.equal(inFan("right"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "island-gold is not listed: the default face, which has no shade");
     // The four cards under the fan's three have faces that are not listed: the default one.
     assert.deepEqual([...fan.matchAll(/<img class="face" loading="lazy" src="\/face-img\/([0-9a-f]{64})\.png" alt="">/g)].map((m) => m[1]), [l, l, d, l, l, l, l]);
