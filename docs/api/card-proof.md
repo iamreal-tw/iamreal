@@ -341,10 +341,11 @@ Submits one card proof: the card's whole list of accounts.
   ([`spec/scoped-id.md`](../../spec/scoped-id.md)); it does not depend on
   this response. The device uses `kinds` to tell the cardholder what was
   recorded, `account_cards` only to say whether other cards declare the
-  same account, `ordinal` only in the text it suggests for sharing the
-  link, `face_permit` only to choose a face (`card-face`), and
-  `card_image_version` only in the link it suggests for sharing,
-  as `?v=` after the card's page: the address changes whenever anything
+  same account, `ordinal` in the text it suggests for sharing the link and
+  to tell the card from another of the same short ID (`card-page`,
+  `card-image`), `face_permit` only to choose a face (`card-face`), and `card_image_version` to know whether an app has the
+  card's image (`card-image`) and in the link it suggests for sharing, as
+  `?v=` after the card's page: the address changes whenever anything
   drawn on the card does, so a platform that keeps previews by address
   fetches the preview again then; when nothing drawn changed, the address
   is the one shared before, and the preview it kept draws the same card. A wrong number or
