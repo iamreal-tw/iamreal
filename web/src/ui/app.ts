@@ -509,6 +509,17 @@ export function startApp(o: AppOptions): void {
     if (o.now && readButton) onRead(readButton);
   }
 
+  /**
+   * The card refused the PIN (at either signature): the card proof ended with
+   * nothing kept or submitted, and the screen goes back to step 2, which says
+   * so (card-proof.md, step 2, after a wrong PIN). False for any other stop.
+   */
+  function afterWrongPin(stop: Stop): boolean {
+    if (stop.code !== "card" || stop.card !== "pin_incorrect") return false;
+    read({ why: stopMessage(stop) });
+    return true;
+  }
+
   // Step 3: the PIN ------------------------------------------------------------------
 
   function pin(f: CardProofFlow, name: string): void {
@@ -556,8 +567,7 @@ export function startApp(o: AppOptions): void {
       if (flow !== f) return;
       card.release();
       const stop = stopOf(e);
-      // The card refused the PIN: the card proof ended with nothing kept. Back to step 2, which says so.
-      if (stop.code === "card" && stop.card === "pin_incorrect") return read({ why: stopMessage(stop) });
+      if (afterWrongPin(stop)) return;
       replace(working);
       back.disabled = false;
       message.show(stopMessage(stop));
@@ -990,16 +1000,16 @@ export function startApp(o: AppOptions): void {
           if (flow !== f) return;
           onProgress = null;
           const stop = stopOf(e);
-          // The card refused the PIN at the second signature: as at the first, back to step 2. Nothing was submitted.
-          if (stop.code === "card" && stop.card === "pin_incorrect") return read({ why: stopMessage(stop) });
+          // At the second signature as at the first. Nothing was submitted.
+          if (afterWrongPin(stop)) return;
           const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
           const at = firstNotDone(states);
-          const m = stopMessage(stopOf(e), f.phase === "submit_failed");
+          const m = stopMessage(stop, f.phase === "submit_failed");
           list.render(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.
-          const kinds = progressButtons(f.phase, stopOf(e));
+          const kinds = progressButtons(f.phase, stop);
           replace(
             buttons,
             kinds.includes("back") ? secondary(c.back, () => confirmScreen(f, cq, back)) : null,

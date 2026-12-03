@@ -2844,6 +2844,23 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
     screenshots: "other-cards",
   });
 });
+await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {
+  component.card = other.spec();
+  await toAccounts();
+  await page.clickButton(A.refresh);
+  await waitConfirm();
+  const records = await recordCount();
+  // The card in the reader now takes another PIN (as a card changed between the two signatures): it refuses the one the page kept.
+  component.card = { ...other.spec(), pin: "999999" };
+  await page.clickButton(C.confirm.button_refresh);
+  await waitStep("read", "the second signature, wrong PIN: back to step 2");
+  const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
+  check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `the second signature, wrong PIN: "${m}"`);
+  check(await pinGone(), "the second signature, wrong PIN: the PIN is nowhere");
+  check(!(await readListShown()) && (await buttons()).some((b) => b.text === C.read.read_card && !b.disabled), "the second signature, wrong PIN: step 2 as before the card is read");
+  check((await recordCount()) === records, "the second signature, wrong PIN: no record was written");
+  component.card = other.spec();
+});
 await tryStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
   component.card = other.spec();
   await toAccounts();
