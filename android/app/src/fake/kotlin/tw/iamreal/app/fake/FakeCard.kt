@@ -107,10 +107,24 @@ internal class FakeCard(private val side: TestSide) : Card {
             }
 
             override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+                verify(pin)
+                return signVerified(message)
+            }
+
+            override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                verify(pin)
+                val one = signVerified(first)
+                return one to signVerified(second)
+            }
+
+            private fun verify(pin: ByteArray) {
                 side.get("/__test/pin")
                 if (leaves == "pin") throw CardException(CardException.Reason.PIN_MAYBE_SENT)
                 if (!pin.contentEquals(card.getString("pin").toByteArray())) throw CardException(CardException.Reason.PIN_INCORRECT)
                 pinAccepted = true
+            }
+
+            private fun signVerified(message: ByteArray): ByteArray {
                 Thread.sleep(pause)
                 if (leaves == "signing") throw CardException(CardException.Reason.DROPPED)
                 val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(decode.decode(card.getString("key"))))
