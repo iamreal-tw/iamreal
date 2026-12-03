@@ -265,6 +265,12 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。拉取請求的檢查（`.github/workflows/checks-ios.yml`）沒有跑這一段。
 
+**這套測試什麼時候跑**（#837）。它不在每個 PR 合併之前跑。合併之後，維護者的電腦每小時在最新的 `main` 上跑它和 Android 的那一套（`android/test/card-proof.ts`），把結果寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（下面「上傳到 TestFlight」）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../.github/full-flow/README.md)。
+
+```
+gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'
+```
+
 ### 模擬器的函式庫認測試金鑰
 
 假卡片的憑證是測試金鑰簽的，app 的 session（`idc_session_open`）只認內政部的金鑰，第一步就不收。所以 `build-core.sh simulator` 多編一份測試用的函式庫：`device-core/` 開了 cargo feature `test-issuers`，多一個函式 `idc_testing_session_open`，開一個改認呼叫的人給的發證金鑰的 session。這個 feature 只多這一個函式；核心自己的測試用的 `testing`（會把 Poseidon2、建樹開出來）這裡不開。那一份編在自己的目錄 `device-core/target/test-issuers/`。
@@ -302,7 +308,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 ### 截圖
 
-`Tests/ScreensTests.swift` 拍的截圖，檔名就是 `design/screens/` 裡 app 共用的那幾張（主畫面的 `app-home-intro-phone.png`、`app-home-phone.png`、`app-home-stale-phone.png`；過卡的 `card-proof-app-3-pin-phone.png`、`-4-accounts`、`-5-confirm`、`-5-progress`、`-6-hang`、`app-splash-phone.png`；提醒的 `app-reminder-2-schedule-phone.png`、`-4-from-notification`、`app-settings-phone.png`。`app-reminder-3-notification-phone.png` 是系統的通知的示意，不拍）。`design/screens/` 放的是哪一個 app 的，寫在那裡的 README「版本」；要換成 iPhone 的，跑過 `xcodebuild test` 之後從 `web/test-output/app/screens-ios/` 把同名的檔複製過去，版本改成「實作版（iOS）」。已經宣告帳號的卡片的第 4、5 步也拍（`card-proof-app-4-accounts-existing-phone.png`、`-4-accounts-switch`、`-4-accounts-withdraw`、`-5-confirm-refresh`、`-5-confirm-switch`、`-5-confirm-withdraw`），`design/screens/` 沒有同名的，只留在輸出的目錄。示範另外畫幾個時間點（按下「複製連結」、四個 Threads 的示意畫面各自被按的那一刻、貼上、最後一格，和帳號有 30 個字時的三張）到 `web/test-output/app/screens-ios/demo/`，第 2 步的示範也畫（手機、卡片進來、貼好、紅圈、離開、停住）；`xcodebuild test` 前面加 `TEST_RUNNER_IAMREAL_DEMO_FRAMES=hang` 或 `=sense` 時那一段改成每十五分之一秒一格，可以接成影片。讀取卡片的那一張只有 iPhone 的，檔名是 `card-proof-app-2-read-iphone-phone.png`，`design/screens/` 放的是這裡拍的（#174）。感應中的那一張（`card-proof-app-2-reading-iphone-phone.png`）蓋著系統的面板，這裡拍不到，留著定稿。
+`Tests/ScreensTests.swift` 拍的截圖，檔名就是 `design/screens/` 裡 app 共用的那幾張（主畫面的 `app-home-intro-phone.png`、`app-home-phone.png`、`app-home-stale-phone.png`；過卡的 `card-proof-app-3-pin-phone.png`、`-4-accounts`、`-5-confirm`、`-5-progress`、`-6-hang`、`app-splash-phone.png`；提醒的 `app-reminder-2-schedule-phone.png`、`-4-from-notification`、`app-settings-phone.png`。`app-reminder-3-notification-phone.png` 是系統的通知的示意，不拍）。`design/screens/` 的每一張是哪一個 app 的，寫在那裡的 README「版本」。「實作版（iOS）」的不在版控裡：GitHub Actions 把 `web/test-output/app/screens-ios/` 整個放成 artifact `screens-ios`；在自己的電腦上，`pnpm screens ios`（在 `web/`）跑這個測試，再把那幾張複製過去。已經宣告帳號的卡片的第 4、5 步也拍（`card-proof-app-4-accounts-existing-phone.png`、`-4-accounts-switch`、`-4-accounts-withdraw`、`-5-confirm-refresh`、`-5-confirm-switch`、`-5-confirm-withdraw`），`design/screens/` 沒有同名的，只留在輸出的目錄。示範另外畫幾個時間點（按下「複製連結」、四個 Threads 的示意畫面各自被按的那一刻、貼上、最後一格，和帳號有 30 個字時的三張）到 `web/test-output/app/screens-ios/demo/`，第 2 步的示範也畫（手機、卡片進來、貼好、紅圈、離開、停住）；`xcodebuild test` 前面加 `TEST_RUNNER_IAMREAL_DEMO_FRAMES=hang` 或 `=sense` 時那一段改成每十五分之一秒一格，可以接成影片。讀取卡片的那一張只有 iPhone 的，檔名是 `card-proof-app-2-read-iphone-phone.png`，用的是這裡拍的（#174）。感應中的那一張（`card-proof-app-2-reading-iphone-phone.png`）蓋著系統的面板，這裡拍不到，留著定稿。
 
 ## privacy manifest（`App/PrivacyInfo.xcprivacy`）
 
@@ -412,6 +418,8 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 ```
 
 測試 app 建最新的 `main`；正式 app 建給的提交，那個提交要先上傳過測試 app，否則第一個工作 `tested` 在建置之前就停（「發正式版」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../.github/README.md#正式-app-只建上傳過測試-app-的提交641)）。
+
+兩個工作流程都只上傳 commit status `full-flow` 是成功的提交（兩個 app 的完整過卡流程在那個提交上通過，#837）：測試 app 的第一個工作 `full-flow` 檢查觸發時 `main` 最新的提交，正式 app 的 `tested` 檢查給的提交；不是成功的就在建置之前停下，訊息寫出原因（[`.github/README.md`「上傳的提交要有 `full-flow`」](../.github/README.md#上傳的提交要有-full-flow837)）。`main` 剛合併了 PR 時，最新的提交要等合併後的測試跑完才能上傳。
 
 合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程用同一個 environment `app-test`、同一把金鑰。`build` 除了取出的提交（正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`），只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼）；`upload` 只差在描述檔和核對的識別碼；正式 app 在它們前面多一個 `tested`（下面「發正式版」）。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
 

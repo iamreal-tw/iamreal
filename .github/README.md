@@ -1,21 +1,21 @@
 # .github/：GitHub Actions 的工作流程
 
-**這個目錄讓人檢查的事：PR 的檢查拿不到任何權杖，部署測試網站的權杖只在上傳的那一步（後端和設計師後台各一把、各在自己的工作流程），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
+**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（能寫的只有三個工作，都不跑 PR 的程式：在 PR 上留截圖連結的兩個只能寫 PR，重跑 iOS 檢查的一個只能寫 Actions），部署測試網站的權杖只在上傳的那一步（後端和設計師後台各一把、各在自己的工作流程），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
 
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
 | [`workflows/checks.yml`](workflows/checks.yml) | 每個 PR（`pull_request`），和合併佇列裡的每一組（`merge_group`） | `CONTRIBUTING.md`「完成的定義」的 Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 階段跑哪幾個的 `changes`（下面「必要檢查在 PR 階段照路徑跳過」）。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
-| [`workflows/checks-browser.yml`](workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`：`browser` 一個工作。只能讀，不引用任何 secret |
-| [`workflows/checks-ios.yml`](workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、app 包進去或測試讀的檔、`cache.yml`，或這個工作流程檔自己時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 在 macOS 上編 `device-core/` 給模擬器、建置 `ios/` 的 app、在模擬器上跑它的測試：`ios` 一個工作（`ios/README.md`）。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
-| [`workflows/rerun-ios.yml`](workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios`、把它取消時，自動重跑一次：`rerun` 一個工作（下面「iOS 的檢查沒分到機器時自動重跑一次」）。只有它的 `GITHUB_TOKEN` 能寫（那個工作的 `actions: write`）；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
+| [`workflows/checks-browser.yml`](workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖（`pnpm screens web`）：`browser` 一個工作，只能讀。`comment-web` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret |
+| [`workflows/checks-ios.yml`](workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、app 包進去或測試讀的檔、`cache.yml`，或這個工作流程檔自己時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | 在 macOS 上編 `device-core/` 給模擬器、建置 `ios/` 的 app、在模擬器上跑它的測試，留下測試拍的截圖：`ios` 一個工作（`ios/README.md`），只能讀。`comment-ios` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
+| [`workflows/rerun-ios.yml`](workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios`、把它取消時，自動重跑一次：`rerun` 一個工作（下面「iOS 的檢查沒分到機器時自動重跑一次」）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 從 `circuits/` 重編兩份電路和驗證金鑰，和 `web/circuits/`、`verifier/vk/` 逐位元組比對；`nargo test`；`circuits/` 的 JavaScript 測試，含和 circom 電路的逐案比對：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
 | [`workflows/pr-description.yml`](workflows/pr-description.yml) | PR 開啟、說明被編輯、重新開啟，和每次推送（`pull_request` 的 `opened`、`edited`、`reopened`、`synchronize`）；不在合併佇列裡跑 | PR 的說明裡沒有 `Closes #N`、`Fixes #N`、`Resolves #N`、`Refs #N` 任何一個時失敗，說明要補什麼（#826）：`ticket` 一個工作。只讀說明，不取出程式庫、不跑 PR 的程式；說明用 env 交給指令，不寫進指令裡。不是 `main` 要求的必要檢查（ruleset 由維護者設）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/deploy-test.yml`](workflows/deploy-test.yml) | 推到 `main` | 建置過卡的頁面、打包 Worker、檢查兩者，再把它們上傳到測試網站。碰不到快取（`cache-mode: none`） |
 | [`workflows/deploy-studio-test.yml`](workflows/deploy-studio-test.yml) | 推到 `main` | 打包設計師後台的 Worker（`studio/`）、檢查它，再上傳到測試網站的設計師後台：`build`、`deploy` 兩個工作，和 `deploy-test.yml` 同一種分法。權杖是它自己的一把（`CLOUDFLARE_API_TOKEN_STUDIO_TEST`），只在上傳的那一步，程式庫還沒有這一把時那一步不上傳、留一行提示；後端的權杖不在這裡，這一把也不在 `deploy-test.yml`（`studio/README.md`「部署」）。碰不到快取（`cache-mode: none`） |
-| [`workflows/upload-android.yml`](workflows/upload-android.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，要給一個提交 | 建置 Android 的正式 app（`tw.iamreal.app`）、用上傳金鑰簽章，傳到它在 Google Play 的內部測試：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app，`build` 建那個提交（下面「上傳 Android 的 app」「正式 app 只建上傳過測試 app 的提交」）。金鑰只在 `upload`，它在 environment `app-test` 裡；碰不到快取（`cache-mode: none`） |
-| [`workflows/upload-android-test.yml`](workflows/upload-android-test.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，不收輸入 | 同上，傳的是 Android 的測試 app（`tw.iamreal.app.test`），建最新的 `main`，沒有 `tested`（下面「上傳 Android 的 app」） |
-| [`workflows/upload-ios.yml`](workflows/upload-ios.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，要給一個提交 | 建置 iPhone 的正式 app（`tw.iamreal.app`，ADR-0040）、檢查它，再簽章、上傳到 App Store Connect（TestFlight）：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app，`build` 建那個提交（下面「正式 app 只建上傳過測試 app 的提交」）。`build` 沒有金鑰；`upload` 在 environment `app-test`，不取出程式庫、不跑程式庫的腳本；發布憑證和描述檔只在用到它們的兩步，App Store Connect 的 API 金鑰只在最後一步（[`ios/README.md`「上傳到 TestFlight」](../ios/README.md#上傳到-testflight)）。碰不到快取（`cache-mode: none`） |
-| [`workflows/upload-ios-test.yml`](workflows/upload-ios-test.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，不收輸入 | 和 `upload-ios.yml` 相同的 `build`、`upload` 兩個工作，建最新的 `main`，沒有 `tested`；建置、上傳的是 iPhone 的測試 app（`tw.iamreal.app.test`，ADR-0040）：`ios/archive.sh --test-app`，build 號碼是這個工作流程的執行編號加 1,000,000。分成兩個工作流程，是因為執行編號各自數，兩個 app 的號碼不會交錯（[`ios/README.md`「版本和 build」](../ios/README.md#版本和-build)）。用同一個 environment `app-test`、同一組金鑰和同一張發布憑證，描述檔是自己的。碰不到快取（`cache-mode: none`） |
+| [`workflows/upload-android.yml`](workflows/upload-android.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，要給一個提交 | 建置 Android 的正式 app（`tw.iamreal.app`）、用上傳金鑰簽章，傳到它在 Google Play 的內部測試：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app、`full-flow` 是成功的，`build` 建那個提交（下面「上傳 Android 的 app」「正式 app 只建上傳過測試 app 的提交」「上傳的提交要有 `full-flow`」）。金鑰只在 `upload`，它在 environment `app-test` 裡；碰不到快取（`cache-mode: none`） |
+| [`workflows/upload-android-test.yml`](workflows/upload-android-test.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，不收輸入 | 同上，傳的是 Android 的測試 app（`tw.iamreal.app.test`），建最新的 `main`；沒有 `tested`，第一個工作是 `full-flow`：那個提交的 `full-flow` 不是成功的就停（下面「上傳 Android 的 app」「上傳的提交要有 `full-flow`」） |
+| [`workflows/upload-ios.yml`](workflows/upload-ios.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，要給一個提交 | 建置 iPhone 的正式 app（`tw.iamreal.app`，ADR-0040）、檢查它，再簽章、上傳到 App Store Connect（TestFlight）：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app、`full-flow` 是成功的，`build` 建那個提交（下面「正式 app 只建上傳過測試 app 的提交」「上傳的提交要有 `full-flow`」）。`build` 沒有金鑰；`upload` 在 environment `app-test`，不取出程式庫、不跑程式庫的腳本；發布憑證和描述檔只在用到它們的兩步，App Store Connect 的 API 金鑰只在最後一步（[`ios/README.md`「上傳到 TestFlight」](../ios/README.md#上傳到-testflight)）。碰不到快取（`cache-mode: none`） |
+| [`workflows/upload-ios-test.yml`](workflows/upload-ios-test.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，不收輸入 | 和 `upload-ios.yml` 相同的 `build`、`upload` 兩個工作，建最新的 `main`；沒有 `tested`，第一個工作是 `full-flow`：那個提交的 `full-flow` 不是成功的就停（下面「上傳的提交要有 `full-flow`」）；建置、上傳的是 iPhone 的測試 app（`tw.iamreal.app.test`，ADR-0040）：`ios/archive.sh --test-app`，build 號碼是這個工作流程的執行編號加 1,000,000。分成兩個工作流程，是因為執行編號各自數，兩個 app 的號碼不會交錯（[`ios/README.md`「版本和 build」](../ios/README.md#版本和-build)）。用同一個 environment `app-test`、同一組金鑰和同一張發布憑證，描述檔是自己的。碰不到快取（`cache-mode: none`） |
 | [`workflows/cache.yml`](workflows/cache.yml) | 推到 `main` | 編譯 `device-core/`、建置 `android/`，在 macOS 上編 `device-core/` 給模擬器和 iPhone，把 cargo 的 registry、`device-core/target/`、Gradle 的依賴和 wrapper 存成快取，給 `checks.yml` 的 `device-core`、`android` 和 `checks-ios.yml` 的 `ios` 還原：`cache-device-core`、`cache-android`、`cache-ios` 三個工作。不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）；唯一能存快取的工作流程（`cache-mode: write`） |
 | [`workflows/reverify.yml`](workflows/reverify.yml) | 每天台灣時間 00:30（排程，`schedule`），和手動觸發（`workflow_dispatch`） | 維護者每天的獨立驗證（ADR-0025）：用 Go 的 `iamreal-verify` 和原生的 `bb`，讀公開的網址，把測試的證明紀錄從第 1 筆整份獨立驗證：`test` 一個工作；正式的那一份 `production` 寫好了、還不跑（下面「每天的獨立驗證」）。不引用任何 secret，`GITHUB_TOKEN` 只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/watch-test.yml`](workflows/watch-test.yml) | 每小時一次（`schedule`，每小時的第 17 分），和維護者手動觸發（`workflow_dispatch`） | 從 Cloudflare 以外檢查測試網站公開的結果，有一項不對工作就失敗，GitHub 寄通知信（[從外面定時檢查](#從外面定時檢查53)）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
@@ -44,6 +44,14 @@
 一個限制：
 
 - **被 `paths` 濾掉的工作流程不會回報檢查。** 它的檢查停在「Pending」，要求它通過的 PR 不能合併（同一節）。`main` 的 ruleset 要求的必要檢查是 `checks.yml` 的 `go`、`typescript`、`device-core`、`android`（`android` 和合併佇列一起加進 ruleset）；要把 `browser` 也設成必要的，`checks-browser.yml` 不能直接列進去，要照四個必要檢查的做法（同一個工作流程裡一個判斷的工作加 `if`，讓它每次都回報；見「必要檢查在 PR 階段照路徑跳過」），也要讓它在合併佇列裡跑（下一節）。
+
+**截圖**（#859）。`design/screens/` 裡由 GitHub Actions 拍得到的圖不在版控裡（`design/screens/README.md`「哪些圖在版控裡」）：
+
+- `browser` 跑完測試之後跑 `pnpm screens web --last-run`，網站的截圖放成 artifact `screens-web`；`ios` 的測試拍的放成 `screens-ios`。網站的少拍一張，`browser` 就失敗。runner 沒有中文字體，所以 `browser` 先裝 `fonts-noto-cjk`
+- 合併之後在 `main` 上再跑一次，放的是 `main` 現在的樣子。這一次不取消正在跑的，排隊的只留最新的一個。它也是這兩套測試唯一在合併之後跑的一次：合併佇列不跑它們
+- `comment-web`、`comment-ios` 在 PR 上各留一則留言，連到那次執行的 artifact；之後的推送改同一則。檢查沒過就不留，已經有的那一則還是前一次的（寫著是哪一個提交）。這兩個工作是 PR 的檢查裡僅有的、權杖能寫的：只有 `pull-requests: write`，不取出程式庫、不用任何 action、不拿前一個工作的輸出，只有一行寫在工作流程檔裡的 `gh api`。fork 來的 PR 權杖本來就只能讀，所以不跑；截圖在那次執行的頁面上
+- 沒有讓機器人開 PR 把截圖寫回 `main`：那要有 `contents: write` 的權杖，也要打開「Allow GitHub Actions to create and approve pull requests」
+- `worker/test/workflows.ts` 逐字寫著 artifact 的名稱和目錄、留言的整個工作；`worker/test/screens-comment.test.ts` 跑那一行 `gh api`（`gh` 換成假的）
 
 **`checks-ios.yml`：runner、Xcode、模擬器的來源。** 這三個值寫死在工作流程檔和 `worker/test/workflows.ts`，來源是 GitHub 的 [actions/runner-images](https://github.com/actions/runner-images)（2026-12-03 讀）：
 
@@ -252,17 +260,17 @@ GitHub 沒有 macOS 的機器給一個工作時，等約 15 分鐘就把它取�
 - **為什麼。** 2026-11-30 到 12-02，`checks-ios.yml` 的 182 次嘗試裡有 9 次這樣結束，出在 8 個執行；其中 7 個重跑一次就過，1 個重跑了兩次（run 46907508236）。那些時間這個程式庫同時在跑的 macOS 工作最多 4 個，沒有到免費方案的上限 5 個（[Job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners)）。runner-images 的協作者說是 macOS 機器的容量不夠，不是映像的問題，在 `macos-15`、`macos-26` 上都看過，還沒有修好的時間（[2026-11-20 的回覆](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)）；同一個 issue 裡也有人回報 `xcode-27`。從這些判斷，換映像不會比較好。等多久由 GitHub 決定，我們沒有找到可以設的地方；協作者說這個取消和 `timeout-minutes` 無關（[2026-11-12 的回覆](https://github.com/actions/runner-images/issues/15291#issuecomment-6828064085)）。
 - **重跑哪些。** [`rerun-ios.sh`](workflows/rerun-ios.sh) 向 GitHub 的 API 查，三項都成立才重跑：
   1. 是 PR 的 `checks-ios.yml`、第一次嘗試，執行的結果是 `failure`。被新的推送取代或有人按取消的，結果是 `cancelled`，不重跑
-  2. 它的工作都是 `cancelled`，而且沒有上過任何 runner（`runner_id` 是 0）。測試失敗、跑到一半被取消的都上過 runner，不重跑
+  2. 它的工作沒有一個上過 runner（`runner_id` 是 0 或空的）：至少一個是 `cancelled`，其他的是 `cancelled` 或 `skipped`。`ios` 沒有跑，等它的 `comment-ios` 就跳過。測試失敗、跑到一半被取消的都上過 runner，不重跑
   3. 同一個分支沒有更新的執行。同一個 PR 的執行在同一個 `concurrency` 組，重跑舊的會把新的取消。API 回的執行不一定有 PR 的編號，所以用分支判斷：同一個分支開兩個 PR 時會少重跑一次。查完到重跑之間的幾秒有新的推送，查不到，新的那次可能被取消，要人工重跑
 - **只重跑一次。** 第二次嘗試（`run_attempt` 是 2）不再重跑，工作的 `if` 和腳本各擋一次。第二次也沒分到機器時，照舊人工重跑：回覆裡也說重跑不一定有用，一直重跑只會一直排隊。
 - **為什麼可以讓它的 `GITHUB_TOKEN` 能寫。** 重跑的 API 要 `actions: write`（[Re-run a workflow](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-workflow)）。同一個權限還能核准、取消、刪除執行，刪快取和 artifact，觸發手動的工作流程（[權限對照表](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-actions)），所以重點是拿著它的只有 `main` 上的程式：
-  - PR 的檢查照舊只能讀。能寫的 `GITHUB_TOKEN` 在另一個工作流程，只給 `rerun` 這一個工作；整個工作流程的 `permissions` 仍然是 `contents: read`
+  - PR 的檢查拿不到 `actions: write`：跑 PR 的程式的工作照舊只能讀，留截圖連結的兩個只能寫 PR。這個權限在另一個工作流程，只給 `rerun` 這一個工作；整個工作流程的 `permissions` 仍然是 `contents: read`
   - `workflow_run` 用的是 `main` 上的工作流程檔，取出的也是 `main` 的提交（`GITHUB_SHA` 是「Last commit on default branch」，[workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)）。PR 改了 `rerun-ios.yml` 或腳本，合併之前不會生效
   - GitHub 對 `workflow_run` 的警告是不要在裡面跑不信任的程式。這裡不取出 PR 的程式，不下載那次執行的 artifact，碰不到快取，不引用任何 secret
   - 從事件只拿執行的編號（一個數字），用 env 交給腳本；分支名稱是開 PR 的人取的，只在 `jq` 裡比對，不印出來，也不放進指令或網址
   - 開 PR 的人最多能讓自己的 iOS 檢查多跑一次
   - `worker/test/workflows.ts` 寫死這個工作的每一行；取出 PR 的程式、多給權限、多一個步驟、拿掉次數的上限、換觸發的方式，測試都會失敗
-- **不管的。** `cache.yml` 的 `cache-ios` 沒分到機器時，那次推送如果換了快取的鍵，之後的 PR 的 `ios` 就從頭編，到下一次推到 `main` 存好為止；兩個上傳的工作流程是人手動觸發的，由觸發的人重跑。
+- **不管的。** 合併後在 `main` 上跑的和手動觸發的 `checks-ios.yml` 沒分到機器時不重跑，要新的截圖就人工重跑；`cache.yml` 的 `cache-ios` 沒分到機器時，那次推送如果換了快取的鍵，之後的 PR 的 `ios` 就從頭編，到下一次推到 `main` 存好為止；兩個上傳的工作流程是人手動觸發的，由觸發的人重跑。
 - **第一次要在 `main` 上看。** `workflow_run` 只有工作流程檔在預設分支上才會觸發（同一頁），所以加它的 PR 上跑不到。平常 `checks-ios.yml` 每次結束，Actions 的清單會多一筆 `rerun-ios`，大多是跳過的。
 
 ## 上傳 Android 的 app（#175）
@@ -329,6 +337,26 @@ GitHub 沒有 macOS 的機器給一個工作時，等約 15 分鐘就把它取�
 - **工作流程的步驟用的是 `main` 最新的版本。** 建的是給的提交，但工作流程檔、`upload` 取出的腳本（Android 的 `android-sign.sh`、`play-upload.sh`）取自觸發時的 `main`。兩次上傳之間改了建置的步驟（例如 SDK 的版本、`archive.sh` 的參數），舊的提交可能用新的步驟建不起來；這時候在新的 `main` 上重新上傳測試 app、測過，再用那個提交上傳正式 app。
 - **`worker/test/workflows.ts` 擋下的改動**：正式 app 的上傳沒給提交也能觸發、多收別的輸入；測試 app 的上傳收輸入；`build` 不等 `tested`、取出的不是 `tested` 交下來的提交（包括直接用輸入）；輸入寫進指令的文字裡；`tested` 查的是別的工作流程、權杖能寫、失敗了還往下跑。腳本的測試在 `worker/test/tested-commit.test.ts`（「在本機檢查」）。
 - **合併後才驗得到的**：維護者在同一個提交上先觸發 `upload-android-test.yml`、`upload-ios-test.yml`，再用那個提交觸發 `upload-android.yml`、`upload-ios.yml`，各一次：`tested` 通過，`build` 建的是那個提交。也各試一次沒上傳過測試 app 的提交，在 `tested` 停下、訊息是第 2 項。兩個測試 app 的上傳工作流程 2026-11-30 第一次成功，都在 `fbe2daa0` 上；正式 app 可以從那個提交上傳，也可以從之後又上傳過測試 app 的提交上傳。GitHub 的 API 對這個權杖的回答，只有在 GitHub 上看得到。
+
+## 上傳的提交要有 `full-flow`（#837）
+
+兩個 app 的完整過卡流程（`android/test/card-proof.ts`、iOS 的 `CardProofTests`）需要模擬器，拉取請求的檢查不跑。維護者的電腦在合併之後跑這兩套測試，把結果寫成 `main` 那個提交的 commit status `full-flow`（[`full-flow/README.md`](full-flow/README.md)：腳本、怎麼安裝和停用、怎麼看結果）。四個上傳的工作流程在建置之前跑 [`workflows/full-flow-commit.sh`](workflows/full-flow-commit.sh)，檢查要上傳的提交：
+
+- **測試 app**（`upload-android-test.yml`、`upload-ios-test.yml`）：第一個工作 `full-flow` 檢查這次執行的提交（`GITHUB_SHA`，觸發時 `main` 最新的提交，也就是 `build` 取出的那一個）；`build` 等它通過才跑
+- **正式 app**（`upload-android.yml`、`upload-ios.yml`）：`tested` 的 `tested-commit.sh` 通過之後，下一步檢查它交出來的那個提交
+
+腳本用 GitHub 的 API 讀那個提交的 commit status（[List commit statuses for a reference](https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference)），取 `full-flow` 最新的一筆（`id` 最大的）。下面兩種情況都會停，`build` 和 `upload` 不會跑：
+
+1. 那個提交沒有 `full-flow`：訊息是「… has no full-flow status」。這個提交還沒有跑過這兩套測試；等排程跑完，或手動跑一次（`full-flow/README.md`「怎麼手動跑」）
+2. 最新的一筆不是 `success`：訊息是「full-flow is failure on …, not success」（或 `error`、`pending`）。從通過的提交上傳
+
+給腳本的不是完整的提交編號、GitHub 的 API 不回答、回答不是一份 status 的清單時，腳本也會停下，各有自己的訊息。
+
+- **測試 app 的上傳要等 `main` 最新的提交跑完測試。** 測試 app 建的是觸發時 `main` 最新的提交。排程每小時跑一次，兩套測試跑一輪約 35 分鐘（2026-12-02 在維護者的電腦上量的，建置的快取都在）；`main` 剛合併了 PR 時，最新的提交還沒有 `full-flow`，上傳會在第一個工作停下。等那個提交的測試跑完再觸發，或手動跑一次
+- **檢查的工作能取得什麼。** 這個工作沒有 secret。權杖能讀程式和 commit status（`permissions` 的 `contents: read`、`statuses: read`；正式 app 的 `tested` 另有 `actions: read`），經由管線交給 `curl`，不出現在命令列。status 的內容是寫它的人給的：錯誤訊息只印 GitHub 定義的四種 `state`，不印它的說明和連結
+- **這個檢查防什麼。** 防的是把沒有跑過完整流程、或跑了沒有通過的提交上傳給測試者。commit status 是有這個程式庫寫入權限的帳號寫的；有寫入權限的人自己寫一筆 `success`，這個檢查擋不住
+- **`worker/test/workflows.ts` 擋下的改動**：測試 app 的 `build` 不等 `full-flow`、沒有 `full-flow` 這個工作；正式 app 的 `tested` 少了檢查的那一步、檢查的是輸入而不是前一步交出來的提交；檢查失敗了還往下跑；檢查的工作的權杖能寫 commit status。腳本的測試在 `worker/test/full-flow-commit.test.ts`（「在本機檢查」）
+- **合併後才驗得到的事項**：GitHub 的 API 對這個權杖的回答。四個工作流程各在一個 `full-flow` 成功的提交上觸發一次，再在一個沒有 `full-flow` 的提交上觸發一次，確認工作流程停在第一個工作
 
 ## 每天的獨立驗證（#421）
 
@@ -473,6 +501,8 @@ node --experimental-strip-types --test test/workflows.test.ts
 `tested-commit.sh` 的測試在 `worker/test/tested-commit.test.ts`：在測試當場建的 git 程式庫裡（`main` 兩個提交，另一個分支一個），`curl` 換成一個照 GitHub 的 API 回答的替身，核對 `main` 上測過的提交交出完整的編號（給開頭 7 個字元也是）、問的是那個平台的測試 app 的執行和那個提交、權杖不在命令列；不在 `main` 的歷史裡、測試 app 沒有成功跑過（包括 API 沒照條件篩、回了別的提交、失敗的、別的分支的）時各自停下、印出自己的訊息；不像提交編號的不問 git 和 GitHub；GitHub 不回答時停下、印出它的回答。
 
 `rerun-ios.sh` 的測試在 `worker/test/rerun-ios.test.ts`：`curl` 換成一個照 GitHub 的 API 回答的替身，核對沒分到機器的執行重跑一次；重跑過的、被取代的、上過 runner 的、別的工作流程的、同一個分支有更新執行的不重跑；GitHub 不回答或回別的東西時失敗、不重跑；權杖不在命令列。
+
+`full-flow-commit.sh` 的測試在 `worker/test/full-flow-commit.test.ts`：`curl` 換成一個照 GitHub 的 API 回答的替身，核對最新一筆 `full-flow` 是 `success` 時通過（不管它在回答裡的順序，別的 context 不算）、問的是那個提交、權杖不在命令列；沒有 `full-flow`、最新一筆是 `failure`、`error`、`pending` 時各自停下、印出自己的訊息；status 帶的字串不會變成工作流程指令；不是完整的提交編號時不問 GitHub；GitHub 不回答時停下、印出它的回答。合併後跑測試、寫 status 的腳本 `full-flow/full-flow.ts` 的測試在 `worker/test/full-flow.test.ts`（[`full-flow/README.md`「測試」](full-flow/README.md#測試)）。
 
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑；快取已還原時先加 `--offline` 跑一次、離線拿不到時改成連網路、離線的其他失敗馬上結束。
 

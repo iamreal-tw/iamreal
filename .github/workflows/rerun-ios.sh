@@ -11,8 +11,10 @@
 # 1. the run is of checks-ios.yml, for a pull request, at its first attempt,
 #    and ended as a failure. One that a newer push replaced, or that somebody
 #    cancelled, ends as cancelled;
-# 2. every job of it was cancelled and was on no runner (runner_id 0). A job
-#    that failed was on one;
+# 2. no job of it was on a runner (runner_id 0, or null for a skipped one):
+#    at least one was cancelled, and the others were cancelled or skipped, as
+#    comment-ios is when ios, which it needs, did not run. A job that failed
+#    was on one;
 # 3. no newer run of checks-ios.yml is there for the same branch of the same
 #    repository. The runs of one pull request are in one concurrency group,
 #    and the older one, run again, would cancel the newer. The branch stands
@@ -67,8 +69,8 @@ first=$(printf '%s' "$run" | jq --raw-output 'if .id == null then error("no run"
 
 # 2. Its jobs.
 jobs=$(read_api "$actions/runs/$id/attempts/1/jobs?per_page=100") || stop "could not read the jobs of run $id from GitHub"
-untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | length > 0 and all(.[]; .conclusion == "cancelled" and .runner_id == 0)') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
-[ "$untaken" = true ] || leave "a runner took a job of run $id"
+untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | any(.[]; .conclusion == "cancelled") and all(.[]; (.conclusion == "cancelled" or .conclusion == "skipped") and (.runner_id // 0) == 0)') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
+[ "$untaken" = true ] || leave "run $id has a job a runner took, or none that was cancelled"
 
 # 3. No newer run in the same concurrency group.
 runs=$(read_api "$actions/workflows/checks-ios.yml/runs?event=pull_request&per_page=100") || stop "could not read the runs of checks-ios.yml from GitHub"

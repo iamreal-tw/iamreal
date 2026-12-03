@@ -14,7 +14,7 @@ import kotlin.concurrent.thread
  * What the screens say when the server answers `paused` (docs/api/card-proof.md; #394): its own sentence (stops.paused), and
  * only a new card proof, not the same request again. Against a fake back end on this computer that answers `challenges` and
  * `records` with `503` `paused`, as the Worker does while card proofs are stopped. The sentences are read from
- * design/copy/card-proof.json; step 1's (before.paused) is drawn by the screen, in place of common.next.
+ * design/copy/card-proof.json; the home screen's (before.paused) is drawn by the screen, in place of its button.
  */
 class PausedViewTest {
     private val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())

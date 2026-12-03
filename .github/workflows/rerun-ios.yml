@@ -3,12 +3,13 @@
 # step (#869; .github/README.md). rerun-ios.sh says what is run again and what
 # is not.
 #
-# This is the one workflow whose GITHUB_TOKEN can write: the API of a re-run
-# needs `actions: write`, which can also approve, cancel and delete runs,
-# delete caches and artifacts, and start the workflows that are started by
-# hand. The checks of a pull request keep a
-# token that can only read; the write is here, apart from them, and only in
-# the one job. It is safe because nothing of a pull request runs here:
+# This is the one workflow whose GITHUB_TOKEN can write to Actions: the API of
+# a re-run needs `actions: write`, which can also approve, cancel and delete
+# runs, delete caches and artifacts, and start the workflows that are started
+# by hand. No check of a pull request has it: the jobs that run its code can
+# only read, and the two that comment can write to pull requests alone. The
+# write is here, apart from them, and only in the one job. It is safe because
+# nothing of a pull request runs here:
 # - workflow_run takes this file from main, and the checkout below, which
 #   names no ref, takes main's commit: never the pull request's code;
 # - it downloads no artifact of the run before and touches no cache;

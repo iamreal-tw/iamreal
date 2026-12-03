@@ -300,7 +300,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 
 本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
 
-每一頁的截圖寫在 `web/test-output/worker-studio/screens/`；`design/screens/studio-*.png` 是從那裡複製的，頁面上方的網域因此是 `127.0.0.1`。
+每一頁的截圖寫在 `web/test-output/worker-studio/screens/`；`pnpm screens studio`（在 `web/`）把它們複製成 `design/screens/studio-*.png`，頁面上方的網域因此是 `127.0.0.1`。
 
 ## 部署
 

@@ -35,6 +35,7 @@ import {
   DEVICE_CORE_CACHES,
   DEVICE_CORE_SOURCES,
   EVERY_CHECK_PATHS,
+  FULL_FLOW_COMMIT_SCRIPT,
   GRADLE_BUILD,
   GRADLE_STEP_ENV,
   GRADLE_CACHES_STEP,
@@ -68,7 +69,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, RERUN_IOS_SCRIPT];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -119,11 +120,26 @@ const replace =
     assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
     files[file] = files[file]!.replace(from, to);
   };
+/** The file without everything from `from` on. */
+const cutFrom =
+  (file: string, from: string): Change =>
+  (files) => {
+    assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
+    files[file] = files[file]!.slice(0, files[file]!.indexOf(from));
+  };
 const addFile =
   (file: string, text: string): Change =>
   (files) => {
     files[file] = text;
   };
+
+/** How a workflow that keeps screens cancels (#859): the run before on a pull request, none on main. */
+const CANCEL_ON_PR = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
+/** The permissions of the job that comments on the pull request, as written there. */
+const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
+const UPLOAD_SCREENS_WEB =
+  "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: screens-web\n          path: ${{ runner.temp }}/screens-web\n          if-no-files-found: error\n";
+const COMMENT_STEP = "      - name: Comment on the pull request\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
 const CHANGES: Record<string, Change[]> = {
@@ -216,7 +232,8 @@ const CHANGES: Record<string, Change[]> = {
   "86 checks-browser.yml on pull_request_target": [replace(B, "  pull_request:\n", "  pull_request_target:\n")],
   "87 checks-browser.yml also on push": [replace(B, "on:\n", "on:\n  push:\n")],
   "88 checks-browser.yml in the concurrency group of checks.yml": [replace(B, "  group: checks-browser-", "  group: checks-")],
-  "89 checks-browser.yml without cancelling the run before": [replace(B, "  cancel-in-progress: true\n", "  cancel-in-progress: false\n")],
+  "89 checks-browser.yml without cancelling the run before": [replace(B, CANCEL_ON_PR, "  cancel-in-progress: false\n")],
+  "89b checks-browser.yml cancelling a run on main": [replace(B, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
   "90 permissions in the job of checks-browser.yml": [replace(B, BROWSER_JOB, `${BROWSER_JOB}    permissions: write-all\n`)],
   "91 checks-browser.yml with write permissions": [replace(B, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "92 a secret in the job's env of checks-browser.yml": [replace(B, "      CHROME: /usr/bin/google-chrome\n", "      CHROME: /usr/bin/google-chrome\n      T: ${{ secrets.X }}\n")],
@@ -256,6 +273,27 @@ const CHANGES: Record<string, Change[]> = {
   "126 the android job without the parameter files' script": [replace(C, "        working-directory: device-core\n        run: ./fetch-crs.sh", "        working-directory: device-core\n        run: curl -o vendor/crs/bn254_g2.dat https://example.com/g2.dat")],
   "127 the android job running the wrapper without the retry of gradle-retry.sh": [replace(C, `run: ${GRADLE_BUILD}`, 'run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon build')],
   "128 the android job running the wrapper through another script": [replace(C, `run: ${GRADLE_BUILD}`, `run: ${GRADLE_BUILD.replace("gradle-retry.sh", "android-version.sh")}`)],
+  // The screens (#859): kept as an artifact, and a job that comments on the pull request, the one with a token that can write.
+  "400 checks-browser.yml on a push to any branch": [replace(B, "  push:\n    branches:\n      - main\n", "  push:\n")],
+  "401 checks-ios.yml on a push to another branch": [replace(I, "      - main\n", "      - main\n      - other\n")],
+  "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
+  "403 the job that comments checks the pull request out": [replace(B, COMMENT_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${COMMENT_STEP}`)],
+  "404 the job that comments may write the repository": [replace(B, COMMENT_PERMISSIONS, `${COMMENT_PERMISSIONS}      contents: write\n`)],
+  "405 the browser job with the permissions of the job that comments": [replace(B, BROWSER_JOB, `${BROWSER_JOB}${COMMENT_PERMISSIONS}`)],
+  "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
+  "407 the job that comments on pull requests from forks too": [replace(B, " && github.event.pull_request.head.repo.full_name == github.repository\n", "\n")],
+  "408 the job that comments writes what the job before it hands on": [replace(I, "[screens-ios](", "${{ needs.ios.outputs.x }} [screens-ios](")],
+  "409 the pull request's title in the command of the job that comments": [replace(B, "        run: id=$(gh api", "        run: echo ${{ github.event.pull_request.title }}; id=$(gh api")],
+  "410 one more step in the job that comments": [replace(I, COMMENT_STEP, `      - run: echo hi\n${COMMENT_STEP}`)],
+  "411 the upload of the screens given another directory": [replace(B, "          path: ${{ runner.temp }}/screens-web\n", "          path: ${{ github.workspace }}\n")],
+  "412 the job that comments under another name": [replace(B, "  comment-web:\n", "  comment:\n")],
+  "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
+  "414 an upload of an artifact in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: worker-build\n          path: ${{ runner.temp }}/worker-build\n          if-no-files-found: error\n      - run: go build ./...")],
+  "415 checks-browser.yml without the job that comments": [cutFrom(B, "\n  # Says on the pull request where its screens are")],
+  "416 checks-ios.yml without the job that comments": [cutFrom(I, "\n  # Says on the pull request where its screens are")],
+  "417 the browser job without the upload of the screens": [replace(B, UPLOAD_SCREENS_WEB, "")],
+  "418 the browser job taking other screens": [replace(B, "pnpm screens web --last-run", "pnpm screens pages")],
+  "419 an upload given nothing in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n      - run: go build ./...")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
   "131 checks-browser.yml also on merge_group": [replace(B, "on:\n", `on:\n${MERGE_GROUP}`)],
@@ -369,6 +407,8 @@ for (const [label, cp] of [
 // The upload of the iPhone app (#176): the key in the upload job's last step only, the job that
 // runs the repository's code without it, started by hand only.
 const U = "upload-ios.yml";
+const FULL_FLOW_STEP_NAME = "      - name: The full card proof flow of both apps passed on the commit\n";
+const FULL_FLOW_STEP = `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ steps.tested.outputs.commit }}\n          GH_TOKEN: \${{ github.token }}\n        run: bash .github/workflows/full-flow-commit.sh "$COMMIT"\n`;
 const IOS_KEY_ENV = "        env:\n          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}\n";
 const IOS_ARCHIVE_STEP = "      - name: Archive the production app and check it\n";
 const IOS_UNPACK_STEP = "      - name: Unpack the archive\n";
@@ -416,14 +456,21 @@ Object.assign(CHANGES, {
   "ios-upload 23 the build job building main as it is now, not the tested commit": [replace(U, "          ref: ${{ needs.tested.outputs.commit }}\n", "")],
   "ios-upload 24 the commit checked against the Android test app's uploads": [replace(U, "tested-commit.sh upload-ios-test.yml", "tested-commit.sh upload-android-test.yml")],
   "ios-upload 25 the build not waiting for the commit to be checked": [replace(U, "  build:\n    needs: tested\n", "  build:\n")],
+  // The full flow of both apps passed on the commit (#837).
+  "ios-upload 26 the commit's full-flow status not checked": [replace(U, FULL_FLOW_STEP, "")],
+  "ios-upload 27 the full-flow status of the commit as given, not the one the step before checked": [replace(U, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ steps.tested.outputs.commit }}\n`, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ inputs.commit }}\n`)],
+  "ios-upload 28 going on when the commit has no full-flow status": [replace(U, FULL_FLOW_STEP_NAME, `${FULL_FLOW_STEP_NAME}        continue-on-error: true\n`)],
 });
 
 // The upload of the iPhone's test app (#484): the same rules, its own group, the test app archived with its build numbers.
 const UT = "upload-ios-test.yml";
+const FULL_FLOW_NEEDED = "  build:\n    needs: full-flow\n";
+const FULL_FLOW_TEST_STEP_NAME = "      - name: The full card proof flow of both apps passed on this commit\n";
+const FULL_FLOW_TEST_RUN = '        run: bash .github/workflows/full-flow-commit.sh "$GITHUB_SHA"\n';
 const IOS_TEST_ARCHIVE = './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"';
 Object.assign(CHANGES, {
   "ios-test-upload 1 triggered by a push to main too": [replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
-  "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    runs-on: xcode-27\n", "  build:\n    runs-on: xcode-27\n    environment: app-test\n")],
+  "ios-test-upload 2 the build job in the environment that has the key": [replace(UT, "  build:\n    needs: full-flow\n    runs-on: xcode-27\n", "  build:\n    needs: full-flow\n    runs-on: xcode-27\n    environment: app-test\n")],
   "ios-test-upload 3 the key given to the step that archives": [replace(UT, "      - name: Archive the test app and check it\n        working-directory: ios\n", `      - name: Archive the test app and check it\n        working-directory: ios\n${IOS_KEY_ENV}`)],
   "ios-test-upload 4 the upload job outside the environment": [replace(UT, "    environment: app-test\n", "")],
   "ios-test-upload 5 the production app archived": [replace(UT, IOS_TEST_ARCHIVE, './archive.sh "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"')],
@@ -433,6 +480,11 @@ Object.assign(CHANGES, {
   "ios-test-upload 8 the upload job checking out the repository": [
     replace(UT, IOS_UNPACK_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${IOS_UNPACK_STEP}`),
   ],
+  // The full flow of both apps passed on the commit it builds (#837).
+  "ios-test-upload 12 the build not waiting for the full-flow status": [replace(UT, FULL_FLOW_NEEDED, "  build:\n")],
+  "ios-test-upload 13 going on when the commit has no full-flow status": [replace(UT, FULL_FLOW_TEST_STEP_NAME, `${FULL_FLOW_TEST_STEP_NAME}        continue-on-error: true\n`)],
+  "ios-test-upload 14 the full-flow job's token able to write a status": [replace(UT, "      statuses: read\n", "      statuses: write\n")],
+  "ios-test-upload 15 the full-flow status of another commit": [replace(UT, FULL_FLOW_TEST_RUN, '        run: bash .github/workflows/full-flow-commit.sh "$(git rev-parse HEAD~1)"\n')],
   "ios-test-upload 10 the signed app's associated domains not checked": [
     replace(UT, ` && test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$RUNNER_TEMP/entitlements.plist")" = applinks:test-app.iamreal.tw && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
   ],  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
@@ -828,6 +880,27 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     changes: [replace(A, "        id: tested\n", "        id: tested\n        continue-on-error: true\n")],
     problem: UPLOAD_JOBS_PROBLEM,
   },
+  // The full flow of both apps passed on the commit (#837).
+  "281 upload-android.yml not checking the commit's full-flow status": {
+    changes: [replace(A, FULL_FLOW_STEP, "")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "282 the first job's token able to write a status": {
+    changes: [replace(A, "      statuses: read\n", "      statuses: write\n")],
+    problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "283 the test app's build not waiting for the full-flow status": {
+    changes: [replace(T, FULL_FLOW_NEEDED, "  build:\n")],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
+  },
+  "284 the test app's upload going on when the commit has no full-flow status": {
+    changes: [replace(T, FULL_FLOW_TEST_RUN, FULL_FLOW_TEST_RUN.replace("\n", " || true\n"))],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
+  },
+  "285 the test app's upload without the full-flow job": {
+    changes: [replace(T, FULL_FLOW_NEEDED, "  build:\n"), replace(T, "  full-flow:\n", "  unused:\n")],
+    problem: UPLOAD_TEST_JOBS_PROBLEM,
+  },
   "280 the test app's upload built from a commit given by whoever starts it": {
     changes: [replace(T, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-android-test.yml uploaded the test app from\n        required: true\n        type: string\n")],
     problem: /^upload-android-test\.yml: not triggered by hand \(workflow_dispatch\) only/,
@@ -917,10 +990,10 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   const paths = (browserDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths as string[];
   assert.equal(paths[0], "web/**");
   assert.equal(paths.at(-1), ".github/workflows/checks-browser.yml");
-  assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser"]);
+  assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser", "comment-web"]);
   const iosDoc = readYaml(realFiles()[I]!) as Record<string, Yaml>;
   assert.deepEqual((iosDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...IOS_PATHS]);
-  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios"]);
+  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios", "comment-ios"]);
   const circuitsDoc = readYaml(realFiles()[CIRCUITS_WORKFLOW]!) as Record<string, Yaml>;
   assert.deepEqual((circuitsDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...CIRCUITS_PATHS]);
   assert.deepEqual(Object.keys(circuitsDoc.jobs as object), ["circuits"]);
@@ -1928,8 +2001,8 @@ for (const [name, { changes, problem }] of Object.entries(PD_CHANGES)) {
   });
 }
 
-// The workflow that runs the iOS check again (rerun-ios.yml, #869): the only one whose GITHUB_TOKEN can write, so what
-// would let it run a pull request's code, hold more, start on something else or run again without end is turned away.
+// The workflow that runs the iOS check again (rerun-ios.yml, #869): the only one whose GITHUB_TOKEN can write to Actions, so
+// what would let it run a pull request's code, hold more, start on something else or run again without end is turned away.
 const RI = "rerun-ios.yml";
 const RI_JOBS_PROBLEM = /^rerun-ios\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
 const RI_CHECKOUT = "          persist-credentials: false\n";

@@ -9,7 +9,7 @@ import java.io.File
 /**
  * What the screens say when the server turns a request away as too many (`429` `rate_limited`, `503` `busy`; ADR-0026, #419):
  * on step 3 and step 5, stops.too_many and 再試一次, which sends the same request again; the submission too, not the sentence
- * of a submission that failed. Step 1's sentence (before.busy) is drawn by the screen, above common.next. The sentences are read
+ * of a submission that failed. The home screen's sentence (before.busy) is drawn by the screen, above its main button. The sentences are read
  * from design/copy/card-proof.json.
  */
 class BusyViewTest {

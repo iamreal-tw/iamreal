@@ -190,7 +190,10 @@ class Counts(private val deps: Deps) {
     }
 
     companion object {
-        /** The actions pressed after a card proof was done, the only counts after `done` (spec/counts.md, "Actions of a card proof"). */
+        /**
+         * The actions pressed after a card proof was done, the only counts after `done` (spec/counts.md, "Actions of a card proof").
+         * `done_share_threads` is the table's, which the tests of the shared answers go through; no screen of this app sends it.
+         */
         val AFTER_DONE = setOf("done_copy_link", "done_share_threads")
 
         /**

@@ -1,10 +1,11 @@
 // The maintainer's page of the fixed files (test/maintainer-page-fixture.ts),
 // opened in a headless Chrome (#436): every request the page makes is
 // recorded, and the check fails on any but the file itself; then the whole
-// page is drawn at a desktop's width into design/screens/. Not part of
-// `pnpm test`: it needs Chrome.
+// page is drawn at a desktop's width into design/screens/, where git ignores
+// the file (web/test/screens.ts, `pnpm screens`, runs this), or into the file
+// named. Not part of `pnpm test`: it needs Chrome.
 //
-//   node --experimental-strip-types test/maintainer-page-browser.ts
+//   node --experimental-strip-types test/maintainer-page-browser.ts [<file.png>]
 //   (CHROME=<path> if Chrome is not where macOS puts it)
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { DEFAULT_DAYS, gather, pageOf } from "../scripts/maintainer-page.ts";
 import { fixtureSources } from "./maintainer-page-fixture.ts";
 
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const SCREEN = join(import.meta.dirname, "..", "..", "design", "screens", "maintainer-page-desktop.png");
+const SCREEN = process.argv[2] ?? join(import.meta.dirname, "..", "..", "design", "screens", "maintainer-page-desktop.png");
 const WIDTH = 1280;
 
 const dir = mkdtempSync(join(tmpdir(), "iamreal-maintainer-page-"));
@@ -80,5 +81,6 @@ try {
 } finally {
   chrome.kill();
   await new Promise((r) => setTimeout(r, 300));
-  rmSync(dir, { recursive: true, force: true });
+  // Chrome may still be writing its profile.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -49,6 +49,8 @@ const HTML_URL = `https://github.com/iamreal-tw/iamreal/actions/runs/${ID}`;
 const RUN: Fields = { id: Number(ID), path: ".github/workflows/checks-ios.yml", event: "pull_request", status: "completed", conclusion: "failure", run_attempt: 1, run_number: 405, head_branch: "chore/x", head_repository: { id: 1 }, html_url: HTML_URL };
 /** Its job: cancelled, on no runner. */
 const JOB: Fields = { name: "ios", status: "completed", conclusion: "cancelled", runner_id: 0, runner_name: "", steps: [] };
+/** The job that needs it (comment-ios), skipped, with the fields GitHub gave for the one of run 46963625747. */
+const SKIPPED: Fields = { name: "comment-ios", status: "completed", conclusion: "skipped", runner_id: null, runner_name: null, steps: [] };
 
 /** Runs the script as the job does, with GitHub's answers: its result and the calls it made. */
 function rerun(t: { after: (f: () => void) => void }, given: { run?: Fields; jobs?: Fields[]; runs?: Fields[]; answers?: Fields; args?: string[] } = {}) {
@@ -62,7 +64,7 @@ function rerun(t: { after: (f: () => void) => void }, given: { run?: Fields; job
   const run = { ...RUN, ...given.run };
   const answers = {
     [`GET ${RUN_URL}`]: run,
-    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [JOB] },
+    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [JOB, SKIPPED] },
     [`GET ${RUNS_URL}`]: { workflow_runs: given.runs ?? [run] },
     [RERUN]: {},
     ...given.answers,
@@ -106,10 +108,12 @@ test("rerun-ios.sh: any other run is left as it is", (t) => {
     passed: { run: { conclusion: "success" } },
     "another workflow, whatever its name": { run: { path: ".github/workflows/upload-ios.yml" } },
     "not a pull request's": { run: { event: "workflow_dispatch" } },
-    "the job failed on a runner": { jobs: [{ ...JOB, conclusion: "failure", runner_id: 1000006258 }] },
-    "the job was cancelled on a runner": { jobs: [{ ...JOB, runner_id: 1000006607 }] },
+    "the job failed on a runner": { jobs: [{ ...JOB, conclusion: "failure", runner_id: 1000006258 }, SKIPPED] },
+    "the job was cancelled on a runner": { jobs: [{ ...JOB, runner_id: 1000006607 }, SKIPPED] },
     "one job no runner took and one that failed": { jobs: [JOB, { ...JOB, conclusion: "failure", runner_id: 1000006258 }] },
     "no job": { jobs: [] },
+    "every job skipped": { jobs: [SKIPPED] },
+    "the job passed and no runner took the one that comments": { jobs: [{ ...JOB, conclusion: "success", runner_id: 1000006899 }, { ...JOB, name: "comment-ios" }] },
     "a newer run of the same branch, which the re-run would cancel": { runs: [{ ...RUN, id: 8, run_number: 406 }, RUN] },
   })) {
     const r = rerun(t, given);
