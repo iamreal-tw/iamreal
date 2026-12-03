@@ -191,6 +191,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://moica.nat.gov.tw/",
   "https://moica.nat.gov.tw/rac_plugin.html",
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy",
+  // The privacy statement's link to the list of what a count can carry (src/pages/privacy/07-cookies-and-counts.ts). A link only.
+  "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md",
   "https://www.cloudflare.com/privacypolicy/",
   "https://www.apple.com/legal/privacy/",
   "https://policies.google.com/privacy",
