@@ -74,8 +74,8 @@ pnpm test
 
 `test/face-id.test.ts`：
 
-- `scope.json` 的 `faces`：每個卡面的代號合不合格式都和標準答案相同；標準答案裡有 11 個字元的代號，也有 12 個字元、不合格式的；`spec/scope.md`「Face ID」寫的格式和這裡的相同。後端的 `worker/test/face-code.test.ts` 讀同一份 `faces`
-- `faces` 由 `test/generate/face-id.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/face-id.ts`）：每一案合不合格式、原因是手寫的，寫檔前用 `src/face-id.ts` 算一次，有一案不同就不寫；`scope.json` 其他的部分照讀到的寫回去
+- `scope.json` 的 `faces`：每個卡面的代號合不合格式都和標準答案相同；標準答案裡有 11 個字元的代號，也有 12 個字元、不合格式的代號；`spec/scope.md`「Face ID」寫的格式和這裡的相同。後端的 `worker/test/face-code.test.ts` 讀同一份 `faces`
+- `faces` 由 `test/generate/face-id.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/face-id.ts`）：每一案合不合格式、原因是手寫的，寫檔前用 `src/face-id.ts` 算一次，有一案不同就不寫；`scope.json` 其他的部分照讀到的內容寫回去
 
 `test/card-state-file.test.ts`：
 
