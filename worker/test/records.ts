@@ -126,7 +126,7 @@ let proofLogs = 0;
  * named before, before the bucket is emptied: none of them writes there
  * afterwards.
  */
-export async function freshProofLog(worker: TestWorker, settings: { kind?: "test" | "production"; clearedOn?: string; dailyLimit?: string; likeDailyLimit?: string } = {}): Promise<string> {
+export async function freshProofLog(worker: TestWorker, settings: { kind?: "test" | "production"; clearedOn?: string; dailyLimit?: string; likeDailyLimit?: string; facePermitKey?: string } = {}): Promise<string> {
   proofLogs++;
   const name = settings.kind === "production" ? `proof-log-${proofLogs}` : `test-records-${proofLogs}`;
   await worker.switchProofLog({
@@ -135,6 +135,7 @@ export async function freshProofLog(worker: TestWorker, settings: { kind?: "test
     ...(settings.clearedOn !== undefined && { TEST_PROOF_LOG_CLEARED_ON: settings.clearedOn }),
     ...(settings.dailyLimit !== undefined && { TEST_DAILY_LIMIT: settings.dailyLimit }),
     ...(settings.likeDailyLimit !== undefined && { TEST_LIKE_DAILY_LIMIT: settings.likeDailyLimit }),
+    ...(settings.facePermitKey !== undefined && { FACE_PERMIT_KEY: settings.facePermitKey }),
   });
   for (const file of await worker.files()) if (!file.key.startsWith("faces/")) await worker.deleteFile(file.key);
   await worker.setClock(START);

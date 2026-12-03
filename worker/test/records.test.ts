@@ -511,6 +511,8 @@ describe("the record rules", () => {
         kinds: want.map(([platform, kind, username, account_cards]) => ({ platform, kind, username, account_cards })),
         // A permit to choose a face (#725) for the card its page draws: one with a Threads account, as the version.
         face_permit: version === null ? null : answer.body.face_permit,
+        // Without the key (the secret FACE_PERMIT_KEY), which this test has none of: the moment in the permit, 30 minutes on.
+        face_permit_expires: version === null ? null : Number(answer.body.face_permit.split(".")[0]),
       });
       if (version !== null) assert.match(answer.body.face_permit, /^[0-9]+\.[0-9a-f]{64}$/, `step ${i + 1}`);
       // The same version as the card's page has in its preview's address.
@@ -533,7 +535,7 @@ describe("the record rules", () => {
     const refused = await submit(worker, await sub(worker, newCard(), root));
     assert.deepEqual(refused, { status: 400, body: { error: "empty" } });
     const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(await sub(worker, a, root, "test-example:alice", "threads:alice")) });
-    assert.match(await res.text(), /^\{"seq":10,"record_hash":"[0-9a-f]{64}","ordinal":1,"card_image_version":"[0-9a-f]{12}","kinds":\[\{"platform":"test-example","kind":"refresh","username":"alice","account_cards":1\},\{"platform":"threads","kind":"refresh","username":"alice","account_cards":1\}\],"face_permit":"[0-9]+\.[0-9a-f]{64}"\}$/);
+    assert.match(await res.text(), /^\{"seq":10,"record_hash":"[0-9a-f]{64}","ordinal":1,"card_image_version":"[0-9a-f]{12}","kinds":\[\{"platform":"test-example","kind":"refresh","username":"alice","account_cards":1\},\{"platform":"threads","kind":"refresh","username":"alice","account_cards":1\}\],"face_permit":"[0-9]+\.[0-9a-f]{64}","face_permit_expires":[0-9]+\}$/);
   });
 
   test("empty and switch_limit: the whole list is refused, nothing is recorded for any platform, and the state does not change", async () => {
