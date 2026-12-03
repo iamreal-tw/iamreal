@@ -103,7 +103,7 @@ export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces):
 <div class="drawing" aria-hidden="true">
 <div class="framed">
 <p class="drawing-title">Threads 個人檔案（示意）</p>
-${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
+${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true, plain: true } })}
 </div>
 ${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal }, { face: faces.defaultFace })}
 </div>

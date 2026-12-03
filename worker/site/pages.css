@@ -3616,8 +3616,7 @@ body.home .profile .link-row.boxed {
 
 /* A link's mark: a link of a chain, drawn with a border. */
 body.check .profile .link-icon,
-body.hang .profile .link-icon,
-body.home .profile .link-icon {
+body.hang .profile .link-icon {
   flex: none;
   width: 16px;
   height: 8px;
