@@ -1220,21 +1220,26 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The card the faces are for: the record's, or the one kept, from the home screen.
-    private var faceCard: (shortID: String, account: String, face: KeptProof.Face?, image: Data?)? {
+    private var faceCard: (shortID: String, account: String, told: String?, face: KeptProof.Face?, image: Data?)? {
         let kept = deps.kept?.proof
         if let finished {
             guard let account = finished.done.accounts.first else { return nil }
             // The kept proof is this card's once its page was asked for (KeptProofs.keep, refresh).
             let mine = kept.flatMap { $0.shortID == finished.done.shortID && $0.ordinal == finished.done.answer.ordinal ? $0 : nil }
-            return (finished.done.shortID, Platform.handle(account.platform, account.username), mine?.face, mine?.cardImage)
+            let handle = Platform.handle(account.platform, account.username)
+            let told = Platform.of(account.platform).map { screens.cardTold(platform: $0.name, account: handle, ordinal: finished.done.answer.ordinal, date: finished.done.date) }
+            return (finished.done.shortID, handle, told, mine?.face, mine?.cardImage)
         }
         guard let kept else { return nil }
-        return (kept.shortID, Platform.handle(kept.platform, kept.account), kept.face, kept.cardImage)
+        let handle = Platform.handle(kept.platform, kept.account)
+        let told = Platform.of(kept.platform).map { screens.cardTold(platform: $0.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof) }
+        return (kept.shortID, handle, told, kept.face, kept.cardImage)
     }
 
     private func faceState() -> Screens.FaceState {
         let card = faceCard
         var state = Screens.FaceState(image: card?.image, face: card?.face, account: card?.account ?? "")
+        state.told = card?.told
         state.list = pictures.list
         state.listFailed = pictures.listFailed
         state.thumbnails = pictures.thumbnails

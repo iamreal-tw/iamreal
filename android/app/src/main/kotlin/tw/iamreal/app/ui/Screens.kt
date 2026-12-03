@@ -101,7 +101,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
             // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to.
             if (home) key(m.kept == null, r.openings) { Home(m, r, outside, top) }
-            if (facesPage) FacesPage(m, r.app, outside, if (m.step == Step.HOME) top else ({}))
+            if (facesPage) FacesPage(m, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
@@ -127,7 +127,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
                         Step.CONFIRM -> Confirm(m, outside)
                         Step.PROGRESS -> Progress(m)
-                        Step.FACES -> YourProof(m, r.app, outside)
+                        Step.FACES -> YourProof(m, outside)
                         Step.HANG -> Hang(m, outside)
                         Step.WITHDRAWN -> WithdrawnOtherwise(m)
                     }
