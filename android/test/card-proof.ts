@@ -343,7 +343,8 @@ function submissionAnswered(): void {
 /** The app asks for [line], as it comes in. */
 function askedOfCard(line: string): void {
   const asking = askings.at(-1);
-  if (asking === undefined || !asking.left.delete(line) || asking.left.size > 0 || asking.waitedFor !== undefined) return;
+  // Past the limit, [left] stays as it was then: it is what the failure says was not asked.
+  if (asking === undefined || asking.waitedFor !== undefined || !asking.left.delete(line) || asking.left.size > 0) return;
   asking.ms = Date.now() - asking.submitted;
   noted(`asked for the card ${asking.ms} ms after the submission's answer (${asking.proof})`);
   asking.end();
