@@ -24,9 +24,10 @@
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
-// checks-circuits.yml, the two of checks-ios.yml, and the job of
-// checks-browser.yml that comments, must be exactly the ones written
-// here.
+// checks-circuits.yml, the two of checks-ios.yml, the job of
+// checks-browser.yml that comments, and the one job of rerun-ios.yml (the
+// only one whose GITHUB_TOKEN can write to Actions), must be exactly the
+// ones written here.
 //
 // What it is not: a replacement for reading every line of a change to
 // these files, which CONTRIBUTING.md requires. It does not see:
@@ -41,6 +42,9 @@
 // - what tested-commit.sh, the first job of the production apps' uploads,
 //   does: test/tested-commit.test.ts runs it in a repository it makes, with
 //   curl replaced, and GitHub's own answers are seen only on GitHub;
+// - what rerun-ios.sh, which rerun-ios.yml runs with a token that can write
+//   to Actions, does: test/rerun-ios.test.ts runs it, with curl replaced, and
+//   GitHub's own answers are seen only on GitHub;
 // - what gradle-retry.sh, which every job that runs Gradle runs it through,
 //   does: test/gradle-retry.test.ts runs it, with Gradle replaced;
 // - what reverify.yml runs: the repository's Go (the build of
@@ -1350,8 +1354,8 @@ export const CACHE_JOBS: YamlMap = {
  *   package (play-upload.sh). Each secret is in the env of the one step that
  *   uses it.
  *
- * Its token reads the code only, like every workflow's (`permissions`), and
- * it has no cache (`cache-mode: none`).
+ * Its token reads the code only (`permissions`), and it has no cache
+ * (`cache-mode: none`).
  */
 export const UPLOAD_ANDROID_WORKFLOW = "upload-android.yml";
 export const UPLOAD_ANDROID_TEST_WORKFLOW = "upload-android-test.yml";
@@ -1946,6 +1950,40 @@ export const PR_DESCRIPTION_JOBS: YamlMap = {
   },
 };
 
+/**
+ * The workflow that runs the iOS check again, once, when GitHub gave its job
+ * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
+ * and the one job whose GITHUB_TOKEN can write to Actions (`actions: write`,
+ * which the API of a re-run needs; the two others that can write are
+ * `screensComment`'s, to pull requests). That token can also approve, cancel and delete
+ * runs, delete caches and artifacts, and start the workflows started by
+ * hand, so what runs with it is written here:
+ * two steps, GitHub's checkout at its commit and the script, of main (with
+ * workflow_run, GITHUB_SHA is the "Last commit on default branch",
+ * https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
+ * never a pull request's. No secret, no cache, no artifact of the run before;
+ * of the event only the run's number goes to the script, through env.
+ */
+export const RERUN_IOS_WORKFLOW = "rerun-ios.yml";
+export const RERUN_IOS_SCRIPT = "rerun-ios.sh";
+export const RERUN_IOS_ON: Yaml = { workflow_run: { workflows: ["checks-ios"], types: ["completed"] } };
+export const RERUN_IOS_JOBS: YamlMap = {
+  rerun: {
+    if: "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    permissions: { actions: "write", contents: "read" },
+    steps: [
+      { uses: uses("actions/checkout"), with: { "persist-credentials": "false" } },
+      {
+        name: "Run the iOS check again when no runner took it",
+        env: { GH_TOKEN: "${{ github.token }}", RUN_ID: "${{ github.event.workflow_run.id }}" },
+        run: `bash .github/workflows/${RERUN_IOS_SCRIPT} "$RUN_ID"`,
+      },
+    ],
+  },
+};
+
 /** The workflows, exactly, by file name: one to a line, in order. */
 export const WORKFLOW_FILES: readonly string[] = [
   "cache.yml",
@@ -1956,6 +1994,7 @@ export const WORKFLOW_FILES: readonly string[] = [
   STUDIO_DEPLOY_WORKFLOW,
   "deploy-test.yml",
   PR_DESCRIPTION_WORKFLOW,
+  RERUN_IOS_WORKFLOW,
   REVERIFY_WORKFLOW,
   UPLOAD_ANDROID_TEST_WORKFLOW,
   UPLOAD_ANDROID_WORKFLOW,
@@ -2061,6 +2100,14 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.concurrency, { group: PR_DESCRIPTION_GROUP, "cancel-in-progress": "true" })) p(`concurrency is not group ${PR_DESCRIPTION_GROUP}, cancelling the run before`);
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, PR_DESCRIPTION_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === RERUN_IOS_WORKFLOW) {
+      // When a run of checks-ios.yml ends, nothing else.
+      if (!same(doc.on, RERUN_IOS_ON)) p(`not triggered by the end of a run of checks-ios only: ${JSON.stringify(doc.on)}`);
+      if (doc.concurrency !== undefined) p("a concurrency");
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, RERUN_IOS_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === WATCH_WORKFLOW) {

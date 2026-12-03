@@ -36,6 +36,9 @@
 # #825). The two scripts that download have curl try again
 # (.github/README.md).
 #
+# When GitHub has no macOS machine for the job, it cancels the job after about
+# 15 minutes; rerun-ios.yml then runs this workflow again, once (#869).
+#
 # A workflow skipped by `paths` reports no check (.github/README.md).
 name: checks-ios
 
