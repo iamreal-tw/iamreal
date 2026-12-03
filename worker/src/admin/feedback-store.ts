@@ -20,6 +20,7 @@
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
 import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
+import { visibleStrings, visibleText } from "../visible-text.ts";
 
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
 export const STATES = ["new", "pending", "wontfix", "done"] as const;
@@ -167,15 +168,18 @@ export async function readScreenshot(bucket: R2Bucket, name: string, n: number):
   return null;
 }
 
-/** The text of a feedback's object, read as feedback.ts writes it; anything else is shown as nothing but its text. */
+/**
+ * The text of a feedback's object, read as feedback.ts writes it; anything else is shown as nothing but its text. With only the
+ * characters that can be seen, as feedback.ts keeps it now: one kept before it did is not written again, and is read the same.
+ */
 function readStored(text: string, name: string): Omit<Stored, "marks" | "screenshots"> {
   try {
-    const v = JSON.parse(text) as Record<string, unknown>;
+    const v = JSON.parse(text, visibleStrings) as Record<string, unknown>;
     const device: Record<string, string> = {};
     if (typeof v.device === "object" && v.device !== null) for (const [k, d] of Object.entries(v.device)) if (typeof d === "string") device[k] = d;
-    return { received: typeof v.received === "string" ? v.received : receivedOf(name), message: typeof v.message === "string" ? v.message : text, email: typeof v.email === "string" ? v.email : null, device };
+    return { received: typeof v.received === "string" ? v.received : receivedOf(name), message: typeof v.message === "string" ? v.message : visibleText(text), email: typeof v.email === "string" ? v.email : null, device };
   } catch {
-    return { received: receivedOf(name), message: text, email: null, device: {} };
+    return { received: receivedOf(name), message: visibleText(text), email: null, device: {} };
   }
 }
 

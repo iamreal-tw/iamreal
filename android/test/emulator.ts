@@ -257,6 +257,12 @@ export class Emulator {
     this.shell(`input tap ${node.x} ${node.y}`);
   }
 
+  /** Taps, and returns what an accessibility service is sent in the seconds after it, one event a line: what a screen reader goes by. */
+  tapListening(node: { x: number; y: number }): string {
+    const events = "/data/local/tmp/iamreal-events.txt";
+    return this.shell(`(timeout 8 uiautomator events > ${events} 2>/dev/null & sleep 4; input tap ${node.x} ${node.y}; wait); cat ${events}; rm ${events}`);
+  }
+
   /** Moves what is on the screen up by about a third of it. */
   scrollDown(): void {
     const { width, height } = this.size();
@@ -267,6 +273,13 @@ export class Emulator {
   scrollUp(): void {
     const { width, height } = this.size();
     this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.3)} ${width >> 1} ${Math.round(height * 0.7)} 300`);
+  }
+
+  /** Moves what is on the screen up by `pixels`, and no further: slow enough that it does not go on by itself. */
+  scrollBy(pixels: number): void {
+    const { width, height } = this.size();
+    const from = Math.round(height * 0.8);
+    this.shell(`input swipe ${width >> 1} ${from} ${width >> 1} ${from - Math.round(pixels)} 2000`);
   }
 
   /** Types into the field that has the focus. Letters, digits, `.` and `_` only. */

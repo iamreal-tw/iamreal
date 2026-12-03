@@ -166,7 +166,7 @@ final class FeedbackTests: XCTestCase {
             "第一行是取得或更新島民證明出錯時，畫面上的請求編號。附上這個編號，我們可能查得到那一次送出的島民編號和帳號；不想附上，送出前刪除這一行即可。",
             "Email（選填）", "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
             "截圖（選填）", "選擇截圖",
-            "最多三張，PNG 或 JPEG。我們處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。",
+            "最多三張，PNG 或 JPEG。截圖中的個資，介意的話請先自行打上馬賽克。",
             "移除",
             "回饋怎麼保存、誰看得到，見隱私權說明。",
             "送出",
@@ -309,7 +309,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(form.sentence, "Email 的格式不對，請檢查後再送出。")
         XCTAssertFalse(form.received)
         for good in ["alice@example.com", "a@b"] { XCTAssertTrue(Feedback.isEmail(good), good) }
-        for bad in ["@b", "a@", "a b@c", "a@b@c", "a@b\u{7}", String(repeating: "a", count: 250) + "@b.cd"] { XCTAssertFalse(Feedback.isEmail(bad), bad) }
+        for bad in ["@b", "a@", "a b@c", "a@b@c", "a@b\u{7}", "a\u{200b}@b", "a@b\u{202e}", "a\u{e0061}@b", String(repeating: "a", count: 250) + "@b.cd"] { XCTAssertFalse(Feedback.isEmail(bad), bad) }
     }
 
     func testTheServersAnswersAreSaid() async {
