@@ -251,7 +251,7 @@ internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boo
         val onTap by rememberUpdatedState(toggle)
         picture(Modifier.pointerInput(enabled) { if (enabled) detectTapGestures { onTap() } })
         if (start != null && !player.started) {
-            DemoStart(start, Modifier.matchParentSize().testTag("$tag-start")) { player.play() }
+            DemoStart(start, "$tag-start", Modifier.matchParentSize()) { player.play() }
             return@Box
         }
         Box(
@@ -273,24 +273,26 @@ internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boo
     }
 
 /**
- * What plays a demonstration the first time: the whole of its first frame is pressed. The panel's grey over the picture, so that the
- * buttons drawn in it are not taken for the screen's, and in the middle what looks like a button, a triangle before its words.
+ * What plays a demonstration the first time. The panel's grey over the picture, so that the buttons drawn in it are not taken for the
+ * screen's, and in the middle a button, a triangle before its words. The grey takes no press and says nothing: a press on it is the
+ * picture's, which plays too ([DemoFrame]), and a screen reader is not told of what an element that is pressed covers, so one the size
+ * of the picture would take the picture's sentence away.
  */
 @Composable
-private fun DemoStart(label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val shape = RoundedCornerShape(Type.radius)
     Box(
-        modifier
-            .background(Colours.soft.copy(alpha = 0.8f), RoundedCornerShape(Type.radiusPanel))
-            .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick),
+        modifier.background(Colours.soft.copy(alpha = 0.8f), RoundedCornerShape(Type.radiusPanel)),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
                 .background(if (pressed) Colours.soft else Colours.bg, shape)
                 .border(1.5.dp, Colours.ink, shape)
+                .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
+                .testTag(tag)
                 .heightIn(min = Type.buttonHeight)
                 .padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

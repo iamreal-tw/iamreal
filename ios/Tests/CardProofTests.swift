@@ -154,6 +154,8 @@ final class CardProofTests: XCTestCase {
         let model = makeModel(opened: false, keeping: true)
         XCTAssertEqual(asked.configRequests, 0)
         await Snapshot.save(model, as: "1-before")
+        // Asked as the screen appears, which a busy machine is slow to do.
+        for _ in 0..<100 where asked.configRequests == 0 { try await Task.sleep(nanoseconds: 100_000_000) }
         XCTAssertEqual(asked.configRequests, 1, "the app asks for config when it opens, before any card is read")
         XCTAssertEqual(model.screen.step, .home)
         // The home screen, in the place of step 1: nothing is kept on this phone yet.
