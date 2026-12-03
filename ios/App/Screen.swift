@@ -99,7 +99,7 @@ struct Screen: Equatable {
         var title = ""
         for case .title(let text) in blocks { title = text; break }
         switch home {
-        case .intro(let intro): title = intro.title
+        case .intro(let intro): title = intro.title.joined()
         case .kept: title = "kept"
         case nil: break
         }
