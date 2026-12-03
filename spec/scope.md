@@ -90,8 +90,7 @@ this section. The format is written here because it was first set for scope
 strings that had a face ID in their range; those were withdrawn (ADR-0042).
 The limit of 11 characters was what fit such a 31-byte scope string, and it
 is kept: the server lists a face only under a code in this format
-([`docs/api/card-proof.md`](../docs/api/card-proof.md)), so every code
-listed so far is within it.
+([`docs/api/card-proof.md`](../docs/api/card-proof.md)).
 
 ## Platforms
 

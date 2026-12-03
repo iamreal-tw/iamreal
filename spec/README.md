@@ -50,7 +50,7 @@ ordinal"). `card-channel.json` is read by the tests of `android/` and `ios/`.
 page); Rust reads it when the apps send counts. Rust does not read
 `declaration-summary.json`: the device does not write the summary.
 `faces` of `scope.json` is read by TypeScript (`protocol/`, the server); Go
-does not read it.
+and Rust do not read it.
 
 `teaching-animation.json` belongs to no document here: it holds the two
 teaching animations of the card proof at given moments, and what it means is

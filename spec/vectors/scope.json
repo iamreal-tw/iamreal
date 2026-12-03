@@ -186,7 +186,7 @@
       "reason": "trailing line feed"
     },
     {
-      "face": "like:blue",
+      "face": "blue:magpie",
       "valid": false,
       "reason": "`:`"
     },
