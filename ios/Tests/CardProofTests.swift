@@ -53,8 +53,7 @@ final class CardProofTests: XCTestCase {
         now = backend.start
         document = try CopyDocument.load()
         // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
-        // 最多人覺得水（好看） is the server's, as 熱門 is, which the document's picture has.
-        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物", "最多人覺得水（好看）": "熱門"]
+        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物"]
     }
 
     // The four kinds, one card ------------------------------------------------------
@@ -295,12 +294,18 @@ final class CardProofTests: XCTestCase {
             "\(today)・島民編號 \(shortID) 開頭",
             "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+            "送出前，請先閱讀隱私權說明。",
             "上一步",
             "取得島民證明",
             "取消",
         ])
         XCTAssertTrue(model.holdsPIN, "the PIN waits in memory for the third tap")
         await Snapshot.save(model, as: "5-confirm")
+        // The privacy statement, in the browser; the card proof stays where it is.
+        try await press("隱私權說明", in: model)
+        XCTAssertEqual(opened.last?.path, "/privacy")
+        XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertTrue(model.holdsPIN, "the PIN still waits after the privacy statement")
 
         try await press("取得島民證明", in: model)
         // 你的島民證明: the card as the server draws it, a row of faces, nothing chosen yet (#729).
@@ -889,6 +894,7 @@ final class CardProofTests: XCTestCase {
             "在網站上搜尋 @carol.tw，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
             "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+            "送出前，請先閱讀隱私權說明。",
             "上一步",
             "停用 @carol.tw 的島民證明",
             "取消",
@@ -1619,7 +1625,7 @@ final class CardProofTests: XCTestCase {
     private func press(_ label: String, in model: CardProofModel, file: StaticString = #filePath, line: UInt = #line) async throws {
         func within(_ block: Block) -> [Button] {
             switch block {
-            case .button(let button, _), .linked(_, let button, _), .action(let button): return [button]
+            case .button(let button, _), .linked(_, let button, _, _), .action(let button): return [button]
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]
             case .account(let row): return row.preview.map { [$0] } ?? []

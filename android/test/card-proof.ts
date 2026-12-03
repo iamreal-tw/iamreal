@@ -936,7 +936,7 @@ async function cardProof(p: Proof): Promise<string> {
     if (p.thorough) await designShot("card-proof-app-5-confirm-phone.png");
     const s = wholeScreen();
     const unchanged = say("confirm.unchanged");
-    shows(s, "step 5", [step(confirmAt, steps), p.confirm.intro, p.confirm.sentence, ...(p.confirm.unchanged ? [unchanged] : []), ...(p.confirm.linked === null ? [] : [p.confirm.linked]), ...p.confirm.shows, say("common.back"), p.confirm.button, say("common.cancel")]);
+    shows(s, "step 5", [step(confirmAt, steps), p.confirm.intro, p.confirm.sentence, ...(p.confirm.unchanged ? [unchanged] : []), ...(p.confirm.linked === null ? [] : [p.confirm.linked]), ...p.confirm.shows, say("confirm.read_privacy", { privacy_statement: say("confirm.privacy_statement") }), say("common.back"), p.confirm.button, say("common.cancel")]);
     if (!p.confirm.unchanged) check(!s.includes(unchanged), `step 5 does not say "${unchanged}"`);
     // Not a switch: no paragraph that begins as confirm.linked does (its words before the first account).
     const linkedStart = say("confirm.linked", { previous: "\u0000", account: "\u0000" }).split("\u0000")[0]!;
@@ -946,6 +946,14 @@ async function cardProof(p: Proof): Promise<string> {
     const opening = new RegExp(`^${say("confirm.dated", { date: p.date, short_id: "([0-9A-Z]{10})" })}$`);
     shortId = s.map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
     check(shortId !== "", `step 5 shows how the card's short ID begins: ${shortId}`);
+    if (p.thorough) {
+      // The privacy statement, in the browser; back in the app, step 5 is as it was, and the card proof goes on from it.
+      emulator.tap(find((n) => n.id === "confirm-privacy", "step 5's line of the privacy statement"));
+      await sleep(2_000);
+      check(onTop().includes(`dat=http://${SITE}/privacy`), "step 5: 隱私權說明 opens the site's /privacy in the browser");
+      emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+      await waitText(say("confirm.title"), "step 5 again, from the browser", 10_000);
+    }
   }
   if (act.do === "fill" || act.do === "switch") {
     // 上一步: the screen of step 4 the button was pressed on, the field as it was typed.

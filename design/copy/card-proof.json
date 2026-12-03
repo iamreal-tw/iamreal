@@ -176,6 +176,8 @@
     "stays": "{cannot_delete}。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
     "stays_withdraw": "{cannot_delete}。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
     "private": "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+    "read_privacy": "送出前，請先閱讀{privacy_statement}。",
+    "privacy_statement": "隱私權說明",
     "listed_together": "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
     "button_refresh": "更新島民證明",
     "button_get": "取得島民證明",

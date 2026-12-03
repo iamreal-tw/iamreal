@@ -289,6 +289,11 @@ code,
   padding: 0;
 }
 
+/* Step 5's line of the privacy statement: a line of its own, not the last point's. */
+.facts + .small {
+  margin-top: 20px;
+}
+
 .facts li {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);

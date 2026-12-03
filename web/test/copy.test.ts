@@ -50,6 +50,8 @@ const EXAMPLES: Record<string, string> = {
   open_proof: "打開你的島民證明",
   // confirm.stays, confirm.stays_withdraw: the words in bold.
   cannot_delete: "公開之後無法刪除",
+  // confirm.read_privacy: the link in the sentence.
+  privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",

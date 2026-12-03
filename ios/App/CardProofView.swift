@@ -399,8 +399,8 @@ struct ScreenView: View {
                     .accessibilityHidden(true)
                     .padding(.top, 12)
             }
-        case .linked(let before, let link, let after):
-            Parts.linkedSentence(before, link.label, after) { perform(link.action) }
+        case .linked(let before, let link, let after, let small):
+            Parts.linkedSentence(before, link.label, after, small: small) { perform(link.action) }
                 .padding(.top, 28)
         case .points(let points, let bold):
             VStack(alignment: .leading, spacing: 14) {

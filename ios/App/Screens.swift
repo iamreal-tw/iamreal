@@ -516,6 +516,9 @@ struct Screens {
             blocks.append(.points(points, bold: cannotDelete))
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
+        // Above the buttons: the one link out of this screen, and the card proof is still here on the way back.
+        let (before, after) = Copy.around(copy("confirm.read_privacy"), "privacy_statement")
+        blocks.append(.linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true))
         return Screen(
             step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],

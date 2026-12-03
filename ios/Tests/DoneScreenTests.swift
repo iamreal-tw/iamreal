@@ -82,7 +82,7 @@ final class DoneScreenTests: XCTestCase {
         screen.blocks.compactMap { block in
             switch block {
             case .button(let button, let main): return (button.action, main)
-            case .linked(_, let link, _): return (link.action, false)
+            case .linked(_, let link, _, _): return (link.action, false)
             case .action(let link): return (link.action, false)
             default: return nil
             }
