@@ -66,7 +66,7 @@ test("the wall shows every candidate as the site's card, with the account asked 
   assert.match(page, /讀不了的檔[^<]*broken\.png/);
   assert.equal(page.match(/class="w220"/g)?.length, 2, "a small card 220 wide for each candidate");
   assert.equal(page.match(/class="w58"/g)?.length, 2, "and one 58 wide");
-  assert.equal(page.match(/class="shade"/g)?.length, 2, "the shade under the words of each card, and under no small card");
+  assert.equal(page.match(/class="shade"/g)?.length, 1, "the shade under the white words of the dark candidate's card; none under ink words, and under no small card");
 });
 
 test("a candidate whose words are too faint is marked, and one told to have no shade has none", async () => {
