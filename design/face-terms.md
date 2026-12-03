@@ -15,7 +15,7 @@
 - 設計卡面時歡迎參考：同樣的題材、構圖和畫法都可以用，畫成自己的作品就好；請不要直接取用或修改圖檔。給設計師的樣板（`face-template/`）照舊適用 Apache License 2.0。
 - 圖檔存放在公開的網址上，是為了顯示島民證明；能夠下載，不表示可以自由使用。
 
-清單檔標 `repository` 的卡面，已經以 Apache License 2.0 公開，仍然適用該授權：標 `repository` 的，都是 2026-12-03（含）以前在測試網站上架的卡面。這個程式庫裡的 `design/faces/lily.png` 也適用 Apache License 2.0。
+每一張卡面適用哪一種授權，以清單檔裡那一張卡面標示的 `licence` 為準。標 `repository` 的卡面，已經以 Apache License 2.0 公開，適用該授權，不受上面幾項的限制。這個程式庫裡的 `design/faces/lily.png` 也適用 Apache License 2.0。
 
 ## 如何投稿
 
