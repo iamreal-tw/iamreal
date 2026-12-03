@@ -1011,9 +1011,11 @@ final class CardProofModel: ObservableObject {
         do {
             let status = try await flow.retryCardState()
             guard self.flow === flow else { return }
+            pinText = ""
             showAccounts(status)
         } catch {
             guard self.flow === flow else { return }
+            pinText = ""
             let stop = error as? CardProofFlow.Stop ?? .state
             let why = screens.message(stop, tap: 2)
             if stop.tooMany {

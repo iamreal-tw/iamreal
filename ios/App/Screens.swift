@@ -149,7 +149,7 @@ struct Screens {
 
     /// `stop`: why the step stopped, for 回報問題 under its sentence where it is one to report.
     func pin(name: String, state: PINState, stop: Flow.Stop? = nil) -> Screen {
-        // Shut while the PIN typed is kept or goes to the card: another one would take the place of one the card may have accepted.
+        // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another.
         let open: Bool
         if case .waiting = state { open = true } else { open = false }
         var blocks: [Block] = [
