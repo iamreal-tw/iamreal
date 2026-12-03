@@ -136,8 +136,9 @@ try {
     [await drawnScreen(390, 844), await drawnScreen(390, 844)],
   );
   await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面，例如 @alice 後面再接二十幾個字的名稱。", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
-  await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" });
-  await mark(await send(hours(30), { message: "測試", client: "web" }), "state=wontfix");
+  const spam = [await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" })];
+  spam.push(await send(hours(30), { message: "測試", client: "web" }));
+  await mark(spam[1]!, "state=wontfix");
   await mark(await send(hours(50), { message: "掛上去那一步的示範影片在 Safari 上不會動，換 Chrome 就可以。", email: "alice@example.com", client: "web", browser: "safari", browser_version: "18.1", os: "macos", os_version: "15.1" }), "state=done&issues=640, 641&replied=yes");
   // Ten days on: each says how many days are left until it is deleted.
   clock = hours(10 * 24);
@@ -204,6 +205,14 @@ try {
     for (const one of PAGES) {
       await look(w, which, one);
       if (one[3] === "list") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 5, `${which}: the list has a row for each feedback`, await page.text("main"));
+      // The buttons of a row are as large as a finger needs on a phone, and the link beside them has room for the text.
+      if (one[3] === "list" || one[3] === "overview") {
+        const least = await page.eval<{ button: number; text: number }>(`({
+          button: Math.min(...[...document.querySelectorAll(".mark button, .tick")].map((b) => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))),
+          text: Math.min(...[...document.querySelectorAll("ol.rows .facts")].map((f) => f.getBoundingClientRect().width)),
+        })`);
+        check(least.button >= (w === PHONE ? 44 : 34) && least.text >= 200, `${which}: ${one[0]} has rows that can be pressed and read`, JSON.stringify(least));
+      }
       if (one[3] === "overview") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 3, `${which}: the overview has a row for each that is new or pending`, await page.text("main"));
       if (one[3] === "feedback") {
         const pictures = await page.eval<number[]>(`[...document.querySelectorAll(".screenshots img")].map((i) => (i.complete ? i.naturalWidth : 0))`);
@@ -221,6 +230,29 @@ try {
     await lookHere(which, [`${feedbackPath}/delete`, "沒有存下", "回饋", "refused"]);
   }
 
+  // The name is selected whole by one click, with no script.
+  await page.goto(`${ORIGIN}${feedbackPath}`);
+  await page.click("code.name");
+  const selected = await page.eval<string>("getSelection().toString()");
+  check(selected === name, "a click on the name selects all of it", selected);
+
+  // On the list at a phone's width: two ticked and marked 不處理, then one marked with its own button, each back to the list it was on.
+  await width(PHONE);
+  await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+  const ofName = (n: string): string => `ol.rows input[type="checkbox"][value="${n}"]`;
+  await page.click(ofName(spam[0]!));
+  await page.click(ofName(spam[1]!));
+  await shot("list-ticked-phone.png");
+  await loads(page, () => page.clickButton("把勾選的標成不處理"));
+  must((await page.text(".said")) === "2 份標成「不處理」。", "two are ticked and marked, and the list says so", await page.text("body"));
+  check((await page.eval<string>("location.search")).startsWith("?show=all&"), "the filter is the one it was", await page.eval<string>("location.href"));
+  await shot("list-marked-phone.png");
+  await page.eval(`document.querySelector('form.mark:has(input[value="${spam[0]}"]) button[value="pending"]').scrollIntoView({ block: "center" })`);
+  await loads(page, () => page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`));
+  must((await page.text(".said")) === "1 份標成「待處理」。", "one is marked with its own button", await page.text("body"));
+  const states = await Promise.all(spam.map(async (n) => ((await worker.connectionLog()).find((o) => o.key.endsWith(`/${n}/state.json`))?.entry as { state?: string } | undefined)?.state));
+  check(JSON.stringify(states) === JSON.stringify(["pending", "wontfix"]), "the bucket holds the states", JSON.stringify(states));
+
   // 存下, at a phone's width: pending, two issues, replied.
   await width(PHONE);
   await page.goto(`${ORIGIN}${feedbackPath}`);
@@ -233,7 +265,9 @@ try {
   const post = browser.requests.slice(requestsBefore).find((r) => r.method === "POST");
   check(post?.url === `${ORIGIN}${feedbackPath}/state`, "存下 sends the form to the admin", JSON.stringify(post));
   const back = await page.eval<string>("location.href");
-  must(back === `${ORIGIN}${feedbackPath}`, "after 存下 the page of the feedback is back", `${back}: ${await page.text("body")}`);
+  must(back.startsWith(`${ORIGIN}/admin/feedback/`) && back !== `${ORIGIN}${feedbackPath}`, "after 存下 the next feedback is there", `${back}: ${await page.text("body")}`);
+  await loads(page, () => page.click('.steps a.step'));
+  must((await page.eval<string>("location.href")) === `${ORIGIN}${feedbackPath}`, "上一則 leads back to it", await page.eval<string>("location.href"));
   const shown = await page.eval<{ state: string | null; issues: string; replied: boolean }>(`({
     state: document.querySelector('input[name="state"]:checked')?.value ?? null,
     issues: document.querySelector('input[name="issues"]').value,

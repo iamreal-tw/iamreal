@@ -39,13 +39,14 @@ import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { type Identity, identityOf } from "./access.ts";
-import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot, receivedOf } from "./feedback-store.ts";
+import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, facesPage, listProblem } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
-import { DEFAULT_FILTER, FILTERS, type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
+import { DEFAULT_FILTER, OVERVIEW, aroundIn, feedbackAddress, inView, viewAddress, viewOf } from "./views.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
@@ -65,6 +66,8 @@ export const isAdminPath = (pathname: string): boolean => pathname === "/admin" 
 
 /** How many feedback one page of the list shows. */
 export const LIST_PAGE = 50;
+/** The most feedback marked at once: a page of the list, whose names fit in a form (MAX_FORM_BYTES). */
+const MARKED_AT_ONCE = LIST_PAGE;
 /** How many characters of a feedback's text the list shows. */
 const OPENING_CHARS = 80;
 /** The largest form read, in bytes, but the one that lists a face (MAX_FACE_FORM_BYTES): a few fields, the longest a list of issues or of faces' codes. */
@@ -123,13 +126,17 @@ async function frameOf({ env, setting, url }: Asking, known: { readonly listed?:
   return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches) };
 }
 
-/** The feedback of a page of the list, each with the opening of its text. */
-const withOpenings = (env: Env, listed: readonly Listed[]): Promise<ListItem[]> => Promise.all(listed.map(async (l) => ({ ...l, opening: await openingOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
+/** The feedback of a page of the list, each with what its row shows of what it holds. */
+const withGlances = (env: Env, listed: readonly Listed[]): Promise<ListItem[]> => Promise.all(listed.map(async (l) => ({ ...l, glance: await glanceOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
 
 /** Says to a maintainer what was wrong with what they sent, and the way back. */
 const problem = async (asked: Asked, status: number, says: string, back: string): Promise<Response> => page(status, problemPage(await frameOf(asked), says, back));
 /** Says that what was sent is not a form of the admin's. */
 const notForm = (asked: Asked, back: string): Promise<Response> => problem(asked, 400, "送來的不是管理後台的表單，或太大。", back);
+
+/** What is wrong with the marks that were sent: to the AI the field it is in, to a maintainer a page that says it (`says`; null for what no form of the admin's sends). */
+const wrongField = async (asked: Asked, field: string, says: string | null, back: string): Promise<Response> =>
+  asked.who.kind === "ai" ? json(400, { error: field }) : says === null ? notForm(asked, back) : problem(asked, 400, says, back);
 
 /** The answers that have no page of their own: to a maintainer a page that says it, in the frame, to the AI a line. */
 const refusal = async (asked: Asking, status: 403 | 404 | 500, line: string): Promise<Response> => (asked.who.kind === "ai" ? text(status, line) : page(status, noPage(await frameOf(asked), status)));
@@ -138,7 +145,7 @@ const notFound = (asked: Asking): Promise<Response> => refusal(asked, 404, "not 
 /** A feedback's marks and when it is deleted, the feedback received at `received`, as the AI reads them (`json`). */
 const marksAndDeletion = (received: string, marks: Marks, at: Date): Record<string, unknown> => {
   const d = deletion(received, at);
-  return { state: marks.state, issues: marks.issues, replied: marks.replied, deleted_on: d.day, days_left: d.daysLeft };
+  return { state: marks.state, issues: marks.issues, replied: marks.replied, deleted_on: new Date(d.at).toISOString().slice(0, 10), days_left: d.daysLeft };
 };
 
 /** The form a page sent, or null if it is too large or not a form. */
@@ -150,6 +157,14 @@ async function formOf(request: Request): Promise<URLSearchParams | null> {
   if (new TextEncoder().encode(body).length > MAX_FORM_BYTES) return null;
   return new URLSearchParams(body);
 }
+
+/** What an address says was just marked, as `markedQuery` writes it; null for none, or for anything else. */
+function markedOf(query: URLSearchParams): Marked | null {
+  const [state, marked, missing] = [query.get("state"), query.get("marked"), query.get("missing")];
+  if (!isState(state) || !/^\d{1,2}$/.test(marked ?? "") || !/^\d{1,2}$/.test(missing ?? "")) return null;
+  return { state, marked: Number(marked), missing: Number(missing) };
+}
+const markedQuery = (m: Marked): Record<string, string> => ({ state: m.state, marked: String(m.marked), missing: String(m.missing) });
 
 /** The issues as a maintainer typed them, `12, 34` or `#12 #34`: each once, in ascending order; null if one is not a number of an issue. */
 function readIssues(typed: string): number[] | null {
@@ -273,28 +288,26 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after"));
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
     const [listed, switches] = await Promise.all([listedOrNull(env), switchesOf(env)]);
-    // The new ones, then the pending, the newest of each first.
-    const open = listed === null ? null : DEFAULT_FILTER.states.flatMap((state) => listed.filter((l) => l.marks.state === state).reverse());
-    const items = await withOpenings(env, open?.slice(0, LIST_PAGE) ?? []);
-    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches }, now()));
+    const open = listed === null ? null : inView(OVERVIEW, listed);
+    const items = await withGlances(env, open?.slice(0, LIST_PAGE) ?? []);
+    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/feedback": async (asked) => {
     const { url, env, who } = asked;
-    const show = url.searchParams.get("show") ?? DEFAULT_FILTER.show;
-    const filter = FILTERS.find((f) => f.show === show);
-    if (filter === undefined) return notFound(asked);
+    const filter = viewOf(url.searchParams.get("show"));
+    if (filter === null || filter === OVERVIEW) return notFound(asked);
     const after = url.searchParams.get("after");
     if (after !== null && !NAME.test(after)) return notFound(asked);
     const listed = await listFeedback(env.CONNECTION_LOG);
-    const shown = listed.filter((l) => filter.states.includes(l.marks.state));
+    const shown = inView(filter, listed);
     const rest = after === null ? shown : shown.filter((l) => l.name > after);
     const onPage = rest.slice(0, LIST_PAGE);
-    const next = rest.length > LIST_PAGE ? `/admin/feedback?${new URLSearchParams({ ...(filter !== DEFAULT_FILTER && { show }), after: onPage[onPage.length - 1]!.name })}` : null;
+    const next = rest.length > LIST_PAGE ? viewAddress(filter, onPage[onPage.length - 1]!.name) : null;
     // The AI is not given any feedback's text in the list: it reads one feedback at a time (ADR-0041, "交給 AI、回信、開票").
     if (who.kind === "ai") return json(200, { show: filter.show, count: shown.length, feedback: onPage.map((l) => ({ name: l.name, received: receivedOf(l.name), ...marksAndDeletion(receivedOf(l.name), l.marks, now()) })), next });
-    const [frame, items] = await Promise.all([frameOf(asked, { listed }), withOpenings(env, onPage)]);
-    return page(200, listPage(frame, filter, shown.length, items, next, now()));
+    const [frame, items] = await Promise.all([frameOf(asked, { listed }), withGlances(env, onPage)]);
+    return page(200, listPage(frame, { filter, total: shown.length, items, after, next, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/feedback/{name}": async (asked) => {
     const { env, who, name } = asked;
@@ -304,7 +317,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       const screenshots = f.screenshots.map((s) => ({ type: s.type, path: `/admin/feedback/${name}/screenshots/${s.n}` }));
       return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(f.received, f.marks, now()), screenshots });
     }
-    return page(200, feedbackPage(await frameOf(asked), name, f, now()));
+    const view = viewOf(asked.url.searchParams.get("show"));
+    if (view === null) return notFound(asked);
+    const listed = await listedOrNull(env);
+    return page(200, feedbackPage(await frameOf(asked, { listed }), name, f, view, aroundIn(view, listed ?? [], name), now()));
   },
   "GET /admin/feedback/{name}/screenshots/{n}": async (asked) => {
     const shot = await readScreenshot(asked.env.CONNECTION_LOG, asked.name, asked.n);
@@ -314,11 +330,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "POST /admin/feedback/{name}/state": async (asked) => {
     const { request, env, who, name } = asked;
-    const back = `/admin/feedback/${name}`;
-    // What is wrong, to the AI as the field it is in, to a maintainer as a page that says it.
-    const wrong = async (field: string, says: string | null): Promise<Response> => (who.kind === "ai" ? json(400, { error: field }) : says === null ? notForm(asked, back) : problem(asked, 400, says, back));
+    let back = `/admin/feedback/${name}`;
+    const wrong = (field: string, says: string | null): Promise<Response> => wrongField(asked, field, says, back);
     const form = await formOf(request);
     if (form === null) return wrong("form", null);
+    // Where a maintainer is led is the page's to say; to the AI it is nothing.
+    const view = who.kind === "ai" ? DEFAULT_FILTER : viewOf(form.get("show"));
+    if (view === null) return wrong("show", null);
+    back = feedbackAddress(name, view);
     const state = form.get("state");
     if (!isState(state)) return wrong("state", "沒有選狀態。");
     const issues = readIssues(form.get("issues") ?? "");
@@ -327,8 +346,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const replied = form.get("replied");
     if (replied !== null && replied !== "yes") return wrong("replied", null);
     const marks: Marks = { state, issues, replied: replied === "yes" };
+    // The next one is the one after it as it was shown, before it is marked and leaves its place.
+    const listed = who.kind === "ai" ? null : await listedOrNull(env);
     if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return notFound(asked);
-    return who.kind === "ai" ? json(200, { name, ...marks }) : seeOther(back);
+    if (who.kind === "ai") return json(200, { name, ...marks });
+    const { after } = aroundIn(view, listed ?? [], name);
+    return seeOther(after === null ? viewAddress(view) : feedbackAddress(after, view));
   },
   "POST /admin/feedback/{name}/delete": async (asked) => {
     const { request, env, name } = asked;
@@ -337,6 +360,28 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("confirm") !== "yes") return problem(asked, 400, "要先勾選確定刪除。", `/admin/feedback/${name}`);
     if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return notFound(asked);
     return seeOther("/admin/feedback");
+  },
+  "POST /admin/feedback/state": async (asked) => {
+    const { request, env, who } = asked;
+    let back = viewAddress(DEFAULT_FILTER);
+    const wrong = (field: string, says: string | null): Promise<Response> => wrongField(asked, field, says, back);
+    const form = await formOf(request);
+    if (form === null) return wrong("form", null);
+    const view = who.kind === "ai" ? DEFAULT_FILTER : viewOf(form.get("show"));
+    const after = who.kind === "ai" ? null : form.get("after");
+    if (view === null || (after !== null && !NAME.test(after))) return wrong("show", null);
+    back = viewAddress(view, after);
+    const names = [...new Set(form.getAll("name"))];
+    if (names.length === 0) return wrong("name", "沒有勾選任何一份。");
+    if (names.length > MARKED_AT_ONCE) return wrong("name", `一次最多 ${MARKED_AT_ONCE} 份。`);
+    const state = form.get("state");
+    if (!isState(state)) return wrong("state", "沒有選狀態。");
+    // What is no name at all is not there either, and no key is made of it.
+    const done = await Promise.all(names.map(async (name) => NAME.test(name) && (await setState(env.CONNECTION_LOG, name, state))));
+    const marked = names.filter((_, i) => done[i]);
+    const missing = names.filter((_, i) => !done[i]);
+    if (who.kind === "ai") return json(200, { state, marked, not_found: missing });
+    return seeOther(viewAddress(view, after, markedQuery({ state, marked: marked.length, missing: missing.length })));
   },
   "GET /admin/card-proofs": async (asked) => {
     const switches = { admin: await cardProofsSwitchOf(asked.env).state(), setting: pausedSettingOf(asked.env) };
