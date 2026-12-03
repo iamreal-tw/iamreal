@@ -732,9 +732,9 @@ describe("the home page", () => {
     // The steps' drawings: a hand holding a phone against the card with its chip, and the arcs, drawn in one picture with no <text>;
     // one whole box about @alice and its caret, the example account's grey avatar, as on the first screen.
     const steps = homeSection(page, "get");
-    const stepOne = /<div class="draw card-phone" aria-hidden="true">(<svg viewBox="0 0 120 96" aria-hidden="true" focusable="false">.*?<\/svg>)<\/div>/.exec(steps)?.[1] ?? "";
-    for (const part of ["id-card", "chip", "phone", "letters", "hand"]) assert.equal(stepOne.split(`class="${part}"`).length - 1, 1, `step 1 draws the ${part} once`);
-    assert.doesNotMatch(stepOne, /<text|<image|href|style=|fill=|stroke=/, "its letters are lines, and its colours the style sheet's");
+    const stepOne = /<div class="draw card-phone" aria-hidden="true">(<svg viewBox="0 0 150 110" aria-hidden="true" focusable="false">.*?<\/svg>)<\/div>/s.exec(steps)?.[1] ?? "";
+    for (const part of ["id-card", "chip", "on-chip", "hand", "sleeve", "phone", "letters", "thumb"]) assert.equal(stepOne.split(`class="${part}"`).length - 1, 1, `step 1 draws the ${part} once`);
+    assert.doesNotMatch(stepOne, /<text|<image|href|style=|fill=|stroke=/, "its letters are outlines, and its colours the style sheet's");
     assert.ok(steps.includes('<span class="box"><span class="typed">@alice</span><i class="caret"></i></span>'));
     // @alice, drawn by itself, has the grey avatar in both places: no colour of a thread's.
     assert.ok(homeSection(page, "hero").includes('<span class="avatar"></span>'));

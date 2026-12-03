@@ -17,6 +17,7 @@
 // The cards have faces of the list, a different one in each place
 // (example-faces.ts).
 import { dayOf } from "iamreal-protocol/date.ts";
+import { GLYPHS } from "./card-glyphs.ts";
 import type { ExampleFaces } from "./example-faces.ts";
 import { type Question, question } from "./faq.ts";
 import { type Html, html, thousands } from "./html.ts";
@@ -75,8 +76,30 @@ const COMMENTS: readonly { readonly words: string; readonly card?: true }[] = [
 /** The row of small outlines under a comment, where a thread has its actions (like, reply, repost, share): shapes only, no count and no name. */
 const ACTS = html`<span class="acts"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 13.5C2 9.5 2.5 3.5 6 3.5c1.2 0 2 1 2 1.5 0-.5.8-1.5 2-1.5 3.5 0 4 6-2 10Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 2.5a5.5 5.5 0 1 0 2.6 10.3l2.9.7-.7-2.9A5.5 5.5 0 0 0 8 2.5Z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H11M9.5 2.5 11 4 9.5 5.5M12 9v1.5a1.5 1.5 0 0 1-1.5 1.5H5m1.5 1.5L5 12l1.5-1.5"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 2.5 2.5 7l4 1.5 1.5 4ZM6.5 8.5l7-6"/></svg></span>`;
 
-/** The picture of step 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate behind it, a chip card with its yellow chip, the arcs of the reading beside them. Its colours are the style sheet's. */
-const CARD_PHONE = html`<svg viewBox="0 0 120 96" aria-hidden="true" focusable="false"><g transform="rotate(32 84 62)"><rect class="id-card" x="66" y="40" width="34" height="50" rx="5"/><rect class="chip" x="84" y="50" width="11" height="14" rx="2.2"/><path class="on-chip" d="M84 57h3.5M91.5 57h3.5M89.5 50v14"/></g><g transform="rotate(-14 56 48)"><rect class="phone" x="38" y="8" width="38" height="76" rx="8"/><path d="M38 19h38M38 71h38M51 77.5h12"/><path class="letters" d="M41.8 37V24l6.4 13V24M52.8 37V24h5.2M52.8 30.3h4.2M71 26.6a4.9 6.5 0 1 0 0 7.8"/></g><path class="hand" d="M20 95C20 82 20.5 71 22 64.5C23.5 57.5 29 54.5 37.6 50.6C37.6 56 39 61.5 42.4 61L50.2 47.2A5 5 0 0 1 59 52L49 70.5C51 80 48.5 88.5 40 95"/><path transform="rotate(8 87 28)" d="M87 21a7 7 0 0 1 7 7M87 13a15 15 0 0 1 15 15M87 5a23 23 0 0 1 23 23"/></svg>`;
+/**
+ * The letters on the phone of step 1: outlines of Noto Sans TC at weight 700,
+ * each after the last by the typeface's own advance. The outlines are in the
+ * typeface's units with y up, so the group's scale turns them over.
+ */
+const NFC = (() => {
+  let x = 0;
+  const letters = [..."NFC"].map((c) => {
+    const { advance, path } = GLYPHS.bold.glyphs[c]!;
+    const letter = html`<path transform="translate(${x})" d="${path}"/>`;
+    x += advance;
+    return letter;
+  });
+  return html`<g class="letters" transform="translate(55.2 44.9) rotate(19) scale(.0169 -.0169)">${letters}</g>`;
+})();
+
+/**
+ * The picture of step 1: a hand holds a phone with NFC on its screen against
+ * the red citizen digital certificate behind it, a chip card with its yellow
+ * contact chip, the arcs of the reading over the card. Back to front: the
+ * card, the fingers and the palm, the sleeve, the phone, the letters, the
+ * thumb. The colours and the widths of the lines are the style sheet's.
+ */
+const CARD_PHONE = html`<svg viewBox="0 0 150 110" aria-hidden="true" focusable="false"><rect class="id-card" x="83.9" y="23.6" width="48" height="31" rx="3.8"/><rect class="chip" x="111.1" y="31.8" width="16.8" height="13.1" rx="2.4"/><path class="on-chip" d="M117.6 31.8q-1.1.8-1.1 2.1v8.9q0 1.3 1.1 2.1M121.4 31.8q1.1.8 1.1 2.1v8.9q0 1.3-1.1 2.1M111.1 36.2h5.4M111.1 40.5h5.4M122.5 36.2h5.4M122.5 40.5h5.4"/><path d="M109.1 12.3a8 8 0 0 1 5.6 5.8M110.6 6.5a14 14 0 0 1 9.9 10.1"/><path class="hand" d="M24.7 77.4C25.9 71.3 26.4 68.4 30.4 61.8C32.7 58 33.5 56.7 34.6 54.3L50 46L86.3 60.1C90.7 57.2 95 59.2 96 62.4C97.1 65.7 93.8 68.7 89.8 69.4C92.1 70 93.8 72.1 93.2 74.6C92.6 77.7 88.9 79.8 85.2 80.2C87 82.9 84.3 86.2 79.8 88.9C75.9 91.1 71.2 93.1 66.7 94.6C59.6 97 52.2 98.2 44.8 97.6C39.3 97.2 36.2 97.7 32.7 101.6L20.1 85.4C22.2 83 23.8 81 24.7 77.4ZM89.8 69.4C88.4 69.1 87 69.4 85.5 70.2M85.2 80.2C84.4 79.2 83.5 79.1 82.5 79"/><path class="sleeve" d="M-14 112L18.1 85.5Q19.1 84.7 20.1 85.6C24.7 90.7 29.6 96.7 34.5 102.8L49 124.3H-14Z"/><rect class="phone" x="51.4" y="11.5" width="40.4" height="78" rx="5.9" transform="rotate(19 71.6 50.5)"/>${NFC}<path class="thumb" d="M30.4 61.8C32.7 58 33.5 56.7 34.6 54.3C36.4 50.6 39.4 49.5 42.7 46.5C46.3 43.2 47.4 39.8 50.3 39.8C51.5 39.8 52.5 40.4 53.1 41.7C54.1 42.6 54.5 46.2 52.1 50.6C51 52.7 49.2 53.6 47.7 58"/></svg>`;
 
 /** How many cards the row under 結尾 has when none of its faces is listed, each then the default face (example-faces.ts, `ROW_FACES`): more than the widest window shows, so that both ends run off it. */
 const ROW_CARDS = 13;
