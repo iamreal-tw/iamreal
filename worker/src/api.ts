@@ -42,7 +42,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { likeVerifies, recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, type LikeAnswer, type LikeRefusal, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, MOST_LIKED, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
+import { type Face, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -282,7 +282,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The type is named: left to itself it is inferred from the first member of the union alone.
   const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   if (answer.outcome === "refused") return refuse(answer.code);
-  const { seq, recordHash, ordinal, kinds, page, facePermit } = answer.record;
+  const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
   // The record is written: its answer is a `201` whatever comes of the version, which is then none (the device
   // suggests the card's page without `?v=`), and one line says so.
   let version: string | null = null;
@@ -294,7 +294,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit, face_permit_expires: facePermitExpires },
   };
 }
 
@@ -313,24 +313,28 @@ async function previewVersion(env: Env, page: CardsOfShortId): Promise<string | 
 
 /**
  * `POST /api/v1/card-face`: chooses a face of the list for a card, with the
- * permit its last card proof gave (#687, 定了的 3; docs/api/card-proof.md).
- * The request is read as `card-state` reads its own, with two keys more;
- * the face is looked up in the list, then the proof log's object checks the
- * permit and writes the choice (proof-log.ts, `chooseFace`). The answer is
- * the version of the card page's link preview with the face. Nothing of the
- * proof log changes, and nothing is kept of the request: it is no
- * submission, and has no entry in the connection log.
+ * permit its last card proof gave (#900, 許可; docs/api/card-proof.md).
+ * The request is read as `card-state` reads its own, with two keys more, or
+ * with those two keys alone (a signed permit says which card;
+ * face-permits.ts); the face is looked up in the list, then the proof log's
+ * object checks the permit and writes the choice (proof-log.ts,
+ * `chooseFace`). The answer is the version of the card page's link preview
+ * with the face. Nothing of the proof log changes, and nothing is kept of
+ * the request: it is no submission, and has no entry in the connection log.
+ * No line the back end writes has the permit: a failure's line holds
+ * nothing of the request (`Internal`).
  */
 async function postCardFace(request: Request, env: Env): Promise<Reply> {
   const { kind } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
-  const fields = readStrings(text, ["scope_string", "scoped_id", "face_permit", "face"]);
+  const named = readStrings(text, ["scope_string", "scoped_id", "face_permit", "face"]);
+  const fields = named ?? readStrings(text, ["face_permit", "face"]);
   if (fields === null) return MALFORMED;
-  if (!lookupScope(kind, fields.scope_string)) return MALFORMED;
-  if (parseScopedId(fields.scoped_id) === null) return MALFORMED;
-  const listed = (await askFaces(() => cardFacesOf(env).listed(fields.face))) !== null;
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(fields.scope_string, fields.scoped_id, fields.face_permit, fields.face, listed));
+  if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
+  const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
+  const inList = await askFaces(() => facesOf(env).inList(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -568,36 +572,36 @@ const FACES_LIST_CACHE = "public, max-age=300";
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
  * name, its credit, the path of its thumbnail on this site and its two
  * numbers of likes; the categories, in the order they are shown, each with
- * its faces in order, the two the server makes from the numbers first
- * (face-list.ts, `POPULAR`, `MOST_LIKED`); the faces of the row under
- * "你的島民證明", in order (#736, 定了的, 20); and the date the numbers are
- * of. An unlisted face is in none of them, and a category with no listed
- * face is left out. The same for everyone, so a cache may keep it.
+ * its faces in order, the one the server makes first (face-list.ts,
+ * `POPULAR`); the faces of the row under "你的島民證明", in order (#736,
+ * 定了的, 20); and the date the numbers of likes are of. An unlisted face is
+ * in none of them, and a category with no listed face is left out. The same
+ * for everyone, so a cache may keep it.
  *
- * The numbers are those of the like counts file that was published last
- * (like-publication.ts), never of the likes as they come in (#747, 定了的,
- * 8). No other category, nor the row, depends on them.
+ * "熱門" is by the cards drawn with each face by their own choice as they
+ * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
+ * answer. The numbers of likes are those of the like counts file that was
+ * published last (like-publication.ts), never of the likes as they come in
+ * (#747, 定了的, 8); no category, nor the row, depends on them.
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const { kind } = settings(env);
-  const [now, published] = await Promise.all([askFaces(() => cardFacesOf(env).now()), askProofLog(() => proofLogOf(env).publishedLikeCounts())]);
+  const cardFaces = cardFacesOf(env);
+  const [now, uses, published] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses()), askProofLog(() => proofLogOf(env).publishedLikeCounts())]);
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   // A face whose code is not a face ID has no like scope, so no like (spec/scope.md, "Face ID").
   const likesOf = (code: string): LikeCount => (isFaceId(code) ? published.counts[likeScopeOf(kind, code)] : undefined) ?? { cards: 0, recent: 0 };
-  const fromNumbers = [
-    { ...POPULAR, faces: byNumber(listed, (code) => likesOf(code).recent) },
-    { ...MOST_LIKED, faces: byNumber(listed, (code) => likesOf(code).cards) },
-  ];
-  // A category of the maintainer's with the code of one of the two, made before the code was kept (faces.ts, setCategory), is left out.
+  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
   const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
       faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code) })),
-      categories: [...fromNumbers, ...maintainers].filter((c) => c.faces.length > 0),
+      categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(now.row),
       likes: { date: published.date, days: RECENT_DAYS },
     },

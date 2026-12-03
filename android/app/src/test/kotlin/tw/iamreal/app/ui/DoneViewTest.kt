@@ -147,9 +147,9 @@ class DoneViewTest {
 
     @Test
     fun `every account withdrawn, that it was and that the link can be taken down`() {
-        assertEquals(listOf("已拿掉所有帳號", "你可以拿掉 Threads 個人檔案上的證明連結。"), messages.withdrawn("Threads"))
+        assertEquals(listOf("已停用島民證明", "你可以拿掉 Threads 個人檔案上的證明連結。"), messages.withdrawn("Threads"))
         // With several platforms, the sentence of an account withdrawn.
-        assertEquals(listOf("已拿掉所有帳號", "已經拿掉的帳號，個人檔案上的連結也可以刪掉。"), messages.withdrawn(null))
+        assertEquals(listOf("已停用島民證明", "已經拿掉的帳號，個人檔案上的連結也可以刪掉。"), messages.withdrawn(null))
         // That sentence is step 6's only when the list still has an account.
         val d = done(listOf(row("threads", "withdraw", "alice", current = "alice")), listOf(Recorded("threads", "withdraw", "alice", 0)))
         assertEquals(emptyList<String>(), messages.done(d, "Threads").notes)

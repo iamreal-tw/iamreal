@@ -24,6 +24,20 @@ final class RouteTests: XCTestCase {
         XCTAssertEqual(places(Route(.withdraw)), ["read 1/4", "pin 2/4", "accounts 3/4", "confirm 4/4"])
     }
 
+    /// Above the steps until the confirmation, only for what is begun in the settings (design/copy/app.md, 設定).
+    func testOnlyTheSettingsTwoSayWhatTheyAreFor() {
+        for intent in [Intent.switchAccount, .withdraw] {
+            var route = Route(intent)
+            route.accounts = .declared
+            XCTAssertEqual(route.screens.filter(route.saysPurpose), [.read, .pin, .accounts])
+            route.accounts = .fill
+            XCTAssertEqual(route.screens.filter(route.saysPurpose), [.read, .pin], "the card declares nothing to change")
+        }
+        for intent in [Intent.get, .update, .face("glass-white")] {
+            XCTAssertFalse(Route(intent).screens.contains(where: Route(intent).saysPurpose))
+        }
+    }
+
     func testACardThatDeclaresNothingIsTheFirstTimeWhateverTheIntent() {
         for intent in [Intent.get, .update, .switchAccount, .withdraw, .face("glass-white")] {
             var route = Route(intent)

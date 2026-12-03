@@ -146,7 +146,6 @@ describe("listing a face", () => {
     assert.equal(await worker.faces.setCategory("animals", "動物", 1, ["nobody"]), "unknown_face");
     assert.equal(await worker.faces.setCategory("Animals", "動物", 1, []), "code");
     assert.equal(await worker.faces.setCategory("popular", "熱門", 0, []), "code", "熱門 is the server's");
-    assert.equal(await worker.faces.setCategory("most-liked", "最多人覺得水（好看）", 0, []), "code", "and so is 最多人覺得水（好看）");
     assert.equal(await worker.faces.setCategory("birds", "", 3, []), "name");
     assert.equal(await worker.faces.setRow(["black-bear", "nobody"]), "unknown_face");
     assert.equal(await worker.faces.setDefault("nobody"), "unknown_face");

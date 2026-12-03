@@ -37,12 +37,7 @@
 
 五個示意畫面由左到右排成一列（`s0` 到 `s4`），只有鏡頭動。
 
-時間表不寫什麼時候開始，由各邊決定。網頁和 app 現在不同（[#882](https://github.com/iamreal-tw/iamreal/issues/882)）：
-
-| 哪一邊 | 什麼時候開始 |
-|---|---|
-| 網頁 `/hang`、`/hang/<短編號>` | 停在第 0 秒，按了「播放教學」才從頭播（`design/copy/hang.md`「示範」） |
-| Android、iOS「放到 Threads 個人檔案」 | 大半進到畫面時自己播一次 |
+時間表不寫什麼時候開始。網頁 `/hang`、`/hang/<短編號>` 和兩個 app「放到 Threads 個人檔案」都停在第 0 秒，按了「播放教學」才從頭播（[#882](https://github.com/iamreal-tw/iamreal/issues/882)；`design/copy/hang.md`「示範」、`design/copy/card-proof.md`「示範」）。
 
 | 欄位 | 意思 |
 |---|---|

@@ -16,6 +16,7 @@
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type PlatformRow, platformsOf } from "iamreal-protocol/platforms.ts";
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
+import { facePermitKeyOf } from "./face-permits.ts";
 import { MIN_APP, type MinAppJson } from "./min-app.ts";
 
 export type { ProofLogKind };
@@ -160,5 +161,8 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   // The same of the likes of one card face of one card with one date.
   const likesPerDay: unknown = (env as { TEST_LIKE_DAILY_LIMIT?: unknown }).TEST_LIKE_DAILY_LIMIT;
   if (kind === "test" && (typeof likesPerDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(likesPerDay) || Number(likesPerDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_LIKE_DAILY_LIMIT is not a number of 1 to 100");
+  // A secret, in no file: set but not a key is a mistake made setting it, and nothing answers rather than give permits of the
+  // other kind unnoticed (face-permits.ts). The key itself is not kept here: the proof log's object reads it, and nothing else does.
+  facePermitKeyOf(env);
   return { likeDailyLimit: kind === "test" ? Number(likesPerDay) : PRODUCTION_LIKE_DAILY_LIMIT, rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
 }

@@ -40,8 +40,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -73,10 +71,6 @@ import tw.iamreal.app.ui.Type
 /** The platform whose way back the app shows: on Threads for Android, the cross at the top left. */
 private const val VARIANT = "android"
 
-/** How much of the picture must be on the screen, or how much of the screen it must fill, before the demonstration starts by itself. The site's page waits for its button instead (design/motion/README.md). */
-private const val MOST = 0.6f
-
-
 /** What the demonstration shows of this card proof: its account, its link, and the words of the app's own step 6. */
 internal class HangDemoWords(
     /** hang.title_single, or hang.title: the title of step 6. */
@@ -96,9 +90,6 @@ internal class HangDemoWords(
  * that changes while it plays; the state is worked out from it, once a frame.
  */
 internal class HangDemoPlayer(val timeline: HangTimeline) : DemoPlayer(timeline.duration) {
-    /** Most of the picture is on the screen. */
-    private var inSight = false
-
     /** The picture at this moment. */
     val state: HangState by derivedStateOf { hangStateAt(timeline, VARIANT, seconds) }
 
@@ -137,18 +128,6 @@ internal class HangDemoPlayer(val timeline: HangTimeline) : DemoPlayer(timeline.
         val origin = rowAt ?: return
         if (!reported.keys.containsAll(needed)) return
         places = reported.mapValues { it.value.translate(-origin.x, -origin.y) }
-        startOnce()
-    }
-
-    /** Whether most of the picture is on the screen now: the first time it is, the demonstration plays. */
-    fun sight(most: Boolean) {
-        inSight = most
-        startOnce()
-    }
-
-    /** By itself once, when the picture is in sight and the camera can be aimed. */
-    private fun startOnce() {
-        if (inSight && places != null) playOnce()
     }
 
     /** The density of the screen the boxes' places are for. On another, they are forgotten and asked again. */
@@ -184,7 +163,7 @@ internal class HangDemoPlayer(val timeline: HangTimeline) : DemoPlayer(timeline.
 internal class Pose(val scale: Float, val x: Float, val y: Float)
 
 /**
- * The picture of the demonstration; its control is the screen's (`ui.DemoFrame`). To a screen reader the picture is one element
+ * The picture of the demonstration, at its first frame until it is played; what plays it is the screen's (`ui.DemoFrame`). To a screen reader the picture is one element
  * that reads [told]; what is drawn in it is not read.
  */
 @Composable
@@ -201,11 +180,6 @@ internal fun HangDemo(player: HangDemoPlayer, copy: Copy, words: HangDemoWords, 
             .background(Colours.soft, RoundedCornerShape(Type.radiusPanel))
             .clipToBounds()
             .onSizeChanged { player.picture = it }
-            // Most of it on the screen, or it fills most of the screen: then it starts, once.
-            .onGloballyPositioned { c ->
-                val shown = c.boundsInWindow().height
-                player.sight(c.size.height > 0 && (shown >= MOST * c.size.height || shown >= MOST * c.findRootCoordinates().size.height))
-            }
             // One element to a screen reader, and to a test: nothing drawn in it is read.
             .clearAndSetSemantics {
                 contentDescription = told

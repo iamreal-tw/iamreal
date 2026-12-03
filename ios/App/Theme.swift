@@ -22,6 +22,8 @@ enum Theme {
     static let youHover = RGB("--you-hover", 0xA51A44)
     /// More than the three months recommended since the last card proof (the home screen's line, as the card's page's).
     static let stale = RGB("--stale", 0x8A5A00)
+    /// The ground of why a card proof stopped, and of what went wrong in it; of nothing else.
+    static let stop = RGB("--stop", 0xFFF6D6)
 
     // Sizes, in points.
     /// A step's title.
@@ -51,7 +53,7 @@ enum Theme {
 
     /// Every value above, as design/tokens.json writes it: for the test.
     static var values: [(name: String, value: String)] {
-        let colors = [bg, ink, text, mute, line, soft, you, youHover, stale].map { ($0.name, $0.css) }
+        let colors = [bg, ink, text, mute, line, soft, you, youHover, stale, stop].map { ($0.name, $0.css) }
         let lengths = [sizeTitle, sizeHeading, sizeLead, sizeBody, sizeKicker, sizeSmall, gutter, buttonHeight, radius, radiusPanel, minTarget].map { ($0.name, $0.css) }
         let numbers = [weightHeading, weightAccount, weightBody, leadingTitle, leadingHeading, leadingBody, leadingKicker, leadingSmall].map { ($0.name, $0.css) }
         return colors + lengths + numbers

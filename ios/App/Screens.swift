@@ -219,7 +219,7 @@ struct Screens {
         case switching
         /// After "修改帳號清單" (more than one platform): a row for each.
         case editing
-        /// From 拿掉 @alice of the settings (one platform): what the card
+        /// From 停用 @alice 的島民證明 of the settings (one platform): what the card
         /// declares, withdrawing it the only thing to do.
         case withdrawing
     }
@@ -324,7 +324,7 @@ struct Screens {
     /// The card declares accounts: which, when it last did, "更新島民證明",
     /// and under it the other things that can be done. `withdrawing`: the
     /// cardholder came to withdraw the account, the one thing offered
-    /// (card-proof.md, 拿掉帳號).
+    /// (card-proof.md, 停用島民證明).
     private func declaredNow(_ status: Flow.CardStatus, message: String?, withdrawing: Bool = false) -> Screen {
         let single = Self.onePlatform(status)
         var blocks: [Block] = [accountsTitle(single), .text(copy("accounts.declared_now"))]
@@ -373,7 +373,7 @@ struct Screens {
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
         let rehang = Self.hangable(status).isEmpty ? [] : [Button(label: copy("hang.rehang"), action: .hangFromLimit)]
         return Screen(
-            step: .accounts, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
+            step: .accounts, blocks: blocks + [.message(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
             buttons: rehang + [Button(label: copy("accounts.restart"), action: .restart)], mainButton: false)
     }
 
@@ -479,9 +479,7 @@ struct Screens {
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
         let cannotDelete = copy("confirm.cannot_delete")
-        let points = empty
-            ? Block.points([copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
-            : Block.points([copy("confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
+        let points = [copy(empty ? "confirm.stays_withdraw" : "confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")]
         var blocks: [Block] = [.title(copy("confirm.title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first {
@@ -496,7 +494,9 @@ struct Screens {
                 let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
                 blocks.append(.lead(linked + switchUse(only)))
             }
-            blocks.append(points)
+            // What a withdrawal does, before what it does not: the account's search finds the card no more.
+            let does = empty ? [copy("confirm.withdraw_search", ["account": account])] : []
+            blocks.append(.points(does + points, bold: cannotDelete))
             button = empty
                 ? copy("confirm.button_withdraw", ["account": account])
                 : unchanged ? copy("confirm.button_refresh")
@@ -513,9 +513,12 @@ struct Screens {
                 if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
                 blocks.append(.lead(copy("confirm.listed_together")))
             }
-            blocks.append(points)
+            blocks.append(.points(points, bold: cannotDelete))
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
+        // Above the buttons: the one link out of this screen, and the card proof is still here on the way back.
+        let (before, after) = Copy.around(copy("confirm.read_privacy"), "privacy_statement")
+        blocks.append(.linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true))
         return Screen(
             step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],
@@ -675,7 +678,7 @@ struct Screens {
     /// code and its sentence in one line. Nothing checks that the link is
     /// on the profile (ADR-0003): 我放好了 and 之後再放 both go back to the
     /// home screen. `demoPlaying`: the demonstration is playing;
-    /// `demoPlayed`: it has played in this card proof.
+    /// `demoPlayed`: it has played since the screen came up.
     func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         var blocks = hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         // The rare cases: a withdrawn account's link, the other cards that declare an account.
@@ -694,7 +697,7 @@ struct Screens {
 
     /// Every account withdrawn, and the server recorded otherwise than step
     /// 5 said: what it recorded, then the home screen (card-proof.md,
-    /// 拿掉所有帳號之後). Recorded as said, the home screen comes at once.
+    /// 停用島民證明之後). Recorded as said, the home screen comes at once.
     func withdrawn(_ done: Flow.Done, single: String?) -> Screen {
         Screen(
             step: .withdrawn,
@@ -779,7 +782,7 @@ struct Screens {
             description: copy("app_demo.hang"),
             control: playing
                 ? Button(label: copy("app_demo.stop"), action: .stopDemo)
-                : Button(label: copy("app_demo.replay"), action: .playDemo),
+                : Button(label: copy(played ? "app_demo.replay" : "app_demo.start"), action: .playDemo),
             playing: playing,
             played: playing || played,
             account: handle,

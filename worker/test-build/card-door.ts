@@ -56,6 +56,8 @@ export interface TestSettings {
   readonly TEST_DAILY_LIMIT?: string;
   /** The most likes of one card face a test log's back end keeps of one card with one date (src/settings.ts). wrangler.jsonc sets "20". */
   readonly TEST_LIKE_DAILY_LIMIT?: string;
+  /** The key the permits to choose a face are signed with (src/face-permits.ts): a secret, which wrangler.jsonc does not have. A test's is a made-up one. */
+  readonly FACE_PERMIT_KEY?: string;
   /** How many counts a minute's file holds (src/counts.ts). wrangler.jsonc sets "600". */
   readonly COUNT_EVENTS_PER_MINUTE?: string;
   /** How many card proofs may start in a minute, the whole site together (src/rate-limit.ts, `withinStarts`). wrangler.jsonc sets "60". */

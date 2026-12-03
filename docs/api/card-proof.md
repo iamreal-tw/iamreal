@@ -299,7 +299,7 @@ Submits one card proof: the card's whole list of accounts.
 - Response `201`:
 
   ```
-  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"1795321800.6a6a…"}
+  {"seq":138,"record_hash":"…","ordinal":42,"card_image_version":"5e3d92c8bbb9","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"face_permit":"2.138.1795327200.1803139200.6a6a…","face_permit_expires":1803139200}
   ```
 
   `ordinal` is the card's ordinal once the record is applied: the place of
@@ -318,13 +318,33 @@ Submits one card proof: the card's whole list of accounts.
   card.
 
   `face_permit` is the permit to choose a face for the card (`card-face`,
-  below), for the 30 minutes after the record was written. It is null when
-  the page of the card's short ID does not draw the card once the record is
-  applied: the card declares no Threads account. A card has one permit at
-  most: a new record of the card ends the one before, whether or not it
-  gives another. The server makes it: the moment it expires, in seconds
-  since the epoch, a `.`, and 32 random bytes in lowercase hex. The device
-  does not read what is in it.
+  below), and `face_permit_expires` the moment it expires, in seconds since
+  the epoch. Both are null when the page of the card's short ID does not
+  draw the card once the record is applied: the card declares no Threads
+  account. A card has one permit at most: a new record of the card ends the
+  one before, whether or not it gives another. The device does not read
+  what is in the permit. A client that shows how long the cardholder can
+  still choose is to follow `face_permit_expires`, not a length of time
+  written into it; no client reads the field yet ([#902](https://github.com/iamreal-tw/iamreal/issues/902)).
+
+  A site gives permits of one of two kinds, and takes only the kind it
+  gives ([`worker/src/face-permits.ts`](../../worker/src/face-permits.ts)):
+
+  - **Signed**, when the site has the key for it (`worker/README.md`,
+    "選卡面"): `2.<seq>.<issued>.<expires>.<mac>`. `seq` is this record's;
+    `issued` and `expires` are moments in seconds since the epoch; `mac` is
+    an HMAC-SHA-256 under the site's key, in lowercase hex, over the
+    purpose and version, which proof log the site serves, the record's
+    scope string, scoped ID, `seq` and record hash, and the two moments.
+    It expires at the first moment, in Taiwan, of the date on which the
+    card's page begins to say that the last card proof is more than three
+    months old: the record's date and 91 days. The server keeps nothing of
+    it; what it checks one against is the `seq` and record hash of each
+    card's last record, which the proof log has anyway. A site's permits are of no use at another site, and a new key ends
+    every permit the key before it signed.
+  - **Unsigned**, when the site has no key: the moment it expires, in
+    seconds since the epoch, a `.`, and 32 random bytes in lowercase hex.
+    It expires 30 minutes after the record was written.
 
   `kinds` has one entry for every platform on which the record has a kind
   ([`spec/record-rules.md`](../../spec/record-rules.md)), in ascending order
@@ -482,13 +502,26 @@ Submits one card proof: the card's whole list of accounts.
 Chooses a face for a card, with the permit its last card proof gave
 (`face_permit`, under `records`). From then on the card's page and its link
 preview draw the card with that face. The card can choose again, another
-face or the same, until the permit expires; after that, it chooses only
-with a new card proof. A face is never chosen without the card: the permit
-is given only to a card proof that the card signed (ADR-0006).
+face or the same, until the permit expires or the card's next record is
+written; after that, it chooses only with a new card proof. The permit is
+given only to a card proof that the card signed, and it chooses a face and
+nothing else: it writes no record, and changes no account and no date
+(ADR-0006 is about records; ADR-0016, "app 在手機上留下什麼"). Whoever
+holds a permit chooses with it: a device keeps it to itself.
 
 - Request: `{"scope_string":"…","scoped_id":"…","face_permit":"…","face":"black-bear"}`.
   `face` is the code of a face of the list (`faces/index.jsonl`, "Public
   files"). It is read as `card-state` reads its own, with these four keys.
+  With a signed permit the request may also be
+  `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
+  is the one of the record the permit names. A request that names another
+  card than that one is refused as `permit_unknown`.
+- A political face (`worker/README.md`, "卡面的清單") is chosen only in the
+  30 minutes after the permit was issued, whatever the permit's own
+  moment: for such a face the card is there each time.
+- A choice counts toward no limit of a day (`daily_limit` is of records):
+  the limit of this endpoint is the one by IP address ("Rules for every
+  endpoint").
 - Response `200`: `{"card_image_version":"5e3d92c8bbb9"}`: the version of
   the link preview of the page of the card's short ID with the face, as
   `card_image_version` under `records`; null when that page has no image of
@@ -498,26 +531,42 @@ is given only to a card proof that the card signed (ADR-0006).
   from the proof log keeps it. The server keeps, for each card that chose
   one, the code of the face; a face that is taken off the list is drawn as
   the default face on the cards that chose it, until it is back. Of a
-  permit it keeps the SHA-256, the card and when it expires, until it
-  expires.
+  signed permit it keeps nothing; of an unsigned one the SHA-256, the card
+  and when it expires, until it expires.
 - The server writes nothing else for this request: it has no entry in the
   connection log ("Rules for every endpoint").
-- Errors, in the order they are looked at:
+- Errors:
 
   | Status | Code | Meaning |
   |---|---|---|
   | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
-  | `400` | `permit_expired` | The permit's 30 minutes are over: the moment in it has come. This is looked at first, so a text in the form of a permit whose moment has come is `permit_expired` whether or not the server gave it |
-  | `400` | `permit_unknown` | Not a permit this server gave, or one the card's next card proof ended |
-  | `400` | `permit_card` | The permit is another card's |
+  | `400` | `permit_unknown` | Not a permit this site takes, or one the card's next record ended |
+  | `400` | `permit_expired` | The permit's moment has come; or the face is a political one and the permit was issued 30 minutes ago or more |
+  | `400` | `permit_card` | An unsigned permit of another card |
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
   | `503` | `busy` | ("Rules for every endpoint") |
 
-What the device does with it: the permit stays in memory, never in
-storage, and is gone once the card proof's flow ends or the app is closed.
-With `permit_unknown` or `permit_expired` the device tells
-the cardholder that changing the face takes another card proof.
+  At a site that signs its permits, the permit is looked at in this order:
+  its format; whether its `seq` is that of a card's last record, one that
+  gave a permit; the card the request names, if it names one; its HMAC;
+  then its moment, the 30 minutes of a political face, and last the face.
+  Everything up to the HMAC answers `permit_unknown`: a permit with any
+  part changed, another card's, another site's, one an earlier key signed
+  and a text that is no permit are not told apart, and `permit_expired` is
+  answered only for a permit the site's key signed. `permit_card` is never
+  answered there.
+
+  At a site without the key: the format (`permit_unknown`); the moment in
+  the permit (`permit_expired`, whether or not the server gave it); whether
+  the server has it (`permit_unknown`); its card (`permit_card`); the face.
+
+What the device does with it: the web page keeps the permit in memory,
+never in storage, and it is gone once the page is left. The apps do the
+same until they keep it on the phone ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
+ADR-0016, "app 在手機上留下什麼"): out of backups, deleted when the phone
+forgets the card. With `permit_unknown` or `permit_expired` the device
+tells the cardholder that changing the face takes another card proof.
 
 ## `GET /api/v1/config`
 
@@ -704,7 +753,6 @@ new app.
   ```json
   {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","likes":{"cards":412,"recent":128}}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
-                 {"code":"most-liked","name":"最多人覺得水（好看）","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
    "row":["black-bear"],
    "likes":{"date":"2026-12-10","days":30}}
@@ -732,11 +780,17 @@ new app.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
-    first two are made by the server from the numbers, and have every face
-    listed now: `popular`, "熱門", by `recent`, and `most-liked`,
-    "最多人覺得水（好看）", by `cards`, the largest number first; of faces with the
-    same number, the one listed last is first. No category of the
-    maintainer's has either code.
+    first is made by the server, and has every face listed now: `popular`,
+    "熱門", by how many cards are drawn with the face now, the largest
+    number first; of faces with the same number, the one listed last is
+    first, then by `code`. A card is counted for the face it chose last
+    (`card-face`) while it gives its place on some platform to an account;
+    a card that chose none is counted for no face, whichever the default
+    is. The numbers are as they are when the list is asked, and are in no
+    answer; while the server is filling its tables again from the proof
+    log, every number is taken as 0. No category of the maintainer's has this code. No category
+    depends on `likes` (until #899 `popular` was by `recent`, and a second
+    one, `most-liked`, was by `cards`).
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face. It takes no like while it is unlisted

@@ -8,9 +8,9 @@ enum Intent: Equatable {
     case get
     /// 更新島民證明 of the home screen.
     case update
-    /// 改成別的帳號 of the settings.
+    /// 把島民證明改到別的 Threads 帳號 of the settings.
     case switchAccount
-    /// 拿掉 @alice of the settings.
+    /// 停用 @alice 的島民證明 of the settings.
     case withdraw
     /// 用自然人憑證簽署後換上 of the page of faces: an update, and the face is chosen once it is done.
     case face(String)
@@ -73,6 +73,13 @@ struct Route: Equatable {
     struct Place: Equatable {
         var step: Int
         var of: Int
+    }
+
+    /// The step says above itself what the card proof is for (`Screen.underWay`), so that a screen every card proof has does not
+    /// look like another's: one begun in the settings, until the accounts; the confirmation says it itself.
+    func saysPurpose(on step: Screen.Step) -> Bool {
+        guard intent == .switchAccount || intent == .withdraw else { return false }
+        return step == .read || step == .pin || (step == .accounts && accounts != .fill)
     }
 
     /// Where `step` is in the card proof; nil for a screen that is none of its steps.

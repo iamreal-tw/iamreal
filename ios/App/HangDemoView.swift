@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The picture of the demonstration of hanging the link (design/copy/card-proof.md, the
 /// demonstrations; design/motion/README.md): five screens side by side, the
@@ -13,9 +12,7 @@ import UIKit
 /// timeline names report where they were laid out, and the camera is aimed
 /// by those places, so no coordinate is written here.
 ///
-/// When most of it has come onto the screen it says so (`.showDemo`), and
-/// CardProofModel plays it, once in a card proof; then it plays when its
-/// button says so. Whether it plays and whether it has played are the
+/// It does not start by itself: it plays when its button is pressed. Whether it plays and whether it has played are the
 /// model's (`demo.playing`, `demo.played`): not playing, it is its first
 /// frame before it ever played and its last frame after. It plays whatever the phone's setting to reduce motion: the
 /// button beside it stops it (#369). To VoiceOver the whole picture is one
@@ -32,16 +29,12 @@ struct HangDemoView: View {
 
     /// When this play started; nil while it does not play.
     @State private var started: Date?
-    /// It has said that it came onto the screen.
-    @State private var seen = false
     /// Where each named box was laid out, in the row of screens.
     @State private var places: [String: CGRect] = [:]
 
     private static let row = "hang-demo-row"
     /// The platform whose way back the demonstration shows.
     static let variant = "ios"
-    /// How much of the picture is on the screen when it starts.
-    private static let most: CGFloat = 0.6
 
     var body: some View {
         Group {
@@ -59,18 +52,6 @@ struct HangDemoView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(demo.description)
-        .background(GeometryReader { geometry in
-            Color.clear.preference(key: OnScreen.self, value: geometry.frame(in: .global))
-        })
-        .onPreferenceChange(OnScreen.self) { frame in
-            guard moment == nil, !seen, frame.height > 0 else { return }
-            let screen = UIScreen.main.bounds
-            let visible = frame.intersection(screen).height
-            // Most of the picture, or on a screen lower than the picture, most of the screen.
-            guard visible >= Self.most * frame.height || visible >= Self.most * screen.height else { return }
-            seen = true
-            perform(.showDemo)
-        }
         .onAppear { follow(demo.playing) }
         .onChange(of: demo.playing) { follow($0) }
         .task(id: started) { await keepTime() }
@@ -422,11 +403,5 @@ struct HangDemoView: View {
         static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
             value.merge(nextValue()) { _, new in new }
         }
-    }
-
-    /// Where the picture is on the phone's screen.
-    private struct OnScreen: PreferenceKey {
-        static var defaultValue = CGRect.zero
-        static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
     }
 }

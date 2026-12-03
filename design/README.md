@@ -11,9 +11,10 @@
 | 路徑 | 內容 |
 |---|---|
 | `copy/` | 畫面上的文字，一個流程一份；隱私權說明一段一個檔（`copy/privacy/README.md`） |
+| `faces/` | 例圖用的一張卡面：台灣百合，和網站提供的寬 1200 像素的圖檔相同（`worker/scripts/card-image-screens.ts` 用它畫 `screens/proof-og-image.png`）。上架的卡面不在這裡 |
 | `face-template/` | 給畫卡面的人的樣板（PSD、SVG、PNG 疊圖）和說明（`face-template/README.md`） |
 | `DESIGN.md` | 看起來怎麼樣，以及為什麼：兩層的視覺、顏色、字、插圖、線、版面、元件、動態、無障礙、不做的 |
-| `face-terms.md` | 由作者投稿的卡面適用的條款（不適用程式庫的 Apache License 2.0；卡面的圖檔不在程式庫裡），和如何投稿 |
+| `face-terms.md` | 由作者投稿的卡面適用的條款（不適用程式庫的 Apache License 2.0；卡面的圖檔不在程式庫裡，例圖用的一張除外），和如何投稿 |
 | `tokens.json` | 顏色、字級、間距的數值；key 是 CSS 變數的名稱 |
 | `motion/` | 教操作的兩段示範的時間表：掛上去（`hang.json`）、感應位置（`sense.json`），和格式的說明（`motion/README.md`） |
 | `screens/` | 每一頁、每一個畫面的截圖：清單、怎麼拍、哪些在版控裡 |
@@ -23,4 +24,4 @@
 
 ## 怎麼單獨使用
 
-這個目錄是文字檔、截圖、字型、時間表和給畫卡面的人的樣板，不引用其他目錄。程式只有 `fonts/subset.sh` 和它執行的 `fonts/subset.py`：字表改了之後由人手動跑 `fonts/subset.sh`，重新產生字型的子集；部署和建置都不跑它們（`fonts/README.md`）。樣板由後端的 `worker/scripts/face-template.ts` 產生，卡上的字和位置改了之後由人手動跑（`face-template/README.md`）。
+這個目錄是文字檔、截圖、字型、時間表、例圖用的一張卡面和給畫卡面的人的樣板，不引用其他目錄。程式只有 `fonts/subset.sh` 和它執行的 `fonts/subset.py`：字表改了之後由人手動跑 `fonts/subset.sh`，重新產生字型的子集；部署和建置都不跑它們（`fonts/README.md`）。樣板由後端的 `worker/scripts/face-template.ts` 產生，卡上的字和位置改了之後由人手動跑（`face-template/README.md`）。

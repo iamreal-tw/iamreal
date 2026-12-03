@@ -320,10 +320,13 @@ private fun Label(text: String, modifier: Modifier = Modifier) = BasicText(text,
 
 /** A row between lines: what it is on the left, its value and what can be done on the right. */
 @Composable
-private fun SettingRow(label: String, modifier: Modifier = Modifier, right: @Composable () -> Unit = {}) {
+private fun SettingRow(label: String, modifier: Modifier = Modifier, note: String? = null, right: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp).then(modifier).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(label, Modifier.weight(1f), style = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = 1.5.em))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) { right() }
+        Column(Modifier.weight(1f)) {
+            BasicText(label, style = TextStyle(color = Colours.ink, fontSize = Type.sizeBody, lineHeight = 1.5.em))
+            note?.let { Small(it) }
+        }
+        Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) { right() }
     }
     Rule()
 }
@@ -415,7 +418,7 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
             )
         }
         r.draftExpires?.let { Body(it, Modifier.testTag("schedule-expires")) }
-        if (r.scheduleDenied) Problem(a.say("reminder.denied"))
+        if (r.scheduleDenied) Problem(a.say("reminder.denied"), ground = Colours.soft)
         Actions {
             Button(if (r.plan == null) a.say("reminder.turn_on") else a.say("reminder.save"), Modifier.fillMaxWidth(), primary = true) { r.saveSchedule() }
             Button(a.say("reminder.cancel"), Modifier.fillMaxWidth()) { r.closeSchedule() }
@@ -451,8 +454,8 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
                 Label(a.say("settings.proof"), Modifier.padding(bottom = 8.dp))
                 Rule()
                 // Each begins a card proof for it: "你的帳號" opens as what was pressed (card-proof.md, "4. 你的帳號").
-                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Switch) }.testTag("settings-switch-account")) { Arrow() }
-                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Withdraw) }.testTag("settings-withdraw")) { Arrow() }
+                SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Switch) }.testTag("settings-switch-account"), a.say("settings.switch_account_now", "account" to account)) { Arrow() }
+                SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Withdraw) }.testTag("settings-withdraw"), a.say("settings.withdraw_means")) { Arrow() }
                 SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
             }
         }

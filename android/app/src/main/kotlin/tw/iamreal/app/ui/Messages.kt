@@ -146,7 +146,7 @@ internal class Messages(private val c: Copy) {
         val dailyLimit: String?,
     ) : AccountsView()
 
-    /** Step 4 opened with 拿掉 @alice of the settings (one platform, the card declares an account): what it declares, as [DeclaredView], and that action only. */
+    /** Step 4 opened with 停用 @alice 的島民證明 of the settings (one platform, the card declares an account): what it declares, as [DeclaredView], and that action only. */
     class WithdrawView(
         val title: String,
         val declaredNow: String,
@@ -262,7 +262,7 @@ internal class Messages(private val c: Copy) {
     /** The row accounts.switch changes: the one account of a card on one platform; null when it declares none. */
     fun switchSlot(status: CardProof.Status): CardProof.Slot? = status.slots.firstOrNull { it.known && it.current != null }
 
-    /** Step 4 opened with 拿掉 @alice of the settings; null where the card's screen does not offer it (no account, several platforms, 3 records today). */
+    /** Step 4 opened with 停用 @alice 的島民證明 of the settings; null where the card's screen does not offer it (no account, several platforms, 3 records today). */
     fun withdrawView(status: CardProof.Status): WithdrawView? {
         val view = accountsView(status) as? DeclaredView ?: return null
         return WithdrawView(view.title, view.declaredNow, view.current, view.last, view.withdraw ?: return null)
@@ -375,7 +375,8 @@ internal class Messages(private val c: Copy) {
                 linked = linked,
                 withdrawStays = null,
                 listedTogether = null,
-                points = points,
+                // What a withdrawal does, before what it does not: the account's search finds the card no more.
+                points = if (empty) listOf(ConfirmPoint(c.say("confirm.withdraw_search", "account" to account), null)) + points else points,
                 button = when {
                     empty -> c.say("confirm.button_withdraw", "account" to account)
                     unchanged -> c.say("confirm.button_refresh")

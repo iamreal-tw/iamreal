@@ -99,10 +99,13 @@ final class MemoryCRLNumbers: CRLNumbers {
 final class CountingBackend: Backend {
     private let backend: Backend
     /// The requests for `config` without the mark of a start, and with it.
-    private(set) var configRequests = 0
-    private(set) var startRequests = 0
+    var configRequests: Int { asked["config", default: 0] }
+    var startRequests: Int { asked["config?start", default: 0] }
     /// How many requests were made of each path, turned away or not.
-    private(set) var asked: [String: Int] = [:]
+    var asked: [String: Int] { lock.withLock { counted } }
+    /// Two requests can be made at once: the config the app asks for as it opens, and a start's.
+    private let lock = NSLock()
+    private var counted: [String: Int] = [:]
     /// Done before a record is sent on: for a test to change the back end between the challenge and the record.
     var beforeSubmit: (() async throws -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
@@ -128,7 +131,9 @@ final class CountingBackend: Backend {
 
     /// Counts a request to `path`, and throws what the test turns it away with.
     private func request(_ path: String) throws {
-        asked[path, default: 0] += 1
+        lock.lock()
+        defer { lock.unlock() }
+        counted[path, default: 0] += 1
         if var failures = turnAway[path], !failures.isEmpty {
             let failure = failures.removeFirst()
             turnAway[path] = failures
@@ -137,7 +142,6 @@ final class CountingBackend: Backend {
     }
 
     func config(start: Bool) async throws -> Data {
-        if start { startRequests += 1 } else { configRequests += 1 }
         try request(start ? "config?start" : "config")
         if configFails { throw BackendFailure(code: "network", requestID: nil) }
         return try await backend.config(start: start)

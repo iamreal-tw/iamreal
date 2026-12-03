@@ -65,6 +65,8 @@ struct Screen: Equatable {
     var warnings: [Notice] = []
     /// Above the step, under the warnings: the note of a reminder the app was opened from.
     var notice: Notice?
+    /// Above the step, under the note: what a card proof begun in the settings is for. The model's to say, which knows the route.
+    var underWay: UnderWay?
     /// On the right of the header: the settings (the home screen).
     var settings: Button?
 
@@ -99,7 +101,7 @@ struct Screen: Equatable {
         var title = ""
         for case .title(let text) in blocks { title = text; break }
         switch home {
-        case .intro(let intro): title = intro.title
+        case .intro(let intro): title = intro.title.joined()
         case .kept: title = "kept"
         case nil: break
         }
@@ -110,7 +112,7 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
     }
 }
 
@@ -123,27 +125,30 @@ enum Home: Equatable {
     /// The words above the screen's blocks, in their order.
     var texts: [String] {
         switch self {
-        case .intro(let intro): return [intro.picture.description, intro.title, intro.lead, intro.needs] + intro.needed
+        case .intro(let intro): return intro.title + [intro.lead]
         case .kept(let kept): return [kept.card.spoken ?? kept.card.label, kept.checked]
         }
     }
 
-    /// The rows under the buttons, in their order: each label, and the value after it.
+    /// Under the buttons: what is needed and the picture of the introduction;
+    /// the rows of a kept island proof, each label and the value after it.
     var rowTexts: [String] {
-        guard case .kept(let kept) = self else { return [] }
-        return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
+        switch self {
+        case .intro(let intro): return [intro.need, intro.picture.description]
+        case .kept(let kept): return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
+        }
     }
 
-    /// Under the introduction's questions: the reminder's row, while it is on.
+    /// Under the introduction's questions: the reminder's row, while it is on, and the end of the screen.
     var endTexts: [String] {
         guard case .intro(let intro) = self else { return [] }
-        return intro.remind?.texts ?? []
+        return (intro.remind?.texts ?? []) + [intro.notOfficial] + intro.pages.map(\.label)
     }
 }
 
-/// The picture at the top of the introduction: a sketch of a profile on
-/// Threads, whose link leads down to an island proof card (design/copy/
-/// app.md, 還沒有島民證明時). Fixed examples, the same whoever looks.
+/// The introduction's picture: a sketch of a profile on Threads, and an
+/// island proof card laid over its lower edge (design/copy/app.md,
+/// 還沒有島民證明時). Fixed examples, the same whoever looks.
 struct IntroPicture: Equatable {
     /// What VoiceOver reads in the place of the whole picture.
     var description: String
@@ -157,15 +162,19 @@ struct IntroPicture: Equatable {
 /// is the screen's `buttons`, its questions the screen's `under`.
 struct HomeIntro: Equatable {
     var picture: IntroPicture
-    var title: String
+    /// The headline's two lines.
+    var title: [String]
     var lead: String
-    /// "你需要" and what is needed.
-    var needs: String
-    var needed: [String]
+    /// What is needed, in one line under the button.
+    var need: String
     /// Under the questions, only while the reminder is on: after every
     /// account was withdrawn or the phone forgot the island proof, it is
     /// changed and turned off here all the same.
     var remind: HomeRow?
+    /// At the end of the screen: that it is no certification of Threads or
+    /// the government, and 常見問題 and 隱私權說明, which open in the browser.
+    var notOfficial: String
+    var pages: [Button]
 }
 
 /// The home screen with an island proof kept: the card, how long ago it
@@ -257,6 +266,8 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
+    /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.
+    var aboveStops = false
     /// Above the button at the bottom, why the face pressed was not chosen: choosing again takes a card proof
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
@@ -282,11 +293,22 @@ struct FaceTile: Equatable {
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
+/// `stop`: it says why a card proof stopped (drawn on --stop, not on --soft).
 struct Notice: Equatable {
     var text: String
     var button: Button?
+    var stop = false
 
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
+}
+
+/// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
+struct UnderWay: Equatable {
+    var title: String
+    /// That nothing has changed yet.
+    var text: String
+
+    var texts: [String] { [title, text] }
 }
 
 enum Block: Equatable {
@@ -316,8 +338,8 @@ enum Block: Equatable {
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
     case demoLine([String])
-    /// A sentence with a link in it: the words before, the link, the words after.
-    case linked(String, Button, String)
+    /// A sentence with a link in it: the words before, the link, the words after; `small`: in small words.
+    case linked(String, Button, String, small: Bool = false)
     /// Points, each with a dot before it; `bold`: the words among them
     /// written in ink and bold.
     case points([String], bold: String? = nil)
@@ -341,7 +363,7 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
-    /// The demonstration of hanging the link, and its one button.
+    /// The demonstration of hanging the link, which plays when its button is pressed, and that button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
@@ -358,7 +380,7 @@ enum Block: Equatable {
         case .sentences(let lines), .demoLine(let lines): return lines
         case .part(_, let text): return [text]
         case .printed(let sentence, let notes): return [sentence] + notes
-        case .linked(let before, let link, let after): return [before + link.label + after]
+        case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
         case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
@@ -425,10 +447,11 @@ struct HangDemo: Equatable {
 
     /// What VoiceOver reads in the place of the whole picture.
     var description: String
-    /// The one button beside it: it stops while the demonstration plays, and plays it again otherwise.
+    /// Its one button: in the middle of its first frame, it plays it; then, in its corner, it stops it
+    /// while it plays, and plays it again otherwise.
     var control: Button
     var playing: Bool
-    /// It has played, or is playing, in this card proof: not playing, it
+    /// It has played, or is playing, since the screen came up: not playing, it
     /// is then at its last frame; before, at its first.
     var played: Bool
     /// The card's account on Threads, as the screens write it, and its
@@ -493,7 +516,7 @@ enum Action: Equatable {
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
-    /// "拿掉 @alice" of step 4: the list without its accounts, to step 5.
+    /// "停用 @alice 的島民證明" of step 4: the list without its accounts, to step 5.
     case withdraw
     /// "改成別的帳號" of step 4: a field for another account.
     case toSwitch
@@ -507,6 +530,9 @@ enum Action: Equatable {
     case findOffice
     /// MOICA's page on applying, in the browser (step 1).
     case howToApply
+    /// The site's 常見問題 and 隱私權說明, in the browser (the introduction; the second on step 5 too).
+    case openFAQ
+    case openPrivacy
     /// Tap 3, the proof and the submission.
     case declare
     /// Tap 3 again, with the PIN in memory.
@@ -536,9 +562,6 @@ enum Action: Equatable {
     /// "重新放上連結" of step 4 on a day at the limit: 放到 Threads 個人檔案
     /// for the accounts the card declares now.
     case hangFromLimit
-    /// The picture of the demonstration of hanging the link has come onto the screen: it
-    /// plays, the first time in a card proof.
-    case showDemo
     /// The demonstration on the screen from its start: its button.
     case playDemo
     /// The demonstration at its last frame: its button, or its end.

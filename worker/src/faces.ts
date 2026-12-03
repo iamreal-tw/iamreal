@@ -159,6 +159,12 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
   }
 
+  /** Whether the face of this code is a political one, if it is listed now; null if it is not listed. What choosing a face asks of the list (api.ts, `postCardFace`): a political face is chosen only with a permit just issued (proof-log.ts, `chooseFace`). */
+  inList(code: string): { political: boolean } | null {
+    const face = this.#face(code);
+    return face === null || face.unlistedAt !== null ? null : { political: face.political };
+  }
+
   /** A code no face of the list has, for a face that is listed with none (face-list.ts, `generatedCode`). */
   freshCode(): string {
     return unusedCode((code) => this.#face(code) !== null);
@@ -270,7 +276,7 @@ export class Faces extends DurableObject<Env> {
   /** Makes the category `code`, or changes it: its name, its place among the categories (they are shown by `position`, then by code), and its faces in order. */
   setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.#set(() => {
-      // "熱門" and "最多人覺得水（好看）" are the server's (face-list.ts): no category of the maintainer's has the code of either.
+      // "熱門" is the server's (face-list.ts): no category of the maintainer's has its code.
       if (!isCode(code) || isServerCategory(code)) throw new NotSet("code");
       if (!isWords(name, CATEGORY_NAME_MOST) || !Number.isSafeInteger(position)) throw new NotSet("name");
       this.#known(faces);

@@ -71,7 +71,8 @@ internal class Outside(
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
  * the site but step 6, whose links are the card's own page and the platform's, and the home screen's card, which
  * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
- * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1). A
+ * further, step 4's link to the card's page for a card that cannot go on today, and step 5's to the privacy statement,
+ * above its buttons (docs/design/principles.md, 1; design/copy/card-proof.md, "5. 確認"). A
  * face's credit with a link, on 你的島民證明 and the page of faces, is that link, as on the card's page (proof-page.md, 署名).
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -110,6 +111,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.HOME) m.gate else null
                     // Out of the count: the whole of step 6 from step 4's daily limit, or from the home screen.
+                    m.underWay?.let { UnderWayBox(r.app, it) }
                     m.place?.takeUnless { m.hangFromLimit }?.let {
                         StepBar(m.copy, it)
                         Spacer(Modifier.height(6.dp))
@@ -123,7 +125,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.READ -> Read(m, outside)
                         Step.PIN -> Pin(m)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
-                        Step.CONFIRM -> Confirm(m)
+                        Step.CONFIRM -> Confirm(m, outside)
                         Step.PROGRESS -> Progress(m)
                         Step.FACES -> YourProof(m, r.app, outside)
                         Step.HANG -> Hang(m, outside)
@@ -143,6 +145,17 @@ private fun Withdrawn(lines: List<String>) = Column(
     verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     for ((n, line) in lines.withIndex()) Body(line, strong = n == 0)
+}
+
+/** Above the steps of a card proof begun in the settings: what it is for, and that nothing has changed yet. */
+@Composable
+private fun UnderWayBox(app: Copy, underWay: UnderWay) = Column(
+    Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("under-way"),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    val switches = underWay.purpose == Purpose.Switch
+    Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to underWay.account), strong = true)
+    Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to underWay.account), colour = Colours.text)
 }
 
 /**
@@ -336,7 +349,7 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
     val shortId = m.status?.shortId ?: return
     val openProof = c.say("done.open_proof")
     val wide = Modifier.fillMaxWidth()
-    Body(sentence, strong = true)
+    Problem(sentence)
     // Nothing more to do in this card proof today: to the card's page, and how to hang its link, out of the flow
     // (design/copy/card-proof.md, "今天已經到了一天的上限").
     LinkInSentence(c.say("hang.look", "open_proof" to openProof), openProof, "open-proof") { outside.open(m.proofUrl(shortId)) }
@@ -417,13 +430,13 @@ private fun DeclaredNow(declaredNow: String, current: List<Messages.Declared>, l
     last?.let { Small(it) }
 }
 
-/** Opened with 拿掉 @alice of the settings: what the card declares, and that one thing to do. */
+/** Opened with 停用 @alice 的島民證明 of the settings: what the card declares, and that one thing to do. */
 @Composable
 private fun WithdrawAccount(m: Model, view: Messages.WithdrawView) {
     Title(view.title)
     DeclaredNow(view.declaredNow, view.current, view.last)
     for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
-    Actions { Button(view.withdraw, Modifier.fillMaxWidth(), primary = true) { m.withdraw() } }
+    Actions { Button(view.withdraw, Modifier.fillMaxWidth().testTag("accounts-withdraw"), primary = true) { m.withdraw() } }
     Rule(Modifier.padding(top = 22.dp))
     TextButton(m.copy.say("common.cancel")) { m.cancel() }
 }
@@ -543,7 +556,7 @@ private fun rowName(platform: String, known: Boolean): String = (if (known) Plat
 private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known) Platforms.handle(platform, username) else username
 
 @Composable
-private fun Confirm(m: Model) {
+private fun Confirm(m: Model, outside: Outside) {
     val c = m.copy
     val q = m.consequence ?: return
     val status = m.status ?: return
@@ -576,6 +589,9 @@ private fun Confirm(m: Model) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         for (point in view.points) Point(point.text, point.strong)
     }
+    // Above the buttons: the one link out of this screen, in the browser; the card proof is still here on the way back.
+    val privacy = c.say("confirm.privacy_statement")
+    LinkInSentence(c.say("confirm.read_privacy", "privacy_statement" to privacy), privacy, "confirm-privacy", small = true) { outside.open("${m.site}/privacy") }
     Actions {
         Button(view.button, Modifier.fillMaxWidth(), primary = true) { m.declare() }
         Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToAccounts() }
@@ -622,8 +638,8 @@ private fun StopNotes(m: Model, stop: PastStop) {
 
 /**
  * A sentence of the body with `link` in it as a link, in red and underlined; the rest is the text's (design/DESIGN.md, links):
- * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the feedback form's line of the
- * privacy page.
+ * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the lines of the
+ * privacy statement, on the feedback form and on step 5.
  */
 @Composable
 internal fun LinkInSentence(sentence: String, link: String, tag: String, small: Boolean = false, onOpen: () -> Unit) {
@@ -724,7 +740,7 @@ private fun HangWhole(
     val profile = profiles.firstOrNull()
     if (demo != null && profile != null) {
         val words = HangDemoWords(title, account ?: "", link, url, profile.label)
-        DemoFrame(demo, c, "hang-demo-button") { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
+        DemoFrame(demo, c, "hang-demo-button", start = c.say("app_demo.start")) { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
         // Not started yet: the first part; stopped or played out, the last frame and its line.
         val line = demoLines.getOrNull(demo.step) ?: demoLines.first()
         BasicText(
