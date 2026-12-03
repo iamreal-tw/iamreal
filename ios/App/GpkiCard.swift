@@ -27,6 +27,8 @@ final class GpkiCard: CardConnection {
     private(set) var pinSent = false
     /// The card answered that the PIN is its own.
     private(set) var pinAccepted = false
+    /// `certificates()` read the card's certificates to the end in this connection: what `signTwo` asks for first.
+    private var certificatesRead = false
 
     /// What has become of the PIN in this connection.
     var pinFate: PINFate { pinAccepted ? .accepted : pinSent ? .sent : .notSent }
@@ -57,13 +59,14 @@ final class GpkiCard: CardConnection {
             guard let der = Der.firstObject(raw) else { throw CardFailure.failed(code: "certificate_format") }
             certificates.append(Data(der))
         }
+        certificatesRead = true
         return certificates
     }
 
     /// The PIN to the card, then the card's signature of `message`
     /// (RSASSA-PKCS1-v1_5 with SHA-256), in one secure channel.
     func sign(_ message: Data, pin: PIN) async throws -> Data {
-        try await sign([message], pin: pin, triesChannel: false)[0]
+        try await signEach([message], pin: pin, triesChannel: false)[0]
     }
 
     /// The PIN to the card once, then the card's signatures of `first`
@@ -72,7 +75,9 @@ final class GpkiCard: CardConnection {
     /// encrypted commands before the PIN goes, as the Android app does on
     /// every tap (issue #365): a card that does not take them gets no PIN.
     func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
-        let signed = try await sign([first, second], pin: pin, triesChannel: true)
+        // The caller compares the certificates with those it showed before the PIN goes: on a connection that read none, nothing is sent.
+        guard certificatesRead else { throw CardFailure.failed(code: "certificates_not_read") }
+        let signed = try await signEach([first, second], pin: pin, triesChannel: true)
         return (signed[0], signed[1])
     }
 
@@ -80,10 +85,10 @@ final class GpkiCard: CardConnection {
     private(set) var pinRefusal: PINRefusal?
     /// The card's answer (SW1 SW2) to a command it refused after it had
     /// accepted the PIN, as a card that wants the PIN again before a
-    /// second signature: for the screen's code. Nil otherwise.
+    /// second signature. Nil otherwise.
     private(set) var refusedAfterPIN: UInt16?
 
-    private func sign(_ messages: [Data], pin: PIN, triesChannel: Bool) async throws -> [Data] {
+    private func signEach(_ messages: [Data], pin: PIN, triesChannel: Bool) async throws -> [Data] {
         // A connection sends one PIN: after one went, whatever came of it, no other goes.
         guard !pinSent else { throw CardFailure.failed(code: "pin_sent") }
         // A PIN no card takes is not sent (the screen does not let one through).
@@ -100,7 +105,8 @@ final class GpkiCard: CardConnection {
         }
 
         pinSent = true
-        let verify = try await secure(session, cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: pinBlock, le: 0, encrypt: true)
+        // Sent once as it is, whatever the card answers: not again with another length (6Cxx), no GET RESPONSE.
+        let verify = try await secure(session, cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: pinBlock, le: 0, encrypt: true, once: true)
         switch verify.sw {
         case 0x9000: pinAccepted = true
         case 0x6983:
@@ -289,18 +295,18 @@ final class GpkiCard: CardConnection {
         try await secure(session, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: Self.bytes(fid), le: 0, encrypt: true)
     }
 
-    private func secure(_ session: CardChannel.Session, cla: UInt8, ins: UInt8, p1: UInt8, p2: UInt8, data: [UInt8], le: Int, encrypt: Bool) async throws -> (data: [UInt8], sw: UInt16) {
+    private func secure(_ session: CardChannel.Session, cla: UInt8, ins: UInt8, p1: UInt8, p2: UInt8, data: [UInt8], le: Int, encrypt: Bool, once: Bool = false) async throws -> (data: [UInt8], sw: UInt16) {
         var (header, body) = try session.wrap(cla: cla, ins: ins, p1: p1, p2: p2, data: data, encrypt: encrypt)
         defer { CardChannel.wipe(&body) }
-        return try await transmit(header[0], ins, p1, p2, body, le: le)
+        return try await transmit(header[0], ins, p1, p2, body, le: le, once: once)
     }
 
     // Commands --------------------------------------------------------------------
 
     /// One command in the short form: `le` 0 sends none, 256 sends 00. A
     /// 6Cxx answer is sent again with that length; 61xx is followed by
-    /// GET RESPONSE.
-    private func transmit(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int) async throws -> (data: [UInt8], sw: UInt16) {
+    /// GET RESPONSE; with `once`, neither: the command goes one time.
+    private func transmit(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int, once: Bool = false) async throws -> (data: [UInt8], sw: UInt16) {
         func apdu(_ le: Int) -> [UInt8] {
             var apdu = [cla, ins, p1, p2]
             if !data.isEmpty { apdu += [UInt8(data.count)] + data }
@@ -308,6 +314,7 @@ final class GpkiCard: CardConnection {
             return apdu
         }
         var (out, sw) = try await transport.send(apdu(le))
+        if once { return (out, sw) }
         if sw >> 8 == 0x6c { (out, sw) = try await transport.send(apdu(sw & 0xff == 0 ? 256 : Int(sw & 0xff))) }
         var more = 0
         while sw >> 8 == 0x61 && more < 32 {

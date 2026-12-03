@@ -21,6 +21,8 @@ final class SimulatedGpkiCard: APDUTransport {
         var leavesAt: UInt8?
         /// Which command of that INS it leaves at: the first by default.
         var leavesAtCount = 1
+        /// What the card answers to the PIN's command, in place of looking at the PIN.
+        var pinAnswer: UInt16?
         /// The card refuses every command in the secure channel (6988).
         var refusesChannel = false
         /// The card answers the signing commands with no data, and each read with 128 bytes (the card of the vectors' `sign_two`); otherwise the second signing command answers with the first 128.
@@ -193,7 +195,7 @@ final class SimulatedGpkiCard: APDUTransport {
             data = Array(padded.dropLast())
         }
         if quirks.refusesChannel { return ([], 0x6988) }
-        plain.append(String(format: "%d %02x %02x %02x %02x ", s.counter, cla & ~0x04, ins, p1, p2) + data.map { String(format: "%02x", $0) }.joined())
+        plain.append(Self.plainForm(counter: Int(s.counter), cla: Int(cla & ~0x04), ins: Int(ins), p1: Int(p1), p2: Int(p2), data: data.map { String(format: "%02x", $0) }.joined()))
         s.mcv = mac
         s.counter += 1
         session = s
@@ -201,6 +203,7 @@ final class SimulatedGpkiCard: APDUTransport {
         switch ins {
         case 0x20:
             pinsReceived += 1
+            if let answer = quirks.pinAnswer { return ([], answer) }
             guard triesLeft > 0 else { return ([], 0x6983) }
             if data == pin + [UInt8](repeating: 0xff, count: 10 - pin.count) {
                 triesLeft = 3
@@ -237,6 +240,11 @@ final class SimulatedGpkiCard: APDUTransport {
         default:
             return ([], 0x6d00)
         }
+    }
+
+    /// One command as `plain` lists it; `data` in hex.
+    static func plainForm(counter: Int, cla: Int, ins: Int, p1: Int, p2: Int, data: String) -> String {
+        String(format: "%d %02x %02x %02x %02x ", counter, cla, ins, p1, p2) + data
     }
 
     // DER ----------------------------------------------------------------------------

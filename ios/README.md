@@ -57,7 +57,7 @@
 | `App/DeviceCore.swift` | `device-core/` 的 C 函式包成 Swift：位元組進、位元組出；核心交出來的每一塊緩衝區複製後立刻還給核心（核心會先蓋成零）。一次過卡的 session 是 `DeviceCore.Session`，放掉時核心把憑證和算出來的東西蓋成零 |
 | `App/Card.swift` | 「卡片」這一層：一次感應（`tap`）裡讀憑證、帶 PIN 簽章，和一次感應停下來的原因（`CardFailure`）。`PIN` 也在這裡：只在記憶體，`clear()` 蓋成零 |
 | `App/NFCCard.swift` | 用 Core NFC 讀卡：一次感應是一個 `NFCTagReaderSession`，系統的面板中間那一句照 `design/copy/card-proof.md`「app：感應的面板」；感應沒有完成時帶著「沒有完成，請看 app 畫面上的說明。」把面板收成失敗的樣子，不然系統會播完成的勾（[#367](https://github.com/iamreal-tw/iamreal/issues/367)）；同時只開一個；卡片中途離開時說 PIN 送出了沒有 |
-| `App/GpkiCard.swift` | 對卡片送的指令：讀 PKCS #15 的目錄和每一張憑證（不用 PIN）；建立安全通道、驗 PIN、簽章；一次連線送一次 PIN、簽兩段（`signTwo`，過卡的流程還沒有用它）；卡片不接受 PIN 時回了什麼（還剩幾次、這一次才鎖的、本來就鎖著）；認出第一代的卡片 |
+| `App/GpkiCard.swift` | 對卡片送的指令：讀 PKCS #15 的目錄和每一張憑證（不用 PIN）；建立安全通道、驗 PIN、簽章；一次連線送一次 PIN、簽兩段（`signTwo`）；卡片不接受 PIN 時回了什麼（還剩幾次、這一次才鎖住、本來就鎖著）。這兩樣過卡的流程和畫面要到 #956 才用；認出第一代的卡片 |
 | `App/CardChannel.swift` | `spec/card-channel.md`：卡片的靜態金鑰、安全通道的金鑰和每一道指令的加密與 MAC、PIN 和要簽的區塊。三個讀卡的檔（這個、`GpkiCard.swift`、`NFCCard.swift`）第一行寫出處：上游 `mctea01/my-Bonds-fork-android` 的 `GpkiCard.kt`，釘 commit `a8696253`（Apache-2.0，`NOTICE`） |
 | `App/Backend.swift` | 「後端」這一層：`config`、清冊鏡像的兩種檔、查現況、題目、送出。位元組進出，請求和回應的內容由核心寫和讀。拿題目的請求送出去之後回應的標頭沒有來時（連線被關，或等到逾時），再送一次，第二次還是沒有才是 `network`（[#404](https://github.com/iamreal-tw/iamreal/issues/404)）：手機停在第 4、5 步的那幾分鐘，先前留著的連線可能已經不通。第二次用一個新的 session，所以是新的連線。連不上伺服器、等的工作被取消都不重送；送出紀錄的請求不自己重送（`Tests/ChallengeAgainTests.swift`）。每個請求的 `User-Agent` 是固定的 `iamreal`，和 Android 相同，`Accept-Language` 是固定的 `zh-TW`；不設的話系統會送 app 的 build、系統的版本和手機的語言清單（[#444](https://github.com/iamreal-tw/iamreal/issues/444)） |
 | `App/CardProofFlow.swift` | 一次過卡，沒有畫面的狀態機。每一步呼叫核心的哪個函式、PIN 和憑證和簽章各留到什麼時候，寫在檔頭 |
@@ -97,7 +97,7 @@
 
 要檢查它們有沒有離開手機，看這幾個檔就夠：
 
-- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`，按下第 3 步的「感應卡片」時欄位清空。`PIN` 交給 `CardProofFlow`，留到第三次感應送給卡片為止，最長 5 分鐘（#133）；完成、取消、停下來、卡片回 PIN 不正確、安全通道建立不起來、送 PIN 時卡片離開而卡片還沒有接受過這個 PIN、滿 5 分鐘時蓋成零。感應沒有做完而 PIN 可以再用時（卡片離開、沒有感應到、換了卡、在面板上按取消），第二次感應的 PIN 留在 `CardProofModel.pin` 等「再感應一次」，第三次的留在 `CardProofFlow`；這時輸入新的 PIN，舊的先蓋成零。5 分鐘從 PIN 的第一個字進到欄位算起（`CardProofModel` 的 `startPINClock`），照手機的時鐘；時鐘被往回調到那之前也算到期。到期時感應或請求正在做的話等它結束；第三次感應前等伺服器回題目之後再查一次，過了就不送。面板等卡片最多 60 秒，這段不算在內。唯一收 PIN 的對外介面是 `CardConnection.sign`：`GpkiCard.sign` 把它補成 VERIFY 的資料（`CardChannel.pinBlock`），只在安全通道建立之後、加密著送給卡片；安全通道建立不起來（`CardFailure.channel`）、是第一代的卡片（`CardFailure.firstGeneration`）時不送。PIN 的長度或字元沒有卡片收（6 到 10 個可列印的 ASCII 字元以外，`CardChannel.cardTakes`）時，按第 3 步的「感應卡片」不出現面板，PIN 丟掉，請持卡人再輸入一次。`Backend`、`DeviceCore` 沒有任何函式收 PIN
+- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`，按下第 3 步的「感應卡片」時欄位清空。`PIN` 交給 `CardProofFlow`，留到第三次感應送給卡片為止，最長 5 分鐘（#133）；完成、取消、停下來、卡片回 PIN 不正確、安全通道建立不起來、送 PIN 時卡片離開而卡片還沒有接受過這個 PIN、滿 5 分鐘時蓋成零。感應沒有做完而 PIN 可以再用時（卡片離開、沒有感應到、換了卡、在面板上按取消），第二次感應的 PIN 留在 `CardProofModel.pin` 等「再感應一次」，第三次的留在 `CardProofFlow`；這時輸入新的 PIN，舊的先蓋成零。5 分鐘從 PIN 的第一個字進到欄位算起（`CardProofModel` 的 `startPINClock`），照手機的時鐘；時鐘被往回調到那之前也算到期。到期時感應或請求正在做的話等它結束；第三次感應前等伺服器回題目之後再查一次，過了就不送。面板等卡片最多 60 秒，這段不算在內。收 PIN 的對外介面只有 `CardConnection` 的 `sign` 和 `signTwo`：`GpkiCard` 把它補成 VERIFY 的資料（`CardChannel.pinBlock`），只在安全通道建立之後、加密著送給卡片；安全通道建立不起來（`CardFailure.channel`）、是第一代的卡片（`CardFailure.firstGeneration`）時不送。PIN 的長度或字元沒有卡片收（6 到 10 個可列印的 ASCII 字元以外，`CardChannel.cardTakes`）時，按第 3 步的「感應卡片」不出現面板，PIN 丟掉，請持卡人再輸入一次。`Backend`、`DeviceCore` 沒有任何函式收 PIN
 - **第二、第三次感應**：`CardProofFlow.signTap` 先再讀一次憑證，第一次感應選定的那一張要在裡面，才把 PIN 交給卡片；不在就是 `CardFailure.otherCard`，PIN 沒有送
 - **憑證和簽章**：選定的憑證和第一個簽章留在 `CardProofFlow`，證明算完就蓋成零；核心自己的那一份跟著 session 蓋掉
 - **姓名**：核心檢查憑證後回傳，只交給「輸入 PIN 碼」的畫面
@@ -182,11 +182,14 @@ iPhone 有三種 app（ADR-0040），識別碼不同，可以同時裝在一支 
 | 第 1 次：讀憑證 | 選第二代的應用程式（選不到、選得到主檔案的是第一代的卡片，停下）；讀 DF 5030 底下的 CDF，照它寫的路徑讀每一張憑證 |
 | 第 2、3 次：簽章 | 同上讀一次憑證（`CardProofFlow` 比對是不是第 1 次那張）；讀 PrKDF 找簽章的金鑰；選卡片管理員讀金鑰資訊、選安全網域讀卡片識別碼、算出這張卡片的靜態金鑰；INITIALIZE UPDATE、核對卡片的驗證碼、EXTERNAL AUTHENTICATE；之後每一道指令都在安全通道裡：VERIFY（PIN）、選金鑰檔、送要簽的區塊兩半、讀回簽章 |
 
-`GpkiCard` 另有一次連線簽兩段的 `signTwo`（`spec/card-channel.md` 的 `sign_two`），過卡的流程還沒有用它：
+`GpkiCard` 另外有 `signTwo`（`spec/card-channel.md` 的 `sign_two`），在一次連線裡簽兩段要簽的內容；過卡的流程要到 #956 才用它：
 
-- 安全通道建立之後先送兩道加密的「選擇檔案」，卡片接受了才送 VERIFY；VERIFY 只送一次，接著每一段各自選金鑰檔、送要簽的區塊兩半、讀回簽章
-- 兩段都簽好才回傳。卡片在第二段離開或拒絕（例如要求再驗一次 PIN）時，這一次感應失敗，第一段的簽章不回傳，PIN 不重送
-- 一次連線只送一次 PIN：送過之後再叫 `sign` 或 `signTwo`，什麼都不送
+- 安全通道建立之後先送兩道加密的「選擇檔案」指令，卡片接受了才送 VERIFY；VERIFY 只送一次，接著每一段各自選金鑰檔、送要簽的區塊兩半、讀回簽章
+- 兩段都簽好才回傳簽章。卡片在簽第二段時離開或拒絕（例如要求再驗一次 PIN），這一次感應失敗：第一段的簽章不回傳，PIN 不重送
+- 一次連線只送一次 PIN：送過之後再呼叫 `sign` 或 `signTwo`，什麼都不送
+- 要先在同一次連線讀過憑證（#956 的流程要用它比對是不是第 1 次那張）；沒讀完就什麼都不送
+
+送 PIN 的那一道指令（VERIFY）只送一次，`sign` 和 `signTwo` 都一樣：卡片回「長度不對」（`6Cxx`）或「還有資料」（`61xx`）時不照別的指令那樣重送或接著讀。
 
 卡片接上之後大約 20 秒系統就結束連線（#89），所以一次感應裡不等人、不等網路：檢查憑證、清冊、題目、算證明都在兩次感應之間。#89 量過：從卡片接上到簽完兩次是 1.6 秒。
 
@@ -300,7 +303,7 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 - `Tests/CardProofTests.swift`：用假卡片過卡（上面那一節）；收回那一次在讀卡之後讓 `app-backend.ts` 的假內政部發一份新的 G3 清冊、鏡像交給 Worker，再把 Worker 和手機的時鐘撥過 3 分鐘：題目是讀卡時、下載清冊索引之前拿的，Worker 照樣收第二新那份的樹根（#553）；更換那一次在讀卡之後過 3 分鐘才輸入 PIN，第 5 步再拿一個題目、第 3 次感應重做時簽同一個；人太多、停止收過卡那兩段先擋下讀卡時拿的題目，第 5 步才會自己再拿一個；中斷和錯誤的每一種（上面那張表）：三次感應各自的卡片離開、沒有感應到、按了取消，送 PIN 時離開不自動重送，5 分鐘前後、過了 5 分鐘按下確認也不簽、最後一次感應之後不受影響，最低版本的四種結果、沒有 NFC
 - `Tests/CardChannelTests.swift`：安全通道對 `spec/vectors/card-channel.json` 的每一案：靜態金鑰、卡片識別碼、金鑰資訊、卡片的挑戰、安全通道的金鑰和 EXTERNAL AUTHENTICATE、一連串指令的加密、MAC 和計數器（沒有資料的指令也加一）、一次連線簽兩段的 15 道指令（`sign_two`）、PIN 的區塊、要簽的區塊
 - `Tests/NFCCardTests.swift`：`NFCCard` 怎麼收起系統的面板，面板換成記下被叫做什麼的假面板、卡片是模擬的第二代卡片：讀到、簽好時不帶錯誤訊息，面板寫可以拿開卡片；卡片接上之後每一種停下來的原因（PIN 不正確、鎖卡、安全通道、第一代、不是同一張、中途離開、其他錯誤）和 Core NFC 回報的中斷，都帶「沒有完成，請看 app 畫面上的說明。」收一次，面板上的每一句從 `card-proof.json` 讀，那一句在 `card-proof.md` 裡；在面板上按「取消」（PIN 送出之前或之後）、等不到卡片、手機不能讀卡時 app 不再收面板
-- `Tests/GpkiCardTests.swift`：`GpkiCard` 對一張模擬的第二代卡片（`Tests/SimulatedGpkiCard.swift`：照卡片的做法解密、檢查 MAC 和它自己的計數器，有 PIN 的錯誤次數和簽章的金鑰）：讀憑證不用 PIN、不建安全通道；簽章用簽章的那一把；PIN 錯兩次是 PIN 不正確、第三次鎖卡；卡片不接受 PIN 時回的是還剩 2 次、還剩 1 次、這一次才鎖的，還是本來就鎖著；一次連線簽兩段時，卡片解出來的每一道指令和 `spec/vectors/card-channel.json` 的 `sign_two` 相同、PIN 只收到一次；第二段的簽章指令掉線、送 PIN 時掉線；卡片在第二段要求再驗 PIN 時不重送；同一次連線不送第二次 PIN；卡片不接受安全通道裡的指令時不送 PIN；卡片收不了的 PIN 不送；卡片的驗證碼不對、金鑰不是 16 個位元組時不送 PIN；第一代的卡片什麼都不讀、不送 PIN；卡片中途離開時知道 PIN 送出了沒有
+- `Tests/GpkiCardTests.swift`：`GpkiCard` 對一張模擬的第二代卡片（`Tests/SimulatedGpkiCard.swift`：照卡片的做法解密、檢查 MAC 和它自己的計數器，有 PIN 的錯誤次數和簽章的金鑰）：讀憑證不用 PIN、不建安全通道；簽章用簽章的那一把；PIN 錯兩次是 PIN 不正確、第三次鎖卡；卡片不接受 PIN 時回的是還剩 2 次、還剩 1 次、這一次才鎖住，還是本來就鎖著；一次連線簽兩段時，卡片解出來的每一道指令和 `spec/vectors/card-channel.json` 的 `sign_two` 相同、PIN 只收到一次；卡片在送第二段的簽章指令時、在送 PIN 時中途離開；卡片在第二段要求再驗 PIN 時不重送；同一次連線不送第二次 PIN；送 PIN 的那一道指令，卡片回 `6Cxx`、`61xx` 時不重送、不接著讀；在沒讀過憑證的連線呼叫 `signTwo` 時，什麼都不送；卡片不接受安全通道裡的指令時不送 PIN；卡片收不了的 PIN 不送；卡片的驗證碼不對、金鑰不是 16 個位元組時不送 PIN；第一代的卡片什麼都不讀、不送 PIN；卡片中途離開時知道 PIN 送出了沒有
 - `Tests/TeachingAnimationTests.swift`：示範的算法對 `spec/vectors/teaching-animation.json` 掛上去和感應位置的每一案（兩個平台都有），時間表讀 `design/motion/hang.json`、`sense.json`：數字差在檔案寫的 `tolerance` 以內，其餘逐字相同；時間表沒有的平台不收；任何一刻的狀態和先前問過哪一刻無關；iPhone 的感應位置三輪後停住，卡片留在手機背面的上方、沒有紅圈
 - `Tests/ThemeTests.swift`：`App/Theme.swift` 的每一個數值和 `design/tokens.json` 同名的那一個相同；標題的字型是 `--font-display` 的第一個，而且就是包進 app 的那一份
 - `Tests/ScreensTests.swift`：不用後端，拿 `design/copy/card-proof.md` 的例子（`@alice`、`7K2Q9FM4XD`、2026-11-16、王小明）做出第一次宣告的每一個畫面（「你的島民證明」除外，它在 `FacesTests`、`DoneScreenTests`），和已經宣告 `@alice` 的卡片的第 4、5 步（目前宣告的帳號、改成別的帳號、再次過卡、更換、收回的確認）：每一句都在文字檔裡、沒有「了解更多」；第 2 步按「感應卡片」之前按鈕在示範下面、沒有清單，按了之後清單在按鈕下面，停下或讀完之後清單在上；兩顆按鈕在半寬放得下一行時並排、往下走的在右，放不下或三顆時上下排（`SideBySide`）；主畫面（介紹、有島民證明、超過三個月）、第 3 步、第 4 步的每一種（沒有宣告、全部收回過、已經有宣告、改成別的帳號和它依次數換掉的那一句、不能再更換、今天已經到了一天的上限和它的「重新放上連結」、沒有可以掛的帳號時只有「回到開頭」、卡片在 app 不認得的平台上有帳號）、第 5 步的每一種逐句照文字檔；選間隔和時刻、設定、從通知點進來的主畫面，每一句照 `design/copy/app.md`；系統不允許通知時選間隔的畫面留著並說為什麼；設定打開的網址；按鈕到另一頁時 `Screen.page` 不同（第一次宣告的主畫面到「放到 Threads 個人檔案」，「你的島民證明」除外、第 4 步的三頁、今天已經到了一天的上限的第 4 步和它的「重新放上連結」），打字、出錯、複製連結、卡片簽章中留在同一頁；每一個畫面的按鈕字都不重複（按鈕照字認）；照 app 畫的樣子拍成 390 點寬的整頁截圖，連同啟動畫面和提醒的畫面寫到 `web/test-output/app/screens-ios/`，檔名就是 `design/screens/` 裡對應的那一張（下面「截圖」）
@@ -414,7 +417,7 @@ agent 不碰卡片；這一節由維護者用自己的卡片和 iPhone 照著做
 4. **通知被拒絕**（[#364](https://github.com/iamreal-tw/iamreal/issues/364)）：先在系統的設定裡關掉這個 app 的通知（或第一次被問時按「不允許」）。主畫面還在詢問要不要提醒時，按那裡的「開啟提醒」，已經回答過就按「提醒我更新」；在選間隔和時刻那一頁按「開啟提醒」：那一頁留著，寫「沒有排定提醒：手機不允許這個 app 發通知。……」，什麼都沒存；按「取消」回到主畫面。到系統的設定裡允許通知，再按一次「提醒我更新」「開啟提醒」：回到主畫面，那一行右邊是下次提醒的日子
 5. **掛上去的示範**（[#375](https://github.com/iamreal-tw/iamreal/issues/375)）：第一次取得時，走到「放到 Threads 個人檔案」（或從主畫面按「放到 Threads 個人檔案上」），示範停在第一格，按中間的「播放教學」才播，停在個人檔案多出來的那一行；看起來順不順（有沒有卡、掉格）。播的時候按右下角的「停止播放」直接到最後一格，小字變成「再看一次」；點示範本身也一樣。開著 VoiceOver：示範被唸成一句「示範：按「複製連結」……」，裡面的字和示範下面那一行不唸。系統的字體放到最大：字沒有被切掉
 
-沒有在這張清單上的：第一代的卡片（手上沒有）、別的 iPhone 機型、從 TestFlight 裝的 build。
+沒有在這張清單上的：輸入錯的 PIN（卡片回的還剩幾次、鎖住，只對模擬的卡片測過）、第一代的卡片（手上沒有）、別的 iPhone 機型、從 TestFlight 裝的 build。
 
 ## 上傳到 TestFlight
 

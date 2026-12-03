@@ -39,16 +39,23 @@ protocol CardConnection {
     /// `second`, in this one connection (spec/card-channel.md, `sign_two`):
     /// the two signatures, in that order. Both or neither: when the card
     /// leaves or refuses after the first, nothing is returned, and the PIN
-    /// is not sent a second time whatever the card answers. The card proof
-    /// does not use it yet (issue #953).
+    /// is not sent a second time whatever the card answers. Only on a
+    /// connection whose `certificates()` were read; a connection sends one
+    /// PIN, so after `sign` or `signTwo` sent one, neither sends another.
+    /// The card proof does not use it yet (issue #956).
     func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data)
     /// What the card answered to the PIN of this connection, when it
     /// refused it; nil when it did not, and from a card that does not say.
     var pinRefusal: PINRefusal? { get }
+    /// The card's answer (SW1 SW2) to a command it refused after it had
+    /// accepted the PIN of this connection, as a card that wants the PIN
+    /// again before a second signature; nil when there was none.
+    var refusedAfterPIN: UInt16? { get }
 }
 
 extension CardConnection {
     var pinRefusal: PINRefusal? { nil }
+    var refusedAfterPIN: UInt16? { nil }
 }
 
 /// What a card answered to a PIN it refused: said beside `CardFailure`'s

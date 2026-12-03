@@ -145,9 +145,13 @@ final class GpkiCardTests: XCTestCase {
         let pin = try XCTUnwrap(vector["pin"] as? String)
         // The vectors' card: no data from the signing commands, 128 bytes from each read.
         let card = try SimulatedGpkiCard(pin: pin, quirks: .init(signatureByReads: true))
-        let (one, two) = try await GpkiCard(card).signTwo(messages[0], messages[1], pin: PIN(pin))
+        let connection = GpkiCard(card)
+        _ = try await connection.certificates()
+        let (one, two) = try await connection.signTwo(messages[0], messages[1], pin: PIN(pin))
         let expected = try XCTUnwrap(vector["steps"] as? [[String: Any]]).map { step in
-            String(format: "%d %02x %02x %02x %02x ", step["counter"] as! Int, step["cla"] as! Int, step["ins"] as! Int, step["p1"] as! Int, step["p2"] as! Int) + (step["data"] as! String)
+            SimulatedGpkiCard.plainForm(
+                counter: step["counter"] as! Int, cla: step["cla"] as! Int, ins: step["ins"] as! Int,
+                p1: step["p1"] as! Int, p2: step["p2"] as! Int, data: step["data"] as! String)
         }
         XCTAssertEqual(expected.count, 15)
         XCTAssertEqual(card.plain, expected)
@@ -175,16 +179,17 @@ final class GpkiCardTests: XCTestCase {
             (1, .locked, .lockedByThisPIN), (0, .locked, .lockedBefore),
         ]
         for (tries, failure, refusal) in cases {
-            for two in [false, true] {
+            for signsTwo in [false, true] {
                 let card = try SimulatedGpkiCard(triesLeft: tries)
                 let connection = GpkiCard(card)
+                _ = try await connection.certificates()
                 do {
-                    if two { _ = try await connection.signTwo(message, second, pin: PIN("654321")) } else { _ = try await connection.sign(message, pin: PIN("654321")) }
+                    if signsTwo { _ = try await connection.signTwo(message, second, pin: PIN("654321")) } else { _ = try await connection.sign(message, pin: PIN("654321")) }
                     XCTFail("signed with a wrong PIN")
                 } catch {
-                    XCTAssertEqual(error as? CardFailure, failure, "\(tries) tries, two \(two)")
+                    XCTAssertEqual(error as? CardFailure, failure, "\(tries) tries, two \(signsTwo)")
                 }
-                XCTAssertEqual(connection.pinRefusal, refusal, "\(tries) tries, two \(two)")
+                XCTAssertEqual(connection.pinRefusal, refusal, "\(tries) tries, two \(signsTwo)")
                 XCTAssertEqual(card.pinsReceived, 1)
                 XCTAssertEqual(card.commands.last, 0x20, "nothing after the PIN")
                 XCTAssertEqual(card.signaturesMade, 0)
@@ -201,6 +206,7 @@ final class GpkiCardTests: XCTestCase {
         // Each signature is two commands: the third is the first of the second signature.
         let card = try SimulatedGpkiCard(quirks: .init(leavesAt: 0xea, leavesAtCount: 3))
         let connection = GpkiCard(card)
+        _ = try await connection.certificates()
         do {
             _ = try await connection.signTwo(message, second, pin: PIN("123456"))
             XCTFail("signed by a card that left")
@@ -215,6 +221,7 @@ final class GpkiCardTests: XCTestCase {
     func testWhenTheCardLeavesAsThePINOfTwoSignaturesGoesItIsNotKnownWhetherItTookIt() async throws {
         let card = try SimulatedGpkiCard(quirks: .init(leavesAt: 0x20))
         let connection = GpkiCard(card)
+        _ = try await connection.certificates()
         do {
             _ = try await connection.signTwo(message, second, pin: PIN("123456"))
             XCTFail("signed by a card that left")
@@ -229,6 +236,7 @@ final class GpkiCardTests: XCTestCase {
         for answer: UInt16 in [0x6982, 0x6985] {
             let card = try SimulatedGpkiCard(quirks: .init(secondSigningAnswer: answer))
             let connection = GpkiCard(card)
+            _ = try await connection.certificates()
             do {
                 _ = try await connection.signTwo(message, second, pin: PIN("123456"))
                 XCTFail("signed twice")
@@ -241,21 +249,58 @@ final class GpkiCardTests: XCTestCase {
         }
     }
 
+    /// After a PIN the card accepted, one it refused, and one it did not answer.
     func testAConnectionSendsOnePIN() async throws {
-        for two in [false, true] {
-            let card = try SimulatedGpkiCard()
-            let connection = GpkiCard(card)
-            _ = try await connection.sign(message, pin: PIN("123456"))
-            let sent = card.commands.count
-            do {
-                if two { _ = try await connection.signTwo(message, second, pin: PIN("123456")) } else { _ = try await connection.sign(second, pin: PIN("123456")) }
-                XCTFail("a second PIN went")
-            } catch {
-                XCTAssertEqual(error as? CardFailure, .failed(code: "pin_sent"))
+        let cards: [(first: String, SimulatedGpkiCard.Quirks)] = [("123456", .init()), ("654321", .init()), ("123456", .init(leavesAt: 0x20))]
+        for (first, quirks) in cards {
+            for signsTwo in [false, true] {
+                let card = try SimulatedGpkiCard(quirks: quirks)
+                let connection = GpkiCard(card)
+                _ = try await connection.certificates()
+                _ = try? await connection.sign(message, pin: PIN(first))
+                let sent = card.commands.count
+                do {
+                    if signsTwo { _ = try await connection.signTwo(message, second, pin: PIN("123456")) } else { _ = try await connection.sign(second, pin: PIN("123456")) }
+                    XCTFail("a second PIN went")
+                } catch {
+                    XCTAssertEqual(error as? CardFailure, .failed(code: "pin_sent"))
+                }
+                XCTAssertEqual(card.commands.count, sent, "nothing was sent")
+                XCTAssertEqual(card.pinsReceived, quirks.leavesAt == nil ? 1 : 0)
+                XCTAssertEqual(card.commands.filter { $0 == 0x20 }.count, 1)
             }
-            XCTAssertEqual(card.commands.count, sent, "nothing was sent")
-            XCTAssertEqual(card.pinsReceived, 1)
         }
+    }
+
+    /// The PIN's command is not sent again with another length, and no GET RESPONSE follows it.
+    func testThePINGoesOnceWhateverTheCardAnswers() async throws {
+        for answer: UInt16 in [0x6c00, 0x6c10, 0x6110] {
+            for signsTwo in [false, true] {
+                let card = try SimulatedGpkiCard(quirks: .init(pinAnswer: answer))
+                let connection = GpkiCard(card)
+                _ = try await connection.certificates()
+                do {
+                    if signsTwo { _ = try await connection.signTwo(message, second, pin: PIN("123456")) } else { _ = try await connection.sign(message, pin: PIN("123456")) }
+                    XCTFail("signed")
+                } catch {
+                    XCTAssertEqual(error as? CardFailure, .failed(code: "pin_refused"))
+                }
+                XCTAssertEqual(card.pinsReceived, 1)
+                XCTAssertEqual(card.commands.last, 0x20, "nothing after the PIN")
+            }
+        }
+    }
+
+    /// The caller compares the certificates before the PIN goes: without them nothing is sent.
+    func testTwoSignaturesOnAConnectionThatReadNoCertificatesSendNothing() async throws {
+        let card = try SimulatedGpkiCard()
+        do {
+            _ = try await GpkiCard(card).signTwo(message, second, pin: PIN("123456"))
+            XCTFail("signed")
+        } catch {
+            XCTAssertEqual(error as? CardFailure, .failed(code: "certificates_not_read"))
+        }
+        XCTAssertEqual(card.commands, [])
     }
 
     /// The two commands that try the channel before the PIN of two
@@ -263,13 +308,14 @@ final class GpkiCardTests: XCTestCase {
     func testAChannelTheCardDoesNotTakeGetsNoPINOfTwoSignatures() async throws {
         let card = try SimulatedGpkiCard(quirks: .init(refusesChannel: true))
         let connection = GpkiCard(card)
+        _ = try await connection.certificates()
         do {
             _ = try await connection.signTwo(message, second, pin: PIN("123456"))
             XCTFail("signed without a channel")
         } catch {
             XCTAssertEqual(error as? CardFailure, .channel)
         }
-        XCTAssertEqual(card.pinsReceived, 0)
+        XCTAssertFalse(card.commands.contains(0x20), "no PIN's command")
         XCTAssertEqual(connection.pinFate, .notSent)
     }
 
