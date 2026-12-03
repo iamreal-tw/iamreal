@@ -25,10 +25,9 @@ record is or how it is verified. It can change without invalidating records.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in eleven
+  itself and an IPv6 address by its /64, and counts them apart in ten
   classes, so that being over one's limit does not stop the others
-  (ADR-0026): `challenges`; `card-state`; `records`; `likes`
-  ([`likes.md`](likes.md)); `card-face`; the public reads `config`, `fingerprint`,
+  (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; the public reads `config`, `fingerprint`,
   `rebuild` and `faces` together; `counts`; `feedback`
   ([`feedback.md`](feedback.md)); `face-preview` and `card-image`
   together; `card-page`; and the visitors' pages.
@@ -54,9 +53,7 @@ record is or how it is verified. It can change without invalidating records.
   other** (ADR-0022): a submission of a record (`POST /api/v1/records`)
   that carried a challenge the server issued and that it counted towards
   the challenge's five (under `records`: "a submission counts once the
-  challenge passed the first look"). A like (`POST /api/v1/likes`) is not
-  logged at all, accepted or not: [`likes.md`](likes.md), "What the server
-  keeps of a like". For each submission of a record it keeps one entry, for
+  challenge passed the first look"). For each such submission it keeps one entry, for
   31 days, after which the entry is deleted:
   - the request ID, the time, the HTTP status answered, the IP address the
     request came from, the country code and the AS number of that address,
@@ -125,9 +122,8 @@ Issues a challenge ([`spec/challenge.md`](../../spec/challenge.md)).
   ([`spec/declaration-code.md`](../../spec/declaration-code.md)).
 - Response `200`: `{"challenge":"2026-11-16.000G40R40M30E209185GR38E1W"}`
 - The server stores the challenge with the time it was issued. It is usable
-  for 10 minutes, for one accepted card proof or one accepted like
-  ([`likes.md`](likes.md)), and for at most 5 submissions, all of the
-  kind it was first submitted as.
+  for 10 minutes, for one accepted card proof, and for at most 5
+  submissions.
 - The server writes nothing for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
@@ -387,7 +383,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `platform` | An account of the list is on a platform this proof log does not accept |
   | `503` | `paused` | The server accepts no card proof for now. Nothing is wrong with the request, which was not looked at beyond its format |
   | `400` | `challenge_unknown` | Not issued by this server, or expired |
-  | `400` | `challenge_used` | A card proof was already accepted for it, or it was submitted as a like before ([`likes.md`](likes.md)): a challenge is a record's or a like's, never both |
+  | `400` | `challenge_used` | A card proof was already accepted for it |
   | `400` | `challenge_attempts` | Submitted more than 5 times |
   | `400` | `proof` | The record does not verify |
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |
@@ -752,12 +748,11 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","likes":{"cards":412,"recent":128},"designer":"official","series":"s-x3p8d0qa"}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa"}],
    "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
-   "row":["black-bear"],
-   "likes":{"date":"2026-12-10","days":30}}
+   "row":["black-bear"]}
   ```
 
   - `faces`: every face listed now, in ascending order of `code`. `code` is
@@ -768,10 +763,7 @@ new app.
     address, or `null`; `thumbnail` is the path on this site of a picture of
     the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
     thumbnail's path never changes (`Cache-Control: public,
-    max-age=31536000, immutable`). `likes` has the face's two numbers
-    (ADR-0042): `cards`, how many cards ever liked it, and `recent`, how
-    many liked it in the last 30 days. A card counts once in each, however
-    often it liked the face. Both are 0 for a face nobody liked. `designer`
+    max-age=31536000, immutable`). `designer`
     and `series` are which designer's the face is and the series it is in, as the
     public list of faces writes them ("Public files", `faces/index.jsonl`;
     #919): `designer` is the public number of a designer's account (`ds-`
@@ -785,13 +777,6 @@ new app.
     `designer`. The faces of a series are those of `faces` with its code in
     `series`. A series' name may change; its code, its `designer` and which
     faces are in it do not.
-  - `likes`, beside `faces`: what the numbers are of. `date` is the date in
-    Taiwan they were counted on, `null` before the server first published
-    the like logs (every number is then 0); `days` is how many dates
-    `recent` covers, the last of them `date`. The numbers and the date are
-    those of the like counts file published last
-    ([`likes.md`](likes.md), "The like logs and the numbers"), so they
-    change once a day.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
@@ -803,14 +788,13 @@ new app.
     a card that chose none is counted for no face, whichever the default
     is. The numbers are as they are when the list is asked, and are in no
     answer; while the server is filling its tables again from the proof
-    log, every number is taken as 0. No category of the maintainer's has this code. No category
-    depends on `likes` (until #899 `popular` was by `recent`, and a second
-    one, `most-liked`, was by `cards`).
+    log, every number is taken as 0. No category of the maintainer's has this code.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
-    are drawn with the default face. It takes no like while it is unlisted
-    ([`likes.md`](likes.md), `face_unlisted`); the likes kept for it stay,
-    and when it is listed again its numbers go on from them.
+    are drawn with the default face.
+  - Until #913 each face had a key `likes` and so had the answer, beside
+    `faces`: the numbers of a feature that was removed. A client reads the
+    answer without them.
 - The same for every device: `Cache-Control: public, max-age=300`, so a face
   listed or unlisted shows within five minutes.
 - Errors: `429` `rate_limited`, counted with the public reads; `503` `busy`
@@ -951,7 +935,6 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/card-proof-pauses.jsonl` | Each time the maintainer stopped or resumed taking card proofs from the admin (ADR-0041, "停止和恢復收過卡"), one line, oldest first: `{"time":"2026-11-30T03:12:45Z","action":"pause","reason":"…"}`. `time` is when (UTC, to the second); `action` is `pause` or `resume`; `reason` is the sentence the maintainer wrote, 1 to 200 characters, as it was written. The server only adds lines at the end and never changes one (ADR-0029: only the Worker writes the data bucket). A line is written before the switch changes, and the switch does not change when it cannot be written. Rarely, a line is written while the server could not tell, and the switch did not change: two lines of the same `action` in a row mean that the earlier is such a line, and the later is when the switch changed. A stop by the setting `CARD_PROOFS_PAUSED` writes no line. No file until the first stop; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/faces/index.jsonl` | The list of card faces (#687): one line each time a maintainer listed or unlisted a face, oldest first, and one each time a series was given a name. A listing is `{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"<64 hex>","licence":"repository","political":false,"designer":"official","series":"s-x3p8d0qa"}`: `time` is when (UTC, to the second); `code` the face's code, a face ID (`spec/scope.md`, "Face ID"), which no other face ever has, listed or unlisted; `name` and `credit` its name and who made it; `credit_url` an `https:` address or `""`; `ink` the colour of the words on it, `light` (white) or `dark` (ink); `shade` the setting of the shade between the picture and the words, which is laid only when `ink` is `light` (ink words have none, whatever it says); `sha256` the SHA-256 of its picture; `licence` is `repository` (this repository's licence), `face-terms` (the terms for its designer) or `iamreal-only` (a face this project provides, its picture for this service's use only, not under the repository's licence; #943), each as `design/face-terms.md` has it, and a reader that meets another value takes the picture as under no licence it knows; `political` whether it is marked political (no rule reads it yet); `designer` which designer's it is (#919): the designer number, the public number of an account of the designers' back end, `ds-` and 8 lowercase letters or digits picked at random when the account was made, the same on every face that account lists, whatever `credit` says. It is not the account's email and is not made from it. A face this project provides has no designer, and says `official`; `series` the code of the series the face is in, or `null`: a series has one `designer`, and a face is only ever in a series whose `designer` is its own. A `list` line with neither key was written before designers were: both are read as `null`, which says they were not written down, not that the face is official. A series is given its name by `{"time":"…","action":"series","code":"s-x3p8d0qa","designer":"official","name":"海棠花玻璃"}`: `code` is `s-` and 8 lowercase letters or digits, made by the server; a later `series` line of the same code gives the series another name, and its `designer` is never another. No two series of one name are made with the same `designer`; a renaming may give two the same name. An unlisting is `{"time":"…","action":"unlist","code":"black-bear"}`. Read from the first line, the lines give the list as it is now: `list` lists the face of that code, `unlist` unlists it, and a `list` of a code listed before lists it again with the same fields, as a listed face is never changed: which series it is in is one of them, the series' name is not. A reader skips a line whose `action` it does not know. The server only adds lines at the end and never changes one. A line is written before the list changes, and the list does not change when it cannot be written; rarely, a line is written while the server could not tell, and the same line follows it when the maintainer tries again. Which categories a face is in and which face is the default are not in this file. No file until the first listing; `Cache-Control: public, max-age=60`, `Content-Type: application/x-ndjson`. No device reads this file |
 | `https://data.iamreal.tw/faces/<SHA-256>.png` | The picture of one face, the bytes the maintainer uploaded: a PNG, 2022 by 1276 pixels; `<SHA-256>` is the file's SHA-256 as 64 lowercase hex digits. What is at an address never changes, and the file stays when the face is unlisted; `Cache-Control: public, max-age=31536000, immutable`. `faces/<SHA-256>.1200.png`, with the same `<SHA-256>`, is a copy 1200 pixels wide that the server made from it, which the pages and the link previews are drawn from |
-| `https://data.iamreal.tw/likes/` | The like logs of the card faces, published whole once a day: `likes/likes.json`, the like counts file, and `likes/<face ID>/<16 digits>.jsonl`, the files of each face that has a like ([`spec/like.md`](../../spec/like.md), "The published like logs"; [`likes.md`](likes.md), "The like logs and the numbers"). `Cache-Control: public, max-age=60`; `Content-Type` is `application/json` for `likes.json` and `application/x-ndjson` for the others. No device reads these files |
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../developers.md)); no device reads these files |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../spec/record-rules.md), "The card state file") |
 

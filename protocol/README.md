@@ -14,7 +14,8 @@
 | `platforms.ts` | `spec/scope.md`「Platforms」 | 每份證明紀錄的平台表（`platformsOf`）：平台代號、顯示名稱、帳號名稱的格式，和 Go 的 `verifier/scope.go` 的 `Platforms` 相同。紀錄規則收的平台表就是這種列（`PlatformRow`）；後端和從第 1 筆重算的人傳這裡的表，裝置傳後端 `config` 給它的表 |
 | `rules-memory.ts` | `spec/record-rules.md` | `MemoryRules`：把狀態放在記憶體裡、照順序一筆一筆呼叫 `applyRecord`，就是從第 1 筆重算整份證明紀錄的寫法。它只保管每張卡片的狀態、每張卡片的順序號碼（第一筆有效紀錄時給，之後不變；不是卡片的狀態）、證明紀錄裡最晚的有效日期、用過的題目；判斷全部在 `applyRecord` |
 | `scope.ts` | `spec/scope.md` | 每份證明紀錄的場合字串（公開的證明紀錄、測試的證明紀錄），寫死在這裡，不從後端或網址來（ADR-0016） |
-| `like-scope.ts` | `spec/scope.md`「Like scopes」 | 水啦場合字串（ADR-0042）：每張卡面一個，正式的水啦紀錄和測試的水啦紀錄各一種名字（`likeScopeOf`）；卡面代號的格式（`isFaceId`，格式寫在 `spec/scope.md`「Face ID」）；`likeScopeFace` 讀一個字串是不是某一種水啦紀錄的水啦場合字串、是哪張卡面。證明紀錄不收水啦場合字串（`scope.ts` 的 `lookupScope`） |
+| `like-scope.ts` | `spec/scope.md`「Like scopes」 | 水啦場合字串（ADR-0042）：每張卡面一個，正式的水啦紀錄和測試的水啦紀錄各一種名字（`likeScopeOf`）；`likeScopeFace` 讀一個字串是不是某一種水啦紀錄的水啦場合字串、是哪張卡面。證明紀錄不收水啦場合字串（`scope.ts` 的 `lookupScope`） |
+| `face-id.ts` | `spec/scope.md`「Face ID」 | 卡面代號的格式（`isFaceId`、`MAX_FACE_ID_LENGTH`） |
 | `username-format.ts` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；裝置不認得的平台上帳號最低限度的檢查 |
 | `declaration-code.ts` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
 | `scoped-id.ts` | `spec/scoped-id.md` | 匿名編號、它的文字寫法和 10 個字元的短編號 |

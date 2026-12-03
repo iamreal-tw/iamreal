@@ -64,17 +64,6 @@ function issuersIn(directory: string): IssuerKey[] {
 /** The issuer keys of that directory. */
 export const cardProofIssuers = (): IssuerKey[] => issuersIn(CARD_PROOF_TESTDATA);
 
-/**
- * Where cmd/iamreal-verify/testdata/like-proofs/ is: likes with real
- * proofs in the test like scopes of two card faces, the CRLs they were
- * made against, and the public halves of its own two throwaway keys (the
- * README.md there).
- */
-export const LIKE_TESTDATA = join(WORKER_DIR, "..", "cmd", "iamreal-verify", "testdata", "like-proofs");
-
-/** The issuer keys of that directory. */
-export const likeIssuers = (): IssuerKey[] => issuersIn(LIKE_TESTDATA);
-
 /** One DER element: the tag, the length, and the parts as its content. */
 export const der = (tag: number, ...parts: Uint8Array[]): Uint8Array => {
   const content = Buffer.concat(parts);

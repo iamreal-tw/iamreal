@@ -3,8 +3,7 @@
 // faces by how many cards are drawn with each by their own choice now.
 // Through the Worker's HTTP, with fake cards (test/records.ts): a card
 // chooses a face as a client does, with the permit of its card proof
-// (test/face-choice.test.ts). That likes change no order is
-// test/like-publication.test.ts.
+// (test/face-choice.test.ts).
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { codeBlocks, copySection } from "./copy.ts";
@@ -76,9 +75,9 @@ describe("熱門", () => {
     await choose(c, "leopard-cat");
     assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
     const list = await faceList();
-    assert.deepEqual(list.categories.map((c) => c.code), ["popular", "animals"], "最多人覺得水（好看） is no category any more");
+    assert.deepEqual(list.categories.map((c) => c.code), ["popular", "animals"], "the server makes no other category");
     assert.deepEqual(list.categories[1]!.faces, [...FACES], "the maintainer's category keeps its own order");
-    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "likes", "designer", "series"]);
+    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "series"]);
 
     // A card that chooses another face: one fewer of the face it had, one more of the one it has.
     await choose(a, "leopard-cat");

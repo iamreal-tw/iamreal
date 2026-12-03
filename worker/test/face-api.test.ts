@@ -69,15 +69,12 @@ describe("the list of faces", () => {
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
     assert.match(res.headers.get("X-Request-Id") ?? "", /^[0-9a-f]{16}$/);
     const [d, l] = [sha256(dark), sha256(light)];
-    // The numbers of likes, and the date they are of, are test/like-publication.test.ts's: nobody likes a face here.
-    const { likes, ...list } = (await res.json()) as { likes: { date: string | null; days: number } };
-    assert.deepEqual([Object.keys(likes), likes.days], [["date", "days"], 30]);
-    const none = { cards: 0, recent: 0 };
-    assert.deepEqual(list, {
+    // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
+    assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, likes: none, designer: DESIGNER, series: null },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, likes: none, designer: "official", series: glassSeries },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, likes: none, designer: "official", series: glassSeries },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries },
       ],
       series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [
@@ -87,6 +84,13 @@ describe("the list of faces", () => {
       ],
       row: ["black-bear", "glass-white"],
     });
+  });
+
+  test("no `likes`, of the answer or of a face: the back end keeps none (#913)", async () => {
+    const list = (await (await worker.fetch("/api/v1/faces")).json()) as { faces: Record<string, unknown>[] };
+    assert.deepEqual(Object.keys(list), ["faces", "series", "categories", "row"]);
+    assert.ok(list.faces.length > 0);
+    for (const face of list.faces) assert.equal(Object.hasOwn(face, "likes"), false, String(face.code));
   });
 
   test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
