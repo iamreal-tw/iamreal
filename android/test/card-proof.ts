@@ -139,6 +139,16 @@ const app = (key: string, values: Record<string, string | number> = {}): string 
   return s;
 };
 
+/**
+ * What a screen reader is told of the card of `account` (done.card_told, #923): the sentence, the card's ordinal and the day
+ * it was signed, whichever those two are.
+ */
+const cardTold = (account: string): RegExp => {
+  const sentence = say("done.card_told", { platform: "Threads", account, ordinal: "\u0000", date: "\u0001" });
+  const escaped = sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped.replace("\u0000", "[0-9,]+").replace("\u0001", "[0-9]{4}-[0-9]{2}-[0-9]{2}")}$`);
+};
+
 /** The day `weeks` weeks after `date` (YYYY-MM-DD). */
 const weeksAfter = (date: string, weeks: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -2057,12 +2067,12 @@ const cardRequests = (): number => (asked.get("POST /api/v1/card-page") ?? 0) + 
 async function homeWithProof(o: { shortId: string; account: string; shared: string; port: number }): Promise<void> {
   console.log("\nthe home screen with the island proof kept");
   await atHome("the home screen, after 我放好了", 10_000);
-  const told = app("home.card_told", { account: o.account });
+  const told = cardTold(o.account);
   {
     shot("home-kept");
     await designShot("app-home-kept-phone.png");
     const card = find((n) => n.id === "home-card", "the card of the home screen");
-    check(card.description === told, `the home screen's card reads as the card's sentence: ${card.description}`);
+    check(told.test(card.description), `the home screen's card reads as the card's sentence, its ordinal and its day: ${card.description}`);
     const s = wholeScreen();
     shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
     check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
@@ -2128,7 +2138,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     emulator.shell(`am force-stop ${APP}`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await atHome("the app opened again without a network", 20_000);
-    check(find((n) => n.id === "home-card", "the card, offline").description === told, "the app opened again without a network shows the island proof kept");
+    check(told.test(find((n) => n.id === "home-card", "the card, offline").description), "the app opened again without a network shows the island proof kept");
     await sleep(2_000);
   } finally {
     emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
@@ -2447,7 +2457,7 @@ async function updateWithoutAccount(account: string): Promise<void> {
   await waitText(CONFIRM, "step 5, a first account", 10_000);
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(find((n) => n.id === "home-card", "the card of the home screen").description === app("home.card_told", { account }), `取消: the phone still keeps the island proof of ${account}`);
+  check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `取消: the phone still keeps the island proof of ${account}`);
 }
 
 /** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
@@ -2882,7 +2892,7 @@ try {
     date: tomorrow,
   });
   await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
-  check((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description === app("home.card_told", { account: HANDLE.alice }), "the phone keeps the island proof of the card from now on");
+  check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
   check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
 
   // 改成別的帳號 of the settings, its six screens: @alice gives way to @bob.
@@ -2921,7 +2931,7 @@ try {
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob });
   press(say("hang.later"));
   await atHome("the home screen, after 之後再放", 10_000);
-  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && n.description === app("home.card_told", { account: HANDLE.bob })), 20_000);
+  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await updateWithoutAccount(HANDLE.bob);
 
