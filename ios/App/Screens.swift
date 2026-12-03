@@ -480,8 +480,8 @@ struct Screens {
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
         let cannotDelete = copy("confirm.cannot_delete")
         let points = empty
-            ? Block.points([copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private"), copy("confirm.holder_withdraw")], bold: cannotDelete)
-            : Block.points([copy("confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private"), copy("confirm.holder")], bold: cannotDelete)
+            ? Block.points([copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
+            : Block.points([copy("confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
         var blocks: [Block] = [.title(copy("confirm.title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first {

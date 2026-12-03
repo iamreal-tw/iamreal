@@ -7,7 +7,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { daysAgo, embed, isThreadsUsername, prefixes, profileLink } from "./proof.ts";
+import { daysAgo, embed, isThreadsUsername, prefixes, profileLine } from "./proof.ts";
 
 /**
  * The longest account, in characters, written at the full size on the first
@@ -51,8 +51,9 @@ ${heading}
 <p class="small">任何持卡人都可以宣告任何帳號，張數不代表支持或連署。</p>
 </section>
 <section class="owner">
-<h2 class="ask">${profileLink(username)}上有哪一張的連結，才代表 @${username} 承認那一張。</h2>
+<h2 class="ask">個人檔案上有哪一張的連結，才代表 @${username} 承認那一張。</h2>
 ${embed(username)}
+${profileLine(username)}
 </section>
 <section class="card-list">
 <ul class="cards">

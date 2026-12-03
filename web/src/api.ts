@@ -150,7 +150,7 @@ function unreadable(body: Record<string, unknown>, status: number): ServerError 
   return new ServerError("malformed_response", status, ids.get(body) ?? null);
 }
 
-async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string }, okStatus: number): Promise<Record<string, unknown>> {
+async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string; keepalive?: boolean }, okStatus: number): Promise<Record<string, unknown>> {
   const { res, body } = await withTimeout(API_TIMEOUT_MS, async (signal) => {
     let res: Response;
     try {
@@ -585,7 +585,8 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
  */
 export async function chooseFace(fetchFn: Fetch, o: { scopeString: string; scopedId: string; permit: string; face: string }): Promise<string> {
   const body = JSON.stringify({ scope_string: o.scopeString, scoped_id: o.scopedId, face_permit: o.permit, face: o.face });
-  const b = await request(fetchFn, "/api/v1/card-face", { method: "POST", body }, 200);
+  // keepalive: it may be sent as the page is being left (src/ui/face-choosing.ts).
+  const b = await request(fetchFn, "/api/v1/card-face", { method: "POST", body, keepalive: true }, 200);
   const version = imageVersionOf(b.card_image_version);
   if (version === null) throw unreadable(b, 200);
   return version;

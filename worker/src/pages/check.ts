@@ -56,8 +56,8 @@ ${thing(
   sketch(
     "profile-link",
     "Threads 的個人檔案（示意）",
-    `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來，下面寫著「連結在這裡才算」。`,
-    profile({ name: null, account: "@alice", link: { address: link, found: "連結在這裡才算", marked: true } }),
+    `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來。`,
+    profile({ name: null, account: "@alice", link: { address: link, framed: true, marked: true } }),
   ),
   "任何持卡人都可以替任何帳號取得島民證明。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
 )}
@@ -90,8 +90,8 @@ ${domainRow(html`ia<mark>rn</mark>real.tw`, "rn 看起來像 m")}`,
 </ol>
 <section class="date">
 <h2>再看一眼日期</h2>
-${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證確認是 12 天前。", html`<p class="date-line">上次用自然人憑證確認：<mark>12 天前</mark></p>`)}
-<p>離上次用自然人憑證確認越久，越難確定那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證確認一次。</p>
+${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證簽署是 12 天前。", html`<p class="date-line">上次用自然人憑證簽署：<mark>12 天前</mark></p>`)}
+<p>離上次用自然人憑證簽署越久，越難確定那張卡片現在還有沒有效。我們建議每三個月用自然人憑證簽署一次島民證明。</p>
 </section>
 <section class="limits">
 <h2>島民證明看不出來的事</h2>
@@ -100,6 +100,6 @@ ${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁�
 <li>別的平台上同名的帳號。這張證明只算 Threads 上的這一個。</li>
 </ul>
 </section>
-<p class="verify-line">想自己重算每一張島民證明，請見「<a href="/verify">如何驗證證明紀錄</a>」。</p>`;
+<p class="verify-line">想驗證每一張島民證明都來自簽署時有效的自然人憑證，請見「<a href="/verify">如何驗證證明紀錄</a>」。</p>`;
   return { title: "如何檢查島民證明", kind: "check", content };
 }

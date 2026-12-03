@@ -9,7 +9,7 @@ import type { Document } from "./layout.ts";
 export function verifyPage(): Document {
   const content = html`<section class="intro">
 <h1 class="title">如何驗證證明紀錄</h1>
-<p>每一張島民證明都附有一份零知識證明，公布在證明紀錄裡。任何人下載證明紀錄、用公開的程式重算，都會得到和本網站相同的結果。</p>
+<p>每一張島民證明都附有一份零知識證明，公布在證明紀錄裡。任何人下載證明紀錄、用公開的程式驗證，都會得到和本網站相同的結果。</p>
 </section>
 <section class="checks">
 <div>

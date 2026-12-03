@@ -32,7 +32,7 @@ export const IMAGE_HEIGHT = 630;
  * that changes a pixel (test/card-image.test.ts keeps the pixels of two
  * cards and says so).
  */
-export const DRAWING = 4;
+export const DRAWING = 5;
 
 /**
  * The colours, as design/tokens.json has them (test/card-image.test.ts
@@ -72,7 +72,7 @@ export interface CardImage {
 
 /** The amber line under the card on the image (proof-page.md, section 7, 預覽圖): a time gone by since the day, not how many days ago nor the last one, so that it stays true however long a platform keeps it, a later card proof too. */
 export function overLine(checkedOn: Day): string {
-  return `${formatDay(checkedOn)} 用自然人憑證確認後，超過建議的三個月沒有再確認`;
+  return `${formatDay(checkedOn)} 用自然人憑證簽署後，超過建議的三個月沒有再簽署`;
 }
 
 /** The image's alt text (og:image:alt; proof-page.md, section 7, 預覽圖): the card's words, the sentence whole, and the amber line if there is one. */

@@ -357,9 +357,9 @@ internal class Messages(private val c: Copy) {
         val unchanged = allUnchanged(shown(q.rows))
         val cannotDelete = c.say("confirm.cannot_delete")
         val points = if (empty) {
-            listOf(ConfirmPoint(c.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null), ConfirmPoint(c.say("confirm.holder_withdraw"), null))
+            listOf(ConfirmPoint(c.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null))
         } else {
-            listOf(ConfirmPoint(c.say("confirm.stays", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null), ConfirmPoint(c.say("confirm.holder"), null))
+            listOf(ConfirmPoint(c.say("confirm.stays", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null))
         }
         val only = if (single != null && q.rows.size == 1) q.rows[0] else null
         if (only != null) {
