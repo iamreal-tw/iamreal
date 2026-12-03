@@ -2654,10 +2654,10 @@ try {
 
   // 4. Six card proofs ---------------------------------------------------------------
   const HANDLE = { alice: "@alice", bob: "@bob" };
-  /** Step 5's three points when the list is not empty, and the three when it is. */
+  /** Step 5's two points when the list is not empty, and the two when it is. */
   const cannotDelete = say("confirm.cannot_delete");
-  const KEPT = [say("confirm.stays", { cannot_delete: cannotDelete }), say("confirm.private"), say("confirm.holder")];
-  const WITHDRAWN = [say("confirm.stays_withdraw", { cannot_delete: cannotDelete }), say("confirm.private"), say("confirm.holder_withdraw")];
+  const KEPT = [say("confirm.stays", { cannot_delete: cannotDelete }), say("confirm.private")];
+  const WITHDRAWN = [say("confirm.stays_withdraw", { cannot_delete: cannotDelete }), say("confirm.private")];
   const NOT_WITHDRAWN = [KEPT[0]!, KEPT[2]!];
   const NOT_KEPT = [WITHDRAWN[0]!, WITHDRAWN[2]!];
   const sentence = (account: string): string => say("confirm.sentence", { platform: THREADS, account });

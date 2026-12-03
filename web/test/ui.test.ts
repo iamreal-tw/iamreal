@@ -528,16 +528,14 @@ describe("confirm (step 5)", () => {
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
     "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
   ];
   const POINTS_WITHDRAW = [
     "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
   ];
 
-  test("one platform, a first account: the sentence the card's page will show, as it is; the three points; 取得島民證明", () => {
+  test("one platform, a first account: the sentence the card's page will show, as it is; the two points; 取得島民證明", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })], { firstRecord: true }), "Threads");
     assert.equal(v.intro, "按下後，會公開這一句：");
     assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");

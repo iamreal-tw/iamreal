@@ -428,11 +428,10 @@ final class ScreensTests: XCTestCase {
 
     // Step 5 ---------------------------------------------------------------------
 
-    /// The three points of step 5 with an account on the list; "公開之後無法刪除" in bold.
+    /// The two points of step 5 with an account on the list; "公開之後無法刪除" in bold.
     private let points = Block.points([
         "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-        "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-        "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+        "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
     /// With one platform, the sentence the record makes public is printed as
@@ -495,8 +494,7 @@ final class ScreensTests: XCTestCase {
             .printed("拿掉 Threads 的 @alice", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .points([
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
-                "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-                "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+                "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
@@ -529,8 +527,7 @@ final class ScreensTests: XCTestCase {
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
             "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-            "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-            "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+            "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步", "送出這份帳號清單",
             "取消",
         ])
@@ -541,7 +538,7 @@ final class ScreensTests: XCTestCase {
             accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
-        XCTAssertTrue(empty.texts.contains("拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。"))
+        XCTAssertTrue(empty.texts.contains("公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。"))
         XCTAssertEqual(empty.buttons.last?.label, "拿掉所有帳號")
     }
 

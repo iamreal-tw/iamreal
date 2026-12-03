@@ -966,7 +966,7 @@ function checkDeclared(label: string, st: AccountsSeen, current: [string, string
  * Step 5. With one platform (`single`, its name): the sentence the card's page will show, printed as it is, the
  * date and the island ID under it, and for a switch what anyone can tell afterwards; `want` gives the one row
  * (its account, and what happens: step 5's kinds of a row). With more: the whole list to be signed, each row's
- * platform name and ID and what happens. Then the three points and the buttons.
+ * platform name and ID and what happens. Then the two points and the buttons.
  */
 function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, name: string, account: string, kinds: string[]][], button: string, single: string | null = null): void {
   const f = C.confirm;
@@ -996,8 +996,8 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
     check(c.said === "" && c.linked === "", `${label}: step 5, more than one platform: no sentence printed`);
   }
   const points = empty
-    ? [fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private, f.holder_withdraw]
-    : [fill(f.stays, { cannot_delete: f.cannot_delete }), f.private, f.holder];
+    ? [fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private]
+    : [fill(f.stays, { cannot_delete: f.cannot_delete }), f.private];
   check(JSON.stringify(c.points) === JSON.stringify(points), `${label}: step 5's points ${JSON.stringify(c.points)}`);
   check(JSON.stringify(c.heed) === JSON.stringify([f.cannot_delete]), `${label}: step 5, "${f.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
   check(c.listedTogether === (!empty && single === null), `${label}: step 5 ${!empty && single === null ? "says" : "does not say"} the accounts are listed together`);

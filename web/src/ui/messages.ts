@@ -663,7 +663,7 @@ export interface ConfirmView {
   withdrawStays: boolean;
   /** confirm.listed_together: the list is not empty, and the screens speak of more than one platform (onePlatform). */
   listedTogether: boolean;
-  /** The three points; in the first, the value `cannot_delete` is shown in bold. */
+  /** The two points; in the first, the value `cannot_delete` is shown in bold. */
   points: Sentence[];
   button: string;
 }
@@ -683,8 +683,8 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   const empty = cq.accounts.length === 0;
   const unchanged = allUnchanged(cq.rows);
   const points = empty
-    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder_withdraw)]
-    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder)];
+    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private)]
+    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private)];
   const dated = say(c.dated, { date: cq.today, short_id: shortId });
   const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
   if (only !== null) {
