@@ -17,7 +17,7 @@ const MOICA_SITE = "https://moica.nat.gov.tw/";
 export function preparePage(): Document {
   const content = html`<section class="intro">
 <h1 class="title">用電腦和讀卡機要準備什麼</h1>
-<p>用電腦過卡要先準備好讀卡機和內政部的元件。用手機過卡只要手機和卡片，不用看這一頁。</p>
+<p>用電腦取得或更新島民證明，要先準備好讀卡機和內政部的元件。用手機只要手機和卡片，不用看這一頁。</p>
 </section>
 <div class="columns">
 <section class="needs">
@@ -36,15 +36,15 @@ export function preparePage(): Document {
 <li><span class="n">1</span><div><b>下載並安裝內政部的「跨平台網頁元件」</b><p>到<a href="${MOICA_DOWNLOAD}">內政部憑證管理中心的下載頁</a>，選你的作業系統（Windows 或 macOS），照畫面安裝。已經裝過的，也到同一頁下載最新版，先移除舊版再安裝。安裝完成後，關掉所有網頁，再重新打開瀏覽器。</p></div></li>
 <li><span class="n">2</span><div><b>確認元件裝好了</b><p>Windows：「開始」的「所有程式」裡有「跨平台網頁元件」資料夾。macOS：打開「應用程式」裡的 HiPKILocalSignServer，上面寫「目前狀態為：開啟中」；寫「關閉中」的話，按「啟動HiPKILocalSignServer」。</p></div></li>
 <li><span class="n">3</span><div><b>接上讀卡機，插入自然人憑證</b><p>晶片朝讀卡機裡面插到底。</p></div></li>
-<li><span class="n">4</span><div><b>開始過卡</b><p>回到島民證明，按「取得我的島民證明」，選「用讀卡機開始」。</p></div></li>
+<li><span class="n">4</span><div><b>取得島民證明</b><p>回到島民證明，按「取得我的島民證明」，選「用讀卡機開始」。</p></div></li>
 </ol>
 </section>
 </div>
 <section class="situations">
 <h2>常見的狀況</h2>
-<section class="situation"><h3>過卡時說「連不上內政部的元件」</h3>
-<p>元件沒有安裝，或沒有在執行。請照上面第 1、2 步確認，再回到過卡的畫面按「再讀一次卡片」。</p></section>
-<section class="situation"><h3>過卡時說「找不到讀卡機」</h3>
+<section class="situation"><h3>畫面寫「連不上內政部的元件」</h3>
+<p>元件沒有安裝，或沒有在執行。請照上面第 1、2 步確認，再回到剛才的畫面按「再讀一次卡片」。</p></section>
+<section class="situation"><h3>畫面寫「找不到讀卡機」</h3>
 <p>請確認讀卡機已經接上電腦。換一個 USB 孔，或拔掉再接一次。</p></section>
 <section class="situation"><h3>瀏覽器擋下了內政部元件的視窗</h3>
 <p>請按網址列右邊的「已封鎖彈出式視窗」，選「一律允許」這個網站，再按一次。</p></section>
