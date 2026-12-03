@@ -266,6 +266,19 @@ const failNext = new Map<string, { status: number; code: string; requestId: stri
  */
 let firstCardState: Buffer | undefined;
 let cardStateFromBefore = false;
+/**
+ * How long the server takes to answer what 你的島民證明 is made of, on an ordinary network: about what the test site took on
+ * 2026-12-03 (#880). [slow]: the server here takes that long.
+ */
+const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
+  [/^\/api\/v1\/faces$/, 900],
+  [/^\/face-img\//, 230],
+  [/^\/api\/v1\/card-page$/, 300],
+  [/^\/api\/v1\/(card-image|face-preview)$/, 1_000],
+];
+let slow = false;
+/** When each answer was sent, by `METHOD /path?query`: the last one. */
+const sentAt = new Map<string, number>();
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
 /** What the app's requests called themselves (User-Agent), each once. */
@@ -368,6 +381,8 @@ const front = createServer(async (req, res) => {
       cardStateFromBefore = false;
     }
     answered.set(line, answer.status);
+    if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
+    sentAt.set(line, Date.now());
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
     res.writeHead(502).end(String(e));
@@ -2082,6 +2097,19 @@ const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("face
 const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
+/** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
+async function soonAfterTheSubmission(): Promise<void> {
+  const row = (JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] }).faces;
+  const lines = ["POST /api/v1/card-image", ...row.map((f) => `GET ${f.thumbnail}`)];
+  const submitted = sentAt.get("POST /api/v1/records")!;
+  const came = (line: string): boolean => (sentAt.get(line) ?? 0) > submitted || (line.startsWith("GET") && sentAt.has(line));
+  await waitUntil(() => lines.every(came), 20_000);
+  const ms = Math.max(...lines.map((line) => sentAt.get(line)! - submitted));
+  console.log(`#880 Android: the card and the row's thumbnails came ${ms} ms after the submission's answer`);
+  check(ms < 1_500, `你的島民證明: the card and the row's thumbnails came within 1.5 s of the submission's answer, the server taking 1 s to draw (${ms} ms)`);
+  slow = false;
+}
+
 /**
  * 你的島民證明, right after the submission (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the row of faces as the
  * server lists them, 看全部, 下一步. A face pressed is the one chosen (#879): the card is shown with it, and it is sent once
@@ -2093,6 +2121,7 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
+  if (slow) await soonAfterTheSubmission();
   const before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
@@ -2109,12 +2138,13 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
   }
   if (o.pick !== undefined) {
     const f = FACES[o.pick];
+    // The row's faces are drawn before one is pressed (#880), each once; the card has the one the server draws itself.
+    const row = 2;
+    await waitUntil(() => faceRequests().previews >= row, 20_000);
     emulator.tap(find((n) => n.id === `face-${f.code}`, `the face ${f.code} in the row`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
-    // The line is there at the press, before the request.
-    await waitUntil(() => faceRequests().previews > before.previews, 10_000);
-    const now = faceRequests();
-    check(now.previews === before.previews + 1, `你的島民證明: pressing a face shows the card with it, drawn by the server (face-preview: ${now.previews - before.previews})`);
+    await sleep(1_000);
+    check(faceRequests().previews === row, `你的島民證明: the server drew the row's faces before one was pressed, and nothing more once it was (face-preview: ${faceRequests().previews})`);
   }
   if (o.viaPage !== undefined) {
     // 看全部, with the permit of the card proof just done: a face pressed is chosen, and 選好了 goes back to 你的島民證明.
@@ -2678,6 +2708,7 @@ try {
   await stoppedTakingCardProofs();
 
   // A first declaration: @alice.
+  slow = true;
   const shortId = await cardProof({
     what: "a first declaration: @alice",
     name: "first",

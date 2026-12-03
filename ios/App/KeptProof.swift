@@ -204,6 +204,13 @@ final class KeptProofs {
         let at = generation
         asked += 1
         let turn = asked
+        // The version is known and its image is not here (right after a card proof, whose answer gave it): asked for at the
+        // same time, not once the server said the version again (#880).
+        let early: Task<Data?, Never>? = kept.ordinal.flatMap { ordinal in
+            guard kept.cardImageVersion != nil, kept.cardImage == nil || kept.cardImageOf != kept.cardImageVersion else { return nil }
+            return Task { try? await backend.cardImage(shortID: kept.shortID, ordinal: ordinal) }
+        }
+        defer { early?.cancel() }
         let body: Data
         do {
             body = try await backend.cardPage(shortID: kept.shortID)
@@ -227,10 +234,17 @@ final class KeptProofs {
         now.lastCardProof = card.lastCardProof
         now.face = card.face
         now.cardImageVersion = card.cardImageVersion
-        if now.cardImage == nil || now.cardImageOf != card.cardImageVersion,
-           let image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal) {
-            now.cardImage = image
-            now.cardImageOf = card.cardImageVersion
+        if now.cardImage == nil || now.cardImageOf != card.cardImageVersion {
+            let image: Data?
+            if let early, card.cardImageVersion == kept.cardImageVersion {
+                image = await early.value
+            } else {
+                image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal)
+            }
+            if let image {
+                now.cardImage = image
+                now.cardImageOf = card.cardImageVersion
+            }
         }
         guard generation == at, turn > answered else { return .failed }
         answered = turn

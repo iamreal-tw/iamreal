@@ -58,6 +58,7 @@ import { COPY, fill, parts } from "./copy.ts";
 import { FaceChoosing } from "./face-choosing.ts";
 import { button, el, replace, sentence } from "./dom.ts";
 import { frame } from "./frame.ts";
+import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { logo } from "./logo.ts";
 import { qrSvg } from "./qr.ts";
 import {
@@ -1058,7 +1059,7 @@ export function startApp(o: AppOptions): void {
   /**
    * What the screens of faces hold, in memory only: the card proof's answer,
    * the choosing (the permit, the card's face, the one pressed), the list,
-   * the images drawn, the category shown on the page of faces.
+   * the images drawn by the server, the thumbnails, the category shown on the page of faces.
    */
   interface Faces {
     done: Done;
@@ -1067,7 +1068,10 @@ export function startApp(o: AppOptions): void {
     cardPage: Promise<void>;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
-    images: Map<string, Promise<Blob>>;
+    images: Map<string, Promise<ImageBitmap>>;
+    /** The images of `images` that came. */
+    drawn: Map<string, ImageBitmap>;
+    thumbnails: Map<string, HTMLImageElement>;
     category: number;
   }
 
@@ -1083,7 +1087,7 @@ export function startApp(o: AppOptions): void {
     // Closed, reloaded, another tab or app in front: not waiting for more presses.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving());
     window.addEventListener("pagehide", () => choosing.leaving());
-    const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), category: 0 };
+    const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(), category: 0 };
     st.listed = cardFaces.list().then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
@@ -1106,15 +1110,47 @@ export function startApp(o: AppOptions): void {
    * The image of the card with the face `code`, drawn by the server
    * (face-preview, the short ID in the body). Asked once a face.
    */
-  function imageOf(st: Faces, code: string): Promise<Blob> {
+  function imageOf(st: Faces, code: string): Promise<ImageBitmap> {
     let p = st.images.get(code);
     if (p === undefined) {
-      p = cardFaces.preview(st.done.shortId, code);
-      // A failure is asked again next time.
-      p.catch(() => st.images.delete(code));
+      p = cardFaces.preview(st.done.shortId, code).then((blob) => createImageBitmap(blob));
+      p.then(
+        (image) => st.drawn.set(code, image),
+        // A failure is asked again next time.
+        () => st.images.delete(code),
+      );
       st.images.set(code, p);
     }
     return p;
+  }
+
+  /**
+   * The images of the row's faces, one after the other, before any is
+   * pressed: pressed, the card is the server's at once (#880). Only the
+   * row's: with every face of the list, the images would be most of the 30 a
+   * minute the server draws (worker/wrangler.jsonc, RATE_FACE_PREVIEWS).
+   * One that does not come ends it: the server has enough to do.
+   */
+  async function drawRow(st: Faces): Promise<void> {
+    if (st.list === null || st.list === "unavailable") return;
+    for (const code of st.list.row) {
+      try {
+        await imageOf(st, code);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  /** The face's thumbnail, the one on the page when there is one. */
+  function thumbnailOf(st: Faces, code: string): HTMLImageElement | undefined {
+    const shown = st.thumbnails.get(code);
+    if (shown !== undefined || st.list === null || st.list === "unavailable") return shown;
+    const f = st.list.faces.find((x) => x.code === code);
+    if (f === undefined) return undefined;
+    const img = el("img", { attrs: { src: f.thumbnail, alt: "" } });
+    st.thumbnails.set(code, img);
+    return img;
   }
 
   /**
@@ -1123,38 +1159,55 @@ export function startApp(o: AppOptions): void {
    * image is the server's (face-preview), drawn on a canvas: the page's
    * Content-Security-Policy has img-src 'self', and an image of a POST has
    * no address of its own; for a screen reader, the card in one sentence
-   * (role="img"). For the face the server draws itself, which face-preview
+   * (role="img"). Until the server's image is here, the face's thumbnail at
+   * the card's place (interim-card.ts). For the face the server draws itself, which face-preview
    * has no code for, or while card-page has not told the face, the small
    * card the page draws itself: asking for the card's own link preview would
    * put the short ID in an address (#736, point 25).
    */
   function bigCard(st: Faces): { nodes: HTMLElement[]; render: () => void } {
     const view = viewOf(st);
-    const canvas = el("canvas", { class: "face-card", attrs: { width: "1200", height: "630", role: "img", "aria-label": view.said, "data-face-card": "" } });
+    const canvas = el("canvas", { class: "face-card", attrs: { width: String(IMAGE.width), height: String(IMAGE.height), role: "img", "aria-label": view.said, "data-face-card": "" } });
     const box = el("div", { class: "face-card-box" }, canvas);
     const own = certCard(view);
     const credit = el("p", { class: "face-credit", attrs: { "data-face-credit": "" } });
+    const ctx = canvas.getContext("2d");
+    /** The server's image of the face `code`, unless another face is shown by now. */
+    const draw = (code: string, image: ImageBitmap): void => {
+      if (canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
+      ctx?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.dataset.drawn = code;
+    };
+    /** Until it comes, or when it does not, the face's thumbnail: never another face's card under this one's name. */
+    const drawMeanwhile = (code: string): void => {
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      const thumbnail = thumbnailOf(st, code);
+      if (ctx === null || thumbnail === undefined) return;
+      const lay = (): void => {
+        if (canvas.dataset.face === code && canvas.dataset.drawn !== code) drawInterimCard(ctx, thumbnail);
+      };
+      if (thumbnail.complete && thumbnail.naturalWidth > 0) return lay();
+      thumbnail.decode().then(lay, () => undefined);
+    };
     const render = (): void => {
       const code = st.choosing.shown;
       box.hidden = code === null;
       own.hidden = code !== null;
-      canvas.dataset.face = code ?? "";
-      // Set once the image of `face` is drawn, or the small card shown in its place (for the tests).
-      delete canvas.dataset.drawn;
+      // What is on the canvas stays as long as the face does.
+      if (canvas.dataset.face !== (code ?? "")) {
+        canvas.dataset.face = code ?? "";
+        // Set once the image of `face` is drawn, or the small card shown in its place (for the tests).
+        delete canvas.dataset.drawn;
+        if (code !== null && !st.drawn.has(code)) drawMeanwhile(code);
+      }
       if (code === null && st.choosing.current !== undefined) canvas.dataset.drawn = "";
-      if (code !== null) {
-        imageOf(st, code)
-          .then((blob) => createImageBitmap(blob))
-          .then(
-            (bmp) => {
-              if (canvas.dataset.face !== code) return;
-              const ctx = canvas.getContext("2d");
-              ctx?.clearRect(0, 0, canvas.width, canvas.height);
-              ctx?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-              canvas.dataset.drawn = code;
-            },
-            // No preview: no card, rather than another face's under this one's name.
-            () => void (canvas.dataset.face === code && canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height)),
+      if (code !== null && canvas.dataset.drawn !== code) {
+        const image = st.drawn.get(code);
+        if (image !== undefined) draw(code, image);
+        else
+          imageOf(st, code).then(
+            (came) => draw(code, came),
+            () => undefined,
           );
       }
       // The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit);
@@ -1167,11 +1220,13 @@ export function startApp(o: AppOptions): void {
   }
 
   /** A face's thumbnail, to press to choose it; marked while it is the one shown (markShown). A place for a small tag, empty in this batch. */
-  function thumb(f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
+  function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
+    const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
+    st.thumbnails.set(f.code, img);
     const b = el(
       "button",
       { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name } },
-      el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } }),
+      img,
       el("span", { class: "face-tag", attrs: { "data-face-tag": "" } }),
     );
     b.addEventListener("click", () => onPick(f.code));
@@ -1318,7 +1373,7 @@ export function startApp(o: AppOptions): void {
       replace(
         facesPart,
         el("div", { class: "face-head" }, el("h2", {}, f.pick), textButton(f.all, () => facesPage(st))),
-        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(x, pick))),
+        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, pick))),
       );
     };
     const next = primary(COPY.common.next, async () => {
@@ -1353,6 +1408,7 @@ export function startApp(o: AppOptions): void {
       if (!next.isConnected) return;
       drawFaces();
       redraw();
+      void drawRow(st);
     });
   }
 
@@ -1385,7 +1441,7 @@ export function startApp(o: AppOptions): void {
           return b;
         }),
       );
-      replace(grid, ...(shown?.faces ?? []).map((code) => thumb(list.faces.find((x) => x.code === code)!, pick)));
+      replace(grid, ...(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick)));
       markShown(st, grid);
     };
     const redraw = (): void => {

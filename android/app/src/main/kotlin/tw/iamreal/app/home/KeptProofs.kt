@@ -5,6 +5,7 @@ import org.json.JSONObject
 import tw.iamreal.app.backend.ServerException
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import kotlin.concurrent.thread
 
 /**
  * The island proof the phone keeps (ADR-0016, "app 在手機上留下什麼"): what its page shows to anyone, and nothing
@@ -107,32 +108,36 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /**
      * The card's image for the version kept, when the image there is of another version or there is none: the image of
      * its link preview, drawn by the server. Not asked without an ordinal (several cards may have the short ID). Nothing
-     * is changed when it does not come.
+     * is changed when it does not come. [besides]: a version just asked for, not asked for again. The version asked for now.
      */
-    fun fillImage() {
+    fun fillImage(besides: String? = null): String? {
         val (p, at) = synchronized(this) {
-            val p = kept ?: return
-            if (image != null && imageVersion == p.cardImageVersion) return
+            val p = kept ?: return null
+            if (image != null && imageVersion == p.cardImageVersion) return null
             p to generation
         }
-        val ordinal = p.ordinal ?: return
+        val ordinal = p.ordinal ?: return null
+        if (besides != null && besides == p.cardImageVersion) return null
         val png = try {
             pages.cardImage(p.shortId, ordinal)
         } catch (e: ServerException) {
-            return
+            return p.cardImageVersion
         }
-        if (!isPng(png)) return
+        if (!isPng(png)) return p.cardImageVersion
         synchronized(this) {
-            if (generation != at) return
+            // What the server said of the card meanwhile ([refresh]) stays; the image is of the version it was asked for.
+            val now = kept
+            if (generation != at || now == null) return p.cardImageVersion
             try {
                 storage.writeImage(png)
             } catch (e: java.io.IOException) {
-                return
+                return p.cardImageVersion
             }
             imageBytes = png
             imageRead = true
-            write(p, p.cardImageVersion)
+            write(now, p.cardImageVersion)
         }
+        return p.cardImageVersion
     }
 
     /**
@@ -140,7 +145,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * when its version changed); with none, or the server having no card page for it, everything kept is deleted. An
      * answer that does not come, or cannot be read, changes nothing.
      */
-    fun refresh(): Refreshed {
+    fun refresh(): Refreshed = readPage().also { if (it == Refreshed.KEPT) fillImage() }
+
+    /** What [refresh] does, but for the image. */
+    private fun readPage(): Refreshed {
         val (p, at) = synchronized(this) { (kept ?: return Refreshed.GONE) to generation }
         val answer = try {
             pages.cardPage(p.shortId)
@@ -157,15 +165,26 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             if (generation != at) return Refreshed.FAILED
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion), imageVersion)
         }
-        fillImage()
         return Refreshed.KEPT
     }
 
     /**
      * Right after [keep], in the background: what the server says of the card now (as [refresh]: its face, and the image
-     * of its version). Without an answer that can be used, the image of the version the card proof's answer gave.
+     * of its version), and at the same time the image of the version the card proof's answer gave (#880), all there is
+     * without an answer that can be used. [imageCame]: the image is here, the page may not be.
      */
-    fun afterCardProof(): Refreshed = refresh().also { if (it == Refreshed.FAILED) fillImage() }
+    fun afterCardProof(imageCame: () -> Unit = {}): Refreshed {
+        var asked: String? = null
+        val image = thread(name = "card image") {
+            asked = fillImage()
+            imageCame()
+        }
+        val said = readPage()
+        image.join()
+        // Another version by then: that one's. One that did not come is not asked for again at once.
+        if (said != Refreshed.GONE) fillImage(besides = asked)
+        return said
+    }
 
     /**
      * The server has [face] for the card of [shortId] and [ordinal] now (#736, 定了的, 6): when it is the card kept, its face and

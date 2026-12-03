@@ -106,11 +106,15 @@ class FaceChoice(
     face: KeptFace?,
     image: ByteArray?,
     permit: Permit?,
+    private val lists: FaceLists = FaceLists(server, now),
 ) {
     private var permit: Permit? = permit
 
     /** The previews that came, by the face's code. */
     private val previews = HashMap<String, ByteArray>()
+
+    /** The codes of the previews on their way. */
+    private val drawing = HashSet<String>()
 
     /** A face is on its way to the server; one was sent. */
     private var sending = false
@@ -146,11 +150,7 @@ class FaceChoice(
 
     /** The list of faces, or that it could not be had. */
     fun list() {
-        val list = try {
-            FaceList.read(server.faces())
-        } catch (e: ServerException) {
-            null
-        }
+        val list = lists.get()
         synchronized(this) { state = state.copy(list = list, listFailed = list == null) }
     }
 
@@ -170,22 +170,46 @@ class FaceChoice(
         }
     }
 
-    /** The card drawn with [code], asked of the server once, while it is the face shown; not coming, its place stays empty. */
+    /** The card drawn with [code], asked of the server once, while it is the face shown; until it comes, and when it does not, its thumbnail is in its place (ui/Faces.kt). */
     fun preview(code: String) {
-        synchronized(this) { if (!isShown(code) || previews[code] != null) return }
+        if (isShown(code)) draw(code)
+    }
+
+    /**
+     * The cards of the row's faces, one after the other, before any is picked: picked, the card is the server's at once
+     * (#880). Only the row's: with every face of the list, they would be most of the 30 a minute the server draws
+     * (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it, the server has enough to do; and so does
+     * [wanted] not being true any more. [drawn]: one came.
+     */
+    fun previewRow(wanted: () -> Boolean, drawn: () -> Unit) {
+        for (f in lists.get()?.row ?: return) {
+            if (!wanted()) return
+            if (f.code == synchronized(this) { state.face?.code }) continue
+            if (!draw(f.code)) return
+            drawn()
+        }
+    }
+
+    /** False when the card with [code] was asked for and did not come; true when it is here, or on its way. */
+    private fun draw(code: String): Boolean {
+        synchronized(this) { if (previews[code] != null || !drawing.add(code)) return true }
         val image = try {
             server.facePreview(shortId, code)
         } catch (e: ServerException) {
-            return
+            null
         }
         synchronized(this) {
+            drawing -= code
+            if (image == null) return false
             previews[code] = image
             if (state.picked == code) state = state.copy(pickedImage = image)
             else if (state.chosen && state.face?.code == code) state = state.copy(image = image)
+            return true
         }
     }
 
     /** [code] is the face picked, or chosen here: the card as it was needs no preview. */
+    @Synchronized
     private fun isShown(code: String) = code == (state.picked ?: state.face?.code?.takeIf { state.chosen })
 
     /** The face only previewed let go of (上一步 of the page of faces): the card as it is, asked of no one. One that is chosen stays. */

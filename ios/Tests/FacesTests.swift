@@ -291,7 +291,7 @@ final class FacesTests: XCTestCase {
         func count(_ body: Data) async {}
     }
 
-    private func model(_ faces: Faces, _ pages: Pages, _ backend: NoBackend = NoBackend()) -> CardProofModel {
+    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend()) -> CardProofModel {
         let kept = KeptProofs(
             store: MemoryKeptProofStore(KeptProof(
                 shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
@@ -396,5 +396,62 @@ final class FacesTests: XCTestCase {
         // Pressed all the same: nothing starts.
         model.perform(.useFace)
         XCTAssertEqual(model.screen.faces?.kind, .page)
+    }
+
+    // MARK: How soon the pictures come (#880)
+
+    /// The server as it answered the maintainer's network on 2026-12-03, to the millisecond or so: 26 faces, asked for on the test site.
+    private final class SlowFaces: FaceBackend {
+        static let first = ["lily", "black-bear", "glass-night", "leopard-cat"]
+        /// The list is in the order of the codes; what the screen shows first is at its 5th, 11th, 16th and 17th place.
+        static let codes: [String] = (1...26).map { i in
+            [5: "black-bear", 11: "glass-night", 16: "leopard-cat", 17: "lily"][i] ?? "face-\(i)"
+        }
+
+        func faces() async throws -> Data {
+            try await Task.sleep(nanoseconds: 900_000_000)
+            let faces = Self.codes.enumerated().map { i, code -> [String: Any] in
+                ["code": code, "name": code, "credit": "島民證明提供", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
+            }
+            let order = Self.first + Self.codes.filter { !Self.first.contains($0) }
+            return try JSONSerialization.data(withJSONObject: ["faces": faces, "categories": [["code": "popular", "name": "熱門", "faces": order]], "row": Self.first])
+        }
+
+        func thumbnail(_ path: String) async throws -> Data {
+            try await Task.sleep(nanoseconds: 230_000_000)
+            let place = Int(path.dropFirst("/face-img/".count).prefix(64), radix: 16) ?? 0
+            return Data(Self.codes[place].utf8)
+        }
+
+        func facePreview(shortID: String, face: String) async throws -> Data {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            return Data(face.utf8)
+        }
+
+        func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? { "0123456789ab" }
+    }
+
+    private func seconds(until condition: () -> Bool) async throws -> Double {
+        let from = Date()
+        while !condition(), Date().timeIntervalSince(from) < 20 { try await Task.sleep(nanoseconds: 5_000_000) }
+        return Date().timeIntervalSince(from)
+    }
+
+    func testWhatIsOnTheScreenIsFetchedFirst() async throws {
+        let model = model(SlowFaces(), Pages(proofsToday: 1))
+        model.perform(.allFaces)
+        let shown = try await seconds { SlowFaces.first.allSatisfy { code in model.screen.faces?.tiles.contains { $0.code == code && $0.thumbnail != nil } ?? false } }
+        print("#880 iOS: the first four faces on the screen after \(String(format: "%.2f", shown)) s")
+        XCTAssertLessThan(shown, 2, "the list, and one round of thumbnails")
+        model.perform(.pickFace("lily"))
+        let changed = try await seconds { Self.drawn(model.screen.faces) == "lily" }
+        print("#880 iOS: the card is the face pressed after \(String(format: "%.3f", changed)) s")
+        XCTAssertLessThan(changed, 0.1)
+    }
+
+    /// The face the big card is drawn with.
+    private static func drawn(_ faces: FacePicker?) -> String? {
+        if let image = faces?.image { return String(data: image, encoding: .utf8) }
+        return faces?.interim.flatMap { String(data: $0.thumbnail, encoding: .utf8) }
     }
 }

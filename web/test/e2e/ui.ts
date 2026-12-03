@@ -1452,6 +1452,73 @@ async function shareFace(sid: string, code: string, label: string): Promise<stri
   return link;
 }
 
+/** How long the server takes to draw a preview in `faceAtOnce`: about what it takes on the maintainer's network (#880). */
+const PREVIEW_MS = 1_000;
+
+/**
+ * Presses a face and says how long after the press the picture on the big
+ * card was another one, by its pixels (#880): whatever drew it.
+ */
+async function pressedToChanged(code: string): Promise<number> {
+  await page.eval(`void (window.changedAfter = new Promise((done) => {
+    const canvas = document.querySelector("[data-face-card]");
+    // Beside the words: the right half of the card, in its middle.
+    const seen = () => canvas.closest("[hidden]") ? "" : canvas.getContext("2d").getImageData(700, 250, 250, 120).data.join();
+    const before = seen();
+    let at = null;
+    document.querySelector('button[data-face="${code}"]').addEventListener("click", () => (at = performance.now()), { once: true, capture: true });
+    const look = () => (at !== null && seen() !== before ? done(performance.now() - at) : requestAnimationFrame(look));
+    requestAnimationFrame(look);
+  }))`);
+  await pressFace(code);
+  return Math.round(await page.eval<number>(`Promise.race([window.changedAfter, new Promise((done) => setTimeout(() => done(99_999), 10_000))])`));
+}
+
+/**
+ * A face not pressed before, the server taking its time to draw it (#880):
+ * the card is another picture at once; the server's image takes its place
+ * when it comes, and one that comes late not the place of a face pressed
+ * since. Not drawn at all (too many asked), the card stays the face pressed,
+ * and the screen says nothing of it.
+ */
+async function faceAtOnce(code: string, others: string[], label: string): Promise<void> {
+  const drawn = (c: string) => page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === ${JSON.stringify(c)} || null`, `${label}: the server's image of ${c}`, 10_000);
+  const before = others.at(-1)!;
+  let turnedAway = 0;
+  const undoTooMany = await intercept("*/api/v1/face-preview", async (p) => {
+    turnedAway++;
+    await tooMany(p, 429, "rate_limited");
+  });
+  try {
+    const ms = await pressedToChanged(code);
+    await sleep(500);
+    const f = await faceShown();
+    const blank = await page.eval<boolean>(`document.querySelector("[data-face-card]").getContext("2d").getImageData(700, 250, 250, 120).data.every((x) => x === 0)`);
+    check(turnedAway === 1 && ms < 100 && !blank && f.pressed.join() === code && f.credit.startsWith(faceNamed(code).name), `${label}: the preview turned away (${turnedAway}): the card is the face pressed all the same, after ${ms} ms ${JSON.stringify(f)}`);
+    check((await page.eval<string>(`document.querySelector("[data-message]")?.innerText ?? ""`)) === "", `${label}: the preview turned away: nothing to say`);
+    await pressFace(before);
+    await drawn(before);
+  } finally {
+    await undoTooMany();
+  }
+  const undo = await intercept("*/api/v1/face-preview", async (p) => {
+    await sleep(PREVIEW_MS);
+    await page.send("Fetch.continueRequest", { requestId: p.requestId });
+  });
+  try {
+    const ms = await pressedToChanged(code);
+    console.log(`   ${label}: the card changed ${ms} ms after the press, the preview asked ${PREVIEW_MS} ms late`);
+    check(ms < 100, `${label}: a face not pressed before: the card changed within 100 ms (${ms} ms)`);
+    for (const other of others) await pressFace(other);
+    const last = others.at(-1)!;
+    await drawn(last);
+    await sleep(PREVIEW_MS + 300);
+    check((await faceShown()).face === last && (await faceShown()).pressed.join() === last, `${label}: the image that came late did not take the place of the face pressed last ${JSON.stringify(await faceShown())}`);
+  } finally {
+    await undo();
+  }
+}
+
 /**
  * The first card proof's island proof: a face of the row pressed is chosen,
  * sent on its own; several pressed in a row, the last one only; 分享到 Threads
@@ -1468,6 +1535,9 @@ async function chooseFaces(): Promise<void> {
   const addressed = await page.eval<string[]>(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/p/"))`);
   check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
   const sid = /\/p\/([0-9A-Z]{10})/.exec(new URL(y.shares[0]![1]).searchParams.get("text") ?? "")?.[1] ?? "";
+  const ms = await pressedToChanged("black-bear");
+  console.log(`   ${label}, the row: the card changed ${ms} ms after the press`);
+  check(ms < 100, `${label}, the row: the card changed within 100 ms (${ms} ms)`);
   await pickFace("black-bear", `${label}, the row`);
   check(!(await yourCardNow()).ownCard, `${label}: a face pressed: the server's preview in place of the small card`);
   await chosenOnServer(sid, "black-bear", `${label}: nothing else pressed`);
@@ -1491,7 +1561,6 @@ async function chooseFaces(): Promise<void> {
   const second = await shareFace(sid, "glass-white", `${label}: sharing again`);
   check(first !== "" && second !== "" && first !== second, `${label}: the second link is another (${first}, ${second})`);
   await faceNotChosen(sid, "glass-white", label);
-  const sent = await chooseRequests();
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all}`);
   await facesLoaded(page, `${label}: the page of faces`);
@@ -1522,6 +1591,8 @@ async function chooseFaces(): Promise<void> {
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[0][0]))} || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
+  await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
+  const sent = await chooseRequests();
   await pickFace("glass-night", `${label}, the page of faces`);
   await screenshot("first-6-faces");
   // Back with it, sent or not yet: the card has it, sent once.

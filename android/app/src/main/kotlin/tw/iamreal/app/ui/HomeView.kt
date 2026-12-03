@@ -43,6 +43,9 @@ internal class HomeView(
  */
 internal const val RECENT_DAYS = 90
 
+/** The last card proof was more than [RECENT_DAYS] before [today]. */
+internal fun isStale(lastCardProof: LocalDate, today: LocalDate): Boolean = ChronoUnit.DAYS.between(lastCardProof, today) > RECENT_DAYS
+
 /**
  * The home screen of [kept] on [today] (Taiwan's date), with the [reminder]: its row says the next day, that it is off, or
  * nothing when it is on with no day to come; or it is asked about. [site] is the site the build talks to: the card's page is on it. While card proofs are [paused], 更新島民證明 is not there: the
@@ -58,7 +61,7 @@ internal fun homeView(
     paused: Boolean = false,
 ): HomeView {
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
-    val stale = days > RECENT_DAYS
+    val stale = isStale(kept.lastCardProof, today)
     val checked = when {
         stale -> app.say("home.stale", "days" to days)
         days == 0L -> app.say("home.checked_today")

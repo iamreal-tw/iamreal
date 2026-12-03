@@ -48,6 +48,21 @@ internal class FacesPageView(
 )
 
 /**
+ * Where the card is on the server's image, in its pixels, and the radius of its corners (docs/api/card-proof.md,
+ * `face-preview`): smaller more than 90 days after the last card proof ([STALE]), with a line of words under it.
+ */
+internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height: Int, val radius: Int) {
+    RECENT(158, 36, 884, 558, 37),
+    STALE(206, 36, 788, 498, 33),
+    ;
+
+    companion object {
+        const val IMAGE_WIDTH = 1200f
+        const val IMAGE_HEIGHT = 630f
+    }
+}
+
+/**
  * The line of name and credit of the face shown, a full-width space between them (proof-page.md, 署名), and the credit's
  * link when the list gives one: the credit is the link. None for the face the server draws itself.
  */

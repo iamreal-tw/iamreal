@@ -159,4 +159,20 @@ class FacesViewTest {
         assertEquals("現在無法載入卡面的清單。", v.unavailable)
         assertTrue(v.categories.isEmpty())
     }
+
+    @Test
+    fun `a thumbnail is laid where the card is on the server's image, as docs_api_card-proof_md says`() {
+        val doc = File(File(System.getProperty("iamreal.copy")), "../../docs/api/card-proof.md").readText().replace(Regex("\\s+"), " ")
+        val place = { p: CardPlace -> "is at ${p.x}, ${p.y}, ${p.width} by ${p.height}" }
+        assertTrue(doc.contains("The card ${place(CardPlace.RECENT)} pixels, its corners rounded by ${CardPlace.RECENT.radius}, on white."))
+        assertTrue(doc.contains("it ${place(CardPlace.STALE)}, its corners rounded by ${CardPlace.STALE.radius}, with a line of words under it."))
+    }
+
+    @Test
+    fun `the card has a line under it from the day after the ninetieth, as on the home screen`() {
+        val day = java.time.LocalDate.parse("2026-11-06")
+        assertFalse(isStale(day, day.plusDays(90)))
+        assertTrue(isStale(day, day.plusDays(91)))
+        assertFalse("a clock set back", isStale(day, day.minusDays(1)))
+    }
 }

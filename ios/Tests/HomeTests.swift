@@ -50,6 +50,7 @@ final class HomeTests: XCTestCase {
 
     // MARK: Asking the server
 
+    @MainActor
     private final class Pages: CardPageBackend {
         var page: Result<Data, Error>
         var images: [Int: Data] = [:]
@@ -61,12 +62,14 @@ final class HomeTests: XCTestCase {
             try! JSONSerialization.data(withJSONObject: ["cards": cards, "daily_limit": 3])
         }
 
+        var answersPageOnceImageAsked = false
         /// What happens while `card-page` is on its way.
         var onCardPage: () -> Void = {}
 
         func cardPage(shortID: String) async throws -> Data {
             asked.append("card-page \(shortID)")
             onCardPage()
+            while answersPageOnceImageAsked, !asked.contains(where: { $0.hasPrefix("card-image") }) { try await Task.sleep(nanoseconds: 5_000_000) }
             return try page.get()
         }
 
@@ -151,6 +154,25 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(kept.proof?.cardImage, Data([9]))
         XCTAssertEqual(kept.proof?.cardImageOf, "ba9876543210")
         XCTAssertEqual(kept.proof?.cardImageVersion, "ba9876543210")
+    }
+
+    /// Right after a card proof the answer gave the version, and its image is not here: asked for at the same time as
+    /// `card-page`, once (#880). When the server says another version by then, that one's.
+    func testTheImageOfAVersionKnownIsAskedForWithThePage() async {
+        for version in ["ba9876543210", "222222222222"] {
+            var proof = Self.alice
+            proof.cardImageVersion = "ba9876543210"
+            let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: version)])))
+            pages.images[128] = Data([9])
+            // `card-page` is not answered before the image was asked for.
+            pages.answersPageOnceImageAsked = true
+            let kept = KeptProofs(store: MemoryKeptProofStore(proof), backend: pages)
+            let refreshed = await kept.refresh()
+            XCTAssertEqual(refreshed, .kept)
+            XCTAssertEqual(pages.asked.filter { $0.hasPrefix("card-image") }.count, version == "ba9876543210" ? 1 : 2)
+            XCTAssertEqual(kept.proof?.cardImage, Data([9]))
+            XCTAssertEqual(kept.proof?.cardImageOf, version)
+        }
     }
 
     func testAnImageThatDidNotComeIsAskedForNextTime() async {
