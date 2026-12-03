@@ -62,7 +62,8 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
  *   - Content-Security-Policy: no script at all, inline or not; the admin's
  *     style sheet and images of this origin only, nothing of another site;
  *     forms sent to this origin only; the page cannot be framed.
- *   - Cache-Control: no cache keeps anything of it.
+ *   - Cache-Control: no cache keeps anything of it, but the thumbnails of the
+ *     faces (src/admin/index.ts, THUMBNAIL_CACHE).
  *   - Referrer-Policy: same-origin. A link on a page (an issue on GitHub)
  *     tells the site it leads to nothing of the page's address; the admin's
  *     own forms carry its real `Origin`. With `no-referrer` a browser sends

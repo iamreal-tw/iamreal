@@ -4,7 +4,7 @@
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
-import { type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
+import { OFFICIAL, type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
 import { isFaceId } from "iamreal-protocol/face-id.ts";
 import type { PngRefusal } from "./png-read.ts";
 
@@ -217,11 +217,13 @@ export interface FacesNow {
  * that is kept), `code_taken` (a face of the list has it, listed or
  * unlisted), `name`, `credit`, `credit_url`, `ink`, `shade`,
  * `licence`, `political`, `designer`, `series` (not a series, or one of
- * another designer), `categories` (none, or one that is not there). Of
+ * another designer), `categories` (none, or one that is not there),
+ * `official_only` (a designer's face, in the category of the faces this
+ * project provides). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "designer" | "series" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
+export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "designer" | "series" | "categories" | "official_only" | "too_large" | PngRefusal | "contrast" | "not_written";
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
@@ -229,11 +231,31 @@ export type Listing = { readonly listed: true; readonly face: Face } | { readonl
 /** What making a series, or naming one again, came to: the series as it is now, or why not (`unknown`: no series of that code). */
 export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "designer" | "name" | "unknown" | "not_written" };
 
-/** What unlisting or listing again came to: done, `unknown` code, `unchanged` (it was that way already), `not_written` (the line was not, and nothing changed). */
-export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
+/**
+ * What unlisting or listing again came to: done, `unknown` code, `unchanged`
+ * (it was that way already), `not_written` (the line was not, and nothing
+ * changed). Of listing again only: `no_category` (it would be in none),
+ * `unknown_category` and `official_only` of a category it was to go into.
+ */
+export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
-export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_category" | "face_without_category";
+export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unknown_category" | "face_without_category" | "official_only";
+
+/** One step of an order: before the one before it, or after the one after it. */
+export type Step = "up" | "down";
+export const isStep = (v: unknown): v is Step => v === "up" || v === "down";
+/** `order` with `one` in the place of the next of those that count (`counts`) that way, and that one in its place; as it is, if there is none or `one` is not in it. */
+export function moved(order: readonly string[], one: string, step: Step, counts: (other: string) => boolean = () => true): string[] {
+  const out = [...order];
+  const from = order.indexOf(one);
+  const by = step === "up" ? -1 : 1;
+  let to = from + by;
+  while (from >= 0 && to >= 0 && to < order.length && !counts(order[to]!)) to += by;
+  if (from < 0 || to < 0 || to >= order.length) return out;
+  [out[from], out[to]] = [order[to]!, one];
+  return out;
+}
 
 /** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence, no word on whether it is political or no designer is not listed. */
 export function wrongField(fields: TypedFields): ListRefusal | null {
@@ -359,6 +381,15 @@ export function seriesOfLines(text: string): Series[] {
  */
 export const POPULAR = { code: "popular", name: "熱門" } as const;
 export const isServerCategory = (code: string): boolean => code === POPULAR.code;
+
+/**
+ * The code of the category of the faces this project provides ("島民證明提供";
+ * ADR-0043): the maintainer's as any other, its name too, but no designer's
+ * face goes into it. A face listed before designers were written down (#919)
+ * has none, and is this project's.
+ */
+export const OFFICIAL_CATEGORY = "official";
+export const mayBeIn = (category: string, designer: string | null): boolean => category !== OFFICIAL_CATEGORY || designer === null || designer === OFFICIAL;
 
 /** The codes of `faces` by a number each has, the largest first; of faces with the same number, the one listed last first, then by code. */
 export function byNumber(faces: readonly Face[], numberOf: (code: string) => number): string[] {

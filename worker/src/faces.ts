@@ -29,7 +29,12 @@
 //   chose again once that is listed again.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
-//   time, and they are in no public file.
+//   time, one step at a time (`moveFace` and its like), and they are in no
+//   public file. A step that was made already, by a button pressed twice or
+//   in another window, is done and changes nothing.
+// - Every listed face is in a category (ADR-0043). An unlisted one holds no
+//   category: one with no listed face can be taken away, and a face that is
+//   in none then is listed again into one (`relist`).
 //
 // What a face is and what its fields may be is face-list.ts.
 import { DurableObject } from "cloudflare:workers";
@@ -37,7 +42,7 @@ import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
 import { isDesigner } from "./generated-id.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
@@ -195,8 +200,17 @@ export class Faces extends DurableObject<Env> {
     if (this.#face(code) !== null) return "code_taken";
     if (series !== null && this.#series(series)?.designer !== designer) return "series";
     if (categories.length === 0 || new Set(categories).size !== categories.length) return "categories";
-    const there = new Set(this.now().categories.map((c) => c.code));
-    return categories.every((c) => there.has(c)) ? null : "categories";
+    if (!categories.every((c) => this.#isCategory(c))) return "categories";
+    return categories.every((c) => mayBeIn(c, designer)) ? null : "official_only";
+  }
+
+  #isCategory(code: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM categories WHERE code = ?", code).toArray().length > 0;
+  }
+
+  /** Puts a face at the end of a category, if it is not in it. */
+  #append(category: string, face: string): void {
+    this.#sql.exec("INSERT OR IGNORE INTO category_faces (category, face, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM category_faces WHERE category = ?))", category, face, category);
   }
 
   /**
@@ -220,7 +234,7 @@ export class Faces extends DurableObject<Env> {
       if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
       this.ctx.storage.transactionSync(() => {
         this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, designer, series, time);
-        for (const category of categories) this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM category_faces WHERE category = ?))", category, code, category);
+        for (const category of categories) this.#append(category, code);
       });
       console.log(JSON.stringify({ event: "face_listed", code }));
       return { listed: true, face };
@@ -241,15 +255,21 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Lists again a face that was unlisted, as it was: its line, with the same fields, then its row. */
-  relist(code: string): Promise<Relisting> {
+  /** Lists again a face that was unlisted, as it was, and in `categories` too: its line, with the same fields, then its row. One that would be in no category is not. */
+  relist(code: string, categories: readonly string[] = []): Promise<Relisting> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
       if (face.unlistedAt === null) return "unchanged";
+      if (!categories.every((c) => this.#isCategory(c))) return "unknown_category";
+      if (!categories.every((c) => mayBeIn(c, face.designer))) return "official_only";
+      if (categories.length === 0 && this.#sql.exec("SELECT 1 FROM category_faces WHERE face = ?", code).toArray().length === 0) return "no_category";
       const time = thisSecond();
       if (!(await this.#line(listLine(time, face)))) return "not_written";
-      this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
+      this.ctx.storage.transactionSync(() => {
+        this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
+        for (const category of categories) this.#append(category, code);
+      });
       console.log(JSON.stringify({ event: "face_listed", code, again: true }));
       return "done";
     });
@@ -324,13 +344,13 @@ export class Faces extends DurableObject<Env> {
     return failed === null;
   }
 
-  /** A setting, made whole or not at all; afterwards every face of the list is in a category still. */
-  #set(change: () => void): Promise<Setting> {
+  /** A setting, made whole or not at all; afterwards every listed face is in a category still. Protected, as the two under it, for the test build, which sets a whole category or row at once. */
+  protected set(change: () => void): Promise<Setting> {
     return this.#one(async () => {
       try {
         this.ctx.storage.transactionSync(() => {
           change();
-          const left = this.#sql.exec("SELECT code FROM faces WHERE code NOT IN (SELECT face FROM category_faces) LIMIT 1").toArray();
+          const left = this.#sql.exec("SELECT code FROM faces WHERE unlisted_at IS NULL AND code NOT IN (SELECT face FROM category_faces) LIMIT 1").toArray();
           if (left.length > 0) throw new NotSet("face_without_category");
         });
         return "done";
@@ -341,48 +361,102 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  #known(faces: readonly string[]): void {
+  /** Checks that these are faces of the list, each once, and, for a category, that it takes them. */
+  protected known(faces: readonly string[], category: string | null): void {
     if (new Set(faces).size !== faces.length) throw new NotSet("unknown_face");
-    for (const face of faces) if (this.#face(face) === null) throw new NotSet("unknown_face");
+    for (const code of faces) {
+      const face = this.#face(code);
+      if (face === null) throw new NotSet("unknown_face");
+      if (category !== null && !mayBeIn(category, face.designer)) throw new NotSet("official_only");
+    }
   }
 
-  /** Makes the category `code`, or changes it: its name, its place among the categories (they are shown by `position`, then by code), and its faces in order. */
-  setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
-    return this.#set(() => {
+  /** Makes these the faces of a category (its code), or of the row under "你的島民證明" (null), in this order. */
+  protected put(category: string | null, faces: readonly string[]): void {
+    if (category === null) this.#sql.exec("DELETE FROM row_faces");
+    else this.#sql.exec("DELETE FROM category_faces WHERE category = ?", category);
+    for (const [i, face] of faces.entries()) {
+      if (category === null) this.#sql.exec("INSERT INTO row_faces (face, position) VALUES (?, ?)", face, i + 1);
+      else this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, ?)", category, face, i + 1);
+    }
+  }
+
+  /** The faces of a category, or of the row (null), in order; none for a category that is not there. */
+  #in(category: string | null): readonly string[] {
+    const now = this.now();
+    return category === null ? now.row : (now.categories.find((c) => c.code === category)?.faces ?? []);
+  }
+
+  /** Makes a category with no face, after the others. One that is there with the same name is made already. */
+  makeCategory(code: string, name: string): Promise<Setting> {
+    return this.set(() => {
       // "熱門" is the server's (face-list.ts): no category of the maintainer's has its code.
       if (!isCode(code) || isServerCategory(code)) throw new NotSet("code");
-      if (!isWords(name, CATEGORY_NAME_MOST) || !Number.isSafeInteger(position)) throw new NotSet("name");
-      this.#known(faces);
-      this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET name = excluded.name, position = excluded.position", code, name, position);
-      this.#sql.exec("DELETE FROM category_faces WHERE category = ?", code);
-      for (const [i, face] of faces.entries()) this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, ?)", code, face, i + 1);
+      if (!isWords(name, CATEGORY_NAME_MOST)) throw new NotSet("name");
+      const there = this.now().categories.find((c) => c.code === code);
+      if (there !== undefined && there.name !== name) throw new NotSet("code_taken");
+      if (there === undefined) this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))", code, name);
     });
   }
 
-  /** Takes the category `code` away. */
+  /** Gives the category `code` another name. */
+  nameCategory(code: string, name: string): Promise<Setting> {
+    return this.set(() => {
+      if (!this.#isCategory(code)) throw new NotSet("unknown_category");
+      if (!isWords(name, CATEGORY_NAME_MOST)) throw new NotSet("name");
+      this.#sql.exec("UPDATE categories SET name = ? WHERE code = ?", name, code);
+    });
+  }
+
+  /** Moves a category one step among the categories; nothing, at the end it is to go to, or if it is not there. */
+  moveCategory(code: string, step: Step): Promise<Setting> {
+    return this.set(() => {
+      const order = moved(this.now().categories.map((c) => c.code), code, step);
+      for (const [i, c] of order.entries()) this.#sql.exec("UPDATE categories SET position = ? WHERE code = ?", i + 1, c);
+    });
+  }
+
+  /** Takes the category `code` away, if every listed face of it is in another, and with it that its unlisted faces were in it. */
   removeCategory(code: string): Promise<Setting> {
-    return this.#set(() => {
-      if (this.#sql.exec("SELECT 1 FROM categories WHERE code = ?", code).toArray().length === 0) throw new NotSet("unknown_category");
+    return this.set(() => {
       this.#sql.exec("DELETE FROM categories WHERE code = ?", code);
       this.#sql.exec("DELETE FROM category_faces WHERE category = ?", code);
     });
   }
 
-  /** Sets the row under "你的島民證明": these faces, in this order. */
-  setRow(faces: readonly string[]): Promise<Setting> {
-    return this.#set(() => {
-      this.#known(faces);
-      this.#sql.exec("DELETE FROM row_faces");
-      for (const [i, face] of faces.entries()) this.#sql.exec("INSERT INTO row_faces (face, position) VALUES (?, ?)", face, i + 1);
+  /** Puts faces at the end of a category, or of the row (null), in the order given; one that is in it stays where it is. */
+  addFaces(category: string | null, faces: readonly string[]): Promise<Setting> {
+    return this.set(() => {
+      if (category !== null && !this.#isCategory(category)) throw new NotSet("unknown_category");
+      this.known(faces, category);
+      this.put(category, [...new Set([...this.#in(category), ...faces])]);
     });
+  }
+
+  /**
+   * Moves a face one step in a category, or in the row (null): it changes
+   * places with the listed face before or after it, since the unlisted ones
+   * between them are shown to nobody. Nothing, at the end it is to go to, or
+   * if it is not in it.
+   */
+  moveFace(category: string | null, face: string, step: Step): Promise<Setting> {
+    return this.set(() => {
+      const faces = this.#in(category);
+      this.put(category, moved(faces, face, step, (f) => this.#face(f)?.unlistedAt === null));
+    });
+  }
+
+  /** Takes a face out of a category, or of the row (null); a listed face stays in its last category. */
+  dropFace(category: string | null, face: string): Promise<Setting> {
+    return this.set(() => this.put(category, this.#in(category).filter((f) => f !== face)));
   }
 
   /** Sets the default face, or with null goes back to the one the Worker draws. While the face set is unlisted, the default is that one too (`shown`). */
   setDefault(code: string | null): Promise<Setting> {
-    return this.#set(() => {
+    return this.set(() => {
       if (code === null) this.#sql.exec("DELETE FROM default_face");
       else {
-        this.#known([code]);
+        this.known([code], null);
         this.#sql.exec("INSERT INTO default_face (id, face) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET face = excluded.face", code);
       }
     });

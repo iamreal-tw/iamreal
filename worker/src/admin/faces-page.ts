@@ -12,7 +12,7 @@
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
-import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST } from "../face-list.ts";
+import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, mayBeIn } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
@@ -26,6 +26,9 @@ const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式�
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
+
+/** What is said of a designer's face and the category of the faces this project provides (face-list.ts, OFFICIAL_CATEGORY). */
+export const OFFICIAL_ONLY = `代號 ${OFFICIAL_CATEGORY} 的分類只放島民證明提供的卡面，設計師的卡面放不進去。`;
 
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
@@ -46,6 +49,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     designer: "沒有設計師編號，或格式不對。",
     series: "沒有這個系列，或它不是島民證明提供的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
+    official_only: OFFICIAL_ONLY,
     too_large: `圖檔超過 ${FACE_MOST_BYTES / 1024 / 1024} MB。`,
     not_png: "圖檔不是 PNG。",
     size: `圖要是 ${FACE_WIDTH} × ${FACE_HEIGHT} 像素。`,
@@ -61,8 +65,19 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
 /** Who made a face or has a series, as the page says it: 島民證明提供 for `official`, which is no designer, or a designer number. */
 export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? "島民證明提供" : html`設計師編號 <code>${designer}</code>`);
 
-/** The picture of a face of the list. */
-const picture = (face: Face): Html => html`<img src="/admin/faces/${face.code}/picture" alt="" width="240" height="151" loading="lazy">`;
+/** The picture of a face of the list, small. */
+export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${face.code}/thumbnail" alt="" width="240" height="151" loading="lazy">`;
+
+/** The categories a maintainer may put a face of `designer`'s into, as boxes to tick; `ticked` are those that are. */
+const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly string[]): Html =>
+  html`<fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : now.categories.filter((c) => mayBeIn(c.code, designer)).map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
+
+/** Why a face was not listed again, as the page says it. */
+export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category" | "official_only", string>> = {
+  no_category: "這張卡面不屬於任何分類，要先選至少一個才能重新上架。",
+  unknown_category: "選的分類已經不在了。",
+  official_only: OFFICIAL_ONLY,
+};
 
 /** One face of the list: its picture, what was said of it when it was listed, the categories it is in, and what unlists it (a page that asks first) or lists it again. */
 function faceItem(face: Face, now: FacesNow): Html {
@@ -72,14 +87,14 @@ function faceItem(face: Face, now: FacesNow): Html {
   const listed = face.unlistedAt === null;
   const credit = face.creditUrl === "" ? html`${face.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${face.credit}</a>`;
   return html`<li class="face${listed ? "" : " unlisted"}">
-${picture(face)}
+<a href="/admin/faces/${face.code}/picture">${thumbnail(face)}</a>
 <div>
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.join("、")}`}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
-${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
+${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
 </li>`;
 }
@@ -140,7 +155,7 @@ ${problem === null ? html`` : html`<div class="wrong" role="alert">
 <form class="sections" method="post" action="/admin/faces/list" enctype="multipart/form-data">
 <section class="panel">
 <h2>上架後還能改</h2>
-<fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${form.categories.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>
+${categoryBoxes(now, OFFICIAL, form.categories)}
 </section>
 <section class="panel">
 <h2>上架後不能改</h2>
@@ -185,7 +200,7 @@ export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: numbe
     html`<p><a class="back" href="/admin/faces">← 不下架，回卡面</a></p>
 <div class="head"><h1>下架「${face.name}」</h1></div>
 <div class="face asked">
-${picture(face)}
+${thumbnail(face)}
 <div>
 <p>代號 <code>${face.code}</code></p>
 <p>選了它、現在有帳號的島民證明：${cards === null ? "現在算不出來有幾張" : html`<strong>${cards} 張</strong>`}。</p>
@@ -201,5 +216,28 @@ ${now.row.includes(face.code) ? html`<p><strong>它在「你的島民證明」�
 <form class="delete" method="post" action="/admin/faces/${face.code}/unlist"><p><button type="submit">下架</button></p></form>
 </section>
 </div>`,
+  );
+}
+
+/** The page that asks which categories a face that is in none is listed again into (`GET /admin/faces/{code}/relist`): every category it was in was taken away while it was unlisted. */
+export function relistPage(frame: Frame, now: FacesNow, face: Face): string {
+  return layout(
+    `重新上架「${face.name}」`,
+    frame,
+    html`<p><a class="back" href="/admin/faces">← 不上架，回卡面</a></p>
+<div class="head"><h1>重新上架「${face.name}」</h1></div>
+<div class="face asked">
+${thumbnail(face)}
+<div>
+<p>代號 <code>${face.code}</code></p>
+<p>它原本的分類已經拿掉了。上架中的卡面至少要屬於一個分類，先選再上架。</p>
+</div>
+</div>
+<form class="sections" method="post" action="/admin/faces/${face.code}/relist">
+<section class="panel">
+${categoryBoxes(now, face.designer, [])}
+<p><button type="submit">重新上架</button></p>
+</section>
+</form>`,
   );
 }

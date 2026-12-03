@@ -180,6 +180,13 @@ try {
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.unlist("light");
+  // More of them, one a designer's, and a category of this project's faces: what the page of the order puts in order.
+  must((await worker.faces.makeCategory("official", "島民證明提供")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
+  for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
+    const hers = i === 2;
+    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明提供", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", political: false, designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
+    must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
+  }
   // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
@@ -337,6 +344,48 @@ try {
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
   await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
   check(!(await unlisted()), "重新上架 lists it again");
+
+  // The order, at a phone's width: each button is one step, and the page opens again where it was pressed.
+  await page.goto(`${ORIGIN}/admin/face-settings`);
+  const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
+  const pressIn = async (id: string, says: string): Promise<void> => {
+    const at = `${JSON.stringify(id)}`;
+    await page.eval(`(() => { const b = [...document.getElementById(${at}).querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(says)}); b.dataset.press = ""; b.scrollIntoView({ block: "center" }); })()`);
+    await loads(page, () => page.click("[data-press]"));
+  };
+  await pressIn("category.sample.more-5", "往上");
+  check(JSON.stringify(await inSample()) === JSON.stringify(["dark", "light", "more-5", "more-4", "more-6", "third"]), "往上 moves a face before the listed one above it", JSON.stringify(await inSample()));
+  const where = await page.eval<{ hash: string; top: number; height: number }>(`(() => { const r = document.getElementById("category.sample.more-5").getBoundingClientRect(); return { hash: location.hash, top: r.top, height: innerHeight }; })()`);
+  check(where.hash === "#category.sample.more-5" && where.top >= 0 && where.top < where.height, "the page opens again with the face in sight", JSON.stringify(where));
+  // Ticked into the row, then one taken out of it.
+  await page.eval(`document.querySelector("#row details").open = true`);
+  await page.eval(`document.querySelector('#row input[value="more-5"]').scrollIntoView({ block: "center" })`);
+  await page.click('#row input[value="more-5"]');
+  await page.click('#row input[value="more-6"]');
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await shot(`arrange-ticked-${which}.png`);
+  }
+  check((await sideways()) === 0, "with the boxes to tick open it does not scroll sideways", String(await sideways()));
+  await pressIn("row", "把勾選的加進這一排");
+  await pressIn("row.dark", "拿掉");
+  check(JSON.stringify((await worker.faces.now()).row) === JSON.stringify(["more-5", "more-6"]), "the row is what was ticked, and not what was taken out", JSON.stringify((await worker.faces.now()).row));
+
+  // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
+  must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
+  await page.goto(`${ORIGIN}/admin/face-settings`);
+  await page.eval(`document.getElementById("category.empty").querySelector("details.more:last-of-type").open = true`);
+  await pressIn("category.empty", "拿掉分類「還沒有卡面的」");
+  check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
+  await page.goto(`${ORIGIN}/admin/faces`);
+  await loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist"]);
+  }
+  await page.click('input[name="category"][value="sample"]');
+  await loads(page, () => page.clickButton("重新上架"));
+  check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen it is listed again, in it");
 
   // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
   await page.goto(`${ORIGIN}/admin/card-proofs`);
