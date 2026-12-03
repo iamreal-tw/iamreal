@@ -100,7 +100,7 @@
 // android/README.md, "商店頁的圖片").
 import { execFileSync } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -112,6 +112,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const android = join(here, "..");
 const repo = join(android, "..");
 const out = join(android, "test-output");
+/** What is kept of this run's failures: a directory of its own, which the next run leaves there. The newest ten runs that failed stay. */
+const failuresDir = join(android, "test-failures");
+const thisRunsFailures = join(failuresDir, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
 const APP = "tw.iamreal.app.dev.fake";
 /** The build number of the development build and of the fake build (app/build.gradle.kts, buildNumbers). */
 const DEV_BUILD = "2000000";
@@ -288,10 +291,97 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
 ];
 let slow = false;
 /**
- * From the submission's answer, while [slow], until what 你的島民證明 is made of was answered: the screen is not read meanwhile.
- * Reading it holds up this process for seconds, the answers with it.
+ * From the submission's answer until the app asked for what it shows of the card ([Asking]) and, while [slow], until what 你的島民證明 is
+ * made of was answered: the screen is not read meanwhile. Reading it holds up this process for seconds, the answers with it.
  */
 let pictures: Promise<void> | undefined;
+
+/**
+ * What the app asks of the card as soon as a submission is answered (#880): `card-page`, and the image where the answer gave a version the
+ * phone has no image of. Both at once: until it asked for all of it, the server answers nothing else, so an app that waits for another
+ * answer first never gets to it, however fast or slow this machine is (#911).
+ */
+interface Asking {
+  proof: string;
+  /** The card's image is asked for too. */
+  image: boolean;
+  /** What has not been asked yet. */
+  left: Set<string>;
+  submitted: number;
+  /** The requests whose answers are held back. */
+  held: Set<string>;
+  /** Until all of it was asked, or [ASKED_WITHIN] went by: the answers held back are sent then. */
+  over: Promise<void>;
+  end: () => void;
+  /** How long after the submission's answer the last of it was asked; without it, what the app was waiting for. */
+  ms?: number;
+  waitedFor?: string[];
+}
+const CARD_PAGE = "POST /api/v1/card-page";
+const CARD_IMAGE = "POST /api/v1/card-image";
+const SUBMISSION = "POST /api/v1/records";
+const ASKED_WITHIN = 15_000;
+/** The card proof under way, before its submission: what the app is to ask after it. */
+let toAsk: { proof: string; lines: string[] } | undefined;
+/** Of each card proof that ended in 你的島民證明, the last one last. */
+const askings: Asking[] = [];
+/** The submission is answered now. */
+function submissionAnswered(): void {
+  if (toAsk === undefined) return;
+  let end!: () => void;
+  const over = new Promise<void>((r) => (end = r));
+  const asking: Asking = { proof: toAsk.proof, image: toAsk.lines.includes(CARD_IMAGE), left: new Set(toAsk.lines), submitted: Date.now(), held: new Set(), over, end };
+  toAsk = undefined;
+  askings.push(asking);
+  const late = setTimeout(() => {
+    asking.waitedFor = [...asking.held];
+    noted(`not asked in ${ASKED_WITHIN} ms: ${[...asking.left].join(", ")}; held back: ${asking.waitedFor.join(", ") || "nothing"}`);
+    end();
+  }, ASKED_WITHIN);
+  pictures = over.then(() => clearTimeout(late)).then(() => (slow ? picturesAnswered() : undefined));
+}
+/** The app asks for [line], as it comes in. */
+function askedOfCard(line: string): void {
+  const asking = askings.at(-1);
+  // Past the limit, [left] stays as it was then: it is what the failure says was not asked.
+  if (asking === undefined || asking.waitedFor !== undefined || !asking.left.delete(line) || asking.left.size > 0) return;
+  asking.ms = Date.now() - asking.submitted;
+  noted(`asked for the card ${asking.ms} ms after the submission's answer (${asking.proof})`);
+  asking.end();
+}
+/** Holds the answer to [line] back while the app has not asked for what it is to ask. */
+async function heldBack(line: string): Promise<void> {
+  const asking = askings.at(-1);
+  if (asking === undefined || line === SUBMISSION) return;
+  asking.held.add(line);
+  await asking.over;
+  asking.held.delete(line);
+}
+/**
+ * The app's own time, from the submission's answer to its last request for the card; what the server and the drawing take is in none of
+ * it. What else this machine does can only add to it, so the shortest of the card proofs tells the app's: an app that waits longer each
+ * time does in the shortest too. Of those that ask for the image: the others have `card-page` only, and would be the shortest of an app
+ * that is late with the image. The first, where a wait of the first time only would be, has a limit of its own.
+ */
+const APP_MS = 500;
+const FIRST_MS = 1_000;
+function ownTimeChecked(): void {
+  const said = askings.map((a) => `${a.proof} ${a.ms ?? "never"}`).join(", ");
+  console.log(`#880 Android: asked for the card after the submission's answer, in ms: ${said}`);
+  check(askings.length === 5, `five card proofs ended in 你的島民證明 (${askings.length})`);
+  const withImage = askings.filter((a) => a.image);
+  check(withImage.length === 3, `three of them asked for the card's image (${withImage.map((a) => a.proof).join(", ")})`);
+  check(Math.min(...withImage.map((a) => a.ms ?? Infinity)) < APP_MS, `你的島民證明: the app asked for the card and its image within ${APP_MS} ms of the submission's answer, in the shortest of the three (${said})`);
+}
+
+/**
+ * Every request of the app, as this process read it and as its answer was sent or its connection closed, by this machine's clock: kept with
+ * a failure. A count is told by its event and its codes; nothing else of a body is here. While the screen is read this process answers
+ * nothing, so a request may be here seconds after the app sent it.
+ */
+const requests: string[] = [];
+const noted = (what: string): void => void requests.push(`${new Date().toISOString().slice(11, 23)} ${what}`);
+let requestNumber = 0;
 /** When each answer was sent, by `METHOD /path?query`: the last one. */
 const sentAt = new Map<string, number>();
 /** When each was asked, and how long the back end here took to answer, without the wait of [ANSWERS_IN]: the last one. */
@@ -305,6 +395,8 @@ const userAgents = new Set<string>();
 const countsSent: Record<string, unknown>[] = [];
 /** The keys of the body of each choice of a face (`POST /api/v1/card-face`), sorted, in the order they came. */
 const faceChoices: string[][] = [];
+/** How many card proofs sent their step `done`. */
+const countsOfDone = (): number => countsSent.filter((c) => c.event === "step" && c.step === "done").length;
 /** The `device_id` of each submission (`POST /api/v1/records`), or null for one without it. */
 const submittedDeviceIds: (string | null)[] = [];
 /** Holds a card to the phone: answers the tap the app is waiting with. */
@@ -317,6 +409,9 @@ const hold = async (held: string): Promise<void> => {
 };
 
 const front = createServer(async (req, res) => {
+  const number = ++requestNumber;
+  noted(`#${number} ${req.method} ${req.url}`);
+  res.on("close", () => noted(`#${number} ${res.writableFinished ? `answered ${res.statusCode}` : "closed without its answer"}`));
   try {
     const path = (req.url ?? "/").split("?")[0]!;
     if (path === "/__test/issuers") return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(backend.issuers));
@@ -349,6 +444,7 @@ const front = createServer(async (req, res) => {
     const line = `${req.method} ${req.url}`;
     askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
+    askedOfCard(line);
     const failed = failNext.get(line);
     if (failed !== undefined) {
       failNext.delete(line);
@@ -376,7 +472,10 @@ const front = createServer(async (req, res) => {
       } catch {
         // Not JSON: checked below as a count with nothing.
       }
-      if (path === "/api/v1/counts") countsSent.push(said);
+      if (path === "/api/v1/counts") {
+        countsSent.push(said);
+        noted(`#${number} is ${[said.event, said.step, said.reason, said.action, said.tap].filter((v) => v !== undefined).join(" ")}`);
+      }
       else submittedDeviceIds.push(typeof said.device_id === "string" ? said.device_id : null);
     }
     const headers: Record<string, string> = {};
@@ -411,8 +510,9 @@ const front = createServer(async (req, res) => {
     answered.set(line, answer.status);
     tookMs.set(line, Date.now() - askedAt.get(line)!);
     if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
+    await heldBack(line);
     sentAt.set(line, Date.now());
-    if (slow && line === "POST /api/v1/records" && answer.status < 300) pictures ??= picturesAnswered();
+    if (line === SUBMISSION && answer.status < 300) submissionAnswered();
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
     res.writeHead(502).end(String(e));
@@ -433,10 +533,11 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
-/** What there is to find out why a check failed, in test-output/failures/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
+/** What there is to find out why a check failed, in test-failures/<when the test began>/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log, the app's requests. Of the first five, and of what stopped the test. */
 function saveFailure(): void {
-  const dir = join(out, "failures", String(failures));
+  const dir = join(thisRunsFailures, String(failures));
   mkdirSync(dir, { recursive: true });
+  for (const old of readdirSync(failuresDir).sort().slice(0, -10)) rmSync(join(failuresDir, old), { recursive: true, force: true });
   for (const [file, read] of Object.entries<() => string | Buffer>({
     "screen.png": () => emulator.screenshot(),
     "logcat.txt": () => emulator.adb("logcat", "-d", "-v", "threadtime"),
@@ -444,6 +545,7 @@ function saveFailure(): void {
     "gfxinfo.txt": () => emulator.shell(`dumpsys gfxinfo ${APP}`),
     "window.txt": () => emulator.shell("dumpsys window windows"),
     "nodes.json": () => JSON.stringify(emulator.dump(), null, 1),
+    "requests.txt": () => `${requests.join("\n")}\n`,
   })) {
     try {
       writeFileSync(join(dir, file), read());
@@ -759,6 +861,8 @@ interface Proof {
   confirm: { intro: string; sentence: string; unchanged: boolean; linked: string | null; button: string; shows: string[]; absent: string[] };
   /** What comes after the submission: 你的島民證明, or the home screen for a card proof that withdrew everything. */
   after: "faces" | "home";
+  /** The submission's answer has a version of the card's image the phone has no image of, which the app asks for with `card-page`. */
+  newImage?: true;
   date: string;
 }
 
@@ -766,6 +870,8 @@ interface Proof {
 async function cardProof(p: Proof): Promise<string> {
   console.log(`\n${p.what}`);
   const tapsBefore = taps;
+  const doneBefore = countsOfDone();
+  toAsk = p.after === "faces" ? { proof: p.name, lines: p.newImage ? [CARD_PAGE, CARD_IMAGE] : [CARD_PAGE] } : undefined;
   const [read, pin, accounts] = [step(1, p.steps.before), step(2, p.steps.before), step(3, p.steps.before)];
   /** Step 5's number: one less where step 4 was no screen. */
   let confirmAt = p.accounts.act.do === "skipped" ? 3 : 4;
@@ -1091,6 +1197,19 @@ async function cardProof(p: Proof): Promise<string> {
     await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
   } else await waitText(step(confirmAt + 1, steps), "你的島民證明", 300_000);
   check(taps - tapsBefore === 3, `the card was held to the phone three times (${taps - tapsBefore})`);
+  // The app sends its counts one after the other, each once the one before was answered, and this process answers nothing while it reads
+  // the screen: an app stopped right after this would take `done` with it, never sent (#911).
+  check(await waitUntil(() => countsOfDone() === doneBefore + 1, 40_000), "the app sent the count of its step done");
+  if (p.after === "faces") {
+    const a = askings.at(-1);
+    const what = p.newImage ? "card-page and the card's image" : "card-page";
+    check(
+      a?.proof === p.name && a.ms !== undefined,
+      a?.waitedFor === undefined
+        ? `你的島民證明 (${p.name}): the app asked for ${what} without waiting for any other answer`
+        : `你的島民證明 (${p.name}): the app did not ask for ${[...a.left].join(" and ")} in ${ASKED_WITHIN / 1000} s of the submission's answer; meanwhile it had no answer to ${a.waitedFor.join(", ") || "nothing: it asked for nothing"}`,
+    );
+  }
   return shortId;
 }
 
@@ -2195,25 +2314,24 @@ let pictureLines: string[] = [];
 
 /** Waits until each of [pictureLines] was answered, for 20 seconds at most. */
 async function picturesAnswered(): Promise<void> {
-  const submitted = sentAt.get("POST /api/v1/records")!;
+  const submitted = sentAt.get(SUBMISSION)!;
   const list = JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] };
-  pictureLines = ["POST /api/v1/card-image", ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
+  pictureLines = [CARD_IMAGE, ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
   const came = (line: string): boolean => (line.startsWith("GET") ? sentAt.has(line) : (sentAt.get(line) ?? 0) > submitted);
   await waitUntil(() => pictureLines.every(came), 20_000);
 }
 
 /** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
 function soonAfterTheSubmission(): void {
-  const submitted = sentAt.get("POST /api/v1/records")!;
+  const submitted = sentAt.get(SUBMISSION)!;
   const ms = Math.max(...pictureLines.map((line) => (sentAt.get(line) ?? Infinity) - submitted));
   console.log(`#880 Android: the card and the row's thumbnails came ${ms} ms after the submission's answer`);
-  for (const line of ["POST /api/v1/card-page", "GET /api/v1/faces", ...pictureLines]) {
+  for (const line of [CARD_PAGE, "GET /api/v1/faces", ...pictureLines]) {
     console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
   }
-  // Whatever this machine is busy with: the image is not asked for after card-page said the version again, and the row's thumbnails are here before the submission.
-  check(askedAt.get("POST /api/v1/card-image")! < sentAt.get("POST /api/v1/card-page")!, "你的島民證明: the card's image is asked for with card-page, not after it");
   check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "你的島民證明: the row's thumbnails came before the submission");
-  check(ms < 1_500, `你的島民證明: the card and the row's thumbnails came within 1.5 s of the submission's answer, the server taking 1 s to draw (${ms} ms)`);
+  const own = askings.at(-1)!.ms ?? Infinity;
+  check(own < FIRST_MS, `你的島民證明, the first time: the app asked for the card within ${FIRST_MS} ms of the submission's answer (${own} ms)`);
   slow = false;
 }
 
@@ -2774,6 +2892,21 @@ function posted(): string | undefined {
   return lines.slice(at, end < 0 ? undefined : end).join("\n");
 }
 
+/**
+ * Opens the system's panel of notifications, once it is closed: asked to open while it still closes, Android 10 now and then leaves it
+ * closed (14 of 48 times, asked 0.12 to 0.24 s after `collapse`; none of 48 once it was closed, #911). Its window is as tall as the status
+ * bar when it is closed, and as the screen otherwise.
+ */
+async function openNotifications(): Promise<void> {
+  const closed = (): boolean => {
+    const height = /Window\{\S+ \S+ StatusBar\}:[\s\S]*?Requested w=\d+ h=(\d+)/.exec(emulator.shell("dumpsys window windows"))?.[1];
+    if (height === undefined) throw new Error("the system's status bar has no window");
+    return Number(height) < emulator.size().height / 2;
+  };
+  if (!(await waitUntil(closed, 10_000))) throw new Error("the system's panel of notifications did not close");
+  emulator.shell("cmd statusbar expand-notifications");
+}
+
 /** Waits for the reminder's notification; returns what the system says of it. */
 async function notification(what: string): Promise<string> {
   for (const until = clock() + 60_000; clock() < until; await sleep(500)) {
@@ -2804,7 +2937,7 @@ async function reminderComes(day: string): Promise<void> {
     check(!n.includes("alice") && !n.includes("bob"), "the notification names no account");
   }
   // The system's own panel: design/screens/ keeps its sketch of it (design/screens/README.md).
-  emulator.shell("cmd statusbar expand-notifications");
+  await openNotifications();
   emulator.tap(await waitText(app("notification.snooze"), "一週後再提醒我 on the notification", 10_000));
   await sleep(2_000);
   emulator.shell("cmd statusbar collapse");
@@ -2815,7 +2948,7 @@ async function reminderComes(day: string): Promise<void> {
   const later = weeksAfter(day, 1);
   eveningOf(later);
   await notification("a week on");
-  emulator.shell("cmd statusbar expand-notifications");
+  await openNotifications();
   emulator.tap(await waitText(app("notification.title"), "the notification a week on", 10_000));
   await waitText(app("from_notification.note"), "the home screen, opened from the notification", 20_000);
   {
@@ -2945,6 +3078,7 @@ try {
     steps: { before: 6, from: 6 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: false, linked: null, button: say("confirm.button_get"), shows: KEPT, absent: NOT_KEPT },
     after: "faces",
+    newImage: true,
     date: today,
   });
   // 你的島民證明: the first face of the row picked, and chosen with 下一步.
@@ -3022,6 +3156,7 @@ try {
     steps: { before: 6, from: 5 },
     confirm: { intro: say("confirm.intro_sentence"), sentence: sentence(HANDLE.alice), unchanged: true, linked: null, button: say("confirm.button_refresh"), shows: KEPT, absent: NOT_KEPT },
     after: "faces",
+    newImage: true,
     date: tomorrow,
   });
   await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
@@ -3056,6 +3191,7 @@ try {
       absent: NOT_KEPT,
     },
     after: "faces",
+    newImage: true,
     date: tomorrow,
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
@@ -3117,6 +3253,7 @@ try {
   // What the app's requests say of the phone: nothing. Not Android's own User-Agent, which names the model and the version.
   check(JSON.stringify([...userAgents]) === JSON.stringify(["iamreal"]), `every request of the app to the API and the CRL archive calls itself "iamreal" and nothing more: ${JSON.stringify([...userAgents])}`);
 
+  ownTimeChecked();
   countsChecked(shortId);
   // The short ID goes to the API in the bodies of requests only (ADR-0016), never in an address.
   const inAddress = [...asked.keys()].filter((l) => / \/api\//.test(l) && [shortId, switched].some((id) => l.includes(id)));
