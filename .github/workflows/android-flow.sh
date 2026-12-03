@@ -13,11 +13,10 @@ log=$1
 : > "$log"
 tail -n +1 -f "$log" &
 tail=$!
-case ${TRIAL:-} in busy-*) for _ in $(seq "${TRIAL#busy-}"); do sh -c 'while :; do :; done' & done ;; esac
 node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,withdraw -- \
   node --experimental-strip-types ../android/test/card-proof.ts > "$log" 2>&1
 status=$?
 sleep 2
-kill $(jobs -p)
+kill "$tail"
 echo "the flow ended with $status after $SECONDS seconds"
 exit "$status"
