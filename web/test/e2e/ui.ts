@@ -1462,6 +1462,9 @@ async function shareFace(sid: string, code: string, label: string): Promise<stri
  */
 async function chooseFaces(): Promise<void> {
   const label = "choosing a face";
+  // The list as the page has it: read before the card chooses a face, since 熱門 is by the cards that chose each (#899), and the
+  // page keeps the list it read when it opened (the answer's `Cache-Control`).
+  const listed = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] };
   const y = await yourCardNow();
   check(y.drawn === "" && y.ownCard && y.credit === "", `${label}: at first the card the Worker draws itself: the page's own small card in its place, no name or credit ${JSON.stringify([y.drawn, y.ownCard, y.credit])}`);
   // The short ID is in no address: the card's own link preview is not asked for (#736, 定了的, 25).
@@ -1504,8 +1507,7 @@ async function chooseFaces(): Promise<void> {
     buttons: [...document.querySelectorAll('main .actions button')].map((b) => b.textContent),
   })`);
   check(page1.title === C.faces.page_title && page1.where.includes(stepLine(6)), `${label}: the page of faces "${page1.title}" "${page1.where}"`);
-  // The categories as the server gives them, in its order: the maintainer's, after the one the server makes itself (熱門).
-  const listed = (await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] };
+  // The categories as the server gave them, in its order: the maintainer's, after the one the server makes itself (熱門).
   const tabs = listed.categories.map((c, i) => [c.name, i === 0]);
   const maintainers = listed.categories.filter((c) => CATEGORIES.some(([code]) => code === c.code));
   check(JSON.stringify(maintainers.map((c) => [c.code, c.name])) === JSON.stringify(CATEGORIES), `${label}: the server's categories ${JSON.stringify(listed.categories)}`);
