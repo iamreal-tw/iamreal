@@ -313,6 +313,8 @@ struct SettingsView: View {
                         Text(label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
                         if let note { Text(note).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color) }
                     }
+                    // Room over and under a row of two or three lines; one line has it from the row's height.
+                    .padding(.vertical, 10)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer()
