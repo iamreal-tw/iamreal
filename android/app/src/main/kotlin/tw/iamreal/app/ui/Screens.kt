@@ -71,7 +71,8 @@ internal class Outside(
  * over them. Every sentence is the copy's; which one is [Messages]'s and [Model]'s to say. No screen links to a page of
  * the site but step 6, whose links are the card's own page and the platform's, and the home screen's card, which
  * is the card's page; the home screen's two links of how to get a card are for someone without one yet, who gets no
- * further, and step 4's link to the card's page for a card that cannot go on today (docs/design/principles.md, 1). A
+ * further, step 4's link to the card's page for a card that cannot go on today, and step 5's to the privacy statement,
+ * above its buttons (docs/design/principles.md, 1; design/copy/card-proof.md, "5. 確認"). A
  * face's credit with a link, on 你的島民證明 and the page of faces, is that link, as on the card's page (proof-page.md, 署名).
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -123,7 +124,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.READ -> Read(m, outside)
                         Step.PIN -> Pin(m)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
-                        Step.CONFIRM -> Confirm(m)
+                        Step.CONFIRM -> Confirm(m, outside)
                         Step.PROGRESS -> Progress(m)
                         Step.FACES -> YourProof(m, r.app, outside)
                         Step.HANG -> Hang(m, outside)
@@ -543,7 +544,7 @@ private fun rowName(platform: String, known: Boolean): String = (if (known) Plat
 private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known) Platforms.handle(platform, username) else username
 
 @Composable
-private fun Confirm(m: Model) {
+private fun Confirm(m: Model, outside: Outside) {
     val c = m.copy
     val q = m.consequence ?: return
     val status = m.status ?: return
@@ -576,6 +577,9 @@ private fun Confirm(m: Model) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         for (point in view.points) Point(point.text, point.strong)
     }
+    // Above the buttons: the one link out of this screen, in the browser; the card proof is still here on the way back.
+    val privacy = c.say("confirm.privacy_statement")
+    LinkInSentence(c.say("confirm.read_privacy", "privacy_statement" to privacy), privacy, "confirm-privacy", small = true) { outside.open("${m.site}/privacy") }
     Actions {
         Button(view.button, Modifier.fillMaxWidth(), primary = true) { m.declare() }
         Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToAccounts() }
@@ -622,8 +626,8 @@ private fun StopNotes(m: Model, stop: PastStop) {
 
 /**
  * A sentence of the body with `link` in it as a link, in red and underlined; the rest is the text's (design/DESIGN.md, links):
- * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the feedback form's line of the
- * privacy page.
+ * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the lines of the
+ * privacy statement, on the feedback form and on step 5.
  */
 @Composable
 internal fun LinkInSentence(sentence: String, link: String, tag: String, small: Boolean = false, onOpen: () -> Unit) {

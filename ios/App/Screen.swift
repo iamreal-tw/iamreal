@@ -316,8 +316,8 @@ enum Block: Equatable {
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
     case demoLine([String])
-    /// A sentence with a link in it: the words before, the link, the words after.
-    case linked(String, Button, String)
+    /// A sentence with a link in it: the words before, the link, the words after; `small`: in small words.
+    case linked(String, Button, String, small: Bool = false)
     /// Points, each with a dot before it; `bold`: the words among them
     /// written in ink and bold.
     case points([String], bold: String? = nil)
@@ -358,7 +358,7 @@ enum Block: Equatable {
         case .sentences(let lines), .demoLine(let lines): return lines
         case .part(_, let text): return [text]
         case .printed(let sentence, let notes): return [sentence] + notes
-        case .linked(let before, let link, let after): return [before + link.label + after]
+        case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
         case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
@@ -522,6 +522,8 @@ enum Action: Equatable {
     case openProof
     /// The site of this build, in the browser: a phone that cannot read a card.
     case openSite
+    /// The site's privacy statement, in the browser (step 5).
+    case openPrivacy
     /// The platform's app or the browser, at the account the card declares there.
     case openProfile(String)
     /// The platform's composer, the sentence and the card's page filled in.

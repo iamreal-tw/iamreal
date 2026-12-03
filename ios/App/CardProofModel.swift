@@ -322,6 +322,7 @@ final class CardProofModel: ObservableObject {
         case .openProof:
             if let shortID = proofShown { deps.open(proofAddress(shortID)) }
         case .openSite: deps.open(deps.site)
+        case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .openProfile(let platform):
             // The account of the record sent, or the one the card declares now (step 4 on a day at the limit).
             let kept = deps.kept?.proof.map { [CardProofFlow.Account(platform: $0.platform, username: $0.account)] }
