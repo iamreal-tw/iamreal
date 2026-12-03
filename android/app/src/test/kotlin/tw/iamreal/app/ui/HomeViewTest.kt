@@ -100,9 +100,10 @@ class HomeViewTest {
     }
 
     @Test
-    fun `the card is told as the page's title, and opens the card's page`() {
+    fun `the card is told with all it writes, the sentence, the ordinal and the day, and opens the card's page`() {
         val v = on("2026-11-18")
-        assertEquals("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", v.cardTold)
+        assertEquals("島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 1,284 張。2026-11-06 簽署。", v.cardTold)
+        assertEquals("島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。2026-11-06 簽署。", on("2026-11-18", alice.copy(ordinal = null)).cardTold)
         assertEquals("https://test.iamreal.tw/p/7K2Q9FM4XD", v.page)
     }
 

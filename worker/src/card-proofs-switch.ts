@@ -48,9 +48,13 @@ export type Turned = "turned" | "unchanged" | "not_written";
 export const isReason = (reason: string): boolean => reason.trim() !== "" && [...reason].length <= REASON_MOST;
 
 const STORED = "paused";
+/** The reason it was stopped for, kept beside it while it is stopped. */
+const STORED_REASON = "reason";
 
 export class CardProofsSwitch extends DurableObject<Env> {
   #paused = false;
+  /** The reason it was stopped for; null while it is not, or if it was stopped before the reason was kept here. */
+  #reason: string | null = null;
   /** The change that runs now, which the next waits for. */
   #turning: Promise<unknown> = Promise.resolve();
 
@@ -58,6 +62,7 @@ export class CardProofsSwitch extends DurableObject<Env> {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
       this.#paused = (await ctx.storage.get<boolean>(STORED)) === true;
+      this.#reason = this.#paused ? ((await ctx.storage.get<string>(STORED_REASON)) ?? null) : null;
     });
   }
 
@@ -69,6 +74,11 @@ export class CardProofsSwitch extends DurableObject<Env> {
   /** Whether the admin's switch stops taking card proofs. */
   paused(): boolean {
     return this.#paused;
+  }
+
+  /** Whether it stops, and the reason the maintainer wrote: what the admin's overview shows. */
+  state(): { paused: boolean; reason: string | null } {
+    return { paused: this.#paused, reason: this.#reason };
   }
 
   /** Changes the switch, with its line in the public file first (see above); `reason` is one `isReason` takes. */
@@ -88,8 +98,10 @@ export class CardProofsSwitch extends DurableObject<Env> {
       console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: failed.name }));
       return "not_written";
     }
-    await this.ctx.storage.put(STORED, paused);
+    // Both in one write: a reason is never another stop's.
+    await this.ctx.storage.put({ [STORED]: paused, [STORED_REASON]: paused ? reason : null });
     this.#paused = paused;
+    this.#reason = paused ? reason : null;
     console.log(JSON.stringify({ event: paused ? "card_proofs_paused" : "card_proofs_resumed", by: "admin" }));
     return "turned";
   }

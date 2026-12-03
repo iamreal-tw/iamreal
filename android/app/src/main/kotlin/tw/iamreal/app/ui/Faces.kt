@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +74,13 @@ private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first
  * does not, the face's thumbnail in its place ([InterimCard]), without one an empty place.
  */
 @Composable
-private fun FacesCard(m: Model, app: Copy, s: FacesState) {
+private fun FacesCard(m: Model, s: FacesState) {
+    val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
+    // The card of this card proof, else the one the phone keeps: its ordinal and day are told with the sentence (#923).
+    val (ordinal, date) = m.done?.let { it.answer.ordinal to it.date } ?: (m.kept?.ordinal to m.kept?.lastCardProof?.toString())
+    val told = date?.let { Messages.cardTold(m.copy, Platforms.THREADS.name, handle, ordinal, it) } ?: handle
+    // Told the same while the card's image has not come: the thumbnail and the empty place have no words.
+    val spoken = Modifier.testTag("faces-card").semantics { contentDescription = told }
     if (s.shown == null) {
         val thumbnail = (s.picked ?: s.face?.code)?.let { s.list?.face(it) }?.thumbnail
         LaunchedEffect(thumbnail) { thumbnail?.let { m.thumbnail(it) } }
@@ -81,14 +88,13 @@ private fun FacesCard(m: Model, app: Copy, s: FacesState) {
         val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
         // The card of a card proof done just now is not of more than 90 days ago.
         val place = if (m.done == null && m.kept?.let { isStale(it.lastCardProof, taiwanToday()) } == true) CardPlace.STALE else CardPlace.RECENT
-        if (bitmap != null) return InterimCard(bitmap, place, Modifier.testTag("faces-card"))
+        if (bitmap != null) return InterimCard(bitmap, place, spoken)
         if (s.picked != null || s.chosen) {
-            Box(Modifier.fillMaxWidth().aspectRatio(CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
+            Box(Modifier.fillMaxWidth().aspectRatio(CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT).background(Colours.soft, RoundedCornerShape(8.dp)).then(spoken))
             return
         }
     }
-    val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
-    KeptCard(m.copy, account(m), s.shown, app.say("home.card_told", "account" to handle), "faces-card")
+    KeptCard(m.copy, account(m), s.shown, told, "faces-card")
 }
 
 /**
@@ -112,7 +118,7 @@ private fun InterimCard(thumbnail: ImageBitmap, place: CardPlace, modifier: Modi
  * of faces and 看全部, 下一步. A face pressed is the one chosen (Model.pickFace); 下一步 waits until the server has it (Model.facesNext).
  */
 @Composable
-internal fun YourProof(m: Model, app: Copy, outside: Outside) {
+internal fun YourProof(m: Model, outside: Outside) {
     val s = shown(m, m.faces ?: return)
     val v = yourProofView(m.copy, s)
     val d = m.done ?: return
@@ -121,7 +127,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     record.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
     record.kindsUnreadable?.let { Body(it) }
     Title(v.title)
-    FacesCard(m, app, s)
+    FacesCard(m, s)
     Credit(v.credit, v.creditLinked, v.creditUrl, outside)
     v.notChanged?.let { Problem(it) }
     if (v.pick != null && v.all != null) {
@@ -150,14 +156,14 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
  * it (Model.useFace). [top] stands above it on the home screen.
  */
 @Composable
-internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {
+internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
     val s = shown(m, m.faces ?: return)
     val v = facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
     var open by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().padding(horizontal = Type.gutter).padding(top = 20.dp, bottom = 20.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         top()
         Title(v.title)
-        FacesCard(m, app, s)
+        FacesCard(m, s)
         Credit(v.credit, v.creditLinked, v.creditUrl, outside)
         v.notChanged?.let { Problem(it) }
         v.unavailable?.let { Body(it) }

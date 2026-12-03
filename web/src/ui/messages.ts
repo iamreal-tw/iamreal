@@ -766,7 +766,7 @@ export interface DoneView {
   withdrawAll: boolean;
   /** The card's list after this record: what the small card shows; `name` is null when the screens speak of one platform. */
   card: { name: string | null; account: string; raw: boolean }[];
-  /** The card the server draws, in words for a screen reader (design/DESIGN.md, accessibility): confirm.sentence for each account. */
+  /** The card the server draws, in words for a screen reader (design/DESIGN.md, accessibility): done.card_told for each account, all the card writes. */
   said: string;
   /** What the server recorded differs from what step 5 said: done.mismatch, above everything. */
   mismatch: Sentence | null;
@@ -826,6 +826,18 @@ function recordedHangs(d: Done): boolean {
  */
 export function shareText(ordinal: number | null, platform: string, account: string): string {
   return ordinal === null ? fill(COPY.done.share_text_unnumbered, { platform, account }) : fill(COPY.done.share_text, { ordinal: thousands(ordinal), platform, account });
+}
+
+/**
+ * The card the server draws, in words for a screen reader: all the card
+ * writes, as the alt text of its link preview has it (design/copy/card-proof.md,
+ * the section on your island proof and the faces; #923). The words on the
+ * card's picture need only come to 3:1 (design/DESIGN.md, accessibility), so
+ * the ordinal and the day are told here too. `date` is the record's
+ * (`YYYY-MM-DD`); without an ordinal in the answer, the sentence without one.
+ */
+export function cardTold(ordinal: number | null, platform: string, account: string, date: string): string {
+  return ordinal === null ? fill(COPY.done.card_told_unnumbered, { platform, account, date }) : fill(COPY.done.card_told, { ordinal: thousands(ordinal), platform, account, date });
 }
 
 /**
@@ -902,7 +914,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
     steps: stepsOf(d.accounts, hangs) + (d.accounts.length === 0 && d.mismatches.length > 0 ? 1 : 0),
     withdrawAll,
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),
-    said: d.accounts.map((a) => fill(COPY.confirm.sentence, { platform: nameOf(a.platform), account: accountOf(a.platform, a.username) })).join("\n"),
+    said: d.accounts.map((a) => cardTold(d.ordinal, nameOf(a.platform), accountOf(a.platform, a.username), d.date)).join("\n"),
     mismatch: d.mismatches.length > 0 ? say(t.mismatch) : null,
     date: d.date,
     shortId: d.shortId,

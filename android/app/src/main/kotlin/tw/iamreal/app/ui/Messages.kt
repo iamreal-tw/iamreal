@@ -616,6 +616,17 @@ internal class Messages(private val c: Copy) {
             return ordinal?.let { c.say("done.share_text", "ordinal" to thousands(it), *named) } ?: c.say("done.share_text_unnumbered", *named)
         }
 
+        /**
+         * The card the server draws, in words for a screen reader: all the card writes, as the alt text of its link preview
+         * has it (card-proof.md, "你的島民證明和卡面"; #923). The words on the card's picture need only come to 3:1
+         * (design/DESIGN.md, "無障礙"), so the [ordinal] and the [date] (`YYYY-MM-DD`) are told too; without an ordinal, the
+         * sentence without one. `c` is card-proof.json.
+         */
+        fun cardTold(c: Copy, platform: String, account: String, ordinal: Long?, date: String): String {
+            val named = arrayOf("platform" to platform, "account" to account, "date" to date)
+            return ordinal?.let { c.say("done.card_told", "ordinal" to thousands(it), *named) } ?: c.say("done.card_told_unnumbered", *named)
+        }
+
         /** [text], and on the line under it the card's page [url] with the version of its link preview, when there is one (`?v=`). */
         fun sharedWith(text: String, url: String, version: String?): String = "$text\n" + if (version == null) url else "$url?v=$version"
 

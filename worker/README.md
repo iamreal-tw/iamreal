@@ -966,7 +966,7 @@ Worker 產生的頁面回 `200` 時（每一頁都載入使用統計的程式 `/
 |---|---|
 | `pnpm test:e2e` | 引擎：三種設定各過卡兩次，Worker 驗證、寫入，再用原生的 `bb` 驗一次 |
 | `pnpm test:ui` | 畫面：`design/copy/card-proof.md` 的每一步、每一種停止原因、跨午夜、同一天第 4 筆、更換的上限、Worker 重啟；最後 Worker 公布證明紀錄，Go 的 `iamreal-verify` 照預設的讀法獨立驗證寫出來的每個檔（證明是真的） |
-| `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`）。接著 [`web/test/worker-admin.ts`](../web/test/worker-admin.ts)：管理後台的清單和一份回饋的頁面各拍桌機和手機寬度的截圖（`web/test-output/worker-admin/screens/`），確認沒有左右捲動；在手機寬度改處理狀態後按「存下」，再按「刪除」，兩個按鈕都在手機寬度按（[管理後台](#每個請求怎麼檢查)） |
+| `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`）。接著 [`web/test/worker-admin.ts`](../web/test/worker-admin.ts)：管理後台的每一頁各拍桌機和手機寬度的截圖（`web/test-output/worker-admin/screens/`），確認沒有左右捲動、側欄標對了項目；在手機寬度改處理狀態後按「存下」，再按「刪除」，兩個按鈕都在手機寬度按（[管理後台](#每個請求怎麼檢查)） |
 
 - 清冊由 Worker 的排程從假的內政部鏡像進 R2 的模擬。測試的建置從自己的網域拿清冊，而 Worker 沒有把清冊送給人的路由，所以測試在 Worker 前面起一個小的服務扮演資料網域（[`web/test/e2e/worker-site.ts`](../web/test/e2e/worker-site.ts)）：`/crl/…`、`/proof-log/…` 從 R2 的模擬讀（只讀），其他請求原樣交給 Worker。
 - Worker 測試專用建置的時鐘設了就不走。要讓後端的時鐘和頁面的一起走時，那個小服務在每個交給 Worker 的請求之前把它設成這台電腦的時間加上一段固定的時間（`setClockAhead`）。
@@ -2122,7 +2122,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 **通知信**（ADR-0041「有新的回饋時」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)）：排程每小時檢查一次；上一封通知信寄出之後收到新的回饋時，就寄一封通知信給維護者。程式在 [`src/feedback-notice.ts`](src/feedback-notice.ts)。
 
-- 信裡只寫是哪個網站（測試網站或正式網站）、有幾份還沒通知過的回饋，以及管理後台清單的網址（`https://test-admin.iamreal.tw/admin/`）。信裡不包含回饋的內文、email、裝置欄位和名稱：信件一進 Gmail，就不受儲存桶 90 天刪除規則的限制。標題的格式如「測試網站有 2 份新的回饋」，內文是純文字
+- 信裡只寫是哪個網站（測試網站或正式網站）、有幾份還沒通知過的回饋，以及管理後台的網址（`https://test-admin.iamreal.tw/admin/`，總覽）。信裡不包含回饋的內文、email、裝置欄位和名稱：信件一進 Gmail，就不受儲存桶 90 天刪除規則的限制。標題的格式如「測試網站有 2 份新的回饋」，內文是純文字
 - **每小時最多一封**：同一個小時（UTC）裡已經試過寄通知信時（寄出或寄不出去都算），就不再寄；排程在同一個小時裡多執行一次也一樣。例外是下面「`notices/feedback.json` 寫不進去」的情形。沒有新的回饋時不寄
 - 上一封通知信算到哪一份回饋，記錄在同一個不公開的儲存桶的 `notices/feedback.json`：內容是最後一次試著寄信的那一次排程的時間，和最後一封寄出的通知信算到的最新一份回饋的名稱（收到的時間加 16 位十六進位），不含回饋的內容。它不在 `feedback/` 底下，所以 90 天的規則不刪它，讀回饋的程式也不會把它當成回饋。這個檔不存在時（第一封通知信寄出之前），儲存桶裡的每一份回饋都算還沒通知過的
 - **寄不出去時**，即時的輸出寫一行 `{"event":"feedback_notice_not_sent","error":"E_…"}`（`error` 是 Email Service 的錯誤代碼，沒有代碼時是錯誤的名稱；不寫信箱）。`notices/feedback.json` 只記下這一次的時間，所以這個小時裡不再重試；下一個小時的通知信會把這次沒有通知到的回饋一起算進去。排程的其他工作照常
@@ -2217,7 +2217,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 清單存在自己的 Durable Object `Faces`（[`src/faces.ts`](src/faces.ts)，SQLite），整個環境一個，和證明紀錄的物件分開：
 
 - 清單不是從證明紀錄算出來的。[從證明紀錄重建](#從證明紀錄重建)不會讀它，也不會改它；[清空測試的證明紀錄](#清空測試的證明紀錄)換的是證明紀錄那個物件的名稱，清單的物件不變。清空時只刪資料網域的 `proof-log/` 和 `likes/`，`faces/` 留著
-- 一張卡面一筆：代號、名稱、署名、署名的連結、字的顏色（墨色或白色）、加不加漸層、圖檔的 SHA-256、授權（程式庫的授權，或給設計師的條款）、是不是政治類、設計師編號、系列（[設計師和系列](#設計師和系列)）、上架的時間、下架的時間。現在沒有規則讀「政治類」，只是記錄下來
+- 一張卡面一筆：代號、名稱、署名、署名的連結、字的顏色（墨色或白色）、加不加漸層、圖檔的 SHA-256、授權（程式庫的授權、給設計師的條款，或只供島民證明使用；見下面「授權」）、是不是政治類、設計師編號、系列（[設計師和系列](#設計師和系列)）、上架的時間、下架的時間。現在沒有規則讀「政治類」，只是記錄下來
 - **上架之後不能改。** 程式裡沒有任何一句會改寫已經上架的卡面的圖、名稱、署名、設計師編號或它屬於哪個系列，管理後台也沒有這樣的路徑（`test/admin.test.ts` 檢查帶卡面代號的路徑只有三條：讀圖、下架、重新上架）。要改，就上架一張新的，再把舊的下架。代號用過就不能再給另一張卡面，已經下架的卡面用過的代號也算（`test/faces.test.ts`）：卡面的代號寫在它自己的水啦場合字串裡（ADR-0042），代號如果換給另一張卡面，兩張卡面的水啦就會算在一起
 - 分類、「你的島民證明」那一排、預設是哪一張，是清單旁邊的設定，維護者隨時可以改，不寫進公開的清單檔。每一張卡面至少屬於一個分類：會讓某一張卡面不屬於任何分類的修改不會存下
 - 欄位的格式和公開的清單檔怎麼讀，在 [`src/face-list.ts`](src/face-list.ts)，不引用 Worker 的執行環境，測試直接讀它。隨機產生的代號（卡面的 `d-`、系列的 `s-`、設計師編號的 `ds-`）在 [`src/generated-id.ts`](src/generated-id.ts)，單獨一個檔、不碰任何綁定：設計師後台用同一份程式產生設計師編號
@@ -2261,6 +2261,18 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 系列現在只能在管理後台的「卡面」頁建立和改名；上架的表單可以選系列，`designer` 固定是 `official`。設計師的卡面要等設計師後台的上架接上之後才會有（[#771](https://github.com/iamreal-tw/iamreal/issues/771)）；設計師的系列這一版也只能在管理後台改名。
 
 做不到的事：已經上架的卡面，事後無法移除它們彼此的關聯（同一個設計師編號）；只能下架，而下架之後清單檔裡那一行還在。
+
+### 授權
+
+每一張卡面上架時，後端記錄圖檔適用哪一種授權（`licence`），並寫入公開的清單檔；上架後不能改（[#943](https://github.com/iamreal-tw/iamreal/issues/943)）。條件寫在 [`design/face-terms.md`](../design/face-terms.md)：
+
+| `licence` | 管理後台顯示的文字 | 適用的卡面 |
+|---|---|---|
+| `iamreal-only` | 只供島民證明使用 | 島民證明提供的卡面。上架表單預設選這一個 |
+| `repository` | 程式庫的授權 | 以程式庫的 Apache License 2.0 公開的圖。測試網站 2026-12-03（含）以前上架的卡面都是這一種；清單檔只增不改，那些行不會改 |
+| `face-terms` | 給設計師的條款 | 設計師投稿的卡面 |
+
+後端不照這一欄做任何事：它是記錄，給讀清單檔的人看。`GET /api/v1/faces` 的回應沒有這一欄。值的名稱公開之後不改；讀清單檔的程式遇到不認得的值時，不要當成其中任何一種。
 
 ### 下架和預設的卡面
 
@@ -2381,7 +2393,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 1. 圖檔不在程式庫裡。每一張先轉成 2022 × 1276 的 PNG（8 位元 RGB，不交錯）；原稿是 1712 × 1080 的要先放大（例如 `sips -z 1276 2022 原稿.png --out 放大.png`），尺寸不對的圖檔不會上架
 2. 登入管理後台（測試網站是 `https://test-admin.iamreal.tw/admin/faces`），在「分類」先加分類：例如代號 `begonia`、名稱「海棠花玻璃」，和代號 `animals`、名稱「台灣的動物」
-3. 在「上架一張卡面」逐張上傳：選圖檔，填代號（定了不能改；第一批的代號列在這些步驟後面）、名稱、署名（第一批是「島民證明提供」），選字的顏色和加不加漸層，授權選「程式庫的授權」，政治類選「不是」，勾分類，按「上架」
+3. 在「上架一張卡面」逐張上傳：選圖檔，填代號（定了不能改；第一批的代號列在這些步驟後面）、名稱、署名（第一批是「島民證明提供」），選字的顏色和加不加漸層，授權選「只供島民證明使用」（表單的預設選項，見[授權](#授權)；第一批十張當時選的是「程式庫的授權」），政治類選「不是」，勾分類，按「上架」
 4. 不合格時頁面會說是哪一項。對比不到 3:1 時，頁面列出是哪一塊、量到多少（寫到小數第二位，無條件捨去）；換字的顏色或換圖之後再上傳一次。沒有上架成功的卡面不佔用代號（唯一的例外見[公開的清單檔](#公開的清單檔)最後一段）
 5. 都上架之後，在「預設的卡面」填要當預設的那一張的代號，在「你的島民證明那一排」填要顯示的代號和順序
 6. 每個分類有一欄「卡面的代號，照顯示的順序，用空白隔開」：上架時勾了這個分類的卡面照上架的先後排在裡面。要換順序就改這一欄，按「存這個分類」；每一張卡面都要至少在一個分類裡：改完之後，如果有卡面不在任何分類裡，就無法儲存
@@ -2682,9 +2694,26 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 ## 管理後台
 
-管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。功能現在只有回饋；停止和恢復收過卡是 [#615](https://github.com/iamreal-tw/iamreal/issues/615)。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
+管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](src/admin)，測試在 [`test/admin.test.ts`](test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。它現在管回饋、卡面和停止、恢復收過卡，首頁是總覽（[#931](https://github.com/iamreal-tw/iamreal/issues/931)）。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
-每一頁最上面的一列有一個連結「設計師後台的審核頁」，連到設計師後台自己網域上的 `/admin/`（測試網站是 `https://test-studio.iamreal.tw/admin/`；ADR-0043「審核頁」）。只是一個連結：審核頁在另一個 Worker、另一個 Access 應用程式後面，這個 Worker 不向它要任何東西，也讀不到那裡的資料（`studio/README.md`「審核頁」）。
+### 外框
+
+每一頁都在同一個外框裡（[`src/admin/frame.ts`](src/admin/frame.ts)，[#932](https://github.com/iamreal-tw/iamreal/issues/932)）：側欄和內容。「找不到」和操作被拒絕的頁也是。視窗窄於 760 像素時，側欄變成頁面上方的一排，放不下時那一排自己左右捲。側欄標出現在這一頁屬於哪一項，依路徑決定。六項是：
+
+| 項目 | 連到 | 帶的東西 |
+|---|---|---|
+| 總覽 | `/admin/` | |
+| 回饋 | `/admin/feedback` | 「新的」有幾份；沒有時不顯示 |
+| 審核 | 設計師後台自己網域上的 `/admin/`（測試網站是 `https://test-studio.iamreal.tw/admin/`；ADR-0043「審核頁」） | 還沒有數字（[#937](https://github.com/iamreal-tw/iamreal/issues/937)） |
+| 卡面 | `/admin/faces` | |
+| 分類和排列 | `/admin/faces#arrange`：還在卡面那一頁裡，[#935](https://github.com/iamreal-tw/iamreal/issues/935) 拆成自己的一頁 | |
+| 過卡 | `/admin/card-proofs` | 管理後台的開關或設定值停止收過卡時，寫「停止中」 |
+
+「審核」只是一個連結：審核頁在另一個 Worker、另一個 Access 應用程式後面，這個 Worker 不向它要任何東西，也讀不到那裡的資料（`studio/README.md`「審核頁」）。
+
+每一頁都要列一次回饋的前綴、問一次開關的物件，才寫得出側欄上的兩樣。其中一樣讀不到時，那一項寫「讀不到」，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"feedback_list",…}` 或 `"where":"card_proofs_switch"`，頁面照常，總覽也是：儲存桶壞掉時，維護者仍然停得了收過卡。回饋的清單和單一份回饋讀不到時回 `500`，也是同一個外框裡的一頁。
+
+總覽（`GET /admin/`）有四格和一張表。四格是新的回饋幾份、待審的作品、待核准的註冊（這兩格先只連到審核頁），和收過卡是照常還是停止。停止時那一格是紅色，寫出理由：管理後台的開關停止時，寫維護者當時寫的那一句，它和開關的狀態一起存在 Durable Object 裡；從設定值停止的沒有理由，寫明是設定值。開關如果是在 #932 部署之前停止的，物件裡沒有理由，那一格請人看公開檔的最後一行。表列出「新的」和「待處理」的回饋，「新的」全部在前、「待處理」在後，各自最近收到的在前，最多 50 份；超過時下面有連到清單的連結。
 
 ### 網域和登入
 
@@ -2713,23 +2742,24 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 [`src/admin/routes.ts`](src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條標了誰可以用（`who`），回答在 [`src/admin/index.ts`](src/admin/index.ts) 的 `ANSWERS`，一條一個。測試照這張表逐條檢查：沒有有效的 JWT、送到其他網域時都被拒絕，會改動資料的路徑從別的網站送來時也被拒絕，AI 不能用的路徑由 AI 送出時也被拒絕。表上多一條、測試沒有跟著列，測試就失敗。
 
-下表的「回什麼」是給維護者的回答；AI 收到的回答見[AI 用 service token 進來](#ai-用-service-token-進來)。
+下表的「回什麼」是給維護者的回答。對維護者，`404`、`400`、`403`（別的網站送來的表單）、`500` 也是一頁，在同一個外框裡，寫出了什麼事；JWT 驗不過的 `403` 和設定不對的 `500` 還不知道是誰，是一行文字。AI 收到的回答見[AI 用 service token 進來](#ai-用-service-token-進來)。
 
 | 方法和路徑 | 誰可以 | 回什麼 |
 |---|---|---|
 | `GET /` | 維護者、AI | `303`，轉到 `/admin/` |
-| `GET /admin/` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
+| `GET /admin/` | 維護者、AI | 總覽（[外框](#外框)）。回饋的清單原本在這裡：帶 `?show=` 或 `?after=` 的網址 `303` 轉到 `/admin/feedback`，帶同樣的參數。AI 一律轉到 `/admin/feedback`：總覽是給人看的一頁，AI 讀的是清單 |
 | `GET /admin/admin.css` | 維護者、AI | 管理後台的樣式表 |
+| `GET /admin/feedback` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/feedback/<名稱>` | 維護者、AI | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
 | `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者、AI | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404` |
 | `POST /admin/feedback/<名稱>/state` | 維護者、AI | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | 維護者 | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
-| `GET /admin/card-proofs` | 維護者 | 停止收過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)）。AI 不能停止、恢復收過卡（ADR-0041 的權限表），這一頁也只給維護者 |
+| `GET /admin/card-proofs` | 維護者 | 過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)）。AI 不能停止、恢復收過卡（ADR-0041 的權限表），這一頁也只給維護者 |
 | `POST /admin/card-proofs/pause` | 維護者 | 停止收過卡：`reason`（1 到 200 個字元，不能只有空白）。先在公開檔加一行，再改開關，`303` 回到開關的頁面；理由不對回 `400`、已經停止回 `409`，這兩種都不寫公開檔、不改開關；公開檔寫不進去回 `503`，開關不改（寫入逾時的情形見[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
 | `POST /admin/card-proofs/resume` | 維護者 | 恢復收過卡：和上一條相同，方向相反；已經是照常收過卡的時候回 `409` |
 | `GET /admin/faces` | 維護者 | 卡面（[卡面的清單](#卡面的清單)）：上架過的每一張卡面、上架的表單、分類、「你的島民證明」那一排和預設的卡面的表單。卡面的每一條路徑都只給維護者，AI 不能上架、下架或改設定 |
 | `GET /admin/faces/<代號>/picture` | 維護者 | 那一張卡面的圖，寬 1200 像素的那一份，`image/png`。沒有這張卡面、或儲存桶裡沒有那一份時回 `404` |
-| `POST /admin/faces/list` | 維護者 | 上架一張卡面（`multipart/form-data`）：`picture`（圖檔）、`code`（留空時後端產生一個）、`name`、`credit`、`credit_url`、`ink`（`light`、`dark`）、`shade`（`yes`、`no`）、`licence`（`repository`、`face-terms`）、`political`（`yes`、`no`）、`series`（系列的代號，留空是沒有系列）、`category`（一個以上）。`designer` 固定是 `official`。檢查通過、圖存好、公開的清單檔加了一行之後 `303` 回到清單；不合格回 `400`（代號用過回 `409`，圖檔太大回 `413`，儲存桶寫不進去回 `503`），頁面說是哪一項，什麼都不上架 |
+| `POST /admin/faces/list` | 維護者 | 上架一張卡面（`multipart/form-data`）：`picture`（圖檔）、`code`（留空時後端產生一個）、`name`、`credit`、`credit_url`、`ink`（`light`、`dark`）、`shade`（`yes`、`no`）、`licence`（`iamreal-only`、`repository`、`face-terms`）、`political`（`yes`、`no`）、`series`（系列的代號，留空是沒有系列）、`category`（一個以上）。`designer` 固定是 `official`。檢查通過、圖存好、公開的清單檔加了一行之後 `303` 回到清單；不合格回 `400`（代號用過回 `409`，圖檔太大回 `413`，儲存桶寫不進去回 `503`），頁面說是哪一項，什麼都不上架 |
 | `POST /admin/faces/<代號>/unlist` | 維護者 | 下架：先在公開的清單檔加一行，再改清單，`303` 回到清單。已經下架回 `409`，沒有這張卡面回 `404`，清單檔寫不進去回 `503` |
 | `POST /admin/faces/<代號>/relist` | 維護者 | 重新上架一張下架的卡面，欄位和圖照原來的；回應和上一條相同，已經在架上回 `409` |
 | `POST /admin/face-settings/series` | 維護者 | 建立一個系列，或替系列改名（[設計師和系列](#設計師和系列)）：`name`（1 到 40 個字）；`code` 留空是建立一個島民證明提供的系列（`designer` 是 `official`），代號由後端產生，已經有同名的就不再建立；帶現有系列的代號是替它改名。先在公開的清單檔加一行，再存進清單，`303` 回到清單；名稱不對回 `400`，沒有這個系列回 `404`，清單檔寫不進去回 `503` |
@@ -2752,9 +2782,9 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
-**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑，和 issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`。頁面上的字寫在 [`src/admin/pages.ts`](src/admin/pages.ts)，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts` 和 `faces-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
 
-**樣式沿用網站的數值，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：`:root` 的每一個值和 `design/tokens.json` 同名的值相同，顏色只從那裡來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。清單的每一列有處理狀態的標籤、收到的時間、還有幾天刪除和內文的開頭；「新的」和「待處理」的標籤用覆盆子紅，表示還要處理；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。清單和一份回饋的頁面在手機寬度不會左右捲動，表單的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
+**樣式是工具用的，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：一個畫面要放得下很多列，所以字級、行高和間距是自己的（`--tool-` 開頭的變數），比對外的頁面小；顏色只從 `design/tokens.json` 來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。要按的東西在寬的畫面高 34 像素，在手機的排法至少 44 像素。這個檔只有樣式，不碰 Worker 的執行環境和綁定，設計師後台的審核頁可以直接引用（[#937](https://github.com/iamreal-tw/iamreal/issues/937)）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。清單的每一列有處理狀態的標籤、收到的時間、還有幾天刪除和內文的開頭；「新的」和「待處理」的標籤用覆盆子紅，表示還要處理，停止收過卡也是；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。每一頁在手機寬度不會左右捲動，表單的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 ### AI 用 service token 進來
 
@@ -2765,7 +2795,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 ```sh
 set -a; . ./.env.local; set +a
 printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$ADMIN_ACCESS_CLIENT_ID_TEST" "$ADMIN_ACCESS_CLIENT_SECRET_TEST" \
-  | curl -sS -H @- https://test-admin.iamreal.tw/admin/
+  | curl -sS -H @- https://test-admin.iamreal.tw/admin/feedback
 ```
 
 service token 的有效期限是一年，2027-11-29 之前要續期；到期或外流時怎麼做，見[service token 到期和更換](#service-token-到期和更換)。
@@ -2774,13 +2804,14 @@ service token 的有效期限是一年，2027-11-29 之前要續期；到期或�
 
 | 方法和路徑 | 回什麼 |
 |---|---|
-| `GET /admin/` | `200`，`{"show":"open","count":2,"feedback":[…],"next":null}`。`feedback` 的每一份是 `name`、`received`（收到的時間）、`state`、`issues`、`replied`、`deleted_on`（哪一天刪除，UTC 的日期）、`days_left`（還有幾天刪除）；`count` 是這個篩選底下的份數，`next` 是下一頁的路徑，沒有下一頁時是 `null`。`?show=`、`?after=` 和維護者的清單相同。清單裡沒有內文：AI 一次只讀一份回饋（ADR-0041），讀清單時不會讀進每一份的內容 |
+| `GET /admin/` | `303`，轉到 `/admin/feedback` |
+| `GET /admin/feedback` | `200`，`{"show":"open","count":2,"feedback":[…],"next":null}`。`feedback` 的每一份是 `name`、`received`（收到的時間）、`state`、`issues`、`replied`、`deleted_on`（哪一天刪除，UTC 的日期）、`days_left`（還有幾天刪除）；`count` 是這個篩選底下的份數，`next` 是下一頁的路徑，沒有下一頁時是 `null`。`?show=`、`?after=` 和維護者的清單相同。清單裡沒有內文：AI 一次只讀一份回饋（ADR-0041），讀清單時不會讀進每一份的內容 |
 | `GET /admin/feedback/<名稱>` | `200`，一份回饋：`name`、`received`、`message`（內文）、`email`（沒有填時是 `null`）、`device`（裝置欄位）、`state`、`issues`、`replied`、`deleted_on`、`days_left`，和 `screenshots`：每張截圖的 `type`（`image/png` 或 `image/jpeg`）和 `path`。截圖本身用 `path` 另外讀 |
 | `GET /admin/feedback/<名稱>/screenshots/<n>` | 和維護者收到的相同：截圖收到時的位元組 |
 | `POST /admin/feedback/<名稱>/state` | 欄位和維護者的表單相同，以 `application/x-www-form-urlencoded` 送出（例如 `curl --data-urlencode state=pending --data-urlencode issues=12`）。存下之後回 `200`，`{"name":…,"state":"pending","issues":[12],"replied":false}`；格式不對時回 `400`，`{"error":"form"}`（不是表單，或超過 4,096 位元組）、`"state"`、`"issues"` 或 `"replied"`（哪一個欄位不對），什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | `403` |
 
-`GET /` 和 `GET /admin/admin.css` 的回答和維護者收到的相同。JWT 驗不過、AI 不能用的路徑回 `403`，不在表上的路徑、已經不在的回饋回 `404`，回應都和給維護者的一樣，是一行文字。Worker 不設 cookie；`CF_Authorization` 是 Access 設的。
+`GET /` 和 `GET /admin/admin.css` 的回答和維護者收到的相同。JWT 驗不過、AI 不能用的路徑回 `403`，不在表上的路徑、已經不在的回饋回 `404`，回應是一行文字。Worker 不設 cookie；`CF_Authorization` 是 Access 設的。
 
 #### 為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin
 
@@ -2792,7 +2823,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 `test/admin.test.ts` 涵蓋下面三種情形：AI 的請求兩個標頭都沒帶時接受，帶了指向別的網站的標頭時拒絕；維護者的請求兩個標頭都沒帶時拒絕。
 
-**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
+**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/feedback` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
 
 ### 處理狀態存在哪裡
 
@@ -2951,7 +2982,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 |---|---|
 | `wrangler.jsonc` | Worker 專案的設定 |
 | `src/index.ts` | 進入點：HTTP（管理後台的網域交給 `src/admin/`，app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
-| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰；驗的程式在 `src/access-jwt.ts`，不碰綁定，設計師後台也包一份）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`pages.ts`（頁面和樣式表） |
+| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰；驗的程式在 `src/access-jwt.ts`，不碰綁定，設計師後台也包一份）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`frame.ts`（每一頁的外框和側欄）、`pages.ts`（總覽、回饋和過卡的頁面）、`faces-page.ts`（卡面）、`style.ts`（樣式表） |
 | `src/app-domain.ts`、`src/app-domain-setting.ts`、`src/pages/no-app.ts` | app 網域（[app 網域](#app-網域)）：照主機分流和每一種回答；設定 `APP_DOMAIN` 的格式和從它產生的兩個檔；沒裝 app 時的那一頁 |
 | `src/visitor.ts` | `/api/` 以外的網址：每一種訪客頁面和複製按鈕的程式；方法、轉址、`404`、快取、出錯時的那一行 |
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |

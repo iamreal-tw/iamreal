@@ -376,7 +376,7 @@ private fun HomeRowLine(row: HomeRow, onClick: () -> Unit) {
 /**
  * The card of an island proof: the image the server drew for it; until there is one, its [account] (without the @)
  * under the mark. Pressed, [onOpen], when there is one: on the home screen, its page opens in the browser. A screen
- * reader is told the sentence of the card.
+ * reader is told [told]: all the card writes (Messages.cardTold).
  */
 @Composable
 internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, onOpen: (() -> Unit)? = null) {
