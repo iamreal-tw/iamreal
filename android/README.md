@@ -19,7 +19,7 @@
 過卡被打斷時（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），句子都在 `design/copy/card-proof.md` 各步的「app」，哪一個原因說哪一句在 `ui/Messages.kt`：
 
 - **卡片離開、NFC 被關掉、換了卡**：只重做那一次感應（「再感應一次」）。第 3 步這時 PIN 欄位不能改，用的是記憶體裡的 PIN
-- **送 PIN 時掉線**：卡片從來沒有接受過這個 PIN 時，app 不重送，清掉 PIN，請持卡人再輸入。卡片回了 app 不認得的答覆時也一樣。卡片接受過（之後才掉線）的，PIN 是對的，留著重送：`card/Card.kt` 的 `pinAccepted`，`flow/CardProof.kt` 的 `sign`
+- **送 PIN 時掉線**：卡片從來沒有接受過這個 PIN 時，app 不重送，清掉 PIN，請持卡人再輸入。卡片回了 app 不認得的答覆時也一樣。卡片接受過（之後才掉線）的，PIN 是對的，app 留著它，等持卡人按「再感應一次」才重送：`card/Card.kt` 的 `pinAccepted`，`flow/CardProof.kt` 的 `sign`。在第 3 步，卡片接受 PIN 之後，持卡人在面板上按「取消」，PIN 欄位可以再改（已經是「再感應一次」的，欄位仍然不能改）；持卡人改過 PIN 之後，app 把它當作另一個 PIN，也就是卡片沒有接受過的 PIN（`ui/Model.kt` 的 `PinField.typing`）
 - **PIN 不正確**：清掉 PIN，第 3 步重新輸入；發生在第三次感應時回到開頭
 - **PIN 在手機上滿 5 分鐘**：從 PIN 的第一個字進到欄位算起（還在欄位裡的也算），清掉 PIN 和做到一半的過卡，回到主畫面，最上面寫原因。app 切到背景再回來時、按第 3 步的「感應卡片」和最後一次感應之前各看一次時間；已經在等卡片的那一次感應會做完。手機的時鐘往回調不會延長
 - **最低版本**（`config` 的 `min_app`，ADR-0035、`spec/min-app.md`）：怎麼判斷在核心（`idc_min_app`），拿 app 自己的 `versionCode` 和手機的時鐘去問。打開 app、每次回到主畫面都看：比最低版本舊、還沒到起算日，主畫面最上面提醒，照常過卡；起算日當天起整個主畫面換掉，只剩開 Google Play 的按鈕（開這個 app 自己的商店頁；開發用 build 沒有這個按鈕，「三種 app」）。三次感應之前各再看一次（`flow/CardProof.kt` 的 `checkMinApp`）：過卡做到一半到了起算日，也在等卡片之前停下。這一欄讀不懂時不往下，和平台表讀不懂相同

@@ -142,7 +142,7 @@ class BusyTest : VectorCardProofFixture() {
 
         // Tap 2: the card signs, and the server turns the card's state away. The card proof does not end.
         server.away("POST /api/v1/card-state", 503, "busy")
-        val turned = stopOf { f.confirmCard("123456".toByteArray(), events) }
+        val turned = stopOf { f.confirmCard("123456".toByteArray(), 1, events) }
         assertTrue(turned.tooMany)
         assertEquals("busy", turned.values["code"])
         assertEquals("0123456789abcdef", turned.requestId)

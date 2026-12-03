@@ -93,8 +93,8 @@ interface CardConnection {
 
     /**
      * Whether the card took the PIN of [sign] or [signTwo] on this connection, also when the call then failed: a card that left
-     * while it signed had accepted the PIN before. The caller sends a PIN a card has accepted again by itself, and
-     * never one no card has (issue #133).
+     * while it signed had accepted the PIN before. A PIN a card has accepted can be sent again without being typed again, when
+     * the cardholder makes the tap again; one no card has accepted is typed again (issue #133).
      */
     val pinAccepted: Boolean get() = false
 }

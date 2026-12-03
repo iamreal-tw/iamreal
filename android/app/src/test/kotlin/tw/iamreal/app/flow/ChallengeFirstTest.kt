@@ -19,7 +19,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
 
     /** Tap 2 and the list: @alice on Threads. */
     private fun toChosen(f: CardProof) {
-        f.confirmCard("123456".toByteArray(), events)
+        f.confirmCard("123456".toByteArray(), 1, events)
         f.choose(mapOf("threads" to "alice"))
     }
 

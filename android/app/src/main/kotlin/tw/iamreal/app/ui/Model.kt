@@ -121,10 +121,15 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
     var since: Long? = null
         private set
 
+    /** Another number after every change of the field: what a card did with a PIN is known of that PIN, and of no other ([CardProof.confirmCard]). */
+    var typing = 0
+        private set
+
     fun append(c: Char) {
         // What a card's PIN can be made of: printable ASCII.
         if (length < MAX && c in '!'..'~') {
             chars[length++] = c
+            typing++
             if (length == 1) {
                 since = System.currentTimeMillis()
                 onFirst()
@@ -134,12 +139,14 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
 
     fun removeLast() {
         if (length > 0) chars[--length] = 0.toChar()
+        typing++
         if (length == 0) since = null
     }
 
     fun clear() {
         chars.fill(0.toChar())
         length = 0
+        typing++
         since = null
     }
 
@@ -723,6 +730,7 @@ internal class Model(
             return
         }
         val typed = pin.bytes()
+        val typing = pin.typing
         // A PIN no card takes is not sent, and no panel comes up: it is typed again.
         val block = SecureChannel.pinBlock(typed)
         if (block == null) {
@@ -740,7 +748,7 @@ internal class Model(
             f,
             {
                 try {
-                    f.confirmCard(typed, events(f) {})
+                    f.confirmCard(typed, typing, events(f) {})
                 } finally {
                     typed.fill(0)
                 }
