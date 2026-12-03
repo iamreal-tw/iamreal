@@ -22,6 +22,7 @@ import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
 import tw.iamreal.app.home.Got
+import tw.iamreal.app.home.KeptPermit
 import tw.iamreal.app.home.KeptProof
 import tw.iamreal.app.home.KeptProofs
 import tw.iamreal.app.home.KeptStorage
@@ -1089,6 +1090,8 @@ internal class Model(
                     keptProofs.refresh()
                     keptChanged()
                 }
+                // A permit the server takes no more is not kept (#900).
+                if (on === choosingWorker) c.ended?.let(keptProofs::dropPermit)
             } finally {
                 main.post {
                     if (faceChoice !== c) return@post
@@ -1101,13 +1104,15 @@ internal class Model(
     }
 
     /**
-     * 你的島民證明 for the card proof [d] done: its card, the row of faces, and its permit, which stays in memory only, for
-     * as long as the card proof's screens are there (#687, 定了的, 3). The face picked before it is chosen now.
+     * 你的島民證明 for the card proof [d] done: its card, the row of faces, and its permit, good until the moment the answer
+     * gave, which the phone keeps too ([keep]); with no moment, in memory only, for as long as the card proof's screens are
+     * there and half an hour at most. The face picked before it is chosen now.
      */
     private fun facesFor(d: CardProof.Done) {
         val same = kept?.takeIf { it.shortId == d.shortId && it.ordinal == d.answer.ordinal }
         val card = d.card
-        val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, System.currentTimeMillis() + PERMIT_MS) }
+        val keptPermit = keptPermitOf(d)
+        val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, keptPermit?.let { k -> k.expires * 1000 } ?: (System.currentTimeMillis() + PERMIT_MS), keptPermit) }
         val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists)
         show(c)
         facesPage = false
@@ -1122,6 +1127,7 @@ internal class Model(
     private fun show(c: FaceChoice?) {
         faceChoice = c
         faces = c?.state
+        limitAsked = false
         facesBusy = false
         facesGoingOn = false
         main.removeCallbacks(pressesStopped)
@@ -1153,6 +1159,7 @@ internal class Model(
         val c = faceChoice ?: return
         withFaces(c, on = choosingWorker, run = { c.send().card?.let { told(c, it) } }) {
             if (c.state.picked != null && !c.state.previewOnly && !facesBusy) sendWhenStopped()
+            askLimitOnce(c)
         }
     }
 
@@ -1173,8 +1180,9 @@ internal class Model(
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
-        c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()))
+        c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()), onPage = facesPage)
         faces = c.state
+        askLimitOnce(c)
         main.removeCallbacks(pressesStopped)
         // Of the face chosen already too, when its preview did not come.
         withFaces(c, run = { c.preview(code) })
@@ -1210,25 +1218,42 @@ internal class Model(
         val c = faceChoice ?: return
         if (facesBusy) return
         facesPage = true
-        val list = c.state.list == null
-        val limit = !c.state.permitted(System.currentTimeMillis())
         // One after the other, so that the faces do not wait for the limit to be answered.
-        if (list) withFaces(c, run = { c.list() })
-        if (limit) withFaces(c, run = { c.askLimit() })
+        if (c.state.list == null) withFaces(c, run = { c.list() })
+        askLimitOnce(c)
     }
 
     /**
-     * 換一張卡面 of the home screen: the page of faces for the island proof kept, with no permit (it went with the card proof
-     * that gave it). The day's limit is asked of the server once, before a card is read (#736, 定了的, 23).
+     * On the page of faces without a permit still good, the day's limit is asked of the server, once for the page: when it
+     * opens, or when the permit turns out not to be good (#736, 定了的, 23; #902).
+     */
+    private fun askLimitOnce(c: FaceChoice) {
+        if (!facesPage || limitAsked || c.state.permitted(System.currentTimeMillis())) return
+        limitAsked = true
+        withFaces(c, run = { c.askLimit() })
+    }
+
+    private var limitAsked = false
+
+    /** What the phone keeps of the permit of the card proof [d]: the permit with its moment, none when the answer gave no moment. */
+    private fun keptPermitOf(d: CardProof.Done): KeptPermit? = d.answer.facePermit?.let { text -> d.answer.facePermitExpires?.let { KeptPermit(text, it) } }
+
+    /**
+     * 換一張卡面 of the home screen: the page of faces for the island proof kept, with the permit the phone keeps for it while
+     * it is good (#900): a face pressed is chosen, with no card. Without one, the day's limit is asked of the server once,
+     * before a card is read (#736, 定了的, 23).
      */
     fun openFacesFromHome() {
         val k = kept ?: return
-        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, null, faceLists)
+        val now = System.currentTimeMillis()
+        // Sent alone: the phone keeps no scoped ID to name the card with.
+        val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists)
         show(c)
         facesPage = true
         // One after the other, so that the faces do not wait for the limit to be answered.
         withFaces(c, run = { c.list() })
-        withFaces(c, run = { c.askLimit() })
+        askLimitOnce(c)
     }
 
     /**
@@ -1236,11 +1261,38 @@ internal class Model(
      * let go of (card-proof.md, "你的島民證明和卡面"); or to the home screen.
      */
     fun closeFaces() {
+        if (step == Step.HOME) return closeFacesAtHome()
         facesPage = false
-        if (step == Step.HOME) return show(null)
         val c = faceChoice ?: return
         c.letGo()
         faces = c.state
+    }
+
+    /**
+     * The page of faces left for the home screen: once the server has the face chosen there with the kept permit, as 下一步
+     * of 你的島民證明 waits (#879), so that the home screen never shows or shares the face before. Not chosen, the page stays
+     * and says why, or offers the update.
+     */
+    private fun closeFacesAtHome() {
+        val c = faceChoice
+        if (c == null || c.settled) {
+            facesPage = false
+            return show(null)
+        }
+        if (facesBusy) return
+        main.removeCallbacks(pressesStopped)
+        facesGoingOn = true
+        val before = c.failures
+        var settled = false
+        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
+            facesGoingOn = false
+            if (settled) {
+                facesPage = false
+                show(null)
+            } else {
+                askLimitOnce(c)
+            }
+        }
     }
 
     /**
@@ -1323,7 +1375,7 @@ internal class Model(
             kept = null
             keptImage = null
         }
-        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
+        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion, keptPermitOf(d))
         keeping = keeper.submit {
             keptProofs.keep(got)
             keptChanged()

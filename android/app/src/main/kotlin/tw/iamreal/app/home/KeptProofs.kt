@@ -113,7 +113,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun dropPermit(permit: KeptPermit) {
         val p = kept ?: return
-        if (keptPermit !== permit) return
+        if (keptPermit?.text != permit.text) return
         keptPermit = null
         write(p, imageVersion)
     }
@@ -131,7 +131,6 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun keep(got: Got) {
         generation++
-        keptPermit = got.permit
         val account = got.account
         val date = parseDate(got.date)
         if (account == null || date == null) return clear()
@@ -139,6 +138,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // The same card keeps its face and its image until the server says otherwise; another card's go.
         val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
         if (!same) clear()
+        keptPermit = got.permit
         write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion), if (same) imageVersion else null)
     }
 
