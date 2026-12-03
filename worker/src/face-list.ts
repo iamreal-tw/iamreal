@@ -272,16 +272,13 @@ export function facesOfLines(text: string): Face[] {
 }
 
 /**
- * The categories the server makes and not the maintainer (#747, 定了的, 11;
- * design/copy/faces.md), from the numbers of likes that were published last
- * (like-publication.ts): "熱門", by the cards that liked a face in the last
- * 30 days, and "最多人覺得水（好看）", by all the cards that ever did. They are the
- * first two, in this order, and no category of the maintainer's has the code
- * of either (faces.ts, setCategory).
+ * The category the server makes and not the maintainer (#899;
+ * design/copy/faces.md): "熱門", by how many cards are drawn with a face by
+ * their own choice now (proof-log.ts, `faceUses`). It is the first, and no
+ * category of the maintainer's has its code (faces.ts, `setCategory`).
  */
 export const POPULAR = { code: "popular", name: "熱門" } as const;
-export const MOST_LIKED = { code: "most-liked", name: "最多人覺得水（好看）" } as const;
-export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === MOST_LIKED.code;
+export const isServerCategory = (code: string): boolean => code === POPULAR.code;
 
 /** The codes of `faces` by a number each has, the largest first; of faces with the same number, the one listed last first, then by code. */
 export function byNumber(faces: readonly Face[], numberOf: (code: string) => number): string[] {

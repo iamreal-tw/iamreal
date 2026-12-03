@@ -270,7 +270,7 @@ export class Faces extends DurableObject<Env> {
   /** Makes the category `code`, or changes it: its name, its place among the categories (they are shown by `position`, then by code), and its faces in order. */
   setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.#set(() => {
-      // "熱門" and "最多人覺得水（好看）" are the server's (face-list.ts): no category of the maintainer's has the code of either.
+      // "熱門" is the server's (face-list.ts): no category of the maintainer's has its code.
       if (!isCode(code) || isServerCategory(code)) throw new NotSet("code");
       if (!isWords(name, CATEGORY_NAME_MOST) || !Number.isSafeInteger(position)) throw new NotSet("name");
       this.#known(faces);

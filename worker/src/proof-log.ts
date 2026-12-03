@@ -1243,6 +1243,33 @@ export class ProofLog extends DurableObject<Env> {
     return row?.face ?? null;
   }
 
+  /**
+   * How many cards are drawn by their own choice with each face now, by the
+   * face's code, in the scope the pages show: the cards that chose it last
+   * (`card_faces`) and give a place to an account on some platform now
+   * (`view_slots`). A card that chose none is in no number, whatever the
+   * default face is. A face no such card chose has no entry. The list of
+   * faces orders "熱門" by it (api.ts, `getFaces`), and nothing shows the
+   * numbers. Every row of `card_faces` of the scope is read, each with one
+   * read of `view_slots` by its primary key.
+   *
+   * While the views are behind the last record (rebuild.ts) there is no
+   * telling which cards have an account, and the answer is empty: the list
+   * is still answered, in the order of faces with the same number.
+   */
+  faceUses(): Record<string, number> {
+    this.#checkTables();
+    if (!this.#viewsAtLastRecord) return {};
+    const rows = this.ctx.storage.sql.exec<{ face: string; cards: number }>(
+      `SELECT f.face AS face, COUNT(*) AS cards FROM card_faces f
+        WHERE f.scope_string = ?
+          AND EXISTS (SELECT 1 FROM view_slots s WHERE s.scope_string = f.scope_string AND s.scoped_id = f.scoped_id AND s.current IS NOT NULL)
+        GROUP BY f.face`,
+      scopeOf(this.settings.kind),
+    );
+    return Object.fromEntries(rows.toArray().map((r) => [r.face, r.cards]));
+  }
+
   /** The state of one card and the number of records it was computed at. */
   cardState(scopeString: string, scopedId: string): CardStateAnswer {
     this.#checkTables();

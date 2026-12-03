@@ -42,7 +42,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { likeVerifies, recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, type LikeAnswer, type LikeRefusal, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, MOST_LIKED, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
+import { type Face, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -568,36 +568,36 @@ const FACES_LIST_CACHE = "public, max-age=300";
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
  * name, its credit, the path of its thumbnail on this site and its two
  * numbers of likes; the categories, in the order they are shown, each with
- * its faces in order, the two the server makes from the numbers first
- * (face-list.ts, `POPULAR`, `MOST_LIKED`); the faces of the row under
- * "你的島民證明", in order (#736, 定了的, 20); and the date the numbers are
- * of. An unlisted face is in none of them, and a category with no listed
- * face is left out. The same for everyone, so a cache may keep it.
+ * its faces in order, the one the server makes first (face-list.ts,
+ * `POPULAR`); the faces of the row under "你的島民證明", in order (#736,
+ * 定了的, 20); and the date the numbers of likes are of. An unlisted face is
+ * in none of them, and a category with no listed face is left out. The same
+ * for everyone, so a cache may keep it.
  *
- * The numbers are those of the like counts file that was published last
- * (like-publication.ts), never of the likes as they come in (#747, 定了的,
- * 8). No other category, nor the row, depends on them.
+ * "熱門" is by the cards drawn with each face by their own choice as they
+ * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
+ * answer. The numbers of likes are those of the like counts file that was
+ * published last (like-publication.ts), never of the likes as they come in
+ * (#747, 定了的, 8); no category, nor the row, depends on them.
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const { kind } = settings(env);
-  const [now, published] = await Promise.all([askFaces(() => cardFacesOf(env).now()), askProofLog(() => proofLogOf(env).publishedLikeCounts())]);
+  const cardFaces = cardFacesOf(env);
+  const [now, uses, published] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses()), askProofLog(() => proofLogOf(env).publishedLikeCounts())]);
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   // A face whose code is not a face ID has no like scope, so no like (spec/scope.md, "Face ID").
   const likesOf = (code: string): LikeCount => (isFaceId(code) ? published.counts[likeScopeOf(kind, code)] : undefined) ?? { cards: 0, recent: 0 };
-  const fromNumbers = [
-    { ...POPULAR, faces: byNumber(listed, (code) => likesOf(code).recent) },
-    { ...MOST_LIKED, faces: byNumber(listed, (code) => likesOf(code).cards) },
-  ];
-  // A category of the maintainer's with the code of one of the two, made before the code was kept (faces.ts, setCategory), is left out.
+  const popular = { ...POPULAR, faces: byNumber(listed, (code) => uses[code] ?? 0) };
+  // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
   const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
       faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code) })),
-      categories: [...fromNumbers, ...maintainers].filter((c) => c.faces.length > 0),
+      categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(now.row),
       likes: { date: published.date, days: RECENT_DAYS },
     },

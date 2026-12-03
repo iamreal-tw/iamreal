@@ -11,7 +11,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { likeScopeOf } from "iamreal-protocol/like-scope.ts";
-import { codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { freshProofLog, likeBody, newCard, publishCrl, tw } from "./records.ts";
@@ -86,14 +85,13 @@ async function numbers(): Promise<{ date: string | null } & Record<string, unkno
   const list = await faceList();
   return { date: list.likes.date, ...Object.fromEntries(list.faces.map((f) => [f.code, [f.likes.cards, f.likes.recent]])) };
 }
-/** The faces of the first two categories, which are the server's. */
-async function orders(): Promise<{ popular: string[]; mostLiked: string[] }> {
-  const [popular, mostLiked] = (await faceList()).categories;
-  assert.deepEqual([popular!.code, popular!.name, mostLiked!.code, mostLiked!.name], ["popular", copyName("熱門"), "most-liked", copyName("最多人覺得水（好看）")]);
-  return { popular: popular!.faces, mostLiked: mostLiked!.faces };
+/** The faces of 熱門, the first category, which is the server's (test/face-uses.test.ts). */
+async function popular(): Promise<string[]> {
+  const [first, ...others] = (await faceList()).categories;
+  assert.equal(first!.code, "popular");
+  assert.deepEqual(others.map((c) => c.code), ["animals"], "no category is made from the numbers of likes");
+  return first!.faces;
 }
-/** The name of a category the server makes, as design/copy/ writes it. */
-const copyName = (category: string): string => codeBlocks(copySection("faces.md", `分類「${category}」`))[0]![0]!;
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -172,10 +170,9 @@ describe("the list of faces gives the numbers that were published", () => {
   });
 });
 
-describe("the two categories the server makes", () => {
-  test("they are the first two: 熱門 by the recent number, 最多人覺得水（好看） by the other, the most first; of faces with as many, the one listed last first; every listed face is in both", async () => {
-    // Nobody liked any face: the one listed last is first.
-    assert.deepEqual(await orders(), { popular: ["black-bear", "leopard-cat", "blue-magpie"], mostLiked: ["black-bear", "leopard-cat", "blue-magpie"] });
+describe("the numbers of likes and the categories (#899)", () => {
+  test("no category is made from them, and no order depends on them: 熱門 stays in the order of faces no card chose, the one listed last first", async () => {
+    assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "blue-magpie"]);
     for (let i = 0; i < 3; i++) await like(newCard(), "blue-magpie");
     await like(newCard(), "leopard-cat");
     await noon("2027-01-09");
@@ -183,12 +180,12 @@ describe("the two categories the server makes", () => {
     await like(newCard(), "black-bear");
     await midnight("2027-01-10");
     assert.deepEqual(await numbers(), { date: "2027-01-10", "blue-magpie": [3, 0], "leopard-cat": [2, 1], "black-bear": [1, 1] });
-    assert.deepEqual(await orders(), { popular: ["black-bear", "leopard-cat", "blue-magpie"], mostLiked: ["blue-magpie", "leopard-cat", "black-bear"] });
+    assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "blue-magpie"]);
     const list = await faceList();
-    assert.deepEqual(list.categories.slice(2), [{ code: "animals", name: "台灣的動物", faces: [...FACES] }], "the maintainer's category keeps its own order");
+    assert.deepEqual(list.categories.slice(1), [{ code: "animals", name: "台灣的動物", faces: [...FACES] }], "the maintainer's category keeps its own order");
   });
 
-  test("a face that is unlisted is in neither and has no number, and its published like log stays; listed again, its numbers go on from the likes it had", async () => {
+  test("a face that is unlisted has no number, and its published like log stays; listed again, its numbers go on from the likes it had", async () => {
     await like(newCard(), "leopard-cat");
     await like(newCard(), "leopard-cat");
     await like(newCard(), "blue-magpie");
@@ -196,7 +193,7 @@ describe("the two categories the server makes", () => {
     await worker.setClock(tw("2026-12-11", "09:00:00"));
     assert.equal(await worker.faces.unlist("leopard-cat"), "done");
     try {
-      assert.deepEqual(await orders(), { popular: ["blue-magpie", "black-bear"], mostLiked: ["blue-magpie", "black-bear"] });
+      assert.deepEqual(await popular(), ["black-bear", "blue-magpie"]);
       assert.deepEqual(await numbers(), { date: "2026-12-11", "blue-magpie": [1, 1], "black-bear": [0, 0] });
       const before = await worker.files("likes/leopard-cat/");
       assert.equal(before.length, 1);
@@ -211,11 +208,6 @@ describe("the two categories the server makes", () => {
     await like(newCard(), "leopard-cat");
     await midnight("2026-12-13");
     assert.deepEqual((await numbers())["leopard-cat"], [3, 3]);
-    // Listed again it is the one listed last: first of the faces with as many.
-    await noon("2026-12-13");
-    for (let i = 0; i < 2; i++) await like(newCard(), "blue-magpie");
-    await midnight("2026-12-14");
-    assert.deepEqual((await orders()).popular, ["leopard-cat", "blue-magpie", "black-bear"]);
   });
 });
 

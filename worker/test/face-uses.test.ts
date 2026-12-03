@@ -1,0 +1,132 @@
+// "熱門", the category of the list of faces the server makes (#899;
+// design/copy/faces.md; docs/api/card-proof.md, `GET /api/v1/faces`): its
+// faces by how many cards are drawn with each by their own choice now.
+// Through the Worker's HTTP, with fake cards (test/records.ts): a card
+// chooses a face as a client does, with the permit of its card proof
+// (test/face-choice.test.ts). That likes change no order is
+// test/like-publication.test.ts.
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { codeBlocks, copySection } from "./copy.ts";
+import { darkPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+import { TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+
+let worker: TestWorker;
+let root: string;
+
+/** The faces, listed one a minute apart in this order, so that each is listed later than the one before it. */
+const FACES = ["blue-magpie", "leopard-cat", "black-bear"] as const;
+type FaceCode = (typeof FACES)[number];
+
+before(async () => {
+  worker = await startWorker();
+  await worker.setVerifier("stand-in");
+  const picture = await darkPicture();
+  assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
+  for (const [i, code] of FACES.entries()) {
+    await worker.setClock(new Date(Date.UTC(2026, 10, 1, 4, i)));
+    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, ["animals"], picture);
+    assert.equal(listing.listed, true, code);
+  }
+  await freshProofLog(worker);
+  root = await publishG3(worker);
+  await day(worker, 0);
+});
+after(() => worker.close());
+
+let accounts = 0;
+
+/** A new card with an account of its own, and the permit of its card proof. */
+async function cardWithAccount(): Promise<{ card: string; account: string; permit: unknown }> {
+  const card = newCard();
+  const account = `threads:user${++accounts}`;
+  const answer = await mustSubmit(worker, await sub(worker, card, root, account), "threads first");
+  return { card, account, permit: answer.face_permit };
+}
+
+async function choose(card: { card: string; permit: unknown }, face: FaceCode): Promise<void> {
+  const res = await worker.fetch("/api/v1/card-face", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: card.card, face_permit: card.permit, face }) });
+  assert.equal(res.status, 200, await res.text());
+}
+
+interface FaceList {
+  faces: Record<string, unknown>[];
+  categories: { code: string; name: string; faces: string[] }[];
+}
+async function faceList(): Promise<FaceList> {
+  const res = await worker.fetch("/api/v1/faces");
+  assert.equal(res.status, 200);
+  return (await res.json()) as FaceList;
+}
+/** The faces of 熱門, which is the first category. */
+async function popular(): Promise<string[]> {
+  const [first] = (await faceList()).categories;
+  assert.deepEqual([first!.code, first!.name], ["popular", codeBlocks(copySection("faces.md", "分類「熱門」"))[0]![0]!]);
+  return first!.faces;
+}
+
+describe("熱門", () => {
+  test("the first category, and the only one of the server's: by the cards drawn with each face by their own choice, the most first; of faces with as many, the one listed last first; no number of it in the answer", async () => {
+    // No card chose any face: the one listed last is first.
+    assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "blue-magpie"]);
+    const [a, b, c] = [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()];
+    await choose(a, "blue-magpie");
+    await choose(b, "blue-magpie");
+    await choose(c, "leopard-cat");
+    assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
+    const list = await faceList();
+    assert.deepEqual(list.categories.map((c) => c.code), ["popular", "animals"], "最多人覺得水（好看） is no category any more");
+    assert.deepEqual(list.categories[1]!.faces, [...FACES], "the maintainer's category keeps its own order");
+    for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "likes"]);
+
+    // A card that chooses another face: one fewer of the face it had, one more of the one it has.
+    await choose(a, "leopard-cat");
+    assert.deepEqual(await popular(), ["leopard-cat", "blue-magpie", "black-bear"]);
+    // Chosen again, the same face is counted once.
+    await choose(a, "leopard-cat");
+    await choose(b, "blue-magpie");
+    await choose(c, "blue-magpie");
+    assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"], "two cards and one");
+  });
+
+  test("a card that chose none is not counted for the default face; a card with no account is not counted, and is again once it has one", async () => {
+    await freshProofLog(worker);
+    await day(worker, 0);
+    assert.equal(await worker.faces.setDefault("blue-magpie"), "done");
+    try {
+      for (let i = 0; i < 3; i++) await cardWithAccount();
+      const [a, b] = [await cardWithAccount(), await cardWithAccount()];
+      await choose(a, "leopard-cat");
+      assert.deepEqual(await popular(), ["leopard-cat", "black-bear", "blue-magpie"], "three cards are drawn with the default face, which none of them chose");
+      await choose(b, "blue-magpie");
+      await choose(await cardWithAccount(), "blue-magpie");
+      assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
+      // Both cards of blue-magpie but one withdraw every account: it has one card, as leopard-cat has, which was listed later.
+      await day(worker, 1);
+      await mustSubmit(worker, await sub(worker, b.card, root), "threads withdraw");
+      assert.deepEqual(await popular(), ["leopard-cat", "blue-magpie", "black-bear"]);
+      // With an account again the card is drawn with the face it chose, and is counted.
+      await day(worker, 2);
+      await mustSubmit(worker, await sub(worker, b.card, root, b.account), "threads refresh");
+      assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
+    } finally {
+      assert.equal(await worker.faces.setDefault(null), "done");
+    }
+  });
+
+  test("an unlisted face is not in it, and the cards that chose it are counted again when it is listed again; the views filled again from the records give the same order", async () => {
+    await freshProofLog(worker);
+    await day(worker, 0);
+    await choose(await cardWithAccount(), "blue-magpie");
+    assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
+    assert.equal(await worker.faces.unlist("blue-magpie"), "done");
+    assert.deepEqual(await popular(), ["black-bear", "leopard-cat"]);
+    assert.equal(await worker.faces.relist("blue-magpie"), "done");
+    assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
+    await worker.proofLog.clearViews();
+    await worker.proofLog.restart();
+    await worker.proofLog.viewsFilled();
+    assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
+  });
+});

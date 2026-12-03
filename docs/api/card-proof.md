@@ -704,7 +704,6 @@ new app.
   ```json
   {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","likes":{"cards":412,"recent":128}}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
-                 {"code":"most-liked","name":"最多人覺得水（好看）","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
    "row":["black-bear"],
    "likes":{"date":"2026-12-10","days":30}}
@@ -732,11 +731,16 @@ new app.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
-    first two are made by the server from the numbers, and have every face
-    listed now: `popular`, "熱門", by `recent`, and `most-liked`,
-    "最多人覺得水（好看）", by `cards`, the largest number first; of faces with the
-    same number, the one listed last is first. No category of the
-    maintainer's has either code.
+    first is made by the server, and has every face listed now: `popular`,
+    "熱門", by how many cards are drawn with the face now, the largest
+    number first; of faces with the same number, the one listed last is
+    first, then by `code`. A card is counted for the face it chose last
+    (`card-face`) while it gives its place on some platform to an account;
+    a card that chose none is counted for no face, whichever the default
+    is. The numbers are as they are when the list is asked, and are in no
+    answer. No category of the maintainer's has this code. No category
+    depends on `likes` (until #899 `popular` was by `recent`, and a second
+    one, `most-liked`, was by `cards`).
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face. It takes no like while it is unlisted
