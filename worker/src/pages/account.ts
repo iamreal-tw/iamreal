@@ -39,7 +39,7 @@ ${accountName(username)}</h1>`;
   if (cards.length === 0) {
     content = html`<section class="lookup">
 ${heading}
-<p class="count">沒有島民證明寫著這個帳號。</p>
+<p class="count">現在沒有島民證明寫著這個帳號。</p>
 <p class="small">名稱要和 Threads 上的完全相同。</p>
 </section>`;
   } else {
@@ -47,7 +47,7 @@ ${heading}
     content = html`<div class="first">
 <section class="claim">
 ${heading}
-<p class="count">有 ${cards.length} 張島民證明寫著這個帳號。</p>
+<p class="count">現在有 ${cards.length} 張島民證明寫著這個帳號。</p>
 <p class="small">任何持卡人都可以替任何帳號取得島民證明，張數不代表支持或連署。</p>
 </section>
 <section class="owner">
