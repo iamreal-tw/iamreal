@@ -141,7 +141,7 @@ ${now.categories.map(
 </section>
 <section class="panel">
 <h2>系列</h2>
-<p class="due">一位作者用同一種畫法畫的一套。這裡建立和改名的是官方的系列；卡面屬於哪個系列在上架時選，之後不能改。名稱可以改。</p>
+<p class="due">一位作者用同一種畫法畫的一套。這裡建立的是官方的系列，每個系列的名稱都在這裡改；卡面屬於哪個系列在上架時選，之後不能改。</p>
 ${now.series.map(
   (s) => html`<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="${s.code}">
 <label class="field"><span><code>${s.code}</code> · ${s.author === OFFICIAL_AUTHOR ? "官方" : html`作者 <code>${s.author}</code>`} · ${String(now.faces.filter((f) => f.series === s.code).length)} 張</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off" value="${s.name}"></label>

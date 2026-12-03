@@ -302,7 +302,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // The admin makes and names the series of the official faces; a designer's are made as that designer's faces are listed (#771).
     const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL_AUTHOR, name) : await facesOf(env).nameSeries(code, name);
     if (made.made) return seeOther(FACES);
-    return page(made.why === "not_written" ? 503 : 400, problemPage(setting.host, SERIES_PROBLEMS[made.why], FACES));
+    return page(made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, problemPage(setting.host, SERIES_PROBLEMS[made.why], FACES));
   },
   "POST /admin/face-settings/row": (asked) => setFaces(asked, (form) => facesOf(asked.env).setRow(readCodes(form.get("faces") ?? ""))),
   "POST /admin/face-settings/default": (asked) =>

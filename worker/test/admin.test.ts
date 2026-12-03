@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
-import { FACES_KEY, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_KEY, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -801,6 +801,40 @@ describe("the page of faces", () => {
     } finally {
       await worker.faces.failWrites(false);
     }
+  });
+
+  test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another author's takes no official face", async () => {
+    const made = await post("/admin/face-settings/series", "code=&name=%E6%B5%B7%E6%A3%A0%E8%8A%B1%E7%8E%BB%E7%92%83");
+    assert.deepEqual([made.status, made.headers.get("location")], [303, "/admin/faces"], await made.clone().text());
+    const glass = (await worker.faces.now()).series.find((s) => s.name === "海棠花玻璃")!;
+    assert.match(glass.code, /^s-[a-z0-9]{8}$/);
+    assert.equal(glass.author, "official");
+    assert.ok((await facePage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
+    assert.equal((await list({ code: "in-series", series: glass.code })).status, 303);
+    assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
+    assert.equal((await post("/admin/face-settings/series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`)).status, 303);
+    const page = await facePage();
+    assert.ok(page.includes("官方 · 系列「玻璃」") && page.includes(`<code>${glass.code}</code> · 官方 · 1 張`), page.slice(page.indexOf("<main>")));
+    assert.deepEqual(seriesOfLines(await listFile()), (await worker.faces.now()).series);
+    assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
+
+    // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
+    const hers = await worker.faces.makeSeries("a-7k2q9fm4", "她的系列");
+    assert.ok(hers.made);
+    assert.ok(!(await facePage()).includes(`<option value="${hers.series.code}">`));
+    const refused = async (res: Response, status: number, says: string): Promise<void> => {
+      const told = await res.text();
+      assert.ok(res.status === status && told.includes("沒有存下") && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
+    };
+    const [before, lines] = [await worker.faces.now(), await listFile()];
+    await refused(await list({ code: "not-hers", series: hers.series.code }), 400, "沒有這個系列，或它是別的作者的系列。");
+    await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它是別的作者的系列。");
+    await refused(await post("/admin/face-settings/series", "code=&name="), 400, "系列的名稱要填");
+    await refused(await post("/admin/face-settings/series", "code=s-nonesuch&name=x"), 404, "沒有這個系列。");
+    assert.deepEqual([await worker.faces.now(), await listFile()], [before, lines]);
+    // The maintainer names a designer's series too.
+    assert.equal((await post("/admin/face-settings/series", `code=${hers.series.code}&name=%E5%A5%B9%E7%9A%84`)).status, 303);
+    assert.equal((await worker.faces.now()).series.find((s) => s.code === hers.series.code)!.name, "她的");
   });
 
   test("the settings beside the list: the categories, the row and the default face are set with their forms, and what is wrong is said", async () => {
