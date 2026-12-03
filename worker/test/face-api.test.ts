@@ -19,7 +19,7 @@ let dark: Uint8Array;
 let light: Uint8Array;
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, ...more });
+const fields = (code: string, name: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null, ...more });
 /** The version of the link preview of a card drawn with the face `face` (worker/README.md, 每一張島民證明的預覽圖). */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
 

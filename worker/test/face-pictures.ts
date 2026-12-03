@@ -52,7 +52,7 @@ export async function listExampleFaces(worker: TestWorker): Promise<void> {
     // The golden angle: no two hues of the list are the same, and those that follow each other are far apart.
     const hue = (i * 137.5) % 360;
     const drawn = await (light ? picture(hsl(hue, 0.5, 0.9), hsl(hue, 0.45, 0.76)) : picture(hsl(hue, 0.4, 0.15), hsl(hue, 0.35, 0.32)));
-    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: light ? "dark" : "light", shade: false, licence: "repository", political: false }, [category], drawn);
+    const listing = await worker.faces.list({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: light ? "dark" : "light", shade: false, licence: "repository", political: false, author: "official", series: null }, [category], drawn);
     if (!listing.listed) throw new Error(`${code} was not listed: ${JSON.stringify(listing)}`);
   }
   done("the default face", await worker.faces.setDefault("lily"));

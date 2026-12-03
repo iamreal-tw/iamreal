@@ -12,7 +12,7 @@
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
 import { CONTRAST_LEAST, type BlockContrast, tooFaint } from "../face-check.ts";
-import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, type Setting } from "../face-list.ts";
+import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_AUTHOR, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
@@ -44,6 +44,8 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     political: "沒有選是不是政治類。",
+    author: "沒有作者的編號，或格式不對。",
+    series: "沒有這個系列，或它是別的作者的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     too_large: `圖檔超過 ${FACE_MOST_BYTES / 1024 / 1024} MB。`,
     not_png: "圖檔不是 PNG。",
@@ -66,16 +68,27 @@ export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>
   face_without_category: "這樣改會讓一張卡面不屬於任何分類。先把它放進別的分類。",
 };
 
+/** Why a series was not made or named, as the page says it. */
+export const SERIES_PROBLEMS: Readonly<Record<Extract<SeriesMade, { made: false }>["why"], string>> = {
+  author: "作者的編號格式不對。",
+  name: `系列的名稱要填，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
+  unknown: "沒有這個系列。",
+  not_written: "公開的清單檔現在寫不進去，系列沒有變。請稍後再試。",
+};
+
 const codes = (faces: readonly string[]): string => faces.join(" ");
 
 /** One face of the list: its picture, what was said of it when it was listed, and the button that unlists it or lists it again. */
-function faceItem(face: Face, isDefault: boolean): Html {
+function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Html {
+  const inSeries = series.find((s) => s.code === face.series);
+  const author = face.author === null ? "作者沒有記" : face.author === OFFICIAL_AUTHOR ? "官方" : html`作者 <code>${face.author}</code>`;
   const listed = face.unlistedAt === null;
   const credit = face.creditUrl === "" ? html`${face.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${face.credit}</a>`;
   return html`<li class="face${listed ? "" : " unlisted"}">
 <img src="/admin/faces/${face.code}/picture" alt="" width="240" height="151" loading="lazy">
 <div>
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${isDefault ? html` <span class="state state-done">預設</span>` : html``}</p>
+<p class="due">${author}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
 <p class="due">${shortTime(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${shortTime(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 <form class="delete" method="post" action="/admin/faces/${face.code}/${listed ? "unlist" : "relist"}"><p><button type="submit">${listed ? "下架" : "重新上架"}</button></p></form>
@@ -102,7 +115,7 @@ export function facesPage(host: string, now: FacesNow): string {
 <section class="panel">
 <h2>清單</h2>
 ${now.faces.length === 0 ? html`<p class="none">還沒有卡面。</p>` : html`<ul class="faces">
-${now.faces.map((f) => faceItem(f, f.code === now.defaultFace))}
+${now.faces.map((f) => faceItem(f, f.code === now.defaultFace, now.series))}
 </ul>`}
 <p class="due">下架之後，選了它的島民證明顯示預設的卡面；重新上架就回到它。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
 </section>
@@ -127,6 +140,16 @@ ${now.categories.map(
 </form>
 </section>
 <section class="panel">
+<h2>系列</h2>
+<p class="due">一位作者用同一種畫法畫的一套。這裡建立和改名的是官方的系列；卡面屬於哪個系列在上架時選，之後不能改。名稱可以改。</p>
+${now.series.map(
+  (s) => html`<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="${s.code}">
+<label class="field"><span><code>${s.code}</code> · ${s.author === OFFICIAL_AUTHOR ? "官方" : html`作者 <code>${s.author}</code>`} · ${String(now.faces.filter((f) => f.series === s.code).length)} 張</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off" value="${s.name}"></label>
+<p><button type="submit">改名</button></p></form>`,
+)}
+<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="">
+<label class="field"><span>新的官方系列的名稱（最多 ${SERIES_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off"></label>
+<p><button type="submit">建立系列</button></p></form>
 <h2>「你的島民證明」那一排</h2>
 <form method="post" action="/admin/face-settings/row">
 <label class="field"><span>卡面的代號，照顯示的順序，用空白隔開</span><input type="text" name="faces" value="${codes(now.row)}" autocomplete="off"></label>
@@ -153,6 +176,7 @@ ${now.categories.map(
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
 <fieldset><legend>字後面的漸層（只有白色字的卡面會加）</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
 <fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
+<label class="field"><span>系列（官方的；上架後不能改）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.author === OFFICIAL_AUTHOR).map((s) => html`<option value="${s.code}">${s.name}</option>`)}</select></label>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>
 <p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有用過（下架的卡面用過的也算）。不合格的不會上架，會說是哪一項。</p>

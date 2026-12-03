@@ -932,6 +932,11 @@ export default {
       if (set.row !== undefined) return json(await faces.setRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
     }
+    if (route === "POST /__test/faces/series") {
+      // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.
+      const { code, author, name } = (await request.json()) as { code?: string; author?: string; name: string };
+      return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(author ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
+    }
     if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
       const code = await request.text();
       return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code) : facesOf(deployedEnv).relist(code)));

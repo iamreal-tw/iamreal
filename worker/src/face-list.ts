@@ -103,19 +103,59 @@ const GENERATED_LENGTH = 8;
 /** The largest number of whole runs of GENERATED_ALPHABET in a byte's 256 values, times its length: a byte from there on is not used, so that every character is as likely as another. */
 const EVEN_BELOW = Math.floor(256 / GENERATED_ALPHABET.length) * GENERATED_ALPHABET.length;
 
-/**
- * A code for a face that is listed with none (#786): `d-` and 8 lowercase
- * letters or digits, picked at random; a face ID, 10 characters. `random`
- * gives that many random bytes.
- */
-export function generatedCode(random: (bytes: number) => Uint8Array = (bytes) => crypto.getRandomValues(new Uint8Array(bytes))): string {
+/** `prefix` and GENERATED_LENGTH letters or digits picked at random. `random` gives that many random bytes. */
+function generated(prefix: string, random: (bytes: number) => Uint8Array): string {
   let made = "";
   while (made.length < GENERATED_LENGTH) {
     for (const byte of random(2 * GENERATED_LENGTH)) {
       if (byte < EVEN_BELOW && made.length < GENERATED_LENGTH) made += GENERATED_ALPHABET[byte % GENERATED_ALPHABET.length];
     }
   }
-  return `d-${made}`;
+  return `${prefix}${made}`;
+}
+
+const fromTheSystem = (bytes: number): Uint8Array => crypto.getRandomValues(new Uint8Array(bytes));
+
+/**
+ * Who made a face (#919), as the list and its public file say it:
+ * OFFICIAL_AUTHOR for the faces that are this project's own, or the public
+ * number of a designer's account, which the designers' back end makes when
+ * the account is made (`generatedAuthor`): `a-` and 8 lowercase letters or
+ * digits, picked at random. Not made from the account's email, and not a
+ * count: nothing of the account can be worked out from it, nor how many
+ * accounts there are. Every face of one account has the same one, whatever
+ * its credit says.
+ */
+export const OFFICIAL_AUTHOR = "official";
+const AUTHOR = /^a-[a-z0-9]{8}$/;
+export const isAuthor = (v: unknown): v is string => v === OFFICIAL_AUTHOR || (typeof v === "string" && AUTHOR.test(v));
+export const generatedAuthor = (random: (bytes: number) => Uint8Array = fromTheSystem): string => generated("a-", random);
+
+/**
+ * A series' code (#919): `s-` and 8 lowercase letters or digits, which the
+ * server makes when the series is made. A series is one author's faces in
+ * one manner; a face is in one series or in none, and that never changes.
+ * A series has a name, which may be written again.
+ */
+const SERIES = /^s-[a-z0-9]{8}$/;
+export const isSeriesCode = (v: unknown): v is string => typeof v === "string" && SERIES.test(v);
+export const generatedSeriesCode = (random: (bytes: number) => Uint8Array = fromTheSystem): string => generated("s-", random);
+export const SERIES_NAME_MOST = 40;
+
+/** A series: whose it is, and its name now. */
+export interface Series {
+  readonly code: string;
+  readonly author: string;
+  readonly name: string;
+}
+
+/**
+ * A code for a face that is listed with none (#786): `d-` and 8 lowercase
+ * letters or digits, picked at random; a face ID, 10 characters. `random`
+ * gives that many random bytes.
+ */
+export function generatedCode(random: (bytes: number) => Uint8Array = fromTheSystem): string {
+  return generated("d-", random);
 }
 
 /** A code the server makes that is not `taken`: made again until it is not. */
@@ -161,6 +201,10 @@ export interface FaceFields {
   readonly licence: Licence;
   /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
   readonly political: boolean;
+  /** Who made it (`isAuthor`); null only for a face listed before authors were written down. */
+  readonly author: string | null;
+  /** The series it is in, a series of its author's, or null for none. */
+  readonly series: string | null;
 }
 
 /** A face of the list. */
@@ -192,20 +236,26 @@ export interface FacesNow {
   readonly row: readonly string[];
   /** The default face's code, or null: then the default is the one the Worker draws (pages/proof-card.ts, ISLAND_FACE). */
   readonly defaultFace: string | null;
+  /** Every series, by code. */
+  readonly series: readonly Series[];
 }
 
 /**
  * Why a face is not listed. Of the fields: `code` (not a face ID, or one
  * that is kept), `code_taken` (a face of the list has it, listed or
  * unlisted), `name`, `credit`, `credit_url`, `ink`, `shade`,
- * `licence`, `political`, `categories` (none, or one that is not there). Of
+ * `licence`, `political`, `author`, `series` (not a series, or one of
+ * another author), `categories` (none, or one that is not there). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
+export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "author" | "series" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
+
+/** What making a series, or naming one again, came to: the series as it is now, or why not (`unknown`: no series of that code). */
+export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "author" | "name" | "unknown" | "not_written" };
 
 /** What unlisting or listing again came to: done, `unknown` code, `unchanged` (it was that way already), `not_written` (the line was not, and nothing changed). */
 export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
@@ -213,7 +263,7 @@ export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
 /** What changing a setting came to: done, or what is wrong with it. */
 export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_category" | "face_without_category";
 
-/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence or no word on whether it is political is not listed. */
+/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence, no word on whether it is political or no author is not listed. */
 export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isFaceCode(fields.code)) return "code";
   if (!isWords(fields.name, NAME_MOST)) return "name";
@@ -223,6 +273,8 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
   if (typeof fields.shade !== "boolean") return "shade";
   if (!LICENCES.includes(fields.licence as Licence)) return "licence";
   if (typeof fields.political !== "boolean") return "political";
+  if (!isAuthor(fields.author)) return "author";
+  if (fields.series !== null && !isSeriesCode(fields.series)) return "series";
   return null;
 }
 
@@ -237,12 +289,46 @@ export function isCreditUrl(v: unknown): v is string {
   }
 }
 
-/** A line of the public file: a listing with the face's public fields, or an unlisting. */
+/**
+ * A line of the public file: a listing with the face's public fields, an
+ * unlisting, or a series' name. A listing written before authors were
+ * (#919) has neither `author` nor `series`.
+ */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean }
-  | { time: string; action: "unlist"; code: string };
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean; author?: string; series?: string | null }
+  | { time: string; action: "unlist"; code: string }
+  | { time: string; action: "series"; code: string; author: string; name: string };
 
-export const listLine = (time: string, f: Face): FaceLine => ({ time, action: "list", code: f.code, name: f.name, credit: f.credit, credit_url: f.creditUrl, ink: f.ink, shade: f.shade, sha256: f.sha256, licence: f.licence, political: f.political });
+/** The line that lists `f`. A face with no author is listed again as it was first: with neither key. */
+export const listLine = (time: string, f: Face): FaceLine => ({
+  time,
+  action: "list",
+  code: f.code,
+  name: f.name,
+  credit: f.credit,
+  credit_url: f.creditUrl,
+  ink: f.ink,
+  shade: f.shade,
+  sha256: f.sha256,
+  licence: f.licence,
+  political: f.political,
+  ...(f.author === null ? {} : { author: f.author, series: f.series }),
+});
+
+/** Whether two faces are one: every field but when they were listed and unlisted. */
+export function sameFace(a: Face, b: Face): boolean {
+  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.political, f.author, f.series, f.sha256];
+  return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
+}
+
+type AnyLine = FaceLine | { action?: unknown };
+
+const linesOf = (text: string): [number, AnyLine][] =>
+  text
+    .split("\n")
+    .map((raw, i): [number, string] => [i + 1, raw])
+    .filter(([, raw]) => raw !== "")
+    .map(([n, raw]) => [n, JSON.parse(raw) as AnyLine]);
 
 /**
  * The list the public file comes to (docs/api/card-proof.md, "Public
@@ -250,25 +336,47 @@ export const listLine = (time: string, f: Face): FaceLine => ({ time, action: "l
  * code with the fields the line gives, at the line's time; `unlist` unlists
  * it, at the line's time (the later, of two in a row). A `list` of a code that was listed before gives
  * the same fields again: a face is never changed, so one whose fields
- * differ is an error, as is an `unlist` of a code never listed. By code.
+ * differ is an error, as is an `unlist` of a code never listed. A `list`
+ * with no `author` is of a face listed before authors were written down:
+ * it has none, and no series. A line of another action is not about the
+ * faces and is passed over. By code.
  */
 export function facesOfLines(text: string): Face[] {
   const faces = new Map<string, Face>();
-  for (const [i, raw] of text.split("\n").entries()) {
-    if (raw === "") continue;
-    const line = JSON.parse(raw) as FaceLine;
-    const before = faces.get(line.code);
+  for (const [n, line] of linesOf(text)) {
     if (line.action === "unlist") {
-      if (before === undefined) throw new Error(`faces: line ${i + 1} unlists a face never listed`);
+      const l = line as Extract<FaceLine, { action: "unlist" }>;
+      const before = faces.get(l.code);
+      if (before === undefined) throw new Error(`faces: line ${n} unlists a face never listed`);
       // Of two unlistings in a row, the later is when it was (append-line.ts: the earlier is a line whose change did not happen).
-      faces.set(line.code, { ...before, unlistedAt: line.time });
+      faces.set(l.code, { ...before, unlistedAt: l.time });
     } else if (line.action === "list") {
-      const face: Face = { code: line.code, name: line.name, credit: line.credit, creditUrl: line.credit_url, ink: line.ink, shade: line.shade, licence: line.licence, political: line.political, sha256: line.sha256, listedAt: line.time, unlistedAt: null };
-      if (before !== undefined && JSON.stringify({ ...before, listedAt: "", unlistedAt: null }) !== JSON.stringify({ ...face, listedAt: "" })) throw new Error(`faces: line ${i + 1} lists a face with other fields than before`);
-      faces.set(line.code, face);
-    } else throw new Error(`faces: line ${i + 1} is neither a listing nor an unlisting`);
+      const l = line as Extract<FaceLine, { action: "list" }>;
+      const before = faces.get(l.code);
+      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade: l.shade, licence: l.licence, political: l.political, author: l.author ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
+      faces.set(l.code, face);
+    }
   }
   return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
+}
+
+/**
+ * The series the public file comes to: a `series` line makes the series of
+ * that code, its author's, with that name, or gives a series that is there
+ * its name again. A series never goes to another author: a line that says
+ * so is an error. By code.
+ */
+export function seriesOfLines(text: string): Series[] {
+  const series = new Map<string, Series>();
+  for (const [n, line] of linesOf(text)) {
+    if (line.action !== "series") continue;
+    const l = line as Extract<FaceLine, { action: "series" }>;
+    const before = series.get(l.code);
+    if (before !== undefined && before.author !== l.author) throw new Error(`faces: line ${n} gives a series to another author`);
+    series.set(l.code, { code: l.code, author: l.author, name: l.name });
+  }
+  return [...series.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
 /**

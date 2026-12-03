@@ -1,0 +1,168 @@
+// Who made a face and which series it is in (#919; src/face-list.ts,
+// src/faces.ts): both are written down when the face is listed, in the list
+// and in the public file, and neither changes afterwards; a series is one
+// author's and has a name that may be written again; the public file, read
+// from its first line, comes to what the list holds; and the lines written
+// before authors were are read as faces with neither.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { FACES_KEY, type Face, type FaceFields, OFFICIAL_AUTHOR, facesOfLines, generatedAuthor, generatedSeriesCode, isAuthor, isSeriesCode, listLine, seriesOfLines, wrongField } from "../src/face-list.ts";
+import { darkPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+
+let worker: TestWorker;
+let dark: Uint8Array;
+before(async () => {
+  worker = await startWorker();
+  dark = await darkPicture();
+  assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
+});
+after(() => worker.close());
+
+const ALICE = "a-7k2q9fm4";
+const BOB = "a-0000zzzz";
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: OFFICIAL_AUTHOR, series: null, ...more });
+const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+const made = async (author: string, name: string): Promise<string> => {
+  const series = await worker.faces.makeSeries(author, name);
+  assert.ok(series.made, JSON.stringify(series));
+  assert.ok(isSeriesCode(series.series.code));
+  assert.deepEqual(series.series, { code: series.series.code, author, name });
+  return series.series.code;
+};
+const why = async (listing: Promise<{ listed: boolean; why?: string }>): Promise<string | undefined> => (await listing).why;
+
+test("an author is `official` or a designer's public number, a series' code is the server's; both are picked at random, with nothing of an account in them", () => {
+  for (const author of [OFFICIAL_AUTHOR, ALICE, BOB, generatedAuthor()]) assert.ok(isAuthor(author), author);
+  for (const not of ["", "Official", "a-7k2q9fm", "a-7k2q9fm44", "a-7K2Q9FM4", "s-7k2q9fm4", "alice@example.com", "7k2q9fm4", null, undefined, 1]) assert.ok(!isAuthor(not), String(not));
+  for (const not of ["", "official", "a-7k2q9fm4", "s-7k2q9fm", "s-7K2Q9FM4", null]) assert.ok(!isSeriesCode(not), String(not));
+  // The bytes decide every character: what is made is in the form, and two made in a row differ.
+  assert.equal(generatedAuthor(() => new Uint8Array(16).fill(0)), "a-aaaaaaaa");
+  assert.equal(generatedSeriesCode(() => new Uint8Array(16).fill(35)), "s-99999999");
+  assert.notEqual(generatedAuthor(), generatedAuthor());
+  assert.match(generatedAuthor(), /^a-[a-z0-9]{8}$/);
+  assert.match(generatedSeriesCode(), /^s-[a-z0-9]{8}$/);
+});
+
+test("a face is not listed without an author, with one that is not in the form, or with a series that is not one", async () => {
+  const { author: _, ...withNone } = fields("no-author");
+  assert.equal(wrongField(withNone), "author");
+  for (const author of [null, "", "alice@example.com", "a-short", 7]) assert.equal(await why(worker.faces.list(fields("bad-author", { author }), ["animals"], dark)), "author", String(author));
+  for (const series of ["", "海棠花玻璃", "s-short", ALICE, 7]) assert.equal(await why(worker.faces.list(fields("bad-series", { series }), ["animals"], dark)), "series", String(series));
+  // A series' code in the form that no series has.
+  assert.equal(await why(worker.faces.list(fields("no-series", { series: "s-nonesuch" }), ["animals"], dark)), "series");
+  const { series: __, ...withNoWord } = fields("no-word");
+  assert.equal(wrongField(withNoWord), "series", "no series is said with null, not by leaving it out");
+  assert.deepEqual((await worker.faces.now()).faces, []);
+  assert.equal(await listFile(), "");
+});
+
+test("a series is made with a name under a code the server makes, for one author; a face goes into a series of its own author only", async () => {
+  await worker.setClock(new Date("2026-12-03T01:00:00Z"));
+  const glass = await made(OFFICIAL_AUTHOR, "海棠花玻璃");
+  const hers = await made(ALICE, "夜晚");
+  assert.notEqual(glass, hers);
+  assert.deepEqual(await worker.faces.makeSeries("alice@example.com", "x"), { made: false, why: "author" });
+  for (const name of ["", " 前面有空白", "一\n二", "字".repeat(41)]) assert.deepEqual(await worker.faces.makeSeries(ALICE, name), { made: false, why: "name" }, JSON.stringify(name));
+
+  await worker.setClock(new Date("2026-12-03T02:00:00Z"));
+  assert.ok((await worker.faces.list(fields("glass-day", { series: glass }), ["animals"], dark)).listed);
+  assert.ok((await worker.faces.list(fields("glass-night", { series: glass }), ["animals"], dark)).listed);
+  assert.ok((await worker.faces.list(fields("solo"), ["animals"], dark)).listed);
+  assert.ok((await worker.faces.list(fields("her-night", { author: ALICE, series: hers, credit: "阿麗" }), ["animals"], dark)).listed);
+  assert.ok((await worker.faces.list(fields("her-two", { author: ALICE, credit: "Alice 改過的署名" }), ["animals"], dark)).listed);
+  assert.ok((await worker.faces.list(fields("his", { author: BOB, credit: "阿麗" }), ["animals"], dark)).listed);
+  // Another author's series, the official one included, is refused, and nothing is listed.
+  assert.equal(await why(worker.faces.list(fields("hers-in-off", { author: ALICE, series: glass }), ["animals"], dark)), "series");
+  assert.equal(await why(worker.faces.list(fields("off-in-hers", { series: hers }), ["animals"], dark)), "series");
+  assert.equal(await why(worker.faces.list(fields("his-in-hers", { author: BOB, series: hers }), ["animals"], dark)), "series");
+
+  const now = await worker.faces.now();
+  assert.deepEqual(now.series, [{ code: glass, author: OFFICIAL_AUTHOR, name: "海棠花玻璃" }, { code: hers, author: ALICE, name: "夜晚" }].sort((a, b) => (a.code < b.code ? -1 : 1)));
+  // The faces of one author, and of one series: by the two fields, whatever the credit says.
+  const codesOf = (of: (f: Face) => boolean): string[] => now.faces.filter(of).map((f) => f.code);
+  assert.deepEqual(codesOf((f) => f.author === ALICE), ["her-night", "her-two"]);
+  assert.deepEqual(codesOf((f) => f.author === BOB), ["his"]);
+  assert.deepEqual(codesOf((f) => f.author === OFFICIAL_AUTHOR), ["glass-day", "glass-night", "solo"]);
+  assert.deepEqual(codesOf((f) => f.series === glass), ["glass-day", "glass-night"]);
+  assert.deepEqual(codesOf((f) => f.series === hers), ["her-night"]);
+  assert.deepEqual(codesOf((f) => f.series === null), ["her-two", "his", "solo"]);
+});
+
+test("the public file has the author and the series of each listing and a line for each name of a series; read from its first line it comes to the list", async () => {
+  const lines = (await listFile()).split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
+  const now = await worker.faces.now();
+  const glass = now.series.find((s) => s.name === "海棠花玻璃")!.code;
+  assert.deepEqual(lines[0], { time: "2026-12-03T01:00:00Z", action: "series", code: glass, author: OFFICIAL_AUTHOR, name: "海棠花玻璃" });
+  const listing = lines.find((l) => l.code === "her-night")!;
+  assert.deepEqual([listing.action, listing.author, listing.series], ["list", ALICE, now.series.find((s) => s.author === ALICE)!.code]);
+  assert.deepEqual(Object.keys(listing), ["time", "action", "code", "name", "credit", "credit_url", "ink", "shade", "sha256", "licence", "political", "author", "series"]);
+  assert.equal(lines.find((l) => l.code === "solo")!.series, null);
+  assert.deepEqual(facesOfLines(await listFile()), now.faces);
+  assert.deepEqual(seriesOfLines(await listFile()), now.series);
+});
+
+test("a series is named again with a line; whose it is, its code and its faces stay, and no face's line is written again", async () => {
+  const before = await worker.faces.now();
+  const glass = before.series.find((s) => s.name === "海棠花玻璃")!;
+  const linesBefore = (await listFile()).split("\n").length;
+  await worker.setClock(new Date("2026-12-03T03:00:00Z"));
+  assert.deepEqual(await worker.faces.nameSeries(glass.code, "海棠花玻璃窗"), { made: true, series: { ...glass, name: "海棠花玻璃窗" } });
+  // The same name again is no change and no line.
+  assert.deepEqual(await worker.faces.nameSeries(glass.code, "海棠花玻璃窗"), { made: true, series: { ...glass, name: "海棠花玻璃窗" } });
+  assert.deepEqual(await worker.faces.nameSeries("s-nonesuch", "x"), { made: false, why: "unknown" });
+  assert.deepEqual(await worker.faces.nameSeries(glass.code, ""), { made: false, why: "name" });
+  const now = await worker.faces.now();
+  assert.deepEqual(now.faces, before.faces);
+  assert.deepEqual(now.series.find((s) => s.code === glass.code), { ...glass, name: "海棠花玻璃窗" });
+  const text = await listFile();
+  assert.equal(text.split("\n").length, linesBefore + 1);
+  assert.deepEqual(JSON.parse(text.trimEnd().split("\n").at(-1)!), { time: "2026-12-03T03:00:00Z", action: "series", code: glass.code, author: OFFICIAL_AUTHOR, name: "海棠花玻璃窗" });
+  assert.deepEqual(seriesOfLines(text), now.series);
+  assert.deepEqual(facesOfLines(text), now.faces);
+});
+
+test("unlisting and listing again keep the author and the series", async () => {
+  const before = (await worker.faces.now()).faces.find((f) => f.code === "her-night")!;
+  assert.equal(await worker.faces.unlist("her-night"), "done");
+  assert.equal(await worker.faces.relist("her-night"), "done");
+  const now = await worker.faces.now();
+  const again = now.faces.find((f) => f.code === "her-night")!;
+  assert.deepEqual([again.author, again.series], [before.author, before.series]);
+  assert.deepEqual(facesOfLines(await listFile()), now.faces);
+});
+
+test("when the public file cannot be written, no series is made or named", async () => {
+  const before = await worker.faces.now();
+  const text = await listFile();
+  await worker.faces.failWrites("before");
+  try {
+    assert.deepEqual(await worker.faces.makeSeries(ALICE, "寫不進去的"), { made: false, why: "not_written" });
+    assert.deepEqual(await worker.faces.nameSeries(before.series[0]!.code, "寫不進去的"), { made: false, why: "not_written" });
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  assert.deepEqual(await worker.faces.now(), before);
+  assert.equal(await listFile(), text);
+});
+
+test("the lines written before authors were: a listing with neither key is a face with no author and no series, and it is listed again as it was", () => {
+  const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":false}';
+  const [face] = facesOfLines(`${old}\n`);
+  assert.deepEqual([face!.author, face!.series], [null, null]);
+  // Listed again, its line has neither key, as the first; and the two lines are one face.
+  const again = JSON.stringify(listLine("2026-12-05T00:00:00Z", face!));
+  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z"));
+  assert.deepEqual(facesOfLines(`${old}\n{"time":"2026-12-04T00:00:00Z","action":"unlist","code":"black-bear"}\n${again}\n`), [{ ...face!, listedAt: "2026-12-05T00:00:00Z" }]);
+  // The same code with an author is another face: a face is never changed.
+  const withAuthor = again.replace("}", ',"author":"official","series":null}');
+  assert.throws(() => facesOfLines(`${old}\n${withAuthor}\n`), /other fields than before/);
+  assert.deepEqual(seriesOfLines(`${old}\n`), []);
+});
+
+test("a line of an action this does not know is passed over; a series is never given to another author", () => {
+  const series = '{"time":"2026-12-03T01:00:00Z","action":"series","code":"s-x3p8d0qa","author":"official","name":"海棠花玻璃"}';
+  assert.deepEqual(facesOfLines(`${series}\n{"time":"2026-12-03T01:00:00Z","action":"something-later","code":"x"}\n`), []);
+  assert.deepEqual(seriesOfLines(`${series}\n{"time":"2026-12-03T01:00:00Z","action":"something-later","code":"s-x3p8d0qa"}\n`), [{ code: "s-x3p8d0qa", author: "official", name: "海棠花玻璃" }]);
+  assert.throws(() => seriesOfLines(`${series}\n${series.replace('"official"', '"a-7k2q9fm4"')}\n`), /another author/);
+});

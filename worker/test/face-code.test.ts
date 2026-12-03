@@ -9,7 +9,7 @@ import { describe, test } from "node:test";
 import { isFaceId } from "iamreal-protocol/like-scope.ts";
 import { generatedCode, isCode, unusedCode, wrongField } from "../src/face-list.ts";
 
-const fields = (code: unknown): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false });
+const fields = (code: unknown): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null });
 const faces = (JSON.parse(readFileSync(join(import.meta.dirname, "../../spec/vectors/scope.json"), "utf8")) as { faces: { face: string; valid: boolean; reason?: string }[] }).faces;
 
 describe("the code of a face", () => {

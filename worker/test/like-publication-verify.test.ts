@@ -29,7 +29,7 @@ before(async () => {
   await worker.setVerifier("stand-in");
   const picture = await darkPicture();
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
-  for (const code of FACES) assert.equal((await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, ["animals"], picture)).listed, true, code);
+  for (const code of FACES) assert.equal((await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null }, ["animals"], picture)).listed, true, code);
 });
 after(() => worker.close());
 

@@ -277,7 +277,7 @@ const ROW = ["black-bear", "glass-white"];
   const [dark, light] = [await darkPicture(), await lightPicture()];
   for (const f of FACES) {
     const { categories, light: isLight, ...fields } = f;
-    const listing = await worker.faces.list({ ...fields, licence: "repository", political: false }, categories, isLight ? light : dark);
+    const listing = await worker.faces.list({ ...fields, licence: "repository", political: false, author: "official", series: null }, categories, isLight ? light : dark);
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
   if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");

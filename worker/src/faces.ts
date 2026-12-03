@@ -38,7 +38,7 @@ import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, isCode, isServerCategory, isWords, listLine, unusedCode, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isAuthor, isCode, isSeriesCode, isServerCategory, isWords, listLine, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
@@ -59,11 +59,13 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   sha256: string;
   licence: string;
   political: number;
+  author: string | null;
+  series: string | null;
   listed_at: string;
   unlisted_at: string | null;
 }
 
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, author: r.author, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -89,6 +91,8 @@ const TABLES = [
      listed_at   TEXT NOT NULL,
      unlisted_at TEXT
    ) WITHOUT ROWID`,
+  // The series (#919): a row's author never changes; its name may.
+  `CREATE TABLE IF NOT EXISTS series (code TEXT PRIMARY KEY, author TEXT NOT NULL, name TEXT NOT NULL) WITHOUT ROWID`,
   // The settings beside it.
   `CREATE TABLE IF NOT EXISTS categories (code TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS category_faces (category TEXT NOT NULL, face TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (category, face)) WITHOUT ROWID`,
@@ -103,6 +107,10 @@ export class Faces extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     for (const table of TABLES) ctx.storage.sql.exec(table);
+    // An object made before authors were written down (#919) has faces without the two columns: those faces have neither.
+    for (const column of ["author", "series"]) {
+      if (ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
+    }
   }
 
   /** The data bucket the public file is in: the test build's is one whose writes it can make fail. */
@@ -136,7 +144,8 @@ export class Faces extends DurableObject<Env> {
       .map((c) => ({ code: c.code, name: c.name, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
-    return { faces, categories, row, defaultFace: set[0]?.face ?? null };
+    const series = sql.exec<Series & Record<string, SqlStorageValue>>("SELECT code, author, name FROM series ORDER BY code").toArray().map((r) => ({ code: r.code, author: r.author, name: r.name }));
+    return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
   }
 
   /**
@@ -170,9 +179,15 @@ export class Faces extends DurableObject<Env> {
     return unusedCode((code) => this.#face(code) !== null);
   }
 
-  /** What keeps a face of this code from being listed in `categories` before its picture is looked at, or null: the answer `add` would give for them now. */
-  mayAdd(code: string, categories: readonly string[]): ListRefusal | null {
+  #series(code: string): Series | null {
+    const rows = this.#sql.exec<Series & Record<string, SqlStorageValue>>("SELECT code, author, name FROM series WHERE code = ?", code).toArray();
+    return rows.length === 0 ? null : { code: rows[0]!.code, author: rows[0]!.author, name: rows[0]!.name };
+  }
+
+  /** What keeps a face of this code, by `author`, from being listed in `series` and `categories` before its picture is looked at, or null: the answer `add` would give for them now. A face goes into a series of its own author only. */
+  mayAdd(code: string, author: string, series: string | null, categories: readonly string[]): ListRefusal | null {
     if (this.#face(code) !== null) return "code_taken";
+    if (series !== null && this.#series(series)?.author !== author) return "series";
     if (categories.length === 0 || new Set(categories).size !== categories.length) return "categories";
     const there = new Set(this.now().categories.map((c) => c.code));
     return categories.every((c) => there.has(c)) ? null : "categories";
@@ -185,20 +200,20 @@ export class Faces extends DurableObject<Env> {
    */
   add(fields: FaceFields, sha256: string, categories: readonly string[]): Promise<Listing> {
     return this.#one(async () => {
-      const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, categories);
+      const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.author as string, fields.series, categories);
       if (wrong !== null) return { listed: false, why: wrong };
       const time = thisSecond();
-      const { code, name, credit, creditUrl, ink, shade, licence, political } = fields;
-      const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, sha256, listedAt: time, unlistedAt: null };
+      const { code, name, credit, creditUrl, ink, shade, licence, political, author, series } = fields;
+      const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, author, series, sha256, listedAt: time, unlistedAt: null };
       // A line of this code that is in the file although its face is not in the list (written while the object could not
       // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
       // the file never lists one code with two faces.
       const inFile = await this.#inFile(code);
       if (inFile === "not_read") return { listed: false, why: "not_written" };
-      if (inFile !== null && JSON.stringify({ ...inFile, listedAt: "", unlistedAt: null }) !== JSON.stringify({ ...face, listedAt: "" })) return { listed: false, why: "code_taken" };
+      if (inFile !== null && !sameFace(inFile, face)) return { listed: false, why: "code_taken" };
       if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
       this.ctx.storage.transactionSync(() => {
-        this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, time);
+        this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, author, series, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, author, series, time);
         for (const category of categories) this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM category_faces WHERE category = ?))", category, code, category);
       });
       console.log(JSON.stringify({ event: "face_listed", code }));
@@ -232,6 +247,50 @@ export class Faces extends DurableObject<Env> {
       console.log(JSON.stringify({ event: "face_listed", code, again: true }));
       return "done";
     });
+  }
+
+  /**
+   * Makes a series of `author`'s with this name, under a code the server
+   * makes: its line, then its row. Naming one that is there again
+   * (`nameSeries`) is the same line with the new name.
+   */
+  makeSeries(author: string, name: string): Promise<SeriesMade> {
+    return this.#one(async () => {
+      if (!isAuthor(author)) return { made: false, why: "author" };
+      if (!isWords(name, SERIES_NAME_MOST)) return { made: false, why: "name" };
+      // A line of a code that is in the file although its series is not here (written while the object could not tell) holds the code.
+      const inFile = await this.#seriesInFile();
+      if (inFile === "not_read") return { made: false, why: "not_written" };
+      const code = unusedCode((c) => this.#series(c) !== null || inFile.some((s) => s.code === c), generatedSeriesCode);
+      if (!(await this.#line({ time: thisSecond(), action: "series", code, author, name }))) return { made: false, why: "not_written" };
+      this.#sql.exec("INSERT INTO series (code, author, name) VALUES (?, ?, ?)", code, author, name);
+      console.log(JSON.stringify({ event: "series_made", code }));
+      return { made: true, series: { code, author, name } };
+    });
+  }
+
+  /** Gives the series `code` another name: its line, then its row. Whose it is does not change, nor any face. */
+  nameSeries(code: string, name: string): Promise<SeriesMade> {
+    return this.#one(async () => {
+      const series = this.#series(code);
+      if (series === null) return { made: false, why: "unknown" };
+      if (!isWords(name, SERIES_NAME_MOST)) return { made: false, why: "name" };
+      if (series.name === name) return { made: true, series };
+      if (!(await this.#line({ time: thisSecond(), action: "series", code, author: series.author, name }))) return { made: false, why: "not_written" };
+      this.#sql.exec("UPDATE series SET name = ? WHERE code = ?", name, code);
+      console.log(JSON.stringify({ event: "series_named", code }));
+      return { made: true, series: { ...series, name } };
+    });
+  }
+
+  async #seriesInFile(): Promise<Series[] | "not_read"> {
+    try {
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      return file === null ? [] : seriesOfLines(await inTime(file.text()));
+    } catch (e) {
+      console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
+      return "not_read";
+    }
   }
 
   /** The face the public file's lines come to for `code`, null for none, or `not_read` when the file cannot be read. */
@@ -348,7 +407,7 @@ export async function listFace(env: Env, fields: TypedFields, categories: readon
   const wrong = wrongField(typed);
   if (wrong !== null) return { listed: false, why: wrong };
   const face = typed as FaceFields;
-  const early = await faces.mayAdd(face.code, categories);
+  const early = await faces.mayAdd(face.code, face.author as string, face.series, categories);
   if (early !== null) return { listed: false, why: early };
   if (file.length > FACE_MOST_BYTES) return { listed: false, why: "too_large" };
   let picture: Pixels;

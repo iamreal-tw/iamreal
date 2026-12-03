@@ -26,7 +26,7 @@ const APP = "https://test-app.iamreal.tw";
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/series", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state"];
@@ -121,6 +121,7 @@ const BODIES: Readonly<Record<string, string>> = {
   // Another category than FACE's, so that FACE stays in one whatever these do.
   "POST /admin/face-settings/category": "code=extra&name=%E5%85%B6%E4%BB%96&position=9&faces=",
   "POST /admin/face-settings/category/remove": "code=extra",
+  "POST /admin/face-settings/series": "code=&name=%E7%B3%BB%E5%88%97",
   "POST /admin/face-settings/row": `faces=${FACE}`,
   "POST /admin/face-settings/default": "face=",
 };
@@ -156,7 +157,7 @@ async function readyFaces(route: string): Promise<void> {
   let now = await worker.faces.now();
   if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
   if (!now.faces.some((f) => f.code === FACE)) {
-    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, [CATEGORY], (await picturesOf()).dark);
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
     assert.ok(listing.listed, JSON.stringify(listing));
     now = await worker.faces.now();
   }
@@ -183,7 +184,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "GET /admin/faces": 200, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/row": 303, "POST /admin/face-settings/default": 303 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "GET /admin/faces": 200, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/row": 303, "POST /admin/face-settings/default": 303 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -720,7 +721,7 @@ describe("the page of faces", () => {
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes" }, (await picturesOf()).light)).status, 303);
     assert.ok((await facePage()).includes("墨色的字 · 不加漸層"));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, sha256: "", listedAt: "", unlistedAt: null });
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, author: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));

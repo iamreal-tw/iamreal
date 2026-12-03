@@ -13,7 +13,7 @@ import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "../src/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import type { FaceFields, FacesNow, Listing, Relisting, Setting } from "../src/face-list.ts";
+import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "../test-build/card-door.ts";
@@ -210,6 +210,10 @@ export interface TestWorker {
     setDefault(code: string | null): Promise<Setting>;
     unlist(code: string): Promise<Relisting>;
     relist(code: string): Promise<Relisting>;
+    /** Makes a series of `author`'s (src/faces.ts, `makeSeries`). */
+    makeSeries(author: string, name: string): Promise<SeriesMade>;
+    /** Names the series `code` again (`nameSeries`). */
+    nameSeries(code: string, name: string): Promise<SeriesMade>;
     /** From now on the card of this scoped ID chose this face, or with null none: what #725 is to let a card holder do. */
     choose(scopedId: string, code: string | null): Promise<void>;
     /** From now on every call to the object is turned away as overloaded, or, with false, none is. */
@@ -929,6 +933,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         setDefault: (code) => setting({ default: code }),
         unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
         relist: (code) => door<Relisting>("/relist", { method: "POST", body: code }),
+        makeSeries: (author, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ author, name }) }),
+        nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {
           const res = await send("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
           if (res.status !== 204) throw new Error(`choosing a face: HTTP ${res.status}`);
