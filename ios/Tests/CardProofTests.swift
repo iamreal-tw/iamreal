@@ -1335,7 +1335,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(countsSent.contains { $0["reason"] == "pin_maybe_received" })
     }
 
-    /// The card accepted the PIN and left, and the panel of the next tap was closed: the field is open again. A PIN typed there takes
+    /// The card accepted the PIN and left, and the panel of the next tap was closed: 感應卡片 is there again, with the field. A PIN typed there takes
     /// the place of the one the card accepted, and nothing is known of it: when the card leaves while it goes to it, it is dropped and typed again.
     func testAPINTypedAfterTheOneTheCardAcceptedIsNotSentAgainByItself() async throws {
         try await onTheLastDay()
