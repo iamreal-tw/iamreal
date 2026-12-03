@@ -325,8 +325,11 @@ export function replyError(r: Reply): CardError {
     if (minor === CKR_PIN_LOCKED) return new CardError("card_locked");
     // 0x80000001 and 0x80000002: wrong PIN, one or two tries left
     // (written as -2147483647, -2147483646 or as 0xFFFFFFFF8000000N).
-    const triesLeft = minor === 0x80000001 || minor === 0x80000002 || (typeof minorRaw === "number" && minorRaw >= 2 ** 63);
-    if (minor === CKR_PIN_INCORRECT || minor === CKR_PIN_LEN_RANGE || triesLeft) return new CardError("pin_incorrect");
+    const left = minor === 0x80000001 ? 1 : minor === 0x80000002 ? 2 : null;
+    if (left !== null) return new CardError("pin_incorrect", "", left);
+    // A 64-bit value JSON could not carry exactly: which of the two it was is lost.
+    const inexact = typeof minorRaw === "number" && minorRaw >= 2 ** 63;
+    if (minor === CKR_PIN_INCORRECT || minor === CKR_PIN_LEN_RANGE || inexact) return new CardError("pin_incorrect");
   }
   const parts = [major === null ? "no_code" : hex(major)];
   if (minor !== null && minor !== 0) parts.push(hex(minor));

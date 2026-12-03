@@ -49,7 +49,7 @@ export function preparePage(): Document {
 <section class="situation"><h3>瀏覽器擋下了內政部元件的視窗</h3>
 <p>請按網址列右邊的「已封鎖彈出式視窗」，選「一律允許」這個網站，再按一次。</p></section>
 <section class="situation"><h3>卡片被鎖住、忘了 PIN 碼</h3>
-<p>PIN 碼連續輸入錯誤三次，卡片會被鎖住。請到<a href="${MOICA_SITE}">內政部憑證管理中心的網站</a>解鎖或重設 PIN 碼。我們不知道你的 PIN 碼，也沒辦法替你解鎖。</p></section>
+<p>PIN 碼累計輸入錯誤三次，卡片會被鎖住。請到<a href="${MOICA_SITE}">內政部憑證管理中心的網站</a>解鎖或重設 PIN 碼。我們不知道你的 PIN 碼，也沒辦法替你解鎖。</p></section>
 <section class="situation"><h3>沒有讀卡機</h3>
 <p>可以改用手機：下載「島民證明」app，用手機感應卡片，不需要讀卡機和元件。</p></section>
 </section>`;

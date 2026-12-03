@@ -21,10 +21,13 @@ export class CardError extends Error {
   readonly code: CardErrorCode;
   /** A short code for the screen ("讀卡時發生錯誤（代碼 X）"): letters, digits, `_`. Never a PIN or a certificate. */
   readonly detail: string;
-  constructor(code: CardErrorCode, detail = "") {
+  /** With `pin_incorrect`: the wrong PINs the card still takes before it locks, as its reader reported them; null if it did not say. */
+  readonly triesLeft: number | null;
+  constructor(code: CardErrorCode, detail = "", triesLeft: number | null = null) {
     super(detail ? `${code}: ${detail}` : code);
     this.code = code;
     this.detail = detail;
+    this.triesLeft = triesLeft;
   }
 }
 

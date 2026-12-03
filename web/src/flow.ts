@@ -108,8 +108,11 @@ import { bytesOfBigint, equalBytes, wipe } from "iamreal-protocol/bytes.ts";
  * nothing else of it.
  */
 export type Stop =
-  /** `detail` is the short code the screen shows with `card_error` (CardError.detail). */
-  | { code: "card"; card: CardErrorCode; detail?: string }
+  /**
+   * `detail` is the short code the screen shows with `card_error` (CardError.detail). `triesLeft`, with `pin_incorrect`: the
+   * wrong PINs the card still takes before it locks, when its reader said (CardError.triesLeft).
+   */
+  | { code: "card"; card: CardErrorCode; detail?: string; triesLeft?: number }
   /** `notAfter` (expired) and `notBefore` (not_yet_valid) are Taiwan dates, YYYY-MM-DD. */
   | { code: "certificate"; problem: CertificateProblem; notAfter?: string; notBefore?: string }
   | { code: "revocation"; problem: RevocationProblem }
@@ -917,9 +920,11 @@ export class CardProofFlow {
       signed = await this.deps.card.sign(this.scopeBytes, pin);
     } catch (e) {
       this.live();
-      // A wrong PIN or a blocked window does not end the flow: the screen asks
-      // again. Nothing is kept, the PIN included.
-      if (e instanceof CardError && (e.code === "pin_incorrect" || e.code === "popup_blocked")) this.again(cardStop(e));
+      // A blocked window does not end the flow: nothing reached the card, and the
+      // screen asks again. Nothing is kept, the PIN included.
+      if (e instanceof CardError && e.code === "popup_blocked") this.again(cardStop(e));
+      // A wrong PIN ends it, like any other answer of the card (#951): the card is
+      // read again, and its name seen again, before another PIN goes to it.
       this.fail(cardStop(e));
     }
     this.live(signed.signature, signed.certificate);
@@ -1415,7 +1420,7 @@ function toStop(e: unknown): Stop {
 
 function cardStop(e: unknown): Stop {
   if (!(e instanceof CardError)) return { code: "card", card: "card_error" };
-  return { code: "card", card: e.code, ...(e.detail && { detail: e.detail }) };
+  return { code: "card", card: e.code, ...(e.detail && { detail: e.detail }), ...(e.triesLeft !== null && { triesLeft: e.triesLeft }) };
 }
 
 /** A certificate's time, YYMMDDHHMMSS (UTC), as its Taiwan date. */

@@ -48,14 +48,6 @@ export interface ProofLogSettings {
    */
   readonly dailyLimit: number;
   /**
-   * The most likes of one card face the back end keeps of one card with one
-   * date, the date of their challenges (docs/api/likes.md, `daily_limit`;
-   * ADR-0042). The production log's is PRODUCTION_LIKE_DAILY_LIMIT; a test
-   * log's is the setting `TEST_LIKE_DAILY_LIMIT`, as `dailyLimit` has
-   * `TEST_DAILY_LIMIT`.
-   */
-  readonly likeDailyLimit: number;
-  /**
    * The maintainer stopped taking card proofs by the setting
    * (`CARD_PROOFS_PAUSED`, ADR-0033; README.md, "停止和恢復收過卡"), which
    * stops them as the admin's switch does (api.ts, `cardProofsPaused`;
@@ -110,16 +102,7 @@ export const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: 
  */
 export const PRODUCTION_DAILY_LIMIT = 3;
 
-/**
- * The most likes of one card face the production log's back end keeps of
- * one card with one date: one (#747, 定了的, 10). The back end's policy, not
- * a rule of the like log (ADR-0042): a like that is in the like log counts
- * by spec/like.md alone. Written here and nowhere else, as
- * PRODUCTION_DAILY_LIMIT is.
- */
-export const PRODUCTION_LIKE_DAILY_LIMIT = 1;
-
-/** The most `TEST_DAILY_LIMIT` may be: a card's records on one date are read together by its page (README.md, "設定檔"). `TEST_LIKE_DAILY_LIMIT` has the same bound, for the two settings to be written alike. */
+/** The most `TEST_DAILY_LIMIT` may be: a card's records on one date are read together by its page (README.md, "設定檔"). */
 export const MOST_TEST_DAILY_LIMIT = 100;
 
 /**
@@ -158,11 +141,8 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   // The production log's is not a setting, and this one is not read for it.
   const perDay: unknown = (env as { TEST_DAILY_LIMIT?: unknown }).TEST_DAILY_LIMIT;
   if (kind === "test" && (typeof perDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(perDay) || Number(perDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_DAILY_LIMIT is not a number of 1 to 100");
-  // The same of the likes of one card face of one card with one date.
-  const likesPerDay: unknown = (env as { TEST_LIKE_DAILY_LIMIT?: unknown }).TEST_LIKE_DAILY_LIMIT;
-  if (kind === "test" && (typeof likesPerDay !== "string" || !/^[1-9][0-9]{0,2}$/.test(likesPerDay) || Number(likesPerDay) > MOST_TEST_DAILY_LIMIT)) throw new Error("TEST_LIKE_DAILY_LIMIT is not a number of 1 to 100");
   // A secret, in no file: set but not a key is a mistake made setting it, and nothing answers rather than give permits of the
   // other kind unnoticed (face-permits.ts). The key itself is not kept here: the proof log's object reads it, and nothing else does.
   facePermitKeyOf(env);
-  return { likeDailyLimit: kind === "test" ? Number(likesPerDay) : PRODUCTION_LIKE_DAILY_LIMIT, rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
+  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
 }

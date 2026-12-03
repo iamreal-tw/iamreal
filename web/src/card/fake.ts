@@ -14,6 +14,8 @@ export interface FakeCardOptions {
   pin: string;
   /** Wrong PINs before the card locks (3, like the copy says). */
   triesLeft?: number;
+  /** A reader that does not say how many tries are left after a wrong PIN. */
+  silentTries?: boolean;
   /** Simulates an empty reader. */
   noCard?: boolean;
   /** Simulates a computer with no reader. */
@@ -49,7 +51,8 @@ export class FakeCard implements Card {
     if (this.tries <= 0) throw new CardError("card_locked");
     if (pin !== this.opts.pin) {
       this.tries--;
-      throw new CardError(this.tries <= 0 ? "card_locked" : "pin_incorrect");
+      if (this.tries <= 0) throw new CardError("card_locked");
+      throw new CardError("pin_incorrect", "", this.opts.silentTries ? null : this.tries);
     }
     this.tries = this.opts.triesLeft ?? 3;
     if (message.length !== 31) throw new CardError("card_error", "the card signs 31 bytes");
