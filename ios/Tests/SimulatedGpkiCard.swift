@@ -19,6 +19,16 @@ final class SimulatedGpkiCard: APDUTransport {
         var longKeys = false
         /// The card leaves when the command with this INS comes: it is not answered.
         var leavesAt: UInt8?
+        /// Which command of that INS it leaves at: the first by default.
+        var leavesAtCount = 1
+        /// What the card answers to the PIN's command, in place of looking at the PIN.
+        var pinAnswer: UInt16?
+        /// The card refuses every command in the secure channel (6988).
+        var refusesChannel = false
+        /// The card answers the signing commands with no data, and each read with 128 bytes (the card of the vectors' `sign_two`); otherwise the second signing command answers with the first 128.
+        var signatureByReads = false
+        /// What the card answers to the first signing command after it has signed once, in place of signing: a card that wants the PIN again.
+        var secondSigningAnswer: UInt16?
     }
 
     struct Left: Error {}
@@ -36,7 +46,12 @@ final class SimulatedGpkiCard: APDUTransport {
     private(set) var commands: [UInt8] = []
     /// How many VERIFY commands reached the card: how many times a PIN was sent.
     private(set) var pinsReceived = 0
-    private(set) var triesLeft = 3
+    private(set) var triesLeft: Int
+    /// How many signatures the card made.
+    private(set) var signaturesMade = 0
+    /// Each command the card took in the channel, as it read it: its number in the session, CLA without the channel's bit, INS, P1, P2, and the data in hex.
+    private(set) var plain: [String] = []
+    private var leavesAtSeen = 0
 
     private enum Selected { case none, application, manager, domain, directory, file(UInt16) }
     private var selected = Selected.none
@@ -48,7 +63,8 @@ final class SimulatedGpkiCard: APDUTransport {
     private var block: [UInt8] = []
     private var signature: [UInt8] = []
 
-    init(pin: String = "123456", quirks: Quirks = Quirks()) throws {
+    init(pin: String = "123456", triesLeft: Int = 3, quirks: Quirks = Quirks()) throws {
+        self.triesLeft = triesLeft
         self.pin = Array(pin.utf8)
         self.quirks = quirks
         let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048]
@@ -87,7 +103,10 @@ final class SimulatedGpkiCard: APDUTransport {
         }
         let le = apdu.count == 5 ? (apdu[4] == 0 ? 256 : Int(apdu[4])) : (apdu.count > 5 + data.count ? Int(apdu[5 + data.count]) : 0)
         commands.append(ins)
-        if ins == quirks.leavesAt { throw Left() }
+        if ins == quirks.leavesAt {
+            leavesAtSeen += 1
+            if leavesAtSeen == quirks.leavesAtCount { throw Left() }
+        }
 
         if cla & 0x04 != 0 && !(cla == 0x84 && ins == 0x82) {
             return try secure(cla: cla, ins: ins, p1: p1, p2: p2, body: data)
@@ -175,6 +194,8 @@ final class SimulatedGpkiCard: APDUTransport {
             }
             data = Array(padded.dropLast())
         }
+        if quirks.refusesChannel { return ([], 0x6988) }
+        plain.append(Self.plainForm(counter: Int(s.counter), cla: Int(cla & ~0x04), ins: Int(ins), p1: Int(p1), p2: Int(p2), data: data.map { String(format: "%02x", $0) }.joined()))
         s.mcv = mac
         s.counter += 1
         session = s
@@ -182,6 +203,7 @@ final class SimulatedGpkiCard: APDUTransport {
         switch ins {
         case 0x20:
             pinsReceived += 1
+            if let answer = quirks.pinAnswer { return ([], answer) }
             guard triesLeft > 0 else { return ([], 0x6983) }
             if data == pin + [UInt8](repeating: 0xff, count: 10 - pin.count) {
                 triesLeft = 3
@@ -195,6 +217,7 @@ final class SimulatedGpkiCard: APDUTransport {
         case 0xea:
             guard verified else { return ([], 0x6982) }
             guard p2 == Self.signingKeyRef else { return ([], 0x6a88) }
+            if let answer = quirks.secondSigningAnswer, signaturesMade == 1 { return ([], answer) }
             if p1 == 0x82 {
                 block = data
                 return ([], 0x9000)
@@ -204,6 +227,8 @@ final class SimulatedGpkiCard: APDUTransport {
                   let made = SecKeyCreateSignature(privateKey, .rsaSignatureRaw, Data(block) as CFData, nil)
             else { return ([], 0x6a80) }
             signature = Array(made as Data)
+            signaturesMade += 1
+            if quirks.signatureByReads { return ([], 0x9000) }
             let first = Array(signature[0..<128])
             signature.removeFirst(128)
             return (first, 0x9000)
@@ -215,6 +240,11 @@ final class SimulatedGpkiCard: APDUTransport {
         default:
             return ([], 0x6d00)
         }
+    }
+
+    /// One command as `plain` lists it; `data` in hex.
+    static func plainForm(counter: Int, cla: Int, ins: Int, p1: Int, p2: Int, data: String) -> String {
+        String(format: "%d %02x %02x %02x %02x ", counter, cla, ins, p1, p2) + data
     }
 
     // DER ----------------------------------------------------------------------------
