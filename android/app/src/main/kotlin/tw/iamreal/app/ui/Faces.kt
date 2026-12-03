@@ -118,7 +118,7 @@ private fun InterimCard(thumbnail: ImageBitmap, place: CardPlace, modifier: Modi
  * of faces and 看全部, 下一步. A face pressed is the one chosen (Model.pickFace); 下一步 waits until the server has it (Model.facesNext).
  */
 @Composable
-internal fun YourProof(m: Model, app: Copy, outside: Outside) {
+internal fun YourProof(m: Model, outside: Outside) {
     val s = shown(m, m.faces ?: return)
     val v = yourProofView(m.copy, s)
     val d = m.done ?: return
@@ -156,7 +156,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
  * it (Model.useFace). [top] stands above it on the home screen.
  */
 @Composable
-internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable () -> Unit = {}) {
+internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
     val s = shown(m, m.faces ?: return)
     val v = facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
     var open by remember { mutableIntStateOf(0) }

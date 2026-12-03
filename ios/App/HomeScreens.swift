@@ -152,15 +152,6 @@ extension Screens {
         return Screen(step: .home, blocks: blocks, top: share, beside: shareOther, warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
     }
 
-    /// What sharing the kept island proof posts, to the platform's composer
-    /// and to the share sheet alike (card-proof.md, 分享到 Threads): the
-    /// sentence, with the card's ordinal written as the card's page writes
-    /// it, or without a number when the server's answer had none; and on the
-    /// line under it the card's page with the version of its link preview
-    /// (`?v=`): an address that changes whenever anything drawn on the card
-    /// does, so that a platform which keeps previews by address shows the
-    /// card as it is now (spec/records-response.md). Only this link carries
-    /// it: the one for the profiles is the card's page.
     /// The card the server draws, in words for VoiceOver: all the card
     /// writes, as the alt text of its link preview has it (card-proof.md,
     /// 你的島民證明和卡面; #923). The words on the card's picture need only
@@ -172,6 +163,15 @@ extension Screens {
         return ordinal.map { copy("done.card_told", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.card_told_unnumbered", values)
     }
 
+    /// What sharing the kept island proof posts, to the platform's composer
+    /// and to the share sheet alike (card-proof.md, 分享到 Threads): the
+    /// sentence, with the card's ordinal written as the card's page writes
+    /// it, or without a number when the server's answer had none; and on the
+    /// line under it the card's page with the version of its link preview
+    /// (`?v=`): an address that changes whenever anything drawn on the card
+    /// does, so that a platform which keeps previews by address shows the
+    /// card as it is now (spec/records-response.md). Only this link carries
+    /// it: the one for the profiles is the card's page.
     func shared(_ kept: KeptProof, page: URL) -> String? {
         guard let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
