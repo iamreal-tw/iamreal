@@ -20,6 +20,7 @@
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
 import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
+import { visibleStrings, visibleText } from "../visible-text.ts";
 
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
 export const STATES = ["new", "pending", "wontfix", "done"] as const;
@@ -71,20 +72,22 @@ function marksOf(meta: Record<string, string> | undefined): Marks | null {
   return { state: meta.state, issues: issues.map(Number), replied: meta.replied === "yes" };
 }
 
-/** A feedback as the list shows it: its name and its marks. */
+/** A feedback as a listing of the bucket tells it: its name, its marks and how many screenshots it has. */
 export interface Listed {
   readonly name: string;
   readonly marks: Marks;
+  readonly screenshots: number;
 }
 
 /**
- * Every feedback in the bucket, oldest first, with its marks, from listings
- * of the prefix alone. A state object whose marks are not in their form
+ * Every feedback in the bucket, oldest first, with its marks and how many
+ * screenshots it has, from listings of the prefix alone. A state object whose marks are not in their form
  * counts as none: the feedback shows as new, which a maintainer sees.
  */
 export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
   const names = new Set<string>();
   const marks = new Map<string, Marks>();
+  const screenshots = new Map<string, number>();
   for (let cursor: string | undefined; ; ) {
     const page = await bucket.list({ prefix: FEEDBACK_PREFIX, include: ["customMetadata"], ...(cursor !== undefined && { cursor }) });
     for (const o of page.objects) {
@@ -94,12 +97,12 @@ export async function listFeedback(bucket: R2Bucket): Promise<Listed[]> {
       else if (k.own === "state.json") {
         const m = marksOf(o.customMetadata);
         if (m !== null) marks.set(k.name, m);
-      }
+      } else if (SCREENSHOT_OBJECT.test(k.own)) screenshots.set(k.name, (screenshots.get(k.name) ?? 0) + 1);
     }
     if (!page.truncated) break;
     cursor = page.cursor;
   }
-  return [...names].sort().map((name) => ({ name, marks: marks.get(name) ?? UNMARKED }));
+  return [...names].sort().map((name) => ({ name, marks: marks.get(name) ?? UNMARKED, screenshots: screenshots.get(name) ?? 0 }));
 }
 
 /**
@@ -165,16 +168,25 @@ export async function readScreenshot(bucket: R2Bucket, name: string, n: number):
   return null;
 }
 
-/** The text of a feedback's object, read as feedback.ts writes it; anything else is shown as nothing but its text. */
+/**
+ * The text of a feedback's object, read as feedback.ts writes it; anything else is shown as nothing but its text. With only the
+ * characters that can be seen, as feedback.ts keeps it now: one kept before it did is not written again, and is read the same.
+ */
 function readStored(text: string, name: string): Omit<Stored, "marks" | "screenshots"> {
   try {
-    const v = JSON.parse(text) as Record<string, unknown>;
+    const v = JSON.parse(text, visibleStrings) as Record<string, unknown>;
     const device: Record<string, string> = {};
     if (typeof v.device === "object" && v.device !== null) for (const [k, d] of Object.entries(v.device)) if (typeof d === "string") device[k] = d;
-    return { received: typeof v.received === "string" ? v.received : receivedOf(name), message: typeof v.message === "string" ? v.message : text, email: typeof v.email === "string" ? v.email : null, device };
+    return { received: typeof v.received === "string" ? v.received : receivedOf(name), message: typeof v.message === "string" ? v.message : visibleText(text), email: typeof v.email === "string" ? v.email : null, device };
   } catch {
-    return { received: receivedOf(name), message: text, email: null, device: {} };
+    return { received: receivedOf(name), message: visibleText(text), email: null, device: {} };
   }
+}
+
+/** The marks of the feedback of `name`, as its state object says them. */
+async function marksNow(bucket: R2Bucket, name: string): Promise<Marks> {
+  const state = await bucket.head(stateKeyOf(name));
+  return (state !== null && marksOf(state.customMetadata)) || UNMARKED;
 }
 
 /** The feedback of `name` with its marks, or null if it is not there (deleted, or never was). */
@@ -182,17 +194,28 @@ export async function readFeedbackOf(bucket: R2Bucket, name: string): Promise<St
   const object = await bucket.get(feedbackKeyOf(name));
   if (object === null) return null;
   const stored = readStored(await object.text(), name);
-  const [state, screenshots] = await Promise.all([bucket.head(stateKeyOf(name)), screenshotsOf(bucket, name)]);
-  return { ...stored, marks: (state !== null && marksOf(state.customMetadata)) || UNMARKED, screenshots };
+  const [marks, screenshots] = await Promise.all([marksNow(bucket, name), screenshotsOf(bucket, name)]);
+  return { ...stored, marks, screenshots };
 }
 
-/** The first `chars` characters of a feedback's text, for the list; null if it is not there. */
-export async function openingOf(bucket: R2Bucket, name: string, chars: number): Promise<string | null> {
+/** What a row of the list shows of what a feedback holds. */
+export interface Glance {
+  /** The first characters of its text. */
+  readonly opening: string;
+  /** The client it was sent from, if it says one. */
+  readonly client: string | undefined;
+  /** Whether an email was left; the address is on the feedback's own page. */
+  readonly email: boolean;
+}
+
+/** A feedback's `Glance`, the first `chars` characters of its text; null if it is not there. */
+export async function glanceOf(bucket: R2Bucket, name: string, chars: number): Promise<Glance | null> {
   const object = await bucket.get(feedbackKeyOf(name));
   if (object === null) return null;
-  const message = readStored(await object.text(), name).message.replace(/\s+/g, " ").trim();
+  const f = readStored(await object.text(), name);
+  const message = f.message.replace(/\s+/g, " ").trim();
   const cut = [...message];
-  return cut.length > chars ? `${cut.slice(0, chars).join("")}…` : message;
+  return { opening: cut.length > chars ? `${cut.slice(0, chars).join("")}…` : message, client: f.device.client, email: f.email !== null };
 }
 
 /**
@@ -208,6 +231,9 @@ export async function markFeedback(bucket: R2Bucket, name: string, marks: Marks)
   });
   return true;
 }
+
+/** Marks the feedback of `name` as `state`, its issues and whether it was replied to as they are. False if it is not there, and nothing is written. */
+export const setState = async (bucket: R2Bucket, name: string, state: State): Promise<boolean> => markFeedback(bucket, name, { ...(await marksNow(bucket, name)), state });
 
 /** Every key under `prefix`. */
 async function keysUnder(bucket: R2Bucket, prefix: string): Promise<string[]> {

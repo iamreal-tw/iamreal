@@ -139,6 +139,16 @@ const app = (key: string, values: Record<string, string | number> = {}): string 
   return s;
 };
 
+/**
+ * What a screen reader is told of the card of `account` (done.card_told, #923): the sentence, the card's ordinal and the day
+ * it was signed, whichever those two are.
+ */
+const cardTold = (account: string): RegExp => {
+  const sentence = say("done.card_told", { platform: "Threads", account, ordinal: "\u0000", date: "\u0001" });
+  const escaped = sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped.replace("\u0000", "[0-9,]+").replace("\u0001", "[0-9]{4}-[0-9]{2}-[0-9]{2}")}$`);
+};
+
 /** The day `weeks` weeks after `date` (YYYY-MM-DD). */
 const weeksAfter = (date: string, weeks: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -2079,12 +2089,12 @@ const cardRequests = (): number => (asked.get("POST /api/v1/card-page") ?? 0) + 
 async function homeWithProof(o: { shortId: string; account: string; shared: string; port: number }): Promise<void> {
   console.log("\nthe home screen with the island proof kept");
   await atHome("the home screen, after 我放好了", 10_000);
-  const told = app("home.card_told", { account: o.account });
+  const told = cardTold(o.account);
   {
     shot("home-kept");
     await designShot("app-home-kept-phone.png");
     const card = find((n) => n.id === "home-card", "the card of the home screen");
-    check(card.description === told, `the home screen's card reads as the card's sentence: ${card.description}`);
+    check(told.test(card.description), `the home screen's card reads as the card's sentence, its ordinal and its day: ${card.description}`);
     const s = wholeScreen();
     shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
     check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
@@ -2150,7 +2160,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     emulator.shell(`am force-stop ${APP}`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await atHome("the app opened again without a network", 20_000);
-    check(find((n) => n.id === "home-card", "the card, offline").description === told, "the app opened again without a network shows the island proof kept");
+    check(told.test(find((n) => n.id === "home-card", "the card, offline").description), "the app opened again without a network shows the island proof kept");
     await sleep(2_000);
   } finally {
     emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
@@ -2550,7 +2560,7 @@ async function updateWithoutAccount(account: string): Promise<void> {
   await waitText(CONFIRM, "step 5, a first account", 10_000);
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(find((n) => n.id === "home-card", "the card of the home screen").description === app("home.card_told", { account }), `取消: the phone still keeps the island proof of ${account}`);
+  check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `取消: the phone still keeps the island proof of ${account}`);
 }
 
 /** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
@@ -2815,13 +2825,43 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
-  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
-  // shorter, can be above the screen.
+  // Scrolled until the button is the first of the home screen still in sight: what is said in its place is shorter, and was above
+  // the screen (#929). The screen goes back to where all of it is.
   toTop();
-  press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
+  {
+    const bar = visible().find((n) => n.text === app("settings.open"))!.bottom;
+    const button = find((n) => n.text === app("notification.snooze"), "一週後再提醒我 on the home screen");
+    emulator.scrollBy(button.top - bar - 40);
+    const nodes = visible();
+    const now = nodes.find((n) => n.text === app("notification.snooze"));
+    check(now !== undefined && !nodes.some((n) => n.text === app("from_notification.note") && n.top > bar), "scrolled: 一週後再提醒我 is still on the screen, the beginning of the note is not");
+    const events = emulator.tapListening(now!);
+    check(events.split("\n").some((e) => e.includes("TYPE_ANNOUNCEMENT") && e.includes(snoozed)), "一週後再提醒我 pressed: a screen reader is told when the reminder comes");
+  }
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
+  await sleep(1_000);
+  shot("from-notification-snoozed");
+  /** How high the sentence is drawn on the screen: less than it is, were a part of it above the screen. */
+  const said = (): number => {
+    const n = visible().find((n) => n.text === snoozed);
+    return n === undefined ? 0 : n.bottom - n.top;
+  };
+  const scrolled = said();
   check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on the home screen: the reminder is 7 days on (${storedDay()})`);
+  // Opened as the notification opens it, and not scrolled: what is under the header stays where it is.
+  {
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity -f 0x34000000 --ez tw.iamreal.app.FROM_REMINDER true`);
+    const button = await waitText(app("notification.snooze"), "the note again", 10_000);
+    const boxTop = (): number | undefined => visible().find((n) => n.id === "from-reminder")?.top;
+    const before = boxTop();
+    emulator.tap(button);
+    await waitText(snoozed, "the home screen, not scrolled, after 一週後再提醒我", 10_000);
+    await sleep(1_000);
+    check(before !== undefined && boxTop() === before, `一週後再提醒我 pressed on a screen not scrolled: it does not move (${before}, ${boxTop()})`);
+    const whole = said();
+    check(scrolled > 0 && scrolled === whole, `一週後再提醒我 pressed on a screen scrolled down: the whole sentence is on it (${scrolled} of ${whole} pixels of its height)`);
+  }
 
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
   check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
@@ -2985,7 +3025,7 @@ try {
     date: tomorrow,
   });
   await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
-  check((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description === app("home.card_told", { account: HANDLE.alice }), "the phone keeps the island proof of the card from now on");
+  check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
   check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
 
   // 改成別的帳號 of the settings, its six screens: @alice gives way to @bob.
@@ -3024,7 +3064,7 @@ try {
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob });
   press(say("hang.later"));
   await atHome("the home screen, after 之後再放", 10_000);
-  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && n.description === app("home.card_told", { account: HANDLE.bob })), 20_000);
+  const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await updateWithoutAccount(HANDLE.bob);
 

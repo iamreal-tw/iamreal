@@ -377,6 +377,8 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(kept.checked, "上次用自然人憑證簽署：12 天前")
         XCTAssertFalse(kept.stale)
         XCTAssertEqual(kept.card.action, .openProof)
+        // VoiceOver is told all the card writes: the sentence, the ordinal and the day (#923).
+        XCTAssertEqual(kept.card.spoken, "島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 128 張。2026-11-06 簽署。")
         XCTAssertEqual(screen.top?.label, "分享到 Threads")
         XCTAssertEqual(screen.top?.action, .shareOn("threads"))
         XCTAssertEqual(screen.beside?.action, .share)

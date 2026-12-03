@@ -18,16 +18,14 @@ import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
-import { layout } from "./pages.ts";
+import { type Frame, layout } from "./frame.ts";
+import { taiwanTimeWithZone } from "./time.ts";
 
 /** What each licence is called. */
-const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款" };
+const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
-
-/** `2026-12-02T03:04:05Z` as `2026-12-02 03:04 UTC`. */
-const shortTime = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
@@ -94,7 +92,7 @@ function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Ht
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${isDefault ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
-<p class="due">${shortTime(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${shortTime(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
+<p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 <form class="delete" method="post" action="/admin/faces/${face.code}/${listed ? "unlist" : "relist"}"><p><button type="submit">${listed ? "下架" : "重新上架"}</button></p></form>
 </div>
 </li>`;
@@ -104,12 +102,12 @@ function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Ht
  * The page of faces (`GET /admin/faces`): the list, the form that lists a
  * face, and the settings beside the list.
  */
-export function facesPage(host: string, now: FacesNow): string {
+export function facesPage(frame: Frame, now: FacesNow): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
-  const radio = (name: string, value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required> ${label}</label>`;
+  const radio = (name: string, value: string, label: string, chosen = false): Html => html`<label><input type="radio" name="${name}" value="${value}" required${chosen ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "卡面",
-    host,
+    frame,
     html`<div class="head">
 <h1>卡面</h1>
 <p class="due">上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。上架之後，圖、名稱、署名都不能改：要改就上架一張新的，把舊的下架。</p>
@@ -123,7 +121,7 @@ ${now.faces.map((f) => faceItem(f, f.code === now.defaultFace, now.series))}
 </ul>`}
 <p class="due">下架之後，選了它的島民證明顯示預設的卡面；重新上架就回到它。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
 </section>
-<section class="panel">
+<section class="panel" id="arrange">
 <h2>分類</h2>
 ${now.categories.map(
   (c) => html`<form method="post" action="/admin/face-settings/category">
@@ -181,7 +179,7 @@ ${now.series.map(
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
 <fieldset><legend>字後面的漸層（只有白色字的卡面會加）</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
-<fieldset><legend>授權</legend><div class="choices">${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
+<fieldset><legend>授權（上架後不能改；島民證明提供的卡面用第一種）</legend><div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"], true)}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
 <label class="field"><span>系列（島民證明提供的；上架後不能改）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}">${s.name}</option>`)}</select></label>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>

@@ -16,7 +16,7 @@ export interface AdminRoute {
   readonly path: string;
   /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
-  /** Who may ask it: the AI may not delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
+  /** Who may ask it: the AI may not see a screenshot or delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
   readonly who: readonly Who[];
   /** What it answers, in a few words. */
   readonly what: string;
@@ -24,19 +24,21 @@ export interface AdminRoute {
 
 /** Every route of the admin. */
 export const ADMIN_ROUTES = [
-  { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the list (303)" },
-  { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
+  { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the overview (303)" },
+  { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the overview: how many feedback are new, the links to the studio's review pages, whether card proofs are taken, and the feedback that is new or pending; with `?show=` or `?after=`, which the list had here before, and to the AI, to the list (303)" },
   { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: "the admin's style sheet" },
-  { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks and the button that deletes it; to the AI, as JSON, its screenshots by their paths" },
-  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer", "ai"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as" },
-  { method: "POST", path: "/admin/feedback/{name}/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to its page, to the AI 200 and its marks as JSON" },
+  { method: "GET", path: "/admin/feedback", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
+  { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks, the ones before and after it in `?show=` (a filter of the list, or overview; open with none) and the button that deletes it; to the AI, as JSON, how many screenshots it has" },
+  { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as; the maintainer's only: words can be hidden in a picture from who looks at it, and a model reads them" },
+  { method: "POST", path: "/admin/feedback/{name}/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback: `state` (new, pending, wontfix, done), `issues`, `replied` (yes, or none); 303 to the next feedback of `show` (a filter of the list, or overview), or back there when there is none, to the AI 200 and its marks as JSON" },
   { method: "POST", path: "/admin/feedback/{name}/delete", changes: true, who: ["maintainer"], what: "deletes one feedback early, with its marks: `confirm` must be yes; 303 to the list" },
+  { method: "POST", path: "/admin/feedback/state", changes: true, who: ["maintainer", "ai"], what: "marks one feedback or several, 50 at most, and changes nothing but their state: `name` (one or more), `state` (new, pending, wontfix, done); those that are not there are skipped; 303 to where it was sent from (`show`: a filter of the list, or overview; `after`), which says how many were marked and how many are not there, to the AI 200 and the names of each as JSON" },
   { method: "GET", path: "/admin/card-proofs", changes: false, who: ["maintainer"], what: "the switch that stops taking card proofs: the admin's and the setting CARD_PROOFS_PAUSED, and the form that turns the admin's; the maintainer's only, as turning it is (ADR-0041)" },
   { method: "POST", path: "/admin/card-proofs/pause", changes: true, who: ["maintainer"], what: "stops taking card proofs, with `reason`, a line of the public file first (src/card-proofs-switch.ts); 303 to the switch's page" },
   { method: "POST", path: "/admin/card-proofs/resume", changes: true, who: ["maintainer"], what: "takes card proofs again, with `reason`, a line of the public file first; 303 to the switch's page" },
   { method: "GET", path: "/admin/faces", changes: false, who: ["maintainer"], what: "the list of faces (src/faces.ts): every face that was listed, the form that lists one, and the settings beside the list; the maintainer's only, as everything about the faces is" },
   { method: "GET", path: "/admin/faces/{code}/picture", changes: false, who: ["maintainer"], what: "the picture of one face, the copy the pages show: `image/png`" },
-  { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "lists a face (`multipart/form-data`): `picture`, `code` (empty for one the server makes), `name`, `credit`, `credit_url`, `ink` (light, dark), `shade` (yes, no), `licence` (repository, face-terms), `political` (yes, no), `category` (one or more); checked, the picture stored in the data bucket, a line of the public list file first; 303 to the list, or a page that says which check it did not pass" },
+  { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "lists a face (`multipart/form-data`): `picture`, `code` (empty for one the server makes), `name`, `credit`, `credit_url`, `ink` (light, dark), `shade` (yes, no), `licence` (iamreal-only, repository, face-terms), `political` (yes, no), `series` (a series' code, or empty for none), `category` (one or more); checked, the picture stored in the data bucket, a line of the public list file first; 303 to the list, or a page that says which check it did not pass" },
   { method: "POST", path: "/admin/faces/{code}/unlist", changes: true, who: ["maintainer"], what: "unlists a face, a line of the public list file first; 303 to the list" },
   { method: "POST", path: "/admin/faces/{code}/relist", changes: true, who: ["maintainer"], what: "lists again a face that was unlisted, as it was, a line of the public list file first; 303 to the list" },
   { method: "POST", path: "/admin/face-settings/category", changes: true, who: ["maintainer"], what: "makes or changes a category: `code`, `name`, `position`, `faces` (codes in order, separated by spaces); 303 to the list" },

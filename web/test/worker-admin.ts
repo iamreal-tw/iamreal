@@ -11,10 +11,11 @@
 // reason typed and 停止收過卡 pressed, then 恢復收過卡, at a phone's width;
 // the API says it stopped, and the public file has the two lines.
 //
-// Before that, the list and the feedback's page at a desktop's width and at
-// a phone's (#645): neither scrolls sideways, and each is saved as a
-// screenshot (test-output/worker-admin/screens/). What they show is made up
-// here, a few feedback in each state.
+// Before that, every page of the admin at a desktop's width and at a phone's
+// (#645, #931): none scrolls sideways (the sidebar, a row above the page at
+// the phone's, may on its own), and each is saved as a screenshot
+// (test-output/worker-admin/screens/). What they show is made up here, a few
+// feedback in each state and two faces.
 //
 //   node --experimental-strip-types test/worker-admin.ts   (part of pnpm test:worker)
 //
@@ -30,6 +31,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
@@ -134,8 +136,9 @@ try {
     [await drawnScreen(390, 844), await drawnScreen(390, 844)],
   );
   await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面，例如 @alice 後面再接二十幾個字的名稱。", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
-  await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" });
-  await mark(await send(hours(30), { message: "測試", client: "web" }), "state=wontfix");
+  const spam = [await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" })];
+  spam.push(await send(hours(30), { message: "測試", client: "web" }));
+  await mark(spam[1]!, "state=wontfix");
   await mark(await send(hours(50), { message: "掛上去那一步的示範影片在 Safari 上不會動，換 Chrome 就可以。", email: "alice@example.com", client: "web", browser: "safari", browser_version: "18.1", os: "macos", os_version: "15.1" }), "state=done&issues=640, 641&replied=yes");
   // Ten days on: each says how many days are left until it is deleted.
   clock = hours(10 * 24);
@@ -164,23 +167,95 @@ try {
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
+  must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
+  const series = await worker.faces.makeSeries("official", "範例的系列");
+  if (!series.made) throw new Error(`the series is not made: ${series.why}`);
+  for (const [code, name, ink, picture] of [["dark", "範例的卡面一", "light", await darkPicture()], ["light", "範例的卡面二", "dark", await lightPicture()]] as const) {
+    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", political: false, designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
+    must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
+  }
+  await worker.faces.unlist("light");
+
+  /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
+  const PAGES: readonly (readonly [string, string, string | null, string])[] = [
+    ["/admin/", "總覽", "總覽", "overview"],
+    ["/admin/feedback?show=all", "回饋", "回饋", "list"],
+    [feedbackPath, "收到的回饋", "回饋", "feedback"],
+    ["/admin/faces", "卡面", "卡面", "faces"],
+    ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
+    ["/admin/nothing", "找不到", null, "not-found"],
+  ];
+  /** Opens a page at a width, checks it is there, under its item, and does not scroll sideways, and saves its screenshot. */
+  const look = async (w: number, which: string, one: (typeof PAGES)[number]): Promise<void> => {
+    await width(w);
+    await page.goto(`${ORIGIN}${one[0]}`);
+    await lookHere(which, one);
+  };
+  /** The same, of the page that is open. */
+  const lookHere = async (which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
+    must((await page.text("h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
+    const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstChild.textContent.trim() ?? null`);
+    check(current === item, `${which}: ${path} is under ${item ?? "no item"}`, String(current));
+    check((await sideways()) === 0, `${which}: ${path} does not scroll sideways`, String(await sideways()));
+    await page.eval(`Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); })).then(() => 0)`);
+    await shot(`${file}-${which}.png`);
+  };
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    for (const one of PAGES) {
+      await look(w, which, one);
+      if (one[3] === "list") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 5, `${which}: the list has a row for each feedback`, await page.text("main"));
+      // The buttons of a row are as large as a finger needs on a phone, and the link beside them has room for the text.
+      if (one[3] === "list" || one[3] === "overview") {
+        const least = await page.eval<{ button: number; text: number }>(`({
+          button: Math.min(...[...document.querySelectorAll(".mark button, .tick")].map((b) => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))),
+          text: Math.min(...[...document.querySelectorAll("ol.rows .facts")].map((f) => f.getBoundingClientRect().width)),
+        })`);
+        check(least.button >= (w === PHONE ? 44 : 34) && least.text >= 200, `${which}: ${one[0]} has rows that can be pressed and read`, JSON.stringify(least));
+      }
+      if (one[3] === "overview") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 3, `${which}: the overview has a row for each that is new or pending`, await page.text("main"));
+      if (one[3] === "feedback") {
+        const pictures = await page.eval<number[]>(`[...document.querySelectorAll(".screenshots img")].map((i) => (i.complete ? i.naturalWidth : 0))`);
+        check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
+      }
+    }
+  }
+
+  // What was refused is a page as well: 刪除 sent without the box ticked, the browser's own check of it taken away.
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
-    await page.goto(`${ORIGIN}/admin/?show=all`);
-    must((await page.text("h1")) === "回饋", `${which}: the list opens`, await page.text("body"));
-    check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 5, `${which}: the list has a row for each feedback`, await page.text("main"));
-    check((await sideways()) === 0, `${which}: the list does not scroll sideways`, String(await sideways()));
-    await shot(`list-${which}.png`);
     await page.goto(`${ORIGIN}${feedbackPath}`);
-    must((await page.text("h1")).endsWith("收到的回饋"), `${which}: the page of the feedback opens`, await page.text("body"));
-    const pictures = await page.eval<number[]>(`[...document.querySelectorAll(".screenshots img")].map((i) => (i.complete ? i.naturalWidth : 0))`);
-    check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
-    check((await sideways()) === 0, `${which}: the page of the feedback does not scroll sideways`, String(await sideways()));
-    await shot(`feedback-${which}.png`);
+    await page.eval(`document.querySelector('input[name="confirm"]').required = false`);
+    await loads(page, () => page.clickButton("刪除"));
+    await lookHere(which, [`${feedbackPath}/delete`, "沒有存下", "回饋", "refused"]);
   }
+
+  // The name is selected whole by one click, with no script.
+  await page.goto(`${ORIGIN}${feedbackPath}`);
+  await page.click("code.name");
+  const selected = await page.eval<string>("getSelection().toString()");
+  check(selected === name, "a click on the name selects all of it", selected);
+
+  // On the list at a phone's width: two ticked and marked 不處理, then one marked with its own button, each back to the list it was on.
+  await width(PHONE);
+  await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+  const ofName = (n: string): string => `ol.rows input[type="checkbox"][value="${n}"]`;
+  await page.click(ofName(spam[0]!));
+  await page.click(ofName(spam[1]!));
+  await shot("list-ticked-phone.png");
+  await loads(page, () => page.clickButton("把勾選的標成不處理"));
+  must((await page.text(".said")) === "2 份標成「不處理」。", "two are ticked and marked, and the list says so", await page.text("body"));
+  check((await page.eval<string>("location.search")).startsWith("?show=all&"), "the filter is the one it was", await page.eval<string>("location.href"));
+  await shot("list-marked-phone.png");
+  await page.eval(`document.querySelector('form.mark:has(input[value="${spam[0]}"]) button[value="pending"]').scrollIntoView({ block: "center" })`);
+  await loads(page, () => page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`));
+  must((await page.text(".said")) === "1 份標成「待處理」。", "one is marked with its own button", await page.text("body"));
+  const states = await Promise.all(spam.map(async (n) => ((await worker.connectionLog()).find((o) => o.key.endsWith(`/${n}/state.json`))?.entry as { state?: string } | undefined)?.state));
+  check(JSON.stringify(states) === JSON.stringify(["pending", "wontfix"]), "the bucket holds the states", JSON.stringify(states));
 
   // 存下, at a phone's width: pending, two issues, replied.
   await width(PHONE);
+  await page.goto(`${ORIGIN}${feedbackPath}`);
   await page.click('input[name="state"][value="pending"]');
   await page.eval(`document.querySelector('input[name="issues"]').value = ""`);
   await page.type('input[name="issues"]', "34, #12");
@@ -190,7 +265,9 @@ try {
   const post = browser.requests.slice(requestsBefore).find((r) => r.method === "POST");
   check(post?.url === `${ORIGIN}${feedbackPath}/state`, "存下 sends the form to the admin", JSON.stringify(post));
   const back = await page.eval<string>("location.href");
-  must(back === `${ORIGIN}${feedbackPath}`, "after 存下 the page of the feedback is back", `${back}: ${await page.text("body")}`);
+  must(back.startsWith(`${ORIGIN}/admin/feedback/`) && back !== `${ORIGIN}${feedbackPath}`, "after 存下 the next feedback is there", `${back}: ${await page.text("body")}`);
+  await loads(page, () => page.click('.steps a.step'));
+  must((await page.eval<string>("location.href")) === `${ORIGIN}${feedbackPath}`, "上一則 leads back to it", await page.eval<string>("location.href"));
   const shown = await page.eval<{ state: string | null; issues: string; replied: boolean }>(`({
     state: document.querySelector('input[name="state"]:checked')?.value ?? null,
     issues: document.querySelector('input[name="issues"]').value,
@@ -204,26 +281,29 @@ try {
   await page.click('input[name="confirm"]');
   await loads(page, () => page.clickButton("刪除"));
   const afterDelete = await page.eval<string>("location.href");
-  must(afterDelete === `${ORIGIN}/admin/`, "after 刪除 the list is back", `${afterDelete}: ${await page.text("body")}`);
+  must(afterDelete === `${ORIGIN}/admin/feedback`, "after 刪除 the list is back", `${afterDelete}: ${await page.text("body")}`);
   check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
   const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
   check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
 
-  // The switch that stops taking card proofs: at both widths, then 停止收過卡 and 恢復收過卡 at a phone's.
-  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
-    await width(w);
-    await page.goto(`${ORIGIN}/admin/card-proofs`);
-    must((await page.text("h1")) === "現在照常收過卡", `${which}: the page of the switch opens`, await page.text("body"));
-    check((await sideways()) === 0, `${which}: the page of the switch does not scroll sideways`, String(await sideways()));
-    await shot(`card-proofs-${which}.png`);
-  }
+  // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
+  await page.goto(`${ORIGIN}/admin/card-proofs`);
   const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
   for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
     await page.type('input[name="reason"]', reason);
     await loads(page, () => page.clickButton(button));
     const at = await page.eval<string>("location.href");
     must(at === `${ORIGIN}/admin/card-proofs` && (await page.text("h1")) === after, `after ${button} the page of the switch says ${after}`, `${at}: ${await page.text("body")}`);
-    if (button === "停止收過卡") await shot("card-proofs-paused-phone.png");
+    if (button === "停止收過卡") {
+      for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+        await look(w, which, ["/admin/", "總覽", "總覽", "overview-paused"]);
+        check((await page.text(".tiles .stopped")).includes(reason), `${which}: the overview says why`, await page.text(".tiles"));
+        // The item that says it is in sight on a phone too, without scrolling the row.
+        const right = await page.eval<number>(`document.querySelector('.side a[href="/admin/card-proofs"]').getBoundingClientRect().right - document.documentElement.clientWidth`);
+        check(right <= 0, `${which}: the sidebar's 過卡 is in sight`, `${right} px beyond the window`);
+        await look(w, which, ["/admin/card-proofs", after, "過卡", "card-proofs-paused"]);
+      }
+    }
     check((await paused()) === (button === "停止收過卡"), `after ${button} config says paused is ${button === "停止收過卡"}`);
   }
   const file = (await worker.files()).find((f) => f.key === "card-proof-pauses.jsonl");

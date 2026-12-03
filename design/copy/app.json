@@ -33,8 +33,7 @@
     "remind_off": "沒開",
     "remind_ask": "三個月後提醒你更新島民證明？",
     "remind_no": "不用",
-    "refresh": "重新整理",
-    "card_told": "有人用一張自然人憑證，表示 Threads 的 {account} 是台灣人"
+    "refresh": "重新整理"
   },
   "nfc": {
     "usage": "感應自然人憑證，讀取卡片上的憑證、讓卡片簽章。"
@@ -116,7 +115,7 @@
     "email_note": "需要進一步討論或回信時，請填寫 Email。不填也可以送出。",
     "screenshots": "截圖（選填）",
     "pick": "選擇截圖",
-    "screenshots_note": "最多三張，PNG 或 JPEG。我們處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意的話請先自行打上馬賽克。",
+    "screenshots_note": "最多三張，PNG 或 JPEG。截圖中的個資，介意的話請先自行打上馬賽克。",
     "making": "處理中",
     "screenshot": "截圖 {number}",
     "remove": "移除",

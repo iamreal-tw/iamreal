@@ -1,8 +1,10 @@
-// The admin's pages (ADR-0041, "管理後台"): the list of feedback, one
-// feedback with the form of its marks, and the page of the switch that stops
-// taking card proofs; the page of faces is faces-page.ts. They are
+// The admin's pages (ADR-0041, "管理後台"): the overview, the list of
+// feedback, one feedback with the form of its marks, the page of the switch
+// that stops taking card proofs, and the page that says what was not found
+// or not done; the page of faces is faces-page.ts, and the frame they are
+// all in is frame.ts. They are
 // the maintainers' pages, not the public's, so their words are written here
-// and not in design/copy/, as the maintainers' page of counts
+// (the states and the filters in views.ts) and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
 //
 // Every field of a feedback came from a stranger: each is put in with
@@ -16,26 +18,17 @@
 //
 // How they look is the style sheet's (style.ts); the markup only names the
 // parts. A row of the list is one link, so it has the feedback's issues as
-// text, not as links of their own.
+// text, not as links of their own. The times are in Taiwan (time.ts).
+import type { Client } from "iamreal-protocol/counts.ts";
 import { type Html, html } from "../pages/html.ts";
 import { PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
-import { type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
+import { type CardProofs, type Frame, layout, reviewAddress } from "./frame.ts";
+import { type Glance, type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
+import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
+import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress } from "./views.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** What each state is called (ADR-0041, "處理狀態"). */
-export const STATE_NAMES: Readonly<Record<State, string>> = { new: "新的", pending: "待處理", wontfix: "不處理", done: "處理完" };
-
-/** The filters of the list, by the value of `?show=`: which states each shows. The first, DEFAULT_FILTER, is the one with no `?show=`. */
-export const FILTERS: readonly { readonly show: string; readonly name: string; readonly states: readonly State[] }[] = [
-  { show: "open", name: "新的和待處理", states: ["new", "pending"] },
-  ...STATES.map((s) => ({ show: s, name: STATE_NAMES[s], states: [s] })),
-  { show: "all", name: "全部", states: STATES },
-];
-
-/** The filter of the list with no `?show=`: 新的和待處理 (ADR-0041). */
-export const DEFAULT_FILTER = FILTERS[0]!;
 
 /** What the device's fields are called, in spec/counts.md's order (feedback.ts, DEVICE_FIELDS); an app's build number is written with its version (deviceValue). */
 const DEVICE_FIELD_NAMES: readonly (readonly [string, string])[] = [
@@ -54,13 +47,10 @@ function deviceValue(device: Stored["device"], field: string): string | undefine
   return `${device.app_version ?? ""}（${device.app_build}）`;
 }
 
-/** `2026-11-29T03:04:05Z` as `2026-11-29 03:04 UTC`. */
-const shortTime = (received: string): string => `${received.slice(0, 10)} ${received.slice(11, 16)} UTC`;
-
-/** When the lifecycle rule deletes a feedback received at `received`, and how many days are left until then at `now` (0 on the day). */
-export function deletion(received: string, now: Date): { day: string; daysLeft: number } {
+/** When the lifecycle rule deletes a feedback received at `received`, in milliseconds since the epoch, and how many days are left until then at `now` (0 on the day). */
+export function deletion(received: string, now: Date): { at: number; daysLeft: number } {
   const at = Date.parse(received) + FEEDBACK_KEPT_DAYS * DAY_MS;
-  return { day: new Date(at).toISOString().slice(0, 10), daysLeft: Math.max(0, Math.ceil((at - now.getTime()) / DAY_MS)) };
+  return { at, daysLeft: Math.max(0, Math.ceil((at - now.getTime()) / DAY_MS)) };
 }
 
 /** How long until it is deleted: 今天, or 還有 N 天. */
@@ -68,76 +58,142 @@ const untilText = (daysLeft: number): string => (daysLeft === 0 ? "今天" : `�
 
 /** An issue as a link to it, on the page of one feedback. */
 const issueLink = (n: number): Html => html`<a href="https://github.com/iamreal-tw/iamreal/issues/${n}">#${n}</a>`;
-/** An issue as text, in a row of the list, which is a link itself. */
-const issueText = (n: number): Html => html`#${n}`;
 
-/** The marks of a feedback in one line: its state as a label, its issues each as `issue` writes it, whether it was replied to. */
-const marksLine = (m: Marks, issue: (n: number) => Html): Html =>
-  html`<span class="state state-${m.state}">${STATE_NAMES[m.state]}</span>${m.issues.length > 0 ? html` · issue ${m.issues.map(issue)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
+/** A state as a label. */
+const stateLabel = (s: State): Html => html`<span class="state state-${s}">${STATE_NAMES[s]}</span>`;
+
+/** The marks of a feedback in one line, on its own page: its state as a label, its issues as links, whether it was replied to. */
+const marksLine = (m: Marks): Html => html`${stateLabel(m.state)}${m.issues.length > 0 ? html` · issue ${m.issues.map(issueLink)}` : html``}${m.replied ? html` · 已回覆` : html``}`;
+
+/** What each client is called in a row of the list; one that is none of these is written as it is. */
+const CLIENT_NAMES: ReadonlyMap<string, string> = new Map(Object.entries({ web: "網頁", android: "Android", ios: "iOS" } satisfies Record<Client, string>));
+
+/** One feedback of the list, with what its row shows of what it holds (null if it was deleted meanwhile). */
+export interface ListItem extends Listed {
+  readonly glance: Glance | null;
+}
+
+/** What was just marked from a list or the overview: how many as `state`, and how many were not there. */
+export interface Marked {
+  readonly state: State;
+  readonly marked: number;
+  readonly missing: number;
+}
+
+/** The line that says what was just marked; nothing for nothing. */
+const markedLine = (m: Marked | null): Html =>
+  m === null ? html`` : html`<p class="said" role="status">${m.marked} 份標成「${STATE_NAMES[m.state]}」${m.missing > 0 ? `，${m.missing} 份找不到` : ""}。</p>`;
+
+/** The states a row's buttons mark it as. */
+const ROW_STATES = ["wontfix", "pending", "done"] as const satisfies readonly State[];
+
+/** What a form that marks from a list sends of where it is, so that it is led back there. */
+const whereFields = (view: View, after: string | null): Html => html`<input type="hidden" name="show" value="${view.show}">${after === null ? html`` : html`<input type="hidden" name="after" value="${after}">`}`;
 
 /**
- * The designers' studio of each admin's site (ADR-0043, "審核頁"): where its
- * review pages are, on the studio's own domain and behind an Access
- * application of their own. The admin only links there: the back end asks
- * the studio for nothing, and reads nothing of it.
+ * Feedback as the list and the overview show them, a row each in the order
+ * of `items`; nothing for none. Beside each row is a form of its own with
+ * the buttons that mark it; in the list each has a box too, which belongs to
+ * the form of `tickedForm`, outside the rows, since a form holds no form.
  */
-const STUDIO_OF: Readonly<Record<string, string>> = { "admin.iamreal.tw": "studio.iamreal.tw", "test-admin.iamreal.tw": "test-studio.iamreal.tw" };
-
-/** A page of the admin: the bar at its top, with the links to the pages that are not the list of feedback and to the studio's review pages, and `body`. */
-export function layout(title: string, host: string, body: Html): string {
-  // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
-  const reviewStudioHost = STUDIO_OF[host];
-  const review = reviewStudioHost === undefined ? html`` : html` <a href="https://${reviewStudioHost}/admin/" rel="noreferrer">設計師後台的審核頁</a>`;
-  return html`<!doctype html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${title} · ${host}</title>
-<link rel="stylesheet" href="/admin/admin.css">
-</head>
-<body>
-<header class="bar"><div class="bar-in"><a href="/admin/">管理後台</a> <span class="host">${host}</span> <a class="side" href="/admin/faces">卡面</a> <a href="/admin/card-proofs">停止收過卡</a>${review}</div></header>
-<main>
-${body}
-</main>
-</body>
-</html>
-`.text;
-}
-
-/** One feedback of the list: its name, its marks, and the opening of its text (null if it was deleted meanwhile). */
-export interface ListItem extends Listed {
-  readonly opening: string | null;
-}
-
-/** The list (`GET /admin/`): the feedback of one filter, a page of them, oldest first, and the address of the next page if there is one. */
-export function listPage(host: string, filter: (typeof FILTERS)[number], total: number, items: readonly ListItem[], next: string | null, now: Date): string {
-  const filters = FILTERS.map((f) => (f.show === filter.show ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="/admin/${f === DEFAULT_FILTER ? "" : `?show=${f.show}`}">${f.name}</a>`));
-  const rows = items.map((item) => {
-    const received = receivedOf(item.name);
-    const opening = item.opening === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${item.opening}</span>`;
-    return html`<li><a class="row" href="/admin/feedback/${item.name}">
-<span class="when">${shortTime(received)}</span><span class="sep"> · </span><span class="marks">${marksLine(item.marks, issueText)}</span><span class="sep"> · </span><span class="until">${untilText(deletion(received, now).daysLeft)}刪除</span>
-${opening}
-</a></li>`;
+function feedbackRows(view: View, after: string | null, items: readonly ListItem[], now: Date): Html {
+  if (items.length === 0) return html``;
+  const rows = items.map(({ name, marks, screenshots, glance }) => {
+    const received = receivedOf(name);
+    const facts = [
+      taiwanTime(received),
+      ...(glance?.client !== undefined ? [CLIENT_NAMES.get(glance.client) ?? glance.client] : []),
+      ...(screenshots > 0 ? [`截圖 ${screenshots} 張`] : []),
+      ...(glance?.email === true ? ["有留 email"] : []),
+      ...(marks.issues.length > 0 ? [`issue ${marks.issues.map((n) => `#${n}`).join(" ")}`] : []),
+      ...(marks.replied ? ["已回覆"] : []),
+      `${untilText(deletion(received, now).daysLeft)}刪除`,
+    ];
+    const box = view === OVERVIEW ? html`` : html`<label class="tick"><input type="checkbox" form="ticked" name="name" value="${name}"><span class="unseen">勾選 ${taiwanTime(received)} 收到的這一份</span></label>\n`;
+    const buttons = ROW_STATES.map((s) => html`<button type="submit" name="state" value="${s}"${marks.state === s ? html` disabled` : html``}>${STATE_NAMES[s]}</button>`);
+    return html`<li>${box}<a class="row" href="${feedbackAddress(name, view)}">
+${stateLabel(marks.state)}
+${glance === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${glance.opening}</span>`}
+<span class="facts">${facts.join(" · ")}</span>
+</a>
+<form class="mark" method="post" action="/admin/feedback/state">${whereFields(view, after)}<input type="hidden" name="name" value="${name}">${buttons}</form></li>`;
   });
+  return html`<ol class="rows">
+${rows}
+</ol>`;
+}
+
+/** The button that marks every feedback ticked in the list as 不處理. */
+const tickedForm = (view: View, after: string | null): Html =>
+  html`<form id="ticked" method="post" action="/admin/feedback/state">${whereFields(view, after)}<button type="submit" name="state" value="wontfix">把勾選的標成不處理</button></form>`;
+
+/** What the overview shows: how many feedback are new and how many are open, the first of the open ones, and the switches that stop taking card proofs. */
+export interface Overview {
+  /** How many are new or pending, more than `items` when there are more than one page of them; null if they could not be read. */
+  readonly open: number | null;
+  readonly items: readonly ListItem[];
+  readonly switches: Switches;
+  readonly marked: Marked | null;
+}
+
+/** The overview (`GET /admin/`, #931, "總覽"): four boxes that say how things are now, and the feedback that is new, then the pending, the newest of each first. */
+export function overviewPage(frame: Frame, o: Overview, now: Date): string {
+  const review = reviewAddress(frame.host);
+  const tile = (href: string | null, name: string, says: string, more: readonly Html[] = [], stopped = false): Html => {
+    const what = html`<span class="what">${name}</span> <strong>${says}</strong>${more.map((m) => html` <span class="why">${m}</span>`)}`;
+    return html`<li>${href === null ? html`<div>${what}</div>` : html`<a${stopped ? html` class="stopped"` : html``} href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}>${what}</a>`}</li>`;
+  };
+  const toReview = (name: string): Html => tile(review, name, review === null ? "沒有審核頁" : "到審核頁看");
+  return layout(
+    "總覽",
+    frame,
+    html`<h1>總覽</h1>
+<ul class="tiles">
+${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
+${toReview("待審的作品")}
+${toReview("待核准的註冊")}
+${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
+</ul>
+<h2>新的和待處理的回饋</h2>
+${markedLine(o.marked)}
+<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，「新的」在前，「待處理」在後；各自最近收到的在前。時間是台灣時間。`}</p>
+${feedbackRows(OVERVIEW, null, o.items, now)}
+${o.open !== null && o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
+  );
+}
+
+/** A page of the list. */
+export interface ListShown {
+  readonly filter: View;
+  /** How many the filter has, on every page of it. */
+  readonly total: number;
+  readonly items: readonly ListItem[];
+  /** The name the page starts after, null for the first. */
+  readonly after: string | null;
+  /** The address of the next page, null for none. */
+  readonly next: string | null;
+  readonly marked: Marked | null;
+}
+
+/** The list (`GET /admin/feedback`): the feedback of one filter, a page of them, oldest first. */
+export function listPage(frame: Frame, { filter, total, items, after, next, marked }: ListShown, now: Date): string {
+  const filters = FILTERS.map((f) => (f === filter ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="${viewAddress(f)}">${f.name}</a>`));
   return layout(
     "回饋",
-    host,
+    frame,
     html`<h1>回饋</h1>
-<nav class="filters">${filters}</nav>
-<p class="count">${filter.name}：${total} 份，舊的在前。</p>
-${items.length > 0 ? html`<ol class="rows">
-${rows}
-</ol>` : html``}
+<nav class="filters" aria-label="篩選">${filters}</nav>
+${markedLine(marked)}
+<p class="count">${filter.name}：${total} 份，舊的在前。時間是台灣時間。</p>
+${items.length > 0 ? tickedForm(filter, after) : html``}
+${feedbackRows(filter, after, items, now)}
 ${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : html``}`,
   );
 }
 
-/** One feedback (`GET /admin/feedback/<name>`): what it holds, the form of its marks, and the button that deletes it early. */
-export function feedbackPage(host: string, name: string, f: Stored, now: Date): string {
+/** One feedback (`GET /admin/feedback/<name>`), opened from `view`: what it holds, the form of its marks, the ones before and after it there, and the button that deletes it early. */
+export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, now: Date): string {
+  const step = (to: string | null, says: string): Html => (to === null ? html`` : html`<a class="step" href="${feedbackAddress(to, view)}">${says}</a>`);
   const d = deletion(f.received, now);
   const device = DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
     const value = deviceValue(f.device, field);
@@ -150,12 +206,13 @@ export function feedbackPage(host: string, name: string, f: Stored, now: Date): 
   const states = STATES.map((s) => html`<label><input type="radio" name="state" value="${s}"${f.marks.state === s ? html` checked` : html``}> ${STATE_NAMES[s]}</label>`);
   return layout(
     "一份回饋",
-    host,
-    html`<p><a class="back" href="/admin/">回到清單</a></p>
+    frame,
+    html`<nav class="steps" aria-label="其他的回饋"><a class="back" href="${viewAddress(view)}">回到${view === OVERVIEW ? "總覽" : `「${view.name}」`}</a>${step(around.before, "上一則")}${step(around.after, "下一則")}</nav>
 <div class="head">
-<h1>${shortTime(f.received)} 收到的回饋</h1>
-<p class="marks">${marksLine(f.marks, issueLink)}</p>
-<p class="due">${d.day} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+<h1>${taiwanTimeWithZone(f.received)} 收到的回饋</h1>
+<p class="marks">${marksLine(f.marks)}</p>
+<p class="due">${taiwanDate(d.at)} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
+<p class="due">名稱（點一下全選，複製給電腦上的 AI）：<code class="name">${name}</code></p>
 </div>
 <div class="one">
 <div>
@@ -181,7 +238,7 @@ ${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : htm
 <aside>
 <section class="panel">
 <h2>處理狀態</h2>
-<form method="post" action="/admin/feedback/${name}/state">
+<form method="post" action="/admin/feedback/${name}/state"><input type="hidden" name="show" value="${view.show}">
 <fieldset><legend>狀態</legend>
 <div class="choices">
 ${states}
@@ -190,6 +247,7 @@ ${states}
 <label class="field"><span>issue 編號（用逗號或空白隔開，可以不只一個）</span><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label>
 <label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
 <p><button type="submit">存下</button></p>
+<p class="due">${around.after !== null ? "存下之後到下一則。" : `沒有下一則，存下之後回到${view === OVERVIEW ? "總覽" : "清單"}。`}</p>
 </form>
 </section>
 <section class="panel delete">
@@ -205,17 +263,48 @@ ${states}
 }
 
 /** A page that says what went wrong with what was sent, with the way back. */
-export function problemPage(host: string, problem: string, back: string): string {
-  return layout("沒有存下", host, html`<h1>沒有存下</h1>
+export function problemPage(frame: Frame, problem: string, back: string): string {
+  return layout("沒有存下", frame, html`<h1>沒有存下</h1>
 <p>${problem}</p>
 <p><a class="back" href="${back}">回上一頁</a></p>`);
 }
 
-/** What the page of the switch shows: the admin's switch, and the setting CARD_PROOFS_PAUSED as it is. */
+/** What a maintainer is told instead of a page of its own: that there is nothing at the address, that another site sent the request, or that the Worker failed. */
+const NO_PAGE = {
+  404: ["找不到", "沒有這個網址，或它指的回饋、卡面已經不在了。"],
+  403: ["沒有執行", "這個請求不是從管理後台自己的頁面送來的，什麼都沒有改。"],
+  500: ["出錯了", "後端出錯。剛剛如果按了按鈕，先看有沒有改成，再決定要不要重做。"],
+} as const;
+
+/** The page of a status that has no page of its own (NO_PAGE). */
+export function noPage(frame: Frame, status: keyof typeof NO_PAGE): string {
+  const [title, says] = NO_PAGE[status];
+  return layout(title, frame, html`<h1>${title}</h1>
+<p>${says}</p>
+<p><a class="back" href="/admin/">到總覽</a></p>`);
+}
+
+/** The two switches that stop taking card proofs: the admin's, and the setting CARD_PROOFS_PAUSED as it is. */
 export interface Switches {
-  readonly adminPaused: boolean;
+  /** The admin's switch, with the reason it was stopped for (null if it is not stopped, or was before the reason was kept); null if it could not be read. */
+  readonly admin: { readonly paused: boolean; readonly reason: string | null } | null;
   /** The setting's value: `"true"` stops, `"false"` or none does not. */
   readonly setting: string | undefined;
+}
+
+/** Whether the setting stops card proofs: a value that is neither does too, since the API answers nothing but 500 (settings.ts). */
+const settingStops = (s: Switches): boolean => s.setting !== undefined && s.setting !== "false";
+
+/** What the two switches come to. */
+export const cardProofsOf = (s: Switches): CardProofs => (settingStops(s) || s.admin?.paused === true ? "stopped" : s.admin === null ? "unknown" : "taken");
+
+/** Why card proofs are stopped, a line for each switch that stops them: the reason the admin's was given, and that the setting has none. */
+function whyStopped(s: Switches): Html[] {
+  const lines: Html[] = [];
+  const admin = s.admin?.paused === true;
+  if (admin) lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
+  if (settingStops(s)) lines.push(s.setting !== "true" ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 不是 true 也不是 false，介面都回 500。` : admin ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 也是停止。` : html`從設定值 <code>CARD_PROOFS_PAUSED</code> 停止的，沒有記理由。`);
+  return lines;
 }
 
 /** Whether a switch stops: 停止, or 照常. */
@@ -226,17 +315,15 @@ const stateOf = (paused: boolean): Html => (paused ? html`<span class="state sta
  * two switches and what they come to, and the form that turns the admin's,
  * with the reason that goes in the public file.
  */
-export function cardProofsPage(host: string, s: Switches): string {
-  const settingPaused = s.setting === "true";
-  // A value that is neither stops card proofs too: the API answers nothing but 500 (settings.ts).
-  const settingStops = s.setting !== undefined && s.setting !== "false";
-  const turn = s.adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
-  const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(settingPaused) : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
+export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: object }): string {
+  const adminPaused = s.admin.paused;
+  const turn = adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
+  const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(s.setting === "true") : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
   return layout(
-    "停止收過卡",
-    host,
+    "過卡",
+    frame,
     html`<div class="head">
-<h1>${s.adminPaused || settingStops ? "現在停止收過卡" : "現在照常收過卡"}</h1>
+<h1>${frame.cardProofs === "stopped" ? "現在停止收過卡" : "現在照常收過卡"}</h1>
 <p class="due">兩個開關任一個是停止就停。</p>
 </div>
 <div class="one">
@@ -244,7 +331,7 @@ export function cardProofsPage(host: string, s: Switches): string {
 <section class="panel">
 <h2>兩個開關</h2>
 <table class="device">
-<tr><th>管理後台的開關</th><td>${stateOf(s.adminPaused)}</td></tr>
+<tr><th>管理後台的開關</th><td>${stateOf(adminPaused)}</td></tr>
 <tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
 </table>
 <p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
@@ -259,7 +346,7 @@ export function cardProofsPage(host: string, s: Switches): string {
 <h2>${turn.name}</h2>
 <form method="post" action="/admin/card-proofs/${turn.path}">
 <label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
-${s.adminPaused && settingStops ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
+${adminPaused && settingStops(s) ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
 <p><button type="submit">${turn.name}</button></p>
 </form>
 </section>

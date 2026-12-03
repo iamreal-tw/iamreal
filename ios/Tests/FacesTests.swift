@@ -73,6 +73,13 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(faces.title, "你的島民證明")
         XCTAssertEqual(faces.image, Data([1]))
         XCTAssertEqual(faces.caption, "台灣黑熊\u{3000}島民證明提供")
+        // The card in words is the state's, as it came (#923); with no card there is none.
+        XCTAssertNil(faces.told)
+        var told = try state()
+        told.told = screens.cardTold(platform: "Threads", account: "@alice", ordinal: 128, date: "2026-11-16")
+        XCTAssertEqual(screens.yours(told).faces?.told, "島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 128 張。2026-11-16 簽署。")
+        XCTAssertEqual(screens.cardTold(platform: "Threads", account: "@alice", ordinal: 1284, date: "2026-11-16"), "島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 1,284 張。2026-11-16 簽署。")
+        XCTAssertEqual(screens.cardTold(platform: "Threads", account: "@alice", ordinal: nil, date: "2026-11-16"), "島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。2026-11-16 簽署。")
         XCTAssertEqual(faces.pick, copy("faces.pick"))
         XCTAssertEqual(faces.all?.action, .allFaces)
         // The row as the server gives it; the card's face marked.
