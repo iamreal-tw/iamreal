@@ -193,6 +193,9 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy",
   // The privacy statement's link to the list of what a count can carry (src/pages/privacy/07-cookies-and-counts.ts). A link only.
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md",
+  // The privacy statement's links to what the connection log keeps and to what a feedback carries (src/pages/privacy/05-connection-log.ts, 12-feedback.ts). Links only.
+  "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md",
+  "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md",
   "https://www.cloudflare.com/privacypolicy/",
   "https://www.apple.com/legal/privacy/",
   "https://policies.google.com/privacy",

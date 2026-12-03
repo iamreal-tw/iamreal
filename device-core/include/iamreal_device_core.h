@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 3
+#define IDC_ABI_VERSION 4
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -89,33 +89,6 @@ int32_t idc_declaration_code(uint32_t proof_log,
                              const uint8_t *accounts_json, size_t accounts_json_len,
                              const uint8_t *challenge, size_t challenge_len,
                              idc_buf *out);
-
-/* The like scope string of the card face `face` (spec/scope.md, "Like
- * scopes"), for the like logs of the site of `proof_log`: 31 bytes in
- * *out, the first message the card signs for a like, in place of
- * idc_scope_string.
- * face: a face ID (spec/scope.md, "Face ID"), as the server's list of card
- * faces gives it. Whether it is in that list is for the server.
- * IDC_ERR_INPUT when it is not a face ID: the card is not asked to sign
- * it. */
-int32_t idc_like_scope_string(uint32_t proof_log,
-                              const uint8_t *face, size_t face_len,
-                              idc_buf *out);
-
-/* The like code (spec/like.md) of a like scope string and a challenge: 31
- * bytes in *out, the second message the card signs for a like, in place
- * of idc_declaration_code. The face is in the like scope string, and only
- * there.
- *
- * like_scope_string: a like scope string of the site of `proof_log`, as
- * idc_like_scope_string gives it.
- * challenge: the challenge as the server issued it.
- * IDC_ERR_INPUT when they are not that: the card is not asked to sign
- * it. */
-int32_t idc_like_code(uint32_t proof_log,
-                      const uint8_t *like_scope_string, size_t like_scope_string_len,
-                      const uint8_t *challenge, size_t challenge_len,
-                      idc_buf *out);
 
 /* What a list does on every platform, before the card signs it
  * (spec/list-consequence.md): JSON in *out, for the confirmation screen.
@@ -450,9 +423,9 @@ int32_t idc_session_check_date(idc_session session, int64_t now, idc_buf *out);
  * step 4 again, or a records request refused for its files. With "ok": false the card
  * proof stops; the app says why and does not tell the server.
  * IDC_ERR_REFUSED unless steps 1 to 4 all passed, and for a challenge
- * this session computed a proof for (idc_session_records_request,
- * idc_session_like_request): it is not taken again. IDC_ERR_ARGUMENT for a
- * clock outside the years 2000 to 2049, and the session starts over. */
+ * this session computed a proof for (idc_session_records_request): it is
+ * not taken again. IDC_ERR_ARGUMENT for a clock outside the years 2000 to
+ * 2049, and the session starts over. */
 int32_t idc_session_check_challenge(idc_session session, int64_t now,
                                     const uint8_t *challenge, size_t challenge_len,
                                     idc_buf *out);
@@ -522,43 +495,6 @@ int32_t idc_session_records_request(idc_session session,
                                     const uint8_t *declaration_code_signature,
                                     size_t declaration_code_signature_len,
                                     idc_buf *out);
-
-/* A like (spec/like.md, "Fields") in *out: a JSON object with its seven
- * fields, scope_string, scoped_id, challenge, issuer, smt_root, circuit and
- * proof, and no other. The keys are not in the order of the like's line;
- * the server writes the line from the template. The proof is made here
- * from the session's certificate and path, with the circuit and the
- * verification key of a card proof (ADR-0042): the card's first message is
- * the like scope string, its second the like code. The scoped ID is the
- * card's in the like scope of that face, unrelated to its scoped ID in the
- * proof log and in the like scope of any other face.
- *   circuit, verification_key, crs_g1, crs_g2, challenge:
- *                 as for idc_session_records_request
- *   like_scope_string:
- *                 as for idc_like_code with the session's proof log
- *   scope_signature, like_code_signature:
- *                 the card's signatures over the like scope string and
- *                 over idc_like_code of these values (256 bytes each)
- * The session is the same as for a card proof: steps 1 to 4, then
- * idc_session_check_challenge takes the challenge the server issued for
- * this like. idc_session_card_state_request is not needed.
- * Everything else is as for idc_session_records_request: the time and the
- * memory it takes, the comparison of the public inputs, one proof for the
- * card's signatures, the same IDC_ERR_REFUSED, and no copy of either
- * signature kept. IDC_ERR_INPUT as there, and when the like scope string or
- * the challenge are not what idc_like_code takes; these are checked before
- * the signatures, and nothing is spent. */
-int32_t idc_session_like_request(idc_session session,
-                                 const uint8_t *circuit, size_t circuit_len,
-                                 const uint8_t *verification_key, size_t verification_key_len,
-                                 const uint8_t *crs_g1, size_t crs_g1_len,
-                                 const uint8_t *crs_g2, size_t crs_g2_len,
-                                 const uint8_t *like_scope_string, size_t like_scope_string_len,
-                                 const uint8_t *challenge, size_t challenge_len,
-                                 const uint8_t *scope_signature, size_t scope_signature_len,
-                                 const uint8_t *like_code_signature,
-                                 size_t like_code_signature_len,
-                                 idc_buf *out);
 
 #ifdef __cplusplus
 }

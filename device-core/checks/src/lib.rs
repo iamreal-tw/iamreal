@@ -25,7 +25,6 @@ pub mod hash;
 pub mod hex;
 pub mod issuers;
 pub mod key;
-pub mod like;
 pub mod list_consequence;
 pub mod record_rules;
 pub mod revocation;

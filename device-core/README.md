@@ -21,10 +21,9 @@
 
 | 檔案（`checks/src/`） | 規格 | 內容 |
 |---|---|---|
-| `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035）；卡面的代號的格式，和每張卡面的水啦場合字串（ADR-0042）：水啦場合字串的格式寫死在這裡，卡面的代號由 app 交進來，不合格式的不給字串 |
+| `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035） |
 | `challenge.rs` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（唯一的寫法、日期是今天）和原因代碼 |
 | `declaration_code.rs` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
-| `like.rs` | `spec/like.md` | 水啦碼的原文和水啦碼；喊一聲水啦之前的檢查：水啦場合字串是這個網站的、題目是唯一的寫法 |
 | `scoped_id.rs` | `spec/scoped-id.md` | 匿名編號（簽章切成 18 段、Poseidon2 串起來）、文字寫法、短編號 |
 | `username_format.rs` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；不認得的平台上帳號最低限度的檢查 |
 | `date.rs` | | 日期、台灣的日期（UTC+8，不看裝置的時區） |
@@ -110,8 +109,6 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 5. 電路輸入（`spec/circuit-inputs.md`）、見證、證明。電路解不出見證是 `IDC_ERR_INPUT`：前面都過了還解不出來，是電路自己的檢查不成立。
 6. 證明帶的公開輸入和核心自己算的那一份逐一比對（發證金鑰、樹根、`current_time`、匿名編號、場合字串、宣告碼），有一個不同就什麼都不回（`IDC_ERR_INTERNAL`）。
 
-**一聲水啦的證明**（ADR-0042）用同一個 session、同一份電路和驗證金鑰：`idc_session_like_request` 和上面一樣照這個順序做，只差卡片簽的兩段字。第一段是水啦場合字串（`idc_like_scope_string`，由卡面的代號決定），第二段是水啦碼（`idc_like_code`）；第 4 步在驗簽章之前，先照 `checks/src/like.rs` 檢查水啦場合字串和題目，沒通過是 `IDC_ERR_INPUT`。回的是一聲水啦的七個欄位（`spec/like.md`「Fields」）。喊水啦不用先查現況，所以不必呼叫 `idc_session_card_state_request`；算出的匿名編號是這張卡片在這張卡面的水啦場合裡的匿名編號，和它在證明紀錄裡、在別張卡面的水啦場合裡的匿名編號都對不起來。下面「一個題目只算一次證明」對水啦也一樣：同一個題目算過宣告的證明，就不能再算一聲水啦的證明，反過來也一樣。
-
 **一個題目只算一次證明**（`spec/device-checks.md`「One proof for the card's signatures」，ADR-0016）。第 4 步的兩個簽章驗過之後，這個題目就用掉了，不管第 5、6 步有沒有做出證明：同一個 session 再呼叫一次是 `IDC_ERR_REFUSED`，`idc_session_check_challenge` 也不再收這個題目（`IDC_ERR_REFUSED`），重做前面哪一步都一樣。要再算一次就要新的題目，宣告碼跟著不同，卡片要重新簽章。簽章不對（第 4 步的 `IDC_ERR_INPUT`）什麼都沒有算，題目不算用掉。核心擋的是同一個 session 裡的第二次；app 另開一個 session 再拿同一組簽章來，核心認不出來，那要靠 app 的流程在失敗時停下、丟掉簽章（`ios/App/CardProofFlow.swift`、Android 的流程），和上面「關卡擋的是寫錯順序」同一個道理。送出沒有回應時，app 重送的是這個函式回過的那一份內容，不再呼叫它。
 
 證明的設定是固定的：零知識、Poseidon2，就是驗證紀錄時 `bb verify -t noir-recursive` 的那一組，呼叫的人和後端都選不了。證明 14,656 個位元組。
@@ -186,8 +183,6 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 | `idc_self_check` | 確認連結進來的 Barretenberg 有回應，算出的 Poseidon2 和 `spec/vectors/poseidon2.json` 的一個案例相同。不收輸入。給 app 啟動時和建置的檢查用 |
 | `idc_scope_string` | 這份證明紀錄的場合字串（31 個位元組），卡片第一次簽的就是它 |
 | `idc_declaration_code` | 帳號清單和題目的宣告碼（31 個位元組），卡片第二次簽的就是它。清單沒照平台排序、同一個平台兩次、題目不是唯一的寫法，都是 `IDC_ERR_INPUT` |
-| `idc_like_scope_string` | 喊一聲水啦時卡片第一次簽的水啦場合字串（31 個位元組）：屬於這個網站，由卡面的代號決定。代號不合格式（`spec/scope.md`「Face ID」）是 `IDC_ERR_INPUT`，卡片不必簽。代號在不在卡面的清單裡由後端擋 |
-| `idc_like_code` | 水啦場合字串和題目的水啦碼（31 個位元組），卡片第二次簽的就是它。卡面的代號已經在水啦場合字串裡，不另外收。水啦場合字串不是這個網站的、題目不是唯一的寫法，都是 `IDC_ERR_INPUT` |
 | `idc_list_consequence` | 持卡人改過的清單在每個平台上的後果（JSON），給確認的畫面（`spec/list-consequence.md`）。收 `config` 的 `platforms` 和 `card-state` 的回應（照後端送來的原樣）、app 有自己那一份的平台、持卡人的清單、裝置時鐘的現在；讀不懂的回應、清單裡不是提供改的平台，都是 `IDC_ERR_INPUT`。回傳卡片要簽的整份清單（交給 `idc_declaration_code`）和每一列，或不能簽的理由（`username`、`empty`、`switch_limit`、`daily_limit`）。形狀寫在標頭檔 |
 | `idc_card_status` | 這張卡片的現況（JSON），給「你的帳號」那個畫面：上次過卡的日期和到今天幾天、後端今天是不是已經不再寫入這張卡片的紀錄（`card-state` 的 `proofs_on_last_date` 和 `daily_limit`）和一天的上限（畫面上講的次數）、每個提供改的平台現在的帳號、上一次宣告的帳號、更換過幾次、還剩幾次，以及裝置不認得的平台上原樣保留的帳號。輸入和讀法同 `idc_list_consequence`，算法是 `spec/list-consequence.md` 的「The card's state, as shown」。它不判斷任何一份清單收不收。讀不懂的回應是 `IDC_ERR_INPUT`，錯誤只有代碼。形狀寫在標頭檔 |
 | `idc_short_id` | 匿名編號的短編號：文字形式的前 10 個字元（`spec/scoped-id.md`）。收查現況的請求裡那 52 個字元；不是唯一寫法的匿名編號是 `IDC_ERR_INPUT`。匿名編號本身只有 `idc_session_card_state_request` 算得出來 |
@@ -197,7 +192,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 | `idc_count_took` | 一個計時的步驟花了幾毫秒，換成表上的分級（`lt_1s`、`10s_30s`……） |
 | `idc_feedback_device` | app 送回饋時帶的裝置欄位（`docs/api/feedback.md`）：收 `client`（`android`、`ios`）和 app 手上的 `os_version`、`app_version`、`app_build`、`model`，格式不合的拿掉，和 `idc_count` 同一套（build 號碼使用統計不帶，是 1 到 7 位數字），照表的順序寫出來，`app_build` 接在 `app_version` 後面；別的鍵、別的客戶端是 `IDC_ERR_INPUT` |
 | `idc_records_response` | 送出後後端的回應（`POST /api/v1/records` 的 201），給完成的畫面（`spec/records-response.md`）：這一筆的 `seq` 和雜湊、這張卡片的順序號碼（`ordinal`，給分享的預填文字）、島民證明頁連結預覽圖的版本號（`card_image_version`，給分享的連結）、換卡面的許可和它的到期時刻（`face_permit`、`face_permit_expires`；核心不讀許可的內容，照原樣交給 app）、後端說每個平台記成什麼（`kinds`、`account_cards`），以及和確認畫面那幾列不同的平台（`mismatches`）。收回應的內文（照後端送來的原樣）和 `idc_list_consequence` 回的 `rows`。201 就是紀錄已經在證明紀錄裡：內文讀不懂不是錯誤，讀不出的欄位是 null。只有 `rows` 不是那個形狀時是 `IDC_ERR_INPUT`。後端的回應裝置沒辦法核對，這個函式只比對，不判斷哪一邊是對的。形狀寫在標頭檔 |
-| `idc_session_*` | 一次過卡的檢查、「檢查都通過了」、查現況的請求、證明和送出的請求，見上面那一節的表；`idc_session_like_request` 是一聲水啦的證明，見「算證明」。每一塊緩衝區由誰釋放寫在標頭檔每個函式的說明裡 |
+| `idc_session_*` | 一次過卡的檢查、「檢查都通過了」、查現況的請求、證明和送出的請求，見上面那一節的表。每一塊緩衝區由誰釋放寫在標頭檔每個函式的說明裡 |
 
 ## 套件和工具鏈
 
@@ -315,9 +310,7 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `prover/tests/quiet.rs`：核心裡的 panic 什麼都不印（另開一個行程，讀它印出來的東西）
 - `checks/tests/circuit_inputs.rs`（不需要 Barretenberg）：`circuit-inputs.json` 每一案的每一個電路輸入，和預期的公開輸入（匿名編號取標準答案的，它要 Poseidon2）
 - `prover/tests/witness.rs`：`circuit-inputs.json` 每一案的輸入，`web/circuits/` 的電路都解得出見證；改掉任何一項（日期、宣告碼、場合字串、簽章、樹根、路徑、憑證、發證金鑰）就解不出來
-- `prover/tests/proof.rs`：從 C 函式走，算真的證明。`circuit-inputs.json` 的每一案走完四步、拿查現況的請求、算證明：請求的每一個欄位、匿名編號和標準答案相同；證明配上標準答案的 `public_inputs` 驗得過，改掉後五個公開輸入的任何一個就驗不過；設了 `IAMREAL_BB` 時再用 `bb verify` 拿 `verifier/vk/` 的金鑰驗，並執行 Go 的 `go test ./verifier -run TestDeviceCoreRequests`（`verifier/device_core_test.go`），它把每個請求當成一筆紀錄，照 `spec/proof-verification.md` 重建公開輸入來驗。少任何一步、檔案的雜湊不對、簽章不是這張卡片對這份清單和這個題目簽的、題目不是 session 收下的那一個、題目的日期上檢查不成立，都拿不到證明。題目算過宣告的證明之後，也拿不到一聲水啦的證明；宣告的證明配上水啦場合字串和水啦碼的公開輸入驗不過。算證明時 stderr 沒有任何輸出；Barretenberg 的執行緒數在算完之後等於核心數。帳號和題目取自 `declaration-code.json` 裡宣告碼相同的那一案
-- `checks/tests/like.rs`（不需要 Barretenberg）：`scope.json` 的 `faces`（符合格式的代號在兩種水啦紀錄下都有水啦場合字串、讀回來是同一個代號，不合的都沒有）、`like_scopes`（收的水啦場合字串、它的代號和打包值；不收的每一種；沒有證明紀錄收水啦場合字串，另一種水啦紀錄也不收）；`like.json` 的 `codes`（原文、SHA-256、水啦碼、打包值，裝置算出的也相同）、`declaration_codes`（同樣的場合字串和題目算出的宣告碼都不是水啦碼，第一個字元就不同）；喊一聲水啦之前的檢查（沒有月份：任何日期的題目都可以）
-- `prover/tests/like.rs`：從 C 函式走，算真的證明。`idc_like_scope_string` 對 `scope.json` 每一個收的水啦場合字串，不合格式的代號是 `IDC_ERR_INPUT`；`idc_like_code` 對 `like.json` 的每一案；`like-inputs.json` 的每一案（兩種電路各一）走完四步、收下題目、算一聲水啦的證明：一共七個欄位，其中五個和標準答案相同，`circuit` 是驗證金鑰的 SHA-256，證明配上標準答案的 `public_inputs`（第一段字是水啦場合字串、第二段是水啦碼）用過卡的驗證金鑰驗得過，改掉後五個公開輸入的任何一個就驗不過，換成證明紀錄的場合字串和宣告碼也驗不過，設了 `IAMREAL_BB` 時再用 `bb verify` 驗；同一個題目不再算第二聲水啦，也不算宣告的證明。沒有通過四步、題目不是收下的那一個、別張卡面的或另一個網站的水啦場合字串、不合格式的代號、證明紀錄的場合字串、簽章對調、別張卡片的簽章，都拿不到證明，題目也不算用掉。`like-inputs.json` 由 `web/test/generate/like-inputs.ts` 產生，產生時 `noir_js` 已經確認電路收它的每一案
+- `prover/tests/proof.rs`：從 C 函式走，算真的證明。`circuit-inputs.json` 的每一案走完四步、拿查現況的請求、算證明：請求的每一個欄位、匿名編號和標準答案相同；證明配上標準答案的 `public_inputs` 驗得過，改掉後五個公開輸入的任何一個就驗不過；設了 `IAMREAL_BB` 時再用 `bb verify` 拿 `verifier/vk/` 的金鑰驗，並執行 Go 的 `go test ./verifier -run TestDeviceCoreRequests`（`verifier/device_core_test.go`），它把每個請求當成一筆紀錄，照 `spec/proof-verification.md` 重建公開輸入來驗。少任何一步、檔案的雜湊不對、簽章不是這張卡片對這份清單和這個題目簽的、題目不是 session 收下的那一個、題目的日期上檢查不成立，都拿不到證明。算證明時 stderr 沒有任何輸出；Barretenberg 的執行緒數在算完之後等於核心數。帳號和題目取自 `declaration-code.json` 裡宣告碼相同的那一案
 - `prover/tests/c_link.rs`：用 `cargo build` 編出靜態函式庫，拿 `include/iamreal_device_core.h` 編 `prover/tests/smoke.c`、連結、執行。標頭檔和函式庫對不上、函式庫裡沒有對外的函式時，這一個會失敗
 
 ## 連結 Barretenberg 時要注意的

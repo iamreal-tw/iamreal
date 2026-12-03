@@ -32,7 +32,7 @@ import { DESIGNERS } from "./privacy/16-designers.ts";
 import type { Section } from "./privacy/section.ts";
 
 /** The day of the last change of any section: the line of design/copy/privacy/README.md, 最後修改. */
-const UPDATED = "最後修改：2026-12-03";
+const UPDATED = "最後修改：2026-12-04";
 
 /** Sections 2 to 16, in the page's order. */
 const SECTIONS: readonly Section[] = [
