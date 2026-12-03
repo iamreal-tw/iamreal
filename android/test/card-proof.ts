@@ -277,8 +277,16 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
   [/^\/api\/v1\/(card-image|face-preview)$/, 1_000],
 ];
 let slow = false;
+/**
+ * From the submission's answer, while [slow], until what 你的島民證明 is made of was answered: the screen is not read meanwhile.
+ * Reading it holds up this process for seconds, the answers with it.
+ */
+let pictures: Promise<void> | undefined;
 /** When each answer was sent, by `METHOD /path?query`: the last one. */
 const sentAt = new Map<string, number>();
+/** When each was asked, and how long the back end here took to answer, without the wait of [ANSWERS_IN]: the last one. */
+const askedAt = new Map<string, number>();
+const tookMs = new Map<string, number>();
 /** The status of the back end's last answer, by `METHOD /path?query`. */
 const answered = new Map<string, number>();
 /** What the app's requests called themselves (User-Agent), each once. */
@@ -327,6 +335,7 @@ const front = createServer(async (req, res) => {
     // What the app itself asks: the API and the CRL archive.
     if (path.startsWith("/api/") || path.startsWith("/crl/")) userAgents.add(req.headers["user-agent"] ?? "");
     const line = `${req.method} ${req.url}`;
+    askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
     const failed = failNext.get(line);
     if (failed !== undefined) {
@@ -381,8 +390,10 @@ const front = createServer(async (req, res) => {
       cardStateFromBefore = false;
     }
     answered.set(line, answer.status);
+    tookMs.set(line, Date.now() - askedAt.get(line)!);
     if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
     sentAt.set(line, Date.now());
+    if (slow && line === "POST /api/v1/records" && answer.status < 300) pictures ??= picturesAnswered();
     res.writeHead(answer.status, sent).end(body);
   } catch (e) {
     res.writeHead(502).end(String(e));
@@ -508,6 +519,7 @@ async function waitText(text: string, what: string, ms = 60_000): Promise<Node> 
   const until = Date.now() + ms;
   let last: Node[] = [];
   while (Date.now() < until) {
+    await pictures;
     last = visible();
     const found = last.find((n) => n.text === text);
     if (found) return found;
@@ -1747,6 +1759,7 @@ async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000):
   const until = Date.now() + ms;
   let last: Node[] = [];
   while (Date.now() < until) {
+    await pictures;
     last = visible();
     const found = last.find(match);
     if (found) return found;
@@ -2097,15 +2110,29 @@ const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("face
 const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
-/** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
-async function soonAfterTheSubmission(): Promise<void> {
-  const row = (JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] }).faces;
-  const lines = ["POST /api/v1/card-image", ...row.map((f) => `GET ${f.thumbnail}`)];
+/** The card's image and the row's thumbnails: the requests of what 你的島民證明 shows first. */
+let pictureLines: string[] = [];
+
+/** Waits until each of [pictureLines] was answered, for 20 seconds at most. */
+async function picturesAnswered(): Promise<void> {
   const submitted = sentAt.get("POST /api/v1/records")!;
-  const came = (line: string): boolean => (sentAt.get(line) ?? 0) > submitted || (line.startsWith("GET") && sentAt.has(line));
-  await waitUntil(() => lines.every(came), 20_000);
-  const ms = Math.max(...lines.map((line) => sentAt.get(line)! - submitted));
+  const list = JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] };
+  pictureLines = ["POST /api/v1/card-image", ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
+  const came = (line: string): boolean => (line.startsWith("GET") ? sentAt.has(line) : (sentAt.get(line) ?? 0) > submitted);
+  await waitUntil(() => pictureLines.every(came), 20_000);
+}
+
+/** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
+function soonAfterTheSubmission(): void {
+  const submitted = sentAt.get("POST /api/v1/records")!;
+  const ms = Math.max(...pictureLines.map((line) => (sentAt.get(line) ?? Infinity) - submitted));
   console.log(`#880 Android: the card and the row's thumbnails came ${ms} ms after the submission's answer`);
+  for (const line of ["POST /api/v1/card-page", "GET /api/v1/faces", ...pictureLines]) {
+    console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
+  }
+  // Whatever this machine is busy with: the image is not asked for after card-page said the version again, and the row's thumbnails are here before the submission.
+  check(askedAt.get("POST /api/v1/card-image")! < sentAt.get("POST /api/v1/card-page")!, "你的島民證明: the card's image is asked for with card-page, not after it");
+  check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "你的島民證明: the row's thumbnails came before the submission");
   check(ms < 1_500, `你的島民證明: the card and the row's thumbnails came within 1.5 s of the submission's answer, the server taking 1 s to draw (${ms} ms)`);
   slow = false;
 }
@@ -2121,7 +2148,7 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
-  if (slow) await soonAfterTheSubmission();
+  if (slow) soonAfterTheSubmission();
   const before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);

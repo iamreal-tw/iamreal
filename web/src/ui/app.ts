@@ -1142,7 +1142,9 @@ export function startApp(o: AppOptions): void {
     }
   }
 
-  /** The face's thumbnail, the one on the page when there is one. */
+  const isHere = (img: HTMLImageElement | undefined): boolean => img !== undefined && img.complete && img.naturalWidth > 0;
+
+  /** The face's thumbnail, one that was on the page when there is one. */
   function thumbnailOf(st: Faces, code: string): HTMLImageElement | undefined {
     const shown = st.thumbnails.get(code);
     if (shown !== undefined || st.list === null || st.list === "unavailable") return shown;
@@ -1186,7 +1188,7 @@ export function startApp(o: AppOptions): void {
       const lay = (): void => {
         if (canvas.dataset.face === code && canvas.dataset.drawn !== code) drawInterimCard(ctx, thumbnail);
       };
-      if (thumbnail.complete && thumbnail.naturalWidth > 0) return lay();
+      if (isHere(thumbnail)) return lay();
       thumbnail.decode().then(lay, () => undefined);
     };
     const render = (): void => {
@@ -1222,7 +1224,8 @@ export function startApp(o: AppOptions): void {
   /** A face's thumbnail, to press to choose it; marked while it is the one shown (markShown). A place for a small tag, empty in this batch. */
   function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
     const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
-    st.thumbnails.set(f.code, img);
+    // One that is here already stays the one laid on the card: this one may still be on its way.
+    if (!isHere(st.thumbnails.get(f.code))) st.thumbnails.set(f.code, img);
     const b = el(
       "button",
       { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name } },

@@ -1591,6 +1591,9 @@ async function chooseFaces(): Promise<void> {
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[0][0]))} || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
+  // The first category has every face of the three.
+  await page.click(`button[data-category="${listed.categories[0]!.code}"]`);
+  await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
   const sent = await chooseRequests();
   await pickFace("glass-night", `${label}, the page of faces`);
