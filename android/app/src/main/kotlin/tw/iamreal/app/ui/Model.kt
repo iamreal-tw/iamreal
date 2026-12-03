@@ -78,6 +78,9 @@ internal enum class AccountsMode {
 /** What stands in the place of the home screen: a phone that cannot read a card, or a version of the app that can no longer do a card proof. */
 internal enum class Gate { NO_NFC, TOO_OLD }
 
+/** The one button of the PIN's step once the card proof ended there: 再感應一次卡片, or 回到開頭. */
+internal enum class PinEnd { READ_AGAIN, HOME }
+
 /** The buttons under step 5's list when it stopped. RETRY: the server turned a request away as too many, and it is sent again. */
 internal enum class ProgressButton { NONE, RETRY, RESTART }
 
@@ -100,6 +103,14 @@ internal fun readButtonAfter(stop: Stop): ReadButton {
         else -> ReadButton.RESTART
     }
 }
+
+/**
+ * The button of the PIN's step after a stop that ended the card proof there. Where the card read again would stop at the same thing,
+ * back to the beginning: the server takes no card proof for now (`paused`), or the secure channel cannot be made with the card at
+ * the third tap (design/copy/card-proof.md, "5. 確認").
+ */
+internal fun pinEndAfter(stop: Stop): PinEnd =
+    if (stop.values["code"] == "paused" || stop.values["reason"] == CardException.Reason.CHANNEL.name) PinEnd.HOME else PinEnd.READ_AGAIN
 
 /**
  * Step 5's button after a stop. Too many people: 再試一次 sends the same record again. Anything else: the signatures are
@@ -376,8 +387,8 @@ internal class Model(
     var pinKept by mutableStateOf(false)
         private set
 
-    /** The card proof ended while the PIN was asked for: the only way on is to read the card again. */
-    var pinEnded by mutableStateOf(false)
+    /** The card proof ended while the PIN was asked for: the only way on ([pinEndAfter]). Null while it goes on. */
+    var pinEnded: PinEnd? by mutableStateOf(null)
         private set
 
     /**
@@ -751,7 +762,7 @@ internal class Model(
         pinBusy = null
         pinMessage = null
         pinStop = null
-        pinEnded = false
+        pinEnded = null
         pinKept = false
         pinRetry = false
         step = Step.PIN
@@ -767,7 +778,8 @@ internal class Model(
     fun backFromPin() {
         // A tap, or what comes before and after it, is under way: the button is shut, and the system's back does as little.
         if (pinBusy != null) return
-        val toAccounts = !pinEnded && (status != null || fillsFirst(purpose) && flow?.signed == false)
+        if (pinEnded == PinEnd.HOME) return cancel()
+        val toAccounts = pinEnded == null && (status != null || fillsFirst(purpose) && flow?.signed == false)
         if (!toAccounts) return toRead()
         // A PIN that was left is typed again.
         pin.clear()
@@ -925,7 +937,7 @@ internal class Model(
         if (replacesHome(stop)) return
         if (step != Step.PIN) {
             // The tap began on the accounts, with the PIN the flow kept: what it stopped at is said where the PIN is.
-            pinEnded = false
+            pinEnded = null
             pinKept = false
             step = Step.PIN
         }
@@ -946,18 +958,19 @@ internal class Model(
             }
             // The card may have got the PIN: it is typed again (never sent again by itself), and the one the flow kept goes.
             // Nor is it kept for a card the secure channel cannot be made with: the sentence sends the cardholder to a card reader,
-            // and another tap needs the PIN typed again (design/copy/card-proof.md, "3. 輸入 PIN 碼", app).
+            // and another tap needs the PIN typed again (design/copy/card-proof.md, "3. 輸入 PIN 碼", app). At the third tap it ends
+            // the card proof (the next).
             // Nor for an answer of the card the app does not know: it may be its answer to the PIN.
-            stop.code == "card" && reason in setOf(CardException.Reason.PIN_MAYBE_SENT.name, CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name) -> {
+            stop.code == "card" && (reason == CardException.Reason.PIN_MAYBE_SENT.name || reason == CardException.Reason.OTHER.name || reason == CardException.Reason.CHANNEL.name && !thirdTap) -> {
                 flow?.pinDone()
                 pin.clear()
                 pinKept = false
             }
-            // A card that was locked before takes no PIN: the card proof is over.
-            stop.code == "card" && reason == CardException.Reason.LOCKED.name -> {
+            // A card that was locked before takes no PIN, and no other way there is to a card without a secure channel: the card proof is over.
+            stop.code == "card" && (reason == CardException.Reason.LOCKED.name || reason == CardException.Reason.CHANNEL.name) -> {
                 pin.clear()
                 pinKept = false
-                pinEnded = true
+                pinEnded = pinEndAfter(stop)
             }
             // The PIN did not reach a card, or the tap was cancelled: the same PIN, the tap again.
             stop.code == "card" || stop.code == "other_card" -> {
@@ -971,7 +984,7 @@ internal class Model(
             else -> {
                 pin.clear()
                 pinKept = false
-                pinEnded = true
+                pinEnded = pinEndAfter(stop)
                 if (pinMessage == null) pinMessage = copy.say("common.halted")
             }
         }

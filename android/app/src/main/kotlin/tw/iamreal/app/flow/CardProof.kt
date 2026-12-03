@@ -1005,7 +1005,9 @@ class CardProof(
         val signature = try {
             withPin(events, 3, pin ?: throw Stop("state")) { connection, handed -> connection.sign(code, handed) }
         } catch (e: Stop) {
-            if (e.code == "card" && e.values["reason"] in ENDS_AT_PIN_TAP) fail(e)
+            // A card the secure channel cannot be made with ends it too: the sentence sends the cardholder to a card reader, and at
+            // this tap there is no 感應卡片 to press again (design/copy/card-proof.md, "5. 確認", app).
+            if (e.code == "card" && (e.values["reason"] in ENDS_AT_PIN_TAP || e.values["reason"] == CardException.Reason.CHANNEL.name)) fail(e)
             throw e
         }
         try {

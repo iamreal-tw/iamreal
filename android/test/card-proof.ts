@@ -2807,6 +2807,35 @@ async function updateWithoutAccount(account: string): Promise<void> {
 }
 
 /**
+ * The third tap with a card the secure channel cannot be made with: nothing more to do with this card on this phone, so the card
+ * proof is over, and the only button is 回到開頭.
+ */
+async function noChannelAtTheThirdTap(account: string): Promise<void> {
+  console.log("\na card without a secure channel at the third tap");
+  await atHome("the home screen", 10_000);
+  cardStateFromBefore = true;
+  const sent = recordsSent();
+  await readAndSign(startFromHome, 4);
+  await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
+  emulator.tap(field("account-threads"));
+  emulator.type("carol");
+  hideKeyboard();
+  const handed = pinsHanded;
+  press(say("common.next"));
+  await waitText(say("app_panel.android_wait_title"), "the panel of the third tap", 20_000);
+  await hold(cardWithoutChannel);
+  await waitText(say("app_stops.channel"), "the third tap: the sentence for a card without a secure channel", 20_000);
+  const s = wholeScreen();
+  shows(s, "the third tap, no secure channel,", [say("pin.title"), say("app_stops.channel"), say("accounts.restart")]);
+  for (const a of [say("app_read.tap_again"), say("app_read.tap_card"), say("app_read.restart"), say("common.back"), say("common.cancel")]) check(!s.includes(a), `the third tap, no secure channel: no "${a}"`);
+  check(field("pin").text === "" && pinsHanded === handed, "the third tap, no secure channel: the card was not handed the PIN, and its field is empty");
+  press(say("accounts.restart"));
+  await atHome("the home screen, after 回到開頭", 20_000);
+  check(waitingTaps.length === 0 && recordsSent() === sent, "the third tap, no secure channel: no tap waits, nothing was sent");
+  check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `the third tap, no secure channel: the phone still keeps the island proof of ${account}`);
+}
+
+/**
  * The PIN is on the phone 5 minutes at most, also while the accounts wait for another list to be chosen: the third tap does not
  * begin with an older one. The card signed less than 5 minutes ago, so only the PIN is too old. The emulator's clock is moved
  * before the second tap and after it, and back.
@@ -3395,6 +3424,7 @@ try {
   const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await updateWithoutAccount(HANDLE.bob);
+  await noChannelAtTheThirdTap(HANDLE.bob);
   await pinTooOldForTheThirdTap(HANDLE.bob);
 
   // 停用 @bob 的島民證明 of the settings: three screens, and a fourth once 上一步 of the confirmation shows the accounts.
@@ -3566,9 +3596,9 @@ async function stoppedTakingCardProofs(): Promise<void> {
     press(say("app_read.tap_card"));
     await waitText(say("stops.paused"), "challenges paused: stops.paused", 60_000);
     const s = wholeScreen();
-    shows(s, "challenges paused, the PIN's step,", [PIN_STEP, say("stops.paused"), say("app_read.restart")]);
+    shows(s, "challenges paused, the PIN's step,", [PIN_STEP, say("stops.paused"), say("accounts.restart")]);
     check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), "challenges paused: the request ID under the sentence");
-    for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.tap_card"), say("stops.report")]) check(!s.includes(a), `challenges paused: the PIN's step does not offer or say "${a}"`);
+    for (const a of [say("progress.retry"), say("app_read.restart"), say("app_read.tap_again"), say("app_read.tap_card"), say("stops.report")]) check(!s.includes(a), `challenges paused: the PIN's step does not offer or say "${a}"`);
     check(pinsHanded === handed && waitingTaps.length === 0 && field("pin").text === "", "challenges paused: no card was asked for, no PIN handed over, and the PIN's field is empty");
     shot("paused-3-challenges");
     // The app opened again: the home screen says so.

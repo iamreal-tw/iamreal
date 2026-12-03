@@ -329,7 +329,7 @@ private fun Pin(m: Model) {
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("pin.label"))
-        PinInput(m.pin, enabled = !busy && !m.pinEnded && !m.pinKept && !m.pinRetry, tag = "pin", modifier = Modifier.fillMaxWidth())
+        PinInput(m.pin, enabled = !busy && m.pinEnded == null && !m.pinKept && !m.pinRetry, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
     m.pinNote?.let { Problem(it) }
     m.pinStop?.let { StopNotes(m, it) }
@@ -340,7 +340,9 @@ private fun Pin(m: Model) {
     if (busy && m.pinBusy != "") Small(m.pinBusy!!)
     Actions {
         val wide = Modifier.fillMaxWidth()
-        if (m.pinEnded) {
+        if (m.pinEnded == PinEnd.HOME) {
+            Button(c.say("accounts.restart"), wide, primary = true) { m.cancel() }
+        } else if (m.pinEnded == PinEnd.READ_AGAIN) {
             Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
         } else if (m.pinRetry) {
             // The card signed; the server turned its state away as too many: asked again, the card not held to the phone again.

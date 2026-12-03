@@ -41,6 +41,11 @@ class TwoTapsTest : VectorCardProofFixture() {
                     refusal()?.let { throw it }
                     return c.signTwo(first, second, pin)
                 }
+
+                override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+                    refusal()?.let { throw it }
+                    return c.sign(message, pin)
+                }
             })
         }
     }
@@ -217,6 +222,25 @@ class TwoTapsTest : VectorCardProofFixture() {
         f.signAgain(typed(), events)
         assertEquals(listOf(3, 2), listOf(card.taps, card.pinsHanded))
         f.cancel()
+    }
+
+    @Test
+    fun `no secure channel at the third tap - the card proof is over, the PIN and the signatures gone`() {
+        val server = server()
+        server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+        var refusal: CardException? = null
+        val card = Answering { refusal }
+        val f = flow(server, card)
+        f.readCard(events)
+        f.signBoth(typed(), alice, events)
+        f.choose(mapOf("threads" to "bob"))
+        refusal = CardException(CardException.Reason.CHANNEL)
+        assertEquals(CardException.Reason.CHANNEL.name, stopOf { f.signAgain(null, events) }.values["reason"])
+        assertFalse(f.pinKept)
+        assertFalse(f.signed)
+        refusal = null
+        assertEquals("state", stopOf { f.signAgain(typed(), events) }.code)
+        assertEquals(0, server.lines.count { it == records })
     }
 
     @Test

@@ -72,6 +72,14 @@ class InterruptionsViewTest {
         assertEquals(null, messages.stop(card(CardException.Reason.CANCELLED), Messages.At.PIN))
     }
 
+    @Test
+    fun `a stop that ends the card proof where the PIN is typed - the card read again, unless that would stop at the same thing`() {
+        // design/copy/card-proof.md, "5. 確認", app: 安全通道建立不起來時……按鈕只有「回到開頭」.
+        assertEquals(PinEnd.HOME, pinEndAfter(card(CardException.Reason.CHANNEL)))
+        assertEquals(PinEnd.READ_AGAIN, pinEndAfter(card(CardException.Reason.LOCKED)))
+        assertEquals(PinEnd.READ_AGAIN, pinEndAfter(Stop("date_mismatch")))
+    }
+
     private fun refused(reason: CardException.Reason, left: Int?) = Stop("card", mapOf("reason" to reason.name) + (left?.let { mapOf("tries_left" to "$it") } ?: emptyMap()))
 
     /** design/copy/card-proof.md, "PIN 碼不正確之後": the sentences written out, so that a change of the copy's keys shows here. */
