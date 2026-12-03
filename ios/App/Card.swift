@@ -5,11 +5,15 @@ import Foundation
 /// a card; reading one over NFC is one implementation of this
 /// (NFCCard.swift), a card made of test keys is another (Tests/).
 ///
-/// A card proof holds the card three times, each a tap:
+/// A card proof holds the card twice, each a tap:
 ///
 ///   1. the certificates are read, without a PIN;
-///   2. the card signs the scope string;
-///   3. the card signs the declaration code.
+///   2. the card signs the scope string and the declaration code, the PIN
+///      sent once;
+///
+/// and once more only when another list than the one signed is chosen:
+///
+///   3. the card signs the declaration code of that list.
 ///
 /// In taps 2 and 3 the flow reads the certificates again and compares
 /// them with those of tap 1 before it hands the PIN over, so a PIN never
@@ -42,7 +46,6 @@ protocol CardConnection {
     /// is not sent a second time whatever the card answers. Only on a
     /// connection whose `certificates()` were read; a connection sends one
     /// PIN, so after `sign` or `signTwo` sent one, neither sends another.
-    /// The card proof does not use it yet (issue #956).
     func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data)
     /// What the card answered to the PIN of this connection, when it
     /// refused it; nil when it did not, and from a card that does not say.
@@ -113,16 +116,32 @@ enum PINFate: Equatable {
 /// The PIN, kept in memory only: from the field on the screen to the last
 /// time it goes to the card. It is never written anywhere, and is not part
 /// of what the system saves of a scene. `clear()` overwrites it; the card
-/// proof clears it when it is done, cancelled or stopped.
+/// proof clears it when no tap follows with it, when it is done, cancelled
+/// or stopped. A PIN typed again is another `PIN`, whatever its characters.
 final class PIN {
     private var bytes: [UInt8]
+    /// When its first character was typed: it may be on the phone
+    /// `CardProofFlow.heldSeconds` from then, at most (issue #133).
+    let typedAt: HeldSince
     /// The card has accepted this PIN once: it is the card's. From then on
     /// a tap that loses the card while the PIN goes to it is made again
     /// with it (issue #133).
     var accepted = false
 
-    init(_ text: String) {
+    init(_ text: String, typedAt: HeldSince = .now()) {
         bytes = Array(text.utf8)
+        self.typedAt = typedAt
+    }
+
+    /// A copy for one tap, which its taker clears: the one it was made of
+    /// can be cleared meanwhile, and a card never gets half a PIN.
+    func copy() -> PIN { PIN(self) }
+
+    private init(_ other: PIN) {
+        // Bytes of its own: an array shared is copied at its first change, and clearing one would leave the other's as they are.
+        bytes = other.bytes.withUnsafeBufferPointer { Array($0) }
+        typedAt = other.typedAt
+        accepted = other.accepted
     }
 
     /// Nothing typed, or cleared.

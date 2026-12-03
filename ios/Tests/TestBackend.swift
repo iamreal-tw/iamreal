@@ -145,12 +145,14 @@ final class CountingBackend: Backend {
         }
     }
 
+    /// Changes the server's `config`: for a platform the app does not know.
+    var configAnswer: ((Data) throws -> Data)?
     func config(start: Bool) async throws -> Data {
         try request(start ? "config?start" : "config")
         if configFails { throw BackendFailure(code: "network", requestID: nil) }
         let answer = try await backend.config(start: start)
         await hold?("config")
-        return answer
+        return try configAnswer?(answer) ?? answer
     }
 
     func crlIndex() async throws -> Data {

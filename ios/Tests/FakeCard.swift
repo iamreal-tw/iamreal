@@ -15,6 +15,10 @@ final class FakeCard: Card {
     private(set) var taps: [TapPurpose] = []
     /// How many times a PIN was sent to this card.
     private(set) var pinsReceived = 0
+    /// How many wrong PINs it takes before it locks; 0: it is locked. Nil: it refuses a PIN without saying how many are left.
+    var triesLeft: Int? = 3
+    /// What it answered to the PIN of this tap, when it refused it.
+    private var refusal: PINRefusal?
     /// How many signatures it made.
     private(set) var signatures = 0
     /// The card the next tap finds instead of this one: the cardholder
@@ -28,6 +32,11 @@ final class FakeCard: Card {
     /// closed, a card that left.
     var nextTapsFail: [CardFailure] = []
 
+    /// Done once at the next tap, while the panel waits for a card: the app has asked for one, and none came yet.
+    var whileWaiting: (() async -> Void)?
+    /// Done once, when the next tap has read the certificates: before a PIN goes to the card.
+    var onceRead: (() async -> Void)?
+
     init(certificates: [Data], privateKey: Data, pin: String) {
         self.certificates = certificates
         self.pin = pin
@@ -39,6 +48,10 @@ final class FakeCard: Card {
         let card = nextTapFinds ?? self
         nextTapFinds = nil
         card.taps.append(purpose)
+        card.refusal = nil
+        let waiting = whileWaiting
+        whileWaiting = nil
+        await waiting?()
         if !nextTapsFail.isEmpty { throw nextTapsFail.removeFirst() }
         return try await body(Connection(card: card))
     }
@@ -46,8 +59,13 @@ final class FakeCard: Card {
     private struct Connection: CardConnection {
         let card: FakeCard
 
+        var pinRefusal: PINRefusal? { card.refusal }
+
         func certificates() async throws -> [Data] {
-            card.certificates
+            let read = card.onceRead
+            card.onceRead = nil
+            await read?()
+            return card.certificates
         }
 
         func sign(_ message: Data, pin: PIN) async throws -> Data {
@@ -66,7 +84,15 @@ final class FakeCard: Card {
                 throw failure
             }
             card.pinsReceived += 1
-            guard pin.withBytes({ Array($0) }) == Array(card.pin.utf8) else { throw CardFailure.pinIncorrect }
+            if card.triesLeft == 0 {
+                card.refusal = .lockedBefore
+                throw CardFailure.locked
+            }
+            guard pin.withBytes({ Array($0) }) != Array(card.pin.utf8) else { return }
+            guard let left = card.triesLeft.map({ $0 - 1 }) else { throw CardFailure.pinIncorrect }
+            card.triesLeft = left
+            card.refusal = left == 0 ? .lockedByThisPIN : .incorrect(triesLeft: left)
+            throw left == 0 ? CardFailure.locked : .pinIncorrect
         }
 
         private func signVerified(_ message: Data) throws -> Data {

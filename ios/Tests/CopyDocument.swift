@@ -16,7 +16,8 @@ struct CopyDocument {
     /// document's example in the place of each of `values` and any number
     /// for a number, it is in the document word for word.
     func check(_ screen: Screen, values: [String: String] = [:], file: StaticString = #filePath, line: UInt = #line) {
-        for sentence in screen.texts where !sentence.isEmpty {
+        // A note above the home screen has a line for each of its sentences.
+        for sentence in screen.texts.flatMap({ $0.components(separatedBy: "\n") }) where !sentence.isEmpty {
             XCTAssertTrue(contains(sentence, values: values), "not in design/copy/card-proof.md, app.md, home.md: \(sentence)", file: file, line: line)
         }
     }

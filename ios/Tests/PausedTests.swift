@@ -139,12 +139,15 @@ final class PausedTests: XCTestCase {
 
     func testChallengesOrRecordsAnsweredPausedOnlyANewCardProof() {
         let stop = Flow.Stop.server(BackendFailure(code: "paused", requestID: "0123456789abcdef"))
-        // challenges: step 5's first item; records: its last. Only 回到開頭: not progress.retry, it would be paused again.
-        for reached in [0, 3] {
-            let screen = screens.progress(reached: reached, stop: stop, submitFailed: false)
-            XCTAssertEqual(why(screen), [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])], "\(reached)")
-            XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.restart"), action: .restart)], "\(reached)")
-        }
+        // challenges: on 輸入 PIN 碼, before the card signs; records: under 送出. Only 回到開頭: not progress.retry, it would be paused again.
+        let said = [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])]
+        let start = [Button(label: copy("accounts.restart"), action: .restart)]
+        let pin = screens.pin(name: "王小明", state: .stopped(screens.message(stop, tap: 2)), stop: stop)
+        XCTAssertEqual(pin.blocks.compactMap { if case .message(let text) = $0 { return text } else { return nil } }, said)
+        XCTAssertEqual(pin.buttons, start)
+        let sending = screens.progress(reached: 1, stop: stop, submitFailed: false)
+        XCTAssertEqual(why(sending), said)
+        XCTAssertEqual(sending.buttons, start)
     }
 
     private func copy(_ key: String, _ values: [String: String] = [:]) -> String { sentences(key, values) }

@@ -60,8 +60,8 @@ struct Screen: Equatable {
     /// The way out at the very bottom: drops the PIN and goes back to the home screen.
     var cancel: Button?
     /// Above everything, in their order: that this version stops being
-    /// able to do a card proof on a day, that the card proof went back to
-    /// its start after five minutes.
+    /// able to do a card proof on a day, why the card proof before ended
+    /// (after five minutes, a PIN the card refused).
     var warnings: [Notice] = []
     /// Above the step, under the warnings: the note of a reminder the app was opened from.
     var notice: Notice?
@@ -113,6 +113,11 @@ struct Screen: Equatable {
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
         warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+    }
+
+    /// Whether a PIN can be typed on this screen.
+    var takesPIN: Bool {
+        blocks.contains { if case .pinField(_, let open) = $0 { return open } else { return false } }
     }
 }
 
@@ -375,7 +380,8 @@ enum Block: Equatable {
     /// The name read from the card, with its label and the note under it.
     case cardName(label: String, name: String, note: String)
     /// The field the PIN is typed in.
-    case pinField(label: String)
+    /// `open`: whether a PIN can be typed. Not while one typed before is kept for the tap to be made again, or goes to the card.
+    case pinField(label: String, open: Bool)
     /// Why a step stopped, or what is wrong with what was typed.
     case message(String)
     /// A row of the card's list the cardholder can change.
@@ -410,7 +416,7 @@ enum Block: Equatable {
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
         case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
         case .cardName(let label, let name, let note): return [label, name, note]
-        case .pinField(let label): return [label]
+        case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
@@ -531,13 +537,13 @@ enum Action: Equatable {
     case back
     /// Tap 1.
     case readCard
-    /// From step 2 to step 3.
-    case toPIN
-    /// Tap 2.
+    /// On from step 2, the card read: to the account where one is typed first, otherwise to the PIN.
+    case afterRead
+    /// Tap 2; or tap 3, for another list than the one the card signed, with the PIN of the field or the one in memory.
     case confirmCard
     /// The card's state asked again, after the server turned it away as too many: nothing signed again.
     case retryCardState
-    /// From step 4 to step 5: what the list typed would do.
+    /// On from the fields of step 4: the account typed before the PIN, or what the list typed would do.
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
@@ -558,10 +564,8 @@ enum Action: Equatable {
     /// The site's 常見問題 and 隱私權說明, in the browser (the introduction; the second on step 5 too).
     case openFAQ
     case openPrivacy
-    /// Tap 3, the proof and the submission.
+    /// The confirmation, no card: the proof and the submission.
     case declare
-    /// Tap 3 again, with the PIN in memory.
-    case signAgain
     /// The same record to the server again.
     case submitAgain
     /// Drops everything: back to the home screen. 取消 and 回到開頭; 我放好了 and 之後再放, once it is done.

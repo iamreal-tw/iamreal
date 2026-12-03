@@ -193,6 +193,9 @@ final class Counts {
             case .dropped: return nil
             case .failed: return "card_error"
             }
+        // A card this PIN locked is a locked card.
+        case .pinRefused(let triesLeft): return triesLeft == 0 ? "card_locked" : "pin_incorrect"
+        case .heldTooLong: return "idle"
         case .certificate(let problem, _):
             switch problem {
             case "no_certificate": return "no_certificate"
