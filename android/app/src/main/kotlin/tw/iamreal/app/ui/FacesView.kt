@@ -28,9 +28,9 @@ internal class YourProofView(
 )
 
 /**
- * The page of faces: the card fixed at the top and its line of name and credit, the categories, and the one button,
- * whose words alone change with the state (#736, 定了的, 21), with the line [above] it. [needsCardProof]: pressing it
- * starts the card proof that gives a permit, the face picked chosen right after it (#736, 定了的, 22).
+ * The page of faces: the card fixed at the top and its line of name and credit, the categories, and the one button, with
+ * the line [above] it: back to 你的島民證明, or, without a permit, the card proof that gives one, the face picked chosen right
+ * after it (#736, 定了的, 22).
  */
 internal class FacesPageView(
     val title: String,
@@ -45,7 +45,6 @@ internal class FacesPageView(
     val aboveRequest: String?,
     val button: String,
     val enabled: Boolean,
-    val needsCardProof: Boolean,
 )
 
 /**
@@ -97,10 +96,10 @@ internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
 }
 
 /**
- * The page of faces at [now] (the phone's clock, as the permit's time is counted). With a permit, 用這一張; without one,
- * 用自然人憑證簽署後換上 and the line that says what it takes, or, the card at the day's limit or card proofs [paused], the
- * sentence that says so, and the button cannot be pressed. Either chooses only a face other than the card's. The last
- * choosing not done, why, in that line's place.
+ * The page of faces at [now] (the phone's clock, as the permit's time is counted). With a permit, a face pressed is chosen,
+ * and the button is 選好了, back to 你的島民證明 (#879); without one, 用自然人憑證簽署後換上 and the line that says what it takes,
+ * or, the card at the day's limit or card proofs [paused], the sentence that says so, and the button cannot be pressed, nor
+ * before a face other than the card's is picked. The last choosing not done, why, in that line's place.
  */
 internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): FacesPageView {
     val permitted = s.permitted(now)
@@ -123,8 +122,7 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         notChanged = notChanged(c, s),
         above = above,
         aboveRequest = failureRequest(c, s),
-        button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
-        enabled = s.picked != null && (permitted || (!paused && limit == null)),
-        needsCardProof = !permitted,
+        button = if (permitted) c.say("faces.back") else c.say("app_faces.use_after_check"),
+        enabled = permitted || (s.picked != null && !paused && limit == null),
     )
 }

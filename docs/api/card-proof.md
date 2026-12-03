@@ -780,7 +780,8 @@ everything drawn is public.
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 
 What the device does with it: shows the image in place of the card until
-the cardholder chooses or picks another. It does not keep it.
+the cardholder chooses or picks another. The web page does not keep it; an
+app keeps the preview of the face that was chosen, as the card's image.
 
 ## `POST /api/v1/card-page`
 
@@ -824,7 +825,8 @@ it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow. An app does not ask it when it is opened: it shows what it keeps,
 and asks only when the cardholder pulls down or opens the page of faces,
-once a card proof is done, and once a face is chosen (ADR-0016).
+once a card proof is done, and once a face was chosen, or may have been:
+`card-face` failed for a reason other than the permit (ADR-0016).
 
 - **A field it does not know**: the device ignores it.
 
