@@ -49,12 +49,16 @@ function wantEmbed(page: string, username: string): void {
 /** account-page.md section 3's line of no card. */
 const noCard = (): string => copyLines(block("account-page.md", "3. "))[1]!;
 
+/** The project's own words, which a visitor cannot read (GLOSSARY.md, the 對外 lines of 宣告 and 過卡): on no page of an account. */
+const INNER_WORDS = ["宣告", "過卡"];
+
 describe("the page of an account", () => {
   test("one card: section 1 of account-page.md, the profile, the link to the card, the preview", async () => {
     await exampleCards(false);
     const { status, page } = await getPage(worker, "/threads/@alice");
     assert.equal(status, 200);
     wantLines(page, copyLines(block("account-page.md", "1. ", 0)));
+    notOnPage(page, ...INNER_WORDS);
     wantEmbed(page, "alice");
     assert.ok(page.includes(`<a href="/p/${CARD_A}">看這張島民證明</a>`), "the link to the card");
     // The account the largest words of the first screen (account-page.md): one size smaller past 12 characters.
@@ -72,14 +76,14 @@ describe("the page of an account", () => {
     wantLines(page, copyLines(block("account-page.md", "2. ", 0)));
     wantEmbed(page, "alice");
     // Gone with the layout of the page of a card: the owner's question and the line on the scoped IDs.
-    notOnPage(page, "帳號主人承認的是哪一張", "每張自然人憑證對應到唯一的島民編號");
+    notOnPage(page, "帳號主人承認的是哪一張", "每張自然人憑證對應到唯一的島民編號", ...INNER_WORDS);
   });
 
   test("a last card proof today is written 今天", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-18", cardStarting(CARD_A), "threads:alice")]);
     const { page } = await getPage(worker, "/threads/@alice");
     wantLines(page, ["島民編號 7K2Q9FM4XD 開頭 看這張島民證明", "2026-11-18 起", ...copyLines(block("account-page.md", "1. ", 1))]);
-    notOnPage(page, "0 天前");
+    notOnPage(page, "0 天前", ...INNER_WORDS);
   });
 
   test("no card: section 3, 200, no profile; an account given once and no longer is one of them", async () => {
@@ -89,6 +93,7 @@ describe("the page of an account", () => {
       assert.equal(status, 200);
       wantLines(page, copyLines(block("account-page.md", "3. "), "@alice", `@${name}`));
       assert.ok(!page.includes("<iframe"), "no profile with no card");
+      notOnPage(page, ...INNER_WORDS);
     }
   });
 
