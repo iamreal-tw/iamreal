@@ -224,6 +224,20 @@ final class FaceChoosingTests: XCTestCase {
         XCTAssertEqual(server.asked, ["b"])
     }
 
+    func testTheAppLeavingTheFrontWithOneOnItsWayTheNextGoesRightAfterIt() async throws {
+        let c = choosing(quiet: Self.never)
+        c.pick("b")
+        c.leaving()
+        try await until("sent") { !server.waiting.isEmpty }
+        c.pick("c")
+        c.leaving()
+        server.answer()
+        try await until("the next sent") { server.asked == ["b", "c"] && !server.waiting.isEmpty }
+        server.answer()
+        try await until("chosen") { !c.pending }
+        XCTAssertEqual(server.known, "c")
+    }
+
     func testTheAppLeavingTheFrontSendsAtOnce() async throws {
         let c = choosing(quiet: Self.never)
         c.leaving()

@@ -1059,6 +1059,11 @@ internal class Model(
         on.execute {
             try {
                 run()
+                // As when it is pulled down: what is kept of a card the server does not have any more is deleted.
+                if (on === choosingWorker && c.gone) {
+                    keptProofs.refresh()
+                    keptChanged()
+                }
             } finally {
                 main.post {
                     if (faceChoice !== c) return@post
@@ -1222,9 +1227,18 @@ internal class Model(
         val s = c.state
         if (facesBusy) return
         // Without a permit the button cannot be pressed until a face is previewed: what was pressed is 選好了.
-        if (!s.previewOnly) return closeFaces()
+        val picked = s.picked
+        if (!s.previewOnly || picked == null) return closeFaces()
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
-        if (view.enabled) start(Purpose.Face(s.picked ?: return))
+        if (!view.enabled) return
+        if (c.settled) return start(Purpose.Face(picked))
+        // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
+        val before = c.failures
+        var settled = false
+        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
+            // Not when the page was left meanwhile.
+            if (settled && facesPage) start(Purpose.Face(picked))
+        }
     }
 
     /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */

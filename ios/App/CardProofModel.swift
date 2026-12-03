@@ -1397,7 +1397,17 @@ final class CardProofModel: ObservableObject {
         guard facesPage else { return }
         if let today = faceToday, today.proofs >= today.limit { return }
         guard let face = previewed, deps.canReadCards(), !version.stops else { return }
-        begin(.face(face))
+        guard let choosing, !choosing.settled else { return begin(.face(face)) }
+        // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
+        goingOn = true
+        redraw()
+        Task {
+            let settled = await choosing.settle()
+            goingOn = false
+            redraw()
+            // Not when the page was left meanwhile.
+            if settled, facesPage { begin(.face(face)) }
+        }
     }
 
     /// 下一步 of 你的島民證明: once the server has the face pressed, if one

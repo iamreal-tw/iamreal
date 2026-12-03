@@ -56,6 +56,8 @@ final class FaceChoosing {
     private var waiting: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var failures = 0
+    /// The app left the front with a face pressed and another on its way: the one pressed goes right after it.
+    private var left = false
 
     init(_ card: Options, quiet: UInt64 = FaceChoosing.quiet) {
         self.card = card
@@ -71,6 +73,7 @@ final class FaceChoosing {
     /// The face `code` pressed: it is the one chosen.
     func pick(_ code: String) {
         letGo()
+        left = false
         if code == card.face(), sending == nil, unsure == nil { return card.changed() }
         guard card.permitted() else { return fail(.expired) }
         picked = code
@@ -88,7 +91,9 @@ final class FaceChoosing {
 
     /// The app is not in front any more: the face pressed is sent now.
     func leaving() {
-        if picked != nil { _ = send() }
+        guard picked != nil else { return }
+        left = sending != nil
+        _ = send()
     }
 
     private func wait() {
@@ -122,7 +127,8 @@ final class FaceChoosing {
             self.sending = nil
             // Pressed while this one was on its way: the card's again, or the next to send.
             if self.unsure == nil, self.picked == self.card.face() { self.letGo() }
-            if self.picked != nil { self.wait() }
+            if self.picked != nil { if self.left { _ = self.send() } else { self.wait() } }
+            self.left = false
             self.card.changed()
         }
         sending = task

@@ -197,7 +197,7 @@ final class FacesTests: XCTestCase {
         var state = try state(permit: false)
         var screen = screens.facesPage(state)
         XCTAssertEqual(screen.faces?.above, copy("app_faces.confirm_first"))
-        XCTAssertEqual(screen.buttons.last?.label, copy("app_faces.use_after_check"))
+        XCTAssertEqual(screen.buttons.map(\.label), [copy("common.back"), copy("app_faces.use_after_check")])
         // Nothing but the card's own face picked: nothing to read the card for.
         XCTAssertEqual(screen.buttons.last?.enabled, false)
         state.picked = "glass-white"

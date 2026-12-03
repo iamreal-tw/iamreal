@@ -122,6 +122,11 @@ class FaceChoice(
      */
     private var unsure: Failed? = null
 
+    /** The server said, when it was asked which face the card has, that it has no such card: what the phone keeps of it is to be deleted. */
+    @Volatile
+    var gone = false
+        private set
+
     /** The server has the face shown, and what it said of it was told: going on from here shares the right link. */
     val settled: Boolean
         @Synchronized get() = !pending && unsure == null
@@ -217,8 +222,8 @@ class FaceChoice(
         synchronized(this) {
             val why = unsure ?: return null
             val changed = onServer?.let(::learned)
-            if (onServer != null) unsure = null
-            if (state.picked == null && (onServer == null || changed != null)) notChosen(why)
+            if (onServer != null || gone) unsure = null
+            if ((state.picked == null || state.previewOnly) && (onServer == null || changed != null)) notChosen(why)
             return changed
         }
     }
@@ -288,7 +293,7 @@ class FaceChoice(
                 notChosen(failed(refused))
                 return Chosen.NotChanged(null)
             }
-            unsure = if (onServer == null) failed(refused) else null
+            unsure = if (onServer == null && !gone) failed(refused) else null
             val told = onServer?.let(::learned)
             if (onServer != null && onServer.face?.code == code) {
                 if (state.picked == code) state = state.copy(picked = null, pickedImage = null, failed = null)
@@ -302,12 +307,15 @@ class FaceChoice(
         }
     }
 
-    /** The card as the server has it (`card-page`); null when it does not say. */
+    /** The card as the server has it (`card-page`); null when it does not say, or has no such card ([gone]). */
     private fun cardNow(): CardNow? = try {
-        card(JSONObject(String(server.cardPage(shortId), Charsets.UTF_8)))?.let { c ->
+        val c = card(JSONObject(String(server.cardPage(shortId), Charsets.UTF_8)))
+        gone = c == null
+        c?.let {
             CardNow(if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }, version(c), null)
         }
     } catch (e: ServerException) {
+        gone = e.code == "proof_unknown"
         null
     } catch (e: JSONException) {
         null
@@ -315,10 +323,10 @@ class FaceChoice(
 
     private fun version(o: JSONObject): String? = if (o.isNull("card_image_version")) null else o.getString("card_image_version")
 
-    /** The card of the ordinal kept, in `card-page`'s answer. */
+    /** The card of the ordinal kept, in `card-page`'s answer; with none kept, the only card. */
     private fun card(answer: JSONObject): JSONObject? {
         val cards = answer.getJSONArray("cards")
-        return (0 until cards.length()).map { cards.getJSONObject(it) }.firstOrNull { it.getLong("ordinal") == ordinal }
+        return (0 until cards.length()).map { cards.getJSONObject(it) }.let { all -> if (ordinal == null) all.singleOrNull() else all.firstOrNull { it.getLong("ordinal") == ordinal } }
     }
 
     /**

@@ -333,6 +333,38 @@ class FaceChoiceTest {
     }
 
     @Test
+    fun `asked again with a face only previewed, the server still not saying, nothing goes on`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        c.send()
+        c.press("blue-magpie", chooses = false)
+        assertFalse(c.settle(c.failures) {})
+        server.cardPage = card("glass-white", "cccccccccccc")
+        c.press("blue-magpie", chooses = false)
+        assertTrue(c.settle(c.failures) {})
+        assertEquals("the face for the card proof", "blue-magpie", c.state.picked)
+    }
+
+    @Test
+    fun `the server has no such card any more, it is gone, and nothing waits for it`() {
+        val none: List<() -> ByteArray> = listOf(
+            { throw ServerException("proof_unknown", 404, null) },
+            { """{"cards":[{"ordinal":7,"proofs_today":0,"face":null,"card_image_version":null}],"daily_limit":3}""".toByteArray() },
+        )
+        for (answer in none) {
+            val c = choice()
+            c.press("black-bear")
+            server.chooseFails = ServerException("network", 0, null)
+            server.onCardPage = answer
+            assertFalse(c.settle(c.failures) {})
+            assertTrue(c.gone)
+            assertTrue(c.settle(c.failures) {})
+        }
+    }
+
+    @Test
     fun `the face the phone learns after the card proof is the one to start from, not over one sent since`() {
         val c = choice()
         c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
@@ -456,6 +488,9 @@ class FakeFaces : FaceServer {
     var onChoose: () -> Unit = {}
     var onPreview: () -> Unit = {}
 
+    /** What `card-page` answers, in place of [cardPage]. */
+    var onCardPage: (() -> ByteArray)? = null
+
     fun previewOf(code: String) = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()) + code.toByteArray()
 
     override fun faces(): ByteArray {
@@ -480,6 +515,7 @@ class FakeFaces : FaceServer {
 
     override fun cardPage(shortId: String): ByteArray {
         asked += """card-page {"short_id":"$shortId"}"""
+        onCardPage?.let { return it() }
         return (cardPage ?: throw ServerException("network", 0, null)).toByteArray()
     }
 

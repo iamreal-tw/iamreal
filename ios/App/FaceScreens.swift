@@ -104,7 +104,7 @@ extension Screens {
             ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)])
             : copy("app_faces.confirm_first")
         // Nothing other than the card's face picked: nothing to read the card for.
-        let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil)
+        let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && state.picked != nil && !state.goingOn)
         let back = Button(label: copy("common.back"), action: .back)
         return Screen(step: .faces, blocks: [], buttons: [back, use], faces: picker)
     }
