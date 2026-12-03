@@ -77,7 +77,7 @@
 //   and folded the command after the `#` into a `run`. Every byte outside
 //   printable ASCII is now a problem, and only the ASCII space (0x20) counts
 //   as a space here.
-import { uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
+import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
@@ -844,10 +844,15 @@ export const CIRCUITS_JOB_STEPS: YamlMap = {
   ],
 };
 
-/** The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet. */
-export const UPLOAD = `${Object.entries(WRANGLER_QUIET)
-  .map(([k, v]) => `${k}=${v}`)
-  .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`;
+/**
+ * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
+ * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
+ */
+export const UPLOAD = hidingRemoteValues(
+  `${Object.entries(WRANGLER_QUIET)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
+);
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
@@ -914,9 +919,11 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  * and a failed upload fails the run as before. An empty token is the only
  * thing it looks at: a token that is set and wrong is wrangler's to refuse.
  */
-export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${Object.entries(WRANGLER_QUIET)
-  .map(([k, v]) => `${k}=${v}`)
-  .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}; fi`;
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
+  `${Object.entries(WRANGLER_QUIET)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`,
+)}; fi`;
 
 /** The studio's deploy workflow's jobs, exactly. */
 export const STUDIO_DEPLOY_JOBS: YamlMap = {

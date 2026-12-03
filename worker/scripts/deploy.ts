@@ -167,6 +167,54 @@ export function envFileValue(text: string, name: string, file: string): string {
  */
 export const WRANGLER_QUIET: Readonly<Record<string, string>> = { WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" };
 
+/** The sentence wrangler 4.160.1 prints before the differences between the Worker's settings at Cloudflare and wrangler.jsonc. */
+export const REMOTE_DIFF_STARTS = "differs from the remote configuration";
+
+/** The sentence it prints after them. */
+export const REMOTE_DIFF_ENDS = "Uploading the Worker will override the remote configuration";
+
+/**
+ * An awk program: wrangler's output with the values of those differences
+ * taken out.
+ *
+ * When the Worker's settings were last changed in the dashboard, `wrangler
+ * deploy` prints how they differ from wrangler.jsonc, and for a variable
+ * the upload is about to remove, its name and its value. The log of a
+ * workflow run is public, so a secret that was added as a plain variable
+ * by mistake was printed there (#903). wrangler has no option that leaves
+ * the differences out and keeps the rest of its output (`WRANGLER_LOG=error`
+ * drops every warning with them).
+ *
+ * Between the two sentences a line is printed as it is only when it is
+ * empty or a bracket of the differences; of a line with a name, the name
+ * and "(value not shown)"; of any other line, nothing of it. So what this
+ * does not recognise is hidden, not shown, and if the second sentence never
+ * comes, the rest of the output is treated the same. Colours are taken out
+ * of those lines first. Outside the two sentences every line is printed as
+ * it is: the values wrangler prints there are wrangler.jsonc's.
+ *
+ * If a later wrangler words the first sentence differently, nothing is
+ * hidden: test/deploy.test.ts checks that the wrangler of the lockfile has
+ * both sentences. The program has no single quote and no ": ", so that it
+ * can stand in single quotes in a line of a workflow.
+ */
+export const HIDE_REMOTE_VALUES = [
+  `/${REMOTE_DIFF_STARTS}/ { hidden = 1; print; next }`,
+  "!hidden { print; next }",
+  `/${REMOTE_DIFF_ENDS}/ { hidden = 0; print; next }`,
+  '{ gsub(/\\033\\[[0-9;]*m/, "");',
+  "if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print;",
+  'else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)";',
+  'else print "  (line not shown)" }',
+].join(" ");
+
+/**
+ * The shell line that runs `command` (a wrangler upload) with everything it
+ * prints, on either stream, passed through HIDE_REMOTE_VALUES. `pipefail`:
+ * the line fails when the upload fails, not only when awk does.
+ */
+export const hidingRemoteValues = (command: string): string => `set -o pipefail; ${command} 2>&1 | awk '${HIDE_REMOTE_VALUES}'`;
+
 /**
  * The environment wrangler runs in: the shell's, without any variable that
  * tells wrangler or Cloudflare's client where to send requests or who it is

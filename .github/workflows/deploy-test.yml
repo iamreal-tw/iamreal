@@ -106,9 +106,13 @@ jobs:
       # The build's index.js and the modules next to it, as they are (--no-bundle), with the
       # bindings of wrangler.jsonc. The arguments are uploadArgs of worker/scripts/deploy.ts;
       # --env-file=/dev/null keeps wrangler from loading a .env file of the checkout.
+      # What wrangler prints goes through awk (hidingRemoteValues of the same file): where it
+      # lists how the Worker's settings at Cloudflare differ from wrangler.jsonc, the names stay
+      # and the values are not shown, because this log is public (#903). pipefail: a failed
+      # upload still fails the step.
       - name: Upload to iamreal-test
         working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null
+        run: set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '/differs from the remote configuration/ { hidden = 1; print; next } !hidden { print; next } /Uploading the Worker will override the remote configuration/ { hidden = 0; print; next } { gsub(/\033\[[0-9;]*m/, ""); if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)" }'

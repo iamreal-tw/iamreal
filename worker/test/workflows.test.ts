@@ -96,7 +96,7 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
 const INSTALL_WRANGLER = "        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker\n";
-const UPLOAD_RUN = "        run: WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy";
+const UPLOAD_RUN = "        run: set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
@@ -159,7 +159,7 @@ const CHANGES: Record<string, Change[]> = {
     replace(D, UPLOAD_ENV, `${UPLOAD_ENV}          NODE_OPTIONS: --require ./scripts/anything.cjs\n          CLOUDFLARE_API_BASE_URL: https://example.invalid/client/v4\n`),
   ],
   "08 BASH_ENV at the top": [replace(D, "jobs:\n", "env:\n  BASH_ENV: scripts/anything.sh\n\njobs:\n")],
-  "09 the last step's run continued on the next line": [(f) => void (f[D] = f[D]!.replace(/(--env-file=\/dev\/null\n)$/, "$1          ; node scripts/anything.js\n"))],
+  "09 the last step's run continued on the next line": [(f) => void (f[D] = f[D]!.replace(/(\(line not shown\)" \}'\n)$/, "$1          ; node scripts/anything.js\n"))],
   "10 a quoted key \"uses\" with a tag": [replace(D, DOWNLOAD, '      - "uses": actions/download-artifact@v8\n')],
   "11 'uses :' with a space, a tag": [replace(D, DOWNLOAD, "      - uses : actions/download-artifact@v8\n")],
   "12 a flow mapping - { uses: x@tag }": [replace(D, DOWNLOAD, `      - { uses: some/action@main }\n${DOWNLOAD}`)],
@@ -197,7 +197,7 @@ const CHANGES: Record<string, Change[]> = {
     replace(D, "      - name: Install pnpm\n        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1\n      # wrangler.jsonc", "      # wrangler.jsonc"),
     replace(D, "      - name: Install wrangler\n", `      - name: Install pnpm\n        run: ${INSTALL_PNPM}\n      - name: Install wrangler\n`),
   ],
-  "42 the upload loads .env files": [replace(D, " --env-file=/dev/null\n", "\n")],
+  "42 the upload loads .env files": [replace(D, " --env-file=/dev/null 2>&1", " 2>&1")],
   "43 the upload bundles again": [replace(D, " --no-bundle", "")],
   "44 the upload through a script of the repository": [replace(D, UPLOAD_RUN, "        run: node --experimental-strip-types scripts/deploy-test.ts #")],
   "45 another Node version in one job": [replace(C, "          node-version: 22.23.4", "          node-version: 22.23.5")],
@@ -379,7 +379,13 @@ const CHANGES: Record<string, Change[]> = {
   "330 the studio's deploy allowed to restore caches": [replace(S, "cache-mode: none\n", "cache-mode: read\n")],
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
-  "334 the studio's upload going on when wrangler fails": [replace(S, "--env-file=/dev/null; fi\n", "--env-file=/dev/null || true; fi\n")],
+  "334 the studio's upload going on when wrangler fails": [replace(S, "--env-file=/dev/null 2>&1", "--env-file=/dev/null || true 2>&1")],
+  "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -o pipefail; ", "run: ")],
+  "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
+  "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n$/, "\n"))],
+  "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
+  "424 the upload's errors not through the filter": [replace(D, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
+  "425 the filter showing a value after its name": [replace(D, '"(value not shown)"', "$0")],
   "335 the studio's upload skipped whether there is a token or not": [replace(S, 'if [ -z "$CLOUDFLARE_API_TOKEN" ]; then', "if true; then")],
   "336 the studio's upload running something else when there is no token": [replace(S, "(studio/README.md)\"; else", "(studio/README.md)\"; node scripts/anything.js; else")],
   "333 the studio's deploy with write permissions": [replace(S, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
