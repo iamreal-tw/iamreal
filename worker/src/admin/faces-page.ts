@@ -1,6 +1,7 @@
 // The admin's pages of faces (README.md, "卡面的清單"; #687, 定了的, 6;
-// #935): the list, the form that lists a face, and the page that asks before
-// one is unlisted. The settings beside the list are arrange-page.ts. The
+// #935): the list, the form that lists a face, the page that asks before one
+// is unlisted, and the one that asks which categories a face that is in none
+// is listed again into (#936). The settings beside the list are arrange-page.ts. The
 // maintainers' pages, so their words are written here, as the other pages of
 // the admin (pages.ts).
 //
@@ -9,8 +10,9 @@
 // maintainer's words, or a designer's by the designers' back end (#764):
 // each is put in with `html`, which escapes it, and a credit's link is an
 // https address (face-list.ts, `wrongField`). A picture is an <img> of the
-// admin's own address for it (index.ts), which answers the copy the Worker
-// itself made as `image/png`.
+// admin's own address for it (index.ts), which answers what the Worker drew
+// itself, as `image/png`: the copy made when the face was listed, or the
+// thumbnail drawn from it.
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, mayBeIn } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
@@ -69,8 +71,10 @@ export const designerLabel = (designer: string): Html | string => (designer === 
 export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${face.code}/thumbnail" alt="" width="240" height="151" loading="lazy">`;
 
 /** The categories a maintainer may put a face of `designer`'s into, as boxes to tick; `ticked` are those that are. */
-const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly string[]): Html =>
-  html`<fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : now.categories.filter((c) => mayBeIn(c.code, designer)).map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
+const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly string[]): Html => {
+  const may = now.categories.filter((c) => mayBeIn(c.code, designer));
+  return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">沒有分類可以放這張卡面，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
+};
 
 /** Why a face was not listed again, as the page says it. */
 export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category" | "official_only", string>> = {

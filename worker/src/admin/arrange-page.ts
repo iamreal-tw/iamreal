@@ -16,6 +16,7 @@ export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>
   code_taken: "這個代號已經有分類用了。",
   name: `分類的名稱要填，最多 ${CATEGORY_NAME_MOST} 個字。`,
   unknown_face: "有一張卡面不在清單上。",
+  unlisted_face: "這張卡面已經下架了，不能當預設的卡面。",
   unknown_category: "這個分類已經不在了。",
   face_without_category: "有一張上架中的卡面只屬於這個分類。先把它放進別的分類。",
   official_only: OFFICIAL_ONLY,
@@ -33,30 +34,42 @@ export const SERIES_PROBLEMS: Readonly<Record<Extract<SeriesMade, { made: false 
 export const listId = (category: string | null): string => (category === null ? "row" : `category.${category}`);
 export const faceIdIn = (category: string | null, face: string): string => `${listId(category)}.${face}`;
 
-/** The two buttons that move something one step: what is at an end has no step to take there. */
-const steps = (first: boolean, last: boolean): Html => html`<button type="submit" name="step" value="up"${first ? html` disabled` : html``}>往上</button>
-<button type="submit" name="step" value="down"${last ? html` disabled` : html``}>往下</button>`;
+/** The two buttons that move the one called `name` a step, at `i` of `order`: past which one each goes, and none past an end. */
+const steps = (order: readonly { readonly code: string }[], i: number, name: string): Html => {
+  const button = (says: string, field: "before" | "after", past: string | undefined): Html => html`<button type="submit" aria-label="${says}：${name}"${past === undefined ? html` disabled` : html` name="${field}" value="${past}"`}>${says}</button>`;
+  return html`${button("往上", "before", order[i - 1]?.code)}
+${button("往下", "after", order[i + 1]?.code)}`;
+};
 
-/** The faces of a category (its code), or of the row (null), in order, each with its buttons, and those that may be put in it. `holds` is whether a face may not be taken out: it is in no other category. */
-function arranged(now: FacesNow, category: string | null, inIt: readonly string[], name: string, holds: (face: Face) => boolean): Html {
+/** The faces of a category (its code), or of the row (null), in order, each with its buttons, and those that may be put in it. `mustStay` is whether a listed face may not be taken out: it is in no other category. */
+function arranged(now: FacesNow, category: string | null, inIt: readonly string[], name: string, mustStay: (face: Face) => boolean): Html {
   const faces = inIt.map((code) => now.faces.find((f) => f.code === code)!);
   const listed = faces.filter((f) => f.unlistedAt === null);
   const unlisted = faces.filter((f) => f.unlistedAt !== null);
   const others = now.faces.filter((f) => f.unlistedAt === null && !inIt.includes(f.code) && (category === null || mayBeIn(category, f.designer)));
   const which = (face: Face): Html => html`<input type="hidden" name="category" value="${category ?? ""}"><input type="hidden" name="face" value="${face.code}">`;
+  const drop = (face: Face): Html => html`<form class="mark" method="post" action="/admin/face-settings/faces/drop">${which(face)}
+<button type="submit" aria-label="拿掉：${face.name}">拿掉</button>
+</form>`;
   return html`${listed.length === 0 ? html`<p class="none">沒有上架中的卡面。</p>` : html`<ol class="arranged">
 ${listed.map(
   (f, i) => html`<li id="${faceIdIn(category, f.code)}">${thumbnail(f)}
 <span class="what">${f.name} <code>${f.code}</code></span>
 <form class="mark" method="post" action="/admin/face-settings/faces/move">${which(f)}
-${steps(i === 0, i === listed.length - 1)}
+${steps(listed, i, f.name)}
 </form>
-<form class="mark" method="post" action="/admin/face-settings/faces/drop">${which(f)}
-${holds(f) ? html`<span class="due">只在這個分類</span>` : html`<button type="submit">拿掉</button>`}
-</form></li>`,
+${mustStay(f) ? html`<span class="mark due">只在這個分類</span>` : drop(f)}</li>`,
 )}
 </ol>`}
-${unlisted.length === 0 ? html`` : html`<p class="due">下架的不佔位置，重新上架時回到這裡：${unlisted.map((f) => f.name).join("、")}</p>`}
+${unlisted.length === 0 ? html`` : html`<details class="more"><summary>下架的 ${unlisted.length} 張</summary>
+<p class="due">不佔位置，重新上架時回到這裡。</p>
+<ol class="arranged">
+${unlisted.map(
+  (f) => html`<li>${thumbnail(f)}
+<span class="what">${f.name} <code>${f.code}</code></span>
+${drop(f)}</li>`,
+)}
+</ol></details>`}
 ${others.length === 0 ? html`` : html`<details class="more"><summary>加卡面進來（${others.length} 張上架中的不在這裡）</summary>
 <form method="post" action="/admin/face-settings/faces/add"><input type="hidden" name="category" value="${category ?? ""}">
 <div class="pick">${others.map((f) => html`<label><input type="checkbox" name="face" value="${f.code}">${thumbnail(f)}<span>${f.name}</span></label>`)}</div>
@@ -75,8 +88,8 @@ function categorySection(now: FacesNow, category: Category, at: number): Html {
   return html`<section class="category" id="${listId(code)}">
 <div class="title"><h3>${name} <code>${code}</code></h3>
 <span class="count">上架 ${listed.length} 張 · 下架 ${category.faces.length - listed.length} 張</span>
-<form class="mark" method="post" action="/admin/face-settings/category/move" aria-label="「${name}」在分類之間的順序">${hidden}
-${steps(at === 0, at === now.categories.length - 1)}
+<form class="mark" method="post" action="/admin/face-settings/category/move">${hidden}
+${steps(now.categories, at, `分類「${name}」`)}
 </form></div>
 ${code === OFFICIAL_CATEGORY ? html`<p class="due">只放島民證明提供的卡面，設計師的卡面放不進來。</p>` : html``}
 ${arranged(now, code, category.faces, `「${name}」`, (f) => !elsewhere.has(f.code))}

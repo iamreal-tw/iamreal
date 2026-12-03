@@ -249,7 +249,7 @@ export class Faces extends DeployedFaces {
   /** Makes or changes a category, its place and its faces at once; the admin does it a step at a time. */
   testSetCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.set(() => {
-      this.known(faces, code);
+      this.checkFaces(faces, code);
       this.ctx.storage.sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET name = excluded.name, position = excluded.position", code, name, position);
       this.put(code, faces);
     });
@@ -258,7 +258,7 @@ export class Faces extends DeployedFaces {
   /** Makes the row under "你的島民證明" these faces. */
   testSetRow(faces: readonly string[]): Promise<Setting> {
     return this.set(() => {
-      this.known(faces, null);
+      this.checkFaces(faces, null);
       this.put(null, faces);
     });
   }

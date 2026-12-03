@@ -374,7 +374,7 @@ try {
   // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
   must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
   await page.goto(`${ORIGIN}/admin/face-settings`);
-  await page.eval(`document.getElementById("category.empty").querySelector("details.more:last-of-type").open = true`);
+  await page.eval(`[...document.getElementById("category.empty").querySelectorAll("details")].at(-1).open = true`);
   await pressIn("category.empty", "拿掉分類「還沒有卡面的」");
   check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
   await page.goto(`${ORIGIN}/admin/faces`);

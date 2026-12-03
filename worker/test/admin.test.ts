@@ -125,10 +125,10 @@ const BODIES: Readonly<Record<string, string>> = {
   // Another category than FACE's, so that FACE stays in one whatever these do.
   "POST /admin/face-settings/category/new": "code=extra&name=%E5%85%B6%E4%BB%96",
   "POST /admin/face-settings/category/name": "code=extra&name=%E5%85%B6%E4%BB%96%E7%9A%84",
-  "POST /admin/face-settings/category/move": "code=extra&step=up",
+  "POST /admin/face-settings/category/move": "code=extra&before=admin",
   "POST /admin/face-settings/category/remove": "code=extra",
   "POST /admin/face-settings/faces/add": `category=extra&face=${FACE}`,
-  "POST /admin/face-settings/faces/move": `category=extra&face=${FACE}&step=up`,
+  "POST /admin/face-settings/faces/move": `category=extra&face=${FACE}&before=from-form`,
   "POST /admin/face-settings/faces/drop": `category=extra&face=${FACE}`,
   "POST /admin/face-settings/series": "code=&name=%E7%B3%BB%E5%88%97",
   "POST /admin/face-settings/default": "face=",
@@ -1317,7 +1317,7 @@ describe("the pages of faces", () => {
     assert.equal((await worker.faces.now()).series.find((s) => s.code === hers.series.code)!.name, "她的");
   });
 
-  /** The part of the settings' page from the section `id` to the end of it, and where a form there was answered. */
+  /** The part of the settings' page from what has the `id` to the end of its section. */
   const sectionOf = async (id: string): Promise<string> => {
     const page = await arrangePage();
     const from = page.indexOf(` id="${id}"`);
@@ -1340,12 +1340,13 @@ describe("the pages of faces", () => {
     const order = async (): Promise<string[]> => (await worker.faces.now()).categories.map((c) => c.code);
     const last = await order();
     assert.equal(last.at(-1), "birds");
-    for (let i = 0; i < last.length + 1; i++) await press("category/move", "code=birds&step=up", "category.birds");
+    // Each twice, as a button pressed twice sends it.
+    for (const past of last.slice(0, -1).reverse()) for (let i = 0; i < 2; i++) await press("category/move", `code=birds&before=${past}`, "category.birds");
     assert.deepEqual(await order(), ["birds", ...last.slice(0, -1)]);
 
     await press("faces/add", `category=birds&face=${FACE}&face=from-form`, "category.birds");
-    await press("faces/move", "category=birds&face=from-form&step=up", "category.birds.from-form");
-    await press("faces/move", "category=birds&face=from-form&step=up", "category.birds.from-form");
+    await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
+    await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     const birds = await sectionOf("category.birds");
     assert.deepEqual(shownIn(birds), ["from-form", FACE]);
     assert.ok(birds.includes("<h3>鳥類 <code>birds</code></h3>") && birds.includes("上架 2 張 · 下架 0 張") && birds.includes(`src="/admin/faces/${FACE}/thumbnail"`), birds);
@@ -1356,7 +1357,7 @@ describe("the pages of faces", () => {
     assert.ok((await sectionOf("category.birds")).includes('<input type="checkbox" name="face" value="from-form">'), "what is not in it may be ticked");
 
     await press("faces/add", `category=&face=from-form&face=${FACE}`, "row");
-    await press("faces/move", `category=&face=${FACE}&step=up`, `row.${FACE}`);
+    await press("faces/move", `category=&face=${FACE}&before=from-form`, `row.${FACE}`);
     assert.deepEqual(shownIn(await sectionOf("row")), [FACE, "from-form"]);
     await press("faces/drop", "category=&face=from-form", "row");
     await press("default", `face=${FACE}`, "default");
@@ -1385,7 +1386,7 @@ describe("the pages of faces", () => {
       return [now.categories.map((c) => [c.code, c.name, c.faces]), now.row, now.defaultFace];
     };
     const before = await shown();
-    for (const [path, body] of [["faces/move", `category=%E5%88%86%E9%A1%9E%0D%0AX-Y%3A+z&face=${FACE}&step=up`], ["faces/move", `category=${CATEGORY}&face=%E5%9C%96&step=up`], ["faces/drop", `category=%E5%88%86%E9%A1%9E&face=${FACE}`], ["category/move", "code=%E5%88%86%E9%A1%9E&step=up"]] as const) {
+    for (const [path, body] of [["faces/move", `category=%E5%88%86%E9%A1%9E%0D%0AX-Y%3A+z&face=${FACE}&before=from-form`], ["faces/move", `category=${CATEGORY}&face=%E5%9C%96&before=from-form`], ["faces/drop", `category=%E5%88%86%E9%A1%9E&face=${FACE}`], ["category/move", "code=%E5%88%86%E9%A1%9E&before=admin"]] as const) {
       const res = await post(`/admin/face-settings/${path}`, body);
       assert.deepEqual([res.status, res.headers.get("location"), res.headers.get("x-y")], [303, "/admin/face-settings#", null], `${path} ${body}`);
     }
@@ -1408,7 +1409,7 @@ describe("the pages of faces", () => {
     await refused("faces/add", "category=&face=nobody", "有一張卡面不在清單上。");
     await refused("faces/add", `category=nowhere&face=${FACE}`, "這個分類已經不在了。");
     await refused("default", "face=nobody", "有一張卡面不在清單上。");
-    for (const [path, body] of [["default", ""], ["faces/move", `category=${CATEGORY}&face=${FACE}&step=first`], ["category/move", `code=${CATEGORY}`]] as const) assert.equal((await post(`/admin/face-settings/${path}`, body)).status, 400, `${path} ${body}`);
+    for (const [path, body] of [["default", ""], ["faces/move", `category=${CATEGORY}&face=${FACE}&before=`], ["category/move", `code=${CATEGORY}`]] as const) assert.equal((await post(`/admin/face-settings/${path}`, body)).status, 400, `${path} ${body}`);
     assert.deepEqual(await worker.faces.now(), before);
     const section = await sectionOf(`category.${CATEGORY}`);
     assert.ok(section.includes("只在這個分類") && section.includes("先放進別的分類，才能拿掉它。") && !section.includes("/category/remove"), "the page has no button for what is refused");
@@ -1432,7 +1433,7 @@ describe("the pages of faces", () => {
     await press("faces/drop", `category=${CATEGORY}&face=left`, `category.${CATEGORY}`);
     assert.equal((await post("/admin/faces/left/unlist")).status, 303);
     const section = await sectionOf("category.gone");
-    assert.ok(section.includes("上架 0 張 · 下架 1 張") && section.includes("/category/remove"), section);
+    assert.ok(section.includes("上架 0 張 · 下架 1 張") && section.includes("/category/remove") && section.includes('aria-label="拿掉：'), section);
     // Still in a category: the list has the button, and the page that asks leads there.
     assert.ok((await facePage()).includes('action="/admin/faces/left/relist"'));
     assert.equal((await ask("/admin/faces/left/relist")).status, 303);

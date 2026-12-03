@@ -203,7 +203,7 @@ export interface TestWorker {
     list(fields: { readonly [K in keyof FaceFields]?: unknown }, categories: readonly string[], picture: Uint8Array): Promise<Listing>;
     /** Everything the object of the list keeps. */
     now(): Promise<FacesNow>;
-    /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time), by the rules of every setting. */
+    /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time). Its code and name are not looked at, as `makeCategory` does; which faces it may have is. */
     setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting>;
     makeCategory(code: string, name: string): Promise<Setting>;
     nameCategory(code: string, name: string): Promise<Setting>;

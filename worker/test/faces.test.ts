@@ -179,11 +179,11 @@ describe("the settings, a step at a time", () => {
   test("a category is made after the others and moves one step at a time; made, moved to the end it is at, or taken away twice, nothing more happens", async () => {
     assert.deepEqual(await categories(), ["animals", "plants", "official"]);
     assert.equal(await own.faces.makeCategory("plants", "植物"), "done", "the form sent twice");
-    assert.equal(await own.faces.moveCategory("official", "up"), "done");
+    assert.equal(await own.faces.moveCategory("official", { before: "plants" }), "done");
     assert.deepEqual(await categories(), ["animals", "official", "plants"]);
-    assert.equal(await own.faces.moveCategory("animals", "up"), "done");
-    assert.equal(await own.faces.moveCategory("plants", "down"), "done");
-    assert.equal(await own.faces.moveCategory("nowhere", "down"), "done");
+    assert.equal(await own.faces.moveCategory("official", { before: "plants" }), "done", "the button pressed twice is one step");
+    assert.equal(await own.faces.moveCategory("plants", { after: "animals" }), "done");
+    assert.equal(await own.faces.moveCategory("nowhere", { after: "animals" }), "done");
     assert.deepEqual(await categories(), ["animals", "official", "plants"]);
     assert.equal(await own.faces.nameCategory("official", "我們畫的"), "done", "its name is the maintainer's");
     assert.equal(await own.faces.makeCategory("short", "短的"), "done");
@@ -193,17 +193,17 @@ describe("the settings, a step at a time", () => {
 
   test("a face moves past the listed one next to it, and an unlisted one holds no place; a step that cannot be taken is none, in a category and in the row", async () => {
     assert.equal(await own.faces.unlist("two"), "done");
-    assert.equal(await own.faces.moveFace("animals", "three", "up"), "done");
+    assert.equal(await own.faces.moveFace("animals", "three", { before: "one" }), "done");
     assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
-    for (const [face, step] of [["three", "up"], ["four", "down"], ["nobody", "up"]] as const) assert.equal(await own.faces.moveFace("animals", face, step), "done");
-    assert.equal(await own.faces.moveFace("nowhere", "three", "up"), "done");
+    for (const [face, step] of [["three", { before: "one" }], ["four", { before: "three" }], ["four", { after: "one" }], ["one", { before: "two" }], ["nobody", { before: "one" }], ["one", { before: "nobody" }]] as const) assert.equal(await own.faces.moveFace("animals", face, step), "done");
+    assert.equal(await own.faces.moveFace("nowhere", "three", { before: "one" }), "done");
     assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
     assert.equal(await own.faces.relist("two"), "done");
 
     assert.equal(await own.faces.addFaces(null, ["one", "two"]), "done");
     assert.equal(await own.faces.addFaces(null, ["two", "three"]), "done", "one that is there stays where it is");
     assert.deepEqual((await own.faces.now()).row, ["one", "two", "three"]);
-    assert.equal(await own.faces.moveFace(null, "three", "up"), "done");
+    assert.equal(await own.faces.moveFace(null, "three", { before: "two" }), "done");
     for (let i = 0; i < 2; i++) assert.equal(await own.faces.dropFace(null, "one"), "done");
     assert.deepEqual((await own.faces.now()).row, ["three", "two"]);
     assert.equal(await own.faces.addFaces(null, ["nobody"]), "unknown_face");
@@ -216,6 +216,7 @@ describe("the settings, a step at a time", () => {
     assert.equal(await own.faces.addFaces("plants", ["one"]), "done");
     assert.equal(await own.faces.dropFace("animals", "one"), "done", "it is in another");
     assert.equal(await own.faces.unlist("one"), "done");
+    assert.equal(await own.faces.setDefault("one"), "unlisted_face", "the default is chosen from the listed ones");
     assert.equal(await own.faces.removeCategory("plants"), "done");
     const [before, lines] = [await own.faces.now(), (await own.files(FACES_KEY))[0]!.bytes];
     assert.ok(before.categories.every((c) => !c.faces.includes("one")));

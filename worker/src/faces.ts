@@ -362,7 +362,7 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Checks that these are faces of the list, each once, and, for a category, that it takes them. */
-  protected known(faces: readonly string[], category: string | null): void {
+  protected checkFaces(faces: readonly string[], category: string | null): void {
     if (new Set(faces).size !== faces.length) throw new NotSet("unknown_face");
     for (const code of faces) {
       const face = this.#face(code);
@@ -408,7 +408,7 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Moves a category one step among the categories; nothing, at the end it is to go to, or if it is not there. */
+  /** Moves a category one step among the categories; nothing, if the one it is to pass is not next to it. */
   moveCategory(code: string, step: Step): Promise<Setting> {
     return this.set(() => {
       const order = moved(this.now().categories.map((c) => c.code), code, step);
@@ -428,16 +428,16 @@ export class Faces extends DurableObject<Env> {
   addFaces(category: string | null, faces: readonly string[]): Promise<Setting> {
     return this.set(() => {
       if (category !== null && !this.#isCategory(category)) throw new NotSet("unknown_category");
-      this.known(faces, category);
+      this.checkFaces(faces, category);
       this.put(category, [...new Set([...this.#in(category), ...faces])]);
     });
   }
 
   /**
    * Moves a face one step in a category, or in the row (null): it changes
-   * places with the listed face before or after it, since the unlisted ones
-   * between them are shown to nobody. Nothing, at the end it is to go to, or
-   * if it is not in it.
+   * places with the listed face `step` names, if that is the next one, since
+   * the unlisted ones between them are shown to nobody. Nothing, if it is not
+   * the next one, or either is not in it.
    */
   moveFace(category: string | null, face: string, step: Step): Promise<Setting> {
     return this.set(() => {
@@ -451,12 +451,13 @@ export class Faces extends DurableObject<Env> {
     return this.set(() => this.put(category, this.#in(category).filter((f) => f !== face)));
   }
 
-  /** Sets the default face, or with null goes back to the one the Worker draws. While the face set is unlisted, the default is that one too (`shown`). */
+  /** Sets the default face, one that is listed, or with null goes back to the one the Worker draws. While the face set is unlisted afterwards, the default is that one too (`shown`). */
   setDefault(code: string | null): Promise<Setting> {
     return this.set(() => {
       if (code === null) this.#sql.exec("DELETE FROM default_face");
       else {
-        this.known([code], null);
+        this.checkFaces([code], null);
+        if (this.#face(code)?.unlistedAt !== null) throw new NotSet("unlisted_face");
         this.#sql.exec("INSERT INTO default_face (id, face) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET face = excluded.face", code);
       }
     });

@@ -240,20 +240,19 @@ export type SeriesMade = { readonly made: true; readonly series: Series } | { re
 export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
-export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unknown_category" | "face_without_category" | "official_only";
+export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
 
-/** One step of an order: before the one before it, or after the one after it. */
-export type Step = "up" | "down";
-export const isStep = (v: unknown): v is Step => v === "up" || v === "down";
-/** `order` with `one` in the place of the next of those that count (`counts`) that way, and that one in its place; as it is, if there is none or `one` is not in it. */
+/** One step of an order: up, to just before the one above it, or down, to just after the one below it. It names that one, so that a step sent twice is one step. */
+export type Step = { readonly before: string } | { readonly after: string };
+/** `order` with `one` and the one `step` names in each other's place, if that one is the next that way of those that count (`counts`); as it is, if it is not. */
 export function moved(order: readonly string[], one: string, step: Step, counts: (other: string) => boolean = () => true): string[] {
   const out = [...order];
+  const [past, by] = "before" in step ? [step.before, -1] : [step.after, 1];
   const from = order.indexOf(one);
-  const by = step === "up" ? -1 : 1;
   let to = from + by;
   while (from >= 0 && to >= 0 && to < order.length && !counts(order[to]!)) to += by;
-  if (from < 0 || to < 0 || to >= order.length) return out;
-  [out[from], out[to]] = [order[to]!, one];
+  if (from < 0 || order[to] !== past) return out;
+  [out[from], out[to]] = [past, one];
   return out;
 }
 

@@ -34,12 +34,12 @@
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, facePageCopyKey, isCode, isStep } from "../face-list.ts";
+import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, facePageCopyKey, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
+import { ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
@@ -199,14 +199,6 @@ const FACES = "/admin/faces";
 const LIST_FACE = "/admin/faces/list";
 const ARRANGE = "/admin/face-settings";
 
-/**
- * The one answer of the admin that is kept, by the maintainer's own browser
- * and for a day: a page has the thumbnail of every face, and each button
- * loads it again. The face of a code never has another picture, and the
- * picture is in the public data bucket: what is kept is nobody's secret.
- */
-const THUMBNAIL_CACHE = "private, max-age=86400";
-
 /** The copy the pages show of the face of the path, or null: no face of the list has the code, or the copy is not in the bucket. */
 async function pageCopyOfFace({ env, code }: Asked): Promise<R2ObjectBody | null> {
   const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
@@ -348,6 +340,13 @@ const placeOf = (category: string | null, face?: string): string => {
   return face === undefined ? listId(category) : faceIdIn(category, face);
 };
 
+const atCategory = (form: URLSearchParams): string => placeOf(typed(form, "code"));
+/** The step of the button that was pressed (arrange-page.ts, `steps`), or null for none. */
+const stepOf = (form: URLSearchParams): Step | null => {
+  const [before, after] = [typed(form, "before"), typed(form, "after")];
+  return before !== "" ? { before } : after !== "" ? { after } : null;
+};
+
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
@@ -471,7 +470,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const copy = await pageCopyOfFace(asked);
     if (copy === null) return notFound(asked);
     const res = answer(200, { "Content-Type": "image/png" }, (await thumbnailOf(await readPng(new Uint8Array(await copy.arrayBuffer()), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT))) as BodyInit);
-    res.headers.set("Cache-Control", THUMBNAIL_CACHE);
+    res.headers.set("Cache-Control", ADMIN_THUMBNAIL_CACHE);
     return res;
   },
   "GET /admin/faces/list": async (asked) => page(200, listFacePage(await frameOf(asked), await facesOf(asked.env).now())),
@@ -501,22 +500,22 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     setFaces(
       asked,
       (form) => facesOf(asked.env).makeCategory(typed(form, "code"), typed(form, "name")),
-      (form) => placeOf(typed(form, "code")),
+      atCategory,
     ),
   "POST /admin/face-settings/category/name": (asked) =>
     setFaces(
       asked,
       (form) => facesOf(asked.env).nameCategory(typed(form, "code"), typed(form, "name")),
-      (form) => placeOf(typed(form, "code")),
+      atCategory,
     ),
   "POST /admin/face-settings/category/move": (asked) =>
     setFaces(
       asked,
       (form) => {
-        const step = form.get("step");
-        return isStep(step) ? facesOf(asked.env).moveCategory(typed(form, "code"), step) : null;
+        const step = stepOf(form);
+        return step !== null ? facesOf(asked.env).moveCategory(typed(form, "code"), step) : null;
       },
-      (form) => placeOf(typed(form, "code")),
+      atCategory,
     ),
   "POST /admin/face-settings/category/remove": (asked) =>
     setFaces(
@@ -534,8 +533,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     setFaces(
       asked,
       (form) => {
-        const step = form.get("step");
-        return isStep(step) ? facesOf(asked.env).moveFace(categoryOf(form), typed(form, "face"), step) : null;
+        const step = stepOf(form);
+        return step !== null ? facesOf(asked.env).moveFace(categoryOf(form), typed(form, "face"), step) : null;
       },
       (form) => placeOf(categoryOf(form), typed(form, "face")),
     ),
