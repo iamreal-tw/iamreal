@@ -2722,13 +2722,43 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
-  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
-  // shorter, can be above the screen.
+  // Scrolled until the button is the first of the home screen still in sight: what is said in its place is shorter, and was above
+  // the screen (#929). The screen goes back to where all of it is.
   toTop();
-  press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
+  {
+    const bar = visible().find((n) => n.text === app("settings.open"))!.bottom;
+    const button = find((n) => n.text === app("notification.snooze"), "一週後再提醒我 on the home screen");
+    emulator.scrollBy(button.top - bar - 40);
+    const nodes = visible();
+    const now = nodes.find((n) => n.text === app("notification.snooze"));
+    check(now !== undefined && !nodes.some((n) => n.text === app("from_notification.note") && n.top > bar), "scrolled: 一週後再提醒我 is still on the screen, the beginning of the note is not");
+    const events = emulator.tapListening(now!);
+    check(events.split("\n").some((e) => e.includes("TYPE_ANNOUNCEMENT") && e.includes(snoozed)), "一週後再提醒我 pressed: a screen reader is told when the reminder comes");
+  }
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
+  await sleep(1_000);
+  shot("from-notification-snoozed");
+  /** How high the sentence is drawn on the screen: less than it is, were a part of it above the screen. */
+  const said = (): number => {
+    const n = visible().find((n) => n.text === snoozed);
+    return n === undefined ? 0 : n.bottom - n.top;
+  };
+  const scrolled = said();
   check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on the home screen: the reminder is 7 days on (${storedDay()})`);
+  // Opened as the notification opens it, and not scrolled: what is under the header stays where it is.
+  {
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity -f 0x34000000 --ez tw.iamreal.app.FROM_REMINDER true`);
+    const button = await waitText(app("notification.snooze"), "the note again", 10_000);
+    const boxTop = (): number | undefined => visible().find((n) => n.id === "from-reminder")?.top;
+    const before = boxTop();
+    emulator.tap(button);
+    await waitText(snoozed, "the home screen, not scrolled, after 一週後再提醒我", 10_000);
+    await sleep(1_000);
+    check(before !== undefined && boxTop() === before, `一週後再提醒我 pressed on a screen not scrolled: it does not move (${before}, ${boxTop()})`);
+    const whole = said();
+    check(scrolled > 0 && scrolled === whole, `一週後再提醒我 pressed on a screen scrolled down: the whole sentence is on it (${scrolled} of ${whole} pixels of its height)`);
+  }
 
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
   check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
