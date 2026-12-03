@@ -257,15 +257,16 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
-    /// 你的島民證明, above 下一步: the permit was not taken, choosing again takes a card proof (faces.expired).
-    var expired: String?
+    /// Above the button at the bottom, why the face pressed was not chosen: choosing again takes a card proof
+    /// (faces.expired), or the code of any other reason, and the request's ID under it.
+    var failed: [String] = []
     /// 你的島民證明, above its title: what the server recorded is not what step 5 said, or cannot be read.
     var notes: [Block] = []
 
     var texts: [String] {
         notes.flatMap(\.texts) + [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
             + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
-            + (expired.map { [$0] } ?? [])
+            + failed
     }
 }
 

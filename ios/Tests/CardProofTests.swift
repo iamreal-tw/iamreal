@@ -396,8 +396,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(kept.cardImageVersion, version)
         XCTAssertEqual(kept.cardImageOf, version)
         XCTAssertEqual(kept.cardImage?.prefix(8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
-        // Once the card proof was done, and once the face was chosen: the image of each.
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page", "card-image"])
+        // Once the card proof was done; the face chosen was kept with the answer's version and its preview, nothing more asked.
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image"])
         XCTAssertEqual(kept.face?.code, "test-dark")
         // Nothing of it goes with the counts (ADR-0016): no count carries the short ID.
         XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
@@ -445,9 +445,9 @@ final class CardProofTests: XCTestCase {
         let again = makeModel(keeping: true)
         while let work = again.work { await work.value }
         XCTAssertEqual(again.screen.home.map { if case .kept = $0 { true } else { false } }, true)
-        XCTAssertEqual(pagesAsked.count, 4, "opening asks nothing of the island proof kept")
+        XCTAssertEqual(pagesAsked.count, 2, "opening asks nothing of the island proof kept")
         await again.refreshKept()
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
+        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
         XCTAssertEqual(keptStore.proof, kept)
     }
 
@@ -582,7 +582,7 @@ final class CardProofTests: XCTestCase {
         try await press("上一步", in: model)
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "let go")
         try await press("測試卡面甲", in: model)
-        XCTAssertEqual(model.screen.faces?.expired, "要換卡面，請再用自然人憑證確認一次。")
+        XCTAssertEqual(model.screen.faces?.failed, ["要換卡面，請再用自然人憑證確認一次。"])
         XCTAssertEqual(model.screen.faces?.caption, "測試卡面乙\u{3000}島民證明提供", "the card as it was")
         await Snapshot.save(model, as: "yours-expired")
         try await press("下一步", in: model)

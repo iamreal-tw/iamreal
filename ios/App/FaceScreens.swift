@@ -20,10 +20,12 @@ extension Screens {
         var picked: String?
         var preview: Data?
         var previewLost = false
-        /// Choosing the face picked did not go through: the card is as it was.
+        /// The face named before the card proof was not chosen: the card is as it was.
         var notChanged = false
         /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
         var expired = false
+        /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
+        var failure: (code: String, requestID: String?)?
         /// A permit to choose a face is in memory: the page's button chooses at once.
         var permit = false
         /// The card's records today and the limit of a day, as the server last said them.
@@ -64,7 +66,8 @@ extension Screens {
             notChanged: state.notChanged ? copy("app_faces.not_changed") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
-            tiles: tiles)
+            tiles: tiles,
+            failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
     }
 
     /// "你的島民證明", after the record was sent: the card, a row of faces
@@ -76,7 +79,7 @@ extension Screens {
             picker.pick = copy("faces.pick")
             picker.all = Button(label: copy("faces.all"), action: .allFaces)
         }
-        if state.expired { picker.expired = copy("faces.expired") }
+        if state.expired { picker.failed = [copy("faces.expired")] }
         picker.notes = state.notes
         let next = Button(label: copy(state.goingOn ? "common.working" : "common.next"), action: .afterYours, enabled: !state.goingOn)
         return Screen(step: .yours, blocks: state.record, buttons: [next], faces: picker)

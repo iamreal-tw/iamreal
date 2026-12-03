@@ -113,12 +113,23 @@ final class FacesTests: XCTestCase {
 
     func testAPermitNotTakenIsSaidAboveNext() throws {
         var state = try state()
-        XCTAssertNil(screens.yours(state).faces?.expired)
+        XCTAssertEqual(screens.yours(state).faces?.failed, [])
         state.expired = true
         let screen = screens.yours(state)
-        XCTAssertEqual(screen.faces?.expired, copy("faces.expired"))
+        XCTAssertEqual(screen.faces?.failed, [copy("faces.expired")])
         XCTAssertTrue(screen.texts.contains(copy("faces.expired")))
         XCTAssertEqual(screen.buttons.map(\.action), [.afterYours])
+    }
+
+    func testAnyOtherFailureIsItsCodeAndTheRequestsID() throws {
+        var state = try state()
+        state.permit = true
+        state.failure = ("rate_limited", "5d0b7e3a9c2f4e61")
+        let said = ["rate_limited", copy("stops.request_id", ["request_id": "5d0b7e3a9c2f4e61"])]
+        XCTAssertEqual(screens.yours(state).faces?.failed, said)
+        XCTAssertEqual(screens.facesPage(state).faces?.failed, said)
+        state.failure = ("network", nil)
+        XCTAssertEqual(screens.yours(state).faces?.failed, ["network"])
     }
 
     func testNotChangedIsSaidUnderTheCard() throws {
@@ -160,7 +171,7 @@ final class FacesTests: XCTestCase {
 
     func testWithAPermitTheOneButtonGoesBack() throws {
         let screen = screens.facesPage(try state())
-        XCTAssertEqual(screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(screen.buttons.map(\.label), [copy("faces.back")])
         XCTAssertEqual(screen.buttons.last?.action, .back)
         XCTAssertNil(screen.faces?.above)
     }
@@ -169,7 +180,7 @@ final class FacesTests: XCTestCase {
         var state = try state()
         state.goingOn = true
         let next = try XCTUnwrap(screens.yours(state).buttons.last)
-        XCTAssertEqual(next.label, "進行中……")
+        XCTAssertEqual(next.label, copy("common.working"))
         XCTAssertFalse(next.enabled)
     }
 

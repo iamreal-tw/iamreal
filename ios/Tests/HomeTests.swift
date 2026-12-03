@@ -70,8 +70,12 @@ final class HomeTests: XCTestCase {
             return try page.get()
         }
 
+        /// What happens while `card-image` is on its way.
+        var onCardImage: () async -> Void = {}
+
         func cardImage(shortID: String, ordinal: Int) async throws -> Data {
             asked.append("card-image \(shortID) \(ordinal)")
+            await onCardImage()
             guard let image = images[ordinal] else { throw BackendFailure(code: "proof_unknown", requestID: nil) }
             return image
         }
@@ -119,6 +123,23 @@ final class HomeTests: XCTestCase {
         kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "000000000000", image: nil)
         XCTAssertNil(store.proof?.cardImage)
         XCTAssertEqual(store.proof?.cardImageVersion, "000000000000")
+    }
+
+    /// Asked twice at once: the answer of the one asked first, still waiting for its image, is not kept over the other's.
+    func testTheAnswerOfTheLaterRequestStays() async {
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: "111111111111")])))
+        pages.images[128] = Data([9])
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: pages)
+        pages.onCardImage = {
+            pages.onCardImage = {}
+            pages.page = .success(Pages.cards([Self.card("alice", 128, version: "222222222222")]))
+            let later = await kept.refresh()
+            XCTAssertEqual(later, .kept)
+        }
+        let first = await kept.refresh()
+        XCTAssertEqual(first, .failed)
+        XCTAssertEqual(store.proof?.cardImageVersion, "222222222222")
     }
 
     func testANewVersionOfTheImageIsFetched() async {

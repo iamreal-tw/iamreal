@@ -117,7 +117,6 @@ class FacesViewTest {
         assertEquals("選好了", none.button)
         assertNull(none.above)
         assertTrue(none.enabled)
-        assertFalse(none.needsCardProof)
         val picked = facesPageView(card, state(picked = "black-bear"), now, paused = false)
         assertTrue(picked.enabled)
     }
@@ -128,7 +127,6 @@ class FacesViewTest {
             assertEquals("換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。", v.above)
             assertEquals("用自然人憑證確認後換上", v.button)
             assertTrue(v.enabled)
-            assertTrue(v.needsCardProof)
         }
     }
 

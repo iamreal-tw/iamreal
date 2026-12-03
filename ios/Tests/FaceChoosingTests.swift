@@ -33,7 +33,7 @@ final class FaceChoosingTests: XCTestCase {
 
     private func choosing(quiet: UInt64 = 50_000_000) -> FaceChoosing {
         let server = server
-        return FaceChoosing(FaceChoosing.Card(
+        return FaceChoosing(FaceChoosing.Options(
             permitted: { server.permitted },
             choose: { code in
                 server.asked.append(code)
@@ -161,9 +161,9 @@ final class FaceChoosingTests: XCTestCase {
         server.fail()
         let ok = await settled.value
         XCTAssertFalse(ok)
-        XCTAssertEqual(server.told, [.failed])
+        XCTAssertEqual(server.told, [.failed(code: "busy", requestID: nil)])
         XCTAssertEqual(server.known, "a")
-        XCTAssertFalse(c.unsure)
+        XCTAssertTrue(c.settled)
         let again = await c.settle()
         XCTAssertTrue(again, "told already: going on is free")
     }
@@ -190,7 +190,10 @@ final class FaceChoosingTests: XCTestCase {
         server.fail()
         let ok = await settled.value
         XCTAssertFalse(ok)
-        XCTAssertTrue(c.unsure)
+        XCTAssertFalse(c.settled)
+        let going = await c.settle()
+        XCTAssertFalse(going, "asked again, and not said: nothing goes on")
+        XCTAssertEqual(server.pages, 2)
         c.pick("a")
         XCTAssertTrue(c.pending)
         let sent = Task { await c.settle() }
@@ -198,8 +201,27 @@ final class FaceChoosingTests: XCTestCase {
         server.answer()
         let now = await sent.value
         XCTAssertTrue(now)
-        XCTAssertFalse(c.unsure)
+        XCTAssertTrue(c.settled)
         XCTAssertEqual(server.asked, ["b", "a"])
+    }
+
+    func testAskedAgainTheServerSaysAnotherFaceItIsSeenBeforeGoingOn() async throws {
+        server.says = false
+        let c = choosing(quiet: Self.never)
+        c.pick("b")
+        let settled = Task { await c.settle() }
+        try await until("sent") { !server.waiting.isEmpty }
+        server.has = "b"
+        server.fail()
+        _ = await settled.value
+        server.says = true
+        let seen = await c.settle()
+        XCTAssertFalse(seen, "the card shown was a")
+        XCTAssertEqual(server.known, "b")
+        XCTAssertEqual(server.version, "v-b")
+        let on = await c.settle()
+        XCTAssertTrue(on)
+        XCTAssertEqual(server.asked, ["b"])
     }
 
     func testTheAppLeavingTheFrontSendsAtOnce() async throws {

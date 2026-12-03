@@ -101,7 +101,7 @@ protocol CardPageBackend {
 }
 
 /// The kept proof, and when it changes: once a card proof is done on this
-/// phone, when the cardholder pulls the home screen down, when the
+/// phone, when a face was chosen (or may have been), when the cardholder pulls the home screen down, when the
 /// cardholder has the phone forget it. Opening the app asks the server
 /// nothing (ADR-0016): the home screen shows what is kept.
 @MainActor
@@ -112,6 +112,9 @@ final class KeptProofs {
     private var observers: [() -> Void] = []
     /// Changed by every card proof, choice of a face and forgetting: an answer to a request sent before is not kept over them.
     private var generation = 0
+    /// Two requests may be under way at once: the answer of the one asked first is not kept over the other's.
+    private var asked = 0
+    private var answered = 0
 
     init(store: KeptProofStore, backend: CardPageBackend?) {
         self.store = store
@@ -199,18 +202,20 @@ final class KeptProofs {
     func refresh() async -> Refreshed {
         guard let kept = proof, let backend else { return .failed }
         let at = generation
+        asked += 1
+        let turn = asked
         let body: Data
         do {
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
-            if generation == at { forget() }
+            if generation == at, turn > answered { forget() }
             return .gone
         } catch {
             return .failed
         }
         guard let cards = Self.cards(body) else { return .failed }
         // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
-        guard generation == at else { return .failed }
+        guard generation == at, turn > answered else { return .failed }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
         guard let card else {
             forget()
@@ -227,7 +232,8 @@ final class KeptProofs {
             now.cardImage = image
             now.cardImageOf = card.cardImageVersion
         }
-        guard generation == at else { return .failed }
+        guard generation == at, turn > answered else { return .failed }
+        answered = turn
         keep(now)
         return .kept
     }

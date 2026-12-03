@@ -170,9 +170,11 @@ final class CardProofModel: ObservableObject {
     private var previewsLost: Set<String> = []
     /// For the tests: nothing of the card is left once the page opened from the home screen is.
     var holdsFacePreviews: Bool { !previews.isEmpty }
-    /// Choosing the face picked did not go through.
+    /// The face named before the card proof is being chosen: whatever the reason it was not, `notChanged` says so.
+    private var choosingNamed = false
     private var notChanged = false
-    /// It did not because the permit was not taken: choosing again takes a card proof.
+    /// A face pressed was not chosen because the permit was not taken (choosing again takes a card proof), or for any other reason.
+    private var faceFailure: (code: String, requestID: String?)?
     private var permitLapsed = false
     /// The face chosen, for a phone that keeps no island proof.
     private var chosen: String?
@@ -213,11 +215,12 @@ final class CardProofModel: ObservableObject {
     /// The app was opened from the reminder's notification: step 1, with
     /// its note on top until a card proof is done. A card proof under way
     /// is not dropped (a PIN may be in it): the note waits for step 1.
-    /// Nor is a face being chosen: its answer would come to a screen that is gone.
+    /// Nor is a face being chosen, or the server yet to say which it has: the home screen would share the link of the face
+    /// before (#879).
     func openedFromReminder() {
         fromReminder = .asked
         // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
-        if choosing?.pending != true, finished != nil || (flow == nil && work == nil) {
+        if choosing?.settled != false, !goingOn, finished != nil || (flow == nil && work == nil) {
             openedHome += 1
             goHome()
         } else {
@@ -711,7 +714,9 @@ final class CardProofModel: ObservableObject {
         previewed = nil
         previews = [:]
         previewsLost = []
+        choosingNamed = false
         notChanged = false
+        faceFailure = nil
         permitLapsed = false
         chosen = nil
         goingOn = false
@@ -1175,8 +1180,14 @@ final class CardProofModel: ObservableObject {
             loadFaces()
             // The face asked for before the card was read: chosen now, with the new permit (#736, 定了的, 22).
             if case .face(let face) = route?.intent {
+                let choosing = choosing
+                // Nothing else can be pressed meanwhile, 下一步 neither.
+                goingOn = true
+                choosingNamed = true
                 choosing?.pick(face)
                 _ = await choosing?.settle()
+                choosingNamed = false
+                goingOn = false
             }
             redraw()
         } catch {
@@ -1218,8 +1229,10 @@ final class CardProofModel: ObservableObject {
         state.previewLost = picked.map(previewsLost.contains) ?? false
         state.notChanged = notChanged
         state.expired = permitLapsed
+        state.failure = faceFailure
         state.permit = permitNow != nil
-        if let chosen, state.face?.code != chosen, let face = faceList?.face(chosen) {
+        // What is kept is newer, where there is one: the server may have said another since.
+        if let chosen, state.face == nil, let face = faceList?.face(chosen) {
             state.face = KeptProof.Face(code: face.code, name: face.name, credit: face.credit, creditURL: face.creditURL?.absoluteString)
             state.image = nil
         }
@@ -1266,7 +1279,7 @@ final class CardProofModel: ObservableObject {
         let kept = deps.kept
         let backend = deps.faces
         let permit = permit
-        return FaceChoosing(FaceChoosing.Card(
+        return FaceChoosing(FaceChoosing.Options(
             permitted: { [weak self] in self?.permitNow != nil },
             choose: { code in
                 guard let backend, let permit else { throw BackendFailure(code: "permit_unknown", requestID: nil) }
@@ -1281,18 +1294,23 @@ final class CardProofModel: ObservableObject {
                 // Its name, or its image, is the server's to give.
                 if listed == nil || image == nil { Task { await kept?.refresh() } }
             },
-            ask: { await kept?.refresh() == .kept },
+            // Nothing kept, nothing to share.
+            ask: {
+                guard let kept, kept.proof != nil else { return true }
+                return await kept.refresh() != .failed
+            },
             face: { [weak self] in self?.faceCard?.face?.code ?? self?.chosen },
             changed: { [weak self] in self?.redraw() },
             notChosen: { [weak self] why in
                 guard let self else { return }
+                if case .expired = why { self.permit = nil }
                 switch why {
+                case _ where self.choosingNamed: self.notChanged = true
                 case .expired:
-                    self.permit = nil
                     self.permitLapsed = true
                     // The page of faces says what changing the face takes now.
                     if self.facesPage { self.askToday() }
-                case .failed: self.notChanged = true
+                case .failed(let code, let requestID): self.faceFailure = (code, requestID)
                 }
                 self.redraw()
             }))
@@ -1309,6 +1327,7 @@ final class CardProofModel: ObservableObject {
     private func pickFace(_ code: String) {
         guard facesShown, !goingOn, let card = faceCard, faceList?.face(code) != nil else { return }
         notChanged = false
+        faceFailure = nil
         permitLapsed = false
         if facesPage, permitNow == nil {
             // Its 30 minutes ran out with the page up: the page is drawn as it is without one.
@@ -1349,6 +1368,7 @@ final class CardProofModel: ObservableObject {
             previews = [:]
             previewsLost = []
             notChanged = false
+            faceFailure = nil
         }
         facesPage = true
         faceCategory = nil
@@ -1385,7 +1405,7 @@ final class CardProofModel: ObservableObject {
     /// screen. It did not become the card's: the screen stays and says so.
     private func afterYours() async {
         guard finished != nil, after == .yours, !facesPage else { return }
-        if let choosing, choosing.pending {
+        if let choosing, !choosing.settled {
             goingOn = true
             redraw()
             let settled = await choosing.settle()
@@ -1393,8 +1413,6 @@ final class CardProofModel: ObservableObject {
             redraw()
             guard settled else { return }
         }
-        // The server did not say which face the card has: asked again, for the link the home screen shares.
-        if choosing?.unsure == true, let kept = deps.kept { Task { await kept.refresh() } }
         guard route?.outcome == .changed else { return goHome() }
         after = .hang
         redraw()

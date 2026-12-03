@@ -59,7 +59,7 @@ enum class Refreshed { KEPT, GONE, FAILED }
 
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
- * asked for then ([afterCardProof]); asked for again only when the cardholder pulls down ([refresh]); forgotten from the
+ * asked for then ([afterCardProof]); given the face chosen ([chose]); asked for again when the cardholder pulls down ([refresh]); forgotten from the
  * settings ([forget]). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
  * thread, except [kept] and [image].
  *
@@ -87,7 +87,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /** The version of the link preview [image] was drawn for. */
     private var imageVersion: String? = storage.read()[IMAGE_VERSION]
 
-    /** Changed by every keep and forget: an answer to a request sent before is not written over them. */
+    /** Changed by every keep, face chosen and forget: an answer to a request sent before is not written over them. */
     private var generation = 0
 
     /** A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. */
@@ -168,12 +168,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     fun afterCardProof(): Refreshed = refresh().also { if (it == Refreshed.FAILED) fillImage() }
 
     /**
-     * A face was chosen for the card of [shortId] and [ordinal] (#736, 定了的, 6): when it is the card kept, its face and the
-     * version of its link preview are the chosen one's, and its image [image], the preview of it the server drew; without
+     * The server has [face] for the card of [shortId] and [ordinal] now (#736, 定了的, 6): when it is the card kept, its face and
+     * the version of its link preview are that one's, and its image [image], the preview of it the server drew; without
      * one there is none until the caller asked for it ([fillImage]), never the one with the face before. Another card's changes nothing kept. Asks
      * the server nothing: the link shared right after it has the new version (#879).
      */
-    fun chose(shortId: String, ordinal: Long?, face: KeptFace, cardImageVersion: String?, image: ByteArray?) {
+    fun chose(shortId: String, ordinal: Long?, face: KeptFace?, cardImageVersion: String?, image: ByteArray?) {
         synchronized(this) {
             val p = kept ?: return
             if (p.shortId != shortId || p.ordinal != ordinal) return

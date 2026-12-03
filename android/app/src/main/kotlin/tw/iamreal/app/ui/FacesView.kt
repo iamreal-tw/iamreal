@@ -28,9 +28,9 @@ internal class YourProofView(
 )
 
 /**
- * The page of faces: the card fixed at the top and its line of name and credit, the categories, and the one button,
- * whose words alone change with the state (#736, 定了的, 21), with the line [above] it. [needsCardProof]: pressing it
- * starts the card proof that gives a permit, the face picked chosen right after it (#736, 定了的, 22).
+ * The page of faces: the card fixed at the top and its line of name and credit, the categories, and the one button, with
+ * the line [above] it: back to 你的島民證明, or, without a permit, the card proof that gives one, the face picked chosen right
+ * after it (#736, 定了的, 22).
  */
 internal class FacesPageView(
     val title: String,
@@ -45,7 +45,6 @@ internal class FacesPageView(
     val aboveRequest: String?,
     val button: String,
     val enabled: Boolean,
-    val needsCardProof: Boolean,
 )
 
 /**
@@ -125,6 +124,5 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         aboveRequest = failureRequest(c, s),
         button = if (permitted) c.say("faces.back") else c.say("app_faces.use_after_check"),
         enabled = permitted || (s.picked != null && !paused && limit == null),
-        needsCardProof = !permitted,
     )
 }

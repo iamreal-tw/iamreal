@@ -14,18 +14,20 @@ import Foundation
 ///   - Not chosen: the card is the one the server has, asked again, as a
 ///     request that was not answered may have been carried out; not when the
 ///     permit is over, as nothing was. While the server does not say either
-///     (`unsure`), the card is the last one known.
+///     (`unsure`), the card is the last one known, and `settle` asks again:
+///     the home screen never shares the link of the face before.
 @MainActor
 final class FaceChoosing {
     /// Why the face pressed is not the card's.
     enum NotChosen: Equatable {
         /// The permit is over, or there was none: choosing takes a card proof.
         case expired
-        case failed
+        /// Any other reason: the server's code, and the request's ID when it gave one.
+        case failed(code: String, requestID: String?)
     }
 
     /// What it asks, and tells. None of it keeps the model.
-    struct Card {
+    struct Options {
         /// The permit is there, and good by the phone's clock.
         var permitted: () -> Bool
         /// `card-face`: the version of the link preview with the face, nil when the answer had none.
@@ -47,15 +49,15 @@ final class FaceChoosing {
 
     /// The face pressed that the server does not have as the card's yet.
     private(set) var picked: String?
-    /// The server has not said which face the card has since a request to change it failed.
-    private(set) var unsure = false
-    private let card: Card
+    /// Why the last request failed, while the server has not said which face the card has since.
+    private var unsure: NotChosen?
+    private let card: Options
     private let quiet: UInt64
     private var waiting: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var failures = 0
 
-    init(_ card: Card, quiet: UInt64 = FaceChoosing.quiet) {
+    init(_ card: Options, quiet: UInt64 = FaceChoosing.quiet) {
         self.card = card
         self.quiet = quiet
     }
@@ -63,10 +65,13 @@ final class FaceChoosing {
     /// A face pressed is not the card's yet.
     var pending: Bool { picked != nil || sending != nil }
 
+    /// The server has the face shown, and has said so: the link shared from here is of it.
+    var settled: Bool { !pending && unsure == nil }
+
     /// The face `code` pressed: it is the one chosen.
     func pick(_ code: String) {
         letGo()
-        if code == card.face(), sending == nil, !unsure { return card.changed() }
+        if code == card.face(), sending == nil, unsure == nil { return card.changed() }
         guard card.permitted() else { return fail(.expired) }
         picked = code
         wait()
@@ -77,7 +82,7 @@ final class FaceChoosing {
     /// the face shown. False when it did not become the card's: `notChosen` was told why.
     func settle() async -> Bool {
         let before = failures
-        while pending, failures == before { await send().value }
+        while !settled, failures == before { await send().value }
         return failures == before
     }
 
@@ -113,10 +118,10 @@ final class FaceChoosing {
         waiting?.cancel()
         let code = picked
         let task = Task {
-            if let code { await self.send(code) }
+            if let code { await self.send(code) } else { await self.askAgain() }
             self.sending = nil
             // Pressed while this one was on its way: the card's again, or the next to send.
-            if !self.unsure, self.picked == self.card.face() { self.letGo() }
+            if self.unsure == nil, self.picked == self.card.face() { self.letGo() }
             if self.picked != nil { self.wait() }
             self.card.changed()
         }
@@ -128,15 +133,26 @@ final class FaceChoosing {
         guard card.permitted() else { return fail(.expired) }
         do {
             let version = try await card.choose(code)
-            unsure = false
+            unsure = nil
             card.chosen(code, version)
         } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
             fail(.expired)
         } catch {
-            unsure = true
-            if await card.ask() { unsure = false }
+            let failure = error as? BackendFailure
+            let why = NotChosen.failed(code: failure?.code ?? "network", requestID: failure?.requestID)
+            unsure = why
+            if await card.ask() { unsure = nil }
             // It was carried out after all, or another was pressed since: nothing to tell.
-            if picked == code, unsure || card.face() != code { fail(.failed) }
+            if picked == code, unsure != nil || card.face() != code { fail(why) }
         }
+    }
+
+    /// Nothing to send, but the server has not said which face the card has. It does not say now either, or it is another
+    /// than the one shown: told why the last request failed, and nothing goes on with a card unseen.
+    private func askAgain() async {
+        guard let why = unsure else { return }
+        let shown = card.face()
+        if await card.ask() { unsure = nil }
+        if picked == nil, unsure != nil || card.face() != shown { fail(why) }
     }
 }

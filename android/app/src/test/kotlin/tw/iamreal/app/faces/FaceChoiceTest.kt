@@ -68,9 +68,9 @@ class FaceChoiceTest {
         )
         assertEquals(listOf("black-bear"), chosen())
         chosen as Chosen.Face
-        assertEquals("aaaaaaaaaaaa", chosen.cardImageVersion)
-        assertEquals("black-bear", chosen.face.code)
-        assertArrayEquals(server.previewOf("black-bear"), chosen.image)
+        assertEquals("aaaaaaaaaaaa", chosen.card.cardImageVersion)
+        assertEquals("black-bear", chosen.card.face?.code)
+        assertArrayEquals(server.previewOf("black-bear"), chosen.card.image)
         // The card is the new face now, and nothing is left to send.
         assertEquals("black-bear", c.state.face?.code)
         assertNull(c.state.picked)
@@ -109,7 +109,7 @@ class FaceChoiceTest {
             c.pick("blue-magpie", chooses = true)
         }
         val told = mutableListOf<String>()
-        assertTrue(c.settle(c.failures) { told += it.face.code })
+        assertTrue(c.settle(c.failures) { told += it.face!!.code })
         assertEquals(listOf("black-bear", "blue-magpie"), chosen())
         assertEquals(listOf("black-bear", "blue-magpie"), told)
         assertEquals("blue-magpie", c.state.face?.code)
@@ -243,7 +243,7 @@ class FaceChoiceTest {
         assertNull(c.state.picked)
         assertArrayEquals(own, c.state.shown)
         assertTrue(c.state.permitted(clock))
-        assertFalse(c.unsure)
+        assertTrue(c.settled)
         // Told already: going on from there sends nothing.
         assertTrue(c.settle(c.failures) {})
         server.chooseFails = null
@@ -259,7 +259,7 @@ class FaceChoiceTest {
         c.press("black-bear")
         server.chooseFails = ServerException("network", 0, null)
         server.cardPage = card("black-bear", "bbbbbbbbbbbb")
-        val told = mutableListOf<Chosen.Face>()
+        val told = mutableListOf<CardNow>()
         assertTrue(c.settle(c.failures) { told += it })
         assertEquals("bbbbbbbbbbbb", told.single().cardImageVersion)
         assertEquals("black-bear", c.state.face?.code)
@@ -274,13 +274,78 @@ class FaceChoiceTest {
         server.cardPage = null
         assertFalse(c.settle(c.failures) {})
         assertEquals("glass-white", c.state.face?.code)
-        assertTrue(c.unsure)
+        assertFalse("nothing is shared while the server has not said", c.settled)
+        assertFalse(c.settle(c.failures) {})
+        assertEquals(Failed.Code("network", null), c.state.failed)
         server.chooseFails = null
         c.press("glass-white")
         assertTrue(c.pending)
         assertTrue(c.send() is Chosen.Face)
-        assertFalse(c.unsure)
+        assertTrue(c.settled)
         assertEquals(listOf("black-bear", "glass-white"), chosen())
+    }
+
+    @Test
+    fun `the server says later that it has another face, the card is that one, told and seen before going on`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        c.send()
+        server.cardPage = card("black-bear", "bbbbbbbbbbbb")
+        val told = mutableListOf<CardNow>()
+        assertFalse(c.settle(c.failures) { told += it })
+        assertEquals("bbbbbbbbbbbb", told.single().cardImageVersion)
+        assertEquals("black-bear", c.state.face?.code)
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+        assertTrue(c.settle(c.failures) { told += it })
+        assertEquals(1, told.size)
+    }
+
+    @Test
+    fun `the server says later that it has the face shown, going on from there`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        c.send()
+        server.cardPage = card("glass-white", "cccccccccccc")
+        assertTrue(c.settle(c.failures) {})
+        assertEquals("glass-white", c.state.face?.code)
+    }
+
+    @Test
+    fun `one not chosen, but the one before it was after all, the phone is told of that one`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        c.send()
+        c.press("blue-magpie")
+        server.chooseFails = ServerException("rate_limited", 429, null)
+        server.cardPage = card("black-bear", "bbbbbbbbbbbb")
+        val told = mutableListOf<CardNow>()
+        assertFalse(c.settle(c.failures) { told += it })
+        assertEquals("black-bear", told.single().face?.code)
+        assertEquals("bbbbbbbbbbbb", told.single().cardImageVersion)
+        assertEquals("black-bear", c.state.face?.code)
+        assertTrue(c.settled)
+    }
+
+    @Test
+    fun `the face the phone learns after the card proof is the one to start from, not over one sent since`() {
+        val c = choice()
+        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        c.press("glass-white")
+        assertTrue("another than the card's now", c.pending)
+        c.send()
+        c.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        assertEquals("glass-white", c.state.face?.code)
+
+        val d = choice()
+        d.press("black-bear")
+        d.startsFrom(KeptFace("black-bear", "台灣黑熊", "島民證明提供"))
+        assertFalse("the card's already", d.pending)
     }
 
     @Test
@@ -323,7 +388,7 @@ class FaceChoiceTest {
         for (fails in listOf(ServerException("network", 0, null), ServerException("permit_expired", 400, null))) {
             server.chooseFails = fails
             val c = choice()
-            assertEquals(Chosen.NotChanged, c.chooseNow("black-bear"))
+            assertTrue(c.chooseNow("black-bear") is Chosen.NotChanged)
             assertEquals(Failed.NotChanged, c.state.failed)
             assertNull(c.state.picked)
             assertEquals("glass-white", c.state.face?.code)
@@ -336,7 +401,7 @@ class FaceChoiceTest {
         val c = choice()
         val chosen = c.chooseNow("black-bear")
         chosen as Chosen.Face
-        assertNull(chosen.image)
+        assertNull(chosen.card.image)
         assertEquals(listOf("card-face"), server.asked.map { it.substringBefore(' ') })
     }
 

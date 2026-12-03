@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import tw.iamreal.app.Wiring
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
-import tw.iamreal.app.faces.Chosen
+import tw.iamreal.app.faces.CardNow
 import tw.iamreal.app.faces.FaceChoice
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Permit
@@ -1084,7 +1084,7 @@ internal class Model(
         val want = (purpose as? Purpose.Face)?.code
         withFaces(c, busy = want != null, on = choosingWorker, run = {
             c.list()
-            if (want != null) (c.chooseNow(want) as? Chosen.Face)?.let { chose(c, it) }
+            if (want != null) c.chooseNow(want).card?.let { told(c, it) }
         })
     }
 
@@ -1098,18 +1098,18 @@ internal class Model(
     }
 
     /**
-     * The face [f] was chosen: the phone keeps it, and the version the link shared from now on has (#736, 定了的, 6), before
-     * anything goes on: the home screen never shares the link of the face before (#879). On the thread that chooses. Its
-     * name and credit not known (no list), the server says them (`card-page`), as after a card proof; the image of the new
-     * version is asked for when its preview had not come.
+     * The server said what the card has [now]: the phone keeps its face, and the version the link shared from now on has (#736,
+     * 定了的, 6), before anything goes on: the home screen never shares the link of the face before (#879). On the thread that
+     * chooses. Its name and credit not known (no list), the server says them (`card-page`), as after a card proof; the image
+     * of the new version is asked for when its preview had not come.
      */
-    private fun chose(c: FaceChoice, f: Chosen.Face) {
+    private fun told(c: FaceChoice, now: CardNow) {
         // The card proof that gave the permit is the one kept by then.
         keeping?.get()
-        keptProofs.chose(c.shortId, c.ordinal, f.face, f.cardImageVersion, f.image)
+        keptProofs.chose(c.shortId, c.ordinal, now.face, now.cardImageVersion, now.image)
         keptChanged()
         keeper.execute {
-            if (f.face.name.isEmpty()) keptProofs.refresh() else keptProofs.fillImage()
+            if (now.face?.name?.isEmpty() == true) keptProofs.refresh() else keptProofs.fillImage()
             keptChanged()
         }
     }
@@ -1121,7 +1121,7 @@ internal class Model(
     private fun sendPicked() {
         main.removeCallbacks(pressesStopped)
         val c = faceChoice ?: return
-        withFaces(c, on = choosingWorker, run = { (c.send() as? Chosen.Face)?.let { chose(c, it) } }) {
+        withFaces(c, on = choosingWorker, run = { c.send().card?.let { told(c, it) } }) {
             if (c.state.picked != null && !c.state.previewOnly && !facesBusy) sendWhenStopped()
         }
     }
@@ -1155,12 +1155,12 @@ internal class Model(
     fun facesNext() {
         val c = faceChoice ?: return
         if (facesBusy || step != Step.FACES) return
-        if (!c.pending) return afterFaces()
+        if (c.settled) return afterFaces()
         main.removeCallbacks(pressesStopped)
         facesGoingOn = true
         val before = c.failures
         var settled = false
-        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { chose(c, it) } }) {
+        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
             facesGoingOn = false
             if (settled) afterFaces()
         }
@@ -1169,13 +1169,6 @@ internal class Model(
     /** With an account new or changed, the link on the profile; otherwise the card proof is over (#736, 定了的, 12). */
     private fun afterFaces() {
         val d = done ?: return
-        // The server did not say which face the card has: asked again, for the link the home screen shares.
-        if (faceChoice?.unsure == true) {
-            keeper.execute {
-                keptProofs.refresh()
-                keptChanged()
-            }
-        }
         if (messages.ending(d) == Ending.HANG) step = Step.HANG else finish()
     }
 
@@ -1185,6 +1178,7 @@ internal class Model(
      */
     fun openFaces() {
         val c = faceChoice ?: return
+        if (facesBusy) return
         facesPage = true
         val list = c.state.list == null
         val limit = !c.state.permitted(System.currentTimeMillis())
@@ -1298,6 +1292,13 @@ internal class Model(
             // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
             keptProofs.afterCardProof()
             keptChanged()
+            // The face may have been changed elsewhere since the phone last asked: the one a press is compared with.
+            main.post {
+                val c = faceChoice?.takeIf { it.shortId == got.shortId && it.ordinal == got.ordinal } ?: return@post
+                val k = keptProofs.kept?.takeIf { it.shortId == got.shortId && it.ordinal == got.ordinal } ?: return@post
+                c.startsFrom(k.face)
+                faces = c.state
+            }
         }
     }
 
@@ -1378,6 +1379,16 @@ internal class Model(
         val said = if (d.accounts.isEmpty()) messages.withdrawn(single) else emptyList()
         cancel()
         withdrawn = said
+    }
+
+    /**
+     * The reminder's notification was pressed: the screens after the submission are over, as their last button does. Not while
+     * the server has yet to have the face picked, or to say which it has: 下一步 waits for that, and the home screen would
+     * share the link of the face before (#879).
+     */
+    fun finishForReminder() {
+        if (!step.submitted || facesBusy || faceChoice?.settled == false) return
+        finish()
     }
 
     /**
