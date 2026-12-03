@@ -323,8 +323,9 @@ Submits one card proof: the card's whole list of accounts.
   draw the card once the record is applied: the card declares no Threads
   account. A card has one permit at most: a new record of the card ends the
   one before, whether or not it gives another. The device does not read
-  what is in the permit: what it shows follows `face_permit_expires`, and
-  no length of time is written into a client.
+  what is in the permit. A client that shows how long the cardholder can
+  still choose is to follow `face_permit_expires`, not a length of time
+  written into it; no client reads the field yet ([#902](https://github.com/iamreal-tw/iamreal/issues/902)).
 
   A site gives permits of one of two kinds, and takes only the kind it
   gives ([`worker/src/face-permits.ts`](../../worker/src/face-permits.ts)):
@@ -338,7 +339,8 @@ Submits one card proof: the card's whole list of accounts.
     It expires at the first moment, in Taiwan, of the date on which the
     card's page begins to say that the last card proof is more than three
     months old: the record's date and 91 days. The server keeps nothing of
-    it. A site's permits are of no use at another site, and a new key ends
+    it; what it checks one against is the `seq` and record hash of each
+    card's last record, which the proof log has anyway. A site's permits are of no use at another site, and a new key ends
     every permit the key before it signed.
   - **Unsigned**, when the site has no key: the moment it expires, in
     seconds since the epoch, a `.`, and 32 random bytes in lowercase hex.
@@ -546,9 +548,9 @@ holds a permit chooses with it: a device keeps it to itself.
   | `503` | `busy` | ("Rules for every endpoint") |
 
   At a site that signs its permits, the permit is looked at in this order:
-  its format; the record of its `seq`; the card the request names, if it
-  names one; its HMAC; then its moment, whether the card's last record is
-  still that one, the 30 minutes of a political face, and last the face.
+  its format; whether its `seq` is that of a card's last record, one that
+  gave a permit; the card the request names, if it names one; its HMAC;
+  then its moment, the 30 minutes of a political face, and last the face.
   Everything up to the HMAC answers `permit_unknown`: a permit with any
   part changed, another card's, another site's, one an earlier key signed
   and a text that is no permit are not told apart, and `permit_expired` is

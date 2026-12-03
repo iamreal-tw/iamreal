@@ -333,8 +333,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const face = await askFaces(() => facesOf(env).choosable(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, face));
+  const inList = await askFaces(() => facesOf(env).inList(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }

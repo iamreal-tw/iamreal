@@ -15,7 +15,8 @@ import { after, before, describe, test } from "node:test";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CLEARED_ON, getPage } from "./pages.ts";
-import { TEST_SCOPE, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
+import { LINES_PER_FILE } from "iamreal-protocol/record.ts";
+import { type Submission, TEST_SCOPE, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw } from "./records.ts";
 
 /** Made up: 32 bytes in hex, as the secret is written. */
 const KEY = "5a".repeat(32);
@@ -159,8 +160,8 @@ describe("a signed permit", () => {
   test("ends with the card's next record, wherever that is made, and with the record that withdraws every account", async () => {
     const card = newCard();
     const first = await proves(card, "frank", "2026-11-20", "13:30:00");
-    // Another device has nothing the back end tells it by: a record of the card is a record of the card.
-    const second = await mustSubmit(worker, await sub(worker, card, root, "threads:frank"), "threads refresh");
+    // From another device: all the back end is told of a device is the device ID beside the submission, which is no part of the record.
+    const second = await mustSubmit(worker, { ...(await sub(worker, card, root, "threads:frank")), device_id: "0f".repeat(16) } as Submission, "threads refresh");
     assert.deepEqual(await choose(card, first.permit), UNKNOWN);
     assert.deepEqual(await chooseAlone(first.permit), UNKNOWN);
     assert.equal((await choose(card, second.face_permit)).status, 200);
@@ -181,7 +182,7 @@ describe("a signed permit", () => {
     assert.equal((await choose(card, permit, "black-bear")).status, 200, "any other face, as before");
   });
 
-  test("nothing the back end writes has it: the proof log and its files, the connection log, the counts, the log lines", async () => {
+  test("nothing the back end writes has it: what the proof log's object stores, every file of the data bucket, the connection log, the log lines", async () => {
     const card = newCard();
     const logged = worker.logLines().length;
     const { permit } = await proves(card, "heidi", "2026-11-20", "15:00:00");
@@ -242,6 +243,28 @@ describe("the key", () => {
     assert.equal((await worker.proofLog.rebuildStatus())!.status, "swapped");
     await worker.proofLog.holdAlarm(false);
     assert.equal((await choose(card, permit)).status, 200);
+  });
+
+  test("a permit outlasts its record's log file: moved to the data bucket, the record is no longer in the object, and the permit chooses as before", async () => {
+    proofLogName = await freshProofLog(worker, { clearedOn: CLEARED_ON, facePermitKey: KEY });
+    root = await publishG3(worker);
+    const card = newCard();
+    const { permit, over } = await proves(card, "alice", "2026-11-20", "13:00:00");
+    assert.equal(over.seq, 1);
+    for (let count = 1; count < LINES_PER_FILE + 3; ) {
+      const submissions: Submission[] = [];
+      for (let i = 0; i < Math.min(20, LINES_PER_FILE + 3 - count); i++) submissions.push(await sub(worker, newCard(), root, "threads:alice"));
+      for (const answer of await Promise.all(submissions.map((s) => submit(worker, s)))) assert.equal(answer.status, 201, JSON.stringify(answer.body));
+      count += submissions.length;
+    }
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await worker.proofLog.kept(), { count: 3, first: LINES_PER_FILE + 1, last: LINES_PER_FILE + 3 });
+    assert.equal((await choose(card, permit)).status, 200);
+    assert.equal((await chooseAlone(permit)).status, 200);
+    assert.deepEqual(await chooseAlone(permitOf(OTHER_KEY, over)), UNKNOWN);
+    // And it still ends with the card's next record.
+    await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads refresh");
+    assert.deepEqual(await choose(card, permit), UNKNOWN);
   });
 
   test("a proof log cleared since: the same card's record at the same `seq` does not bring the old permit back", async () => {

@@ -58,7 +58,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
-import { FACE_PERMIT_LIFETIME_MS, type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
+import { type FacePermit, POLITICAL_FACE_PERMIT_AGE_MS, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import { type Like, likeProblem } from "iamreal-protocol/like.ts";
 import { LIKE_PUBLICATION_TABLES, LikeLogsDiffer, type PublishedLikeCounts, likesPublishedOn, publishLikes, publishedLikeCounts, waitIfPublishing } from "./like-publication.ts";
 import { LIKE_TABLE, RETIRED_BALLOT_TABLES, keepLike, likesOf } from "./like-table.ts";
@@ -226,6 +226,18 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * Expired rows are deleted (the timed work below). The table came after the
  * others, with SCHEMA_VERSION unchanged.
  *
+ * permit_records: only in an environment with the key of the signed
+ * permits (face-permits.ts). For each card whose last record gave a signed
+ * permit, that record: its `seq` and its record hash, by the card's scope
+ * and scoped ID. It is what a permit is checked against (`chooseFace`): the
+ * rows of `records` are deleted once their log file is in the data bucket,
+ * long before a permit expires. Nothing of the permit is in it, and nothing
+ * the proof log does not say. A card has one row at most: its next record
+ * replaces the row, or deletes it when it gives no signed permit, so a row
+ * is always of the card's last record. A rebuild from the proof log does
+ * not read or change it. The table came after the others, with
+ * SCHEMA_VERSION unchanged.
+ *
  * card_faces: the face each card chose (`face`, the code of a face of the
  * list, faces.ts), by its scope and scoped ID; no row for a card that chose
  * none. A face that is unlisted keeps its rows: such a card shows the
@@ -307,6 +319,13 @@ const TABLES: readonly string[] = [
      PRIMARY KEY (scope_string, scoped_id)
    ) WITHOUT ROWID`,
   "CREATE INDEX IF NOT EXISTS face_permits_expires ON face_permits (expires_ms)",
+  `CREATE TABLE IF NOT EXISTS permit_records (
+     scope_string TEXT    NOT NULL,
+     scoped_id    TEXT    NOT NULL,
+     seq          INTEGER NOT NULL UNIQUE,
+     record_hash  TEXT    NOT NULL,
+     PRIMARY KEY (scope_string, scoped_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS card_faces (
      scope_string TEXT NOT NULL,
      scoped_id    TEXT NOT NULL,
@@ -420,6 +439,12 @@ export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accep
 
 /** Why a face is not chosen (docs/api/card-proof.md, `card-face`). `permit_card` is an unsigned permit's alone. */
 export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown";
+
+/** A card as a request names it. */
+export interface CardNamed {
+  readonly scopeString: string;
+  readonly scopedId: string;
+}
 
 /** What `chooseFace` answers: the page of the card's short ID once the face is chosen, or why it is not. */
 export type FaceChoice = { readonly chosen: true; readonly page: CardsOfShortId } | { readonly chosen: false; readonly why: FaceChoiceRefusal };
@@ -1026,8 +1051,8 @@ export class ProofLog extends DurableObject<Env> {
     const view = viewOf(record, date, kinds, before, outcome.card);
 
     // A permit to choose a face, for a card the pages draw: one of their scope with an account on their platform
-    // (#900, 許可; pages/proof.ts). It ends the card's permit before either way: an unsigned one by its row, replaced or
-    // deleted below; a signed one because the card's last record is from now on this one (`chooseFace`).
+    // (#900, 許可; pages/proof.ts). It ends the card's permit before either way: the row it was checked against,
+    // of `face_permits` or of `permit_records`, is replaced or deleted below.
     const inPagesScope = record.scopeString === scopeOf(kind);
     const givesPermit = inPagesScope && (outcome.card.slots.get(PAGES_PLATFORM)?.current ?? null) !== null;
 
@@ -1042,6 +1067,8 @@ export class ProofLog extends DurableObject<Env> {
       sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", record.challenge);
       if (givesPermit && permit.sha256 !== null) sql.exec("INSERT OR REPLACE INTO face_permits (scope_string, scoped_id, permit_sha256, expires_ms) VALUES (?, ?, ?, ?)", record.scopeString, record.scopedId, permit.sha256, permit.expiresMs);
       else sql.exec("DELETE FROM face_permits WHERE scope_string = ? AND scoped_id = ?", record.scopeString, record.scopedId);
+      if (givesPermit && permit.sha256 === null) sql.exec("INSERT OR REPLACE INTO permit_records (scope_string, scoped_id, seq, record_hash) VALUES (?, ?, ?, ?)", record.scopeString, record.scopedId, record.seq, hash);
+      else sql.exec("DELETE FROM permit_records WHERE scope_string = ? AND scoped_id = ?", record.scopeString, record.scopedId);
       return {
         seq: record.seq,
         recordHash: hash,
@@ -1235,22 +1262,24 @@ export class ProofLog extends DurableObject<Env> {
    * Chooses the face `face` with a permit a card's last card proof gave
    * (docs/api/card-proof.md, `card-face`): from then on the card is drawn
    * with it (`pageFace`). `card` is the card the request names, or null when
-   * it names none, which only a signed permit allows. `listed` is the face
-   * as the list has it now (faces.ts), which the Worker asked: whether it is
-   * a political one, or null when it is not listed. The permit stays: the
+   * it names none, which only a signed permit allows. `inList` is the face
+   * as the list has it now (faces.ts, `inList`), which the Worker asked:
+   * whether it is a political one, or null when it is not listed. The permit stays: the
    * card can choose again while the permit is taken. Nothing of the proof
    * log changes.
    *
    * With the key (face-permits.ts) only a signed permit is taken, and the
    * card is the one of the record the permit names. In order:
-   * `permit_unknown` for a text not in the format, for a `seq` no record
-   * has, for a request that names another card than that record's, and for
-   * an HMAC that does not verify under the key the object has; so whoever
-   * holds no permit this key signed is answered `permit_unknown` and
-   * nothing else. Then `permit_expired` when its moment has come;
-   * `permit_unknown` when the card's last record is no longer that one;
+   * `permit_unknown` for a text not in the format, for a `seq` that is not
+   * of the last record of a card that gave a signed permit
+   * (`permit_records`), for a request that names another card than that
+   * record's, and for an HMAC that does not verify under the key the object
+   * has; so whoever holds no permit this key signed is answered
+   * `permit_unknown` and nothing else. Then `permit_expired` when its moment
+   * has come; `permit_unknown` when the card's last record is no longer
+   * that one, having changed while the HMAC was computed;
    * `permit_expired` for a political face when the permit was issued
-   * FACE_PERMIT_LIFETIME_MS ago or more; `face_unknown` for a face not
+   * POLITICAL_FACE_PERMIT_AGE_MS ago or more; `face_unknown` for a face not
    * listed.
    *
    * Without the key only an unsigned permit is taken, of a request that
@@ -1262,28 +1291,32 @@ export class ProofLog extends DurableObject<Env> {
    * `face_unknown`. Such a permit is never older than a political face
    * allows.
    */
-  async chooseFace(card: { readonly scopeString: string; readonly scopedId: string } | null, permit: string, face: string, listed: { readonly political: boolean } | null): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: { readonly political: boolean } | null): Promise<FaceChoice> {
     this.#checkTables();
+    const politicalFace = inList?.political === true;
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
-    let chooses: { readonly scopeString: string; readonly scopedId: string };
+    let chooses: CardNamed;
     if (key !== null) {
       const signed = readSignedFacePermit(permit);
       if (signed === null) return { chosen: false, why: "permit_unknown" };
-      // A record is not changed once written, so what is read of it here is as true after the HMAC, which gives way.
-      const row = sql.exec<{ line: string; record_hash: string }>("SELECT line, record_hash FROM records WHERE seq = ?", signed.seq).toArray()[0];
-      if (row === undefined) return { chosen: false, why: "permit_unknown" };
-      const record = readRecordLine(this.settings.kind, row.line);
-      if (record === null) throw new Error("a stored line is not a line of the proof log");
-      if (card !== null && (card.scopeString !== record.scopeString || card.scopedId !== record.scopedId)) return { chosen: false, why: "permit_unknown" };
-      const over = { log: this.settings.kind, scopeString: record.scopeString, scopedId: record.scopedId, seq: signed.seq, recordHash: row.record_hash, issued: signed.issued, expires: signed.expires };
+      // The last record of the card that has this `seq`, if a card's last record has it and gave a signed permit.
+      const lastRecord = (): { scope_string: string; scoped_id: string; record_hash: string } | undefined =>
+        sql.exec<{ scope_string: string; scoped_id: string; record_hash: string }>("SELECT scope_string, scoped_id, record_hash FROM permit_records WHERE seq = ?", signed.seq).toArray()[0];
+      const record = lastRecord();
+      if (record === undefined) return { chosen: false, why: "permit_unknown" };
+      if (card !== null && (card.scopeString !== record.scope_string || card.scopedId !== record.scoped_id)) return { chosen: false, why: "permit_unknown" };
+      const over = { log: this.settings.kind, scopeString: record.scope_string, scopedId: record.scoped_id, seq: signed.seq, recordHash: record.record_hash, issued: signed.issued, expires: signed.expires };
       if (!(await signedFacePermitVerifies(key, over, signed.mac))) return { chosen: false, why: "permit_unknown" };
       // From here on nothing waits: the card's last record read is the one the choice is written against.
       const nowMs = now().getTime();
       if (nowMs >= signed.expires * 1000) return { chosen: false, why: "permit_expired" };
-      if (readCard(sql, this.settings.platforms, record.scopeString, record.scopedId)?.lastSeq !== signed.seq) return { chosen: false, why: "permit_unknown" };
-      if (listed?.political === true && nowMs >= signed.issued * 1000 + FACE_PERMIT_LIFETIME_MS) return { chosen: false, why: "permit_expired" };
-      chooses = record;
+      // The HMAC gave way: the card may have written a record meanwhile. The card's own row says the same, were the two ever to differ.
+      const still = lastRecord();
+      if (still === undefined || still.scope_string !== record.scope_string || still.scoped_id !== record.scoped_id || still.record_hash !== record.record_hash) return { chosen: false, why: "permit_unknown" };
+      if (readCard(sql, this.settings.platforms, record.scope_string, record.scoped_id)?.lastSeq !== signed.seq) return { chosen: false, why: "permit_unknown" };
+      if (politicalFace && nowMs >= signed.issued * 1000 + POLITICAL_FACE_PERMIT_AGE_MS) return { chosen: false, why: "permit_expired" };
+      chooses = { scopeString: record.scope_string, scopedId: record.scoped_id };
     } else {
       const expiresMs = facePermitExpiresMs(permit);
       if (expiresMs === null || card === null) return { chosen: false, why: "permit_unknown" };
@@ -1296,7 +1329,7 @@ export class ProofLog extends DurableObject<Env> {
       if (row.scope_string !== card.scopeString || row.scoped_id !== card.scopedId) return { chosen: false, why: "permit_card" };
       chooses = card;
     }
-    if (listed === null) return { chosen: false, why: "face_unknown" };
+    if (inList === null) return { chosen: false, why: "face_unknown" };
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };

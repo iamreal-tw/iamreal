@@ -30,8 +30,9 @@
 //
 // The first line is what the key is used for and the version; no value has
 // a line feed in it, so no two sets of values give the same lines. The back
-// end reads the scope, the card and the record hash from the record of that
-// `seq`, never from the request. It keeps nothing of a signed permit. One is
+// end reads the scope, the card and the record hash from what it keeps of
+// the card's last record (proof-log.ts, `permit_records`), never from the
+// request. It keeps nothing of a signed permit itself. One is
 // taken while its HMAC verifies under the key the environment has now, its
 // moment has not come, and its card's last record is still that one
 // (proof-log.ts, `chooseFace`). So another key ends every permit, and so
@@ -48,11 +49,16 @@ import { type Day, startOfTaiwanDay } from "iamreal-protocol/date.ts";
 import type { ProofLogKind } from "./settings.ts";
 import { RECENT_DAYS } from "./views.ts";
 
-/**
- * How long an unsigned permit can be used, and how long after it was issued
- * a signed one chooses a political face: 30 minutes.
- */
+/** How long an unsigned permit can be used: 30 minutes. */
 export const FACE_PERMIT_LIFETIME_MS = 30 * 60 * 1000;
+
+/**
+ * How long after it was issued a signed permit chooses a political face
+ * (#900, 定了的, 3): as long as an unsigned permit lasts, so that such a
+ * face is chosen with the card there, as every face was before permits
+ * were signed.
+ */
+export const POLITICAL_FACE_PERMIT_AGE_MS = FACE_PERMIT_LIFETIME_MS;
 
 /** The name of the secret that holds the key. */
 export const FACE_PERMIT_KEY_SETTING = "FACE_PERMIT_KEY";

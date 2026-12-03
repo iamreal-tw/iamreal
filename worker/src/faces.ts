@@ -160,7 +160,7 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Whether the face of this code is a political one, if it is listed now; null if it is not listed. What choosing a face asks of the list (api.ts, `postCardFace`): a political face is chosen only with a permit just issued (proof-log.ts, `chooseFace`). */
-  choosable(code: string): { political: boolean } | null {
+  inList(code: string): { political: boolean } | null {
     const face = this.#face(code);
     return face === null || face.unlistedAt !== null ? null : { political: face.political };
   }
