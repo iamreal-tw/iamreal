@@ -374,7 +374,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(demonstration(on: model.screen)?.playing, false)
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
 
-        // Done: the home screen, with the card. No reminder was asked about, and the card is tapped no more.
+        // Done: the home screen, with the card. Only the home screen asks about the reminder, and the card is tapped no more.
         try await press("我放好了", in: model)
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertNil(model.screen.place)
@@ -403,6 +403,15 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.checked, "上次用自然人憑證確認：今天")
+        // The first time back: the reminder is asked about, once. 不用, and its row says 沒開.
+        XCTAssertEqual(home.ask?.question, "三個月後提醒你更新島民證明？")
+        try await press("不用", in: model)
+        guard case .kept(let answered) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertNil(answered.ask)
+        XCTAssertEqual(answered.rows.last?.texts, ["提醒我更新", "沒開"])
+        XCTAssertNil(reminderStore.kept)
+        XCTAssertTrue(reminderStore.asked)
+        XCTAssertEqual(scheduleOpened, 0)
         XCTAssertEqual(model.screen.top?.label, "分享到 Threads")
         // Threads's composer, then the share sheet: the sentence, with the card's Threads account, and the card's page with
         // its preview's version.
@@ -1608,7 +1617,7 @@ final class CardProofTests: XCTestCase {
         }
         let inline = (model.screen.blocks + model.screen.under).flatMap(within)
         var home: [Button] = []
-        if case .kept(let kept) = model.screen.home { home = [kept.card] + kept.rows.map(\.button) }
+        if case .kept(let kept) = model.screen.home { home = [kept.card] + kept.rows.map(\.button) + (kept.ask.map { [$0.yes, $0.no] } ?? []) }
         // 你的島民證明 and the page of faces: 看全部, the categories, each face by its name.
         if let faces = model.screen.faces {
             home += (faces.all.map { [$0] } ?? []) + faces.categories + faces.tiles.map { Button(label: $0.name, action: $0.action) }

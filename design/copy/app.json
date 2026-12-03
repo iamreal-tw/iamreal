@@ -35,6 +35,8 @@
     "hang": "放到 Threads 個人檔案上",
     "remind": "提醒我更新",
     "remind_off": "沒開",
+    "remind_ask": "三個月後提醒你更新島民證明？",
+    "remind_no": "不用",
     "refresh": "重新整理",
     "card_told": "有人用一張自然人憑證，表示 Threads 的 {account} 是台灣人"
   },
@@ -66,15 +68,12 @@
     "time": "時刻",
     "change": "更改",
     "next": "下次提醒：{day}{time}",
+    "expires": "這張自然人憑證在 {valid_until} 到期，比下次提醒早。到期之後要展期或換新卡，才能再更新島民證明。",
     "turn_on": "開啟提醒",
     "save": "儲存",
+    "turn_off": "關閉提醒",
     "cancel": "取消",
     "denied": "沒有排定提醒：手機不允許這個 app 發通知。請到手機的設定開啟通知，再回來開啟提醒。"
-  },
-  "interval": {
-    "weeks_4": "一個月",
-    "weeks_12": "三個月",
-    "weeks_26": "六個月"
   },
   "notification": {
     "title": "該更新島民證明了",
@@ -98,12 +97,6 @@
     "forget_body": "只刪除這支手機上保存的內容。島民證明照樣公開，Threads 上的連結也照樣有效。",
     "forget_confirm": "忘記",
     "forget_cancel": "取消",
-    "reminder": "更新島民證明的提醒",
-    "switch": "提醒我更新島民證明",
-    "interval": "多久一次",
-    "time": "時刻",
-    "next": "下次提醒",
-    "next_none": "下次更新島民證明後排",
     "about": "關於",
     "version": "版本",
     "version_value": "{app_version}（{app_build}）",

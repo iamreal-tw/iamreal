@@ -28,15 +28,6 @@ struct When {
         let hour = time.hour % 12 == 0 ? 12 : time.hour % 12
         return part + " " + String(format: "%d:%02d", hour, time.minute)
     }
-
-    /// `三個月`
-    func interval(_ interval: Interval) -> String {
-        switch interval {
-        case .weeks4: return appCopy("interval.weeks_4")
-        case .weeks12: return appCopy("interval.weeks_12")
-        case .weeks26: return appCopy("interval.weeks_26")
-        }
-    }
 }
 
 /// What the screen to choose the interval and time shows
@@ -65,11 +56,15 @@ struct ScheduleScreen: Equatable {
     var time: String
     var change: String
     var next: String
+    /// The card's certificate ends before that day.
+    var expires: String?
     /// Why nothing was set.
     var message: String?
     /// "開啟提醒", or "儲存" when the reminder is on.
     var confirm: String
     var cancel: String
+    /// "關閉提醒", while the reminder is on.
+    var turnOff: String?
 
     var texts: [String] {
         var texts = [title, howOften]
@@ -78,8 +73,9 @@ struct ScheduleScreen: Equatable {
             if let note = option.note { texts.append(note) }
         }
         texts += [when, timeLabel, time, change, next]
+        if let expires { texts.append(expires) }
         if let message { texts.append(message) }
-        return texts + [confirm, cancel]
+        return texts + [confirm, cancel] + (turnOff.map { [$0] } ?? [])
     }
 }
 
@@ -88,19 +84,12 @@ struct SettingsScreen: Equatable {
     struct Row: Equatable {
         var label: String
         var value: String
-        /// "更改", which opens the screen to choose the interval and time.
-        var change: String?
     }
 
     var back: String
     var title: String
     /// The island proof the phone keeps, on top: none when it keeps none (#736, 定了的, 8).
     var proof: Proof?
-    var reminder: String
-    var toggle: String
-    var on: Bool
-    /// How often, the time, the next reminder: while it is on.
-    var rows: [Row]
     var about: String
     var version: Row
     /// The rows under the version, each with what it opens: the feedback,
@@ -139,11 +128,6 @@ struct SettingsScreen: Equatable {
     var texts: [String] {
         var texts = [back, title]
         if let proof { texts += [proof.title, proof.switchAccount, proof.withdraw, proof.forget] }
-        texts += [reminder, toggle]
-        for row in rows {
-            texts += [row.label, row.value]
-            if let change = row.change { texts.append(change) }
-        }
         return texts + [about, version.label, version.value] + links.map(\.label)
     }
 }
@@ -155,9 +139,10 @@ struct ReminderScreens {
     var when: When { When(appCopy: appCopy) }
 
     /// `choice`, `time`: what the screen has chosen; `next`: the day that
-    /// makes; `pickable`: the days a picked one may be; `on`: the reminder
+    /// makes; `certificateEnds`: the last day of the card's certificate, when
+    /// it is before that day; `pickable`: the days a picked one may be; `on`: the reminder
     /// is on already; `refused`: the system did not let the app notify.
-    func schedule(choice: ScheduleScreen.Choice, time: TimeOfDay, next: Day, pickable: ClosedRange<Day>, on: Bool, refused: Bool) -> ScheduleScreen {
+    func schedule(choice: ScheduleScreen.Choice, time: TimeOfDay, next: Day, certificateEnds: Day? = nil, pickable: ClosedRange<Day>, on: Bool, refused: Bool) -> ScheduleScreen {
         let intervals: [(Interval, String)] = [
             (.weeks4, appCopy("reminder.weeks_4")),
             (.weeks12, appCopy("reminder.weeks_12")),
@@ -179,22 +164,30 @@ struct ReminderScreens {
             time: when.time(time),
             change: appCopy("reminder.change"),
             next: appCopy("reminder.next", ["day": when.day(next), "time": when.time(time)]),
+            expires: expires(certificateEnds),
             message: refused ? appCopy("reminder.denied") : nil,
             confirm: on ? appCopy("reminder.save") : appCopy("reminder.turn_on"),
-            cancel: appCopy("reminder.cancel"))
+            cancel: appCopy("reminder.cancel"),
+            turnOff: on ? appCopy("reminder.turn_off") : nil)
     }
 
-    /// `settings`: what the phone keeps; `notified`: its reminder came
-    /// already; `version`: of this app; `kept`: the island proof the phone keeps, if any.
-    func settings(_ settings: ReminderSettings?, notified: Bool, version: String, kept: KeptProof? = nil) -> SettingsScreen {
-        var rows: [SettingsScreen.Row] = []
-        if let settings {
-            rows = [
-                .init(label: appCopy("settings.interval"), value: when.interval(settings.interval), change: appCopy("reminder.change")),
-                .init(label: appCopy("settings.time"), value: when.time(settings.time), change: appCopy("reminder.change")),
-                .init(label: appCopy("settings.next"), value: notified ? appCopy("settings.next_none") : when.day(settings.next), change: nil),
-            ]
-        }
+    /// The reminder as the home screen shows it: asked about, the certificate
+    /// is held against the day the question is of, three months from today.
+    @MainActor
+    func home(_ reminders: Reminders) -> HomeReminder {
+        let day = reminders.comes ?? (reminders.ask ? reminders.offered.next : nil)
+        return HomeReminder(
+            on: reminders.settings != nil, day: reminders.comes, ask: reminders.ask,
+            expires: expires(day.flatMap(reminders.certificateEnds(before:))))
+    }
+
+    /// The sentence of a certificate whose last day, `day`, is before the reminder's.
+    private func expires(_ day: Day?) -> String? {
+        day.map { appCopy("reminder.expires", ["valid_until": $0.iso]) }
+    }
+
+    /// `version`: of this app; `kept`: the island proof the phone keeps, if any.
+    func settings(version: String, kept: KeptProof? = nil) -> SettingsScreen {
         var proof: SettingsScreen.Proof?
         if let kept {
             proof = SettingsScreen.Proof(
@@ -211,12 +204,8 @@ struct ReminderScreens {
             back: appCopy("settings.back"),
             title: appCopy("settings.title"),
             proof: proof,
-            reminder: appCopy("settings.reminder"),
-            toggle: appCopy("settings.switch"),
-            on: settings != nil,
-            rows: rows,
             about: appCopy("settings.about"),
-            version: .init(label: appCopy("settings.version"), value: version, change: nil),
+            version: .init(label: appCopy("settings.version"), value: version),
             links: [
                 .init(label: appCopy("settings.feedback"), opens: .feedback),
                 .init(label: appCopy("settings.faq"), opens: .faq),

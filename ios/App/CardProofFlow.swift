@@ -256,7 +256,7 @@ final class CardProofFlow {
         /// What the server says it recorded.
         let answer: Answer
         /// When the card's certificate ends, YYMMDDHHMMSS (UTC): to be
-        /// compared with the reminder's day (#742). Kept nowhere else.
+        /// compared with the reminder's day. Kept in memory only (Reminders).
         var notAfter: String? = nil
         /// The card as `card-face` names it: the scope string and the
         /// scoped ID the card proof sent, which go with the answer's

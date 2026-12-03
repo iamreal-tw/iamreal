@@ -63,7 +63,7 @@ internal class Pickers(
 )
 
 /**
- * The reminder as the screens show it (design/copy/app.md, "過卡提醒", "設定"),
+ * The reminder as the screens show it (design/copy/app.md, "主畫面", "過卡提醒"),
  * and which screen is up. What is stored is [Reminders]'s; what is here besides is in memory only.
  */
 internal class ReminderModel(
@@ -83,10 +83,18 @@ internal class ReminderModel(
 
     var screen by mutableStateOf(Screen.CARD_PROOF)
         private set
-    private var scheduleFrom = Screen.CARD_PROOF
 
     var plan by mutableStateOf(reminders.plan)
         private set
+
+    /** The home screen's question whether to turn the reminder on is still to be answered. */
+    private var ask by mutableStateOf(reminders.ask)
+
+    /**
+     * The last day the certificate of the last card proof is valid: in memory only, for the sentence of one that ends before the
+     * reminder's day ([expires]). Null until a card proof is done, and after one that withdrew everything.
+     */
+    private var validUntil by mutableStateOf<LocalDate?>(null)
 
     /** The plan's day was picked, not worked out by its interval: until the next card proof. */
     var picked by mutableStateOf(false)
@@ -119,16 +127,43 @@ internal class ReminderModel(
     /** The day the screen of the interval and the time would set: changing only the time keeps the day already set. */
     val draftDay: LocalDate get() = reminders.dayFor(draftInterval, draftTime, draftPicked, now())
 
-    /** The reminder that is on has come already: nothing until the next card proof. */
-    val passed: Boolean get() = plan != null && reminders.passed(now())
+    /** On the screen of the interval and the time, under the day it would set. */
+    val draftExpires: String? get() = expires(draftDay)
+
+    /** The sentence of a certificate that ends before [day], the day of a reminder; null when it does not, or is not known. */
+    private fun expires(day: LocalDate): String? = validUntil?.takeIf { it.isBefore(day) }?.let { app.say("reminder.expires", "valid_until" to it) }
+
+    /** The reminder as the home screen has it: asked about, the certificate is held against the day the question is of. */
+    val home: HomeReminder get() {
+        val day = plan?.day?.takeIf { !reminders.passed(now()) }
+        val asked = if (ask) Reminders.next(today(), Reminders.DEFAULT_INTERVAL) else null
+        return HomeReminder(plan != null, day, ask, (day ?: asked)?.let(::expires))
+    }
 
     /** What is stored may have changed outside the screens: "一週後再提醒我" on the notification. */
     fun refresh() {
         plan = reminders.plan
+        ask = reminders.ask
     }
 
-    /** A card proof was completed: a reminder that is on comes again from today. */
-    fun cardProofDone() {
+    /** The home screen's question was answered: 開啟提醒 ([open]) goes on to the interval and the time, 不用 does nothing more. */
+    fun answerAsk(open: Boolean) {
+        reminders.answered()
+        refresh()
+        if (open) openSchedule()
+    }
+
+    /** The phone forgot the island proof: its card's certificate is not told of any more. */
+    fun forgetCertificate() {
+        validUntil = null
+    }
+
+    /**
+     * A card proof was completed: a reminder that is on comes again from today. [validUntil] is the last day of its card's
+     * certificate, null when it is not known or the card has no account any more.
+     */
+    fun cardProofDone(validUntil: LocalDate?) {
+        this.validUntil = validUntil
         plan = reminders.afterCardProof(today())
         picked = false
         fromNotification = false
@@ -145,11 +180,10 @@ internal class ReminderModel(
     }
 
     /**
-     * The home screen's "提醒我更新", "更改" of the settings, the switch turned on: the screen of the interval and the time, from
-     * what is on, else the defaults. Its "開啟提醒" asks the system, there.
+     * The home screen's "提醒我更新", or 開啟提醒 of its question: the screen of the interval and the time, from what is on, else the
+     * defaults. Its "開啟提醒" asks the system, there.
      */
     fun openSchedule() {
-        scheduleFrom = screen
         draftInterval = plan?.interval ?: Reminders.DEFAULT_INTERVAL
         draftTime = plan?.time ?: Reminders.DEFAULT_TIME
         // A day picked before is still the one chosen: changing only the time keeps it, and keeps it a picked day.
@@ -177,14 +211,15 @@ internal class ReminderModel(
             val day = draftPicked?.takeIf { it in Reminders.pickable(today()) }
             plan = reminders.change(draftInterval, draftTime, day, now())
             picked = day != null
-            screen = scheduleFrom
+            ask = reminders.ask
+            closeSchedule()
         }
         if (plan != null) return save()
         askPermission { allowed -> if (allowed) save() else scheduleDenied = true }
     }
 
     fun closeSchedule() {
-        screen = scheduleFrom
+        screen = Screen.CARD_PROOF
     }
 
     fun openSettings() {
@@ -219,11 +254,12 @@ internal class ReminderModel(
         screen = Screen.CARD_PROOF
     }
 
-    /** The switch of the settings turned off: nothing of the reminder is left on the phone. */
+    /** 關閉提醒 of the screen of the interval and the time: only that it was asked about is left on the phone, and the home screen is up. */
     fun turnOff() {
         reminders.turnOff()
-        plan = null
+        refresh()
         picked = false
+        closeSchedule()
     }
 
     /** "一週後再提醒我" on the home screen. */
@@ -295,7 +331,7 @@ private fun SettingRow(label: String, modifier: Modifier = Modifier, right: @Com
 @Composable
 private fun Value(text: String, modifier: Modifier = Modifier) = BasicText(text, modifier, style = TextStyle(color = Colours.text, fontSize = 15.sp))
 
-/** A link that changes something in the app ("更改", "改間隔或時刻"): the red of what you do, underlined, the size of the notes. */
+/** A link that changes something in the app ("更改", "關閉提醒"): the red of what you do, underlined, the size of the notes. */
 @Composable
 private fun Change(text: String, tag: String, onClick: () -> Unit) = BasicText(
     text,
@@ -320,17 +356,6 @@ internal fun Arrow(left: Boolean = false) = Canvas(Modifier.size(width = 8.dp, h
     drawLine(Colours.ink, Offset(tail, 0f), Offset(tip, h / 2), stroke, cap = StrokeCap.Round)
     drawLine(Colours.ink, Offset(tip, h / 2), Offset(tail, h), stroke, cap = StrokeCap.Round)
 }
-
-/** A switch: on is filled in ink. */
-@Composable
-private fun Switch(on: Boolean, tag: String, onChange: (Boolean) -> Unit) = Box(
-    Modifier.size(width = 50.dp, height = 30.dp)
-        .background(if (on) Colours.ink else Colours.line, RoundedCornerShape(15.dp))
-        .clickable(role = Role.Switch) { onChange(!on) }
-        .padding(3.dp)
-        .testTag(tag),
-    contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-) { Box(Modifier.size(24.dp).background(Colours.bg, CircleShape)) }
 
 /** The interval and the time of the reminder (design/copy/app.md, "選間隔和時刻"; design/screens/app-reminder-2-schedule-phone.png). */
 @Composable
@@ -389,11 +414,13 @@ internal fun ScheduleScreen(r: ReminderModel, pickers: Pickers, serviceName: Str
                 style = TextStyle(color = Colours.ink, fontSize = 18.sp, lineHeight = 1.6.em),
             )
         }
+        r.draftExpires?.let { Body(it, Modifier.testTag("schedule-expires")) }
         if (r.scheduleDenied) Problem(a.say("reminder.denied"))
         Actions {
             Button(if (r.plan == null) a.say("reminder.turn_on") else a.say("reminder.save"), Modifier.fillMaxWidth(), primary = true) { r.saveSchedule() }
             Button(a.say("reminder.cancel"), Modifier.fillMaxWidth()) { r.closeSchedule() }
         }
+        if (r.plan != null) Change(a.say("reminder.turn_off"), "reminder-off") { r.turnOff() }
     }
 }
 
@@ -427,23 +454,6 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
                 SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Switch) }.testTag("settings-switch-account")) { Arrow() }
                 SettingRow(a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Withdraw) }.testTag("settings-withdraw")) { Arrow() }
                 SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
-            }
-        }
-        Column(Modifier.fillMaxWidth()) {
-            Label(a.say("settings.reminder"), Modifier.padding(bottom = 8.dp))
-            Rule()
-            val plan = r.plan
-            SettingRow(a.say("settings.switch")) { Switch(plan != null, "reminder-switch") { on -> if (on) r.openSchedule() else r.turnOff() } }
-            if (plan != null) {
-                SettingRow(a.say("settings.interval")) {
-                    Value(r.words.interval(plan.interval))
-                    Change(a.say("reminder.change"), "change-interval") { r.openSchedule() }
-                }
-                SettingRow(a.say("settings.time")) {
-                    Value(r.words.time(plan.time))
-                    Change(a.say("reminder.change"), "change-time") { r.openSchedule() }
-                }
-                SettingRow(a.say("settings.next")) { Value(if (r.passed) a.say("settings.next_none") else r.words.day(plan.day), Modifier.testTag("settings-next")) }
             }
         }
         Column(Modifier.fillMaxWidth()) {

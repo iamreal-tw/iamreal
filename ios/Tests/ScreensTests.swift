@@ -38,8 +38,6 @@ final class ScreensTests: XCTestCase {
         return (reminders, pages)
     }
 
-    private let threeMonths = ReminderSettings(interval: .weeks12, time: .evening, next: Day(2027, 2, 8))
-
     /// A card that has declared nothing, on the one platform the app knows.
     private let newCard = Flow.CardStatus(
         shortID: "7K2Q9FM4XD", lastCardProof: nil, daysSince: nil, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
@@ -582,7 +580,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(reminders.settings, ReminderSettings(interval: .weeks4, time: TimeOfDay(hour: 20, minute: 30), next: Day(2027, 1, 1)))
         // Opened again with the reminder on: it is saved.
         pages.openSchedule()
-        XCTAssertEqual(pages.schedule.confirm, "儲存")
+        XCTAssertEqual(Array(pages.schedule.texts.suffix(3)), ["儲存", "取消", "關閉提醒"])
     }
 
     func testTheScheduleScreenSaysWhyNothingWasSet() async throws {
@@ -598,27 +596,16 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(pages.schedule.message, "沒有排定提醒：手機不允許這個 app 發通知。請到手機的設定開啟通知，再回來開啟提醒。")
     }
 
+    /// Nothing of the reminder, on or off: it is the home screen's (#742).
     func testTheSettingsSayWhatAppMDWrites() async throws {
         let (reminders, pages) = reminderPages()
-        XCTAssertEqual(pages.settings.texts, [
-            "返回", "設定", "更新島民證明的提醒", "提醒我更新島民證明",
-            "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
-        ])
+        let texts = [
+            "返回", "設定", "關於", "版本", "dev", "提供回饋", "常見問題", "隱私權說明",
+        ]
+        XCTAssertEqual(pages.settings.texts, texts)
         await reminders.turnOn(interval: .weeks12, time: .evening)
-        XCTAssertEqual(pages.settings.rows, [
-            SettingsScreen.Row(label: "多久一次", value: "三個月", change: "更改"),
-            SettingsScreen.Row(label: "時刻", value: "晚上 9:00", change: "更改"),
-            SettingsScreen.Row(label: "下次提醒", value: "2027-02-08（星期一）", change: nil),
-        ])
-        // Its day came: the next is set by the next card proof.
-        XCTAssertEqual(ReminderScreens(appCopy: appCopy).settings(threeMonths, notified: true, version: "dev").rows.last?.value, "下次更新島民證明後排")
-        // Off: the three rows go, and nothing is kept.
-        pages.setOn(false)
-        XCTAssertEqual(pages.settings.rows, [])
-        XCTAssertNil(reminders.settings)
-        // On: the schedule screen, where it is turned on.
-        pages.setOn(true)
-        XCTAssertEqual(pages.pages.last, .schedule)
+        pages.openSettings()
+        XCTAssertEqual(pages.settings.texts, texts)
     }
 
     func testTheSettingsOpenTheSitesPages() {
@@ -633,8 +620,8 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The home screen's state: nothing to say above it, unless given.
-    static func homeState(notice: Notice? = nil, updateFrom: String? = nil, idle: Bool = false, today: Day = Day(2026, 11, 16), reminder: String? = nil) -> Screens.HomeState {
-        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminderOn: reminder != nil, reminder: reminder, today: today)
+    static func homeState(notice: Notice? = nil, updateFrom: String? = nil, idle: Bool = false, today: Day = Day(2026, 11, 16), reminder: HomeReminder = HomeReminder()) -> Screens.HomeState {
+        Screens.HomeState(notice: notice, updateFrom: updateFrom, idle: idle, reminder: reminder, today: today)
     }
 
     /// @alice's island proof as the phone keeps it, with the example card as its image.
@@ -909,7 +896,7 @@ final class ScreensTests: XCTestCase {
             try Self.save(image, as: name)
         }
         // The reminder's: step 1 from the notification, the schedule
-        // screen, the settings with the reminder on.
+        // screen with the reminder off and on; and the settings.
         var storeScreens: Screens = screens
         storeScreens.storePage = true
         let reminderScreens: [(String, Screen)] = [
@@ -918,7 +905,9 @@ final class ScreensTests: XCTestCase {
             // store (AppEnvironment.storePage), which the development build does not have. And a phone without NFC.
             ("app-update-soon-phone", storeScreens.home(nil, Self.homeState(updateFrom: "2027-03-01"))),
             // The home screen with an island proof kept, 12 days after its card proof and 100 (app.md, 主畫面).
-            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: "2027-02-08"))),
+            ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))),
+            // The first time back from a card proof: the reminder asked about, in the place of its row.
+            ("app-home-ask-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true)))),
             ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
@@ -932,6 +921,9 @@ final class ScreensTests: XCTestCase {
         let schedule = await Self.draw(ScheduleView(pages: pages, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(schedule), as: "app-reminder-2-schedule-phone")
         await reminders.turnOn(interval: .weeks12, time: .evening)
+        pages.openSchedule()
+        let scheduleOn = await Self.draw(ScheduleView(pages: pages, unscrolled: true), height: nil)
+        try Self.save(try XCTUnwrap(scheduleOn), as: "app-reminder-2-schedule-on-phone")
         let settings = await Self.draw(SettingsView(pages: pages, unscrolled: true), height: nil)
         try Self.save(try XCTUnwrap(settings), as: "app-settings-phone")
         // The feedback (app.md, "意見回饋"): from the settings, and from a card proof that stopped with a request ID,

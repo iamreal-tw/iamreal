@@ -264,8 +264,7 @@ class CardProof(
         val accounts: List<Pair<String, String>>,
         /**
          * The last day the card's certificate is valid, its date in Taiwan; null if it could not be read. In
-         * memory only, for the reminder's sentence of a card that expires before it, which the home screen's reminder is to say
-         * (#742); never stored.
+         * memory only, for the reminder's sentence of a card that expires before it (ui/Reminder.kt); never stored.
          */
         val validUntil: java.time.LocalDate?,
         /** The card the record is of, to choose a face for it with [Answer.facePermit]; in memory only. */

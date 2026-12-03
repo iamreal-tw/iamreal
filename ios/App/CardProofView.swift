@@ -158,7 +158,7 @@ struct ScreenView: View {
                         .padding(.top, 28)
                 }
                 buttonRows
-                if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, perform: perform) }
+                if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
             }
             restOfContent
         }
@@ -262,6 +262,7 @@ struct ScreenView: View {
     private var restOfContent: some View {
         Group {
             ForEach(Array(screen.under.enumerated()), id: \.offset) { _, block in self.block(block, first: false) }
+            if case .intro(let intro) = screen.home, let remind = intro.remind { HomeRowsView(rows: [remind], perform: perform) }
             // The ways back, as links: to the screen before, then out of the card proof.
             ForEach(Array((screen.links + [screen.cancel].compactMap { $0 }).enumerated()), id: \.offset) { index, link in
                 SwiftUI.Button { perform(link.action) } label: {

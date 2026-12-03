@@ -27,9 +27,7 @@ extension Screens {
         var busy = false
         /// The button was pressed and the server has not answered yet.
         var starting = false
-        /// The reminder is on; and its next day as the row writes it, none when that day has passed with no next one yet.
-        var reminderOn = false
-        var reminder: String?
+        var reminder = HomeReminder()
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
     }
@@ -81,7 +79,8 @@ extension Screens {
             title: appCopy("home.title"),
             lead: appCopy("home.lede"),
             needs: appCopy("home.need"),
-            needed: [appCopy("home.need_card"), appCopy("home.need_pin")])
+            needed: [appCopy("home.need_card"), appCopy("home.need_pin")],
+            remind: state.reminder.on ? remindRow(state.reminder) : nil)
         // Under the button, closed (#736, 定了的, 2): what an island proof is, why the card, how to apply. The only links
         // out of the screen are the last question's two (card-proof.md, step 1).
         let questions: [Block] = [
@@ -95,6 +94,10 @@ extension Screens {
         ]
         let get = state.paused ? [] : [Button(label: appCopy("home.get"), action: .start(.get), enabled: !state.starting)]
         return Screen(step: .home, blocks: blocks, buttons: get, under: questions, warnings: warnings, notice: state.notice, settings: settingsButton, home: .intro(intro))
+    }
+
+    private func remindRow(_ reminder: HomeReminder) -> HomeRow {
+        HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: reminder.on ? reminder.day?.iso : appCopy("home.remind_off"))
     }
 
     private func keptHome(_ kept: KeptProof, platform: Platform, state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
@@ -123,8 +126,18 @@ extension Screens {
             rows = [faces] + (state.paused ? [] : [HomeRow(button: update)])
         }
         rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
-        rows.append(HomeRow(button: Button(label: appCopy("home.remind"), action: .adjustReminder), value: state.reminderOn ? state.reminder : appCopy("home.remind_off")))
-        let home = HomeKept(image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
+        // Not answered yet: the question in the place of the reminder's row (#736, 定了的, 5).
+        var ask: HomeAsk?
+        if state.reminder.ask {
+            ask = HomeAsk(
+                question: appCopy("home.remind_ask"),
+                yes: Button(label: appCopy("reminder.turn_on"), action: .answerReminder(open: true)),
+                no: Button(label: appCopy("home.remind_no"), action: .answerReminder(open: false)))
+        } else {
+            rows.append(remindRow(state.reminder))
+        }
+        let home = HomeKept(
+            image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
