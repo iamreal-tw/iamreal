@@ -47,7 +47,7 @@ ${body}
 `.text;
 }
 
-/** An account as both lists show it: the email, then the name and the link, each as text. */
+/** An account as both lists show it: the email, then the name and the link, each as text. The list of designers adds the designer number (accounts.ts). */
 const account = (a: Listed): Html => html`<h2>${a.email}</h2>
 <p>署名：${a.name}</p>
 <p>Threads 帳號或作品集的連結：${a.link}</p>`;
@@ -84,6 +84,7 @@ export function designersPage(host: string, accounts: Listing): string {
   const items = accounts.approved.map(
     (a) => html`<li>
 ${account(a)}
+<p>設計師編號：${a.designer}</p>
 <form method="post" action="/admin/designers/disable">
 <input type="hidden" name="email" value="${a.email}">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定停用這個帳號</label>
@@ -95,7 +96,7 @@ ${account(a)}
     host,
     "設計師",
     html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `已核准的設計師：${accounts.approved.length} 位。`}已停用的帳號：${accounts.disabled} 個。</p>
-<p class="note">停用之後，帳號的 Email、署名和連結會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。</p>
+<p class="note">停用之後，帳號的 Email、署名、連結和設計師編號會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,

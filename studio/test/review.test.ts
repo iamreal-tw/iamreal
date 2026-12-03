@@ -203,7 +203,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   });
 
   test("a maintainer's JWT in a cookie only, not in Cf-Access-Jwt-Assertion: 403", async () => {
-    assert.equal((await ask("/admin/", { jwt: null, headers: { Cookie: `CF_Authorization=${await maintainer()}` } })).status, 403);
+    assert.equal((await ask("/admin/", { jwt: null, headers: { Cookie: `CF_Designerization=${await maintainer()}` } })).status, 403);
   });
 
   test("a designer's session is no way in: 403 with the cookie of an approved account", async () => {
@@ -365,10 +365,13 @@ describe("not approving a sign-up, and one left for 30 days", () => {
     assert.equal((await reject(ALICE.email)).status, 409);
   });
 
-  test("the email may sign up again after it", async () => {
+  test("the email may sign up again after it, and is given another designer number: nothing kept ties the two", async () => {
     await signUp();
+    const first = (await studio.stored()).accounts[0]!.designer;
     assert.equal((await reject(ALICE.email)).status, 303);
+    assert.ok(!JSON.stringify(await studio.stored()).includes(String(first)), "the number is deleted with the account");
     const token = await signUp();
+    assert.notEqual((await studio.stored()).accounts[0]!.designer, first);
     assert.match(await (await home(token)).text(), /<h1>等待核准<\/h1>/);
   });
 
@@ -399,10 +402,14 @@ describe("not approving a sign-up, and one left for 30 days", () => {
 });
 
 describe("disabling an account", () => {
+  /** The designer number ALICE's account had before it was disabled. */
+  let designer: string;
   /** Signs ALICE up, approves and disables her; her session's token. */
   async function disabled(): Promise<string> {
     const token = await signUp();
     assert.equal((await approve(ALICE.email)).status, 303);
+    designer = String((await studio.stored()).accounts[0]!.designer);
+    assert.ok((await (await ask("/admin/designers")).text()).includes(`<p>設計師編號：${designer}</p>`), "the list of designers says whose number it is");
     const res = await disable(ALICE.email);
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("Location"), "/admin/designers");
@@ -419,6 +426,8 @@ describe("disabling an account", () => {
     assert.match(String(stored.disabled[0]!.hash), /^[0-9a-f]{64}$/);
     assert.equal(stored.disabled[0]!.at, time.getTime());
     assert.ok(!JSON.stringify(stored).includes("alice") && !JSON.stringify(stored).includes("Alice"), JSON.stringify(stored));
+    assert.match(designer, /^ds-[a-z0-9]{8}$/);
+    assert.ok(!JSON.stringify(stored).includes(designer), "the designer number is deleted with the account");
     assert.equal((await home(token)).status, 303, "the session is over");
     assert.match(await (await ask("/admin/designers")).text(), /<p>現在沒有已核准的設計師。已停用的帳號：1 個。<\/p>/);
   });

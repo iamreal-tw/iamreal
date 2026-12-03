@@ -51,7 +51,7 @@ export interface PictureFace extends FaceOfAnyKind {
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: FaceFields & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
+export const pictureFaceOf = (f: Pick<FaceFields, "code" | "name" | "credit" | "creditUrl" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;

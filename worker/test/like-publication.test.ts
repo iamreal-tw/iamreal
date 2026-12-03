@@ -29,7 +29,7 @@ before(async () => {
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
   for (const [i, code] of FACES.entries()) {
     await worker.setClock(new Date(Date.UTC(2026, 10, 30, 4, i)));
-    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, ["animals"], picture);
+    const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null }, ["animals"], picture);
     assert.equal(listing.listed, true, code);
   }
 });
