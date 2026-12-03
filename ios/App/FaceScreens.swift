@@ -92,8 +92,8 @@ extension Screens {
     /// The page of faces: the card on top, the categories and the faces of
     /// the one chosen. With a permit a face pressed is chosen, and the one
     /// button is 選好了, back (#879); without one, 上一步 and
-    /// 用自然人憑證簽署後換上, and what it takes above it, or that the card
-    /// cannot be read again today.
+    /// 更新島民證明後換上 in one row, and above them only that the card
+    /// cannot be read again today (#900, 5).
     func facesPage(_ state: FaceState) -> Screen {
         let categories = state.list?.categories ?? []
         let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
@@ -101,7 +101,8 @@ extension Screens {
         picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen
         if state.permit {
-            return Screen(step: .faces, blocks: [], buttons: [Button(label: copy("faces.back"), action: .back)], faces: picker)
+            // From the home screen, 選好了 waits until the server has the face pressed (CardProofModel.back).
+            return Screen(step: .faces, blocks: [], buttons: [Button(label: copy(state.goingOn ? "common.working" : "faces.back"), action: .back, enabled: !state.goingOn)], faces: picker)
         }
         let full = state.today.map { $0.proofs >= $0.limit } ?? false
         picker.aboveStops = full

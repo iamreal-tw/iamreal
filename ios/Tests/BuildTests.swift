@@ -245,6 +245,25 @@ final class BuildTests: XCTestCase {
         XCTAssertGreaterThan(allowed, 0)
     }
 
+    /// The permit to choose a face is kept on the phone (#900, #902), and is
+    /// in no line of a log, no count and no feedback: the app writes no log
+    /// at all, and the sources of the counts and of the feedback do not
+    /// name the permit. Nothing reports a crash but the system itself, and
+    /// what describes the permit has no text of it (Tests/HomeTests.swift).
+    func testTheSourcesWriteNoLogAndTheCountsAndTheFeedbackNameNoPermit() throws {
+        let logs = try NSRegularExpression(pattern: #"\bprint\(|\bdebugPrint\(|\bdump\(|NSLog|os_log|\bLogger\b|OSLog|MetricKit|MXMetricManager|Crashlytics|Sentry"#)
+        var sending = 0
+        for (name, source) in try appSources() {
+            for match in logs.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                XCTFail("\(name) uses \(String(source[try XCTUnwrap(Range(match.range, in: source))]))")
+            }
+            guard ["Counts.swift", "Feedback.swift", "FeedbackView.swift"].contains(name) else { continue }
+            sending += 1
+            XCTAssertNil(source.range(of: "permit", options: .caseInsensitive), "\(name) names the permit")
+        }
+        XCTAssertEqual(sending, 3)
+    }
+
     /// The home screen's picture carries the example card as the server
     /// draws it (design/screens/proof-og-image.png, checked by
     /// worker/test/card-image.test.ts), the same pixels: Xcode recompresses

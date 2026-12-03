@@ -325,7 +325,9 @@ Submits one card proof: the card's whole list of accounts.
   one before, whether or not it gives another. The device does not read
   what is in the permit. A client that shows how long the cardholder can
   still choose is to follow `face_permit_expires`, not a length of time
-  written into it; no client reads the field yet ([#902](https://github.com/iamreal-tw/iamreal/issues/902)).
+  written into it. The two apps read the field and keep the permit on the
+  phone until that moment ([#902](https://github.com/iamreal-tw/iamreal/issues/902));
+  the web page does not read it and holds the permit in memory only.
 
   A site gives permits of one of two kinds, and takes only the kind it
   gives ([`worker/src/face-permits.ts`](../../worker/src/face-permits.ts)):

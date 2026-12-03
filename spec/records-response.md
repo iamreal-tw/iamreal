@@ -156,11 +156,13 @@ platform for which one of these holds:
 | `ordinal` | The answer's `ordinal`, or null when it is not a count of at least 1, or when nothing of the answer is told |
 | `card_image_version` | The answer's `card_image_version`, or null when it is not such a string, or when nothing of the answer is told |
 | `face_permit` | The answer's `face_permit`, or null when it is not such a string, or when nothing of the answer is told |
+| `face_permit_expires` | The answer's `face_permit_expires`, or null when it is not a count of at least 1, when `face_permit` is null, or when nothing of the answer is told |
 | `kinds` | The elements read, in the answer's order, each with `platform`, `kind`, `username` and `account_cards` (a count or null); null when the kinds are unknown |
 | `mismatches` | The platforms that differ; empty when the kinds are unknown |
 
 `seq` and `record_hash` are both null or both not. When they are null,
-`ordinal`, `card_image_version`, `face_permit` and `kinds` are null too.
+`ordinal`, `card_image_version`, `face_permit`, `face_permit_expires` and
+`kinds` are null too.
 
 ## Test vectors
 

@@ -601,7 +601,7 @@ enum Action: Equatable {
     case allFaces
     /// A category of the page of faces.
     case faceCategory(String)
-    /// The page of faces' button without a permit, 用自然人憑證簽署後換上.
+    /// The page of faces' button without a permit, 更新島民證明後換上.
     case useFace
     /// 下一步 of 你的島民證明: on, once the server has the face pressed.
     case afterYours

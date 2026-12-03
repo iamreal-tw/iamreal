@@ -33,6 +33,23 @@ class SourcesCopyTest {
         assertTrue("the check found the sources' keys ($named)", named > 100)
     }
 
+    /**
+     * The permit to choose a face is kept on the phone (#900, #902), and is in no line of a log, no count and no feedback:
+     * the app writes no log at all, and the sources of the counts and of the feedback do not name the permit. Nothing
+     * reports a crash but the system itself, and what describes the permit has no text of it (KeptProofsTest).
+     */
+    @Test
+    fun `the sources write no log, and the counts and the feedback name no permit`() {
+        val logs = Regex("""\bLog\.[a-z]+\(|\bprintln\(|\bprint\(|printStackTrace|System\.(out|err)|Logger|Timber|Crashlytics|Sentry""")
+        val found = files().flatMap { file ->
+            file.readLines().withIndex().filter { (_, line) -> logs.containsMatchIn(line.substringBefore("//")) }.map { (at, line) -> "${file.name}:${at + 1}: ${line.trim()}" }
+        }
+        assertEquals("lines of the sources that write a log", emptyList<String>(), found)
+        val sending = files().filter { it.parentFile.name == "feedback" || it.name == "Counts.kt" }
+        assertTrue("the check found the sources of the counts and of the feedback", sending.size >= 2 && sending.any { it.name == "Counts.kt" })
+        assertEquals(emptyList<String>(), sending.filter { it.readText().contains("permit", ignoreCase = true) }.map { it.name })
+    }
+
     @Test
     fun `the sources write no sentence of their own`() {
         val chinese = Regex("[\\u2E80-\\u9FFF\\uFF00-\\uFFEF]")

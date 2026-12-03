@@ -246,6 +246,97 @@ final class HomeTests: XCTestCase {
         XCTAssertNil(kept.proof?.cardImage, "another card: none of the other's image")
     }
 
+    // MARK: The permit to choose a face (#900, #902)
+
+    private static let permit = KeptProof.Permit(text: "2.138.1795327200.1803139200.6a6a", expires: 1_803_139_200)
+    private static let before = Date(timeIntervalSince1970: 1_803_139_199)
+
+    private static func done(permit: String?, expires: Int?, accounts: [CardProofFlow.Account] = [CardProofFlow.Account(platform: "threads", username: "alice")], shortID: String = "7K2Q9FM4XD") -> CardProofFlow.Done {
+        CardProofFlow.Done(
+            date: "2026-12-02", shortID: shortID, accounts: accounts, expected: [],
+            answer: CardProofFlow.Answer(seq: 1, recordHash: nil, ordinal: 128, cardImageVersion: "ba9876543210", facePermit: permit, facePermitExpires: expires, kinds: nil, mismatches: []))
+    }
+
+    func testThePermitIsKeptWithTheIslandProofInTheSameFile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = FileKeptProofStore(directory: directory)
+        let kept = KeptProofs(store: store, backend: nil)
+        kept.keep(Self.done(permit: Self.permit.text, expires: Self.permit.expires))
+        // The app started again.
+        XCTAssertEqual(KeptProofs(store: FileKeptProofStore(directory: directory), backend: nil).permit(at: Self.before), Self.permit)
+        let file = try XCTUnwrap(store.file)
+        XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "facePermit"])
+        #if !targetEnvironment(simulator)
+        XCTAssertEqual(try file.resourceValues(forKeys: [.fileProtectionKey]).fileProtection, .completeUntilFirstUserAuthentication)
+        #endif
+        kept.forget()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testTheNextCardProofReplacesThePermitAndOneWithoutAMomentLeavesNone() {
+        let kept = KeptProofs(store: MemoryKeptProofStore(), backend: nil)
+        kept.keep(Self.done(permit: Self.permit.text, expires: Self.permit.expires))
+        kept.keep(Self.done(permit: "2.139.1795330000.1803141000.7b7b", expires: 1_803_141_000, accounts: [CardProofFlow.Account(platform: "threads", username: "bob")], shortID: "A1B2C3D4E5"))
+        XCTAssertEqual(kept.permit(at: Self.before)?.text, "2.139.1795330000.1803141000.7b7b")
+        // The same card again, the answer with a permit of no known moment (a site that signs none): the record ended the one before.
+        kept.keep(Self.done(permit: "1795321800.6a6a", expires: nil, accounts: [CardProofFlow.Account(platform: "threads", username: "bob")], shortID: "A1B2C3D4E5"))
+        XCTAssertNil(kept.permit(at: Self.before))
+        XCTAssertNotNil(kept.proof)
+        // Everything withdrawn: nothing kept, no permit.
+        kept.keep(Self.done(permit: Self.permit.text, expires: Self.permit.expires))
+        kept.keep(Self.done(permit: Self.permit.text, expires: Self.permit.expires, accounts: []))
+        XCTAssertNil(kept.proof)
+        XCTAssertNil(kept.permit(at: Self.before))
+    }
+
+    func testAPermitWhoseMomentHasComeIsDeletedAndTheIslandProofStays() {
+        let store = MemoryKeptProofStore()
+        let kept = KeptProofs(store: store, backend: nil)
+        kept.keep(Self.done(permit: Self.permit.text, expires: Self.permit.expires))
+        XCTAssertNil(kept.permit(at: Date(timeIntervalSince1970: 1_803_139_200)))
+        XCTAssertNil(store.proof?.facePermit)
+        XCTAssertEqual(store.proof?.shortID, "7K2Q9FM4XD")
+        XCTAssertNil(kept.permit(at: Self.before), "not back a moment earlier")
+    }
+
+    func testAPermitTheServerTakesNoMoreIsDeletedButNotALaterOne() {
+        let store = MemoryKeptProofStore()
+        let kept = KeptProofs(store: store, backend: nil)
+        kept.keep(Self.done(permit: "2.139.1795330000.1803141000.7b7b", expires: 1_803_141_000))
+        kept.dropPermit(Self.permit)
+        XCTAssertNotNil(kept.permit(at: Self.before))
+        kept.dropPermit(KeptProof.Permit(text: "2.139.1795330000.1803141000.7b7b", expires: 1_803_141_000))
+        XCTAssertNil(store.proof?.facePermit)
+        XCTAssertNotNil(store.proof)
+    }
+
+    func testWhatTheServerSaysOfTheCardAndAFaceChosenLeaveThePermit() async {
+        var with = Self.alice
+        with.facePermit = Self.permit
+        let pages = Pages(.success(Pages.cards([["account": "alice", "ordinal": 128, "last_card_proof": "2026-12-01", "face": NSNull(), "card_image_version": "0123456789ab", "proofs_today": 0]])))
+        let kept = KeptProofs(store: MemoryKeptProofStore(with), backend: pages)
+        let refreshed = await kept.refresh()
+        XCTAssertEqual(refreshed, .kept)
+        kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供"), version: "fedcba987654", image: nil)
+        XCTAssertEqual(kept.proof?.facePermit, Self.permit)
+        XCTAssertEqual(kept.proof?.lastCardProof, "2026-12-01")
+    }
+
+    /// Nothing that describes the permit, or what holds it, has its text: a line of a log or a crash report made of them has none.
+    func testNothingThatDescribesThePermitHasItsText() {
+        var with = Self.alice
+        with.facePermit = Self.permit
+        var dumped = ""
+        dump(with, to: &dumped)
+        for text in ["\(Self.permit)", String(describing: with), String(reflecting: with), dumped, String(describing: Optional(Self.permit))] {
+            XCTAssertFalse(text.contains("6a6a"), text)
+            XCTAssertFalse(text.contains("1795327200"), text)
+        }
+    }
+
     func testEverythingWithdrawnAndNothingIsKept() {
         let store = MemoryKeptProofStore(Self.alice)
         let kept = KeptProofs(store: store, backend: nil)

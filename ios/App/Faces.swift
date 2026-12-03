@@ -99,7 +99,7 @@ protocol FaceBackend {
     /// `POST /api/v1/face-preview`: the PNG.
     func facePreview(shortID: String, face: String) async throws -> Data
     /// `POST /api/v1/card-face`: the new `card_image_version`, nil when the server gave none.
-    func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String?
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String?
 }
 
 extension HTTPBackend: FaceBackend {
@@ -117,8 +117,14 @@ extension HTTPBackend: FaceBackend {
         return try Self.png(try await post("api/v1/face-preview", body))
     }
 
-    func chooseFace(_ card: CardProofFlow.FaceCard, permit: String, face: String) async throws -> String? {
-        let body = try JSONSerialization.data(withJSONObject: ["scope_string": card.scopeString, "scoped_id": card.scopedID, "face_permit": permit, "face": face])
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+        // The permit the phone kept is sent alone (#907): the phone keeps no scoped ID to name the card with.
+        var fields = ["face_permit": permit, "face": face]
+        if let card {
+            fields["scope_string"] = card.scopeString
+            fields["scoped_id"] = card.scopedID
+        }
+        let body = try JSONSerialization.data(withJSONObject: fields)
         let answer = try await post("api/v1/card-face", body)
         return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["card_image_version"] as? String
     }

@@ -49,7 +49,7 @@ final class FaceChoosingTests: XCTestCase {
             },
             face: { server.known },
             changed: {},
-            notChosen: { server.told.append($0) }), quiet: quiet)
+            notChosen: { why, _ in server.told.append(why) }), quiet: quiet)
     }
 
     /// Long enough for the presses never to stop in a test.
