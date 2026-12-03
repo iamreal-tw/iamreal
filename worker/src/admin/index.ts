@@ -70,7 +70,7 @@ export const LIST_PAGE = 50;
 const MARKED_AT_ONCE = LIST_PAGE;
 /** How many characters of a feedback's text the list shows. */
 const OPENING_CHARS = 80;
-/** The largest form read, in bytes, but the one that lists a face (MAX_FACE_FORM_BYTES): a few fields, the longest a list of issues or of faces' codes. */
+/** The largest form read, in bytes, but the one that lists a face (MAX_FACE_FORM_BYTES): a few fields, the longest a list of issues, of faces' codes or of MARKED_AT_ONCE feedback's names (about 2,400 bytes). */
 const MAX_FORM_BYTES = 4096;
 
 /** A request whose identity is known. */
@@ -297,11 +297,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { url, env, who } = asked;
     const filter = viewOf(url.searchParams.get("show"));
     if (filter === null || filter === OVERVIEW) return notFound(asked);
-    const after = url.searchParams.get("after");
+    let after = url.searchParams.get("after");
     if (after !== null && !NAME.test(after)) return notFound(asked);
     const listed = await listFeedback(env.CONNECTION_LOG);
     const shown = inView(filter, listed);
-    const rest = after === null ? shown : shown.filter((l) => l.name > after);
+    // A maintainer who marked every row of the last page is led to the first, not to an empty one.
+    if (who.kind === "maintainer" && after !== null && !shown.some((l) => l.name > after!)) after = null;
+    const rest = after === null ? shown : shown.filter((l) => l.name > after!);
     const onPage = rest.slice(0, LIST_PAGE);
     const next = rest.length > LIST_PAGE ? viewAddress(filter, onPage[onPage.length - 1]!.name) : null;
     // The AI is not given any feedback's text in the list: it reads one feedback at a time (ADR-0041, "交給 AI、回信、開票").

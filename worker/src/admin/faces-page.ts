@@ -27,8 +27,6 @@ const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式�
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
 
-/** `2026-12-02T03:04:05Z` as `2026-12-02 03:04 UTC`. */
-
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
   if (why === "contrast" && contrasts !== undefined) {

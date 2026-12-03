@@ -2795,7 +2795,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
-**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts` 和 `faces-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts`、`views.ts`（處理狀態和篩選的名稱）、`time.ts` 和 `faces-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
 
 **樣式是工具用的，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：一個畫面要放得下很多列，所以字級、行高和間距是自己的（`--tool-` 開頭的變數），比對外的頁面小；顏色只從 `design/tokens.json` 來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。要按的東西在寬的畫面高 34 像素，在手機的排法至少 44 像素。這個檔只有樣式，不碰 Worker 的執行環境和綁定，設計師後台的審核頁可以直接引用（[#937](https://github.com/iamreal-tw/iamreal/issues/937)）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。「新的」和「待處理」的標籤用覆盆子紅，表示還要處理，停止收過卡也是；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。每一頁在手機寬度不會左右捲動，表單和清單每一列的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 

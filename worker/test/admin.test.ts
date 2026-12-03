@@ -896,6 +896,15 @@ describe("marking on the list", () => {
     assert.equal((await markSeveral([...many.slice(1), ["state", "wontfix"]])).headers.get("location"), "/admin/feedback?state=wontfix&marked=0&missing=50");
   });
 
+  test("a page after the first whose rows were all marked out of the filter: the filter's first page, not an empty one", async () => {
+    const [first, second] = await feedbackIn(["new", "new"]);
+    const res = await markSeveral([["show", "new"], ["after", first!], ["name", second!], ["state", "wontfix"]]);
+    const body = await (await ask(res.headers.get("location")!)).text();
+    assert.deepEqual(linked(body), [first]);
+    assert.ok(visible(body).includes("1 份標成「不處理」。"));
+    assert.ok(!body.includes('name="after"'), "what is marked from here leads back to the first page");
+  });
+
   test("what the address says was marked is only a state and two numbers: anything else is not shown", async () => {
     await feedbackIn(["new"]);
     for (const query of ["state=closed&marked=1&missing=0", "state=done&marked=x&missing=0", "state=done&marked=1", "state=done&marked=1&missing=%3Cb%3E"]) assert.ok(!(await (await ask(`/admin/feedback?${query}`)).text()).includes("份標成"), query);

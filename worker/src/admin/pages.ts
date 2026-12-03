@@ -4,7 +4,7 @@
 // or not done; the page of faces is faces-page.ts, and the frame they are
 // all in is frame.ts. They are
 // the maintainers' pages, not the public's, so their words are written here
-// and not in design/copy/, as the maintainers' page of counts
+// (the states and the filters in views.ts) and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
 //
 // Every field of a feedback came from a stranger: each is put in with
@@ -247,7 +247,7 @@ ${states}
 <label class="field"><span>issue 編號（用逗號或空白隔開，可以不只一個）</span><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label>
 <label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
 <p><button type="submit">存下</button></p>
-<p class="due">${around.after !== null ? "存下之後到下一則。" : "這是最後一則，存下之後回到原來的清單。"}</p>
+<p class="due">${around.after !== null ? "存下之後到下一則。" : `沒有下一則，存下之後回到${view === OVERVIEW ? "總覽" : "清單"}。`}</p>
 </form>
 </section>
 <section class="panel delete">
