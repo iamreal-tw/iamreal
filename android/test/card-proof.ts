@@ -2186,15 +2186,16 @@ function soonAfterTheSubmission(): void {
  * 你的島民證明, right after the submission (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the row of faces as the
  * server lists them, 看全部, 下一步. A face pressed is the one chosen (#879): the card is shown with it, and it is sent once
  * the presses stop, or by 下一步, once in all. Nothing pressed, nothing is sent.
- * `wanted`: the face chosen before the card proof (from the page of faces), which is the card's already, chosen once.
+ * `wanted`: the face chosen before the card proof (from the page of faces), which the app sends by itself once this screen is
+ * there; `chosenBefore`: how many were sent before that card proof.
  * `at`: its number. `then`: what 下一步 leads to, step 6 where an account is new or changed, the home screen otherwise.
  */
-async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: keyof typeof FACES; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
+async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: { face: keyof typeof FACES; chosenBefore: number }; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
   if (slow) soonAfterTheSubmission();
-  const before = faceRequests();
+  let before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
     if (o.design !== undefined) await designShot(o.design);
@@ -2204,8 +2205,12 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
     check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
     check(![say("common.back"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "你的島民證明: no 上一步, nothing of step 6 yet");
     if (o.wanted !== undefined) {
-      await waitText(faceLine(FACES[o.wanted].name), "the face chosen before the card proof, under the card", 20_000);
-      check(true, `你的島民證明: the face picked before the card proof (${FACES[o.wanted].name}) is the card's`);
+      const { face, chosenBefore } = o.wanted;
+      await waitText(faceLine(FACES[face].name), "the face chosen before the card proof, under the card", 20_000);
+      check(true, `你的島民證明: the face picked before the card proof (${FACES[face].name}) is the card's`);
+      // Sent while this screen is up, maybe after `before` was read: what 下一步 sends is counted from there on.
+      check(await waitUntil(() => faceRequests().chosen > chosenBefore, 20_000), "你的島民證明: the face picked before the card proof was sent before 下一步");
+      before = faceRequests();
     }
   }
   if (o.pick !== undefined) {
@@ -2313,7 +2318,7 @@ async function facesFromHome(shortId: string): Promise<void> {
     after: "faces",
     date: today,
   });
-  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: "light" });
+  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: { face: "light", chosenBefore } });
   check(faceRequests().chosen === chosenBefore + 1, `the face picked before the card proof was chosen right after it, once (${faceRequests().chosen - chosenBefore})`);
   // The card's page draws the face, and the home screen keeps its new link.
   const page = (await toBackend("GET", `/p/${shortId}`)).text;
