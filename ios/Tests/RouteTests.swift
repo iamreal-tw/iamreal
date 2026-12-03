@@ -33,9 +33,15 @@ final class RouteTests: XCTestCase {
             route.accounts = .fill
             XCTAssertEqual(route.screens.filter(route.saysPurpose), [.read, .pin], "the card declares nothing to change")
         }
-        for intent in [Intent.get, .update, .face("glass-white")] {
+        for intent in [Intent.get, .update] {
             XCTAssertFalse(Route(intent).screens.contains(where: Route(intent).saysPurpose))
         }
+    }
+
+    /// #902: an update for another face says which on every step before the card signs, the confirmation too, which says nothing of a face.
+    func testAnUpdateForAnotherFaceSaysWhichUpToTheConfirmation() {
+        let route = Route(.face("glass-white"))
+        XCTAssertEqual(route.screens.filter(route.saysPurpose), [.read, .pin, .confirm])
     }
 
     func testACardThatDeclaresNothingIsTheFirstTimeWhateverTheIntent() {
