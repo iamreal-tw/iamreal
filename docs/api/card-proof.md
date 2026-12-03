@@ -738,7 +738,8 @@ new app.
     (`card-face`) while it gives its place on some platform to an account;
     a card that chose none is counted for no face, whichever the default
     is. The numbers are as they are when the list is asked, and are in no
-    answer. No category of the maintainer's has this code. No category
+    answer; while the server is filling its tables again from the proof
+    log, every number is taken as 0. No category of the maintainer's has this code. No category
     depends on `likes` (until #899 `popular` was by `recent`, and a second
     one, `most-liked`, was by `cards`).
   - `row`: the codes of the faces of the row under "你的島民證明", in order.

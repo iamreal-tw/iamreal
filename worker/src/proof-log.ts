@@ -1250,8 +1250,8 @@ export class ProofLog extends DurableObject<Env> {
    * (`view_slots`). A card that chose none is in no number, whatever the
    * default face is. A face no such card chose has no entry. The list of
    * faces orders "熱門" by it (api.ts, `getFaces`), and nothing shows the
-   * numbers. Every row of `card_faces` of the scope is read, each with one
-   * read of `view_slots` by its primary key.
+   * numbers. Every row of `card_faces` of the scope is read, each with the
+   * card's rows of `view_slots`, found by the start of its primary key.
    *
    * While the views are behind the last record (rebuild.ts) there is no
    * telling which cards have an account, and the answer is empty: the list
