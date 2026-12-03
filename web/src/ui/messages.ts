@@ -20,6 +20,8 @@ export type HelpTopic = "prepare";
 
 export type Message =
   | (Sentence & {
+      /** Sentences after it, each on a line of its own. */
+      more?: Sentence[];
       /** A link to the site's page after the sentence. */
       link?: HelpTopic;
       /** The server's X-Request-Id, shown on the next line. */
@@ -60,7 +62,7 @@ export function formatHint(platform: string): Sentence | null {
  * to the feedback page under its sentence (design/copy/card-proof.md, step 5, the request ID and stops.report).
  * Every stop is, but these: the server taking no card proof for now
  * (`paused`) or too many people (429, `busy`), which are no fault; nor a
- * hint about what was typed or clicked (a wrong PIN, a PIN the bridge does
+ * hint about what was typed or clicked (a wrong PIN, which its own sentences say what to do about, a PIN the bridge does
  * not send, a blocked window, an account's format, a list that cannot be
  * sent), nor the PIN's 5 minutes running out.
  */
@@ -101,8 +103,13 @@ function messageOf(stop: Stop, submitFailed: boolean): Message {
           return say(s.no_reader);
         case "no_card":
           return say(s.no_card);
-        case "pin_incorrect":
-          return say(COPY.pin.pin_incorrect);
+        case "pin_incorrect": {
+          // The card proof ended and the screen is back at step 2 (card-proof.md, step 2, after a wrong PIN): what
+          // happened, the tries the card's reader said are left (nothing of a number it did not say), what to do.
+          const r = COPY.read;
+          const tries = stop.triesLeft === 2 ? r.pin_tries_2 : stop.triesLeft === 1 ? r.pin_tries_1 : r.pin_tries_unknown;
+          return { ...say(r.pin_incorrect), more: [say(tries), say(r.pin_check)] };
+        }
         case "popup_blocked":
           return say(COPY.common.popup_blocked);
         case "card_locked":

@@ -1,5 +1,5 @@
 // The API under /api/ (docs/api/card-proof.md): challenges, card-state,
-// records, card-face, config and counts; likes (docs/api/likes.md); the
+// records, card-face, config and counts; the
 // list of faces, a preview of a card with another face and what a card page
 // says now (#726); and feedback (docs/api/feedback.md).
 //
@@ -12,7 +12,7 @@
 // connection log of one kind of request and no other (ADR-0022): a
 // submission of a record that the proof log's object counted, written by
 // connection-log.ts with the IP address it came from, kept 31 days. For
-// any other request, a like among them (ADR-0042), nothing is written. When the back end itself fails it
+// any other request nothing is written. When the back end itself fails it
 // writes one line, with the request ID, the endpoint and where it failed,
 // to the live log, which is not kept. That line holds nothing that came in
 // the request and nothing of the error's own text, which could quote it.
@@ -23,8 +23,6 @@
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type LikeCount, RECENT_DAYS } from "iamreal-protocol/like.ts";
-import { isFaceId, likeScopeOf } from "iamreal-protocol/like-scope.ts";
 import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
@@ -37,10 +35,9 @@ import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { parseJson, readStrings } from "./json.ts";
-import { readLike } from "./like-submission.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
-import { likeVerifies, recordVerifies } from "./record-proof.ts";
-import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, type LikeAnswer, type LikeRefusal, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
+import { recordVerifies } from "./record-proof.ts";
+import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
 import { type Face, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
@@ -74,8 +71,7 @@ interface Reply {
 /**
  * What an endpoint leaves for `api` beside its answer, also when it throws:
  * the submission of a record the proof log's object counted, if the request
- * was one. Only those requests get an entry of the connection log; a like
- * leaves none (`postLike`).
+ * was one. Only those requests get an entry of the connection log.
  */
 interface Notes {
   counted?: CountedSubmission;
@@ -99,7 +95,7 @@ const MALFORMED = fail(400, "malformed");
  * CRL is too old, while the other issuer key's are taken as ever. `400`
  * otherwise.
  */
-const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | LikeRefusal, number>> = {
+const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>> = {
   paused: 503,
   challenge_unknown: 400,
   challenge_used: 400,
@@ -112,7 +108,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal | LikeRe
   daily_limit: 400,
 };
 
-const refuse = (code: SubmissionRefusal | RecordRefusal | LikeRefusal): Reply => fail(REFUSAL_STATUS[code], code);
+const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_STATUS[code], code);
 
 /**
  * Where the back end failed, as the one line about it says (`where`):
@@ -131,7 +127,7 @@ const refuse = (code: SubmissionRefusal | RecordRefusal | LikeRefusal): Reply =>
  *   card_proofs_switch  the object of the admin's switch that stops taking
  *              card proofs could not be asked (card-proofs-switch.ts)
  *   faces      the list of faces' object could not be asked (whether a
- *              face a card chooses or a like is of is listed, or for a
+ *              face a card chooses is listed, or for a
  *              face, the list or a card's face) or the picture of a face
  *              could not be read (card-faces.ts, faces.ts)
  *   handler    anywhere else
@@ -340,60 +336,6 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
- * `POST /api/v1/likes`: one card's like of one card face (ADR-0042;
- * spec/like.md). The card needs no record in the proof log. The checks run
- * in the order of docs/api/likes.md, and the first that fails gives the
- * error:
- *
- *   1. here: the request is read and every field's format checked
- *      (`malformed`, `scope`); card proofs are not stopped (`paused`); the
- *      face of the like scope is listed (`face_unlisted`, asked of the
- *      list's object). A like that ends here does not count, and the proof
- *      log's object is not asked;
- *   2. the proof log's object: the challenge, as for a record; this
- *      submission is counted;
- *   3. here: the like's proof verifies (`proof`);
- *   4. the object: the challenge again, the back end's rule on `smt_root`,
- *      the limit of a day; then the like is kept.
- *
- * The connection log keeps nothing of a like, kept or refused, at any
- * step (ADR-0022; connection-log.ts): this function does not take the
- * request's notes, which is how `postRecord` asks for an entry.
- *
- * Nothing of the proof log is read or written for a like, and the answer
- * of one that is kept is the same whether the card liked the face before
- * or not.
- */
-async function postLike(request: Request, env: Env, parts: ApiParts): Promise<Reply> {
-  const { kind } = settings(env);
-  const text = await readBody(request);
-  if (text === null) return MALFORMED;
-  const read = readLike(kind, text);
-  if (typeof read === "string") return fail(400, read);
-  const { like, face } = read;
-  if (await cardProofsPaused(env)) return refuse("paused");
-  // Never listed, or unlisted: a face that is not in the list takes no like (#747, 定了的, 12).
-  const listed = await askFaces(() => facesOf(env).listed(face));
-  if (listed === null) return fail(400, "face_unlisted");
-
-  const proofLog = proofLogOf(env);
-  const begun = await askProofLog(() => proofLog.beginLike(like.challenge));
-  if (begun !== "ok") return refuse(begun);
-
-  let verifies: boolean;
-  try {
-    verifies = await likeVerifies(like, ISSUERS, parts.verifier);
-  } catch (e) {
-    throw new Internal("verifier", e);
-  }
-  if (!verifies) return fail(400, "proof");
-
-  const answer = await askProofLog<LikeAnswer>(() => proofLog.acceptLike(like));
-  if (answer.outcome === "refused") return refuse(answer.code);
-  return { status: 201, body: {} };
-}
-
-/**
  * `POST /api/v1/card-state`: the state of one card on every platform of the
  * proof log's table, as the rules left it, and the back end's count and
  * limit of its records of a date. Facts, not conclusions. The keys are
@@ -570,45 +512,39 @@ const FACES_LIST_CACHE = "public, max-age=300";
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit, the path of its thumbnail on this site, its two
- * numbers of likes, and who made it and the series it is in, each as the
+ * name, its credit, the path of its thumbnail on this site, and who made it and the series it is in, each as the
  * public list of faces writes it or null (face-list.ts, `designer`, `series`;
  * #919); the series that have a listed face, each with its code, its name
  * now and its designer; the categories, in the order they are shown, each with
  * its faces in order, the one the server makes first (face-list.ts,
- * `POPULAR`); the faces of the row under "你的島民證明", in order (#736,
- * 定了的, 20); and the date the numbers of likes are of. An unlisted face is
+ * `POPULAR`); and the faces of the row under "你的島民證明", in order (#736,
+ * 定了的, 20). An unlisted face is
  * in none of them, and a category with no listed face is left out. The same
  * for everyone, so a cache may keep it.
  *
  * "熱門" is by the cards drawn with each face by their own choice as they
  * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
- * answer. The numbers of likes are those of the like counts file that was
- * published last (like-publication.ts), never of the likes as they come in
- * (#747, 定了的, 8); no category, nor the row, depends on them.
+ * answer.
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
-  const { kind } = settings(env);
+  settings(env);
   const cardFaces = cardFacesOf(env);
-  const [now, uses, published] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses()), askProofLog(() => proofLogOf(env).publishedLikeCounts())]);
+  const [now, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
-  // A face whose code is not a face ID has no like scope, so no like (spec/scope.md, "Face ID").
-  const likesOf = (code: string): LikeCount => (isFaceId(code) ? published.counts[likeScopeOf(kind, code)] : undefined) ?? { cards: 0, recent: 0 };
-  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
   // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
   const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code), designer: f.designer, series: f.series })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), designer: f.designer, series: f.series })),
       series: now.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
       categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(now.row),
-      likes: { date: published.date, days: RECENT_DAYS },
     },
   };
 }
@@ -765,8 +701,7 @@ interface Endpoint {
   /**
    * The class its requests are counted in, by where they come from
    * (rate-limit.ts; ADR-0026). The three of a card proof each have their
-   * own, and so have likes (ADR-0042): sending them does not use up what
-   * a network may send of card proofs, nor the reverse. `config`, `fingerprint`, `rebuild`
+   * own. `config`, `fingerprint`, `rebuild`
    * and `faces` are public reads, counted together: anyone may ask them at
    * any time, and two of them ask the proof log's object every time. Counts
    * are a class of their own
@@ -786,7 +721,6 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
-  ["/api/v1/likes", { method: "POST", rate: "likes", handle: postLike }],
   ["/api/v1/card-face", { method: "POST", rate: "card_face", handle: postCardFace }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],

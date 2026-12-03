@@ -8,10 +8,8 @@
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊，和內政部一樣 |
 | `proof-log.jsonl` | 測試的證明紀錄（場合 `iamreal-test:public:0__________`） |
 | `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
-| `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式；`likes/` 由 `generate-likes.go` 產生，證明同樣由 `make-proofs.mjs` 產生 |
-| `likes/` | 另一份資料：兩張卡面的水啦的紀錄（合成的，用測試網站的寫法），五行都帶真的證明，給 `likes_e2e_test.go` 用；它自己的拋棄式金鑰和清冊存檔，見下面「卡面的水啦」 |
+| `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式 |
 | `card-proofs/` | 另一份資料：十三次過卡的請求，每一次都帶真的證明，給 `worker/` 從題目走到證明紀錄的測試（`worker/test/records-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
-| `like-proofs/` | 另一份資料：四聲水啦的請求，每一聲都帶真的證明，加上一份簽了宣告碼、不是水啦的證明，給 `worker/` 收水啦的測試（`worker/test/likes-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
 
 ## 存檔
 
@@ -48,41 +46,3 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 提交的這一份是電路的原始碼搬進 `circuits/` 之前做的，`circuits-commit` 寫的是先前的私有程式庫的 `497b610c64a3e598ccc769f39e886d1d5ca889ed`。搬進 `circuits/` 時原始碼相同（ADR-0038），電路檔和驗證金鑰都沒變，所以沒有重新產生。
 
 每次執行的金鑰、題目和證明都不同，測試照樣通過。
-
-## 卡面的水啦
-
-`likes/` 是兩張卡面（`blue-magpie`、`leopard-cat`）的水啦的紀錄，是合成的資料，用測試網站的寫法（`iamreal-test:like-blue-magpie:0`、`iamreal-test:like-leopard-cat:0`）：兩張卡片、五行，每一行都帶真的證明，不是測試網站收到的水啦。發證金鑰、卡片金鑰和清冊都是當場產生的拋棄式金鑰和合成的資料，和上面的證明紀錄用的不是同一組。
-
-| 檔案 | 內容 |
-|---|---|
-| `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰，`-test-issuers testdata/likes` 讀它們 |
-| `crl/` | 清冊存檔：兩份清冊和索引 `index.jsonl` |
-| `log/` | 公布的目錄：數字檔 `likes.json`，和 `blue-magpie/`、`leopard-cat/` 各一個 `0000000000000000.jsonl` |
-| `circuits-commit` | 產生時這個程式庫的提交 |
-
-| 清冊 | 金鑰 | 清冊日期 |
-|---|---|---|
-| A `G2-2026121005.crl` | G2 | 2026-12-10 |
-| B `G3-2026122005.crl` | G3 | 2026-12-20 |
-
-照收到的先後：
-
-| # | 卡片 | 卡面 | 日期 | 樹根 | 結果 |
-|---|---|---|---|---|---|
-| 1 | X（G2） | `blue-magpie` | 2026-12-10 | A | 有效 |
-| 2 | Y（G3） | `leopard-cat` | 2026-12-20 | B | 有效 |
-| 3 | X | `blue-magpie` | 2026-12-12 | A | 有效，同一張卡片再喊一次 |
-| 4 | Y | `blue-magpie` | 2026-12-25 | B | `root`（B 的日期加 3 天是 12-23） |
-| 5 | Y | `blue-magpie` | 2026-12-20 | B | 有效：題目的日期比上一行早，但比較晚收到 |
-
-數字檔的日期是 2027-01-12，最近 30 天從 2026-12-14 算起。`blue-magpie` 喊過的卡片 2 張（X、Y），最近 30 天內 1 張（Y；X 兩次都在 12-14 之前）；`leopard-cat` 喊過的 1 張、最近 30 天內 1 張（Y）。同一張卡片在兩張卡面的匿名編號不同。`likes.json` 裡每張卡面的兩個數字（`cards`、`recent`）是 `generate-likes.go` 寫死的這幾個數字，不是指令算出來的；行數（`likes`）和檔案的 SHA-256 是產生器自己算的。檔案裡的行照匿名編號排，所以行的順序和上表不同。
-
-產生的方法和上面相同，在程式庫的根目錄：
-
-```
-pnpm install
-bb=$(circuits/find-bb.sh)
-go run ./cmd/iamreal-verify/testdata/generate-likes.go -bb "$bb" -crs <通用參數目錄>
-```
-
-`make-proofs.mjs` 收到 `like` 設為 `true` 的一筆時，把它當成一行水啦：用那一筆的 `scope` 當場合字串，自己照 `spec/like.md` 算水啦碼，讓卡片簽場合字串和水啦碼。`generate-likes.go` 再確認 `make-proofs.mjs` 算的水啦碼和 `verifier` 算出的相同、每一行都是那張卡面格式正確的一行，照匿名編號排序後寫出每張卡面的水啦的紀錄和數字檔。每次執行的金鑰、題目和證明都不同，測試照樣通過。

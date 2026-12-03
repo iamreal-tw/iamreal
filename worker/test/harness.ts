@@ -460,12 +460,14 @@ export interface TestWorker {
      */
     dropCrlArrivals(): Promise<void>;
     /**
-     * Makes the three tables of the monthly vote on card faces, with a row
-     * in each (test build, `POST /__test/proof-log/make-ballot-tables`): the
-     * object is then as one of a build that took ballots. `restart()` after
-     * this.
+     * Makes the tables this build no longer has (src/retired-tables.ts),
+     * with a row in each (test build,
+     * `POST /__test/proof-log/make-retired-tables`): the object is then as
+     * one of a build that had them, which counted the challenge `first` as
+     * something else than a record's and `record` as a record's.
+     * `restart()` after this.
      */
-    makeBallotTables(): Promise<void>;
+    makeRetiredTables(first: string, record: string): Promise<void>;
     /** Tells the object these newest CRLs, as the CRL mirror does (test build, `PUT /__test/proof-log/newest-crls`). */
     setNewestCrls(newest: NewestCrls): Promise<void>;
     /**
@@ -475,13 +477,6 @@ export interface TestWorker {
      * is what checks them.
      */
     stored(): Promise<StoredProofLog>;
-    /**
-     * The likes the object keeps (src/like-table.ts), each row with every
-     * column it has, in the order of the table's key (test build,
-     * `GET /__test/proof-log/likes`). No endpoint of the deployed Worker
-     * shows them.
-     */
-    likes(): Promise<Record<string, unknown>[]>;
     /**
      * How many records the object keeps, and the first and the last `seq`
      * among them (test build, `GET /__test/proof-log/kept`): for a proof log
@@ -575,7 +570,7 @@ export interface StartOptions {
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
-export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_LIKES" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
+export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
 
 /** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
 export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
@@ -1026,9 +1021,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         const res = await send("/__test/proof-log/drop-newest-crls", { method: "POST" });
         if (res.status !== 204) throw new Error(`dropping the table of the newest CRLs: HTTP ${res.status}`);
       },
-      async makeBallotTables() {
-        const res = await send("/__test/proof-log/make-ballot-tables", { method: "POST" });
-        if (res.status !== 204) throw new Error(`making the tables of the monthly vote: HTTP ${res.status}`);
+      async makeRetiredTables(first, record) {
+        const res = await send("/__test/proof-log/make-retired-tables", { method: "POST", body: JSON.stringify({ first, record }) });
+        if (res.status !== 204) throw new Error(`making the retired tables: HTTP ${res.status}`);
       },
       async dropCrlArrivals() {
         const res = await send("/__test/proof-log/drop-crl-arrivals", { method: "POST" });
@@ -1138,11 +1133,6 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         const res = await send("/__test/proof-log/stored");
         if (res.status !== 200) throw new Error(`reading the stored proof log: HTTP ${res.status} ${await res.text()}`);
         return (await res.json()) as StoredProofLog;
-      },
-      async likes() {
-        const res = await send("/__test/proof-log/likes");
-        if (res.status !== 200) throw new Error(`reading the stored likes: HTTP ${res.status} ${await res.text()}`);
-        return (await res.json()) as Record<string, unknown>[];
       },
       async kept() {
         const res = await send("/__test/proof-log/kept");

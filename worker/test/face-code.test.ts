@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { isFaceId } from "iamreal-protocol/like-scope.ts";
+import { isFaceId } from "iamreal-protocol/face-id.ts";
 import { generatedCode, isCode, unusedCode, wrongField } from "../src/face-list.ts";
 
 const fields = (code: unknown): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null });

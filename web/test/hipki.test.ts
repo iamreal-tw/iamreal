@@ -100,6 +100,17 @@ describe("MakeSignature", () => {
     assert.equal(login(0xa2).code, "pin_incorrect");
     // One or two tries left, written three ways.
     for (const x of [0x80000001, 0x80000002, -2147483647, -2147483646]) assert.equal(login(x).code, "pin_incorrect", String(x));
+    // How many are left goes with it; 0xA0 and 0xA2 do not say.
+    const left = (last_error: unknown) => {
+      try {
+        signatureOfReply(JSON.stringify({ ret_code: 0x76100006, last_error }));
+      } catch (e) {
+        if (e instanceof CardError) return e.triesLeft;
+      }
+      return undefined;
+    };
+    assert.deepEqual([0x80000001, 0x80000002, -2147483647, -2147483646, 0xa0, 0xa2].map(left), [1, 2, 1, 2, null, null]);
+    // The same as a 64-bit number, which JSON does not carry exactly: wrong, and how many are left is not known.
     assert.equal(cardError(() => signatureOfReply('{"ret_code":1980760070,"last_error":18446744071562067969}')).code, "pin_incorrect");
     assert.equal(login(0xa4).code, "card_locked");
     // Login failed without a reason: not guessed; a card error with the code.

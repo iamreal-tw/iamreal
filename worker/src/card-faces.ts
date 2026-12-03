@@ -23,8 +23,8 @@ export interface CardFaces {
   listed(code: string): Promise<PictureFace | null>;
   /** The list and the settings beside it (faces.ts, `now`). */
   now(): Promise<FacesNow>;
-  /** How many cards with an account are drawn with each face they chose themselves, by code (proof-log.ts, `faceUses`). */
-  uses(): Promise<Record<string, number>>;
+  /** How many cards with an account are drawn with each face they chose themselves, by code; null while that cannot be told (proof-log.ts, `faceUses`). */
+  uses(): Promise<Record<string, number> | null>;
   /** The copy of a picture the pages show, a PNG, by the SHA-256 of the picture as it was uploaded; null if there is none. */
   pageCopy(sha256: string): Promise<Uint8Array | null>;
 }
