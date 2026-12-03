@@ -126,11 +126,11 @@ describe("the privacy statement", () => {
   test("the links the copy asks for under its sections", async () => {
     const { page } = await getPage(worker, "/privacy");
     for (const [n, words, href] of [
-      [5, "連線紀錄的決定（ADR-0022）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md"],
+      [5, "連線紀錄的設計文件（ADR-0022）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md"],
       [6, "它的隱私權政策", "https://www.cloudflare.com/privacypolicy/"],
       [7, "使用統計的規格（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md"],
       [8, "了解更多", "/faq#threads-knows"],
-      [12, "回饋的介面（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md"],
+      [12, "回饋的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md"],
       [13, "Apple 的隱私權政策", "https://www.apple.com/legal/privacy/"],
       [13, "Google 的隱私權政策", "https://policies.google.com/privacy"],
       [15, "修改紀錄", "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy"],

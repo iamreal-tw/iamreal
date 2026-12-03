@@ -13,7 +13,7 @@ export const CONNECTION_LOG: Section = {
     "· 頁面和 app 傳送的使用統計不記錄在連線紀錄中，也不記錄 IP 位址（見下方「Cookie 和使用統計」）。",
     "· IP 位址僅用於限制每個來源的請求次數、阻擋濫用的連線，以及排查問題。證明紀錄中的紀錄不會因為 IP 位址而被標記或移除：證明成立的紀錄就算數。",
     "有些請求不經過伺服器，直接由 Cloudflare 回應，例如下載證明紀錄和廢止清冊（包括過卡時頁面自動下載的廢止清冊）。這些請求不在上述的連線紀錄中，但它們的來源 IP 位址、網址和時間，也包含在 Cloudflare 後台提供我們查閱的抽樣連線資料中，可查閱的範圍同樣是最近 31 天。",
-    "每一筆連線紀錄的欄位，以及哪些請求會寫入連線紀錄，列在公開的程式庫中。　連線紀錄的決定（ADR-0022）",
+    "每一筆連線紀錄的欄位，以及哪些請求會寫入連線紀錄，列在公開的程式庫中。　連線紀錄的設計文件（ADR-0022）",
   ],
-  links: { "連線紀錄的決定（ADR-0022）": "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md" },
+  links: { "連線紀錄的設計文件（ADR-0022）": "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md" },
 };
