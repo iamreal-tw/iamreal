@@ -35,13 +35,14 @@
 //    its address.
 // 8. Opens the card's page of hanging its proof (/hang/<short ID>,
 //    design/copy/hang.md, 示範): the demonstration plays in place of the five
-//    pictures, to its last frame; its one button stops it there and plays it
-//    again; the step being shown is marked; beside the steps on a desktop,
-//    above them on a phone, where it starts once it is on the screen; with
-//    reduced motion it plays all the same; without its player (/demo.js,
-//    blocked) the page is the five pictures. Screenshots of the three. The
-//    page without a proof (/hang) plays it too, with the examples; a device
-//    that says it is Android shows Android's way back from the links on both.
+//    pictures once its button on the first frame is pressed, never by itself,
+//    to its last frame; its other button stops it there and plays it again;
+//    the step being shown is marked; beside the steps on a desktop, above
+//    them on a phone; with reduced motion it plays all the same; without its
+//    player (/demo.js, blocked) the page is the five pictures. Screenshots of
+//    the three. The page without a proof (/hang) plays it too, with the
+//    examples; a device that says it is Android shows Android's way back from
+//    the links on both.
 // 9. The counts the visitors' pages send (/count.js; spec/counts.md,
 //    ADR-0032, ADR-0039), read from the Worker's bucket: every kind of page
 //    once, of the right kind, the page of a card with its short ID; the
@@ -392,7 +393,8 @@ try {
       const shown = (e) => e !== null && e.getClientRects().length > 0;
       return {
         playing: demo.dataset.playing,
-        button: demo.querySelector("[data-demo-button]").textContent,
+        // The one button of the demonstration there is to press: the one on its first frame, then the one under it.
+        button: [...demo.querySelectorAll("button")].filter(shown).map((b) => b.textContent).join(),
         marked: [...document.querySelectorAll("[data-step].now")].map((e) => e.dataset.step),
         // In whole milliseconds: Chrome has given the end, 20700, as 20699.999999999996.
         at: row.getAnimations().length === 0 ? -1 : Math.round(Number(row.getAnimations()[0].currentTime)),
@@ -402,18 +404,28 @@ try {
   /** The whole timeline, in ms (design/motion/hang.json). */
   const DEMO_LENGTH = 20_700;
   const demoCopy = /\n## 示範\n([\s\S]*?)\n## /.exec(readFileSync(join(repo, "design", "copy", "hang.md"), "utf8"))![1]!;
+  const startWord = /\| 還沒播過（在第一格的中間） \| (.*) \|/.exec(demoCopy)![1]!;
   const stopWord = /\| 示範還在動 \| (.*) \|/.exec(demoCopy)![1]!;
   const replayWord = /\| 停了或動完了 \| (.*) \|/.exec(demoCopy)![1]!;
   const hangUrl = `${ORIGIN}/hang/${short}`;
+  /** Scrolls the demonstration onto the screen, gives it time to start, and checks that it has not. */
+  const checkWaits = async (p: Page, where: string): Promise<void> => {
+    await p.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
+    await sleep(800);
+    const now = await demoNow(p);
+    check(now.playing === "false" && now.at === 0 && now.button === startWord && now.still === 0 && now.marked.length === 0, `${where}: on the screen the demonstration waits at its first frame, its one button says ${startWord}: ${JSON.stringify(now)}`);
+  };
   // A tab in the background is not drawn, so nothing comes onto its screen: each page here is brought to the front first.
   await visitor.send("Page.bringToFront");
   await desktop(visitor);
   await visitor.goto(hangUrl);
-  // In place of the five pictures as the page opens; it plays once most of the picture is on the screen.
+  // In place of the five pictures as the page opens, still on its first frame, and it stays there when it is on the screen: only its button plays it.
   check((await visitor.waitFor<string>(`document.querySelector("[data-demo]").dataset.playing`, "the player to show the demonstration", 10_000)) !== undefined, "the player shows the demonstration");
-  await visitor.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
+  await checkWaits(visitor, "/hang/<short ID>");
+  await visitor.clickButton(startWord);
   await visitor.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "the demonstration to start", 10_000);
   let demo = await demoNow(visitor);
+  check(demo.at < 2_000, `${startWord} plays it from its first frame: ${JSON.stringify(demo)}`);
   check(demo.button === stopWord && demo.still === 0, `/hang/<short ID>: the demonstration plays in place of the pictures, its button says ${stopWord}: ${JSON.stringify(demo)}`);
   check(await visitor.eval<boolean>(`(() => { const d = document.querySelector("[data-demo]"); const r = d.querySelector(".demo-picture").getBoundingClientRect(); return !d.hidden && Math.abs(r.width / r.height - 4 / 5) < 0.01; })()`), "the picture is shown, 4:5");
   // On a desktop the four steps are beside it; the first screen writes the card's account and address.
@@ -455,21 +467,24 @@ try {
   check(await visitor.eval<boolean>(`(() => { const b = document.querySelector("[data-demo-button]"); return document.activeElement === b && b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"; })()`), "used from the keyboard, the button shows its focus ring");
   await visitor.clickButton(stopWord);
 
-  // On a phone the demonstration is above the four steps, and starts only when most of it is on the screen.
+  // On a phone the demonstration is above the four steps, and scrolling it onto the screen does not start it.
   const phone = await browser.newPage();
   await phone.send("Page.enable");
   await phone.send("Runtime.enable");
   await phone.send("Page.bringToFront");
   await phone.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
   await phone.goto(hangUrl);
-  await sleep(800);
-  demo = await demoNow(phone);
-  check(demo.playing === "false" && demo.at === 0 && demo.button === replayWord, `on a short screen the demonstration waits below the fold, at its first frame: ${JSON.stringify(demo)}`);
+  await phone.waitFor(`document.querySelector("[data-demo]").dataset.playing`, "the player to show the demonstration on the phone", 10_000);
   check(await phone.eval<boolean>(`document.querySelector(".steps").getBoundingClientRect().top >= document.querySelector(".demo-picture").getBoundingClientRect().bottom`), "on a phone the four steps are under the demonstration");
-  await phone.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
   await phone.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await phone.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "the demonstration to start once it is on the screen", 10_000);
-  check(true, "scrolled onto the screen, it starts");
+  await checkWaits(phone, "/hang/<short ID> on a phone");
+  // From the keyboard: the button takes the focus and shows it, Enter plays, and the focus goes on to the button that stops it.
+  await phone.eval(`document.querySelector("[data-demo-start]").focus()`);
+  check(await phone.eval<boolean>(`(() => { const b = document.querySelector("[data-demo-start]"); return document.activeElement === b && getComputedStyle(b).outlineStyle !== "none"; })()`), `${startWord} shows its focus ring`);
+  for (const type of ["keyDown", "keyUp"]) await phone.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
+  await phone.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "Enter to play the demonstration", 10_000);
+  demo = await demoNow(phone);
+  check(demo.button === stopWord && (await phone.eval<boolean>(`document.activeElement === document.querySelector("[data-demo-button]")`)), `Enter on ${startWord} plays it, and the focus is on ${stopWord}: ${JSON.stringify(demo)}`);
   // Another width while it plays: the same moment, aimed again.
   await phone.eval(`(() => { for (const a of document.getAnimations()) a.currentTime = ${DEMO_LENGTH - 500}; })()`);
   await phone.waitFor(`document.querySelector("[data-demo]").dataset.playing === "false"`, "the demonstration to end on the phone", 10_000);
@@ -487,7 +502,7 @@ try {
   await desktop(calm);
   await calm.goto(hangUrl);
   await calm.waitFor(`document.querySelector("[data-demo]").dataset.playing`, "the player to show the demonstration", 10_000);
-  await calm.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
+  await calm.clickButton(startWord);
   await calm.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "the demonstration to start with reduced motion", 10_000);
   check(await calm.eval<boolean>(`matchMedia("(prefers-reduced-motion: reduce)").matches`), "with reduced motion the demonstration plays, with its button");
 
@@ -523,7 +538,8 @@ try {
   await desktop(entry);
   await entry.goto(`${ORIGIN}/hang`);
   await entry.waitFor(`document.querySelector("[data-demo]").dataset.playing`, "the player to show the demonstration on /hang", 10_000);
-  await entry.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
+  await checkWaits(entry, "/hang");
+  await entry.clickButton(startWord);
   await entry.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "the demonstration to start on /hang", 10_000);
   check(squash(await entry.eval<string>(`document.querySelector('[data-box="s0"]').textContent`)).includes(squash("@alice 的個人檔案")) && (await entry.eval<string>(`document.querySelector('[data-box="s0"] .address').textContent`)).endsWith("/p/7K2Q9FM4XD"), "/hang: the demonstration writes the example account and address");
   check((await entry.eval<string>(`document.querySelector("[data-demo]").dataset.variant`)) === "ios" && (await entry.eval<boolean>(`document.querySelector('[data-box="x3"]').getClientRects().length === 0`)), "/hang on a desktop: the iPhone's way back, ✕ not shown");

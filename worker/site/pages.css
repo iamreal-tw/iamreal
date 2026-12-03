@@ -482,17 +482,21 @@ h2 {
 
 /* The profile on Threads. A fixed height that holds three lines of bio and
    two links; more than that scrolls inside the frame, rather than cut a
-   link off. The embed's page is white below its own card, so the frame
-   is drawn as one white box around all of it. */
+   link off. Threads draws its own card with its own frame at the top, also
+   when it has no profile to show, and its page is white below: no frame of
+   this page's around it. The card is as wide as the frame here, but for the
+   scroll bar Threads' page always keeps a place for (overflow-y: scroll),
+   seen where scroll bars take up room. The soft grey is only seen while
+   nothing has come from Threads. */
 iframe.threads-profile {
   display: block;
   width: 100%;
   max-width: 558px;
   height: 360px;
   margin: 0 0 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-panel);
-  background: var(--bg);
+  background: var(--soft);
 }
 
 /* A main button (design/DESIGN.md, 元件): raspberry red, white words, square corners, --button-height high. */
@@ -2375,6 +2379,57 @@ body.hang .demo {
   margin: 0 0 32px;
 }
 
+body.hang .demo h2 {
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+  margin: 0 0 14px;
+}
+
+body.hang .demo-stage {
+  position: relative;
+}
+
+/* The whole first frame is the button that starts it: the panel's grey over the picture, so that the buttons drawn in it are
+   not taken for the page's, and in the middle what looks like a button, a triangle before its word. */
+body.hang .demo-start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: none;
+  cursor: pointer;
+}
+
+body.hang .demo-start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--soft);
+  opacity: 0.8;
+}
+
+body.hang .demo-start .button {
+  position: relative;
+  gap: 12px;
+  margin: 0;
+}
+
+body.hang .demo-start .button::before {
+  content: "";
+  border-style: solid;
+  border-width: 7px 0 7px 12px;
+  border-color: transparent transparent transparent currentcolor;
+}
+
+body.hang .demo-start:hover .button {
+  background: var(--soft);
+}
+
 body.hang .demo-picture {
   position: relative;
   aspect-ratio: 4 / 5;
@@ -3616,8 +3671,7 @@ body.home .profile .link-row.boxed {
 
 /* A link's mark: a link of a chain, drawn with a border. */
 body.check .profile .link-icon,
-body.hang .profile .link-icon,
-body.home .profile .link-icon {
+body.hang .profile .link-icon {
   flex: none;
   width: 16px;
   height: 8px;
@@ -4915,6 +4969,10 @@ body.account-not-a-name .title {
   }
 
   /* The demonstration above the four steps, as wide as the column. */
+  body.hang .demo h2 {
+    font-size: var(--size-lead-phone);
+  }
+
   body.hang .playing .how {
     display: block;
   }
