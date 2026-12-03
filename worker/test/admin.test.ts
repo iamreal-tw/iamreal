@@ -1379,12 +1379,17 @@ describe("the pages of faces", () => {
   });
 
   test("a step of what is no code changes nothing, and leads to the top of the page: no header has it in it", async () => {
-    const before = await worker.faces.now();
+    /** What anyone sees of the settings: the order of the categories, not the numbers it is kept in, which a step writes anew. */
+    const shown = async (): Promise<unknown> => {
+      const now = await worker.faces.now();
+      return [now.categories.map((c) => [c.code, c.name, c.faces]), now.row, now.defaultFace];
+    };
+    const before = await shown();
     for (const [path, body] of [["faces/move", `category=%E5%88%86%E9%A1%9E%0D%0AX-Y%3A+z&face=${FACE}&step=up`], ["faces/move", `category=${CATEGORY}&face=%E5%9C%96&step=up`], ["faces/drop", `category=%E5%88%86%E9%A1%9E&face=${FACE}`], ["category/move", "code=%E5%88%86%E9%A1%9E&step=up"]] as const) {
       const res = await post(`/admin/face-settings/${path}`, body);
       assert.deepEqual([res.status, res.headers.get("location"), res.headers.get("x-y")], [303, "/admin/face-settings#", null], `${path} ${body}`);
     }
-    assert.deepEqual(await worker.faces.now(), before);
+    assert.deepEqual(await shown(), before);
   });
 
   test("a setting that is not taken is refused with why, and changes nothing", async () => {
