@@ -124,7 +124,7 @@ const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink:
  * may be changed later is apart from what never is, which a maintainer reads
  * before the button. The picture is the last field: no browser fills a file
  * in again, and the fields before it are read even when it is too large
- * (index.ts, `fieldsOf`).
+ * (index.ts, `fieldsBeforePicture`).
  */
 export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
   const radio = (name: "ink" | "shade" | "licence" | "political", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
@@ -188,9 +188,9 @@ export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: numbe
 ${picture(face)}
 <div>
 <p>代號 <code>${face.code}</code></p>
-<p>${cards === null ? "有幾張島民證明在用：現在算不出來。" : cards === 0 ? "現在沒有島民證明選它。" : html`現在有 <strong>${cards} 張</strong>島民證明選了它。`}</p>
+<p>選了它、現在有帳號的島民證明：${cards === null ? "現在算不出來有幾張" : html`<strong>${cards} 張</strong>`}。</p>
 <p>下架之後，選了它的島民證明顯示預設的卡面，${set === undefined || set.code === face.code ? "那時是程式畫的那一張" : `現在是「${set.name}」`}。重新上架，就回到這一張。</p>
-${set?.code === face.code ? html`<p><strong>它就是現在預設的卡面。</strong>下架之後，沒有選卡面的島民證明，和選的卡面已經下架的，也都顯示程式畫的那一張（點排成的台灣）。</p>` : html``}
+${set?.code === face.code ? html`<p><strong>它就是現在預設的卡面。</strong>沒有選卡面的島民證明，和選的卡面已經下架的，現在也顯示它，不算在上面的張數裡。下架之後，它們都顯示程式畫的那一張（點排成的台灣）。</p>` : html``}
 ${now.row.includes(face.code) ? html`<p><strong>它在「你的島民證明」那一排裡。</strong>下架之後那一排不列出它，重新上架就回來。</p>` : html``}
 </div>
 </div>

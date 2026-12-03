@@ -150,15 +150,15 @@ describe("the admin's page that asks before a face is unlisted", () => {
     await freshProofLog(worker);
     await day(worker, 0);
     for (const card of [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()]) await choose(card, "blue-magpie");
-    assert.ok((await asks("blue-magpie")).includes("現在有 <strong>3 張</strong>島民證明選了它。"));
-    assert.ok((await asks("leopard-cat")).includes("現在沒有島民證明選它。"));
+    assert.ok((await asks("blue-magpie")).includes("選了它、現在有帳號的島民證明：<strong>3 張</strong>。"));
+    assert.ok((await asks("leopard-cat")).includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
     await worker.proofLog.setStoredRulesVersion("another");
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
     try {
       for (const face of ["blue-magpie", "leopard-cat"] as const) {
         const page = await asks(face);
-        assert.ok(page.includes("有幾張島民證明在用：現在算不出來。") && !page.includes("現在沒有島民證明選它"), face);
+        assert.ok(page.includes("選了它、現在有帳號的島民證明：現在算不出來有幾張。") && !page.includes("0 張"), face);
       }
       assert.equal((await popular()).length, FACES.length);
     } finally {

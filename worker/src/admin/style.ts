@@ -16,7 +16,9 @@
 // raspberry red is what you have to do, so a feedback that is 新的 or
 // 待處理, card proofs that are stopped, the button that saves, and the links;
 // 不處理 and 處理完 are on the soft grey. The button that deletes is drawn in
-// ink, apart from the others: it is not what you have to do. Teal is not
+// ink, apart from the others: it is not what you have to do. So is what was
+// wrong with a form, and a link to a page with a form: red is for no warning
+// and no error. Teal is not
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //
@@ -229,10 +231,10 @@ ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1
 /* A page read from the top down, one part under the other, no wider than a line is read. */
 .sections { display: grid; gap: 24px; max-width: 40rem; }
 /* What was wrong with what was sent, above the form that has it still. */
-.wrong { max-width: 40rem; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--you); border-radius: var(--radius); color: var(--ink); }
+.wrong { max-width: 40rem; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: var(--radius); color: var(--ink); }
 .wrong > :last-child { margin-bottom: 0; }
 /* A licence that is not the usual one: said once it is chosen. */
-.licence > .another { margin-top: 6px; color: var(--you); font-weight: var(--weight-heading); }
+.licence > .another { margin-top: 6px; color: var(--ink); font-weight: var(--weight-heading); }
 .licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 

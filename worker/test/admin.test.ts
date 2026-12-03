@@ -1220,7 +1220,7 @@ describe("the pages of faces", () => {
     const [before, lines] = [await worker.faces.now(), await listFile()];
     const page = await asks();
     assert.ok(page.includes("<h1>下架「後台的卡面」</h1>") && page.includes(`<code>${FACE}</code>`));
-    assert.ok(page.includes("現在沒有島民證明選它。"));
+    assert.ok(page.includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
     assert.ok(page.includes("選了它的島民證明顯示預設的卡面，那時是程式畫的那一張。"));
     assert.ok(page.includes("<h2>只是不再顯示</h2>") && page.includes("圖檔留在資料網域，可以重新上架"));
     assert.deepEqual([...page.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]), [`/admin/faces/${FACE}/unlist`], "the one way there is until #774");
@@ -1260,7 +1260,8 @@ describe("the pages of faces", () => {
     try {
       const res = await post(`/admin/faces/${FACE}/unlist`);
       assert.equal(res.status, 503);
-      assert.ok((await res.text()).includes("公開的清單檔寫不進去"));
+      const told = await res.text();
+      assert.ok(told.includes("公開的清單檔寫不進去") && told.includes(`<a class="back" href="/admin/faces/${FACE}/unlist">`), "said, with the way back to the page that asks");
     } finally {
       await worker.faces.failWrites(false);
     }

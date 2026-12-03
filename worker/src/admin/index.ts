@@ -107,7 +107,7 @@ function pausedSettingOf(env: Env): string | undefined {
   return paused === undefined ? undefined : String(paused);
 }
 
-/** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch. */
+/** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch; and a face is unlisted whether its cards can be counted or not. */
 async function orNull<T>(what: string, read: () => Promise<T>): Promise<T | null> {
   try {
     return await read();
@@ -310,7 +310,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   const { env, code } = asked;
   const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code));
   if (done === "unknown") return notFound(asked);
-  if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", FACES);
+  if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(FACES);
 }

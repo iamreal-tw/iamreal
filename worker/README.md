@@ -2280,7 +2280,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 - 下架的卡面留在清單裡，只是記錄了下架的時間。選了它的島民證明改成顯示預設的卡面；重新上架之後，回到它選的那一張。「哪一張卡片選了哪一張卡面」不保存在清單裡，而是保存在證明紀錄的物件裡（[選卡面](#選卡面)），所以下架和重新上架都不會改動它
 - 預設的卡面是設定：設成清單裡的某一張之後，沒有選卡面的島民證明、和選的卡面已經下架的島民證明，都顯示它。沒有設定，或設定的那一張自己下架了，顯示程式畫的那一張
 - 圖檔不刪：下架之後 `faces/<SHA-256>.png` 還在資料網域
-- 管理後台下架前先到一頁確認（`GET /admin/faces/<代號>/unlist`）。頁面寫卡面的名稱、代號、現在有幾張島民證明選了它、下架之後那些島民證明顯示哪一張。張數和「熱門」用同一個算法（`faceUses`）；衍生表還沒跟上最後一筆紀錄，或讀不到時，頁面寫「現在算不出來」，不寫 0。預設的卡面和「你的島民證明」那一排裡的卡面也可以下架，頁面另外寫會發生什麼
+- 管理後台下架前先到一頁確認（`GET /admin/faces/<代號>/unlist`）。頁面寫卡面的名稱、代號、現在有幾張有帳號的島民證明選了它、下架之後顯示哪一張。張數和「熱門」用同一個算法（`faceUses`）；衍生表還沒跟上最後一筆紀錄，或讀不到時，頁面寫「現在算不出來」，不寫 0。預設的卡面和「你的島民證明」那一排裡的卡面也可以下架，頁面另外寫會發生什麼
 
 ### 畫在頁面和預覽圖上
 
@@ -2844,7 +2844,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
-**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts`、`views.ts`（處理狀態和篩選的名稱）、`time.ts` 和 `faces-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts`、`views.ts`（處理狀態和篩選的名稱）、`time.ts`、`faces-page.ts` 和 `arrange-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
 
 **樣式是工具用的，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：一個畫面要放得下很多列，所以字級、行高和間距是自己的（`--tool-` 開頭的變數），比對外的頁面小；顏色只從 `design/tokens.json` 來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。要按的東西在寬的畫面高 34 像素，在手機的排法至少 44 像素。這個檔只有樣式，不碰 Worker 的執行環境和綁定，設計師後台的審核頁可以直接引用（[#937](https://github.com/iamreal-tw/iamreal/issues/937)）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。「新的」和「待處理」的標籤用覆盆子紅，表示還要處理，停止收過卡也是；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。每一頁在手機寬度不會左右捲動，表單和清單每一列的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
@@ -3045,7 +3045,7 @@ wrangler 執行時對外送的東西：使用統計關掉了（設定檔的 `sen
 |---|---|
 | `wrangler.jsonc` | Worker 專案的設定 |
 | `src/index.ts` | 進入點：HTTP（管理後台的網域交給 `src/admin/`，app 網域交給 `src/app-domain.ts`，`/api/` 交給 `src/api.ts`，其他交給 `src/visitor.ts`）和排程 |
-| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰；驗的程式在 `src/access-jwt.ts`，不碰綁定，設計師後台也包一份）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`frame.ts`（每一頁的外框和側欄）、`views.ts`（清單的篩選和總覽的順序、上一則和下一則）、`time.ts`（頁面上的台灣時間）、`pages.ts`（總覽、回饋和過卡的頁面）、`faces-page.ts`（卡面）、`style.ts`（樣式表） |
+| `src/admin/` | 管理後台（[管理後台](#管理後台)）：`routes.ts`（路徑的表）、`index.ts`（每條路徑的回答、檢查的順序）、`access.ts`（驗 Access 的 JWT、團隊網域的金鑰；驗的程式在 `src/access-jwt.ts`，不碰綁定，設計師後台也包一份）、`setting.ts`（設定 `ADMIN`）、`feedback-store.ts`（處理狀態、清單、提早刪除、刪除留下的處理狀態）、`frame.ts`（每一頁的外框和側欄）、`views.ts`（清單的篩選和總覽的順序、上一則和下一則）、`time.ts`（頁面上的台灣時間）、`pages.ts`（總覽、回饋和過卡的頁面）、`faces-page.ts`（卡面的清單、上架的表單、下架前的確認）、`arrange-page.ts`（分類和排列）、`style.ts`（樣式表） |
 | `src/app-domain.ts`、`src/app-domain-setting.ts`、`src/pages/no-app.ts` | app 網域（[app 網域](#app-網域)）：照主機分流和每一種回答；設定 `APP_DOMAIN` 的格式和從它產生的兩個檔；沒裝 app 時的那一頁 |
 | `src/visitor.ts` | `/api/` 以外的網址：每一種訪客頁面和複製按鈕的程式；方法、轉址、`404`、快取、出錯時的那一行 |
 | `src/headers.ts` | 頁面和檔案送的標頭，只定義在這裡 |

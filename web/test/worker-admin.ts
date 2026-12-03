@@ -314,6 +314,10 @@ try {
   await pick("small.png", await smallPicture());
   await loads(page, () => page.clickButton("上架"));
   must((await page.text(".wrong")).includes("圖要是 2022 × 1276 像素。"), "a picture that is too small is refused, on the form", await page.text("body"));
+  // One larger than any form that is read whole: the browser still gets the page, though the Worker stopped reading.
+  await pick("large.png", new Uint8Array(14 * 1024 * 1024));
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
   const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
