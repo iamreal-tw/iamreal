@@ -219,7 +219,7 @@ struct Screens {
         case switching
         /// After "修改帳號清單" (more than one platform): a row for each.
         case editing
-        /// From 拿掉 @alice of the settings (one platform): what the card
+        /// From 停用 @alice 的島民證明 of the settings (one platform): what the card
         /// declares, withdrawing it the only thing to do.
         case withdrawing
     }
@@ -324,7 +324,7 @@ struct Screens {
     /// The card declares accounts: which, when it last did, "更新島民證明",
     /// and under it the other things that can be done. `withdrawing`: the
     /// cardholder came to withdraw the account, the one thing offered
-    /// (card-proof.md, 拿掉帳號).
+    /// (card-proof.md, 停用島民證明).
     private func declaredNow(_ status: Flow.CardStatus, message: String?, withdrawing: Bool = false) -> Screen {
         let single = Self.onePlatform(status)
         var blocks: [Block] = [accountsTitle(single), .text(copy("accounts.declared_now"))]
@@ -496,7 +496,12 @@ struct Screens {
                 let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
                 blocks.append(.lead(linked + switchUse(only)))
             }
-            blocks.append(points)
+            // What a withdrawal does, before what it does not: the account's search finds the card no more.
+            if empty, case .points(let items, let bold) = points {
+                blocks.append(.points([copy("confirm.withdraw_search", ["account": account])] + items, bold: bold))
+            } else {
+                blocks.append(points)
+            }
             button = empty
                 ? copy("confirm.button_withdraw", ["account": account])
                 : unchanged ? copy("confirm.button_refresh")
@@ -694,7 +699,7 @@ struct Screens {
 
     /// Every account withdrawn, and the server recorded otherwise than step
     /// 5 said: what it recorded, then the home screen (card-proof.md,
-    /// 拿掉所有帳號之後). Recorded as said, the home screen comes at once.
+    /// 停用島民證明之後). Recorded as said, the home screen comes at once.
     func withdrawn(_ done: Flow.Done, single: String?) -> Screen {
         Screen(
             step: .withdrawn,

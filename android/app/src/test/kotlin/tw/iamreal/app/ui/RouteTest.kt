@@ -77,6 +77,20 @@ class RouteTest {
         assertEquals(listOf(5 to 6, 6 to 6), listOf(Step.FACES, Step.HANG).map { at(it, Purpose.Update, throughAccounts = false, ending = Ending.HANG) })
     }
 
+    /** Above the steps until the confirmation, only for what is begun in the settings (design/copy/app.md, "設定"). */
+    @Test
+    fun `a card proof begun in the settings says what it is for until the confirmation`() {
+        for (purpose in listOf(Purpose.Switch, Purpose.Withdraw)) {
+            for (step in listOf(Step.READ, Step.PIN)) assertEquals(Changing(purpose, "@alice"), changing(step, purpose, "alice", null))
+            // The card's own account once it is read, whatever the phone keeps.
+            assertEquals(Changing(purpose, "@bob"), changing(Step.ACCOUNTS, purpose, "alice", status("bob")))
+            assertNull(changing(Step.ACCOUNTS, purpose, "alice", status(null)))
+            assertNull(changing(Step.ACCOUNTS, purpose, "alice", status("alice", dailyLimit = true)))
+            for (step in listOf(Step.HOME, Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(changing(step, purpose, "alice", status("alice")))
+        }
+        for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(changing(Step.READ, purpose, "alice", null))
+    }
+
     @Test
     fun `updated or withdrawn from the three choices, the count says what is left`() {
         assertEquals(listOf(4 to 5, 5 to 5), listOf(Step.CONFIRM, Step.FACES).map { at(it, Purpose.Get, ending = Ending.FACES) })

@@ -59,7 +59,7 @@ internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
 
 /**
  * Which screen of step 4 (design/copy/card-proof.md, "4. 你的帳號"): as it opens (rows to fill, or what the card
- * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several); 拿掉 @alice of the
+ * declares and the actions); after accounts.switch (one platform); after accounts.edit_list (several); 停用 @alice 的島民證明 of the
  * settings (one platform): what the card declares, and that action only.
  */
 internal enum class AccountsMode { OPEN, SWITCH, EDIT, WITHDRAW }
@@ -255,6 +255,9 @@ internal class Model(
             val status = status
             return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true)
         }
+
+    /** What the screen that is up says above itself that the card proof is for (design/copy/app.md, "設定"). */
+    val changing: Changing? get() = changing(step, purpose, kept?.account, status)
 
     /** What stands in the place of the home screen (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
     val gate: Gate?
@@ -865,7 +868,7 @@ internal class Model(
         choose(listNow(status ?: return))
     }
 
-    /** "拿掉 @alice" (one platform): the list without it, to step 5. */
+    /** "停用 @alice 的島民證明" (one platform): the list without it, to step 5. */
     fun withdraw() {
         choose(listNow(status ?: return).mapValues { "" })
     }

@@ -232,7 +232,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在沒有對應任何帳號。",
             "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "上一次填的是 @bob，已經拿掉。填回 @bob 不用掉改帳號的次數。",
+            "上一次填的是 @bob，已經停用。填回 @bob 不用掉改帳號的次數。",
             "改過 1 次，還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "下一步",
@@ -251,7 +251,7 @@ final class ScreensTests: XCTestCase {
             "更新島民證明",
             "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
-            "拿掉 @alice",
+            "停用 @alice 的島民證明",
             "取消",
         ])
         // One main button; the other two are links under it.
@@ -259,7 +259,7 @@ final class ScreensTests: XCTestCase {
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
             .small("帳號不變，把島民證明上的簽署日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
-            .action(Button(label: "拿掉 @alice", action: .withdraw)),
+            .action(Button(label: "停用 @alice 的島民證明", action: .withdraw)),
         ])
         XCTAssertEqual(screen.buttons, [])
         XCTAssertFalse(screen.blocks.contains { if case .account = $0 { return true } else { return false } }, "nothing to type")
@@ -267,11 +267,11 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證簽署：今天"))
     }
 
-    /// 拿掉 @alice of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
+    /// 停用 @alice 的島民證明 of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
     func testStepFourFromWithdrawingInTheSettings() {
         let screen = screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil)
-        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "拿掉 @alice", "取消"])
-        XCTAssertTrue(screen.texts.filter { $0 == "拿掉 @alice" }.count == 1)
+        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "停用 @alice 的島民證明", "取消"])
+        XCTAssertTrue(screen.texts.filter { $0 == "停用 @alice 的島民證明" }.count == 1)
         document.check(screen)
     }
 
@@ -428,7 +428,7 @@ final class ScreensTests: XCTestCase {
 
     /// The two points of step 5 with an account on the list; "公開之後無法刪除" in bold.
     private let points = Block.points([
-        "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+        "公開之後無法刪除。之後改了帳號或停用，這次的紀錄也會留著，任何人都看得到。",
         "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
@@ -476,7 +476,7 @@ final class ScreensTests: XCTestCase {
             .lead("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 3 次。"),
             points,
         ])
-        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改到 @carol.tw"])
         document.check(screen)
         let last = screens.confirm(card(used: 4), consequence("switch", "carol.tw", switchesLeft: 0))
         XCTAssertTrue(last.texts.contains("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。"))
@@ -489,13 +489,14 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.blocks, [
             .title("確認"),
             .text("按下後，這張島民證明不再寫著任何帳號："),
-            .printed("拿掉 Threads 的 @alice", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            .printed("停用 Threads 帳號 @alice 的島民證明", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .points([
+                "用 @alice 在網站上搜尋時，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
                 "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
         ])
-        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "停用 @alice 的島民證明"])
         document.check(screen)
     }
 
@@ -524,7 +525,7 @@ final class ScreensTests: XCTestCase {
             "島民編號", "7K2Q9FM4XD 開頭",
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
-            "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
+            "公開之後無法刪除。之後改了帳號或停用，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步", "送出這份帳號清單",
             "取消",
@@ -537,7 +538,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
         XCTAssertTrue(empty.texts.contains("公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。"))
-        XCTAssertEqual(empty.buttons.last?.label, "拿掉所有帳號")
+        XCTAssertEqual(empty.buttons.last?.label, "停用這張島民證明")
     }
 
     /// The splash screen's words are design/copy/app.md's: the lines of the
@@ -854,7 +855,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The settings' rows of the island proof kept: shown while one is
-    /// kept; 改成別的帳號 and 拿掉 start a card proof, the settings closed;
+    /// kept; 改成別的帳號 and 停用 start a card proof, the settings closed;
     /// forgetting deletes it and the rows go.
     func testTheSettingsChangeOrForgetTheProofKept() throws {
         let store = MemoryKeptProofStore(try Self.keptAlice())
@@ -866,7 +867,7 @@ final class ScreensTests: XCTestCase {
         var started: [Intent] = []
         pages.startCardProof = { started.append($0) }
         pages.openSettings()
-        XCTAssertEqual(pages.settings.proof?.withdraw, "拿掉 @alice")
+        XCTAssertEqual(pages.settings.proof?.withdraw, "停用 @alice 的島民證明")
         pages.changeKeptProof(.switchAccount)
         XCTAssertEqual(pages.pages, [])
         pages.openSettings()

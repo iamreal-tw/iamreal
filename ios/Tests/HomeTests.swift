@@ -269,8 +269,10 @@ final class HomeTests: XCTestCase {
         XCTAssertNil(reminders.settings(version: "dev").proof)
         let proof = reminders.settings(version: "dev", kept: Self.alice).proof
         XCTAssertEqual(proof?.title, "這支手機記著的島民證明")
-        XCTAssertEqual(proof?.switchAccount, "改成別的帳號")
-        XCTAssertEqual(proof?.withdraw, "拿掉 @alice")
+        XCTAssertEqual(proof?.switchAccount, "把島民證明改到別的 Threads 帳號")
+        XCTAssertEqual(proof?.switchAccountNow, "現在是 @alice")
+        XCTAssertEqual(proof?.withdraw, "停用 @alice 的島民證明")
+        XCTAssertEqual(proof?.withdrawMeans, "搜尋這個帳號會找不到它，但以前的紀錄仍會公開。")
         XCTAssertEqual(proof?.forget, "讓這支手機忘記這張島民證明")
     }
 

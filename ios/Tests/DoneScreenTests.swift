@@ -320,14 +320,14 @@ final class DoneScreenTests: XCTestCase {
 
     // Everything withdrawn ------------------------------------------------------------------------
 
-    /// Recorded as step 5 said: the home screen says it, on top of the introduction (card-proof.md, 拿掉所有帳號之後（app）).
+    /// Recorded as step 5 said: the home screen says it, on top of the introduction (card-proof.md, 停用島民證明之後（app）).
     func testEveryAccountWithdrawnIsSaidOnTheHomeScreen() throws {
         let state = Screens.HomeState(withdrawn: screens.withdrawnNote(single: "Threads"), today: Day(2026, 11, 16))
         let home = screens.home(nil, state)
-        XCTAssertEqual(home.warnings, [Notice(text: "已拿掉所有帳號\n你可以拿掉 Threads 個人檔案上的證明連結。", button: nil)])
+        XCTAssertEqual(home.warnings, [Notice(text: "已停用島民證明\n你可以拿掉 Threads 個人檔案上的證明連結。", button: nil)])
         XCTAssertEqual(home.buttons.map(\.action), [.start(.get)])
         // More than one platform.
-        XCTAssertEqual(screens.withdrawnNote(single: nil).text, "已拿掉所有帳號\n已經拿掉的帳號，個人檔案上的連結也可以刪掉。")
+        XCTAssertEqual(screens.withdrawnNote(single: nil).text, "已停用島民證明\n已經拿掉的帳號，個人檔案上的連結也可以刪掉。")
     }
 
     /// Recorded as something else than step 5 said: a screen of its own, the record under its title, then the home screen.
@@ -335,7 +335,7 @@ final class DoneScreenTests: XCTestCase {
         let finished = done([row("threads", "withdraw", "alice", current: "alice")], [recorded("threads", "withdraw", "bob", 0)], mismatches: ["threads"])
         let screen = screens.withdrawn(finished, single: "Threads")
         XCTAssertEqual(screen.step, .withdrawn)
-        XCTAssertEqual(Array(screen.blocks.prefix(2)), [.message(copy("done.mismatch")), .title("已拿掉所有帳號")])
+        XCTAssertEqual(Array(screen.blocks.prefix(2)), [.message(copy("done.mismatch")), .title("已停用島民證明")])
         XCTAssertEqual(try record(of: screen)[1], [copy("done.record_withdraw_all")])
         XCTAssertEqual(screen.buttons, [Button(label: "下一步", action: .restart)])
         // What step 5 said is its own sentence after 確認時畫面說的是：, of which the document has one example.

@@ -211,7 +211,7 @@ class AccountsViewTest {
         assertEquals("這張卡片現在對應：", view.declaredNow)
         assertEquals(listOf("@alice"), view.current.map { it.account })
         assertEquals("上次用自然人憑證簽署：12 天前", view.last)
-        assertEquals("拿掉 @alice", view.withdraw)
+        assertEquals("停用 @alice 的島民證明", view.withdraw)
         // Nothing to withdraw, and no record more of the card today.
         assertNull(messages.withdrawView(status(slot("threads", null))))
         assertNull(messages.withdrawView(status(slot("threads", "alice"), daysSince = 0, dailyLimit = true)))

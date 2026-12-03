@@ -182,7 +182,7 @@ final class BusyTests: XCTestCase {
         }
     }
 
-    /// 拿掉 @alice of the settings, opened while the server has not answered the start yet: what was pressed last is done.
+    /// 停用 @alice 的島民證明 of the settings, opened while the server has not answered the start yet: what was pressed last is done.
     func testTheStartIsForWhatWasPressedLast() async throws {
         let model = model(BusyBackend(), CountedNoCard())
         model.perform(.start(.get))

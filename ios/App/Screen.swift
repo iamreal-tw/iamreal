@@ -65,6 +65,8 @@ struct Screen: Equatable {
     var warnings: [Notice] = []
     /// Above the step, under the warnings: the note of a reminder the app was opened from.
     var notice: Notice?
+    /// Above the step, under the note: what a card proof begun in the settings is for. The model's to say, which knows the route.
+    var underWay: UnderWay?
     /// On the right of the header: the settings (the home screen).
     var settings: Button?
 
@@ -110,7 +112,7 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
     }
 }
 
@@ -293,6 +295,15 @@ struct Notice: Equatable {
     var button: Button?
 
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
+}
+
+/// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
+struct UnderWay: Equatable {
+    var title: String
+    /// That nothing has changed yet.
+    var text: String
+
+    var texts: [String] { [title, text] }
 }
 
 enum Block: Equatable {
@@ -500,7 +511,7 @@ enum Action: Equatable {
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
-    /// "拿掉 @alice" of step 4: the list without its accounts, to step 5.
+    /// "停用 @alice 的島民證明" of step 4: the list without its accounts, to step 5.
     case withdraw
     /// "改成別的帳號" of step 4: a field for another account.
     case toSwitch

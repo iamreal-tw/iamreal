@@ -38,7 +38,7 @@
 //    with the card), 更新島民證明 of the home screen (four) and one to change
 //    the card's face (換一張卡面); the next day, after 忘記, the card on a
 //    phone that keeps none (the three choices, then 更新島民證明), another
-//    account (改成別的帳號 of the settings, six) and its withdrawal (拿掉
+//    account (改成別的帳號 of the settings, six) and its withdrawal (停用
 //    @bob of the settings, four, then the introduction with what was done
 //    above it). Between them, without a record: 更新島民證明 at the day's
 //    limit, and with a card that has no account; the back end's clock and
@@ -657,7 +657,7 @@ interface Proof {
    * What step 4 shows as it opens, and what is done on it (design/copy/card-proof.md, "4. 你的帳號"):
    * fill: the card declares nothing, the account is typed into the field; refresh: 更新島民證明 of the three choices; switch (from the
    * settings): the field of 改成別的帳號 at once, then the account typed (`after`: what the screen says); withdraw (from the settings):
-   * 拿掉 @bob only; skipped: no step 4, an update and a face chosen without the card (design/copy/card-proof.md, "app 的來意和步數").
+   * 停用 @bob 的島民證明 only; skipped: no step 4, an update and a face chosen without the card (design/copy/card-proof.md, "app 的來意和步數").
    */
   accounts: { shows: string[]; absent: string[]; act: { do: "fill"; type: string } | { do: "refresh" } | { do: "switch"; type: string; after: string[] } | { do: "withdraw" } | { do: "skipped" } };
   /** Begins the card proof from where the screen is, in place of the home screen's button. */
@@ -891,14 +891,15 @@ async function cardProof(p: Proof): Promise<string> {
     const s = wholeScreen();
     check(s.includes(step(3, steps)) && ![say("accounts.refresh_note"), say("accounts.switch")].some((x) => s.includes(x)), `step 4 did not come: step 5 right after step 3, as "${step(3, steps)}"`);
   } else if (act.do === "withdraw") {
-    // From the settings' 拿掉 @bob: what the card declares, and that one thing to do.
+    // From the settings' 停用 @bob 的島民證明: what the card declares, and that one thing to do.
     const account = `@${p.current}`;
     shot(`step-4-${p.name}`);
     await designShot("card-proof-app-4-withdraw-phone.png");
     const s = wholeScreen();
-    shows(s, "step 4, from 拿掉 of the settings,", [accounts, say("accounts.title_single", { platform: THREADS }), say("accounts.declared_now"), account, ...p.accounts.shows, say("accounts.withdraw", { account }), say("common.cancel")]);
-    for (const a of [say("accounts.refresh"), say("accounts.refresh_note"), say("accounts.switch"), say("common.next"), say("common.back")]) check(!s.includes(a), `step 4, from 拿掉 of the settings, does not say "${a}"`);
-    press(say("accounts.withdraw", { account }));
+    shows(s, "step 4, from 停用 of the settings,", [accounts, say("accounts.title_single", { platform: THREADS }), say("accounts.declared_now"), account, ...p.accounts.shows, say("accounts.withdraw", { account }), say("common.cancel"), app("settings.withdraw_under_way")]);
+    for (const a of [say("accounts.refresh"), say("accounts.refresh_note"), say("accounts.switch"), say("common.next"), say("common.back")]) check(!s.includes(a), `step 4, from 停用 of the settings, does not say "${a}"`);
+    // What the card proof is for says the same words above the steps.
+    emulator.tap(field("accounts-withdraw"));
   } else {
     // From the settings' 改成別的帳號: its field at once.
     const inline = say("accounts.declared_inline", { account: `@${p.current}` });
@@ -960,7 +961,7 @@ async function cardProof(p: Proof): Promise<string> {
     await waitText(again, "step 4 again, from step 5", 10_000);
     const s = wholeScreen();
     check(s.includes(act.do === "skipped" ? step(3) : accounts) && s.includes(`@${p.current}`), "step 5: 上一步 goes back to what the card declares");
-    check(s.includes(say("accounts.switch")) === (act.do !== "withdraw"), `step 5: 上一步 goes back to ${act.do === "withdraw" ? "拿掉 only" : "the three choices"}`);
+    check(s.includes(say("accounts.switch")) === (act.do !== "withdraw"), `step 5: 上一步 goes back to ${act.do === "withdraw" ? "停用 only" : "the three choices"}`);
     if (act.do === "skipped") [confirmAt, steps] = [4, 5];
     press(again);
     await waitText(say("confirm.title"), "step 5 again");
@@ -2339,7 +2340,7 @@ async function updateWithoutAccount(account: string): Promise<void> {
 
 /** The rows of the settings with an island proof kept for [account] (design/copy/app.md, "設定"). */
 function keptRows(account: string): string[] {
-  return [app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account }), app("settings.forget")];
+  return [app("settings.proof"), app("settings.switch_account"), app("settings.switch_account_now", { account }), app("settings.withdraw", { account }), app("settings.withdraw_means"), app("settings.forget")];
 }
 
 /** From the home screen into the settings, which show the island proof of `account`, and `row` pressed there. */
@@ -2522,7 +2523,7 @@ async function settingsWithProof(): Promise<void> {
     const s = wholeScreen();
     shows(s, "the settings", [
       app("test_site.mark"), app("settings.title"), app("settings.about"), app("settings.version"), app("settings.faq"),
-      app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account: "@alice" }), app("settings.forget"),
+      app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.switch_account_now", { account: "@alice" }), app("settings.withdraw", { account: "@alice" }), app("settings.withdraw_means"), app("settings.forget"),
     ]);
     check(!s.some((x) => x.includes("提醒") || x.includes(weeksAfter(today, 12)) || x.includes(NINE)), "the settings say nothing of the reminder");
     check(field("version").text === "dev", `the settings show the build's version: ${field("version").text}`);
@@ -2573,7 +2574,7 @@ async function reminderComes(day: string): Promise<void> {
   eveningOf(day);
   {
     const n = await notification("the reminder's day");
-    check(n.includes(`android.title=String (${app("notification.title")})`) && n.includes(`android.text=String (${app("notification.body")})`), "the notification says 該回來過卡了 and 拿出自然人憑證，花 3 分鐘更新島民證明。");
+    check(n.includes(`android.title=String (${app("notification.title")})`) && n.includes(`android.text=String (${app("notification.body")})`), "the notification says 該更新島民證明了 and 拿出自然人憑證，花 3 分鐘更新島民證明。");
     check(n.includes(app("notification.snooze")), "the notification has 一週後再提醒我");
     check(!n.includes("alice") && !n.includes("bob"), "the notification names no account");
   }
@@ -2807,9 +2808,9 @@ try {
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await updateWithoutAccount(HANDLE.bob);
 
-  // 拿掉 @bob of the settings: four screens.
+  // 停用 @bob 的島民證明 of the settings: four screens.
   await cardProof({
-    what: "拿掉 @bob of the settings",
+    what: "停用 @bob 的島民證明 of the settings",
     name: "withdrawal",
     thorough: false,
     start: () => pressInSettings(HANDLE.bob, app("settings.withdraw", { account: HANDLE.bob })),
@@ -2822,7 +2823,7 @@ try {
       unchanged: false,
       linked: null,
       button: say("confirm.button_withdraw", { account: HANDLE.bob }),
-      shows: WITHDRAWN,
+      shows: [say("confirm.withdraw_search", { account: HANDLE.bob }), ...WITHDRAWN],
       absent: [...NOT_WITHDRAWN, say("confirm.intro_sentence"), sentence(HANDLE.bob)],
     },
     after: "home",

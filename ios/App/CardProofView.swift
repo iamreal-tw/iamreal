@@ -195,6 +195,7 @@ struct ScreenView: View {
     private var warningsAndNotice: some View {
         ForEach(Array(screen.warnings.enumerated()), id: \.offset) { _, warning in self.notice(warning) }
         if let notice = screen.notice { self.notice(notice) }
+        if let underWay = screen.underWay { self.underWay(underWay) }
     }
 
     @ViewBuilder
@@ -264,6 +265,20 @@ struct ScreenView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let button = notice.button { self.button(button, main: false) }
         }
+        .padding(16)
+        .background(Theme.soft.color)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+        .padding(.bottom, 24)
+    }
+
+    /// What the card proof is for, above its steps, in the frame of the reminder's note.
+    private func underWay(_ underWay: UnderWay) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
+            small(underWay.text, color: Theme.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Theme.soft.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))

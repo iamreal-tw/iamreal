@@ -698,7 +698,8 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
       linked: sw === null ? null : [say(c.linked, { previous: handle(only.platform, only.previous ?? ""), account }), sw],
       withdrawStays: false,
       listedTogether: false,
-      points,
+      // What a withdrawal does, before what it does not: the account's search finds the card no more.
+      points: empty ? [say(c.withdraw_search, { account }), ...points] : points,
       button: empty
         ? fill(c.button_withdraw, { account })
         : unchanged

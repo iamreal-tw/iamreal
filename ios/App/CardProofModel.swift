@@ -62,6 +62,7 @@ final class CardProofModel: ObservableObject {
             next.openedFromReminder = openedHome
             // The whole of 放到 Threads shown from the home screen, or on a day at the limit, is none of the steps.
             next.place = hangingKept || hangingFromLimit ? nil : route?.place(of: next.step)
+            next.underWay = hangingFromLimit ? nil : underWay(on: next.step)
             shown = next
         }
     }
@@ -1022,6 +1023,15 @@ final class CardProofModel: ObservableObject {
         screen = accounts(status)
     }
 
+    /// What `step` says the card proof is for. The card's own account once it is read, rather than the one the phone keeps;
+    /// nothing when the card can sign no more today.
+    private func underWay(on step: Screen.Step) -> UnderWay? {
+        guard let route, route.saysPurpose(on: step), status?.dailyLimit != true else { return nil }
+        let threads = Platform.threads.id
+        guard let account = status.map({ $0.rows.first { $0.platform == threads }?.current }) ?? deps.kept?.proof?.account else { return nil }
+        return ReminderScreens(appCopy: deps.appCopy).underWay(route.intent, account: Platform.handle(threads, account))
+    }
+
     // The list ----------------------------------------------------------------------
 
     private func accounts(_ status: CardProofFlow.CardStatus, errors: [String: String] = [:], message: String? = nil) -> Screen {
@@ -1156,7 +1166,7 @@ final class CardProofModel: ObservableObject {
                 keptRefreshing = Task { await kept.refresh() }
             }
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
-            // server recorded, when that is not what step 5 said (card-proof.md, 拿掉所有帳號之後).
+            // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
                 withdrawnNote = screens.withdrawnNote(single: single)
                 if done.answer.mismatches.isEmpty {

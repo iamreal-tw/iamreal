@@ -147,7 +147,7 @@ describe("the FAQ", () => {
   });
 
   test("the sentence of the limit of a day: the test site's says its setting, 20 or the 1 the maintainer sets; the production site's is faq.md's own, 3", async () => {
-    const answer = faqByQuestion("帳號填錯、想改、想拿掉怎麼辦？").answer;
+    const answer = faqByQuestion("帳號填錯、想改、想停用怎麼辦？").answer;
     const production = "同一張自然人憑證，一天最多只能取得或更新島民證明 3 次。";
     assert.equal(answer.filter((l) => l === production).length, 1, "faq.md writes the production site's sentence once");
     const sentence = async (): Promise<string[]> => {
