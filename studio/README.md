@@ -2,7 +2,7 @@
 
 **這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者核准註冊、停用帳號的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的五樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生作者編號（`worker/src/generated-id.ts`，[作者編號](#作者編號)）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，用來把後端一起跑起來比對，以及在測試限流之前等到這一分鐘還剩足夠的時間。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的五樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，用來把後端一起跑起來比對，以及在測試限流之前等到這一分鐘還剩足夠的時間。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
 ## 現在有什麼
 
@@ -92,8 +92,8 @@ pnpm typecheck   # 型別檢查
 
 | 表 | 存什麼 | 留多久 |
 |---|---|---|
-| `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`）、建立的時間、通知信有沒有算過它、作者編號（[作者編號](#作者編號)） | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。維護者按「不核准」或「停用」時馬上刪 |
-| `disabled` | 被停用的帳號的 email 的雜湊，和停用的時間。帳號本身（email、署名、連結、作者編號）已經刪了 | 一直留著：擋同一個 email 再登入、再註冊（[審核頁](#審核頁)「停用」） |
+| `accounts` | email、署名、註冊時填的連結、狀態（`pending`、`approved`）、建立的時間、通知信有沒有算過它、設計師編號（[設計師編號](#設計師編號)） | 沒被核准的帳號建立 30 天後刪除，它的登入狀態一起刪（規格 #764「放多久」）。維護者按「不核准」或「停用」時馬上刪 |
+| `disabled` | 被停用的帳號的 email 的雜湊，和停用的時間。帳號本身（email、署名、連結、設計師編號）已經刪了 | 一直留著：擋同一個 email 再登入、再註冊（[審核頁](#審核頁)「停用」） |
 | `kept` | 一個名字一個值。現在只有 `notice_tried`：上一次試著寄通知信是哪一個小時 | 一直留著，一列 |
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的署名和連結 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
@@ -111,9 +111,9 @@ pnpm typecheck   # 型別檢查
 
 **cookie**：`__Host-studio-session`，`Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`（[`src/headers.ts`](src/headers.ts)）。名稱開頭的 `__Host-` 讓瀏覽器只在有 `Secure`、`Path=/`、沒有 `Domain` 時才收，所以它只屬於後台這一個主機，`iamreal.tw` 底下別的網域設不了也讀不到。網站和過卡的頁面照舊不放 cookie（ADR-0032）。
 
-### 作者編號
+### 設計師編號
 
-每個帳號有一個作者編號（[#919](https://github.com/iamreal-tw/iamreal/issues/919)）：`a-` 加 8 個小寫英文字母或數字，例如 `a-7k2q9fm4`。這個帳號的卡面上架時，公開的卡面清單用它記錄「這張卡面是誰做的」（`worker/README.md`「作者和系列」），不寫 email，也不靠署名：兩位設計師可能同名，署名之後也會開放修改（[#774](https://github.com/iamreal-tw/iamreal/issues/774)，還沒有做）。
+每個帳號有一個設計師編號（[#919](https://github.com/iamreal-tw/iamreal/issues/919)）：`ds-` 加 8 個小寫英文字母或數字，例如 `ds-7k2q9fm4`。這個帳號的卡面上架時，公開的卡面清單用它記錄「這張卡面是誰做的」（`worker/README.md`「設計師和系列」），不寫 email，也不靠署名：兩位設計師可能同名，署名之後也會開放修改（[#774](https://github.com/iamreal-tw/iamreal/issues/774)，還沒有做）。
 
 - **帳號建立時隨機產生**（`src/accounts.ts` 的 `tryCode`），用後端產生卡面代號的同一份程式（`worker/src/generated-id.ts`）。不是從 email 算出來的，也不是流水號：從編號推不回 email，也看不出誰先註冊、一共有幾個帳號。兩個帳號不會取得同一個編號
 - **加這一欄之前就有的帳號**，物件啟動時各補上一個編號
@@ -168,7 +168,7 @@ pnpm typecheck   # 型別檢查
 | 方法和路徑 | 做什麼 | 改動資料 | 誰能用 |
 |---|---|---|---|
 | `GET /admin/` | 待核准的註冊：email、署名、連結、還有幾天刪除 | | 維護者 |
-| `GET /admin/designers` | 已核准的設計師：email、署名、連結、作者編號；被停用的只有數量 | | 維護者 |
+| `GET /admin/designers` | 已核准的設計師：email、署名、連結、設計師編號；被停用的只有數量 | | 維護者 |
 | `POST /admin/signups/approve` | 核准：`email`。寄「已核准」的信，`303` 回清單 | 是 | 維護者 |
 | `POST /admin/signups/reject` | 不核准：`email`。刪掉這個註冊，不寄信，`303` 回清單 | 是 | 維護者 |
 | `POST /admin/designers/disable` | 停用：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
@@ -183,7 +183,7 @@ pnpm typecheck   # 型別檢查
 |---|---|---|
 | 核准 | 狀態從 `pending` 改成 `approved`；設計師登入後不再是「等待核准」 | 寄「已核准」給設計師。信寄不出去時帳號照樣核准，頁面告訴維護者信沒有寄出 |
 | 不核准 | 刪掉帳號、它的登入狀態和驗證碼，什麼都不留。同一個 email 可以再註冊 | 不寄。規格 #764 列的信裡沒有這一種；被拒的人之後登入，收到的是「還沒有註冊」 |
-| 停用 | 刪掉帳號（email、署名、連結、作者編號）、它的登入狀態和驗證碼；留下 email 的雜湊和停用的時間 | 當下不寄 |
+| 停用 | 刪掉帳號（email、署名、連結、設計師編號）、它的登入狀態和驗證碼；留下 email 的雜湊和停用的時間 | 當下不寄 |
 | 放了 30 天沒處理 | 和不核准相同，自動刪 | 不寄 |
 
 **停用之後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出一個 email 有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
