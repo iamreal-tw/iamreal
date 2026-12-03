@@ -388,6 +388,27 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
+/** What there is to find out why the test stopped, in test-output/stopped/: the screen, what uiautomator reads of it, the app's window and views, the log. */
+function saveStopped(): void {
+  const dir = join(out, "stopped");
+  mkdirSync(dir, { recursive: true });
+  for (const [file, read] of Object.entries<() => string | Buffer>({
+    "screen.png": () => emulator.screenshot(),
+    "logcat.txt": () => emulator.adb("logcat", "-d", "-v", "threadtime"),
+    "activity.txt": () => emulator.shell(`dumpsys activity ${APP}`),
+    "gfxinfo.txt": () => emulator.shell(`dumpsys gfxinfo ${APP}`),
+    "window.txt": () => emulator.shell("dumpsys window windows"),
+    "nodes.json": () => JSON.stringify(emulator.dump(), null, 1),
+  })) {
+    try {
+      writeFileSync(join(dir, file), read());
+    } catch (e) {
+      console.log(`       ${file} could not be saved: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  console.log(`       the screen, its nodes, the app's views and the log as it stopped: ${dir}`);
+}
+
 /**
  * Where to save the screens design/screens/ has of the app, when IAMREAL_DESIGN_SCREENS names a directory (design/screens/README.md):
  * each as a phone's screen there is, 390 wide, a pixel a dp, from under the system's bar to the end of the step, at least 844 tall.
@@ -484,8 +505,11 @@ async function designShot(file: string): Promise<void> {
   await testSize();
 }
 
-/** What is on the screen now. */
-const visible = (): Node[] => emulator.dump();
+/** What is on the screen now, drawn again first if the emulator lost the app's window (Emulator.redrawIfLost). */
+function visible(): Node[] {
+  if (emulator.redrawIfLost(APP)) console.log("note   the emulator was too busy to draw, and the system gave up the app's window: laid out again, and the app drew it");
+  return emulator.dump();
+}
 const textsOf = (nodes: Node[]): string[] => nodes.map((n) => n.text).filter((t) => t !== "");
 
 /** Waits until the screen shows `text`, or stops with what it shows. */
@@ -2873,6 +2897,7 @@ try {
   check(emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
+  saveStopped();
 } finally {
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
@@ -2891,7 +2916,9 @@ try {
 }
 
 // With every check passed, app-backend.ts goes on to iamreal-verify.
-console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+const lost = emulator.lostWindows;
+if (lost > 1) console.log(`\n${"!".repeat(80)}\nWARNING: the system gave up the app's window ${lost} times (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws\n${"!".repeat(80)}`);
+console.log(`\n${failures === 0 ? "all passed" : `${failures} failed`}; the app's window lost by the emulator and laid out again: ${lost}`);
 process.exit(failures === 0 ? 0 : 1);
 
 // 7. Card proofs stopped ---------------------------------------------------------------
