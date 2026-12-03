@@ -204,6 +204,20 @@ final class KeptProofs {
         let at = generation
         asked += 1
         let turn = asked
+        // The version is known and its image is not here (right after a card proof, whose answer gave it): asked for at the
+        // same time, not once the server said the version again (#880).
+        let early: Task<Void, Never>? = kept.ordinal.flatMap { ordinal in
+            guard kept.cardImageVersion != nil, kept.cardImage == nil || kept.cardImageOf != kept.cardImageVersion else { return nil }
+            return Task {
+                // Kept as soon as it is here, whether or not `card-page` answers.
+                guard let image = try? await backend.cardImage(shortID: kept.shortID, ordinal: ordinal),
+                      generation == at, var now = proof, now.cardImageVersion == kept.cardImageVersion
+                else { return }
+                now.cardImage = image
+                now.cardImageOf = kept.cardImageVersion
+                keep(now)
+            }
+        }
         let body: Data
         do {
             body = try await backend.cardPage(shortID: kept.shortID)
@@ -211,9 +225,13 @@ final class KeptProofs {
             if generation == at, turn > answered { forget() }
             return .gone
         } catch {
+            await early?.value
             return .failed
         }
-        guard let cards = Self.cards(body) else { return .failed }
+        guard let cards = Self.cards(body) else {
+            await early?.value
+            return .failed
+        }
         // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
         guard generation == at, turn > answered else { return .failed }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
@@ -221,18 +239,22 @@ final class KeptProofs {
             forget()
             return .gone
         }
-        var now = kept
+        var image: Data?
+        if card.cardImageVersion == kept.cardImageVersion, let early {
+            await early.value
+        } else if kept.cardImage == nil || kept.cardImageOf != card.cardImageVersion {
+            image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal)
+        }
+        guard generation == at, turn > answered, var now = proof else { return .failed }
         now.account = card.account
         now.ordinal = card.ordinal
         now.lastCardProof = card.lastCardProof
         now.face = card.face
         now.cardImageVersion = card.cardImageVersion
-        if now.cardImage == nil || now.cardImageOf != card.cardImageVersion,
-           let image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal) {
+        if let image {
             now.cardImage = image
             now.cardImageOf = card.cardImageVersion
         }
-        guard generation == at, turn > answered else { return .failed }
         answered = turn
         keep(now)
         return .kept

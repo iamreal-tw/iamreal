@@ -58,7 +58,7 @@ describe("likes with real proofs, from the challenge to the table of likes", () 
     const picture = await darkPicture();
     assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
     for (const code of ["blue-magpie", "leopard-cat"]) {
-      const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false }, ["animals"], picture);
+      const listing = await worker.faces.list({ code, name: code, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null }, ["animals"], picture);
       assert.equal(listing.listed, true, code);
     }
     // MOICA publishes A (G2) and B (G3), both of 2026-12-10.

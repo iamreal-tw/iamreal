@@ -48,6 +48,11 @@ extension Screens {
         return max(0, days)
     }
 
+    /// The last card proof was more than `recentDays` before `today`.
+    static func isStale(_ lastCardProof: String, today: Day) -> Bool {
+        (days(since: lastCardProof, to: today) ?? 0) > recentDays
+    }
+
     /// The home screen. `kept`: the island proof the phone keeps, if any.
     func home(_ kept: KeptProof?, _ state: HomeState) -> Screen {
         var warnings: [Notice] = []
@@ -104,7 +109,7 @@ extension Screens {
 
     private func keptHome(_ kept: KeptProof, platform: Platform, state: HomeState, warnings: [Notice], blocks: [Block]) -> Screen {
         let days = Self.days(since: kept.lastCardProof, to: state.today) ?? 0
-        let stale = days > Self.recentDays
+        let stale = Self.isStale(kept.lastCardProof, today: state.today)
         let checked: String
         if stale {
             checked = appCopy("home.stale", ["days": String(days)])

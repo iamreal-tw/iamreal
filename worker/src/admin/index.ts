@@ -34,12 +34,13 @@
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { FACE_MOST_BYTES, type Setting, facePageCopyKey, isCode } from "../face-list.ts";
+import { OFFICIAL } from "../generated-id.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { EVERY_RESPONSE, ADMIN_HEADERS } from "../headers.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, listFeedback, markFeedback, openingOf, readFeedbackOf, readScreenshot, receivedOf } from "./feedback-store.ts";
-import { SETTING_PROBLEMS, facesPage, listProblem } from "./faces-page.ts";
+import { SERIES_PROBLEMS, SETTING_PROBLEMS, facesPage, listProblem } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { DEFAULT_FILTER, FILTERS, type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -236,7 +237,7 @@ async function listFromForm(asked: Asked): Promise<Response> {
   const picture = form.get("picture") as unknown;
   if (picture === null || typeof picture === "string") return problem(asked, 400, "沒有選圖檔。", FACES);
   const yesNo = (name: string): boolean | undefined => ({ yes: true, no: false })[typed(form, name)];
-  const fields = { code: typed(form, "code"), name: typed(form, "name"), credit: typed(form, "credit"), creditUrl: typed(form, "credit_url"), ink: typed(form, "ink"), shade: yesNo("shade"), licence: typed(form, "licence"), political: yesNo("political") };
+  const fields = { code: typed(form, "code"), name: typed(form, "name"), credit: typed(form, "credit"), creditUrl: typed(form, "credit_url"), ink: typed(form, "ink"), shade: yesNo("shade"), licence: typed(form, "licence"), political: yesNo("political"), designer: OFFICIAL, series: typed(form, "series") || null };
   const categories = (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string");
   const listing = await listFace(env, fields, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
   if (listing.listed) return seeOther(FACES);
@@ -362,6 +363,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       return facesOf(asked.env).setCategory((form.get("code") ?? "").trim(), (form.get("name") ?? "").trim(), Number(position), readCodes(form.get("faces") ?? ""));
     }),
   "POST /admin/face-settings/category/remove": (asked) => setFaces(asked, (form) => facesOf(asked.env).removeCategory(form.get("code") ?? "")),
+  "POST /admin/face-settings/series": async (asked) => {
+    const { request, env } = asked;
+    const form = await formOf(request);
+    if (form === null) return notForm(asked, FACES);
+    const code = (form.get("code") ?? "").trim();
+    const name = (form.get("name") ?? "").trim();
+    // The admin makes and names the series of the official faces; a designer's are made as that designer's faces are listed (#771).
+    const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL, name) : await facesOf(env).nameSeries(code, name);
+    if (made.made) return seeOther(FACES);
+    return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], FACES);
+  },
   "POST /admin/face-settings/row": (asked) => setFaces(asked, (form) => facesOf(asked.env).setRow(readCodes(form.get("faces") ?? ""))),
   "POST /admin/face-settings/default": (asked) =>
     setFaces(asked, (form) => {

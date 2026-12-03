@@ -307,9 +307,19 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertTrue(model.holdsPIN, "the PIN still waits after the privacy statement")
 
+        Answers.slow = true
+        defer { Answers.slow = false }
         try await press("取得島民證明", in: model)
         // 你的島民證明: the card as the server draws it, a row of faces, nothing chosen yet (#729).
         XCTAssertEqual(model.screen.place, Route.Place(step: 5, of: 6))
+        let submitted = Date()
+        try await until("the card and the row's thumbnails") {
+            model.screen.faces?.image != nil && model.screen.faces?.tiles.count == 2 && model.screen.faces?.tiles.allSatisfy { $0.thumbnail != nil } == true
+        }
+        let seconds = Date().timeIntervalSince(submitted)
+        print("#880 iOS: the card and the row's thumbnails came \(String(format: "%.2f", seconds)) s after the submission")
+        XCTAssertLessThan(seconds, 1.5, "the server taking 1 s to draw")
+        Answers.slow = false
         try await yoursPicksAFace(model)
         // The link, to hang on the profile: the last screen.
         XCTAssertEqual(model.screen.step, .hang)
@@ -405,7 +415,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(kept.cardImageOf, version)
         XCTAssertEqual(kept.cardImage?.prefix(8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         // Once the card proof was done; the face chosen was kept with the answer's version and its preview, nothing more asked.
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image"])
+        XCTAssertEqual(pagesAsked.sorted(), ["card-image", "card-page"], "each once, at the same time")
         XCTAssertEqual(kept.face?.code, "test-dark")
         // Nothing of it goes with the counts (ADR-0016): no count carries the short ID.
         XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
@@ -455,7 +465,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(again.screen.home.map { if case .kept = $0 { true } else { false } }, true)
         XCTAssertEqual(pagesAsked.count, 2, "opening asks nothing of the island proof kept")
         await again.refreshKept()
-        XCTAssertEqual(pagesAsked, ["card-page", "card-image", "card-page"], "the image's version is the same: not asked for again")
+        XCTAssertEqual(pagesAsked.dropFirst(2), ["card-page"], "the image's version is the same: not asked for again")
         XCTAssertEqual(keptStore.proof, kept)
     }
 
@@ -1900,7 +1910,17 @@ final class CardProofTests: XCTestCase {
     }
 }
 
-/// The server's two requests of a kept island proof, through to it, each told by its name as it is asked.
+/// How long the server takes to answer what 你的島民證明 is made of, on an ordinary network: about what the test site took
+/// on 2026-12-03 (#880). `slow`: the requests below take that long.
+@MainActor
+private enum Answers {
+    static var slow = false
+
+    static func wait(_ milliseconds: UInt64) async throws {
+        if slow { try await Task.sleep(nanoseconds: milliseconds * 1_000_000) }
+    }
+}
+
 /// The server's requests of choosing a face, through to it, each told by its name and, for a face, its code.
 private struct RecordingFaces: FaceBackend {
     let backend: HTTPBackend
@@ -1913,16 +1933,19 @@ private struct RecordingFaces: FaceBackend {
 
     func faces() async throws -> Data {
         await asked("faces")
+        try await Answers.wait(900)
         return try await backend.faces()
     }
 
     func thumbnail(_ path: String) async throws -> Data {
         await asked("thumbnail")
+        try await Answers.wait(230)
         return try await backend.thumbnail(path)
     }
 
     func facePreview(shortID: String, face: String) async throws -> Data {
         await asked("face-preview \(face)")
+        try await Answers.wait(1_000)
         return try await backend.facePreview(shortID: shortID, face: face)
     }
 
@@ -1932,6 +1955,7 @@ private struct RecordingFaces: FaceBackend {
     }
 }
 
+/// The server's two requests of a kept island proof, through to it, each told by its name as it is asked.
 private struct RecordingPages: CardPageBackend {
     let backend: HTTPBackend
     let asked: @MainActor (String) -> Void
@@ -1943,11 +1967,13 @@ private struct RecordingPages: CardPageBackend {
 
     func cardPage(shortID: String) async throws -> Data {
         await asked("card-page")
+        try await Answers.wait(300)
         return try await backend.cardPage(shortID: shortID)
     }
 
     func cardImage(shortID: String, ordinal: Int) async throws -> Data {
         await asked("card-image")
+        try await Answers.wait(1_000)
         return try await backend.cardImage(shortID: shortID, ordinal: ordinal)
     }
 }

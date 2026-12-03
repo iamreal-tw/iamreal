@@ -42,6 +42,7 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/faces/{code}/relist", changes: true, who: ["maintainer"], what: "lists again a face that was unlisted, as it was, a line of the public list file first; 303 to the list" },
   { method: "POST", path: "/admin/face-settings/category", changes: true, who: ["maintainer"], what: "makes or changes a category: `code`, `name`, `position`, `faces` (codes in order, separated by spaces); 303 to the list" },
   { method: "POST", path: "/admin/face-settings/category/remove", changes: true, who: ["maintainer"], what: "takes a category away: `code`; 303 to the list" },
+  { method: "POST", path: "/admin/face-settings/series", changes: true, who: ["maintainer"], what: "makes a series of the official faces, or names one again: `code` (empty to make one, whose code the server makes), `name`; 303 to the list" },
   { method: "POST", path: "/admin/face-settings/row", changes: true, who: ["maintainer"], what: "sets the row under 你的島民證明: `faces` (codes in order, separated by spaces); 303 to the list" },
   { method: "POST", path: "/admin/face-settings/default", changes: true, who: ["maintainer"], what: "sets the default face: `face`, a code, or empty for the one the Worker draws; 303 to the list" },
 ] as const satisfies readonly AdminRoute[];

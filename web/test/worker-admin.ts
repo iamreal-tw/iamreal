@@ -166,10 +166,12 @@ try {
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
-  // Two faces, one of them unlisted, so that the page of faces has what it shows.
+  // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
+  const series = await worker.faces.makeSeries("official", "範例的系列");
+  if (!series.made) throw new Error(`the series is not made: ${series.why}`);
   for (const [code, name, ink, picture] of [["dark", "範例的卡面一", "light", await darkPicture()], ["light", "範例的卡面二", "dark", await lightPicture()]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", political: false }, ["sample"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", political: false, designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.unlist("light");

@@ -238,7 +238,7 @@ legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--to
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
-input[type="text"] {
+input[type="text"], select {
   width: 100%;
   min-height: var(--tool-control);
   padding: 0 10px;
@@ -298,7 +298,7 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
   .filters > a, .filters > strong, .choices > label, .check, .back, .next, button { min-height: var(--min-target); }
-  input[type="text"], input[type="file"] { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
+  input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
   button { width: 100%; }
 }
 `;

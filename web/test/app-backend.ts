@@ -196,7 +196,7 @@ try {
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
   check(round.outcome === "ok", `the Worker's schedule mirrored the two CRLs (${round.outcome})`);
-  const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false });
+  const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false, designer: "official", series: null });
   check((await worker.faces.setCategory("first", "第一類", 1, [])) === "done", "the category first");
   check((await worker.faces.setCategory("second", "第二類", 2, [])) === "done", "the category second");
   check((await worker.faces.list(face("test-dark", "測試卡面甲", "light"), ["first"], await darkPicture())).listed, "the face test-dark listed");
