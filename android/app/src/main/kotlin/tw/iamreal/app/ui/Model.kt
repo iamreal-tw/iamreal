@@ -1271,11 +1271,13 @@ internal class Model(
     /**
      * The page of faces left for the home screen: once the server has the face chosen there with the kept permit, as 下一步
      * of 你的島民證明 waits (#879), so that the home screen never shows or shares the face before. Not chosen, the page stays
-     * and says why, or offers the update.
+     * and says why, or offers the update. Pressed again with the reason on the page and no other face pressed, the page
+     * is left: without a network it would never be. The home screen then shows what the phone keeps, and is pulled down
+     * for what the server has.
      */
     private fun closeFacesAtHome() {
         val c = faceChoice
-        if (c == null || c.settled) {
+        if (c == null || c.settled || (!c.pending && c.state.failed != null)) {
             facesPage = false
             return show(null)
         }

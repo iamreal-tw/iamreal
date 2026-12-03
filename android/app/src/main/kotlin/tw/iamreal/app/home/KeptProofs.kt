@@ -71,7 +71,8 @@ enum class Refreshed { KEPT, GONE, FAILED }
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
  * asked for then ([afterCardProof]); given the face chosen ([chose]); asked for again when the cardholder pulls down ([refresh]); forgotten from the
  * settings ([forget]). With it, and gone with it, the one permit to choose a face for it ([permit], #900). The app opening asks nothing: it shows [kept]. Every call may block on the server or the storage: for a background
- * thread, except [kept] and [image].
+ * thread, except [kept], [image] and [permit], which the screen asks as the page of faces opens (it writes the storage
+ * only the once the permit's moment has come).
  *
  * Nothing kept here goes into the counts (spec/counts.md): with the card proof device ID, a short ID that does not
  * change would join a phone's counts of a month ago to today's (ADR-0039, "不動的線").

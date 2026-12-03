@@ -500,6 +500,12 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
         XCTAssertEqual(store.proof?.facePermit, Self.permit)
         XCTAssertNil(model.screen.home)
+        // 選好了 again, nothing else pressed: the page is left (without a network it would never be), the card as the phone keeps it.
+        let asked = faces.asked.count
+        model.perform(.back)
+        XCTAssertNotNil(model.screen.home)
+        XCTAssertEqual(faces.asked.count, asked, "nothing more is sent")
+        XCTAssertEqual(store.proof?.face?.code, "black-bear")
     }
 
     /// 上一步 before the server has drawn the preview: the home screen, and the picture that comes late is not kept

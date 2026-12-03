@@ -747,7 +747,9 @@ final class CardProofModel: ObservableObject {
             if facesFromHome {
                 // Once the server has the face chosen with the kept permit, as 下一步 of 你的島民證明 waits (#879): the home
                 // screen never shows or shares the face before. Not chosen, the page stays, and says why or offers the update.
-                if let choosing, !choosing.settled {
+                // Pressed again with the reason on the page and no other face pressed, the page is left: without a
+                // network it would never be. The home screen then shows what the phone keeps, pulled down for the server's.
+                if let choosing, !choosing.settled, !(faceFailure != nil && !choosing.pending) {
                     guard !goingOn else { return }
                     goingOn = true
                     redraw()
