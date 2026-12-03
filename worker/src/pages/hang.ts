@@ -34,14 +34,14 @@
 // (design/motion/README.md, 按). Nothing inline: the looks are the style
 // sheet's, and what moves is the player's.
 //
-// The title is broken after 掛到 by hand (design/DESIGN.md, 字: 標題的斷行要手動指定).
+// The title is broken after 放到 by hand (design/DESIGN.md, 字: 標題的斷行要手動指定).
 import { HANG_TIMELINE_JSON } from "./hang-timeline.ts";
 import { Html, html } from "./html.ts";
 import type { Document, Site } from "./layout.ts";
 import { isThreadsUsername } from "./proof.ts";
 import { profile, sketch, tag } from "./sketch.ts";
 
-const TITLE = "把島民證明掛到個人檔案";
+const TITLE = "把島民證明放到個人檔案";
 
 /** hang.md's examples, for the page without a proof. */
 const EXAMPLE_ACCOUNT = "alice";
@@ -147,7 +147,7 @@ function demo(site: Site, account: string, short: string): Html {
 <div class="demo-stage">
 <div class="demo-picture" role="img" aria-label="${DEMO_TOLD}">
 <div class="demo-row" aria-hidden="true">
-<div class="shot s0" data-box="s0"><p class="heading"><span>把島民證明掛到</span><span class="cut"><span class="clip">@${account}</span> 的個人檔案</span></p>
+<div class="shot s0" data-box="s0"><p class="heading"><span>把島民證明放到</span><span class="cut"><span class="clip">@${account}</span> 的個人檔案</span></p>
 <p class="address">${address}</p>
 <p class="pair"><span class="main" data-box="copy"><span class="swap"><span data-off="copied">複製連結</span><span class="over" data-on="copied">已複製</span></span>${mark()}${PRESS}</span><span class="second" data-box="open">打開 Threads${mark()}${PRESS}</span></p>
 <p class="lines"><span class="blank"></span><span class="blank"></span><span class="blank"></span><span class="blank"></span></p>
@@ -191,7 +191,7 @@ ${row("精選")}
 /** /hang: the page from the home page, without a proof. */
 export function hangWithout(site: Site): Document {
   const content = html`<section class="hang">
-<h1 class="title"><span class="line">把島民證明掛到</span> <span class="line">Threads 的個人檔案</span></h1>
+<h1 class="title"><span class="line">把島民證明放到</span> <span class="line">Threads 的個人檔案</span></h1>
 <p class="actions"><a class="button quiet" href="https://www.threads.com/" target="_blank" rel="noopener noreferrer">打開 Threads</a></p>
 <div class="how">
 ${demo(site, EXAMPLE_ACCOUNT, EXAMPLE_SHORT)}
@@ -207,7 +207,7 @@ export function hangPage(site: Site, short: string, account: string): Document {
   if (!isThreadsUsername(account)) throw new Error("pages: the account is not in the Threads format");
   const address = `${site.host}/p/${short}`;
   const content = html`<section class="hang">
-<h1 class="title"><span class="line">把島民證明掛到</span> <span class="line"><span class="account">@${account}</span> 的個人檔案</span></h1>
+<h1 class="title"><span class="line">把島民證明放到</span> <span class="line"><span class="account">@${account}</span> 的個人檔案</span></h1>
 <p class="backlink">${address}</p>
 <p class="actions"><button type="button" class="copy button" data-copy-text="${proofLink(site, short)}" data-copied="已複製" data-count="copy_proof_link" hidden>複製連結</button> <a class="button quiet" href="https://www.threads.com/@${account}" target="_blank" rel="noopener noreferrer">打開 Threads</a></p>
 <div class="how">

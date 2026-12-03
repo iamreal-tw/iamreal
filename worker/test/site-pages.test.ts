@@ -339,7 +339,7 @@ describe("hanging a proof on a profile", () => {
     assert.ok(picture !== null, "the picture is one image with a label, its screens hidden from a screen reader");
     assert.equal(unescapeHtml(picture[1]!), told);
     // The words of the five screens, in order, with the card's account and the site's own address.
-    const words = demoWords("把島民證明掛到");
+    const words = demoWords("把島民證明放到");
     assert.equal(squash(visibleText(picture[2]!)), squash(copyLines(words, "@alice", "@carol.tw", "iamreal.tw/p/", "test.iamreal.tw/p/").join("")));
     // No small titles over the screens, no labels beside what is pressed: only the line a visitor looks for has one.
     assert.ok(!picture[2]!.includes('class="kick"') && !picture[2]!.includes("mark-tag"), "the demonstration has no titles over its screens and no labels on what is pressed");
@@ -382,7 +382,7 @@ describe("hanging a proof on a profile", () => {
     // The demonstration: the example account and address, in the site's own domain; no card's.
     const row = /<div class="demo-row" aria-hidden="true">([\s\S]*)<\/div>\s*<\/div>\s*<button [^>]*data-demo-start/.exec(whole)?.[1];
     assert.ok(row !== undefined, "the demonstration is in the page");
-    const words = demoWords("把島民證明掛到");
+    const words = demoWords("把島民證明放到");
     assert.equal(squash(visibleText(row)), squash(copyLines(words, "iamreal.tw/p/", "test.iamreal.tw/p/").join("")));
     // The player and nothing else: no copy button, so not its script.
     assert.deepEqual(whole.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/demo.js"']);
