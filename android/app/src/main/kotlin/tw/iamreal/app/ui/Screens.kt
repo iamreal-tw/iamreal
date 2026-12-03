@@ -626,8 +626,8 @@ private fun StopNotes(m: Model, stop: PastStop) {
 
 /**
  * A sentence of the body with `link` in it as a link, in red and underlined; the rest is the text's (design/DESIGN.md, links):
- * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the feedback form's line of the
- * privacy page.
+ * "打開你的島民證明看看。", the site's name on a phone without NFC; `small`, as small print: the lines of the
+ * privacy statement, on the feedback form and on step 5.
  */
 @Composable
 internal fun LinkInSentence(sentence: String, link: String, tag: String, small: Boolean = false, onOpen: () -> Unit) {

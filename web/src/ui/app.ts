@@ -36,13 +36,12 @@
 // account's page on the platform (window.open); step 1's question on how to
 // get a card links to a map's search for household registration offices
 // and to MOICA, for someone with no card yet (design/copy/card-proof.md,
-// step 1, why); and the link written after a stop that the cardholder
+// step 1, why); the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
 // stops.component_unreachable, to the site's page /prepare); step 5's line
 // above its buttons (confirm.read_privacy), to the site's privacy statement
-// (card-proof.md, step 5, why); and, under a
-// stop that is an error, stops.report to the site's feedback page, with the
-// stop's request ID after the # if it has one (reportHref), which the page
+// (card-proof.md, step 5, why); and, under a stop that is an error,
+// stops.report to the site's feedback page, with the stop's request ID after the # if it has one (reportHref), which the page
 // puts in the text and no request carries. The new tab gets the account
 // typed, a fixed address or that ID and nothing else; this page loads
 // nothing from the platform, and asks for no location.

@@ -674,8 +674,9 @@ interface ConfirmSeen {
   unchanged: boolean;
   /** A switch with one platform: what anyone can tell afterwards, and what it uses up; "" when not there. */
   linked: string;
-  /** The line above the buttons, to the privacy statement: its words, and each link of the screen (words, address, target, rel). */
+  /** The line above the buttons, to the privacy statement. */
   readPrivacy: string;
+  /** Each link of the screen: its words, address, target and rel. */
   links: string[];
   where: string;
 }
