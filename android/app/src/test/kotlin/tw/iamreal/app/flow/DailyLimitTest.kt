@@ -36,7 +36,7 @@ class DailyLimitTest : VectorCardProofFixture() {
         for (limit in listOf(1, 3, 20)) {
             val f = flow(serverWith(limit, limit), VectorCard())
             f.readCard(events)
-            val status = f.confirmCard("123456".toByteArray(), events)
+            val status = f.confirmCard("123456".toByteArray(), 1, events)
             assertEquals("$limit", listOf(true, limit), listOf(status.dailyLimit, status.recordsPerDay))
             val view = messages.accountsView(status) as Messages.DeclaredView
             assertEquals("$limit", sentence(limit), view.dailyLimit)
@@ -53,7 +53,7 @@ class DailyLimitTest : VectorCardProofFixture() {
             server.away("POST /api/v1/records", 400, "daily_limit")
             val f = flow(server, VectorCard())
             f.readCard(events)
-            val status = f.confirmCard("123456".toByteArray(), events)
+            val status = f.confirmCard("123456".toByteArray(), 1, events)
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
             f.choose(mapOf("threads" to "alice"))
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
