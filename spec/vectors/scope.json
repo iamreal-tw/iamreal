@@ -74,6 +74,30 @@
       "scope_string": "iamreal-test:threads:0_________",
       "accepted": false,
       "reason": "a scope of one platform, from a draft before ADR-0017"
+    },
+    {
+      "proof_log": "production",
+      "scope_string": "iamreal:other-statement:0______",
+      "accepted": false,
+      "reason": "a scope string in the format that is not in the table: another range"
+    },
+    {
+      "proof_log": "test",
+      "scope_string": "iamreal-test:other-statement:0_",
+      "accepted": false,
+      "reason": "a scope string in the format that is not in the table: another range"
+    },
+    {
+      "proof_log": "test",
+      "scope_string": "iamreal:other-statement:0______",
+      "accepted": false,
+      "reason": "a scope string in the format that is not in the table: another range"
+    },
+    {
+      "proof_log": "production",
+      "scope_string": "iamreal-test:other-statement:0_",
+      "accepted": false,
+      "reason": "a scope string in the format that is not in the table: another range"
     }
   ],
   "faces": [
