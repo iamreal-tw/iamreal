@@ -15,7 +15,7 @@ name: android-flow-trial
 on:
   push:
     branches:
-      - ci/android-full-flow-runner
+      - ci/android-flow-image-late
 
 permissions:
   contents: read
@@ -42,11 +42,7 @@ jobs:
       matrix:
         run:
           - quiet
-          - busy-4
-          - busy-12
-          - app-waits
-          - app-late
-          - app-late-first
+          - image-late
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

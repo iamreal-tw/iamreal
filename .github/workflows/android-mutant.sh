@@ -9,6 +9,8 @@ case $1 in
     perl -0pi -e 's/(        val asked = kept\?\.cardImageVersion\n)(        val image = thread)/        Thread.sleep(600)\n$1$2/' $f ;;
   app-late-first) # 1.2 s more, the first time after the app was installed
     perl -0pi -e 's/(        val asked = kept\?\.cardImageVersion\n)(        val image = thread)/        if (!lateOnce) { lateOnce = true; Thread.sleep(1_200) }\n$1$2/; s/(    private var imageRead = false\n)/    private var lateOnce = false\n$1/' $f ;;
+  image-late) # 0.7 s more before the image only, with no request under way for it
+    perl -0pi -e 's/(        val image = thread\(name = "card image"\) \{\n)/$1            Thread.sleep(700)\n/' $f ;;
   *) exit 0 ;;
 esac
 git diff --exit-code -- $f && { echo "::error::nothing was changed"; exit 1; }
