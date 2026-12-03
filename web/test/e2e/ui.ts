@@ -43,9 +43,11 @@
 //    that is not sent; 確認卡片 pressed again while the card is confirmed;
 //    the preview of a profile (a new tab, nothing else); 複製連結; after the
 //    submission, your island proof with the server's list of faces: a face
-//    pressed is a preview, 看全部 and the page of faces, 用這一張 and
-//    下一步 choosing it once, the link shared with the new version, nothing
-//    sent when nothing is picked, and a permit that is over; then hang it
+//    pressed is the one chosen (several pressed in a row: the last), 看全部
+//    and the page of faces, 分享到 Threads and 下一步 pressed before it was
+//    sent, the link shared with the version of the face on the screen, a
+//    face not chosen, nothing sent when none is pressed, and a permit that
+//    is over; then hang it
 //    when an account is new or changed, and the card's page in the same
 //    tab, straight from step 5 when everything is withdrawn. The
 //    card's records fall on several days: the Worker's clock (its test
@@ -325,7 +327,8 @@ await page.send("Page.addScriptToEvaluateOnNewDocument", {
     window.open = function (url, name, features) {
       const othersOpen = opened.filter((w) => !w.closed).length;
       const w = open(url, name, features);
-      if (w) opened.push(w);
+      // The tab 分享到 Threads opens is the cardholder's to close: not one of the component's windows.
+      if (w && url !== "about:blank") opened.push(w);
       window.__iamrealWindowOpened(JSON.stringify({ url: String(url), name: String(name), features: String(features), opened: !!w, othersOpen }));
       return w;
     };
@@ -335,7 +338,7 @@ browser.on((m, p, s) => {
   if (m !== "Runtime.bindingCalled" || s !== page.sessionId || p.name !== "__iamrealWindowOpened") return;
   const r = JSON.parse(p.payload) as { url: string; name: string; features: string; opened: boolean; othersOpen: number };
   windowCalls.push({ url: r.url, name: r.name, features: r.features, opened: r.opened });
-  if (!r.opened) return;
+  if (!r.opened || r.url === "about:blank") return;
   windows.opened++;
   if (windows.names.has(r.name) || !/^iamreal-[0-9a-f]{32}$/.test(r.name)) windows.badNames.push(r.name);
   windows.names.add(r.name);
@@ -352,6 +355,11 @@ browser.on((m, p) => {
   if (m === "Target.targetCreated" && p.targetInfo.type === "page" && p.targetInfo.openerId === page.targetId && p.targetInfo.canAccessOpener === false) {
     previews.push({ targetId: p.targetInfo.targetId, canAccessOpener: p.targetInfo.canAccessOpener });
   }
+});
+/** The pages the tabs 分享到 Threads opened went to, once the server had the face on the screen: the address, and the Referer sent with it. */
+const sharedTo: { url: string; referer: string; sessionId: string }[] = [];
+browser.on((m, p, s) => {
+  if (m === "Network.requestWillBeSent" && s && p.request.url.startsWith("https://www.threads.com/intent/")) sharedTo.push({ url: p.request.url, referer: p.request.headers.Referer ?? p.request.headers.referer ?? "", sessionId: s });
 });
 // The page's clock: Date.now, which the engine reads (src/index.ts), runs
 // `AHEAD` and `day` days ahead, in every load of the page, set before its scripts run.
@@ -1265,12 +1273,15 @@ interface DoneExpected {
   unnumbered?: boolean;
   /** What to do on your island proof before 下一步: choosing a face (the checks of its own are in it). */
   faces?: () => Promise<void>;
-  /** The face the test picked and left for 下一步 to choose: one request then, and the card's page has it. */
+  /** The face the test pressed just before 下一步: one request in all, and the card's page has it. */
   chosenOnNext?: string;
 }
 
 /** The title of a card's page with no account (design/copy/proof-page.md, section 5). */
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
+
+/** The version of the link shared, and the day, of each card's last card proof. */
+const versions = new Map<string, { day: number; version: string }>();
 
 function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   if (!check(d !== null, `${o.label}: done ${message}`)) return;
@@ -1325,7 +1336,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
     const want = d!.pageFace === "" ? "" : `${faceNamed(d!.pageFace).name}\u3000${faceNamed(d!.pageFace).credit}`;
     check(y!.chooseRequests === 0 && d!.nextRequests === 0 && y!.drawn === d!.pageFace && y!.credit === want, `${o.label}: no face picked: the card's face as card-page gives it (${d!.pageFace || "the Worker's own"}), nothing sent to choose a face, not even by 下一步 (${y!.chooseRequests}, ${d!.nextRequests}, "${y!.drawn}", "${y!.credit}")`);
   }
-  if (o.chosenOnNext) check(d!.nextRequests === 1, `${o.label}: 下一步 chose the face picked, one request (${d!.nextRequests})`);
+  if (o.chosenOnNext) check(y!.chooseRequests + d!.nextRequests === 1, `${o.label}: the face pressed before 下一步 was chosen, one request (${y!.chooseRequests}, ${d!.nextRequests})`);
   else if (o.faces) check(d!.nextRequests === 0, `${o.label}: 下一步 sent nothing more (${d!.nextRequests})`);
   // The page's own small card, where the server has no image of it: what the card declares after the record.
   const card = o.single ? o.card.map(([, account]) => ["", account]) : o.card;
@@ -1338,6 +1349,10 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   // Threads). An answer that is not read (unnumbered) has none either.
   const version = o.unnumbered ? "" : d!.pageVersion;
   if (!o.unnumbered && (o.single || o.card.some(([name]) => name === THREADS_NAME))) check(version !== "", `${o.label}: the card's page has an image of its own, whose version the link shared carries`);
+  // The card's page says another day after a card proof of another day: so does the version, and the link shared is another.
+  const before = versions.get(sid);
+  if (before !== undefined && before.day < day && version !== "") check(before.version !== version, `${o.label}: ${day - before.day} days after the last card proof the link shared is another (${before.version}, ${version})`);
+  if (version !== "") versions.set(sid, { day, version });
   const link = `https://${SITE_DOMAIN}/${cardPath(sid)}${version === "" ? "" : `?v=${version}`}`;
   const shares = threads === undefined ? [] : [[fill(C.done.share, { platform: THREADS_NAME }), `https://www.threads.com/intent/post?text=${encodeURIComponent(`${sentence(threads)}\n${link}`)}`]];
   if (!o.chosenOnNext) check(JSON.stringify(y!.shares) === JSON.stringify(shares), `${o.label}: sharing to Threads on your island proof, the text${o.unnumbered ? " without a number" : " with the card's ordinal"}, its Threads account and the card's page ${JSON.stringify(y!.shares)}`);
@@ -1392,11 +1407,58 @@ async function pickFace(code: string, label: string): Promise<void> {
   check(f.credit === `${want.name}\u3000${want.credit}` && f.creditLink === want.creditUrl && JSON.stringify(f.pressed) === JSON.stringify([code]), `${label}: ${code} pressed: the card is its preview, its name and credit under it ${JSON.stringify(f)}`);
 }
 
+/** Waits until the server has `code`, and the page shares the link of its version. */
+async function chosenOnServer(sid: string, code: string, label: string): Promise<string> {
+  for (let i = 0; i < 300; i++) {
+    const now = await cardFaceNow(sid);
+    if (now.face === code && (await page.eval<string>(`document.querySelector('a[data-share]')?.href ?? ""`)).endsWith(encodeURIComponent(`?v=${now.version}`))) return now.version;
+    await sleep(100);
+  }
+  check(false, `${label}: the server has ${code}, and the link shared its version ${JSON.stringify(await cardFaceNow(sid))}`);
+  return "";
+}
+
+/** A face pressed, its preview not waited for. */
+const pressFace = (code: string) => page.click(`button[data-face="${code}"]`);
+
 /**
- * The first card proof's island proof: a face of the row is a preview only;
- * 看全部 opens the page of faces (the card at the top, the categories in the
- * server's order); a face there, 用這一張: chosen, once, back on your island
- * proof; then another, chosen again. What it shares then carries the new version.
+ * A face pressed and 分享到 Threads right after it, before the face was sent
+ * (#879): the tab opens at the click, and goes to Threads once the server has
+ * the face, with the link of its version. What that link says: its page's
+ * preview is the card with that face.
+ */
+async function shareFace(sid: string, code: string, label: string): Promise<string> {
+  const before = { shared: sharedTo.length, calls: windowCalls.length, chosen: await chooseRequests() };
+  await pressFace(code);
+  await page.click("a[data-share]");
+  for (let i = 0; i < 300 && sharedTo.length === before.shared; i++) await sleep(100);
+  if (!check(sharedTo.length === before.shared + 1, `${label}: ${code}, 分享到 Threads: a tab went to Threads`)) return "";
+  const { url, referer, sessionId } = sharedTo.at(-1)!;
+  check(JSON.stringify(windowCalls.slice(before.calls)) === JSON.stringify([{ url: "about:blank", name: "_blank", features: "undefined", opened: true }]), `${label}: the tab was opened in the click ${JSON.stringify(windowCalls.slice(before.calls))}`);
+  check(referer === "", `${label}: no Referer to Threads "${referer}"`);
+  check((await chooseRequests()) === before.chosen + 1, `${label}: ${code} was sent once (${(await chooseRequests()) - before.chosen})`);
+  const link = (new URL(url).searchParams.get("text") ?? "").split("\n")[1] ?? "";
+  const version = new URL(link).searchParams.get("v") ?? "";
+  // The link, read as Threads reads it.
+  const html = await (await worker.fetch(new URL(link).pathname + new URL(link).search)).text();
+  const image = /<meta property="og:image" content="https:\/\/[^/"]+([^"]+)">/.exec(html)?.[1] ?? "";
+  const preview = Buffer.from(await (await worker.fetch(image)).arrayBuffer());
+  const want = Buffer.from(await (await worker.fetch("/api/v1/face-preview", { method: "POST", body: JSON.stringify({ short_id: sid, face: code }) })).arrayBuffer());
+  check(image.endsWith(`?v=${version}`) && preview.length > 10_000 && preview.equals(want), `${label}: the link's preview is the card with ${code} (${image}, ${preview.length} bytes)`);
+  check((await faceShown()).pressed.join() === code, `${label}: the page shows ${code} still`);
+  const target = browser.sessions.get(sessionId)?.targetId;
+  if (target) await browser.send("Target.closeTarget", { targetId: target }).catch(() => undefined);
+  await page.send("Page.bringToFront");
+  return link;
+}
+
+/**
+ * The first card proof's island proof: a face of the row pressed is chosen,
+ * sent on its own; several pressed in a row, the last one only; 分享到 Threads
+ * right after a press, twice, with another link each time; a face that was
+ * not chosen. 看全部 opens the page of faces (the card at the top, the
+ * categories in the server's order); a face there, then 選好了 back to your
+ * island proof.
  */
 async function chooseFaces(): Promise<void> {
   const label = "choosing a face";
@@ -1405,9 +1467,31 @@ async function chooseFaces(): Promise<void> {
   // The short ID is in no address: the card's own link preview is not asked for (#736, 定了的, 25).
   const addressed = await page.eval<string[]>(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/p/"))`);
   check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
+  const sid = /\/p\/([0-9A-Z]{10})/.exec(new URL(y.shares[0]![1]).searchParams.get("text") ?? "")?.[1] ?? "";
   await pickFace("black-bear", `${label}, the row`);
   check(!(await yourCardNow()).ownCard, `${label}: a face pressed: the server's preview in place of the small card`);
-  check((await chooseRequests()) === 0, `${label}: a face pressed is a preview only, nothing sent`);
+  await chosenOnServer(sid, "black-bear", `${label}: nothing else pressed`);
+  check((await chooseRequests()) === 1, `${label}: a face pressed is chosen, one request (${await chooseRequests()})`);
+  // Several in a row: the one they stop at, once.
+  for (const code of ["glass-white", "black-bear", "glass-white"]) await pressFace(code);
+  await chosenOnServer(sid, "glass-white", `${label}: several in a row`);
+  check((await chooseRequests()) === 2, `${label}: several pressed in a row: only the last is sent (${await chooseRequests()})`);
+  // The page left right after a press: sent then, not once the presses stop (QUIET_MS).
+  for (const code of ["black-bear", "glass-white"]) {
+    const before = await chooseRequests();
+    await pressFace(code);
+    await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
+    const at = Date.now();
+    while ((await chooseRequests()) === before && Date.now() < at + 5_000) await sleep(20);
+    check(Date.now() - at < 1_000, `${label}: the page left right after ${code} was pressed: sent at once (${Date.now() - at} ms)`);
+    await chosenOnServer(sid, code, `${label}: the page left`);
+  }
+  // Shared, not posted, another face pressed, shared again (#879).
+  const first = await shareFace(sid, "black-bear", `${label}: sharing`);
+  const second = await shareFace(sid, "glass-white", `${label}: sharing again`);
+  check(first !== "" && second !== "" && first !== second, `${label}: the second link is another (${first}, ${second})`);
+  await faceNotChosen(sid, "glass-white", label);
+  const sent = await chooseRequests();
   await page.clickButton(C.faces.all);
   await waitStep("faces", `${label}: ${C.faces.all}`);
   await facesLoaded(page, `${label}: the page of faces`);
@@ -1428,8 +1512,9 @@ async function chooseFaces(): Promise<void> {
   check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
   check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
   check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
-  check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: 上一步 and 用這一張 ${JSON.stringify(page1.buttons)}`);
-  check((await faceShown()).face === "black-bear", `${label}: the page of faces shows the face picked`);
+  check(JSON.stringify(page1.buttons) === JSON.stringify([C.faces.back]), `${label}: one button, ${C.faces.back} ${JSON.stringify(page1.buttons)}`);
+  const onPage = await faceShown();
+  check(onPage.face === "glass-white" && onPage.pressed.join() === "glass-white", `${label}: the page of faces shows the card's face, marked ${JSON.stringify(onPage)}`);
   // The faces of a category in the server's order.
   const facesOf = (code: string): string => listed.categories.find((c) => c.code === code)!.faces.join();
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
@@ -1439,32 +1524,37 @@ async function chooseFaces(): Promise<void> {
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
   await pickFace("glass-night", `${label}, the page of faces`);
   await screenshot("first-6-faces");
-  check((await chooseRequests()) === 0, `${label}: still nothing sent`);
-  await page.clickButton(C.faces.use);
-  await waitStep("your-card", `${label}: ${C.faces.use}`);
+  // Back with it, sent or not yet: the card has it, sent once.
+  await page.clickButton(C.faces.back);
+  await waitStep("your-card", `${label}: ${C.faces.back}`);
   await facesLoaded(page, `${label}: your island proof again`);
-  check((await chooseRequests()) === 1 && (await faceShown()).face === "glass-night", `${label}: ${C.faces.use} chose it, one request; your island proof shows it`);
-  // Chosen again, with the same permit.
-  await page.clickButton(C.faces.all);
-  await waitStep("faces", `${label}: ${C.faces.all} again`);
-  await facesLoaded(page, `${label}: the page of faces again`);
-  await pickFace("glass-white", `${label}, again`);
-  await page.clickButton(C.faces.use);
-  await waitStep("your-card", `${label}: ${C.faces.use} again`);
-  await facesLoaded(page, `${label}: your island proof, chosen again`);
-  check((await chooseRequests()) === 2 && (await faceShown()).face === "glass-white", `${label}: chosen again, a second request`);
-  // 上一步 on the page of faces chooses nothing.
-  await page.clickButton(C.faces.all);
-  await waitStep("faces", `${label}: ${C.faces.all}, then 上一步`);
-  await facesLoaded(page, `${label}: the page of faces, 上一步`);
-  await page.clickButton(C.common.back);
-  await waitStep("your-card", `${label}: 上一步`);
-  check((await chooseRequests()) === 2, `${label}: 上一步 sent nothing`);
-  const share = await page.eval<string>(`document.querySelector('a[data-share]').getAttribute("href")`);
-  const text = new URL(share).searchParams.get("text") ?? "";
-  const sid = /\/p\/([0-9A-Z]{10})\?v=/.exec(text)?.[1] ?? "";
-  const now = await cardFaceNow(sid);
-  check(now.face === "glass-white" && text.endsWith(`?v=${now.version}`), `${label}: the card's page has the face chosen, and the link shared carries its new version ${JSON.stringify(now)} ${JSON.stringify(text)}`);
+  check((await faceShown()).face === "glass-night", `${label}: ${C.faces.back}: your island proof shows the face pressed there`);
+  await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.back}`);
+  check((await chooseRequests()) === sent + 1, `${label}: it was sent once (${(await chooseRequests()) - sent})`);
+}
+
+/** The server does not take the face (too many people), at 分享到 Threads: no tab goes to Threads, the code is on the screen, and the card is the one the server has. */
+async function faceNotChosen(sid: string, has: string, label: string): Promise<void> {
+  const before = { shared: sharedTo.length, calls: windowCalls.length };
+  const tabsOpen = async (): Promise<number> => ((await browser.send("Target.getTargets")).targetInfos as { type: string }[]).filter((t) => t.type === "page").length;
+  const open = await tabsOpen();
+  const undo = await intercept("*/api/v1/card-face", (p) =>
+    page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "busy" })).toString("base64") }),
+  );
+  try {
+    await pressFace(ROW.find((code) => code !== has)!);
+    await page.click("a[data-share]");
+    const said = await page.waitFor<string>(`document.querySelector('[data-step="your-card"] [data-message]')?.innerText || null`, `${label}: not chosen: the code`, 10_000).catch(() => "");
+    check(said === "busy", `${label}: not chosen: the code on the screen "${said}"`);
+    await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === ${JSON.stringify(has)} || null`, `${label}: not chosen: the card as it is`, 10_000);
+    const f = await faceShown();
+    check(f.pressed.join() === has && (await cardFaceNow(sid)).face === has, `${label}: not chosen: the card is the one the server has ${JSON.stringify(f)}`);
+    check(await page.eval<boolean>(`(() => { const r = document.querySelector('[data-message]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), `${label}: not chosen: the code is in view`);
+    for (let i = 0; i < 50 && (await tabsOpen()) > open; i++) await sleep(100);
+    check(windowCalls.length === before.calls + 1 && (await tabsOpen()) === open && sharedTo.length === before.shared, `${label}: not chosen: the tab opened was closed, and went nowhere`);
+  } finally {
+    await undo();
+  }
 }
 
 /** On step 7: 複製連結, the links, the QR code; and the page itself, still the card proof page. */
@@ -1484,10 +1574,10 @@ async function hangActions(): Promise<void> {
   check(await page.eval<boolean>(`!!document.querySelector('[data-qr] svg path.qr-dark')?.getAttribute("d")`), "step 7: the QR code is an SVG drawn on the page");
 }
 
-/** A face of the row picked and left: 下一步 chooses it (DoneExpected.chosenOnNext). */
+/** A face of the row pressed right before 下一步, which waits for it (DoneExpected.chosenOnNext). */
 async function pickForNext(): Promise<void> {
   // One of the row (ROW), not the card's face now.
-  await pickFace("black-bear", "a face picked for 下一步");
+  await pickFace("black-bear", "a face pressed before 下一步");
 }
 
 /** The permit is over (the server says permit_expired): faces.expired, the card as it is; 下一步 again goes on. */
@@ -1499,7 +1589,7 @@ async function permitExpired(): Promise<void> {
     await page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 400, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "permit_expired" })).toString("base64") });
   });
   try {
-    await pickFace("black-bear", label);
+    await pressFace("black-bear");
     await page.clickButton(C.common.next);
     await page.waitFor(`document.querySelector('[data-step="your-card"] [data-message]')?.innerText || null`, `${label}: the sentence`, 10_000);
     check((await messageText()) === C.faces.expired, `${label}: "${await messageText()}"`);
@@ -3188,7 +3278,11 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   const previewSessions = new Set([...browser.sessions.entries()].filter(([, s]) => previews.some((p) => p.targetId === s.targetId)).map(([id]) => id));
   // Nor is the card's page, a visitor's page the tab goes to when a card proof is done, with Threads' own page in its frame.
   const ofCardPage = (r: { documentUrl: string }): boolean => r.documentUrl.startsWith(`${PAGE_ORIGIN}/p/`) || /^https:\/\/www\.threads\.com\/@[a-z0-9._]+\/embed\/$/.test(r.documentUrl);
-  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !ofCardPage(r));
+  // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
+  const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
+  const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
+  check(shareRequests.length === sharedTo.length && sharedTo.length === 2, `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
+  const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).
     if (r.url.startsWith("about:") || (r.url.startsWith("data:") && r.targetType === "iframe")) return false;
@@ -3218,8 +3312,8 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
     `one preview tab, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
   );
   check(
-    windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
-    `every window.open of the page: the component's window, or the preview (${windowCalls.length} calls)`,
+    windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || c.url === "about:blank" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
+    `every window.open of the page: the component's window, the preview, or the tab to share from (${windowCalls.length} calls)`,
   );
   const workers = browser.requests.filter((r) => r.targetType === "worker").length;
   check(workers > 0, `the requests of the workers were seen too (${workers})`);

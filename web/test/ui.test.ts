@@ -30,7 +30,6 @@ import {
   daysBetween,
   doneView,
   editListView,
-  faceChoice,
   faceFailure,
   facesExpired,
   firstNotDone,
@@ -875,17 +874,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
 });
 
 describe("choosing a face after the submission (card-proof.md, your island proof and the faces)", () => {
-  test("nothing picked, or the face the card has: nothing is sent", () => {
-    assert.equal(faceChoice(null, null, "p"), "keep");
-    assert.equal(faceChoice(null, "black-bear", "p"), "keep");
-    assert.equal(faceChoice("black-bear", "black-bear", "p"), "keep");
-    assert.equal(faceChoice("black-bear", "black-bear", null), "keep");
-  });
-
-  test("another face picked: sent with the permit; with none left, faces.expired", () => {
-    assert.equal(faceChoice("black-bear", null, "p"), "send");
-    assert.equal(faceChoice("black-bear", "glass-white", "p"), "send");
-    assert.equal(faceChoice("black-bear", "glass-white", null), "expired");
+  test("the permit is over, or there was none: faces.expired", () => {
     assert.deepEqual(facesExpired(), { template: "要換卡面，請再用自然人憑證簽署一次。", values: {} });
   });
 
