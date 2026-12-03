@@ -623,7 +623,7 @@ describe("what a card proof needs", () => {
     const [unreachable] = s.componentUnreachable.split("。");
     const [noReader, checkReader] = s.noReader.split("。");
     const [popupHeading, popupBody] = [s.popupBlocked.slice(0, s.popupBlocked.indexOf("。")), s.popupBlocked.slice(s.popupBlocked.indexOf("。") + 1)];
-    for (const shared of [`過卡時說「${unreachable}」`, `按「${s.readAgain}」`, `過卡時說「${noReader}」`, `${checkReader}。`, `${popupHeading}\n${popupBody}`, s.pinIncorrect.slice(s.pinIncorrect.indexOf("。") + 1)]) {
+    for (const shared of [`畫面寫「${unreachable}」`, `按「${s.readAgain}」`, `畫面寫「${noReader}」`, `${checkReader}。`, `${popupHeading}\n${popupBody}`, s.pinIncorrect.slice(s.pinIncorrect.indexOf("。") + 1)]) {
       assert.ok(situations.includes(shared), `prepare.md section 4 says ${JSON.stringify(shared)}`);
     }
   });
