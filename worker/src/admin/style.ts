@@ -162,36 +162,43 @@ main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter
 .filters > strong { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .count { color: var(--mute); font-size: var(--tool-size-small); }
 
-ol.rows {
-  list-style: none;
-  margin: 8px 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  grid-template-columns: fit-content(22em) minmax(0, 1fr) max-content max-content;
-}
-ol.rows > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; border-bottom: 1px solid var(--line); }
+/* What was just marked. */
+.said { margin: 8px 0; padding: 6px 12px; border-radius: var(--radius); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
+/* The button for what is ticked stays in sight while the rows scroll under it. */
+#ticked { position: sticky; top: 0; z-index: 1; padding: 6px 0; background: var(--bg); }
+
+/* A row: the box, the state, the opening of the text with the facts under it, and the buttons that mark it. */
+ol.rows { list-style: none; margin: 8px 0; padding: 0; border-top: 1px solid var(--line); }
+ol.rows > li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+ol.rows > li:hover { background: var(--soft); }
+.tick { display: flex; flex: none; align-items: center; justify-content: center; width: var(--tool-control); min-height: var(--tool-control); cursor: pointer; }
 .row {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  column-gap: 16px;
+  flex: 1;
+  grid-template-columns: 5em minmax(0, 1fr);
+  column-gap: 8px;
   align-items: baseline;
+  min-width: 0;
   padding: 6px 4px;
   color: var(--text);
   text-decoration: none;
 }
-.row:hover { background: var(--soft); color: var(--ink); }
-.row > .sep { display: none; }
-.row > .when { grid-column: 3; grid-row: 1; color: var(--mute); font-size: var(--tool-size-small); white-space: nowrap; }
-.row > .marks { grid-column: 1; grid-row: 1; }
-.row > .until { grid-column: 4; grid-row: 1; color: var(--mute); font-size: var(--tool-size-small); white-space: nowrap; text-align: right; }
-.row > .opening { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.row:hover { color: var(--ink); }
+.row > .state { justify-self: start; }
+.row > .opening { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; color: var(--ink); }
+.row > .facts { grid-column: 2; color: var(--mute); font-size: var(--tool-size-small); }
 .row > .gone { color: var(--mute); }
+.mark { display: flex; flex: none; gap: 4px; }
+.mark button, #ticked button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
+.mark button:hover, #ticked button:hover { background: var(--line); border-color: var(--ink); }
+.mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
 /* One feedback: what it holds on the left, what to do with it on the right. */
-.back { display: inline-flex; align-items: center; min-height: var(--tool-control); }
+.back, .step { display: inline-flex; align-items: center; min-height: var(--tool-control); }
+.steps { display: flex; flex-wrap: wrap; gap: 0 16px; }
+/* The feedback's name, all of it selected by one click, with no script. */
+.name { padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); color: var(--ink); cursor: text; -webkit-user-select: all; user-select: all; }
 .head { margin-bottom: 16px; }
 .head .marks { color: var(--text); }
 .due { color: var(--mute); font-size: var(--tool-size-small); }
@@ -280,25 +287,21 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  ol.rows { display: block; }
-  ol.rows > li { display: block; }
-  .row {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-areas: "marks until" "opening opening" "when when";
-    row-gap: 2px;
-    padding: 8px 2px;
-  }
-  .row > .marks { grid-area: marks; }
-  .row > .until { grid-area: until; }
-  .row > .opening { grid-area: opening; }
-  .row > .when { grid-area: when; }
+  /* The buttons of a row are under it, as wide as it is. */
+  ol.rows > li { flex-wrap: wrap; align-items: flex-start; padding-bottom: 8px; }
+  .tick { width: var(--min-target); min-height: var(--min-target); }
+  /* The state takes no more than its own width, and the facts the whole row's. */
+  .row { flex-basis: calc(100% - var(--min-target) - 4px); grid-template-columns: max-content minmax(0, 1fr); padding-top: 10px; }
+  .row > .facts { grid-column: 1 / -1; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .mark { flex: 1 0 100%; }
   .one { grid-template-columns: minmax(0, 1fr); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .next, button { min-height: var(--min-target); }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, button { min-height: var(--min-target); }
   input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
   button { width: 100%; }
+  .mark button { flex: 1; width: auto; }
 }
 `;

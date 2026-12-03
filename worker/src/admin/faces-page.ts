@@ -19,15 +19,13 @@ import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
 import { type Frame, layout } from "./frame.ts";
+import { taiwanTimeWithZone } from "./time.ts";
 
 /** What each licence is called. */
 const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
-
-/** `2026-12-02T03:04:05Z` as `2026-12-02 03:04 UTC`. */
-const shortTime = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
@@ -94,7 +92,7 @@ function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Ht
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${isDefault ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
-<p class="due">${shortTime(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${shortTime(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
+<p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 <form class="delete" method="post" action="/admin/faces/${face.code}/${listed ? "unlist" : "relist"}"><p><button type="submit">${listed ? "下架" : "重新上架"}</button></p></form>
 </div>
 </li>`;
