@@ -4,7 +4,7 @@
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
-import { type Random, fromTheSystem, generated, isAuthor } from "./generated-id.ts";
+import { type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
 import { isFaceId } from "iamreal-protocol/like-scope.ts";
 import type { PngRefusal } from "./png-read.ts";
 
@@ -100,7 +100,7 @@ export const isFaceCode = (code: unknown): code is string => typeof code === "st
 
 /**
  * A series' code (#919): `s-` and 8 lowercase letters or digits, which the
- * server makes when the series is made. A series is one author's faces in
+ * server makes when the series is made. A series is one designer's faces in
  * one manner; a face is in one series or in none, and that never changes.
  * A series has a name, which may be written again.
  */
@@ -112,7 +112,7 @@ export const SERIES_NAME_MOST = 40;
 /** A series: whose it is, and its name now. */
 export interface Series {
   readonly code: string;
-  readonly author: string;
+  readonly designer: string;
   readonly name: string;
 }
 
@@ -141,7 +141,7 @@ export const CATEGORY_NAME_MOST = 20;
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
 
-/** Which licence a face's picture is under: the repository's, or the terms for its author (design/face-terms.md, #748). */
+/** Which licence a face's picture is under: the repository's, or the terms for its designer (design/face-terms.md, #748). */
 export const LICENCES = ["repository", "face-terms"] as const;
 export type Licence = (typeof LICENCES)[number];
 
@@ -167,16 +167,16 @@ export interface FaceFields {
   readonly licence: Licence;
   /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
   readonly political: boolean;
-  /** Who made it (`isAuthor`). */
-  readonly author: string;
-  /** The series it is in, a series of its author's, or null for none. */
+  /** Who made it (`isDesigner`). */
+  readonly designer: string;
+  /** The series it is in, a series of its designer's, or null for none. */
   readonly series: string | null;
 }
 
 /** A face of the list. */
-export interface Face extends Omit<FaceFields, "author"> {
-  /** Who made it; null only for a face listed before authors were written down (#919). */
-  readonly author: string | null;
+export interface Face extends Omit<FaceFields, "designer"> {
+  /** Who made it; null only for a face listed before designers were written down (#919). */
+  readonly designer: string | null;
   /** The SHA-256 of its picture as it was uploaded, in lowercase hex. */
   readonly sha256: string;
   /** When it was last listed (UTC, to the second). */
@@ -212,18 +212,18 @@ export interface FacesNow {
  * Why a face is not listed. Of the fields: `code` (not a face ID, or one
  * that is kept), `code_taken` (a face of the list has it, listed or
  * unlisted), `name`, `credit`, `credit_url`, `ink`, `shade`,
- * `licence`, `political`, `author`, `series` (not a series, or one of
- * another author), `categories` (none, or one that is not there). Of
+ * `licence`, `political`, `designer`, `series` (not a series, or one of
+ * another designer), `categories` (none, or one that is not there). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "author" | "series" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
+export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "designer" | "series" | "categories" | "too_large" | PngRefusal | "contrast" | "not_written";
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
 
 /** What making a series, or naming one again, came to: the series as it is now, or why not (`unknown`: no series of that code). */
-export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "author" | "name" | "unknown" | "not_written" };
+export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "designer" | "name" | "unknown" | "not_written" };
 
 /** What unlisting or listing again came to: done, `unknown` code, `unchanged` (it was that way already), `not_written` (the line was not, and nothing changed). */
 export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
@@ -231,7 +231,7 @@ export type Relisting = "done" | "unknown" | "unchanged" | "not_written";
 /** What changing a setting came to: done, or what is wrong with it. */
 export type Setting = "done" | "code" | "name" | "unknown_face" | "unknown_category" | "face_without_category";
 
-/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence, no word on whether it is political or no author is not listed. */
+/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence, no word on whether it is political or no designer is not listed. */
 export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isFaceCode(fields.code)) return "code";
   if (!isWords(fields.name, NAME_MOST)) return "name";
@@ -241,7 +241,7 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
   if (typeof fields.shade !== "boolean") return "shade";
   if (!LICENCES.includes(fields.licence as Licence)) return "licence";
   if (typeof fields.political !== "boolean") return "political";
-  if (!isAuthor(fields.author)) return "author";
+  if (!isDesigner(fields.designer)) return "designer";
   if (fields.series !== null && !isSeriesCode(fields.series)) return "series";
   return null;
 }
@@ -259,15 +259,15 @@ export function isCreditUrl(v: unknown): v is string {
 
 /**
  * A line of the public file: a listing with the face's public fields, an
- * unlisting, or a series' name. A listing written before authors were
- * (#919) has neither `author` nor `series`.
+ * unlisting, or a series' name. A listing written before designers were
+ * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean; author?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean; designer?: string; series?: string | null }
   | { time: string; action: "unlist"; code: string }
-  | { time: string; action: "series"; code: string; author: string; name: string };
+  | { time: string; action: "series"; code: string; designer: string; name: string };
 
-/** The line that lists `f`. A face with no author is listed again as it was first: with neither key. */
+/** The line that lists `f`. A face with no designer is listed again as it was first: with neither key. */
 export const listLine = (time: string, f: Face): FaceLine => ({
   time,
   action: "list",
@@ -280,12 +280,12 @@ export const listLine = (time: string, f: Face): FaceLine => ({
   sha256: f.sha256,
   licence: f.licence,
   political: f.political,
-  ...(f.author === null ? {} : { author: f.author, series: f.series }),
+  ...(f.designer === null ? {} : { designer: f.designer, series: f.series }),
 });
 
 /** Whether two faces are one: every field but when they were listed and unlisted. */
 export function sameFace(a: Face, b: Face): boolean {
-  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.political, f.author, f.series, f.sha256];
+  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.political, f.designer, f.series, f.sha256];
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
 }
 
@@ -305,7 +305,7 @@ const linesOf = (text: string): [number, AnyLine][] =>
  * it, at the line's time (the later, of two in a row). A `list` of a code that was listed before gives
  * the same fields again: a face is never changed, so one whose fields
  * differ is an error, as is an `unlist` of a code never listed. A `list`
- * with no `author` is of a face listed before authors were written down:
+ * with no `designer` is of a face listed before designers were written down:
  * it has none, and no series. A line of another action is not about the
  * faces and is passed over. By code.
  */
@@ -321,7 +321,7 @@ export function facesOfLines(text: string): Face[] {
     } else if (line.action === "list") {
       const l = line as Extract<FaceLine, { action: "list" }>;
       const before = faces.get(l.code);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade: l.shade, licence: l.licence, political: l.political, author: l.author ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade: l.shade, licence: l.licence, political: l.political, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
       faces.set(l.code, face);
     }
@@ -331,8 +331,8 @@ export function facesOfLines(text: string): Face[] {
 
 /**
  * The series the public file comes to: a `series` line makes the series of
- * that code, its author's, with that name, or gives a series that is there
- * its name again. A series never goes to another author: a line that says
+ * that code, its designer's, with that name, or gives a series that is there
+ * its name again. A series never goes to another designer: a line that says
  * so is an error. By code.
  */
 export function seriesOfLines(text: string): Series[] {
@@ -341,8 +341,8 @@ export function seriesOfLines(text: string): Series[] {
     if (line.action !== "series") continue;
     const l = line as Extract<FaceLine, { action: "series" }>;
     const before = series.get(l.code);
-    if (before !== undefined && before.author !== l.author) throw new Error(`faces: line ${n} gives a series to another author`);
-    series.set(l.code, { code: l.code, author: l.author, name: l.name });
+    if (before !== undefined && before.designer !== l.designer) throw new Error(`faces: line ${n} gives a series to another designer`);
+    series.set(l.code, { code: l.code, designer: l.designer, name: l.name });
   }
   return [...series.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
 }

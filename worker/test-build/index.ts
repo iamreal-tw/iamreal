@@ -239,9 +239,9 @@ export class Faces extends DeployedFaces {
     this.#failWrites = fails;
   }
 
-  /** Makes the table of faces what an object made before authors were written down (#919) has, then does what the object does to it when it starts. */
-  testBeforeAuthors(): void {
-    for (const column of ["author", "series"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
+  /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
+  testBeforeDesigners(): void {
+    for (const column of ["designer", "series"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
     this.addColumns();
   }
 }
@@ -938,14 +938,14 @@ export default {
       if (set.row !== undefined) return json(await faces.setRow(set.row));
       return json(await faces.setDefault(set.default ?? null));
     }
-    if (route === "POST /__test/faces/before-authors") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeAuthors();
+    if (route === "POST /__test/faces/before-designers") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/series") {
       // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.
-      const { code, author, name } = (await request.json()) as { code?: string; author?: string; name: string };
-      return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(author ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
+      const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
+      return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
     }
     if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
       const code = await request.text();

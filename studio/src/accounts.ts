@@ -4,8 +4,8 @@
 //
 // - `accounts`: an email, the name works are signed with, the link the
 //   designer gave, the state (pending, approved), when it was made,
-//   whether a mail has told the maintainers of it (`told`), and its author
-//   number (`author`; #919): what the public list of faces says of who made
+//   whether a mail has told the maintainers of it (`told`), and its designer
+//   number (`designer`; #919): what the public list of faces says of who made
 //   a face of this account's, in place of anything of the account. It is
 //   made at random when the account is (worker/src/generated-id.ts), never
 //   from the email, and no two accounts have the same. It is deleted with
@@ -45,7 +45,7 @@
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
-import { generatedAuthor } from "../../worker/src/generated-id.ts";
+import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import { PENDING_DAYS } from "./account-times.ts";
 import type { Account, AccountState, Listed, Listing, NewSignups, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
@@ -130,19 +130,19 @@ export class Accounts extends DurableObject<Env> {
     this.numberAccounts();
   }
 
-  /** An object made before author numbers (#919) has accounts without one: each gets its own. Public for the test build's door to it. */
+  /** An object made before designer numbers (#919) has accounts without one: each gets its own. Public for the test build's door to it. */
   numberAccounts(): void {
     const sql = this.ctx.storage.sql;
-    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'author'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN author TEXT");
-    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_author ON accounts (author)");
-    for (const { email } of sql.exec<{ email: string }>("SELECT email FROM accounts WHERE author IS NULL").toArray()) sql.exec("UPDATE accounts SET author = ? WHERE email = ?", this.#newAuthor(), email);
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'designer'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN designer TEXT");
+    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_designer ON accounts (designer)");
+    for (const { email } of sql.exec<{ email: string }>("SELECT email FROM accounts WHERE designer IS NULL").toArray()) sql.exec("UPDATE accounts SET designer = ? WHERE email = ?", this.#newDesigner(), email);
   }
 
-  /** An author number no account has now. One that an account deleted since had is not known here any more; that the 36^8 of them give it again is not looked for. */
-  #newAuthor(): string {
+  /** A designer number no account has now. One that an account deleted since had is not known here any more; that the 36^8 of them give it again is not looked for. */
+  #newDesigner(): string {
     for (;;) {
-      const author = generatedAuthor();
-      if (this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE author = ?", author).toArray().length === 0) return author;
+      const designer = generatedDesigner();
+      if (this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE designer = ?", designer).toArray().length === 0) return designer;
     }
   }
 
@@ -205,8 +205,8 @@ export class Accounts extends DurableObject<Env> {
    * deleted too: it logs in once. With it an email that has no account gets
    * one, pending, of what its sign-up form said, if the page the code was
    * typed on came of that same form (`signup`: what the page carried, or
-   * null from the login form's page). The new account gets its author
-   * number then (`#newAuthor`). An email that was disabled has no
+   * null from the login form's page). The new account gets its designer
+   * number then (`#newDesigner`). An email that was disabled has no
    * code to try (`askCode`, `disable`).
    */
   async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
@@ -231,7 +231,7 @@ export class Accounts extends DurableObject<Env> {
       // code: so the one who types the code is the one who filled in that form, not someone who came by the login
       // form and was mailed the code of a sign-up another sent with this email.
       if (row.name === null || row.link === null || signup === null || signup.name !== row.name || signup.link !== row.link) return null;
-      sql.exec("INSERT INTO accounts (email, name, link, state, created, told, author) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newAuthor());
+      sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newDesigner());
     }
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
     return token;
@@ -258,7 +258,7 @@ export class Accounts extends DurableObject<Env> {
   async listed(time: number): Promise<Listing> {
     const sql = this.ctx.storage.sql;
     this.#sweep(time);
-    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number; author: string }>(`SELECT email, name, link, created, author FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
+    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number; designer: string }>(`SELECT email, name, link, created, designer FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
     return { pending: of("pending", "created, email"), approved: of("approved", "email"), disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
   }
 
@@ -283,7 +283,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /**
-   * Disables the account of `email`: it is deleted, its author number with
+   * Disables the account of `email`: it is deleted, its designer number with
    * it, with its sessions and its code, and the email's hash is kept with `time`, so that it logs in
    * no more and signs up no more (`askCode`). Whether it did: not for an
    * email with no account.

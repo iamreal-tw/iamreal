@@ -210,8 +210,8 @@ export interface TestWorker {
     setDefault(code: string | null): Promise<Setting>;
     unlist(code: string): Promise<Relisting>;
     relist(code: string): Promise<Relisting>;
-    /** Makes a series of `author`'s (src/faces.ts, `makeSeries`). */
-    makeSeries(author: string, name: string): Promise<SeriesMade>;
+    /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
+    makeSeries(designer: string, name: string): Promise<SeriesMade>;
     /** Names the series `code` again (`nameSeries`). */
     nameSeries(code: string, name: string): Promise<SeriesMade>;
     /** From now on the card of this scoped ID chose this face, or with null none: what #725 is to let a card holder do. */
@@ -220,8 +220,8 @@ export interface TestWorker {
     overload(overloaded: boolean): Promise<void>;
     /** From now on every write of the object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. */
     failWrites(fails: false | "before" | "after"): Promise<void>;
-    /** Makes the table of faces what an object made before authors were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
-    beforeAuthors(): Promise<void>;
+    /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
+    beforeDesigners(): Promise<void>;
   };
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
@@ -935,7 +935,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         setDefault: (code) => setting({ default: code }),
         unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
         relist: (code) => door<Relisting>("/relist", { method: "POST", body: code }),
-        makeSeries: (author, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ author, name }) }),
+        makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
         nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {
           const res = await send("/__test/faces/chosen", { method: "PUT", body: JSON.stringify({ scoped_id: scopedId, face: code }) });
@@ -949,9 +949,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
           const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
           if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
         },
-        async beforeAuthors() {
-          const res = await send("/__test/faces/before-authors", { method: "POST" });
-          if (res.status !== 204) throw new Error(`the faces before authors: HTTP ${res.status}`);
+        async beforeDesigners() {
+          const res = await send("/__test/faces/before-designers", { method: "POST" });
+          if (res.status !== 204) throw new Error(`the faces before designers: HTTP ${res.status}`);
         },
       };
     })(),

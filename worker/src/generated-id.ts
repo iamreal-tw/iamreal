@@ -1,6 +1,6 @@
 // The codes that are made at random and written in the public list of faces
 // (face-list.ts): a face's code when the maintainer gave none (`d-`), a
-// series' code (`s-`) and the public number of a designer's account (`a-`,
+// series' code (`s-`) and the public number of a designer's account (`ds-`,
 // #919). Each is its prefix and 8 lowercase letters or digits.
 //
 // Nothing here touches a binding: the designers' back end is another Worker
@@ -30,16 +30,17 @@ export function generated(prefix: string, random: Random): string {
 }
 
 /**
- * Who made a face (#919), as the list and its public file say it:
- * OFFICIAL_AUTHOR for the faces that are this project's own, or the public
+ * Who made a face (#919), as the list and its public file say it
+ * (`designer`): OFFICIAL for the faces that are this project's own, which
+ * no designer made (the pages write 島民證明提供), or the designer number: the public
  * number of a designer's account, which the designers' back end makes when
- * the account is made (`generatedAuthor`): `a-` and 8 lowercase letters or
+ * the account is made (`generatedDesigner`): `ds-` and 8 lowercase letters or
  * digits, picked at random. Not made from the account's email, and not a
  * count: nothing of the account can be worked out from it, nor how many
  * accounts there are. Every face of one account has the same one, whatever
  * its credit says.
  */
-export const OFFICIAL_AUTHOR = "official";
-const AUTHOR = /^a-[a-z0-9]{8}$/;
-export const isAuthor = (v: unknown): v is string => v === OFFICIAL_AUTHOR || (typeof v === "string" && AUTHOR.test(v));
-export const generatedAuthor = (random: Random = fromTheSystem): string => generated("a-", random);
+export const OFFICIAL = "official";
+const DESIGNER = /^ds-[a-z0-9]{8}$/;
+export const isDesigner = (v: unknown): v is string => v === OFFICIAL || (typeof v === "string" && DESIGNER.test(v));
+export const generatedDesigner = (random: Random = fromTheSystem): string => generated("ds-", random);

@@ -30,7 +30,7 @@ export interface Listed {
   readonly name: string;
   readonly link: string;
   readonly created: number;
-  readonly author: string;
+  readonly designer: string;
 }
 
 /** What the review pages list: the accounts that wait, the oldest first; the approved ones, by email; and how many emails are disabled, of which nothing but a hash is kept. */

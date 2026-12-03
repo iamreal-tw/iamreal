@@ -157,7 +157,7 @@ async function readyFaces(route: string): Promise<void> {
   let now = await worker.faces.now();
   if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
   if (!now.faces.some((f) => f.code === FACE)) {
-    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
     assert.ok(listing.listed, JSON.stringify(listing));
     now = await worker.faces.now();
   }
@@ -274,7 +274,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   }
 
   test("a maintainer's JWT in a cookie only, not in Cf-Access-Jwt-Assertion: 403", async () => {
-    const res = await ask("/admin/", { jwt: null, headers: { Cookie: `CF_Authorization=${await maintainer()}` } });
+    const res = await ask("/admin/", { jwt: null, headers: { Cookie: `CF_Designerization=${await maintainer()}` } });
     assert.equal(res.status, 403);
   });
 });
@@ -715,13 +715,13 @@ describe("the page of faces", () => {
     const page = await facePage();
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
-    assert.ok(page.includes("給作者的條款") && page.includes("政治類"));
+    assert.ok(page.includes("給設計師的條款") && page.includes("政治類"));
     assert.ok(page.includes("白色的字 · 加漸層") && page.includes("字後面的漸層（只有白色字的卡面會加）"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes" }, (await picturesOf()).light)).status, 303);
     assert.ok((await facePage()).includes("墨色的字 · 不加漸層"));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, author: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
@@ -803,23 +803,23 @@ describe("the page of faces", () => {
     }
   });
 
-  test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another author's takes no official face", async () => {
+  test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another designer's takes no official face", async () => {
     const made = await post("/admin/face-settings/series", "code=&name=%E6%B5%B7%E6%A3%A0%E8%8A%B1%E7%8E%BB%E7%92%83");
     assert.deepEqual([made.status, made.headers.get("location")], [303, "/admin/faces"], await made.clone().text());
     const glass = (await worker.faces.now()).series.find((s) => s.name === "海棠花玻璃")!;
     assert.match(glass.code, /^s-[a-z0-9]{8}$/);
-    assert.equal(glass.author, "official");
+    assert.equal(glass.designer, "official");
     assert.ok((await facePage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
     assert.equal((await list({ code: "in-series", series: glass.code })).status, 303);
     assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
     assert.equal((await post("/admin/face-settings/series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`)).status, 303);
     const page = await facePage();
-    assert.ok(page.includes("官方 · 系列「玻璃」") && page.includes(`<code>${glass.code}</code> · 官方 · 1 張`), page.slice(page.indexOf("<main>")));
+    assert.ok(page.includes("島民證明提供 · 系列「玻璃」") && page.includes(`<code>${glass.code}</code> · 島民證明提供 · 1 張`), page.slice(page.indexOf("<main>")));
     assert.deepEqual(seriesOfLines(await listFile()), (await worker.faces.now()).series);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
 
     // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
-    const hers = await worker.faces.makeSeries("a-7k2q9fm4", "她的系列");
+    const hers = await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列");
     assert.ok(hers.made);
     assert.ok(!(await facePage()).includes(`<option value="${hers.series.code}">`));
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
@@ -827,8 +827,8 @@ describe("the page of faces", () => {
       assert.ok(res.status === status && told.includes("沒有存下") && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
-    await refused(await list({ code: "not-hers", series: hers.series.code }), 400, "沒有這個系列，或它是別的作者的系列。");
-    await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它是別的作者的系列。");
+    await refused(await list({ code: "not-hers", series: hers.series.code }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
+    await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
     await refused(await post("/admin/face-settings/series", "code=&name="), 400, "系列的名稱要填");
     await refused(await post("/admin/face-settings/series", "code=s-nonesuch&name=x"), 404, "沒有這個系列。");
     assert.deepEqual([await worker.faces.now(), await listFile()], [before, lines]);

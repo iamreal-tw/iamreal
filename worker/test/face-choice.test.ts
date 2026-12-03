@@ -25,7 +25,7 @@ before(async () => {
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const dark = await darkPicture();
   darkSha = sha256(dark);
-  const fields = (code: string, ink: "light" | "dark") => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false, author: "official", series: null });
+  const fields = (code: string, ink: "light" | "dark") => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false, designer: "official", series: null });
   assert.equal((await worker.faces.list(fields("black-bear", "light"), ["animals"], dark)).listed, true);
   assert.equal((await worker.faces.list(fields("sika-deer", "dark"), ["animals"], await lightPicture())).listed, true);
 });

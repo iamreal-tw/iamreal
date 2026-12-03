@@ -67,8 +67,8 @@ export interface TestStudio {
   /** Runs the accounts' object's sweep at the clock's time, as its daily alarm does. */
   sweep(): Promise<void>;
   stored(): Promise<Stored>;
-  /** Makes the accounts what an object made before author numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
-  beforeAuthors(): Promise<void>;
+  /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
+  beforeDesigners(): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -133,8 +133,8 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
       await door("sweep", { method: "POST" }, 204);
     },
     stored: async () => (await (await door("stored", {}, 200)).json()) as Stored,
-    async beforeAuthors() {
-      await door("before-authors", { method: "POST" }, 204);
+    async beforeDesigners() {
+      await door("before-designers", { method: "POST" }, 204);
     },
     async empty() {
       await door("empty", { method: "POST" }, 204);

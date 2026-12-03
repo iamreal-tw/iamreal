@@ -19,8 +19,8 @@
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
 //   tests of what is stored; `POST /__test/empty` deletes them all;
-//   `POST /__test/before-authors` makes the accounts what they were in an
-//   object made before author numbers (#919), then does what the object
+//   `POST /__test/before-designers` makes the accounts what they were in an
+//   object made before designer numbers (#919), then does what the object
 //   does to those when it starts.
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, accountsOf } from "../src/accounts.ts";
@@ -46,9 +46,9 @@ export class Accounts extends DeployedAccounts {
     return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray()]));
   }
 
-  beforeAuthors(): void {
-    this.ctx.storage.sql.exec("DROP INDEX accounts_author");
-    this.ctx.storage.sql.exec("ALTER TABLE accounts DROP COLUMN author");
+  beforeDesigners(): void {
+    this.ctx.storage.sql.exec("DROP INDEX accounts_designer");
+    this.ctx.storage.sql.exec("ALTER TABLE accounts DROP COLUMN designer");
     this.numberAccounts();
   }
 
@@ -96,8 +96,8 @@ export default {
         return done();
       }
       if (route === "GET /__test/stored") return Response.json(await accounts.stored());
-      if (route === "POST /__test/before-authors") {
-        await accounts.beforeAuthors();
+      if (route === "POST /__test/before-designers") {
+        await accounts.beforeDesigners();
         return done();
       }
       if (route === "POST /__test/empty") {

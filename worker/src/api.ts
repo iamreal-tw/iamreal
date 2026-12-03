@@ -572,9 +572,9 @@ const FACES_LIST_CACHE = "public, max-age=300";
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
  * name, its credit, the path of its thumbnail on this site, its two
  * numbers of likes, and who made it and the series it is in, each as the
- * public list of faces writes it or null (face-list.ts, `author`, `series`;
+ * public list of faces writes it or null (face-list.ts, `designer`, `series`;
  * #919); the series that have a listed face, each with its code, its name
- * now and its author; the categories, in the order they are shown, each with
+ * now and its designer; the categories, in the order they are shown, each with
  * its faces in order, the one the server makes first (face-list.ts,
  * `POPULAR`); the faces of the row under "你的島民證明", in order (#736,
  * 定了的, 20); and the date the numbers of likes are of. An unlisted face is
@@ -604,8 +604,8 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code), author: f.author, series: f.series })),
-      series: now.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, author: s.author })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code), designer: f.designer, series: f.series })),
+      series: now.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
       categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(now.row),
       likes: { date: published.date, days: RECENT_DAYS },

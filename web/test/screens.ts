@@ -151,7 +151,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
     make: async (tools) => {
       const { worker, facePicture } = tools;
       const alice = await example(tools);
-      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null };
+      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null };
       const category = await worker.faces.setCategory("animals", "動物", 1, []);
       if (category !== "done") throw new Error(`the face's category was not made: ${JSON.stringify(category)}`);
       const listing = await worker.faces.list(face, ["animals"], await facePicture());

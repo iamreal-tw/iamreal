@@ -30,7 +30,7 @@ before(async () => {
   const picture = await darkPicture();
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 1, []), "done");
   for (const [code, name] of [["blue-magpie", "台灣藍鵲"], ["leopard-cat", "石虎"], ["gone", "拿掉的卡面"]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, author: "official", series: null }, ["animals"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "以 AI 繪製", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null }, ["animals"], picture);
     assert.equal(listing.listed, true, code);
   }
   assert.equal(await worker.faces.unlist("gone"), "done");

@@ -106,7 +106,7 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP, author: "a-7k2q9fm4" };
+const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP, designer: "ds-7k2q9fm4" };
 
 test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
   assert.equal(textOf(signupsPage(SETTING.host, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
@@ -116,7 +116,7 @@ test("the review page of the sign-ups that wait is the copy file's, with one and
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
-  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^作者編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
+  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
