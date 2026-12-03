@@ -350,7 +350,7 @@ describe("your accounts (step 4)", () => {
       [[null, "@alice", false, null]],
     );
     assert.equal(text(v.last), "上次用自然人憑證確認：12 天前");
-    assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的日期更新成今天。");
+    assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的簽署日期更新成今天。");
     assert.equal(v.switchAccount, true);
     assert.equal(t(v.withdraw!), "拿掉 @alice");
     assert.equal(v.editList, false);

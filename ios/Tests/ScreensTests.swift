@@ -251,7 +251,7 @@ final class ScreensTests: XCTestCase {
             "@alice",
             "上次用自然人憑證確認：12 天前",
             "更新島民證明",
-            "帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
             "拿掉 @alice",
             "取消",
@@ -259,7 +259,7 @@ final class ScreensTests: XCTestCase {
         // One main button; the other two are links under it.
         XCTAssertEqual(Array(screen.blocks.suffix(4)), [
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
-            .small("帳號不變，把島民證明上的日期更新成今天。"),
+            .small("帳號不變，把島民證明上的簽署日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
             .action(Button(label: "拿掉 @alice", action: .withdraw)),
         ])
@@ -407,7 +407,7 @@ final class ScreensTests: XCTestCase {
             "Threads", "@alice",
             "上次用自然人憑證確認：12 天前",
             "更新島民證明",
-            "帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的簽署日期更新成今天。",
             "修改帳號清單",
             "取消",
         ])

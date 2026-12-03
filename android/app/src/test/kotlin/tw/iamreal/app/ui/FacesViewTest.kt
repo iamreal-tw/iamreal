@@ -125,7 +125,7 @@ class FacesViewTest {
     @Test
     fun `without a permit, or with one whose time is over, the line that says what it takes and 用自然人憑證確認後換上`() {
         for (v in listOf(facesPageView(card, state(picked = "black-bear", permit = false), now, paused = false), facesPageView(card, state(picked = "black-bear"), now + 1, paused = false))) {
-            assertEquals("換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。", v.above)
+            assertEquals("換卡面要用自然人憑證確認一次，島民證明上的簽署日期也會更新成今天。", v.above)
             assertEquals("用自然人憑證確認後換上", v.button)
             assertTrue(v.enabled)
             assertTrue(v.needsCardProof)

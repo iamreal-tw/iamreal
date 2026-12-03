@@ -53,8 +53,8 @@ final class CardProofTests: XCTestCase {
         now = backend.start
         document = try CopyDocument.load()
         // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
-        // 最多人喊水 is the server's, as 熱門 is, which the document's picture has.
-        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物", "最多人喊水": "熱門"]
+        // 最多人覺得水（好看） is the server's, as 熱門 is, which the document's picture has.
+        values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物", "最多人覺得水（好看）": "熱門"]
     }
 
     // The four kinds, one card ------------------------------------------------------
@@ -513,7 +513,7 @@ final class CardProofTests: XCTestCase {
         let faces = try XCTUnwrap(model.screen.faces)
         XCTAssertEqual(faces.kind, .page)
         XCTAssertEqual(faces.caption, "測試卡面甲\u{3000}島民證明提供")
-        XCTAssertEqual(faces.above, "換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。")
+        XCTAssertEqual(faces.above, "換卡面要用自然人憑證確認一次，島民證明上的簽署日期也會更新成今天。")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "用自然人憑證確認後換上"])
         XCTAssertEqual(model.screen.buttons.last?.enabled, false, "the card's own face: nothing to read the card for")
         try await press("第二類", in: model)
@@ -623,7 +623,7 @@ final class CardProofTests: XCTestCase {
             "@alice",
             "上次用自然人憑證確認：今天",
             "更新島民證明",
-            "帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
             "拿掉 @alice",
             "取消",

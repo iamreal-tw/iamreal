@@ -122,7 +122,7 @@
     "declared_now": "這張卡片現在對應：",
     "declared_inline": "這張卡片現在對應 {account}。",
     "refresh": "更新島民證明",
-    "refresh_note": "帳號不變，把島民證明上的日期更新成今天。",
+    "refresh_note": "帳號不變，把島民證明上的簽署日期更新成今天。",
     "switch": "改成別的帳號",
     "withdraw": "拿掉 {account}",
     "edit_list": "修改帳號清單",
@@ -218,7 +218,7 @@
     "share_text": "我取得了第 {ordinal} 張島民證明，表示 {platform} 的 {account} 是台灣人。",
     "share_text_unnumbered": "我取得了一張島民證明，表示 {platform} 的 {account} 是台灣人。",
     "return_title": "記得每三個月回來更新島民證明",
-    "return_note": "越久沒更新島民證明，說服力越低。每次更新，島民證明上的日期就會變成今天。",
+    "return_note": "越久沒更新島民證明，說服力越低。每次更新，島民證明上的簽署日期就會變成今天。",
     "proof": "島民證明",
     "withdrawn_link": "已經拿掉的帳號，個人檔案上的連結也可以刪掉。",
     "copied": "已複製",
@@ -344,7 +344,7 @@
     "compute": "正在這支手機上計算，大約 {seconds} 秒"
   },
   "app_faces": {
-    "confirm_first": "換卡面要用自然人憑證確認一次，島民證明上的日期也會更新成今天。",
+    "confirm_first": "換卡面要用自然人憑證確認一次，島民證明上的簽署日期也會更新成今天。",
     "use_after_check": "用自然人憑證確認後換上",
     "not_changed": "沒有換成你選的卡面，可以再選一次。",
     "daily_limit": "這張自然人憑證今天已經確認 {count} 次，明天才能換卡面。"
