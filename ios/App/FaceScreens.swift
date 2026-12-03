@@ -12,6 +12,8 @@ extension Screens {
         var face: KeptProof.Face?
         /// The card's account as the screens write it (`@alice`), for the card drawn until the image came.
         var account: String
+        /// The card in words for VoiceOver (cardTold): the sentence, the ordinal and the day; none when there is no card.
+        var told: String?
         /// The list of faces; nil while it is asked for, or when it could not be had (`listFailed`).
         var list: FaceList?
         var listFailed = false
@@ -58,6 +60,7 @@ extension Screens {
             title: copy(kind == .yours ? "faces.title" : "faces.page_title"),
             image: state.picked == nil ? state.image : state.preview,
             account: state.account,
+            told: state.told,
             name: copy("common.service_name"),
             loading: state.picked != nil && state.preview == nil && !state.previewLost,
             caption: caption,

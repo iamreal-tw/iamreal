@@ -114,7 +114,7 @@ extension Screens {
             checked = appCopy("home.checked", ["days": String(days)])
         }
         let handle = Platform.handle(kept.platform, kept.account)
-        let card = Button(label: handle, action: .openProof, spoken: appCopy("home.card_told", ["account": handle]))
+        let card = Button(label: handle, action: .openProof, spoken: cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof))
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
         let update = Button(label: appCopy("home.update"), action: .start(.update), enabled: !state.starting)
@@ -156,6 +156,17 @@ extension Screens {
     /// does, so that a platform which keeps previews by address shows the
     /// card as it is now (spec/records-response.md). Only this link carries
     /// it: the one for the profiles is the card's page.
+    /// The card the server draws, in words for VoiceOver: all the card
+    /// writes, as the alt text of its link preview has it (card-proof.md,
+    /// 你的島民證明和卡面; #923). The words on the card's picture need only
+    /// come to 3:1 (design/DESIGN.md, 無障礙), so the ordinal and the day
+    /// (`YYYY-MM-DD`) are told too; without an ordinal, the sentence
+    /// without one. `account` is as the card writes it (`@alice`).
+    func cardTold(platform: String, account: String, ordinal: Int?, date: String) -> String {
+        let values = ["platform": platform, "account": account, "date": date]
+        return ordinal.map { copy("done.card_told", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.card_told_unnumbered", values)
+    }
+
     func shared(_ kept: KeptProof, page: URL) -> String? {
         guard let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]

@@ -82,7 +82,7 @@ internal fun homeView(
         expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
-        cardTold = app.say("home.card_told", "account" to account),
+        cardTold = Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
         page = page,
     )
 }

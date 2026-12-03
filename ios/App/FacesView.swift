@@ -31,7 +31,7 @@ enum FacesView {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([faces.account, faces.caption].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(faces.told ?? faces.account)
         }
 
         private var drawn: some View {

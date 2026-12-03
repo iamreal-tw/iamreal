@@ -742,6 +742,15 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
     assert.equal(v.showRecord, false);
   });
 
+  test("the card in words for a screen reader: the sentence, the ordinal and the day the card writes; without an ordinal, the sentence without one (#923)", () => {
+    const said = (o: Partial<Done>, rows: ConsequenceRow[] = [crow({ kind: "first", username: "alice" })]): string => doneView(done(rows, [], o)).said;
+    const day = done([], []).date;
+    assert.match(day, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(said({}), `島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 128 張。${day} 簽署。`);
+    assert.equal(said({ ordinal: 1284 }), `島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。第 1,284 張。${day} 簽署。`);
+    assert.equal(said({ ordinal: null }), `島民證明卡：有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人。${day} 簽署。`);
+  });
+
   test("the text suggested for sharing: the card's ordinal, with a comma every three digits; without an ordinal, the sentence without a number; the account the card declares on Threads", () => {
     const expected = [crow({ kind: "first", username: "alice" })];
     const shared = (ordinal: number | null, rows: ConsequenceRow[] = expected): string => {

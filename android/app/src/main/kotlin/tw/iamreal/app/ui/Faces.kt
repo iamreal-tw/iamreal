@@ -65,13 +65,16 @@ private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first
 
 /** The card shown: the preview of the face picked or chosen, else the card as it is; one whose preview has not come, an empty place. */
 @Composable
-private fun FacesCard(m: Model, app: Copy, s: FacesState) {
+private fun FacesCard(m: Model, s: FacesState) {
     if ((s.picked != null || s.chosen) && s.shown == null) {
         Box(Modifier.fillMaxWidth().aspectRatio(1200f / 630).background(Colours.soft, RoundedCornerShape(8.dp)).testTag("faces-card"))
         return
     }
     val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
-    KeptCard(m.copy, account(m), s.shown, app.say("home.card_told", "account" to handle), "faces-card")
+    // The card of this card proof, else the one the phone keeps: its ordinal and day are told with the sentence (#923).
+    val (ordinal, date) = m.done?.let { it.answer.ordinal to it.date } ?: (m.kept?.ordinal to m.kept?.lastCardProof?.toString())
+    val told = date?.let { Messages.cardTold(m.copy, Platforms.THREADS.name, handle, ordinal, it) } ?: handle
+    KeptCard(m.copy, account(m), s.shown, told, "faces-card")
 }
 
 /**
@@ -88,7 +91,7 @@ internal fun YourProof(m: Model, app: Copy, outside: Outside) {
     record.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
     record.kindsUnreadable?.let { Body(it) }
     Title(v.title)
-    FacesCard(m, app, s)
+    FacesCard(m, s)
     Credit(v.credit, v.creditLinked, v.creditUrl, outside)
     v.notChanged?.let { Problem(it) }
     if (v.pick != null && v.all != null) {
@@ -124,7 +127,7 @@ internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable (
     Column(Modifier.fillMaxSize().padding(horizontal = Type.gutter).padding(top = 20.dp, bottom = 20.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         top()
         Title(v.title)
-        FacesCard(m, app, s)
+        FacesCard(m, s)
         Credit(v.credit, v.creditLinked, v.creditUrl, outside)
         v.notChanged?.let { Problem(it) }
         v.unavailable?.let { Body(it) }

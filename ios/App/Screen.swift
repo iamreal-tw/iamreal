@@ -244,6 +244,8 @@ struct FacePicker: Equatable {
     var image: Data?
     /// The card as drawn until the image came: the account, and the service's name over it.
     var account: String
+    /// The card in words for VoiceOver: all the card writes (Screens.cardTold); none when there is no card.
+    var told: String?
     var name: String
     /// The server is drawing the face picked.
     var loading: Bool
