@@ -2111,6 +2111,8 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
     const f = FACES[o.pick];
     emulator.tap(find((n) => n.id === `face-${f.code}`, `the face ${f.code} in the row`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
+    // The line is there at the press, before the request.
+    await waitUntil(() => faceRequests().previews > before.previews, 10_000);
     const now = faceRequests();
     check(now.previews === before.previews + 1, `你的島民證明: pressing a face shows the card with it, drawn by the server (face-preview: ${now.previews - before.previews})`);
   }
