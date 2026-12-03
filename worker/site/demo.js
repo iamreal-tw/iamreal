@@ -295,7 +295,7 @@ if (demo !== null && data !== null && typeof demo.animate === "function") {
       if (animations[0].playState === "running") requestAnimationFrame(follow);
     };
 
-    /** The one button says what it does: it stops while the demonstration plays, and plays it again otherwise. */
+    /** The button under the picture says what it does: it stops while the demonstration plays, and plays it again otherwise. */
     const showPlaying = (playing) => {
       demo.dataset.playing = String(playing);
       button.textContent = playing ? button.dataset.stop : button.dataset.replay;
@@ -319,11 +319,11 @@ if (demo !== null && data !== null && typeof demo.animate === "function") {
     showPlaying(false);
     button.addEventListener("click", () => (demo.dataset.playing === "true" ? stop() : play()));
     // It never starts by itself (hang.md): whoever comes looks at the buttons above it first. The button that starts it
-    // goes, and who pressed it from the keyboard is on the one that stops it; the page stays where it is.
+    // goes; the focus, if it was there (Safari gives a tapped button none), goes on to the one that stops it, and the page stays where it is.
     start.addEventListener("click", () => {
       button.parentElement.hidden = false;
       play();
-      button.focus({ preventScroll: true });
+      if (document.activeElement === start) button.focus({ preventScroll: true });
       start.hidden = true;
     });
 

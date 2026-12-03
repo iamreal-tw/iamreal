@@ -2376,7 +2376,8 @@ body.hang .demo {
 }
 
 body.hang .demo h2 {
-  font-size: 22px;
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
   margin: 0 0 14px;
 }
 
@@ -4964,6 +4965,10 @@ body.account-not-a-name .title {
   }
 
   /* The demonstration above the four steps, as wide as the column. */
+  body.hang .demo h2 {
+    font-size: var(--size-lead-phone);
+  }
+
   body.hang .playing .how {
     display: block;
   }
