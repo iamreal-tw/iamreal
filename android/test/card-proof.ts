@@ -287,6 +287,15 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
   [/^\/api\/v1\/(card-image|face-preview)$/, 1_000],
 ];
 let slow = false;
+/** The trial of #911: when the last count of `done` was read, and how late this process's timer of 20 ms was, each time. */
+let doneAt = 0;
+const lags: [number, number][] = [];
+let lagFrom = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  lags.push([now, now - lagFrom - 20]);
+  lagFrom = now;
+}, 20).unref();
 /**
  * From the submission's answer, while [slow], until what 你的島民證明 is made of was answered: the screen is not read meanwhile.
  * Reading it holds up this process for seconds, the answers with it.
@@ -382,6 +391,7 @@ const front = createServer(async (req, res) => {
       }
       if (path === "/api/v1/counts") {
         countsSent.push(said);
+        if (said.step === "done") doneAt = Date.now();
         noted(`#${number} is ${[said.event, said.step, said.reason, said.action, said.tap].filter((v) => v !== undefined).join(" ")}`);
         // The trial of #911: what becomes of `done` when the answer to the count before it is late.
         if (said.step === "proved" && said.event === "step") await sleep(Number(process.env.IAMREAL_TRIAL_HOLD_PROVED ?? 0));
@@ -2231,6 +2241,16 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
   await waitText(say("faces.title"), "你的島民證明", 20_000);
   await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
   if (slow) soonAfterTheSubmission();
+  if (process.env.IAMREAL_TRIAL_TIMING === "1") {
+    const at = (line: string): number => askedAt.get(line)! - sentAt.get("POST /api/v1/records")!;
+    const image = "POST /api/v1/card-image";
+    const submitted = sentAt.get("POST /api/v1/records")!;
+    // What the server's side added to the image beyond the back end and the 1 s: this process being late.
+    const late = sentAt.get(image)! - askedAt.get(image)! - tookMs.get(image)! - 1_000;
+    console.log(`TIMING total=${sentAt.get(image)! - submitted} page=${at("POST /api/v1/card-page")} image=${at(image)} done=${doneAt - submitted} backend=${tookMs.get(image)} late=${late} lag=${Math.max(0, ...lags.filter(([t]) => t >= submitted && t <= sentAt.get(image)!).map(([, l]) => l))}`);
+    process.exitCode = 0;
+    throw new Error("TIMING: enough");
+  }
   let before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
@@ -2861,6 +2881,8 @@ try {
   const NOT_KEPT = [WITHDRAWN[0]!];
   const sentence = (account: string): string => say("confirm.sentence", { platform: THREADS, account });
 
+  const timing = process.env.IAMREAL_TRIAL_TIMING === "1";
+  if (!timing) {
   await anotherCardThenCancel();
   await noSecureChannel();
   await interruptions();
@@ -2868,6 +2890,7 @@ try {
   await feedbackForms();
   // Card proofs stopped and taken again (#394, #402): the first declaration below is the card proof that goes through after.
   await stoppedTakingCardProofs();
+  }
 
   // A first declaration: @alice.
   slow = true;
