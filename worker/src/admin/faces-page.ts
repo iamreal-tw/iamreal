@@ -14,7 +14,7 @@
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
-import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
+import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
 import { shaded } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";

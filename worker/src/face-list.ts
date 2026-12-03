@@ -5,7 +5,7 @@
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
 import { type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
-import { isFaceId } from "iamreal-protocol/like-scope.ts";
+import { isFaceId } from "iamreal-protocol/face-id.ts";
 import type { PngRefusal } from "./png-read.ts";
 
 /** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
@@ -93,8 +93,7 @@ export const isCode = (code: unknown): code is string => typeof code === "string
 const KEPT_CODES: readonly string[] = ["island"];
 /**
  * A code a face may be listed with: a face ID, whose format is written in
- * spec/scope.md, "Face ID", and nowhere else (the code is in the face's
- * like scope string, ADR-0042), and not one that is kept.
+ * spec/scope.md, "Face ID", and nowhere else, and not one that is kept.
  */
 export const isFaceCode = (code: unknown): code is string => typeof code === "string" && isFaceId(code) && !KEPT_CODES.includes(code);
 
