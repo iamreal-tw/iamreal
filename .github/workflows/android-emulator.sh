@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# The Android emulator of the trial in android-flow-trial.yml (#911), on a
+# GitHub Linux runner: downloads the emulator, the system image (Android 10,
+# API 29, x86_64, the version android/README.md names) and the platform
+# tools, each checked against the SHA-256 below before it is unpacked, makes
+# an AVD of the settings avdmanager gives the one of android/README.md, and
+# starts it. Ends when the system has booted.
+#
+# Usage: android-emulator.sh <directory> <the emulator's log>
+# It unpacks an SDK of its own into <directory>/sdk: nothing the runner's
+# image carries is used, so what is tested on does not change with it.
+set -euo pipefail
+
+dir=$1
+log=$2
+sdk=$dir/sdk
+port=5554
+from=https://dl.google.com/android/repository
+
+# <SHA-256> <path under $from> <directory it is unpacked into>
+fetch() {
+  local archive
+  archive=$dir/$(basename "$2")
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+    --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
+    --speed-limit 1024 --speed-time 60 --output "$archive" "$from/$2"
+  echo "$1  $archive" | sha256sum --check --strict
+  mkdir -p "$3"
+  unzip -q "$archive" -d "$3"
+  rm "$archive"
+}
+
+mkdir -p "$sdk/platforms"
+# Emulator 37.3.10, platform tools 37.0.3, system image revision 8.
+fetch a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26 emulator-linux_x64-16970787.zip "$sdk"
+fetch 214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1 platform-tools_r37.0.3-linux.zip "$sdk"
+fetch b5c3fda1f4b4931c30518d342e4ad5f7464945e0cdced3538d4ff2e12f7bf201 sys-img/android/x86_64-29_r08-linux.zip "$sdk/system-images/android-29/default"
+
+export ANDROID_HOME=$sdk ANDROID_SDK_ROOT=$sdk ANDROID_AVD_HOME=$dir/avd
+mkdir -p "$ANDROID_AVD_HOME/iamreal-api29.avd"
+printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-29\n' "$ANDROID_AVD_HOME/iamreal-api29.avd" > "$ANDROID_AVD_HOME/iamreal-api29.ini"
+cat > "$ANDROID_AVD_HOME/iamreal-api29.avd/config.ini" <<'INI'
+PlayStore.enabled=no
+abi.type=x86_64
+avd.ini.encoding=UTF-8
+disk.dataPartition.size=4G
+hw.audioInput=no
+hw.audioOutput=no
+hw.battery=yes
+hw.cpu.arch=x86_64
+hw.cpu.ncore=4
+hw.keyboard=no
+hw.lcd.density=160
+hw.lcd.height=640
+hw.lcd.width=320
+hw.mainKeys=yes
+hw.ramSize=2G
+image.sysdir.1=system-images/android-29/default/x86_64/
+tag.display=Default Android System Image
+tag.id=default
+target=android-29
+vm.heapSize=32M
+INI
+
+# The runner's user is not in the group that may use KVM.
+sudo chmod 666 /dev/kvm
+"$sdk/emulator/emulator" -accel-check
+
+nohup "$sdk/emulator/emulator" -avd iamreal-api29 -port "$port" -skin 1080x2280 -timezone Asia/Taipei \
+  -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu "${EMULATOR_GPU:-swiftshader}" > "$log" 2>&1 < /dev/null &
+pid=$!
+
+adb=$sdk/platform-tools/adb
+for _ in $(seq 150); do
+  if ! kill -0 "$pid" 2> /dev/null; then
+    echo "::error::the emulator ended before it booted"
+    tail -50 "$log"
+    exit 1
+  fi
+  if [ "$("$adb" -s "emulator-$port" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then
+    echo "booted after $SECONDS seconds, the downloads included"
+    "$adb" -s "emulator-$port" shell getprop ro.build.fingerprint
+    exit 0
+  fi
+  sleep 2
+done
+echo "::error::the emulator did not boot in five minutes"
+tail -50 "$log"
+exit 1
