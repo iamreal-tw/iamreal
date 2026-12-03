@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
-import { CHECK_ACCOUNTS } from "../src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST } from "../src/face-check.ts";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { readPng as readFace } from "../src/png-read.ts";
@@ -95,7 +95,7 @@ describe("listing a face", () => {
     const faint = await worker.faces.list(fields("fresh", { shade: false }), ["animals"], light);
     assert.ok(!faint.listed && faint.why === "contrast");
     assert.deepEqual(faint.contrasts!.map((c) => c.block), ["mark", "name", "ordinal", "signed", "say", "account"]);
-    assert.ok(faint.contrasts!.every((c) => c.contrast < 4.5 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)));
+    assert.ok(faint.contrasts!.every((c) => c.contrast < CONTRAST_LEAST && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)));
     assert.deepEqual([await faceFiles(), await listFile(), (await worker.faces.now()).faces], [filesBefore, linesBefore, facesBefore], "nothing was stored, written or listed");
   });
 

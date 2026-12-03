@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } from "../src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, faceContrast, tooFaint } from "../src/face-check.ts";
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { smallOf } from "../src/face-copies.ts";
 import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
@@ -32,6 +32,8 @@ function picture(field: Colour, draw: (canvas: Canvas) => void = () => {}): Pixe
 
 const DARK_FIELD: Colour = [24, 40, 56];
 const LIGHT_FIELD: Colour = [236, 240, 232];
+/** The lightest grey on which white words with no shade come to CONTRAST_LEAST: 3.03 on it, 2.995 on the next. */
+const GREY_AT_LEAST = 148;
 const WORDS = { account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 128 };
 const image = (f: PictureFace, p: Pixels, over: CardImage["over"] = "none"): CardImage => ({ words: WORDS, face: f, over, picture: p });
 
@@ -145,7 +147,7 @@ test("the pixels of two cards of a picture are the ones they were: a change of t
 });
 
 test("the contrast of the words on a face: every block is measured with a short account and one of 30 characters, and a block under CONTRAST_LEAST is found", () => {
-  assert.equal(CONTRAST_LEAST, 4.5);
+  assert.equal(CONTRAST_LEAST, 3);
   assert.deepEqual(CHECK_ACCOUNTS.map((a) => a.length), [5, 30]);
   const blocks = (f: PictureFace, p: Pixels): string[] => tooFaint(faceContrast(f, p)).map((c) => c.block);
   const all = faceContrast(face("light", true), picture(DARK_FIELD));
@@ -169,6 +171,22 @@ test("the contrast of the words on a face: every block is measured with a short 
   assert.ok(!blocks(face("light", true), grey).includes("say"));
   // Ink words have no shade, so the setting changes nothing of what is measured (#881).
   assert.deepEqual(faceContrast(face("dark", true), grey), faceContrast(face("dark", false), grey));
+});
+
+test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not, and a picture one step lighter than the lightest that passes is found by the block and what was measured (#922)", () => {
+  const at = (contrast: number): { block: WordBlock; account: string; contrast: number } => ({ block: "signed", account: CHECK_ACCOUNTS[0], contrast });
+  assert.deepEqual(tooFaint([at(2.99), at(3), at(3.01)]).map((c) => c.contrast), [2.99]);
+  // What a page writes of a measured contrast is cut, not rounded up to the 3 it did not come to.
+  assert.deepEqual([2.996, 3, 3.019, 4.5].map(contrastShown), ["2.99", "3.00", "3.01", "4.50"]);
+  // White words with no shade on a field of one grey: every character has the same contrast, so the five blocks of
+  // words do. The mark's island is not quite white (REVERSED_MARK), so it is under 3 on both greys and is left out here.
+  const words = WORD_BLOCKS.filter((b) => b !== "mark");
+  const onGrey = (v: number) => faceContrast(face("light", false), picture([v, v, v])).filter((c) => c.block !== "mark");
+  const [passes, fails] = [onGrey(GREY_AT_LEAST), onGrey(GREY_AT_LEAST + 1)];
+  assert.ok(passes.every((c) => c.contrast >= 3 && c.contrast < 3.05), `the lightest grey that passes: ${passes.map((c) => c.contrast.toFixed(3)).join(" ")}`);
+  assert.deepEqual(tooFaint(passes), []);
+  assert.deepEqual(tooFaint(fails).map((c) => c.block), words);
+  assert.ok(fails.every((c) => c.contrast < 3 && c.contrast > 2.99 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)), `one step lighter: ${fails.map((c) => c.contrast.toFixed(3)).join(" ")}`);
 });
 
 test("the shade and the mark of a face of white words are design/tokens.json's, and the style sheet uses those tokens", () => {

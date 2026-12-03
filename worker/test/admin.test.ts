@@ -751,7 +751,7 @@ describe("the page of faces", () => {
     await refused(await list({}, small), 400, "圖要是 2022 × 1276 像素。");
     await refused(await list({}, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])), 400, "圖檔不是 PNG。");
     await refused(await list({}, null), 400, "沒有選圖檔。");
-    await refused(await list({ shade: "no" }, light), 400, "字和後面的圖對比不到 4.5:1：左上角的記號 1.");
+    await refused(await list({ shade: "no" }, light), 400, "字和後面的圖對比不到 3:1：左上角的記號 1.");
     await refused(await list({ shade: "no" }, light), 400, "帳號名稱 1.");
     await refused(await list({ code: FACE }), 409, "這個代號已經有卡面用了");
     await refused(await list({ code: "Not A Code" }), 400, "代號只能是小寫英文");

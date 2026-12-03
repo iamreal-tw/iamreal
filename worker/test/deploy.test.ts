@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WORKER_DIR, buildArgs, deployTokenOf, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
 
 const TOKEN = "made-up-token_0123456789";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
@@ -165,4 +165,105 @@ test("both ways of deploying build and check the card proof page before the Work
   const workflow = statements("build-deploy.ts");
   assert.ok(increasing(order(workflow, ["buildSite();", "buildDeploy(args[0]!)"])), "build-deploy.ts: the page, then the Worker's build");
   assert.ok(!/deployTokenOf|uploadArgs|WRANGLER\b/.test(workflow), "build-deploy.ts reads no token and uploads nothing");
+});
+
+// What wrangler 4.160.1 printed in a run of deploy-test.yml (2026-12-03) after a
+// variable had been added in the dashboard, colours included; the value is made up.
+const MADE_UP_VALUE = "0f".repeat(32);
+const ESC = "\u001b";
+const WARNING = `${ESC}[33m▲ ${ESC}[43;33m[${ESC}[43;30mWARNING${ESC}[43;33m]${ESC}[0m ${ESC}[1mThe local configuration being used (generated from your local configuration file) ${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:${ESC}[0m`;
+const BEFORE = ["Total Upload: 17857.30 KiB / gzip: 4040.12 KiB", "│ env.TEST_PROOF_LOG_CLEARED_ON (\"2026-11-30\")   │ Environment Variable │"];
+const AFTER = ["🌀 Building list of assets...", 'Deployed iamreal-test triggers (1.23 sec)', "Current Version ID: 00000000-0000-4000-8000-000000000000"];
+const ENDS = `  ${REMOTE_DIFF_ENDS} with your local one.`;
+
+/** Runs the workflow's line around a command that prints `lines` on stderr and leaves with `status`, the way a step runs it (`bash -e`). */
+function throughTheFilter(lines: readonly string[], status = 0): { status: number | null; printed: string[] } {
+  const dir = mkdtempSync(join(WORKER_DIR, ".tmp-hide-"));
+  try {
+    const file = join(dir, "printed");
+    writeFileSync(file, lines.map((line) => `${line}\n`).join(""));
+    const r = spawnSync("bash", ["-e", "-c", hidingRemoteValues(`sh -c 'cat "$PRINTED" >&2; exit ${status}'`)], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", PRINTED: file } });
+    assert.equal(r.stderr, "");
+    return { status: r.status, printed: r.stdout.split("\n").slice(0, -1) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the upload's output keeps the names of the Worker's settings at Cloudflare and shows none of their values", () => {
+  const { status, printed } = throughTheFilter([
+    ...BEFORE,
+    WARNING,
+    "",
+    "   {",
+    `  ${ESC}[32m+  assets: {${ESC}[39m`,
+    "  +  }",
+    "     vars: {",
+    `  ${ESC}[31m-    FACE_PERMIT_KEY: "${MADE_UP_VALUE}"${ESC}[39m`,
+    `  -    A_LIST: [`,
+    `  -      "${MADE_UP_VALUE}"`,
+    "  -    ]",
+    `  -    AN_OBJECT: {`,
+    `  -      inner: "${MADE_UP_VALUE}: with a colon"`,
+    "  -    }",
+    `  ~    A_NUMBER: 12345678`,
+    `  -    A_SENTENCE: "${REMOTE_DIFF_ENDS}"`,
+    `  -    THE_FIRST_ONE: "${MADE_UP_VALUE} ${REMOTE_DIFF_STARTS}"`,
+    `  -    AFTER_IT: "${MADE_UP_VALUE}"`,
+    `       "a name wrangler would not print": "${MADE_UP_VALUE}"`,
+    "     }",
+    "   }",
+    "  ",
+    ENDS,
+    "",
+    ...AFTER,
+  ]);
+  assert.equal(status, 0);
+  assert.deepEqual(printed, [
+    ...BEFORE,
+    WARNING,
+    "",
+    "   {",
+    "  +  assets: {",
+    "  +  }",
+    "     vars: {",
+    "  -    FACE_PERMIT_KEY: (value not shown)",
+    "  -    A_LIST: [",
+    "  (line not shown)",
+    "  -    ]",
+    "  -    AN_OBJECT: {",
+    "  -      inner: (value not shown)",
+    "  -    }",
+    "  ~    A_NUMBER: (value not shown)",
+    "  -    A_SENTENCE: (value not shown)",
+    "  -    THE_FIRST_ONE: (value not shown)",
+    "  -    AFTER_IT: (value not shown)",
+    "  (line not shown)",
+    "     }",
+    "   }",
+    "  ",
+    ENDS,
+    "",
+    ...AFTER,
+  ]);
+});
+
+test("output with no such list goes through as it is, and a failed upload fails the line with wrangler's status", () => {
+  const lines = [...BEFORE, `${ESC}[31m✘ [ERROR]${ESC}[0m A request to the Cloudflare API failed.`, "  Authentication error [code: 10000]", ...AFTER];
+  assert.deepEqual(throughTheFilter(lines), { status: 0, printed: lines });
+  assert.deepEqual(throughTheFilter(lines, 1), { status: 1, printed: lines });
+  assert.equal(throughTheFilter([WARNING, `  -    FACE_PERMIT_KEY: "${MADE_UP_VALUE}"`, ENDS], 3).status, 3);
+});
+
+test("when the sentence after the list never comes, nothing after the first one is shown as it is", () => {
+  const { printed } = throughTheFilter([WARNING, `  -    FACE_PERMIT_KEY: "${MADE_UP_VALUE}"`, `Something else about ${MADE_UP_VALUE}`, `KEY=${MADE_UP_VALUE}`]);
+  assert.deepEqual(printed, [WARNING, "  -    FACE_PERMIT_KEY: (value not shown)", "  (line not shown)", "  (line not shown)"]);
+});
+
+test("the wrangler of the lockfile prints the two sentences the filter looks for", () => {
+  const cli = readFileSync(join(WORKER_DIR, "node_modules", "wrangler", "wrangler-dist", "cli.js"), "utf8");
+  const warning = cli.indexOf(`${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:\n\${configDiff.diff}\n\n${REMOTE_DIFF_ENDS} with your local one.`);
+  assert.notEqual(warning, -1, "wrangler words the warning differently: scripts/deploy.ts, HIDE_REMOTE_VALUES");
+  // The differences are printed nowhere else.
+  assert.equal(cli.split("configDiff.diff}").length - 1, 1);
 });

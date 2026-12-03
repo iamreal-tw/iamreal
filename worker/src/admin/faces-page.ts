@@ -11,7 +11,7 @@
 // https address (face-list.ts, `wrongField`). A picture is an <img> of the
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
-import { CONTRAST_LEAST, type BlockContrast, tooFaint } from "../face-check.ts";
+import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
 import { OFFICIAL_AUTHOR } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
@@ -32,7 +32,7 @@ const shortTime = (time: string): string => `${time.slice(0, 10)} ${time.slice(1
 /** Why a face was not listed, as the page says it: which check it was. */
 export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast[]): string {
   if (why === "contrast" && contrasts !== undefined) {
-    const faint = tooFaint(contrasts).map((c) => `${BLOCK_NAMES[c.block]} ${c.contrast.toFixed(1)}（用 @${c.account} 量）`);
+    const faint = tooFaint(contrasts).map((c) => `${BLOCK_NAMES[c.block]} ${contrastShown(c.contrast)}（用 @${c.account} 量）`);
     return `字和後面的圖對比不到 ${CONTRAST_LEAST}:1：${faint.join("、")}。換字的顏色、加漸層，或換一張圖。`;
   }
   const problems: Readonly<Record<ListRefusal, string>> = {
