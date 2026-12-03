@@ -510,13 +510,15 @@ function visible(): Node[] {
   if (emulator.redrawIfLost(APP)) console.log("note   the emulator was too busy to draw, and the system gave up the app's window: laid out again, and the app drew it");
   return emulator.dump();
 }
+/** The time a wait for the screen goes by: what it took to have the app's window drawn again is not time the app had. */
+const clock = (): number => Date.now() - emulator.lostMs;
 const textsOf = (nodes: Node[]): string[] => nodes.map((n) => n.text).filter((t) => t !== "");
 
 /** Waits until the screen shows `text`, or stops with what it shows. */
 async function waitText(text: string, what: string, ms = 60_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     const found = last.find((n) => n.text === text);
     if (found) return found;
@@ -531,9 +533,9 @@ async function waitText(text: string, what: string, ms = 60_000): Promise<Node> 
  */
 async function stepFiveStarted(): Promise<void> {
   const titles = [say("progress.title"), say("app_panel.android_wait_title")];
-  const until = Date.now() + 60_000;
+  const until = clock() + 60_000;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     if (last.some((n) => titles.includes(n.text))) return;
     await sleep(300);
@@ -630,9 +632,9 @@ const HOME_UPDATE = app("home.update");
 const atHomeButton = (n: Node): boolean => n.text === HOME_GET || n.text === HOME_UPDATE;
 /** Waits for the home screen. The introduction read past its button, which is near its top, is scrolled back to it. */
 async function atHome(what: string, ms = 60_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     const found = last.find(atHomeButton);
     if (found) return found;
@@ -1762,15 +1764,15 @@ function slowMaking(): () => void {
 
 /** Waits until `done`, at most `ms`: whether it came. */
 async function waitUntil(done: () => boolean, ms = 10_000): Promise<boolean> {
-  for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) if (done()) return true;
+  for (const until = clock() + ms; clock() < until; await sleep(300)) if (done()) return true;
   return done();
 }
 
 /** Waits until the screen has a node that `match`es, or stops with what it shows. */
 async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     const found = last.find(match);
     if (found) return found;
@@ -1863,7 +1865,7 @@ async function feedbackForms(): Promise<void> {
     await choose([...NOISE_FILES, TALL_FILE]);
     let v = visible();
     check(!textsOf(v).includes(app("feedback.screenshot_type")), "chosen again: the sentence goes");
-    for (const until = Date.now() + 10_000; !v.some((n) => n.id === "feedback-making-3") && Date.now() < until; ) v = visible();
+    for (const until = clock() + 10_000; !v.some((n) => n.id === "feedback-making-3") && clock() < until; ) v = visible();
     check(v.some((n) => n.id === "feedback-making-3" && n.text === app("feedback.making")), `the third cell says 處理中 (${JSON.stringify(textsOf(v))})`);
     check(v.some((n) => n.id === "feedback-making-3") && !v.some((n) => n.id === "feedback-remove-3"), "a cell 處理中 has no 移除");
     // While it is 處理中: from the same reading of the screen, or found below it.
@@ -2592,7 +2594,7 @@ function posted(): string | undefined {
 
 /** Waits for the reminder's notification; returns what the system says of it. */
 async function notification(what: string): Promise<string> {
-  for (const until = Date.now() + 60_000; Date.now() < until; await sleep(500)) {
+  for (const until = clock() + 60_000; clock() < until; await sleep(500)) {
     const ours = posted();
     if (ours !== undefined) return ours;
   }
@@ -2691,7 +2693,7 @@ try {
   // The splash first: the name and the site of app.json, for a moment.
   {
     let seen: string[] = [];
-    for (const until = Date.now() + 5_000; Date.now() < until && !seen.includes(APP_COPY.splash.site); ) seen = textsOf(visible());
+    for (const until = clock() + 5_000; clock() < until && !seen.includes(APP_COPY.splash.site); ) seen = textsOf(visible());
     if (DESIGN_SCREENS !== undefined && seen.includes(APP_COPY.splash.site)) designCapture("app-splash-phone.png", 844);
     check(seen.includes(APP_COPY.splash.site) && seen.includes(APP_COPY.splash.name), `the app opens on the splash: ${APP_COPY.splash.name} │ ${APP_COPY.splash.site} (${JSON.stringify(seen)})`);
     if (DESIGN_SCREENS !== undefined) await testSize();

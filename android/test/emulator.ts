@@ -41,6 +41,8 @@ export class Emulator {
   #lost = "";
   /** How often the system gave up the app's window, and it was laid out again ([redrawIfLost]). */
   lostWindows = 0;
+  /** How long having it drawn again took in all, in milliseconds. */
+  lostMs = 0;
 
   constructor(adb: string, serial: string) {
     // Only an emulator: a phone on a cable is never given a command.
@@ -103,6 +105,7 @@ export class Emulator {
     let line = this.#lostLine(app);
     // Not in front: it is given a surface as it comes back.
     if (line === "" || line === this.#lost || !this.#windowOf(app).resumed) return false;
+    const from = Date.now();
     const before = this.#frames(app);
     // Again if the new surface is lost as well, while the computer is still as busy.
     for (let i = 0; i < 5 && line !== this.#lost; i++) {
@@ -110,7 +113,10 @@ export class Emulator {
       this.lostWindows++;
       this.#layOut();
       for (let n = 0; n < 20 && line === this.#lost; n++) {
-        if (this.#drawn(app, before)) return true;
+        if (this.#drawn(app, before)) {
+          this.lostMs += Date.now() - from;
+          return true;
+        }
         this.shell("sleep 0.5");
         line = this.#lostLine(app);
       }
