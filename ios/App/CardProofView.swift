@@ -277,7 +277,7 @@ struct ScreenView: View {
         }
     }
 
-    /// The box above the step: the note of the reminder the app was opened from.
+    /// A box above the step: the note of the reminder the app was opened from, or a warning (why the last card proof stopped, on its own ground).
     private func notice(_ notice: Notice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(notice.text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
@@ -287,7 +287,7 @@ struct ScreenView: View {
             if let button = notice.button { self.button(button, main: false) }
         }
         .padding(16)
-        .background(Theme.soft.color)
+        .background(notice.stop ? Theme.stop.color : Theme.soft.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
         .padding(.bottom, 24)
     }
@@ -474,14 +474,7 @@ struct ScreenView: View {
             }
             .padding(.top, 28)
         case .message(let text):
-            Text(text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
-                .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.soft.color)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-                .padding(.top, 16)
+            StopBox(lines: [text]).padding(.top, 16)
         case .account(let row):
             account(row).padding(.top, 24)
         case .row(let name, let account, let lines):
@@ -628,36 +621,30 @@ struct ScreenView: View {
 
     /// One item of a progress list: done in ink with a tick, in progress
     /// with a spinner, the rest an empty circle; its status at the end.
+    /// Under the one that stopped, why, as wide as from its words to the end.
     private func item(_ item: Item) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            Group {
-                switch item.state {
-                case .done: Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.ink.color)
-                case .working: ProgressView().scaleEffect(0.8)
-                case .pending, .halted: Circle().stroke(Theme.line.color, lineWidth: 1.5).frame(width: 18, height: 18)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 14) {
+                Group {
+                    switch item.state {
+                    case .done: Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.ink.color)
+                    case .working: ProgressView().scaleEffect(0.8)
+                    case .pending, .halted: Circle().stroke(Theme.line.color, lineWidth: 1.5).frame(width: 18, height: 18)
+                    }
                 }
-            }
-            .frame(width: 22)
-            VStack(alignment: .leading, spacing: 6) {
+                .frame(width: 22)
                 Text(item.label).font(Theme.body(Theme.sizeBody))
                     .foregroundColor(item.state == .pending ? Theme.mute.color : Theme.text.color)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(item.why.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(Theme.body(Theme.sizeKicker, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let report = item.report {
-                    SwiftUI.Button { perform(report.action) } label: {
-                        Text(report.label).font(Theme.body(Theme.sizeKicker)).underline().foregroundColor(Theme.you.color)
-                            .frame(minHeight: Theme.minTarget.value, alignment: .leading)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !item.status.isEmpty {
+                    Text(item.status)
+                        .font(Theme.body(Theme.sizeKicker, item.state == .done ? Theme.weightBody : Theme.weightHeading))
+                        .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !item.status.isEmpty {
-                Text(item.status)
-                    .font(Theme.body(Theme.sizeKicker, item.state == .done ? Theme.weightBody : Theme.weightHeading))
-                    .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
+            if !item.why.isEmpty || item.report != nil {
+                StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)
             }
         }
         .padding(.vertical, 14)
@@ -695,11 +682,37 @@ struct ScreenView: View {
                 }
             }
             ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in small(line) }
-            if let error = row.error {
-                Text(error).font(Theme.body(Theme.sizeKicker, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+            if let error = row.error { StopBox(lines: [error]) }
+        }
+    }
+}
+
+/// Why a card proof stopped, or what went wrong in it: the sentences, and
+/// 回報問題 under them where it is there, on the ground that is only theirs
+/// (design/DESIGN.md, the colors: --stop).
+struct StopBox: View {
+    let lines: [String]
+    var report: Button?
+    var perform: (Action) -> Void = { _ in }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
+                    .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let report {
+                SwiftUI.Button { perform(report.action) } label: {
+                    Text(report.label).font(Theme.body(Theme.sizeKicker)).underline().foregroundColor(Theme.you.color)
+                        .frame(minHeight: Theme.minTarget.value, alignment: .leading)
+                }
+            }
         }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.stop.color)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
     }
 }
 

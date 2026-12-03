@@ -281,9 +281,11 @@ struct FaceTile: Equatable {
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
+/// `stop`: it says why a card proof stopped (drawn on --stop, not on --soft).
 struct Notice: Equatable {
     var text: String
     var button: Button?
+    var stop = false
 
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
 }

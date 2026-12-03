@@ -54,7 +54,7 @@ extension Screens {
         if let updateFrom = state.updateFrom {
             warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
         }
-        if state.idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil)) }
+        if state.idle { warnings.append(Notice(text: copy("app_before.idle"), button: nil, stop: true)) }
         if let withdrawn = state.withdrawn { warnings.append(withdrawn) }
         var blocks: [Block] = []
         // No platform table yet: by the platforms the app has its own definition of; one platform: step 5 says it.

@@ -116,11 +116,14 @@ internal fun Body(text: String, modifier: Modifier = Modifier, strong: Boolean =
 @Composable
 internal fun Small(text: String, modifier: Modifier = Modifier, colour: Color = Colours.mute) = BasicText(text, modifier, style = style(Type.sizeSmall, Type.leadingSmall, colour))
 
-/** A sentence that says something went wrong: where it stopped and why. */
+/**
+ * A sentence that says something went wrong: where it stopped and why. On the pale yellow, which is a card proof's; what
+ * is not one (the reminder, the feedback) gives the soft grey as its [ground] (design/DESIGN.md, "顏色").
+ */
 @Composable
-internal fun Problem(text: String, modifier: Modifier = Modifier) = BasicText(
+internal fun Problem(text: String, modifier: Modifier = Modifier, ground: Color = Colours.stop) = BasicText(
     text,
-    modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+    modifier.fillMaxWidth().background(ground, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
     style = style(Type.sizeBody, Type.leadingSmall, Colours.ink),
 )
 

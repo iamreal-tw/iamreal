@@ -373,7 +373,7 @@ struct Screens {
     private func dailyLimit(_ status: Flow.CardStatus, _ blocks: [Block]) -> Screen {
         let rehang = Self.hangable(status).isEmpty ? [] : [Button(label: copy("hang.rehang"), action: .hangFromLimit)]
         return Screen(
-            step: .accounts, blocks: blocks + [.text(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
+            step: .accounts, blocks: blocks + [.message(dailyLimitSentence(status.recordsPerDay)), openingTheProof("hang.look")],
             buttons: rehang + [Button(label: copy("accounts.restart"), action: .restart)], mainButton: false)
     }
 

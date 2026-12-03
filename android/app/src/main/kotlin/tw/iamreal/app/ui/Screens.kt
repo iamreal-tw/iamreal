@@ -336,7 +336,7 @@ private fun DailyLimit(m: Model, sentence: String, outside: Outside) {
     val shortId = m.status?.shortId ?: return
     val openProof = c.say("done.open_proof")
     val wide = Modifier.fillMaxWidth()
-    Body(sentence, strong = true)
+    Problem(sentence)
     // Nothing more to do in this card proof today: to the card's page, and how to hang its link, out of the flow
     // (design/copy/card-proof.md, "今天已經到了一天的上限").
     LinkInSentence(c.say("hang.look", "open_proof" to openProof), openProof, "open-proof") { outside.open(m.proofUrl(shortId)) }

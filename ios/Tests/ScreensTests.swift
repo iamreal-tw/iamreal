@@ -141,6 +141,8 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screens.hang(recorded("refresh", "alice"), single: "Threads", copied: true).page, hang.page)
         // 3 records today: step 4 and the hanging its 重新放上連結 shows, and back with 上一步.
         let limit = card(dailyLimit: true)
+        // Why the card proof goes no further is said as every stop is (--stop).
+        XCTAssertTrue(screens.accounts(limit, typed: [:], errors: [:], message: nil).blocks.contains(.message("這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。")))
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
         XCTAssertEqual(screens.hangFromLimit(limit, copied: true).page, screens.hangFromLimit(limit, copied: false).page)
         // Step 3 while the card signs.
@@ -642,7 +644,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(soon.step, .home)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
-            Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil),
+            Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil, stop: true),
         ])
         XCTAssertEqual(Array(soon.texts.prefix(4)), [
             "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", "到 App Store 更新",
