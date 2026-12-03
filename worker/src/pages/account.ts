@@ -39,7 +39,7 @@ ${accountName(username)}</h1>`;
   if (cards.length === 0) {
     content = html`<section class="lookup">
 ${heading}
-<p class="count">沒有自然人憑證宣告這個帳號。</p>
+<p class="count">沒有島民證明寫著這個帳號。</p>
 <p class="small">名稱要和 Threads 上的完全相同。</p>
 </section>`;
   } else {
@@ -47,8 +47,8 @@ ${heading}
     content = html`<div class="first">
 <section class="claim">
 ${heading}
-<p class="count">有 ${cards.length} 張自然人憑證宣告了這個帳號。</p>
-<p class="small">任何持卡人都可以宣告任何帳號，張數不代表支持或連署。</p>
+<p class="count">有 ${cards.length} 張島民證明寫著這個帳號。</p>
+<p class="small">任何持卡人都可以替任何帳號取得島民證明，張數不代表支持或連署。</p>
 </section>
 <section class="owner">
 <h2 class="ask">個人檔案上有哪一張的連結，才代表 @${username} 承認那一張。</h2>
@@ -59,7 +59,7 @@ ${profileLine(username)}
 <ul class="cards">
 ${cards.map(
   (c, i) =>
-    html`<li><p class="id-line"><span>島民編號 <span class="id">${starts[i]!}</span> 開頭</span> <a href="/p/${shortId(c.scopedId)}">看這張島民證明</a></p><p class="meta"><span>${formatDay(c.since)} 起</span> <span>上次過卡 ${daysAgo(c.lastCardProof, today)}</span></p></li>`,
+    html`<li><p class="id-line"><span>島民編號 <span class="id">${starts[i]!}</span> 開頭</span> <a href="/p/${shortId(c.scopedId)}">看這張島民證明</a></p><p class="meta"><span>${formatDay(c.since)} 起</span> <span>上次用自然人憑證簽署：${daysAgo(c.lastCardProof, today)}（${formatDay(c.lastCardProof)}）</span></p></li>`,
 )}
 </ul>
 </section>
