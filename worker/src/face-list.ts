@@ -4,6 +4,7 @@
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
+import { type Random, fromTheSystem, generated, isAuthor } from "./generated-id.ts";
 import { isFaceId } from "iamreal-protocol/like-scope.ts";
 import type { PngRefusal } from "./png-read.ts";
 
@@ -97,39 +98,7 @@ const KEPT_CODES: readonly string[] = ["island"];
  */
 export const isFaceCode = (code: unknown): code is string => typeof code === "string" && isFaceId(code) && !KEPT_CODES.includes(code);
 
-/** The letters and digits of a code the server makes, and how many of them follow its `d-`. */
-const GENERATED_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-const GENERATED_LENGTH = 8;
-/** The largest number of whole runs of GENERATED_ALPHABET in a byte's 256 values, times its length: a byte from there on is not used, so that every character is as likely as another. */
-const EVEN_BELOW = Math.floor(256 / GENERATED_ALPHABET.length) * GENERATED_ALPHABET.length;
-
-/** `prefix` and GENERATED_LENGTH letters or digits picked at random. `random` gives that many random bytes. */
-function generated(prefix: string, random: (bytes: number) => Uint8Array): string {
-  let made = "";
-  while (made.length < GENERATED_LENGTH) {
-    for (const byte of random(2 * GENERATED_LENGTH)) {
-      if (byte < EVEN_BELOW && made.length < GENERATED_LENGTH) made += GENERATED_ALPHABET[byte % GENERATED_ALPHABET.length];
-    }
-  }
-  return `${prefix}${made}`;
-}
-
-const fromTheSystem = (bytes: number): Uint8Array => crypto.getRandomValues(new Uint8Array(bytes));
-
-/**
- * Who made a face (#919), as the list and its public file say it:
- * OFFICIAL_AUTHOR for the faces that are this project's own, or the public
- * number of a designer's account, which the designers' back end makes when
- * the account is made (`generatedAuthor`): `a-` and 8 lowercase letters or
- * digits, picked at random. Not made from the account's email, and not a
- * count: nothing of the account can be worked out from it, nor how many
- * accounts there are. Every face of one account has the same one, whatever
- * its credit says.
- */
-export const OFFICIAL_AUTHOR = "official";
-const AUTHOR = /^a-[a-z0-9]{8}$/;
-export const isAuthor = (v: unknown): v is string => v === OFFICIAL_AUTHOR || (typeof v === "string" && AUTHOR.test(v));
-export const generatedAuthor = (random: (bytes: number) => Uint8Array = fromTheSystem): string => generated("a-", random);
+export { OFFICIAL_AUTHOR, generatedAuthor, isAuthor } from "./generated-id.ts";
 
 /**
  * A series' code (#919): `s-` and 8 lowercase letters or digits, which the
@@ -139,7 +108,7 @@ export const generatedAuthor = (random: (bytes: number) => Uint8Array = fromTheS
  */
 const SERIES = /^s-[a-z0-9]{8}$/;
 export const isSeriesCode = (v: unknown): v is string => typeof v === "string" && SERIES.test(v);
-export const generatedSeriesCode = (random: (bytes: number) => Uint8Array = fromTheSystem): string => generated("s-", random);
+export const generatedSeriesCode = (random: Random = fromTheSystem): string => generated("s-", random);
 export const SERIES_NAME_MOST = 40;
 
 /** A series: whose it is, and its name now. */
@@ -151,10 +120,9 @@ export interface Series {
 
 /**
  * A code for a face that is listed with none (#786): `d-` and 8 lowercase
- * letters or digits, picked at random; a face ID, 10 characters. `random`
- * gives that many random bytes.
+ * letters or digits, picked at random; a face ID, 10 characters.
  */
-export function generatedCode(random: (bytes: number) => Uint8Array = fromTheSystem): string {
+export function generatedCode(random: Random = fromTheSystem): string {
   return generated("d-", random);
 }
 

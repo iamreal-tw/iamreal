@@ -18,7 +18,10 @@
 // - Doors to the accounts' object, for what no request can do:
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
-//   tests of what is stored; `POST /__test/empty` deletes them all.
+//   tests of what is stored; `POST /__test/empty` deletes them all;
+//   `POST /__test/before-authors` makes the accounts what they were in an
+//   object made before author numbers (#919), then does what the object
+//   does to those when it starts.
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, accountsOf } from "../src/accounts.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
@@ -41,6 +44,11 @@ const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept"] as
 export class Accounts extends DeployedAccounts {
   stored(): Record<string, unknown[]> {
     return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray()]));
+  }
+
+  beforeAuthors(): void {
+    this.ctx.storage.sql.exec("UPDATE accounts SET author = NULL");
+    this.numberAccounts();
   }
 
   empty(): void {
@@ -87,6 +95,10 @@ export default {
         return done();
       }
       if (route === "GET /__test/stored") return Response.json(await accounts.stored());
+      if (route === "POST /__test/before-authors") {
+        await accounts.beforeAuthors();
+        return done();
+      }
       if (route === "POST /__test/empty") {
         await accounts.empty();
         return done();

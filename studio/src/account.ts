@@ -16,6 +16,8 @@ export interface Account {
   readonly name: string;
   readonly link: string;
   readonly state: AccountState;
+  /** Its author number (accounts.ts): what the public list of faces says of who made its faces. */
+  readonly author: string;
 }
 
 /** What the sign-up form said besides the email. */
@@ -30,6 +32,7 @@ export interface Listed {
   readonly name: string;
   readonly link: string;
   readonly created: number;
+  readonly author: string;
 }
 
 /** What the review pages list: the accounts that wait, the oldest first; the approved ones, by email; and how many emails are disabled, of which nothing but a hash is kept. */

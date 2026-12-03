@@ -3,8 +3,14 @@
 // nothing reads but this Worker. Six tables:
 //
 // - `accounts`: an email, the name works are signed with, the link the
-//   designer gave, the state (pending, approved), when it was made, and
-//   whether a mail has told the maintainers of it (`told`). An account is
+//   designer gave, the state (pending, approved), when it was made,
+//   whether a mail has told the maintainers of it (`told`), and its author
+//   number (`author`; #919): what the public list of faces says of who made
+//   a face of this account's, in place of anything of the account. It is
+//   made at random when the account is (worker/src/generated-id.ts), never
+//   from the email, and no two accounts have the same. It is deleted with
+//   the account: after that nothing here says whose it was, and the email
+//   gets another if it signs up again. An account is
 //   made when the code sent to its email is entered, never before: nobody
 //   is on the list who did not read that mailbox. A maintainer approves it
 //   on the review pages (src/review/), or does not, and then it is deleted.
@@ -39,6 +45,7 @@
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { generatedAuthor } from "../../worker/src/generated-id.ts";
 import { PENDING_DAYS } from "./account-times.ts";
 import type { Account, AccountState, Listed, Listing, NewSignups, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
@@ -120,6 +127,24 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
     // An object made before the review pages has accounts without `told`: none of them was told of.
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
+    // An object made before author numbers (#919) has accounts without one: each gets its own now.
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'author'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN author TEXT");
+    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_author ON accounts (author)");
+    this.numberAccounts();
+  }
+
+  /** Gives every account that has no author number one of its own. Public for the test build's door to it. */
+  numberAccounts(): void {
+    const sql = this.ctx.storage.sql;
+    for (const { email } of sql.exec<{ email: string }>("SELECT email FROM accounts WHERE author IS NULL").toArray()) sql.exec("UPDATE accounts SET author = ? WHERE email = ?", this.#newAuthor(), email);
+  }
+
+  /** An author number no account has now. One that an account deleted since had is not known here any more; that the 36^8 of them give it again is not looked for. */
+  #newAuthor(): string {
+    for (;;) {
+      const author = generatedAuthor();
+      if (this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE author = ?", author).toArray().length === 0) return author;
+    }
   }
 
   /**
@@ -181,7 +206,8 @@ export class Accounts extends DurableObject<Env> {
    * deleted too: it logs in once. With it an email that has no account gets
    * one, pending, of what its sign-up form said, if the page the code was
    * typed on came of that same form (`signup`: what the page carried, or
-   * null from the login form's page). An email that was disabled has no
+   * null from the login form's page). The new account gets its author
+   * number then (`#newAuthor`). An email that was disabled has no
    * code to try (`askCode`, `disable`).
    */
   async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
@@ -206,7 +232,7 @@ export class Accounts extends DurableObject<Env> {
       // code: so the one who types the code is the one who filled in that form, not someone who came by the login
       // form and was mailed the code of a sign-up another sent with this email.
       if (row.name === null || row.link === null || signup === null || signup.name !== row.name || signup.link !== row.link) return null;
-      sql.exec("INSERT INTO accounts (email, name, link, state, created, told) VALUES (?, ?, ?, 'pending', ?, 0)", email, row.name, row.link, time);
+      sql.exec("INSERT INTO accounts (email, name, link, state, created, told, author) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newAuthor());
     }
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
     return token;
@@ -215,13 +241,13 @@ export class Accounts extends DurableObject<Env> {
   /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
   async accountOf(token: string, time: number): Promise<Account | null> {
     const row = this.ctx.storage.sql
-      .exec<{ email: string; name: string; link: string; state: AccountState }>(
-        "SELECT a.email AS email, a.name AS name, a.link AS link, a.state AS state FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
+      .exec<{ email: string; name: string; link: string; state: AccountState; author: string }>(
+        "SELECT a.email AS email, a.name AS name, a.link AS link, a.state AS state, a.author AS author FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
         await tokenHash(token),
         time,
       )
       .toArray()[0];
-    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state };
+    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state, author: row.author };
   }
 
   /** Ends the session of a token: the cookie logs in no more, wherever a copy of it is. */
@@ -233,7 +259,7 @@ export class Accounts extends DurableObject<Env> {
   async listed(time: number): Promise<Listing> {
     const sql = this.ctx.storage.sql;
     this.#sweep(time);
-    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number }>(`SELECT email, name, link, created FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
+    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number; author: string }>(`SELECT email, name, link, created, author FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
     return { pending: of("pending", "created, email"), approved: of("approved", "email"), disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
   }
 
@@ -258,8 +284,8 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /**
-   * Disables the account of `email`: it is deleted, with its sessions and
-   * its code, and the email's hash is kept with `time`, so that it logs in
+   * Disables the account of `email`: it is deleted, its author number with
+   * it, with its sessions and its code, and the email's hash is kept with `time`, so that it logs in
    * no more and signs up no more (`askCode`). Whether it did: not for an
    * email with no account.
    */

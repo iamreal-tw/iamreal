@@ -168,7 +168,10 @@ describe("signing up and logging in", () => {
     assert.match(page, /<dd>alice@example\.com<\/dd>/);
     assert.match(page, /<dd>Alice<\/dd>/);
     assert.match(page, /<dd>@alice<\/dd>/);
-    assert.deepEqual((await studio.stored()).accounts, [{ email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime(), told: 0 }]);
+    const [{ author, ...account }] = (await studio.stored()).accounts as [Record<string, unknown>];
+    assert.deepEqual(account, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", created: time.getTime(), told: 0 });
+    // The author number (#919): made at random with the account, and nothing of the email is in it.
+    assert.match(String(author), /^a-[a-z0-9]{8}$/);
 
     const out = await post("/logout", {}, { cookie: token });
     assert.equal(out.status, 303);
@@ -181,8 +184,20 @@ describe("signing up and logging in", () => {
 
   test("log in again with a new code; the account is as it was signed up", async () => {
     await signUp();
+    const made = (await studio.stored()).accounts;
     const token = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
     assert.match(await (await get("/", { cookie: token })).text(), /<dd>Alice<\/dd>/);
+    assert.deepEqual((await studio.stored()).accounts, made, "the author number with it");
+  });
+
+  test("each account has an author number of its own; so do the accounts that were made before there were any", async () => {
+    await signUp();
+    await signUp({ email: "bob@example.com", name: "Bob", link: "@bob" });
+    const authors = async (): Promise<string[]> => (await studio.stored()).accounts.map((a) => String(a.author));
+    assert.equal(new Set(await authors()).size, 2);
+    await studio.beforeAuthors();
+    const given = await authors();
+    assert.ok(given.every((a) => /^a-[a-z0-9]{8}$/.test(a)) && new Set(given).size === 2, given.join(" "));
   });
 
   test("signing up again with a registered email changes nothing of the account, and logs in to it", async () => {

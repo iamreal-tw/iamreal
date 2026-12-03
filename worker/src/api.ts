@@ -570,8 +570,11 @@ const FACES_LIST_CACHE = "public, max-age=300";
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
- * name, its credit, the path of its thumbnail on this site and its two
- * numbers of likes; the categories, in the order they are shown, each with
+ * name, its credit, the path of its thumbnail on this site, its two
+ * numbers of likes, and who made it and the series it is in, each as the
+ * public list of faces writes it or null (face-list.ts, `author`, `series`;
+ * #919); the series that have a listed face, each with its code, its name
+ * now and its author; the categories, in the order they are shown, each with
  * its faces in order, the one the server makes first (face-list.ts,
  * `POPULAR`); the faces of the row under "你的島民證明", in order (#736,
  * 定了的, 20); and the date the numbers of likes are of. An unlisted face is
@@ -591,6 +594,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
+  const inUse = new Set(listed.map((f) => f.series));
   // A face whose code is not a face ID has no like scope, so no like (spec/scope.md, "Face ID").
   const likesOf = (code: string): LikeCount => (isFaceId(code) ? published.counts[likeScopeOf(kind, code)] : undefined) ?? { cards: 0, recent: 0 };
   const popular = { ...POPULAR, faces: byNumber(listed, (code) => (Object.hasOwn(uses, code) ? uses[code]! : 0)) };
@@ -600,7 +604,8 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code) })),
+      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), likes: likesOf(f.code), author: f.author, series: f.series })),
+      series: now.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, author: s.author })),
       categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(now.row),
       likes: { date: published.date, days: RECENT_DAYS },

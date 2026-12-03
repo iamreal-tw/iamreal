@@ -43,11 +43,11 @@ test("the page that takes a code is the copy file's", () => {
 });
 
 test("the page of an account that waits is the copy file's", () => {
-  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" })), bar() + shown(block(COPY, "等待核准")));
+  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", author: "a-7k2q9fm4" })), bar() + shown(block(COPY, "等待核准")));
 });
 
 test("the page of an account that is approved is the copy file's", () => {
-  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved" })), bar() + shown(block(COPY, "核准之後")));
+  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved", author: "a-7k2q9fm4" })), bar() + shown(block(COPY, "核准之後")));
 });
 
 test("the page that takes a code after the sign-up form says the same, and carries the form for its button", () => {
@@ -58,7 +58,7 @@ test("the page that takes a code after the sign-up form says the same, and carri
 });
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
-  const account = { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" } as const;
+  const account = { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending", author: "a-7k2q9fm4" } as const;
   for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" }, "code"), accountPage(SETTING, account), tooManyRequestsPage(SETTING)]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
@@ -106,7 +106,7 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP };
+const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP, author: "a-7k2q9fm4" };
 
 test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
   assert.equal(textOf(signupsPage(SETTING.host, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
@@ -116,7 +116,7 @@ test("the review page of the sign-ups that wait is the copy file's, with one and
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
-  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
+  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^作者編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
