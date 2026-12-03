@@ -277,7 +277,7 @@ scope iamreal-test:public:0__________
 ```
 
 - 每一筆有效的紀錄列出它在每個平台的種類（`first`、`refresh`、`switch`、`withdraw`），照平台代號排；無效的列出代碼，有說明時加在括號裡（例如 `switch_limit (platform threads)`、`date_order (last card proof 2026-11-16)`；說明不是規則的輸出）。
-- 每張卡片列出上次過卡日、順序號碼（`ordinal`：這張卡片第一筆有效的紀錄，在證明紀錄裡是第幾張卡片的第一筆有效紀錄，`spec/record-rules.md`「The ordinal」；島民證明的頁面上「第 N 張島民證明」就是這個數字）和現在的清單（每個平台一行，照平台排）；收回了全部帳號的卡片仍然列出，寫 `no account`。
+- 每張卡片列出上次過卡日（`last card proof`，也就是提示詞裡的「上次用自然人憑證簽署」）、順序號碼（`ordinal`：這張卡片第一筆有效的紀錄，在證明紀錄裡是第幾張卡片的第一筆有效紀錄，`spec/record-rules.md`「The ordinal」；島民證明的頁面上「第 N 張島民證明」就是這個數字）和現在的清單（每個平台一行，照平台排）；收回了全部帳號的卡片仍然列出，寫 `no account`。
 - 每個帳號是（平台、帳號名稱），照平台再照帳號名稱排，底下是現在在那個平台宣告它的卡片。同一個帳號名稱在兩個平台是兩個帳號。
 
 壞掉的檔案只印一行：`log file: broken at line 3: line (…)`，不算現況。
