@@ -89,7 +89,7 @@ async function numbers(): Promise<{ date: string | null } & Record<string, unkno
 /** The faces of the first two categories, which are the server's. */
 async function orders(): Promise<{ popular: string[]; mostLiked: string[] }> {
   const [popular, mostLiked] = (await faceList()).categories;
-  assert.deepEqual([popular!.code, popular!.name, mostLiked!.code, mostLiked!.name], ["popular", copyName("熱門"), "most-liked", copyName("最多人喊水")]);
+  assert.deepEqual([popular!.code, popular!.name, mostLiked!.code, mostLiked!.name], ["popular", copyName("熱門"), "most-liked", copyName("最多人覺得水（好看）")]);
   return { popular: popular!.faces, mostLiked: mostLiked!.faces };
 }
 /** The name of a category the server makes, as design/copy/ writes it. */
@@ -173,7 +173,7 @@ describe("the list of faces gives the numbers that were published", () => {
 });
 
 describe("the two categories the server makes", () => {
-  test("they are the first two: 熱門 by the recent number, 最多人喊水 by the other, the most first; of faces with as many, the one listed last first; every listed face is in both", async () => {
+  test("they are the first two: 熱門 by the recent number, 最多人覺得水（好看） by the other, the most first; of faces with as many, the one listed last first; every listed face is in both", async () => {
     // Nobody liked any face: the one listed last is first.
     assert.deepEqual(await orders(), { popular: ["black-bear", "leopard-cat", "blue-magpie"], mostLiked: ["black-bear", "leopard-cat", "blue-magpie"] });
     for (let i = 0; i < 3; i++) await like(newCard(), "blue-magpie");

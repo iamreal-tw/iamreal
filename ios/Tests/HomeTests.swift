@@ -207,7 +207,7 @@ final class HomeTests: XCTestCase {
     func testAProofKeptIsShownWithHowLongAgo() {
         let screen = screens.home(Self.alice, state(Day(2026, 11, 18), reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))
         guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
-        XCTAssertEqual(kept.checked, "上次用自然人憑證確認：12 天前")
+        XCTAssertEqual(kept.checked, "上次用自然人憑證簽署：12 天前")
         XCTAssertFalse(kept.stale)
         XCTAssertEqual(kept.card.action, .openProof)
         XCTAssertEqual(screen.top?.label, "分享到 Threads")
@@ -216,14 +216,14 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(kept.rows.map(\.button.label), ["換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"])
         XCTAssertEqual(kept.rows[1].button.action, .start(.update))
         XCTAssertEqual(kept.rows.map(\.value), [nil, nil, nil, "2027-02-08"])
-        XCTAssertEqual(screens.home(Self.alice, state(Day(2026, 11, 6))).home.flatMap { if case .kept(let k) = $0 { k.checked } else { nil } }, "上次用自然人憑證確認：今天")
+        XCTAssertEqual(screens.home(Self.alice, state(Day(2026, 11, 6))).home.flatMap { if case .kept(let k) = $0 { k.checked } else { nil } }, "上次用自然人憑證簽署：今天")
     }
 
     func testMoreThanThreeMonthsAndUpdatingIsTheMainButton() {
         let screen = screens.home(Self.alice, state(Day(2027, 2, 14)))
         guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
         XCTAssertTrue(kept.stale)
-        XCTAssertEqual(kept.checked, "上次用自然人憑證確認是 100 天前，超過建議的三個月")
+        XCTAssertEqual(kept.checked, "上次用自然人憑證簽署是 100 天前，超過建議的三個月")
         XCTAssertNil(screen.top)
         XCTAssertEqual(screen.buttons.map(\.label), ["更新島民證明"])
         XCTAssertEqual(kept.rows.map(\.button.label), ["分享到 Threads", "換一張卡面", "放到 Threads 個人檔案上", "提醒我更新"])

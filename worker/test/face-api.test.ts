@@ -70,7 +70,7 @@ describe("the list of faces", () => {
       ],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
-        { code: "most-liked", name: "最多人喊水", faces: ["black-bear", "glass-night", "glass-white"] },
+        { code: "most-liked", name: "最多人覺得水（好看）", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],
