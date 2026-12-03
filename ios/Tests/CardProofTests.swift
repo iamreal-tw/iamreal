@@ -1335,6 +1335,27 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(countsSent.contains { $0["reason"] == "pin_maybe_received" })
     }
 
+    /// The card accepted the PIN and left, and the panel of the next tap was closed: 感應卡片 is there again, with the field. A PIN typed there takes
+    /// the place of the one the card accepted, and nothing is known of it: when the card leaves while it goes to it, it is dropped and typed again.
+    func testAPINTypedAfterTheOneTheCardAcceptedIsNotSentAgainByItself() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await press("取得我的島民證明", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        card.nextTapsFail = [.dropped(.accepted), .cancelled, .dropped(.sent)]
+        model.pinText = backend.pin
+        try await press("感應卡片", in: model)
+        try await press("再感應一次", in: model)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+        model.pinText = "654321"
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertFalse(model.holdsPIN, "neither the PIN typed nor the one before is kept")
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"], "it is typed again: no 再感應一次")
+        XCTAssertEqual(countsSent.filter { $0["reason"] == "pin_maybe_received" }.count, 1)
+    }
+
     // The server does not answer --------------------------------------------------------------------
 
     /// The server does not answer when asked for its config: step 2 stops at its first item, before any card
