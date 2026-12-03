@@ -1421,6 +1421,9 @@ async function chosenOnServer(sid: string, code: string, label: string): Promise
 /** A face pressed, its preview not waited for. */
 const pressFace = (code: string) => page.click(`button[data-face="${code}"]`);
 
+/** The tabs of the browser now. */
+const tabsOpen = async (): Promise<number> => ((await browser.send("Target.getTargets")).targetInfos as { type: string }[]).filter((t) => t.type === "page").length;
+
 /**
  * A face pressed and 分享到 Threads right after it, before the face was sent
  * (#879): the tab opens at the click, and goes to Threads once the server has
@@ -1447,7 +1450,12 @@ async function shareFace(sid: string, code: string, label: string): Promise<stri
   check(image.endsWith(`?v=${version}`) && preview.length > 10_000 && preview.equals(want), `${label}: the link's preview is the card with ${code} (${image}, ${preview.length} bytes)`);
   check((await faceShown()).pressed.join() === code, `${label}: the page shows ${code} still`);
   const target = browser.sessions.get(sessionId)?.targetId;
-  if (target) await browser.send("Target.closeTarget", { targetId: target }).catch(() => undefined);
+  // Closed is answered before the tab is gone: whoever counts the tabs next would count it.
+  const open = await tabsOpen();
+  if (target) {
+    await browser.send("Target.closeTarget", { targetId: target }).catch(() => undefined);
+    for (let i = 0; i < 50 && (await tabsOpen()) >= open; i++) await sleep(100);
+  }
   await page.send("Page.bringToFront");
   return link;
 }
@@ -1610,7 +1618,6 @@ async function chooseFaces(): Promise<void> {
 /** The server does not take the face (too many people), at 分享到 Threads: no tab goes to Threads, the code is on the screen, and the card is the one the server has. */
 async function faceNotChosen(sid: string, has: string, label: string): Promise<void> {
   const before = { shared: sharedTo.length, calls: windowCalls.length };
-  const tabsOpen = async (): Promise<number> => ((await browser.send("Target.getTargets")).targetInfos as { type: string }[]).filter((t) => t.type === "page").length;
   const open = await tabsOpen();
   const undo = await intercept("*/api/v1/card-face", (p) =>
     page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ error: "busy" })).toString("base64") }),
@@ -1625,7 +1632,8 @@ async function faceNotChosen(sid: string, has: string, label: string): Promise<v
     check(f.pressed.join() === has && (await cardFaceNow(sid)).face === has, `${label}: not chosen: the card is the one the server has ${JSON.stringify(f)}`);
     check(await page.eval<boolean>(`(() => { const r = document.querySelector('[data-message]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), `${label}: not chosen: the code is in view`);
     for (let i = 0; i < 50 && (await tabsOpen()) > open; i++) await sleep(100);
-    check(windowCalls.length === before.calls + 1 && (await tabsOpen()) === open && sharedTo.length === before.shared, `${label}: not chosen: the tab opened was closed, and went nowhere`);
+    const left = await tabsOpen();
+    check(windowCalls.length === before.calls + 1 && left === open && sharedTo.length === before.shared, `${label}: not chosen: the tab opened was closed, and went nowhere (${windowCalls.length - before.calls} opened; ${open} tabs before, ${left} after; ${sharedTo.length - before.shared} to Threads)`);
   } finally {
     await undo();
   }
