@@ -35,7 +35,6 @@ use iamreal_device_checks::circuit_inputs::circuit_inputs;
 use iamreal_device_checks::crl::CrlNumber;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
-use iamreal_device_checks::like::device_like_code;
 use iamreal_device_checks::issuers::{IssuerKey, IssuerName, MOICA_ISSUERS};
 use iamreal_device_checks::key::Key;
 use iamreal_device_checks::revocation::{
@@ -770,7 +769,7 @@ fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
 }
 
 /// The two messages a card signs: the scope string, and the code of what
-/// it states (a declaration code, a like code). 31 bytes each.
+/// it states (a declaration code). 31 bytes each.
 struct Messages {
     scope: [u8; 31],
     code: [u8; 31],
@@ -787,19 +786,18 @@ struct Proved {
 }
 
 /// The proof of the card's two signatures over the messages `messages`
-/// gives, for the challenge the session took: the part of
-/// [`records_request`] and [`like_request`] that is the same.
+/// gives, for the challenge the session took.
 ///
-/// `messages` is called with the session's proof log and the challenge's
-/// date, once the session is found to hold for that date; it gives
-/// `IDC_ERR_INPUT` for values that make no messages.
+/// `messages` is called with the session's proof log, once the session is
+/// found to hold for the challenge's date; it gives `IDC_ERR_INPUT` for
+/// values that make no messages.
 fn prove_signed(
     session: &mut Session,
     files: &Files<'_>,
     challenge: &[u8],
     scope_signature: &[u8],
     code_signature: &[u8],
-    messages: impl FnOnce(ProofLog, Date) -> Result<Messages, i32>,
+    messages: impl FnOnce(ProofLog) -> Result<Messages, i32>,
 ) -> Result<Proved, i32> {
     // Whatever else is passed in, a session that passed nothing refuses,
     // and so does one that did not take this challenge.
@@ -833,7 +831,7 @@ fn prove_signed(
     // for that date, or there is no proof.
     let date = parse_challenge(challenge).ok_or(IDC_ERR_INPUT)?;
     let passed = session.passed(date).ok_or(IDC_ERR_REFUSED)?;
-    let Messages { scope, code } = messages(session.proof_log, date)?;
+    let Messages { scope, code } = messages(session.proof_log)?;
     // Each of the card's signatures is checked before it is used.
     if !is_card_signature(passed.certificate, &scope, scope_signature, &mut Sha2)
         || !is_card_signature(passed.certificate, &code, code_signature, &mut Sha2)
@@ -957,7 +955,7 @@ pub fn records_request(
             challenge,
             scope_signature,
             declaration_code_signature,
-            |proof_log, _| {
+            |proof_log| {
                 let scope = *scope_string(proof_log);
                 let code = declaration_code(&scope, accounts, challenge, &mut Sha2)
                     .map_err(|_| IDC_ERR_INPUT)?;
@@ -972,64 +970,6 @@ pub fn records_request(
             "scope_string": text(&proved.scope)?,
             "scoped_id": proved.scoped_id,
             "accounts": accounts,
-            "challenge": text(challenge)?,
-            "issuer": proved.issuer.as_str(),
-            "smt_root": proved.smt_root,
-            "circuit": proved.circuit,
-            "proof": proved.proof,
-        }))
-    })
-}
-
-/// A like (spec/like.md, "Fields"): the card's like of the card face of
-/// the like scope `like_scope_string`, with the proof made here from the
-/// session's certificate and path, the card's two signatures and the
-/// challenge, with the circuit and the verification key of a card proof
-/// (ADR-0042). The JSON object has the seven fields of a like.
-///
-/// - `files`, `challenge`: as for [`records_request`].
-/// - `like_scope_string`: a like scope string of the site of the session's
-///   proof log (spec/scope.md, "Like scopes"). Whether its face is in the
-///   list of card faces is for the server.
-/// - `scope_signature`, `like_code_signature`: the card's signatures over
-///   `like_scope_string` and over the like code of `like_scope_string` and
-///   `challenge`.
-///
-/// Everything else is as for [`records_request`]: the public inputs are
-/// compared, no signature is kept, the card's signatures get one proof,
-/// and the same `IDC_ERR_REFUSED`. `IDC_ERR_INPUT` as there, and when the
-/// like scope string or the challenge make no like (`device_like_code`):
-/// this is checked before the signatures.
-pub fn like_request(
-    handle: u64,
-    files: &Files<'_>,
-    like_scope_string: &[u8],
-    challenge: &[u8],
-    scope_signature: &[u8],
-    like_code_signature: &[u8],
-) -> Result<Vec<u8>, i32> {
-    with(handle, |session| {
-        let proved = prove_signed(
-            session,
-            files,
-            challenge,
-            scope_signature,
-            like_code_signature,
-            |proof_log, date| {
-                let (like_date, code) =
-                    device_like_code(proof_log, like_scope_string, challenge, &mut Sha2)
-                        .map_err(|_| IDC_ERR_INPUT)?;
-                // Both are the challenge's date.
-                if like_date != date {
-                    return Err(IDC_ERR_INTERNAL);
-                }
-                let scope = like_scope_string.try_into().map_err(|_| IDC_ERR_INPUT)?;
-                Ok(Messages { scope, code })
-            },
-        )?;
-        bytes_of(json!({
-            "scope_string": text(&proved.scope)?,
-            "scoped_id": proved.scoped_id,
             "challenge": text(challenge)?,
             "issuer": proved.issuer.as_str(),
             "smt_root": proved.smt_root,

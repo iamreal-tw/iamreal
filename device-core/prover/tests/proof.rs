@@ -18,18 +18,15 @@ use std::process::Command;
 
 use base64::Engine;
 use common::{cases, hex, repo_file, text, unhex, vectors};
-use iamreal_device_checks::field::pack31;
 use iamreal_device_checks::issuers::IssuerName;
-use iamreal_device_checks::like::like_code;
-use iamreal_device_checks::scope::{ProofLog, like_scope_string};
+use iamreal_device_checks::scope::ProofLog;
 use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IdcBuf, idc_buf_free, idc_session_add_certificate,
     idc_session_build_tree, idc_session_card_state_request, idc_session_check_artifacts,
     idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_choose_crl, idc_session_close, idc_session_like_request,
-    idc_session_records_request, proof,
+    idc_session_choose_crl, idc_session_close, idc_session_records_request, proof,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -485,22 +482,6 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
                 "{label}: input {changed}"
             );
         }
-        // Nor as a like (spec/like.md): the like scope string of a face of
-        // the card's site in place of the scope string, and its like code
-        // with the same challenge in place of the declaration code
-        // (tests/like.rs has the other way round).
-        let like_scope = like_scope_string(card.proof_log, b"blue-magpie").unwrap();
-        let code = like_code(
-            &like_scope,
-            card.challenge.as_bytes(),
-            &mut common::TestSha256,
-        )
-        .unwrap();
-        let mut as_like = card.public_inputs.clone();
-        as_like[limbs + 3] = pack31(&like_scope);
-        as_like[limbs + 4] = pack31(&code);
-        assert_eq!(proof::verify(vk, &as_like, &made), Ok(false), "{label}");
-
         if let Some(bb) = &bb {
             let dir = dir.join(i.to_string());
             assert!(
@@ -911,33 +892,6 @@ fn the_cards_signatures_get_one_proof() {
         session.records_request(&card.files, &card.declaration()),
         Err(IDC_ERR_REFUSED)
     );
-    // Nor a like's (tests/like.rs has the other way round).
-    let scope = like_scope_string(card.proof_log, b"blue-magpie").unwrap();
-    let files = &card.files;
-    let mut out = empty();
-    let code = unsafe {
-        idc_session_like_request(
-            session.0,
-            files.circuit.as_ptr(),
-            files.circuit.len(),
-            files.verification_key.as_ptr(),
-            files.verification_key.len(),
-            files.crs_g1.as_ptr(),
-            files.crs_g1.len(),
-            files.crs_g2.as_ptr(),
-            files.crs_g2.len(),
-            scope.as_ptr(),
-            scope.len(),
-            card.challenge.as_ptr(),
-            card.challenge.len(),
-            card.scope_signature.as_ptr(),
-            card.scope_signature.len(),
-            card.declaration_code_signature.as_ptr(),
-            card.declaration_code_signature.len(),
-            &mut out,
-        )
-    };
-    assert_eq!(finish(code, out), Err(IDC_ERR_REFUSED));
     // Nor once the challenge is offered again: it is not taken.
     assert_eq!(
         session.check_challenge(card.now, &card.challenge),
