@@ -30,7 +30,7 @@ export interface Profile {
   name: string | null;
   /** The account, with its @. */
   account: string;
-  /** The link under the bio, written without https://; the label of the frame around it if it has one; `framed` for the frame with no label (home.md, 第一屏); `marked` for the address on the highlighter yellow (check.md, 示意圖). */
+  /** The link under the bio, written without https://; the label of the frame around it if it has one; `framed` for the frame with no label (home.md, 第一屏; check.md, 示意圖); `marked` for the address on the highlighter yellow (check.md, 示意圖). */
   link?: { address: string; found?: string; framed?: boolean; marked?: boolean };
   /** The number of followers as words, null for a grey bar in its place, or none of the two for a profile that ends at its link. */
   followers?: string | null;

@@ -56,8 +56,8 @@ ${thing(
   sketch(
     "profile-link",
     "Threads 的個人檔案（示意）",
-    `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來，下面寫著「連結在這裡才算」。`,
-    profile({ name: null, account: "@alice", link: { address: link, found: "連結在這裡才算", marked: true } }),
+    `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來。`,
+    profile({ name: null, account: "@alice", link: { address: link, framed: true, marked: true } }),
   ),
   "任何持卡人都可以替任何帳號取得島民證明。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
 )}
@@ -91,7 +91,7 @@ ${domainRow(html`ia<mark>rn</mark>real.tw`, "rn 看起來像 m")}`,
 <section class="date">
 <h2>再看一眼日期</h2>
 ${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證簽署是 12 天前。", html`<p class="date-line">上次用自然人憑證簽署：<mark>12 天前</mark></p>`)}
-<p>離上次用自然人憑證簽署越久，越難確定那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證簽署一次。</p>
+<p>離上次用自然人憑證簽署越久，越難確定那張卡片現在還有沒有效。我們建議每三個月用自然人憑證簽署一次島民證明。</p>
 </section>
 <section class="limits">
 <h2>島民證明看不出來的事</h2>

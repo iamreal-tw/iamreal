@@ -3626,7 +3626,6 @@ body.home .profile .link-icon {
   transform: rotate(-45deg);
 }
 
-body.check .profile .tag,
 body.hang .profile .tag,
 body.home .profile .tag {
   grid-column: 1 / -1;
