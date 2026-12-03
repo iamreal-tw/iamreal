@@ -2913,6 +2913,8 @@ async function stepOneStopped(where: string): Promise<void> {
   const s = wholeScreen();
   shows(s, `${where}, the home screen,`, [HOME_TITLE, say("before.paused"), say("before.why_physical")]);
   check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
+  // The button comes back near the top, which the whole screen was read past.
+  toTop();
 }
 
 /** From the home screen to step 5's button, the card read and the PIN handed over, @alice typed into the empty field. */

@@ -35,6 +35,7 @@ struct CopyDocument {
         ]
         // An account: as it is, or the document's example in that sentence (`@alice`, `@bob`, `@carol.tw`), each account
         // of a sentence that names more than one (改了之後，任何人都看得出 @alice 和 @carol.tw……) by an example of its own.
+        // Or app.json's placeholder, which app.md writes as it is (停用 {account} 的島民證明).
         let candidates = dated.flatMap { sentence in [sentence] + Self.examples(sentence) }
         return candidates.contains { candidate in
             let pattern = NSRegularExpression.escapedPattern(for: candidate).replacingOccurrences(of: #"\d+"#, with: #"\\d+"#, options: .regularExpression)
@@ -49,7 +50,7 @@ struct CopyDocument {
         // From the last account back: the ranges before it stay where they were.
         var made = [sentence]
         for range in ranges.reversed() {
-            made = made.flatMap { partial in ["@alice", "@bob", "@carol.tw"].map { (partial as NSString).replacingCharacters(in: range, with: $0) } }
+            made = made.flatMap { partial in ["@alice", "@bob", "@carol.tw", "{account}"].map { (partial as NSString).replacingCharacters(in: range, with: $0) } }
         }
         return ranges.isEmpty ? [] : made
     }

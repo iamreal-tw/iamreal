@@ -794,7 +794,10 @@ final class CardProofTests: XCTestCase {
         try await press("上一步", in: model)
         // 上一步: what the card declares again; then to the field once more.
         try await press("上一步", in: model)
-        XCTAssertEqual(Array(model.screen.texts.prefix(4)), ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：今天"])
+        XCTAssertEqual(Array(model.screen.texts.prefix(6)), [
+            "把島民證明改到別的 Threads 帳號", "現在是 @alice。最後按下確認之前，什麼都不會改變。",
+            "你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：今天",
+        ])
         XCTAssertTrue(model.screen.texts.contains("更新島民證明"))
         try await press("改成別的帳號", in: model)
 
@@ -1030,7 +1033,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertTrue(model.screen.texts.contains("已複製"))
         try await press("打開 Threads", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://www.threads.com/@alice")
-        try await press("再看一次", in: model)
+        try await press("播放教學", in: model)
         XCTAssertEqual(demonstration(on: model.screen)?.playing, true)
         await Snapshot.save(model, as: "4-daily-limit-hang")
 
