@@ -182,8 +182,8 @@ pnpm face-bench --dir <候選圖的目錄>   # 可加 --port 61880
 - `summary_written` 是宣告總覽（[#665](https://github.com/iamreal-tw/iamreal/issues/665)）加的新表，表的版本沒有變。只有一列：最新寫過宣告總覽的那一行的日期。在它之前建的物件下一次啟動時補上一張空表，等於還沒寫過，接著就寫最新那一行的宣告總覽（[每天換日公布證明紀錄](#每天換日公布證明紀錄)）。
 - 有幾張表拿掉了。有這些表的物件下一次啟動時把它們刪掉，裡面的列跟著刪除（`src/retired-tables.ts`，`test/retired-tables.test.ts`）；沒有這些表的物件不受影響，再啟動幾次結果都相同。表的版本沒有變：這一版讀寫的表都沒有動。刪掉的是物件現在的儲存；Durable Object 的儲存可以還原到過去 30 天內的時間點，那段時間內仍然還原得出來。
   - 卡面票選的三張表 `ballots`、`ballot_counts`、`ballots_counted`（[#754](https://github.com/iamreal-tw/iamreal/issues/754)、[#755](https://github.com/iamreal-tw/iamreal/issues/755)）：票選沒有在正式網站上線就拿掉了，測試網站收過的選票跟著刪除。
-  - 水啦的四張表 `likes`、`like_counts`、`like_publication`、`likes_waiting`（[#798](https://github.com/iamreal-tw/iamreal/issues/798)、[#799](https://github.com/iamreal-tw/iamreal/issues/799)）：水啦沒有在正式網站上線就拿掉了（[#913](https://github.com/iamreal-tw/iamreal/issues/913)），測試網站收過的水啦跟著刪除。`retries` 裡公布水啦紀錄失敗時留下的那一列也刪掉。資料儲存桶裡已經公布的 `likes/` 檔，後端不再寫，也不刪。
-  - `challenge_uses`：記一個題目第一次送出時當什麼用。現在題目只用在送出一筆，不需要這張表。表裡第一次送出時不是當紀錄用的題目，啟動時先從 `challenges` 刪掉，之後拿它送出一筆會回 `challenge_unknown`。
+  - 水啦的四張表 `likes`、`like_counts`、`like_publication`、`likes_waiting`（[#798](https://github.com/iamreal-tw/iamreal/issues/798)、[#799](https://github.com/iamreal-tw/iamreal/issues/799)）：水啦沒有在正式網站上線就拿掉了（[#913](https://github.com/iamreal-tw/iamreal/issues/913)），測試網站的物件下次啟動時，收過的水啦跟著刪除；已經被換掉、不會再啟動的舊物件不受影響（[清空測試的證明紀錄](#清空測試的證明紀錄)）。`retries` 裡公布水啦紀錄失敗時留下的那一列也刪掉。資料儲存桶裡已經公布的 `likes/` 檔，後端不再寫，也不刪。
+  - `challenge_uses`：記錄一個題目第一次送出時的用途。現在題目只用在送出一筆，不需要這張表。表裡第一次送出時不是當紀錄用的題目，啟動時先從 `challenges` 刪掉，之後拿它送出一筆會回 `challenge_unknown`。
 - `rules_version` 在物件第一次啟動時記下當時程式的版本號；和程式的不同時不收過卡（見下面）。
 
 ### 兩個版本號

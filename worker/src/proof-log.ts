@@ -649,8 +649,6 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#replaced) console.log(JSON.stringify({ event: "proof_log_object_replaced", object: ctx.id.name ?? null }));
     const sql = ctx.storage.sql;
     for (const statement of TABLES) sql.exec(statement);
-    // What an object of an earlier build kept and this one does not (retired-tables.ts).
-    dropRetiredTables(sql);
     // A new proof log: no record, a state computed by the rules of this build,
     // tables made by this build. On an object that has the row this changes
     // nothing: neither version is ever brought up to the build's here.
@@ -662,6 +660,9 @@ export class ProofLog extends DurableObject<Env> {
     );
     const { schema_version, rules_version } = sql.exec<{ schema_version: number; rules_version: number }>("SELECT schema_version, rules_version FROM proof_log WHERE id = 1").one();
     this.#tablesAreThisVersion = schema_version === SCHEMA_VERSION;
+    // What an object of an earlier build kept and this one does not (retired-tables.ts). Not on an object whose
+    // tables are of another version: nothing of it is read or written.
+    if (this.#tablesAreThisVersion) dropRetiredTables(sql);
     this.#paused = rules_version !== RULES_VERSION;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
