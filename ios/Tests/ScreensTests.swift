@@ -309,7 +309,7 @@ final class ScreensTests: XCTestCase {
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再用自然人憑證簽署。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再更新島民證明。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -330,7 +330,7 @@ final class ScreensTests: XCTestCase {
                 "這張卡片現在對應：",
                 "@alice",
                 "上次用自然人憑證簽署：今天",
-                "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證簽署。",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再更新島民證明。",
                 "打開你的島民證明看看。",
                 "重新放上連結", "回到開頭",
             ])
