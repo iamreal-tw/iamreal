@@ -311,7 +311,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那八個（有 `REVIEW` 時九個）、沒有測試專用的程式、程式裡寫的網址只有自己和網站的隱私權說明、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build`
 2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
 
-兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 印的東西接到一段 `awk`，遮掉儀表板上的設定和設定檔的差異裡的值，和後端的部署同一段（`worker/README.md`「從 GitHub Actions 部署」的「紀錄裡不印儀表板上的值」）。
+兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（`worker/README.md`「從 GitHub Actions 部署」的「執行紀錄裡不印儀表板上的值」）。
 
 第一次部署會跑 Durable Object 的 migration `v1`（建 `Accounts`）。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（`worker/README.md`「第一次部署量到的」）。
 
