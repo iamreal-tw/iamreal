@@ -100,6 +100,6 @@ ${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁�
 <li>別的平台上同名的帳號。這張證明只算 Threads 上的這一個。</li>
 </ul>
 </section>
-<p class="verify-line">想驗證每一張島民證明都來自有效的自然人憑證，請見「<a href="/verify">如何驗證證明紀錄</a>」。</p>`;
+<p class="verify-line">想驗證每一張島民證明都來自簽署時有效的自然人憑證，請見「<a href="/verify">如何驗證證明紀錄</a>」。</p>`;
   return { title: "如何檢查島民證明", kind: "check", content };
 }

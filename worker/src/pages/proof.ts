@@ -126,7 +126,7 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
-<p class="small advice">建議持卡人每三個月用自然人憑證簽署一次</p>` : new Html("")}
+<p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}
 </section>`;
 }
 
