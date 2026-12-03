@@ -26,7 +26,7 @@ const APP = "https://test-app.iamreal.tw";
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/series", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/series", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -188,7 +188,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "GET /admin/faces": 200, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/row": 303, "POST /admin/face-settings/default": 303 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "GET /admin/faces": 200, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/row": 303, "POST /admin/face-settings/default": 303 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -221,10 +221,9 @@ describe("the frame every page is in", () => {
       ["回饋", "/admin/feedback"],
       ["審核", STUDIO],
       ["卡面", "/admin/faces"],
-      ["分類和排列", "/admin/faces#arrange"],
+      ["分類和排列", "/admin/face-settings"],
       ["過卡", "/admin/card-proofs"],
     ]);
-    assert.ok((await (await ask("/admin/faces")).text()).includes('id="arrange"'), "what 分類和排列 links to is on the page of faces");
   });
 
   test("the item the page is under is marked, and no other, on every page: one feedback, one that is not there and what was refused too", async () => {
@@ -237,6 +236,8 @@ describe("the frame every page is in", () => {
       ["/admin/feedback?show=all", 200, ["回饋"]],
       [`/admin/feedback/${name}`, 200, ["回饋"]],
       ["/admin/faces", 200, ["卡面"]],
+      ["/admin/faces/list", 200, ["卡面"]],
+      ["/admin/face-settings", 200, ["分類和排列"]],
       ["/admin/card-proofs", 200, ["過卡"]],
       // Not found.
       ["/admin/nothing", 404, []],
@@ -244,13 +245,14 @@ describe("the frame every page is in", () => {
       ["/admin/feedback?show=closed", 404, ["回饋"]],
       [`/admin/feedback/${gone}`, 404, ["回饋"]],
       [`/admin/feedback/${gone}/state`, 404, ["回饋"], { method: "POST", body: "state=done" }],
+      ["/admin/faces/nobody/unlist", 404, ["卡面"]],
       ["/admin/faces/nobody/unlist", 404, ["卡面"], post],
       // Refused: a form that is not right, a form that is not one, and one another site sent.
       [`/admin/feedback/${name}/state`, 400, ["回饋"], post],
       [`/admin/feedback/${name}/delete`, 400, ["回饋"], post],
       [`/admin/feedback/${name}/state`, 400, ["回饋"], { ...post, headers: { "Content-Type": "text/plain" } }],
       ["/admin/card-proofs/pause", 400, ["過卡"], post],
-      ["/admin/face-settings/row", 400, ["卡面"], { method: "POST", body: "faces=nobody" }],
+      ["/admin/face-settings/row", 400, ["分類和排列"], { method: "POST", body: "faces=nobody" }],
       ["/admin/faces/list", 400, ["卡面"], post],
       [`/admin/feedback/${name}/state`, 403, ["回饋"], { method: "POST", body: "state=done", headers: { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" } }],
     ];
@@ -1074,13 +1076,15 @@ describe("the hourly schedule", () => {
   });
 });
 
-describe("the page of faces", () => {
+describe("the pages of faces", () => {
   const list = async (fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories?: readonly string[]): Promise<Response> => {
     const form = await faceForm(fields, picture, categories);
     return ask("/admin/faces/list", { method: "POST", body: form.body as BodyInit, headers: { "Content-Type": form.type } });
   };
   const post = (path: string, body = ""): Promise<Response> => ask(path, { method: "POST", body });
   const facePage = async (): Promise<string> => (await ask("/admin/faces")).text();
+  const listPage = async (): Promise<string> => (await ask("/admin/faces/list")).text();
+  const arrangePage = async (): Promise<string> => (await ask("/admin/face-settings")).text();
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
 
@@ -1091,12 +1095,12 @@ describe("the page of faces", () => {
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
     assert.ok(page.includes("給設計師的條款") && page.includes("政治類"));
-    assert.ok(page.includes("白色的字 · 加漸層") && page.includes("字後面的漸層（只有白色字的卡面會加）"));
+    assert.ok(page.includes("白色的字 · 加漸層") && page.includes("<p>分類：測試</p>") && page.includes("島民證明提供"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
     assert.ok((await facePage()).includes("墨色的字 · 不加漸層 · 只供島民證明使用"));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
-    assert.deepEqual([...page.matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
+    assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
@@ -1109,7 +1113,7 @@ describe("the page of faces", () => {
   });
 
   test("a face listed with no code gets the one the server made, and the page shows it", async () => {
-    assert.match(await facePage(), /<input type="text" name="code" maxlength="11" autocomplete="off">/, "the code may be left empty, and is 11 characters at the most");
+    assert.match(await listPage(), /<input type="text" name="code" value="" maxlength="11" autocomplete="off">/, "the code may be left empty, and is 11 characters at the most");
     const res = await list({ code: "", name: "沒有填代號的卡面" });
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
     const face = (await worker.faces.now()).faces.find((f) => f.name === "沒有填代號的卡面")!;
@@ -1124,7 +1128,7 @@ describe("the page of faces", () => {
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
       const page = await res.text();
       assert.equal(res.status, status, page);
-      assert.ok(page.includes("沒有存下") && page.includes(says), `${says}: ${page.slice(page.indexOf("<main>"))}`);
+      assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes(says) && page.includes("圖檔要重新選") && page.includes('action="/admin/faces/list"'), `${says}: ${page.slice(page.indexOf("<main>"))}`);
     };
     await refused(await list({}, small), 400, "圖要是 2022 × 1276 像素。");
     await refused(await list({}, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])), 400, "圖檔不是 PNG。");
@@ -1146,8 +1150,8 @@ describe("the page of faces", () => {
     assert.deepEqual([(await worker.faces.now()).faces, await listFile()], [before, lines]);
   });
 
-  test("no route changes a listed face: the routes with a face's code are its picture, unlisting it and listing it again", async () => {
-    assert.deepEqual(ADMIN_ROUTES.filter((r) => r.path.includes("{code}")).map((r) => `${r.method} ${r.path}`), ["GET /admin/faces/{code}/picture", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist"]);
+  test("no route changes a listed face: the routes with a face's code are its picture, unlisting it, which is asked first, and listing it again", async () => {
+    assert.deepEqual(ADMIN_ROUTES.filter((r) => r.path.includes("{code}")).map((r) => `${r.method} ${r.path}`), ["GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist"]);
     const before = (await worker.faces.now()).faces.find((f) => f.code === FACE)!;
     for (const route of [`POST /admin/faces/${FACE}`, `POST /admin/faces/${FACE}/name`, `POST /admin/faces/${FACE}/picture`, `PUT /admin/faces/${FACE}/picture`, `POST /admin/faces/${FACE}/credit`, `DELETE /admin/faces/${FACE}`]) {
       const res = await ask(route.slice(route.indexOf(" ") + 1), { method: methodOf(route), headers: { "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN }, ...(methodOf(route) !== "DELETE" && { body: "name=another&credit=another" }) });
@@ -1156,6 +1160,87 @@ describe("the page of faces", () => {
     // Listing the same code again, with another name and another picture, changes nothing either.
     assert.equal((await list({ code: FACE, name: "another" }, (await picturesOf()).light)).status, 409);
     assert.deepEqual((await worker.faces.now()).faces.find((f) => f.code === FACE), before);
+  });
+
+  test("the list has nothing but the faces: no form but those that list one again; what lists a face and the settings are pages of their own", async () => {
+    assert.equal(await worker.faces.unlist(FACE), "done");
+    const page = await facePage();
+    assert.deepEqual([...page.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]), [`/admin/faces/${FACE}/relist`]);
+    assert.ok(page.includes('<a class="press" href="/admin/faces/list">上架一張卡面</a>'));
+    assert.equal(await worker.faces.relist(FACE), "done");
+    assert.ok((await facePage()).includes(`<a class="press" href="/admin/faces/${FACE}/unlist">下架</a>`));
+    assert.deepEqual([...new Set([...(await arrangePage()).matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]))], ["/admin/face-settings/category", "/admin/face-settings/category/remove", "/admin/face-settings/series", "/admin/face-settings/row", "/admin/face-settings/default"]);
+  });
+
+  test("the form says what never changes once a face is listed, before the button: every field but the categories", async () => {
+    const page = await listPage();
+    const [later, never] = [page.indexOf("<h2>上架後還能改</h2>"), page.indexOf("<h2>上架後不能改</h2>")];
+    assert.ok(later > 0 && never > later);
+    const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
+    assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
+    // The picture is the last field: those before it are read even when it is too large.
+    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "political", "picture"]);
+    assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明提供</p>'));
+    assert.ok(page.includes("島民證明提供的新卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
+    assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+  });
+
+  test("a face that is refused is answered with the form again, with what was typed and chosen, as text; a picture that is too large too", async () => {
+    const made = await worker.faces.makeSeries("official", "留著的系列");
+    assert.ok(made.made);
+    const typed = { code: "kept", name: '"><b>熊</b>', credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", ink: "dark", shade: "no", licence: "face-terms", political: "yes", series: made.series.code };
+    const filled = async (res: Response, status: number, says: string): Promise<void> => {
+      const page = await res.text();
+      assert.equal(res.status, status, page);
+      assert.ok(page.includes(says), says);
+      for (const [name, value] of [["code", "kept"], ["name", "&#34;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page.slice(page.indexOf("<main>"))}`);
+      assert.deepEqual([...page.matchAll(/<input type="radio" name="([a-z]+)" value="([a-z-]+)" required checked>/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["shade", "no"], ["licence", "face-terms"], ["political", "yes"]]);
+      assert.ok(page.includes(`<option value="${made.series.code}" selected>`) && page.includes(`name="category" value="${CATEGORY}" checked>`));
+    };
+    const before = await worker.faces.now();
+    await filled(await list(typed, (await picturesOf()).small), 400, "圖要是 2022 × 1276 像素。");
+    await filled(await list(typed, null), 400, "沒有選圖檔。");
+    await filled(await list({ ...typed, shade: "no", ink: "dark" }, new Uint8Array(12 * 1024 * 1024 + 1)), 413, "圖檔超過 12 MB。");
+    // Larger than any form that is read whole: the fields are in its first bytes.
+    await filled(await list(typed, new Uint8Array(14 * 1024 * 1024)), 413, "圖檔超過 12 MB。");
+    // A choice that was not made is not made for them: the licence neither.
+    const none = await (await list({ ...typed, licence: undefined, ink: undefined })).text();
+    assert.deepEqual([...none.matchAll(/ name="(ink|licence)" value="[a-z-]+" required checked>/g)], []);
+    assert.deepEqual(await worker.faces.now(), before);
+  });
+
+  test("下架 asks first, on a page with the face's name and code, what happens and the button; opening it changes nothing", async () => {
+    const asks = async (code = FACE): Promise<string> => {
+      const res = await ask(`/admin/faces/${code}/unlist`);
+      const page = await res.text();
+      assert.equal(res.status, 200, page);
+      return page;
+    };
+    assert.equal(await worker.faces.setRow([]), "done");
+    const [before, lines] = [await worker.faces.now(), await listFile()];
+    const page = await asks();
+    assert.ok(page.includes("<h1>下架「後台的卡面」</h1>") && page.includes(`<code>${FACE}</code>`));
+    assert.ok(page.includes("現在沒有島民證明選它。"));
+    assert.ok(page.includes("選了它的島民證明顯示預設的卡面，那時是程式畫的那一張。"));
+    assert.ok(page.includes("<h2>只是不再顯示</h2>") && page.includes("圖檔留在資料網域，可以重新上架"));
+    assert.deepEqual([...page.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]), [`/admin/faces/${FACE}/unlist`], "the one way there is until #774");
+    assert.ok(!page.includes("它就是現在預設的卡面") && !page.includes("那一排裡"));
+    assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+    assert.deepEqual([await worker.faces.now(), await listFile()], [before, lines]);
+
+    // The default face, and one of the row: not refused, and what it does is said.
+    assert.equal(await worker.faces.setRow([FACE]), "done");
+    assert.equal(await worker.faces.setDefault(FACE), "done");
+    const set = await asks();
+    assert.ok(set.includes("它就是現在預設的卡面。") && set.includes("它在「你的島民證明」那一排裡。"));
+    assert.ok((await asks("from-form")).includes("顯示預設的卡面，現在是「後台的卡面」。"));
+    assert.equal((await post(`/admin/faces/${FACE}/unlist`)).status, 303);
+    // Unlisted already: the list, which says so.
+    const again = await ask(`/admin/faces/${FACE}/unlist`);
+    assert.deepEqual([again.status, again.headers.get("location")], [303, "/admin/faces"]);
+    assert.equal(await worker.faces.relist(FACE), "done");
+    assert.equal(await worker.faces.setRow([]), "done");
+    assert.equal(await worker.faces.setDefault(null), "done");
   });
 
   test("unlisting and listing again, each once: the page says which it is, and the public list file has a line for each", async () => {
@@ -1183,26 +1268,26 @@ describe("the page of faces", () => {
 
   test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another designer's takes no official face", async () => {
     const made = await post("/admin/face-settings/series", "code=&name=%E6%B5%B7%E6%A3%A0%E8%8A%B1%E7%8E%BB%E7%92%83");
-    assert.deepEqual([made.status, made.headers.get("location")], [303, "/admin/faces"], await made.clone().text());
+    assert.deepEqual([made.status, made.headers.get("location")], [303, "/admin/face-settings"], await made.clone().text());
     const glass = (await worker.faces.now()).series.find((s) => s.name === "海棠花玻璃")!;
     assert.match(glass.code, /^s-[a-z0-9]{8}$/);
     assert.equal(glass.designer, "official");
-    assert.ok((await facePage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
+    assert.ok((await listPage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
     assert.equal((await list({ code: "in-series", series: glass.code })).status, 303);
     assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
     assert.equal((await post("/admin/face-settings/series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`)).status, 303);
-    const page = await facePage();
-    assert.ok(page.includes("島民證明提供 · 系列「玻璃」") && page.includes(`<code>${glass.code}</code> · 島民證明提供 · 1 張`), page.slice(page.indexOf("<main>")));
+    const [page, settings] = [await facePage(), await arrangePage()];
+    assert.ok(page.includes("島民證明提供 · 系列「玻璃」") && settings.includes(`<code>${glass.code}</code> · 島民證明提供 · 1 張`), page.slice(page.indexOf("<main>")));
     assert.deepEqual(seriesOfLines(await listFile()), (await worker.faces.now()).series);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
 
     // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
     const hers = await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列");
     assert.ok(hers.made);
-    assert.ok(!(await facePage()).includes(`<option value="${hers.series.code}">`));
+    assert.ok(!(await listPage()).includes(`<option value="${hers.series.code}"`));
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
       const told = await res.text();
-      assert.ok(res.status === status && told.includes("沒有存下") && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
+      assert.ok(res.status === status && /沒有(存下|上架)/.test(told) && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
     await refused(await list({ code: "not-hers", series: hers.series.code }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
@@ -1223,10 +1308,11 @@ describe("the page of faces", () => {
     const now = await worker.faces.now();
     assert.deepEqual(now.categories[0], { code: "birds", name: "鳥類", position: 0, faces: [FACE, "from-form"] });
     assert.deepEqual([now.row, now.defaultFace], [["from-form", FACE], FACE]);
-    const page = await facePage();
-    assert.ok(page.includes(`<code>${FACE}</code> <span class="state">上架中</span> <span class="state state-done">預設</span>`));
+    assert.ok((await facePage()).includes(`<code>${FACE}</code> <span class="state">上架中</span> <span class="state state-done">預設</span>`));
+    assert.ok((await facePage()).includes("<p>分類：鳥類、測試</p>"), "a face of two categories has both");
+    const page = await arrangePage();
     assert.ok(page.includes(`name="faces" value="${FACE} from-form"`) && page.includes(`name="faces" value="from-form ${FACE}"`) && page.includes(`name="face" value="${FACE}"`));
-    assert.ok(page.includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
+    assert.ok((await listPage()).includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
     assert.ok(page.includes('name="position" value="0" required'), "a category's form has the position it is kept at");
     const refused = async (path: string, body: string, says: string): Promise<void> => {
       const res = await post(path, body);

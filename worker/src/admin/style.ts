@@ -219,12 +219,21 @@ table.device th { width: 9em; padding-right: 12px; color: var(--mute); font-weig
 .screenshots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin: 0; }
 .screenshots img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 
-/* The page of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
+/* The pages of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
 ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 14px; }
 .face { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; align-items: start; }
 .face img { display: block; width: 100%; height: auto; aspect-ratio: 85.6 / 54; border-radius: 4.2% / 6.66%; border: 1px solid var(--line); }
 .face.unlisted img { opacity: 0.45; }
 .face form { margin-top: 6px; }
+.face.asked { margin-bottom: 24px; }
+/* A page read from the top down, one part under the other, no wider than a line is read. */
+.sections { display: grid; gap: 24px; max-width: 40rem; }
+/* What was wrong with what was sent, above the form that has it still. */
+.wrong { max-width: 40rem; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--you); border-radius: var(--radius); color: var(--ink); }
+.wrong > :last-child { margin-bottom: 0; }
+/* A licence that is not the usual one: said once it is chosen. */
+.licence > .another { margin-top: 6px; color: var(--you); font-weight: var(--weight-heading); }
+.licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
 /* The forms. */
@@ -274,6 +283,21 @@ button {
 button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 .delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .delete button:hover { background: var(--soft); border-color: var(--ink); }
+/* A link to a page with a form, drawn as a button that saves nothing. */
+.press {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tool-control);
+  min-width: 6em;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: var(--weight-heading);
+  text-decoration: none;
+}
+.press:hover { background: var(--soft); color: var(--ink); }
 
 @media (width < 760px) {
   body { display: block; }
@@ -299,9 +323,9 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, button { min-height: var(--min-target); }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, button { min-height: var(--min-target); }
   input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
-  button { width: 100%; }
+  button, .press { width: 100%; }
   .mark button { flex: 1; width: auto; }
 }
 `;

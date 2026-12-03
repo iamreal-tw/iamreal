@@ -1348,17 +1348,18 @@ export class ProofLog extends DurableObject<Env> {
    * (`card_faces`) and give a place to an account on some platform now
    * (`view_slots`). A card that chose none is in no number, whatever the
    * default face is. A face no such card chose has no entry. The list of
-   * faces orders "熱門" by it (api.ts, `getFaces`), and nothing shows the
-   * numbers. Every row of `card_faces` of the scope is read, each with the
+   * faces orders "熱門" by it (api.ts, `getFaces`), and the admin says a
+   * face's number before it is unlisted (admin/index.ts); no answer to
+   * anyone else has the numbers. Every row of `card_faces` of the scope is read, each with the
    * card's rows of `view_slots`, found by the start of its primary key.
    *
    * While the views are behind the last record (rebuild.ts) there is no
-   * telling which cards have an account, and the answer is empty: the list
+   * telling which cards have an account, and the answer is null: the list
    * is still answered, in the order of faces with the same number.
    */
-  faceUses(): Record<string, number> {
+  faceUses(): Record<string, number> | null {
     this.#checkTables();
-    if (!this.#viewsAtLastRecord) return {};
+    if (!this.#viewsAtLastRecord) return null;
     const rows = this.ctx.storage.sql.exec<{ face: string; cards: number }>(
       `SELECT f.face AS face, COUNT(*) AS cards FROM card_faces f
         WHERE f.scope_string = ?

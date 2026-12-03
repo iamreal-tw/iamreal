@@ -1,8 +1,8 @@
-// The admin's page of faces (README.md, "卡面的清單"; #687, 定了的, 6): the
-// list, the form that lists a face, the buttons that unlist one and list it
-// again, and the settings beside the list (the categories, the row under
-// "你的島民證明", the default face). The maintainers' page, so its words are
-// written here, as the other pages of the admin (pages.ts).
+// The admin's pages of faces (README.md, "卡面的清單"; #687, 定了的, 6;
+// #935): the list, the form that lists a face, and the page that asks before
+// one is unlisted. The settings beside the list are arrange-page.ts. The
+// maintainers' pages, so their words are written here, as the other pages of
+// the admin (pages.ts).
 //
 // Nothing here changes a listed face's picture, name or credit: there is no
 // form for it, and no route (routes.ts). A face's name and credit are a
@@ -12,7 +12,7 @@
 // admin's own address for it (index.ts), which answers the copy the Worker
 // itself made as `image/png`.
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
-import { CATEGORY_NAME_MOST, CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting } from "../face-list.ts";
+import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/like-scope.ts";
 import { type Html, html } from "../pages/html.ts";
@@ -58,136 +58,148 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
   return problems[why];
 }
 
-/** Why a setting was not taken, as the page says it. */
-export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>> = {
-  code: "分類的代號只能是小寫英文、數字和連字號，1 到 40 個字元。",
-  name: `分類的名稱要填，最多 ${CATEGORY_NAME_MOST} 個字；順序要是整數。`,
-  unknown_face: "有一個代號不是清單上的卡面，或同一個代號寫了兩次。",
-  unknown_category: "沒有這個分類。",
-  face_without_category: "這樣改會讓一張卡面不屬於任何分類。先把它放進別的分類。",
-};
-
 /** Who made a face or has a series, as the page says it: 島民證明提供 for `official`, which is no designer, or a designer number. */
-const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? "島民證明提供" : html`設計師編號 <code>${designer}</code>`);
+export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? "島民證明提供" : html`設計師編號 <code>${designer}</code>`);
 
-/** Why a series was not made or named, as the page says it. */
-export const SERIES_PROBLEMS: Readonly<Record<Extract<SeriesMade, { made: false }>["why"], string>> = {
-  designer: "設計師編號的格式不對。",
-  name: `系列的名稱要填，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
-  unknown: "沒有這個系列。",
-  not_written: "公開的清單檔現在寫不進去，系列沒有變。請稍後再試。",
-};
+/** The picture of a face of the list. */
+const picture = (face: Face): Html => html`<img src="/admin/faces/${face.code}/picture" alt="" width="240" height="151" loading="lazy">`;
 
-const codes = (faces: readonly string[]): string => faces.join(" ");
-
-/** One face of the list: its picture, what was said of it when it was listed, and the button that unlists it or lists it again. */
-function faceItem(face: Face, isDefault: boolean, series: readonly Series[]): Html {
-  const inSeries = series.find((s) => s.code === face.series);
+/** One face of the list: its picture, what was said of it when it was listed, the categories it is in, and what unlists it (a page that asks first) or lists it again. */
+function faceItem(face: Face, now: FacesNow): Html {
+  const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "設計師編號沒有記" : designerLabel(face.designer);
+  const categories = now.categories.filter((c) => c.faces.includes(face.code)).map((c) => c.name);
   const listed = face.unlistedAt === null;
   const credit = face.creditUrl === "" ? html`${face.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${face.credit}</a>`;
   return html`<li class="face${listed ? "" : " unlisted"}">
-<img src="/admin/faces/${face.code}/picture" alt="" width="240" height="151" loading="lazy">
+${picture(face)}
 <div>
-<p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${isDefault ? html` <span class="state state-done">預設</span>` : html``}</p>
+<p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
+<p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.join("、")}`}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
-<form class="delete" method="post" action="/admin/faces/${face.code}/${listed ? "unlist" : "relist"}"><p><button type="submit">${listed ? "下架" : "重新上架"}</button></p></form>
+${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
 </li>`;
 }
 
-/**
- * The page of faces (`GET /admin/faces`): the list, the form that lists a
- * face, and the settings beside the list.
- */
+/** The page of faces (`GET /admin/faces`): the list. */
 export function facesPage(frame: Frame, now: FacesNow): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
-  const radio = (name: string, value: string, label: string, chosen = false): Html => html`<label><input type="radio" name="${name}" value="${value}" required${chosen ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "卡面",
     frame,
     html`<div class="head">
 <h1>卡面</h1>
-<p class="due">上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。上架之後，圖、名稱、署名都不能改：要改就上架一張新的，把舊的下架。</p>
+<p class="due">上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
+<p><a class="press" href="/admin/faces/list">上架一張卡面</a></p>
 </div>
-<div class="one">
-<div>
-<section class="panel">
-<h2>清單</h2>
 ${now.faces.length === 0 ? html`<p class="none">還沒有卡面。</p>` : html`<ul class="faces">
-${now.faces.map((f) => faceItem(f, f.code === now.defaultFace, now.series))}
-</ul>`}
-<p class="due">下架之後，選了它的島民證明顯示預設的卡面；重新上架就回到它。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
-</section>
-<section class="panel" id="arrange">
-<h2>分類</h2>
-${now.categories.map(
-  (c) => html`<form method="post" action="/admin/face-settings/category">
-<input type="hidden" name="code" value="${c.code}">
-<label class="field"><span>分類 <code>${c.code}</code> 的名稱</span><input type="text" name="name" value="${c.name}" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${c.position}" required inputmode="numeric" autocomplete="off"></label>
-<label class="field"><span>卡面的代號，照顯示的順序，用空白隔開</span><input type="text" name="faces" value="${codes(c.faces)}" autocomplete="off"></label>
-<p><button type="submit">存這個分類</button></p>
-</form>
-<form class="delete" method="post" action="/admin/face-settings/category/remove"><input type="hidden" name="code" value="${c.code}"><p><button type="submit">拿掉分類「${c.name}」</button></p></form>`,
-)}
-<form method="post" action="/admin/face-settings/category">
-<label class="field"><span>新分類的代號（小寫英文、數字、連字號）</span><input type="text" name="code" required maxlength="40" autocomplete="off"></label>
-<label class="field"><span>名稱</span><input type="text" name="name" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>順序（整數，小的在前）</span><input type="text" name="position" value="${Math.max(0, ...now.categories.map((c) => c.position)) + 1}" required inputmode="numeric" autocomplete="off"></label>
-<input type="hidden" name="faces" value="">
-<p><button type="submit">加一個分類</button></p>
-</form>
+${now.faces.map((f) => faceItem(f, now))}
+</ul>`}`,
+  );
+}
+
+/** What the form that lists a face is filled in with: each field as it was typed, "" for a choice that was not made. */
+export interface FaceForm {
+  readonly code: string;
+  readonly name: string;
+  readonly credit: string;
+  readonly creditUrl: string;
+  readonly ink: string;
+  readonly shade: string;
+  readonly licence: string;
+  readonly political: string;
+  readonly series: string;
+  readonly categories: readonly string[];
+}
+
+/** The form as it opens: nothing typed, and the licence of a face this project provides (#943). */
+const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "", licence: "iamreal-only" satisfies Licence, political: "", series: "", categories: [] };
+
+/**
+ * The form that lists a face (`GET /admin/faces/list`), filled in with
+ * `form`; after one that was refused, with what was wrong (`problem`). What
+ * may be changed later is apart from what never is, which a maintainer reads
+ * before the button. The picture is the last field: no browser fills a file
+ * in again, and the fields before it are read even when it is too large
+ * (index.ts, `fieldsOf`).
+ */
+export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
+  const radio = (name: "ink" | "shade" | "licence" | "political", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
+  return layout(
+    "上架一張卡面",
+    frame,
+    html`<p><a class="back" href="/admin/faces">← 卡面</a></p>
+<div class="head"><h1>上架一張卡面</h1></div>
+${problem === null ? html`` : html`<div class="wrong" role="alert">
+<p><strong>沒有上架。</strong>${problem}</p>
+<p>其他欄位留著剛才填的，圖檔要重新選。</p>
+</div>`}
+<form class="sections" method="post" action="/admin/faces/list" enctype="multipart/form-data">
+<section class="panel">
+<h2>上架後還能改</h2>
+<fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${form.categories.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>
 </section>
 <section class="panel">
-<h2>系列</h2>
-<p class="due">同一位設計師（或島民證明提供）的一套卡面。這裡建立的是島民證明提供的系列，每個系列的名稱都在這裡改；卡面屬於哪個系列在上架時選，之後不能改。</p>
-${now.series.map(
-  (s) => html`<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="${s.code}">
-<label class="field"><span><code>${s.code}</code> · ${designerLabel(s.designer)} · ${String(now.faces.filter((f) => f.series === s.code).length)} 張</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off" value="${s.name}"></label>
-<p><button type="submit">改名</button></p></form>`,
-)}
-<form method="post" action="/admin/face-settings/series"><input type="hidden" name="code" value="">
-<label class="field"><span>新系列的名稱（島民證明提供的）（最多 ${SERIES_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off"></label>
-<p><button type="submit">建立系列</button></p></form>
-</section>
-<section class="panel">
-<h2>「你的島民證明」那一排</h2>
-<form method="post" action="/admin/face-settings/row">
-<label class="field"><span>卡面的代號，照顯示的順序，用空白隔開</span><input type="text" name="faces" value="${codes(now.row)}" autocomplete="off"></label>
-<p><button type="submit">存這一排</button></p>
-</form>
-</section>
-<section class="panel">
-<h2>預設的卡面</h2>
-<form method="post" action="/admin/face-settings/default">
-<label class="field"><span>沒有選卡面的島民證明，和選的卡面下架了的，顯示這一張。留空是程式畫的那一張（點排成的台灣）。預設的這一張下架時，也顯示程式畫的。</span><input type="text" name="face" value="${now.defaultFace ?? ""}" autocomplete="off"></label>
-<p><button type="submit">存預設的卡面</button></p>
-</form>
-</section>
-</div>
-<aside>
-<section class="panel">
-<h2>上架一張卡面</h2>
-<form method="post" action="/admin/faces/list" enctype="multipart/form-data">
-<label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
-<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；定了不能改。留空的話，伺服器在上架時產生一個）</span><input type="text" name="code" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
-<label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
-<label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" inputmode="url" autocomplete="off"></label>
+<h2>上架後不能改</h2>
+<p>這一段的每一項，包括圖檔，上架後都不能改。填錯了只能下架，用另一個代號重新上架一張。</p>
+<label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" value="${form.name}" required maxlength="${NAME_MOST}" autocomplete="off"></label>
+<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空的話，伺服器在上架時產生一個）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
+<p class="field"><span>設計師</span>${designerLabel(OFFICIAL)}</p>
+<label class="field"><span>系列（島民證明提供的；要新的系列，先到「分類和排列」建立）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
+<label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
+<label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
 <fieldset><legend>字後面的漸層（只有白色字的卡面會加）</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
-<fieldset><legend>授權（上架後不能改；島民證明提供的卡面用第一種）</legend><div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"], true)}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div></fieldset>
-<label class="field"><span>系列（島民證明提供的；上架後不能改）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}">${s.name}</option>`)}</select></label>
+<fieldset class="licence"><legend>授權</legend>
+<p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
+<div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>
+<p class="another">現在選的不是「${LICENCE_NAMES["iamreal-only"]}」。授權上架後不能改，送出前再看一次。</p></fieldset>
 <fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
-<fieldset><legend>分類（至少一個）</legend>${now.categories.length === 0 ? html`<p class="none">還沒有分類，先在左邊加一個。</p>` : now.categories.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"> ${c.name}</label>`)}</fieldset>
+<label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
+</section>
+<section class="panel">
 <p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有用過（下架的卡面用過的也算）。不合格的不會上架，會說是哪一項。</p>
 <p><button type="submit">上架</button></p>
-</form>
 </section>
-</aside>
+</form>`,
+  );
+}
+
+/**
+ * The page that asks before a face is unlisted (`GET
+ * /admin/faces/{code}/unlist`): `cards` is how many cards are drawn with it
+ * by their own choice, null if that cannot be told now. Unlisting the default
+ * face, or one of the row, is not refused; the page says what it does.
+ *
+ * Each way of taking a face down is a section with its own button; the one
+ * that deletes the picture too is #774's.
+ */
+export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: number | null): string {
+  const set = now.faces.find((f) => f.code === now.defaultFace && f.unlistedAt === null);
+  return layout(
+    `下架「${face.name}」`,
+    frame,
+    html`<p><a class="back" href="/admin/faces">← 不下架，回卡面</a></p>
+<div class="head"><h1>下架「${face.name}」</h1></div>
+<div class="face asked">
+${picture(face)}
+<div>
+<p>代號 <code>${face.code}</code></p>
+<p>${cards === null ? "有幾張島民證明在用：現在算不出來。" : cards === 0 ? "現在沒有島民證明選它。" : html`現在有 <strong>${cards} 張</strong>島民證明選了它。`}</p>
+<p>下架之後，選了它的島民證明顯示預設的卡面，${set === undefined || set.code === face.code ? "那時是程式畫的那一張" : `現在是「${set.name}」`}。重新上架，就回到這一張。</p>
+${set?.code === face.code ? html`<p><strong>它就是現在預設的卡面。</strong>下架之後，沒有選卡面的島民證明，和選的卡面已經下架的，也都顯示程式畫的那一張（點排成的台灣）。</p>` : html``}
+${now.row.includes(face.code) ? html`<p><strong>它在「你的島民證明」那一排裡。</strong>下架之後那一排不列出它，重新上架就回來。</p>` : html``}
+</div>
+</div>
+<div class="sections">
+<section class="panel">
+<h2>只是不再顯示</h2>
+<p>圖檔留在資料網域，可以重新上架，每一項都和原來的相同。</p>
+<form class="delete" method="post" action="/admin/faces/${face.code}/unlist"><p><button type="submit">下架</button></p></form>
+</section>
 </div>`,
   );
 }

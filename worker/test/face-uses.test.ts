@@ -4,13 +4,15 @@
 // Through the Worker's HTTP, with fake cards (test/records.ts): a card
 // chooses a face as a client does, with the permit of its card proof
 // (test/face-choice.test.ts). That likes change no order is
-// test/like-publication.test.ts.
+// test/like-publication.test.ts. The admin says the same number of a face
+// before it is unlisted (#935).
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { START, TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
 
 let worker: TestWorker;
 let root: string;
@@ -132,5 +134,37 @@ describe("熱門", () => {
     await worker.proofLog.restart();
     await worker.proofLog.viewsFilled();
     assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
+  });
+});
+
+describe("the admin's page that asks before a face is unlisted", () => {
+  test("has how many cards chose the face and have an account; while the views are behind it says it cannot be told, not 0, and the list is answered still", async () => {
+    const key = await signingKey("test-key-1");
+    await worker.setAccessCerts(certsOf(key));
+    const asks = async (face: FaceCode): Promise<string> => {
+      const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/unlist`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
+      const page = await res.text();
+      assert.equal(res.status, 200, page);
+      return page;
+    };
+    await freshProofLog(worker);
+    await day(worker, 0);
+    for (const card of [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()]) await choose(card, "blue-magpie");
+    assert.ok((await asks("blue-magpie")).includes("現在有 <strong>3 張</strong>島民證明選了它。"));
+    assert.ok((await asks("leopard-cat")).includes("現在沒有島民證明選它。"));
+    await worker.proofLog.setStoredRulesVersion("another");
+    await worker.proofLog.clearViews();
+    await worker.proofLog.restart();
+    try {
+      for (const face of ["blue-magpie", "leopard-cat"] as const) {
+        const page = await asks(face);
+        assert.ok(page.includes("有幾張島民證明在用：現在算不出來。") && !page.includes("現在沒有島民證明選它"), face);
+      }
+      assert.equal((await popular()).length, FACES.length);
+    } finally {
+      await worker.proofLog.setStoredRulesVersion("the build's");
+      await worker.proofLog.restart();
+      await worker.proofLog.viewsFilled();
+    }
   });
 });

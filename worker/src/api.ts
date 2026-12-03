@@ -597,7 +597,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const inUse = new Set(listed.map((f) => f.series));
   // A face whose code is not a face ID has no like scope, so no like (spec/scope.md, "Face ID").
   const likesOf = (code: string): LikeCount => (isFaceId(code) ? published.counts[likeScopeOf(kind, code)] : undefined) ?? { cards: 0, recent: 0 };
-  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
   // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
   const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
