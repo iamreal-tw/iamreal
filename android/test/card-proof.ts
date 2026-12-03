@@ -2647,6 +2647,9 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
+  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
+  // shorter, can be above the screen.
+  toTop();
   press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
@@ -2894,7 +2897,9 @@ try {
     emulator.shell(`am force-stop ${APP}`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(HOME_GET, "the app opened again, after the withdrawal", 20_000);
-    check(!said.some((x) => wholeScreen().includes(x)), "the app opened again says nothing of the withdrawal");
+    // Read once, from the top: the screen is left at the bottom.
+    const again = wholeScreen();
+    check(!said.some((x) => again.includes(x)), "the app opened again says nothing of the withdrawal");
   }
 
   await reminderComes(weeksAfter(tomorrow, 12));
