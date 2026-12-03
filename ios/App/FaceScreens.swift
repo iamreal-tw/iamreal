@@ -26,11 +26,11 @@ extension Screens {
         var stale = false
         /// The face named before the card proof was not chosen: the card is as it was.
         var notChanged = false
-        /// The server did not take the permit, or its 30 minutes were over: the card is as it was.
+        /// The server did not take the permit, or its time was over: the card is as it was.
         var expired = false
         /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
         var failure: (code: String, requestID: String?)?
-        /// A permit to choose a face is in memory: the page's button chooses at once.
+        /// There is a permit to choose a face, still good: a face pressed is chosen at once.
         var permit = false
         /// The card's records today and the limit of a day, as the server last said them.
         var today: (proofs: Int, limit: Int)?
@@ -78,7 +78,7 @@ extension Screens {
     }
 
     /// "你的島民證明", after the record was sent: the card, a row of faces
-    /// and 看全部, 下一步. With the permit's 30 minutes over the row stays:
+    /// and 看全部, 下一步. With the permit's time over the row stays:
     /// the page of faces then says what changing the face takes.
     func yours(_ state: FaceState) -> Screen {
         var picker = picker(.yours, state, codes: state.list?.row ?? [])

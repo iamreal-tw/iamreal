@@ -273,16 +273,18 @@ int32_t idc_min_app(const uint8_t *config, size_t config_len, uint32_t client, u
  * platform, kind and username are read.
  *
  * *out is:
- *   {"seq":138,"record_hash":"...","ordinal":42,"card_image_version":"5e3d92c8bbb9","face_permit":"1795321800.6a...","kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
+ *   {"seq":138,"record_hash":"...","ordinal":42,"card_image_version":"5e3d92c8bbb9","face_permit":"1795321800.6a...","face_permit_expires":1795321800,"kinds":[{"platform":"threads","kind":"first","username":"alice","account_cards":1}],"mismatches":[]}
  * seq and record_hash are the record's, or both null when nothing of the
  * answer is told (the body is not an answer with the two in their form);
- * ordinal, card_image_version, face_permit and kinds are null then too. ordinal is the
+ * ordinal, card_image_version, face_permit, face_permit_expires and kinds are null then too. ordinal is the
  * card's ordinal, for the text the app suggests for sharing, or null when
  * it is not a count of at least 1. card_image_version is the version of the
  * card page's link preview, for the link the app suggests for sharing
  * (?v=), or null when it is not 1 to 64 characters of 0-9a-f. face_permit
- * is the permit to choose a face for the card for 30 minutes, which the app
- * holds in memory as it is and sends back with the face chosen, or null
+ * is the permit to choose a face for the card until face_permit_expires (in
+ * seconds since the epoch; null when it is not a count of at least 1 or
+ * face_permit is null), which the app keeps as it is, without reading what
+ * is in it, and sends back with the face chosen, or null
  * when it is not 1 to 128 characters of 0-9a-f and ".", or the server gave
  * none. kinds is
  * what the server says the record is on each platform, in ascending order
