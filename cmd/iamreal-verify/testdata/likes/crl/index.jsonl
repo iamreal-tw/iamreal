@@ -1,2 +1,0 @@
-{"issuer":"G2","crl_number":"2026121005","this_update":"2026-12-09T21:12:06Z","next_update":"2026-12-11T08:59:06Z","crl_date":"2026-12-10","sha256":"6becdb4a34db67543e0b2ff83726440f5656815ece26f26b821340ad1c3b473a","root":"054decb109646930dd751f3482022e7cbf1a3b52c5fd2ecd9327466cfe589f65"}
-{"issuer":"G3","crl_number":"2026122005","this_update":"2026-12-19T21:11:40Z","next_update":"2026-12-21T08:58:40Z","crl_date":"2026-12-20","sha256":"95ef24665465d39786547fda5f02f85b7a85c10c54d9c471f3ce8d865f45a7d3","root":"03dde3d556c5cb02ab7402aaa24ef54ffa2d2b69d5a4a74a10a7daac84b083ea"}

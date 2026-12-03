@@ -19,11 +19,6 @@
 //   become a record: the same without `seq`, with the error code answered
 //   and the body as it came.
 //
-// A like (`POST /api/v1/likes`) leaves no object, kept or refused
-// (ADR-0022, ADR-0042 "伺服器收到時記什麼"): an entry with the time a like
-// was kept and where it came from is the shortest way from a line of a
-// like log back to an IP address. Nothing here is given a like.
-//
 // Nothing of this module asks the proof log's object, and the request does
 // not wait for the write: an object that could not be written is one line
 // in the live log, and the answer is what it would have been.

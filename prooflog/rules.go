@@ -498,7 +498,7 @@ func applyAll(records []*verifier.Record, r verifier.ProofLog, proofs ProofVerif
 	return x, nil
 }
 
-// rootRecognized is check 3 of a record, and check 2 of a like: root is
+// rootRecognized is check 3 of a record: root is
 // recognized for issuer and date d.
 func rootRecognized(crls CRLArchive, issuer, root string, d verifier.Date) (bool, error) {
 	dates, err := crls.CRLDates(issuer, root)

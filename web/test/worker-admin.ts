@@ -7,6 +7,10 @@
 // refuses (403), and this test fails. worker/test/admin.test.ts sends the
 // headers it writes itself, and cannot see that.
 //
+// Then a face is listed with the form (#935), after a picture that is too
+// small was refused and what was typed was still there, unlisted on the page
+// that asks first, and listed again, at a phone's width.
+//
 // Then the page of the switch that stops taking card proofs (#615): a
 // reason typed and 停止收過卡 pressed, then 恢復收過卡, at a phone's width;
 // the API says it stopped, and the public file has the two lines.
@@ -31,7 +35,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
@@ -136,8 +140,9 @@ try {
     [await drawnScreen(390, 844), await drawnScreen(390, 844)],
   );
   await mark(await send(hours(5), { message: "島民證明頁的帳號名稱太長時，手機上會超出畫面，例如 @alice 後面再接二十幾個字的名稱。", client: "ios", app_version: "1.0.3", os: "ios", os_version: "18.1", model: "iPhone15,2" }), "state=pending&issues=612");
-  await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" });
-  await mark(await send(hours(30), { message: "測試", client: "web" }), "state=wontfix");
+  const spam = [await send(hours(26), { message: "可以支援 Instagram 嗎？", client: "android", app_version: "1.0.3", os: "android", os_version: "15", model: "Pixel 8" })];
+  spam.push(await send(hours(30), { message: "測試", client: "web" }));
+  await mark(spam[1]!, "state=wontfix");
   await mark(await send(hours(50), { message: "掛上去那一步的示範影片在 Safari 上不會動，換 Chrome 就可以。", email: "alice@example.com", client: "web", browser: "safari", browser_version: "18.1", os: "macos", os_version: "15.1" }), "state=done&issues=640, 641&replied=yes");
   // Ten days on: each says how many days are left until it is deleted.
   clock = hours(10 * 24);
@@ -175,6 +180,8 @@ try {
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.unlist("light");
+  // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
+  must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
   /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
   const PAGES: readonly (readonly [string, string, string | null, string])[] = [
@@ -182,6 +189,9 @@ try {
     ["/admin/feedback?show=all", "回饋", "回饋", "list"],
     [feedbackPath, "收到的回饋", "回饋", "feedback"],
     ["/admin/faces", "卡面", "卡面", "faces"],
+    ["/admin/faces/list", "上架一張卡面", "卡面", "faces-list"],
+    ["/admin/faces/dark/unlist", "下架「範例的卡面一」", "卡面", "faces-unlist"],
+    ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
@@ -204,6 +214,14 @@ try {
     for (const one of PAGES) {
       await look(w, which, one);
       if (one[3] === "list") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 5, `${which}: the list has a row for each feedback`, await page.text("main"));
+      // The buttons of a row are as large as a finger needs on a phone, and the link beside them has room for the text.
+      if (one[3] === "list" || one[3] === "overview") {
+        const least = await page.eval<{ button: number; text: number }>(`({
+          button: Math.min(...[...document.querySelectorAll(".mark button, .tick")].map((b) => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))),
+          text: Math.min(...[...document.querySelectorAll("ol.rows .facts")].map((f) => f.getBoundingClientRect().width)),
+        })`);
+        check(least.button >= (w === PHONE ? 44 : 34) && least.text >= 200, `${which}: ${one[0]} has rows that can be pressed and read`, JSON.stringify(least));
+      }
       if (one[3] === "overview") check((await page.eval<number>(`document.querySelectorAll("ol.rows > li").length`)) === 3, `${which}: the overview has a row for each that is new or pending`, await page.text("main"));
       if (one[3] === "feedback") {
         const pictures = await page.eval<number[]>(`[...document.querySelectorAll(".screenshots img")].map((i) => (i.complete ? i.naturalWidth : 0))`);
@@ -221,6 +239,29 @@ try {
     await lookHere(which, [`${feedbackPath}/delete`, "沒有存下", "回饋", "refused"]);
   }
 
+  // The name is selected whole by one click, with no script.
+  await page.goto(`${ORIGIN}${feedbackPath}`);
+  await page.click("code.name");
+  const selected = await page.eval<string>("getSelection().toString()");
+  check(selected === name, "a click on the name selects all of it", selected);
+
+  // On the list at a phone's width: two ticked and marked 不處理, then one marked with its own button, each back to the list it was on.
+  await width(PHONE);
+  await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+  const ofName = (n: string): string => `ol.rows input[type="checkbox"][value="${n}"]`;
+  await page.click(ofName(spam[0]!));
+  await page.click(ofName(spam[1]!));
+  await shot("list-ticked-phone.png");
+  await loads(page, () => page.clickButton("把勾選的標成不處理"));
+  must((await page.text(".said")) === "2 份標成「不處理」。", "two are ticked and marked, and the list says so", await page.text("body"));
+  check((await page.eval<string>("location.search")).startsWith("?show=all&"), "the filter is the one it was", await page.eval<string>("location.href"));
+  await shot("list-marked-phone.png");
+  await page.eval(`document.querySelector('form.mark:has(input[value="${spam[0]}"]) button[value="pending"]').scrollIntoView({ block: "center" })`);
+  await loads(page, () => page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`));
+  must((await page.text(".said")) === "1 份標成「待處理」。", "one is marked with its own button", await page.text("body"));
+  const states = await Promise.all(spam.map(async (n) => ((await worker.connectionLog()).find((o) => o.key.endsWith(`/${n}/state.json`))?.entry as { state?: string } | undefined)?.state));
+  check(JSON.stringify(states) === JSON.stringify(["pending", "wontfix"]), "the bucket holds the states", JSON.stringify(states));
+
   // 存下, at a phone's width: pending, two issues, replied.
   await width(PHONE);
   await page.goto(`${ORIGIN}${feedbackPath}`);
@@ -233,7 +274,9 @@ try {
   const post = browser.requests.slice(requestsBefore).find((r) => r.method === "POST");
   check(post?.url === `${ORIGIN}${feedbackPath}/state`, "存下 sends the form to the admin", JSON.stringify(post));
   const back = await page.eval<string>("location.href");
-  must(back === `${ORIGIN}${feedbackPath}`, "after 存下 the page of the feedback is back", `${back}: ${await page.text("body")}`);
+  must(back.startsWith(`${ORIGIN}/admin/feedback/`) && back !== `${ORIGIN}${feedbackPath}`, "after 存下 the next feedback is there", `${back}: ${await page.text("body")}`);
+  await loads(page, () => page.click('.steps a.step'));
+  must((await page.eval<string>("location.href")) === `${ORIGIN}${feedbackPath}`, "上一則 leads back to it", await page.eval<string>("location.href"));
   const shown = await page.eval<{ state: string | null; issues: string; replied: boolean }>(`({
     state: document.querySelector('input[name="state"]:checked')?.value ?? null,
     issues: document.querySelector('input[name="issues"]').value,
@@ -251,6 +294,49 @@ try {
   check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
   const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
   check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
+
+  // A face, at a phone's width: one whose picture is too small is refused, and the form is there again with what was typed and chosen.
+  await page.goto(`${ORIGIN}/admin/faces/list`);
+  const another = (): Promise<string> => page.eval<string>(`getComputedStyle(document.querySelector(".licence > .another")).display`);
+  check((await another()) === "none", "nothing more is said of the licence that is chosen at first");
+  await page.click('input[name="category"][value="sample"]');
+  await page.type('input[name="name"]', "範例的卡面三");
+  await page.type('input[name="code"]', "third");
+  await page.type('input[name="credit"]', "島民證明提供");
+  for (const [field, value] of [["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  check((await another()) !== "none", "with another licence the form says once more that it never changes");
+  const pick = async (file: string, bytes: Uint8Array): Promise<void> => {
+    writeFileSync(join(out, file), bytes);
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[name="picture"]' });
+    await page.send("DOM.setFileInputFiles", { nodeId, files: [join(out, file)] });
+  };
+  await pick("small.png", await smallPicture());
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.text(".wrong")).includes("圖要是 2022 × 1276 像素。"), "a picture that is too small is refused, on the form", await page.text("body"));
+  // One larger than any form that is read whole: the browser still gets the page, though the Worker stopped reading.
+  await pick("large.png", new Uint8Array(14 * 1024 * 1024));
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
+  const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]];
+  check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await lookHere(which, ["/admin/faces/list", "上架一張卡面", "卡面", "faces-refused"]);
+  }
+  await pick("dark.png", await darkPicture());
+  await loads(page, () => page.clickButton("上架"));
+  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
+
+  // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
+  const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
+  await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
+  must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
+  await loads(page, () => page.clickButton("下架"));
+  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
+  await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
+  check(!(await unlisted()), "重新上架 lists it again");
 
   // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
   await page.goto(`${ORIGIN}/admin/card-proofs`);

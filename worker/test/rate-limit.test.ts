@@ -15,7 +15,7 @@ import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
 import { type RateBinding, type TestWorker, minuteWithRoom, startWorker, withRateLimits } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard, publishG3, sub } from "./records.ts";
 
-const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_LIKES: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
+const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
 
 let worker: TestWorker;
 before(async () => {
@@ -49,8 +49,6 @@ const REQUESTS: Readonly<Record<string, { binding: RateBinding; send: (ip: strin
   "card-state": { binding: "RATE_CARD_STATE", send: (ip) => ask("/api/v1/card-state", ip, { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: newCard() }) }), ok: 200 },
   // Not a submission: it is counted all the same, before it is read.
   records: { binding: "RATE_RECORDS", send: (ip) => ask("/api/v1/records", ip, { method: "POST", body: "{" }), ok: 400 },
-  // Not a like: it is counted all the same, before it is read (ADR-0042).
-  likes: { binding: "RATE_LIKES", send: (ip) => ask("/api/v1/likes", ip, { method: "POST", body: "{" }), ok: 400 },
   // Not a permit the back end gave: it is counted all the same, before it is read.
   "card-face": { binding: "RATE_CARD_FACE", send: (ip) => ask("/api/v1/card-face", ip, { method: "POST", body: "{" }), ok: 400 },
   config: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/config", ip), ok: 200 },

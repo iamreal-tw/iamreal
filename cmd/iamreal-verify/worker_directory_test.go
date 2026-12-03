@@ -81,26 +81,6 @@ func TestWorkerData(t *testing.T) {
 	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url} })
 }
 
-// TestWorkerLikes counts the likes again from everything the back end
-// published (worker/test/like-publication-verify.test.ts): the directory
-// named by IAMREAL_WORKER_LIKES is laid out as TestWorkerData's, with the
-// like logs and the like counts file under data/likes/. The command is given
-// `-proof-log test -data <the URL of data/> -likes <the URL of data/likes/>`
-// and nothing else, as cmd/iamreal-verify/README.md tells anyone to run it.
-// It is skipped without the variable.
-//
-// The likes carry placeholder proofs, so the proof verifier is the fake one,
-// which accepts every like; the like logs' lines and order, the roots, the
-// two numbers and the comparison with the like counts file are the command's
-// own.
-func TestWorkerLikes(t *testing.T) {
-	dir := os.Getenv("IAMREAL_WORKER_LIKES")
-	if dir == "" {
-		t.Skip("IAMREAL_WORKER_LIKES is not set: worker/test/like-publication-verify.test.ts sets it")
-	}
-	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url, "-likes", url + "likes/"} })
-}
-
 // runOnWorkerData serves dir's data/ from a local HTTP server and runs the
 // command as a test log's, with the arguments `args` gives for that server's
 // URL (which ends in a slash), the fake verifier that accepts every proof

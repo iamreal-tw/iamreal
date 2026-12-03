@@ -46,12 +46,8 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, deps{newVerifier, openArchive(crl.MOICAKeys)}))
 }
 
-// proofVerifier verifies the proof of a record and of a like.
-// *verifier.Verifier is one.
-type proofVerifier interface {
-	prooflog.ProofVerifier
-	prooflog.LikeVerifier
-}
+// proofVerifier verifies the proof of a record. *verifier.Verifier is one.
+type proofVerifier = prooflog.ProofVerifier
 
 // deps makes the verifier and opens the CRL archive. Tests replace them to
 // use test issuer keys; the program uses only MOICA's.
@@ -125,20 +121,15 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	bb := fs.String("bb", "", "path of the `bb` 6.0.0 executable (required)")
 	crs := fs.String("crs", "", "`directory` holding "+verifier.CRSFile+" (required)")
 	timeout := fs.Duration("timeout", verifier.DefaultTimeout, "time one `bb verify` may take before the proof counts as rejected")
-	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test; with -likes, whose like scope strings")
+	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
-	likes := fs.String("likes", "", "count the published like logs again instead of re-verifying a proof log: the `directory or URL` that holds "+prooflog.LikeCountsFileName+" and a directory per face; see README.md, \"重算卡面的水啦\"")
-	face := fs.String("face", "", "with -likes: count only the like log of this `face ID`")
-	likeDate := fs.String("date", "", "with -likes: the `date` (YYYY-MM-DD) to count on; by default that of the like counts file")
-	countsFile := fs.String("like-counts", "", "with -likes: the like counts `file` to compare with the count; by default the "+prooflog.LikeCountsFileName+" of -likes")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
-		fmt.Fprintln(stderr, "       iamreal-verify -bb <bb> -crs <dir> [flags] [-face <face ID>] -likes <like logs directory | URL>")
 		fs.PrintDefaults()
 	}
 	var applyTestOptions func(*deps) error
@@ -170,28 +161,6 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	given := map[string]bool{} // the flags given on the command line
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if *likes != "" {
-		// The flags of a proof log only.
-		for _, f := range []string{"card-state", "summary"} {
-			if given[f] {
-				fmt.Fprintf(stderr, "iamreal-verify: -%s goes with a proof log, not -likes\n", f)
-				return exitError
-			}
-		}
-		if fs.NArg() > 0 {
-			fmt.Fprintln(stderr, "iamreal-verify: -likes reads the like logs it names: give it or a log file, not both")
-			return exitError
-		}
-		return runLikes(likeArgs{
-			input: *likes, face: *face, date: *likeDate, counts: *countsFile, likeLog: r,
-			cfg:        verifier.Config{BB: *bb, CRSDir: *crs, Timeout: *timeout},
-			archiveDir: *archiveDir, trustIndex: *trustIndex, data: *data, dataGiven: given["data"], asJSON: *asJSON,
-		}, stdout, stderr, d)
-	}
-	if given["face"] || given["date"] || given["like-counts"] {
-		fmt.Fprintln(stderr, "iamreal-verify: -face, -date and -like-counts go with -likes")
-		return exitError
-	}
 	// What to read: a log file or directory with -crl-archive, or else
 	// the published files at -data.
 	var input string
@@ -388,7 +357,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 func openCRLs(d deps, files crlFiles, trustIndex bool, stderr io.Writer) (prooflog.CRLArchive, int, error) {
 	switch {
 	case files.dir == "":
-		fmt.Fprintln(stderr, "iamreal-verify: no CRL archive (-crl-archive): no root is recognized, so the root check fails for every record or like whose proof verifies")
+		fmt.Fprintln(stderr, "iamreal-verify: no CRL archive (-crl-archive): no root is recognized, so the root check fails for every record whose proof verifies")
 		return noArchive{}, 0, nil
 	case trustIndex:
 		fmt.Fprintln(stderr, "iamreal-verify: trusting the CRL archive's index without checking it against the CRLs")

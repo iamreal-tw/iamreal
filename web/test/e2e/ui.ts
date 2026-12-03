@@ -895,14 +895,24 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
     await confirmPin("000000");
+    // The card proof ends: back at step 2 with nothing read, which says what happened and what the component said is left (#951).
+    await waitStep("read", "wrong PIN: back to step 2");
     const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
-    check(m === C.pin.pin_incorrect, `wrong PIN: "${m}"`);
-    check(await pinGone(), "wrong PIN: the field is empty");
-    check(await page.eval<boolean>(`document.querySelector('#pin')?.disabled === false`), "wrong PIN: the field can be typed in again");
-    if (o.screenshots) await screenshot(`${o.screenshots}-3-pin-wrong`);
+    check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `wrong PIN: "${m}"`);
+    check(await pinGone(), "wrong PIN: no PIN field, the PIN nowhere");
+    check(!(await page.text()).includes("測試用戶"), "wrong PIN: the name is gone");
+    check(!(await readListShown()), "wrong PIN: step 2 as before the card is read, no list");
+    check((await buttons()).some((b) => b.text === C.read.read_card && !b.disabled), "wrong PIN: 讀取卡片 can be pressed");
+    if (o.screenshots) await screenshot(`${o.screenshots}-2-read-pin-wrong`);
     await sleep(1500);
-    check(componentCount("MakeSignature") === signsBefore + 1, "wrong PIN: sent once, not again by itself");
-    check((await buttons()).find((b) => b.text === C.pin.confirm_card)?.disabled === true, "wrong PIN: the button waits for a new PIN");
+    check(componentCount("MakeSignature") === signsBefore + 1 && cardStateCount() === cardStates, "wrong PIN: sent once, not again by itself; the card's state not asked");
+    // Another try reads the card and shows its name again before a PIN is typed.
+    const again = await readCard();
+    check(again.done, `wrong PIN: the card is read again ${again.item} ${again.why} ${again.message}`);
+    await page.clickButton(C.common.next);
+    await waitStep("pin", "wrong PIN: step 3 again");
+    check((await page.text("[data-card-read]")).includes("測試用戶"), "wrong PIN: the name is shown again");
+    check(await page.eval<boolean>(`document.querySelector('#pin')?.value === ""`), "wrong PIN: the PIN field is empty");
   }
   if (o.blockClicks) {
     // The PIN is typed without a click (a click would give the page a user activation).
@@ -1815,6 +1825,8 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check(st.buttons.filter((b) => b === A.preview).length === 1, "預覽個人檔案 on the Threads row only (no public page for the other)");
   // Nothing typed: the list is empty and the card declares nothing.
   const signs = componentCount();
+  // One challenge for each reading of the card so far (two: the wrong PIN ended the first card proof).
+  const challenges = challengeCount();
   await page.clickButton(C.common.next);
   check((await messageText()) === A.need_one && (await page.eval<boolean>(`!!${step("accounts")}`)), `下一步 with no account: "${await messageText()}"`);
   await screenshot("first-4-accounts-need-one");
@@ -1850,7 +1862,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   const ex = (await rowsOnScreen()).find((r) => r.platform === EXAMPLE)!.why;
   check(ex === A.format_no_hint && (await page.eval<boolean>(`!!${step("accounts")}`)), `an account not in the format of a platform with no hint in the copy: the general sentence under its row ("${ex}")`);
   await screenshot("first-4-accounts-format-no-hint");
-  check(componentCount() === signs && challengeCount() === 1, "step 4's messages: nothing signed, no challenge but the reading's (#553)");
+  check(componentCount() === signs && challengeCount() === challenges && challenges === 2, `step 4's messages: nothing signed, no challenge but the readings' (#553) (${challenges})`);
   await typeRows({ [EXAMPLE]: "", [THREADS]: "alice" });
   const c = await waitConfirm();
   check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");
@@ -2831,6 +2843,23 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
     otherCards: [at("zoe")],
     screenshots: "other-cards",
   });
+});
+await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {
+  component.card = other.spec();
+  await toAccounts();
+  await page.clickButton(A.refresh);
+  await waitConfirm();
+  const records = await recordCount();
+  // The card in the reader now takes another PIN (as a card changed between the two signatures): it refuses the one the page kept.
+  component.card = { ...other.spec(), pin: "999999" };
+  await page.clickButton(C.confirm.button_refresh);
+  await waitStep("read", "the second signature, wrong PIN: back to step 2");
+  const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
+  check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `the second signature, wrong PIN: "${m}"`);
+  check(await pinGone(), "the second signature, wrong PIN: the PIN is nowhere");
+  check(!(await readListShown()) && (await buttons()).some((b) => b.text === C.read.read_card && !b.disabled), "the second signature, wrong PIN: step 2 as before the card is read");
+  check((await recordCount()) === records, "the second signature, wrong PIN: no record was written");
+  component.card = other.spec();
 });
 await tryStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
   component.card = other.spec();

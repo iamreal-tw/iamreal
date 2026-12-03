@@ -16,7 +16,9 @@
 // raspberry red is what you have to do, so a feedback that is 新的 or
 // 待處理, card proofs that are stopped, the button that saves, and the links;
 // 不處理 and 處理完 are on the soft grey. The button that deletes is drawn in
-// ink, apart from the others: it is not what you have to do. Teal is not
+// ink, apart from the others: it is not what you have to do. So is what was
+// wrong with a form, and a link to a page with a form: red is for no warning
+// and no error. Teal is not
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //
@@ -162,36 +164,43 @@ main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter
 .filters > strong { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .count { color: var(--mute); font-size: var(--tool-size-small); }
 
-ol.rows {
-  list-style: none;
-  margin: 8px 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  display: grid;
-  grid-template-columns: fit-content(22em) minmax(0, 1fr) max-content max-content;
-}
-ol.rows > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; border-bottom: 1px solid var(--line); }
+/* What was just marked. */
+.said { margin: 8px 0; padding: 6px 12px; border-radius: var(--radius); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
+/* The button for what is ticked stays in sight while the rows scroll under it. */
+#ticked { position: sticky; top: 0; z-index: 1; padding: 6px 0; background: var(--bg); }
+
+/* A row: the box, the state, the opening of the text with the facts under it, and the buttons that mark it. */
+ol.rows { list-style: none; margin: 8px 0; padding: 0; border-top: 1px solid var(--line); }
+ol.rows > li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+ol.rows > li:hover { background: var(--soft); }
+.tick { display: flex; flex: none; align-items: center; justify-content: center; width: var(--tool-control); min-height: var(--tool-control); cursor: pointer; }
 .row {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  column-gap: 16px;
+  flex: 1;
+  grid-template-columns: 5em minmax(0, 1fr);
+  column-gap: 8px;
   align-items: baseline;
+  min-width: 0;
   padding: 6px 4px;
   color: var(--text);
   text-decoration: none;
 }
-.row:hover { background: var(--soft); color: var(--ink); }
-.row > .sep { display: none; }
-.row > .when { grid-column: 3; grid-row: 1; color: var(--mute); font-size: var(--tool-size-small); white-space: nowrap; }
-.row > .marks { grid-column: 1; grid-row: 1; }
-.row > .until { grid-column: 4; grid-row: 1; color: var(--mute); font-size: var(--tool-size-small); white-space: nowrap; text-align: right; }
-.row > .opening { grid-column: 2; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.row:hover { color: var(--ink); }
+.row > .state { justify-self: start; }
+.row > .opening { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; color: var(--ink); }
+.row > .facts { grid-column: 2; color: var(--mute); font-size: var(--tool-size-small); }
 .row > .gone { color: var(--mute); }
+.mark { display: flex; flex: none; gap: 4px; }
+.mark button, #ticked button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
+.mark button:hover, #ticked button:hover { background: var(--line); border-color: var(--ink); }
+.mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
 /* One feedback: what it holds on the left, what to do with it on the right. */
-.back { display: inline-flex; align-items: center; min-height: var(--tool-control); }
+.back, .step { display: inline-flex; align-items: center; min-height: var(--tool-control); }
+.steps { display: flex; flex-wrap: wrap; gap: 0 16px; }
+/* The feedback's name, all of it selected by one click, with no script. */
+.name { padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); color: var(--ink); cursor: text; -webkit-user-select: all; user-select: all; }
 .head { margin-bottom: 16px; }
 .head .marks { color: var(--text); }
 .due { color: var(--mute); font-size: var(--tool-size-small); }
@@ -212,12 +221,21 @@ table.device th { width: 9em; padding-right: 12px; color: var(--mute); font-weig
 .screenshots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin: 0; }
 .screenshots img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 
-/* The page of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
+/* The pages of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
 ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 14px; }
 .face { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; align-items: start; }
 .face img { display: block; width: 100%; height: auto; aspect-ratio: 85.6 / 54; border-radius: 4.2% / 6.66%; border: 1px solid var(--line); }
 .face.unlisted img { opacity: 0.45; }
 .face form { margin-top: 6px; }
+.face.asked { margin-bottom: 24px; }
+/* A page read from the top down, one part under the other, no wider than a line is read. */
+.sections { display: grid; gap: 24px; max-width: 40rem; }
+/* What was wrong with what was sent, above the form that has it still. */
+.wrong { max-width: 40rem; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: var(--radius); color: var(--ink); }
+.wrong > :last-child { margin-bottom: 0; }
+/* A licence that is not the usual one: said once it is chosen. */
+.licence > .another { margin-top: 6px; color: var(--ink); font-weight: var(--weight-heading); }
+.licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
 /* The forms. */
@@ -267,6 +285,21 @@ button {
 button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 .delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .delete button:hover { background: var(--soft); border-color: var(--ink); }
+/* A link to a page with a form, drawn as a button that saves nothing. */
+.press {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tool-control);
+  min-width: 6em;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: var(--weight-heading);
+  text-decoration: none;
+}
+.press:hover { background: var(--soft); color: var(--ink); }
 
 @media (width < 760px) {
   body { display: block; }
@@ -280,25 +313,21 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  ol.rows { display: block; }
-  ol.rows > li { display: block; }
-  .row {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-areas: "marks until" "opening opening" "when when";
-    row-gap: 2px;
-    padding: 8px 2px;
-  }
-  .row > .marks { grid-area: marks; }
-  .row > .until { grid-area: until; }
-  .row > .opening { grid-area: opening; }
-  .row > .when { grid-area: when; }
+  /* The buttons of a row are under it, as wide as it is. */
+  ol.rows > li { flex-wrap: wrap; align-items: flex-start; padding-bottom: 8px; }
+  .tick { width: var(--min-target); min-height: var(--min-target); }
+  /* The state takes no more than its own width, and the facts the whole row's. */
+  .row { flex-basis: calc(100% - var(--min-target) - 4px); grid-template-columns: max-content minmax(0, 1fr); padding-top: 10px; }
+  .row > .facts { grid-column: 1 / -1; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .mark { flex: 1 0 100%; }
   .one { grid-template-columns: minmax(0, 1fr); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .next, button { min-height: var(--min-target); }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, button { min-height: var(--min-target); }
   input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
-  button { width: 100%; }
+  button, .press { width: 100%; }
+  .mark button { flex: 1; width: auto; }
 }
 `;
