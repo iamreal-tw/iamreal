@@ -13,7 +13,7 @@
 # statuses. It stops when the run is not on main, then full-flow-commit.sh
 # stops unless the commit of the run, which "build" checks out, has the
 # commit status "full-flow", success (#837): the full card proof flow of
-# both apps passed on it after it was merged, on the maintainer's computer
+# both apps passed on it after it was merged
 # (.github/full-flow/README.md).
 #
 # "build" has no key. It runs the repository's code: ios/build-core.sh

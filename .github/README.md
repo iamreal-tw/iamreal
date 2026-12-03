@@ -6,6 +6,7 @@
 |---|---|---|
 | [`workflows/checks.yml`](workflows/checks.yml) | 每個 PR（`pull_request`），和合併佇列裡的每一組（`merge_group`） | `CONTRIBUTING.md`「完成的定義」的 Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 階段跑哪幾個的 `changes`（下面「必要檢查在 PR 階段照路徑跳過」）。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
 | [`workflows/checks-browser.yml`](workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖（`pnpm screens web`）：`browser` 一個工作，只能讀。`comment-web` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret |
+| [`workflows/android-flow.yml`](workflows/android-flow.yml) | PR 改到 `android/`、`device-core/`、app 包進去的檔、啟動這套測試的檔，或這個工作流程和它的腳本時（`pull_request` 的 `paths`）；`main` 每次合併後，不看改了什麼（`push`）。不在合併佇列裡跑 | Android 的完整過卡流程（`android/test/card-proof.ts`）在模擬器裡跑一次，約 40 分鐘：`android-flow` 一個工作（下面「Android 的完整過卡流程」）。不是必要檢查；`main` 上的結果是 `full-flow` 的一半。不引用任何 secret，權杖只能讀；快取只能還原、不能存（`cache-mode: read`） |
 | [`workflows/checks-ios.yml`](workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、app 包進去或測試讀的檔、`cache.yml`，或這個工作流程檔自己時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | 在 macOS 上編 `device-core/` 給模擬器、建置 `ios/` 的 app、在模擬器上跑它的測試，留下測試拍的截圖：`ios` 一個工作（`ios/README.md`），只能讀。`comment-ios` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，「快取」一節） |
 | [`workflows/rerun-ios.yml`](workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios`、把它取消時，自動重跑一次：`rerun` 一個工作（下面「iOS 的檢查沒分到機器時自動重跑一次」）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 從 `circuits/` 重編兩份電路和驗證金鑰，和 `web/circuits/`、`verifier/vk/` 逐位元組比對；`nargo test`；`circuits/` 的 JavaScript 測試，含和 circom 電路的逐案比對：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
@@ -16,7 +17,7 @@
 | [`workflows/upload-android-test.yml`](workflows/upload-android-test.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，不收輸入 | 同上，傳的是 Android 的測試 app（`tw.iamreal.app.test`），建最新的 `main`；沒有 `tested`，第一個工作是 `full-flow`：那個提交的 `full-flow` 不是成功的就停（下面「上傳 Android 的 app」「上傳的提交要有 `full-flow`」） |
 | [`workflows/upload-ios.yml`](workflows/upload-ios.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，要給一個提交 | 建置 iPhone 的正式 app（`tw.iamreal.app`，ADR-0040）、檢查它，再簽章、上傳到 App Store Connect（TestFlight）：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app、`full-flow` 是成功的，`build` 建那個提交（下面「正式 app 只建上傳過測試 app 的提交」「上傳的提交要有 `full-flow`」）。`build` 沒有金鑰；`upload` 在 environment `app-test`，不取出程式庫、不跑程式庫的腳本；發布憑證和描述檔只在用到它們的兩步，App Store Connect 的 API 金鑰只在最後一步（[`ios/README.md`「上傳到 TestFlight」](../ios/README.md#上傳到-testflight)）。碰不到快取（`cache-mode: none`） |
 | [`workflows/upload-ios-test.yml`](workflows/upload-ios-test.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，不收輸入 | 和 `upload-ios.yml` 相同的 `build`、`upload` 兩個工作，建最新的 `main`；沒有 `tested`，第一個工作是 `full-flow`：那個提交的 `full-flow` 不是成功的就停（下面「上傳的提交要有 `full-flow`」）；建置、上傳的是 iPhone 的測試 app（`tw.iamreal.app.test`，ADR-0040）：`ios/archive.sh --test-app`，build 號碼是這個工作流程的執行編號加 1,000,000。分成兩個工作流程，是因為執行編號各自數，兩個 app 的號碼不會交錯（[`ios/README.md`「版本和 build」](../ios/README.md#版本和-build)）。用同一個 environment `app-test`、同一組金鑰和同一張發布憑證，描述檔是自己的。碰不到快取（`cache-mode: none`） |
-| [`workflows/cache.yml`](workflows/cache.yml) | 推到 `main` | 編譯 `device-core/`、建置 `android/`，在 macOS 上編 `device-core/` 給模擬器和 iPhone，把 cargo 的 registry、`device-core/target/`、Gradle 的依賴和 wrapper 存成快取，給 `checks.yml` 的 `device-core`、`android` 和 `checks-ios.yml` 的 `ios` 還原：`cache-device-core`、`cache-android`、`cache-ios` 三個工作。不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）；唯一能存快取的工作流程（`cache-mode: write`） |
+| [`workflows/cache.yml`](workflows/cache.yml) | 推到 `main` | 編譯 `device-core/`、建置 `android/`，在 macOS 上編 `device-core/` 給模擬器和 iPhone，把 cargo 的 registry、`device-core/target/`、Gradle 的依賴和 wrapper 存成快取，給 `checks.yml` 的 `device-core`、`android`、`android-flow.yml` 的 `android-flow` 和 `checks-ios.yml` 的 `ios` 還原：`cache-device-core`、`cache-android`、`cache-ios` 三個工作。不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）；唯一能存快取的工作流程（`cache-mode: write`） |
 | [`workflows/reverify.yml`](workflows/reverify.yml) | 每天台灣時間 00:30（排程，`schedule`），和手動觸發（`workflow_dispatch`） | 維護者每天的獨立驗證（ADR-0025）：用 Go 的 `iamreal-verify` 和原生的 `bb`，讀公開的網址，把測試的證明紀錄從第 1 筆整份獨立驗證：`test` 一個工作；正式的那一份 `production` 寫好了、還不跑（下面「每天的獨立驗證」）。不引用任何 secret，`GITHUB_TOKEN` 只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/watch-test.yml`](workflows/watch-test.yml) | 每小時一次（`schedule`，每小時的第 17 分），和維護者手動觸發（`workflow_dispatch`） | 從 Cloudflare 以外檢查測試網站公開的結果，有一項不對工作就失敗，GitHub 寄通知信（[從外面定時檢查](#從外面定時檢查53)）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
 
@@ -117,7 +118,7 @@
 
 ## 快取（#203、#838）
 
-`device-core`、`android`、`ios` 三個工作還原推到 `main` 時存下的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），`device-core/` 和它依賴的套件都不必重編；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。測試、`cargo clippy` 對 `device-core/` 兩個 crate 的檢查，和 Android 的 lint 每次照跑。
+`device-core`、`android`、`ios` 三個工作還原推到 `main` 時存下的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），`device-core/` 和它依賴的套件都不必重編；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。`android-flow` 還原的是 `android` 的那六份。測試、`cargo clippy` 對 `device-core/` 兩個 crate 的檢查，和 Android 的 lint 每次照跑。
 
 PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔時，`target/` 不會還原，這三個工作從頭編 `device-core/`。上傳 app 的四個工作流程（`upload-*.yml`）不用快取，每次都從頭編（`cache-mode: none`）。
 
@@ -148,12 +149,12 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 | 工作流程 | `cache-mode` | 快取的 action |
 |---|---|---|
 | `cache.yml`（推到 `main`） | `write`：能還原、能存 | `actions/cache` |
-| `checks.yml`（PR 和合併佇列）、`checks-ios.yml`（PR） | `read`：能還原、不能存 | `actions/cache/restore` |
+| `checks.yml`（PR 和合併佇列）、`checks-ios.yml`（PR 和 `main`）、`android-flow.yml`（PR 和 `main`） | `read`：能還原、不能存 | `actions/cache/restore` |
 | `deploy-test.yml`、`deploy-studio-test.yml`、`checks-browser.yml`、`checks-circuits.yml`、`upload-android.yml`、`upload-android-test.yml`、`upload-ios.yml`、`upload-ios-test.yml`、`pr-description.yml`、`rerun-ios.yml`、`reverify.yml`、`watch-test.yml` | `none`：都不能 | 沒有 |
 
 - **界線是 `cache-mode`，不是用哪個 action。** `read`「allows cache restores but prevents cache saves」，`none`「prevents all cache access」（[2026-09-10 的 changelog](https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode)）；「Access is enforced with scoped cache tokens, so a job cannot restore or save caches beyond the mode it is granted」（[workflow syntax 的 `cache-mode`](https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax#cache-mode)，2026-11-21 讀）。`checks.yml` 的 `run` 步驟跑的是 PR 的程式；工作裡的程式可以不經過任何 action，拿工作自己的權杖直接對快取服務存東西（[Cacheract](https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/)）。所以只用沒有存檔步驟的 `actions/cache/restore` 擋不住它，擋住它的是權杖本身不能存。
 - **每個檔都寫明，不靠預設。** 沒寫的時候「a `read` or `write` default is used based on the trigger type」（同一頁）。工作層級不准設：「Job-level settings override workflow-level settings」（changelog）。新的工作流程要寫 `none`。
-- **action 跟著 `cache-mode` 走，是讓檔案看得出它在做什麼。** `checks.yml`、`checks-ios.yml` 只用 `actions/cache/restore`（「It works similarly to the `cache` action except that it doesn't have a post step to save the cache」，[restore 的 README](https://github.com/actions/cache/blob/v6.1.0/restore/README.md)），`none` 的檔不用任何快取的 action。不被允許的快取步驟不會失敗（「the cache step logs an informational message and continues」，workflow syntax 那一頁），寫錯了不會有人發現，所以由 `worker/test/workflows.ts` 擋。
+- **action 跟著 `cache-mode` 走，是讓檔案看得出它在做什麼。** `checks.yml`、`checks-ios.yml`、`android-flow.yml` 只用 `actions/cache/restore`（「It works similarly to the `cache` action except that it doesn't have a post step to save the cache」，[restore 的 README](https://github.com/actions/cache/blob/v6.1.0/restore/README.md)），`none` 的檔不用任何快取的 action。不被允許的快取步驟不會失敗（「the cache step logs an informational message and continues」，workflow syntax 那一頁），寫錯了不會有人發現，所以由 `worker/test/workflows.ts` 擋。
 - **`cache-mode` 底下還有 GitHub 替快取劃的範圍**（[Dependency caching 的 Restrictions for accessing a cache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)，2026-11-21 讀）。一次執行讀得到的只有自己分支和預設分支的快取：「Workflow runs can restore caches created in either the current branch or the default branch (usually `main`)」；PR 的執行「can also restore caches created in the base branch」。PR 的執行存的快取，別的執行讀不到：它「can only be restored by re-runs of the pull request. It cannot be restored by the base branch or other pull requests targeting that base branch」。那一頁沒有提合併佇列；佇列的執行跑在這個程式庫的暫時分支上，它存不了快取靠的是 `cache-mode: read`，不是這一條。
 - `cache.yml` 只在推到 `main` 時觸發，不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）：存快取的那一步手上只有寫快取的權杖（`cache-mode: write`），沒有 secret，也沒有能改程式庫的權杖。
 - `deploy-test.yml` 是 `cache-mode: none`，部署的那一包和快取無關。這是它為了快取唯一多的一行，作用是拿掉它碰快取的能力。
@@ -193,7 +194,7 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 - `gradle/verification-metadata.xml`：Gradle 下載的每個檔的 SHA-256，換了任何一個版本，這個檔就變
 - `gradle/wrapper/gradle-wrapper.properties`：哪一版 Gradle
 
-`fetch-zig.sh`、`zig.sha256` 不在鍵裡：Zig 只做最後的連結，輸出在 Gradle 的建置目錄，那裡不快取。`android` 的六份快取，除了 `target/` 的三份多了 `device-core/` 的原始碼以外，鍵都用同一組檔：Rust 的依賴改了，Gradle 的快取也換新的鍵，反過來也一樣；分開算會多一組要對齊的清單，換來的只是少下載一次。`checks.yml`、`checks-ios.yml` 算出的鍵和 `cache.yml` 的相同。鍵裡的每個檔都要在程式庫裡（`hashFiles` 碰到不存在的路徑不會報錯，只是少算一個檔），`worker/test/workflows.test.ts` 會核對。
+`fetch-zig.sh`、`zig.sha256` 不在鍵裡：Zig 只做最後的連結，輸出在 Gradle 的建置目錄，那裡不快取。`android` 的六份快取，除了 `target/` 的三份多了 `device-core/` 的原始碼以外，鍵都用同一組檔：Rust 的依賴改了，Gradle 的快取也換新的鍵，反過來也一樣；分開算會多一組要對齊的清單，換來的只是少下載一次。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 算出的鍵和 `cache.yml` 的相同。鍵裡的每個檔都要在程式庫裡（`hashFiles` 碰到不存在的路徑不會報錯，只是少算一個檔），`worker/test/workflows.test.ts` 會核對。
 
 - **不設 `restore-keys`。** 鍵要完全相同才還原，不然就當沒有快取：換了依賴或工具鏈的 PR 不會拿到替舊的 `Cargo.lock` 或舊的 Rust 編的 `target/`。代價是這種 PR 的 `device-core`、`android`、`ios` 從零編，合併後 `cache.yml` 才存新的鍵。改了 `checks/`、`prover/` 的 PR 也一樣，連依賴的套件都重編：照上面 #203 的表，`device-core` 和 `android` 比依賴有快取時各多花不到 1 分鐘。
 - **同一個鍵只存一次。** 「You cannot change the contents of an existing cache」（GitHub 的 Dependency caching 那一頁）；鍵已經有快取時 `cache.yml` 還原它、編完、不再存。`target/` 的鍵含 `device-core/` 自己的原始碼，所以同一個鍵的內容也不需要更新。Gradle 的快取也停在第一次存的樣子；改了建置腳本就是新的鍵，所以裡面的程式庫和編好的建置腳本是這個鍵的那一版。
@@ -235,9 +236,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 ## Gradle 拿不到外掛或程式庫時重跑（#573、#825）
 
-跑 Gradle 的四個工作（`checks.yml` 的 `android`、`cache.yml` 的 `cache-android`、`upload-android.yml` 和 `upload-android-test.yml` 的 `build`）都經過 [`workflows/gradle-retry.sh`](workflows/gradle-retry.sh) 跑 `./gradlew`。Gradle 因為拿不到外掛或程式庫而失敗時，腳本等一段時間再跑一次，最多跑四次（第一次失敗後等 60 秒，第二次後等 120 秒，第三次後等 180 秒；下一段離線的那一次另計）；其他的失敗馬上結束，結束碼是 Gradle 的。
+跑 Gradle 的五個工作（`checks.yml` 的 `android`、`cache.yml` 的 `cache-android`、`android-flow.yml` 的 `android-flow`、`upload-android.yml` 和 `upload-android-test.yml` 的 `build`）都經過 [`workflows/gradle-retry.sh`](workflows/gradle-retry.sh) 跑 `./gradlew`。Gradle 因為拿不到外掛或程式庫而失敗時，腳本等一段時間再跑一次，最多跑四次（第一次失敗後等 60 秒，第二次後等 120 秒，第三次後等 180 秒；下一段離線的那一次另計）；其他的失敗馬上結束，結束碼是 Gradle 的。
 
-`android` 和 `cache-android` 還原了 `~/.gradle/caches` 時，腳本先加上 `--offline` 跑一次 Gradle：這一次 Gradle 只用快取裡的外掛和程式庫解析依賴，不向套件庫查詢（Gradle 的 [Command-Line Interface](https://docs.gradle.org/current/userguide/command_line_interface.html) 的 `--offline`）。
+`android`、`cache-android` 和 `android-flow` 還原了 `~/.gradle/caches` 時，腳本先加上 `--offline` 跑一次 Gradle：這一次 Gradle 只用快取裡的外掛和程式庫解析依賴，不向套件庫查詢（Gradle 的 [Command-Line Interface](https://docs.gradle.org/current/userguide/command_line_interface.html) 的 `--offline`）。
 
 - **為什麼。** 2026-11-27 到 11-28，Gradle 從頭解析依賴時三次失敗在同一個地方，重跑就過：合併佇列裡 #539 的 `android`（run 46045709756、46045982912）和 `upload-android`（run 46050893904）。錯誤都是 `android/build.gradle.kts` 第 2 行的 `org.jetbrains.kotlin.android` 2.4.21「was not found in any of the following sources」，在 Gradle 啟動後十幾秒內。外掛在 Maven Central 上都在，本機空快取從頭解析也成功，判斷是 runner 連 Maven Central 暫時的問題。改到 Gradle 的快取的鍵裡的檔的 PR，在佇列裡一定從頭下載，最容易碰到；上傳的工作流程碰到時要人工重跑。
 - **為什麼快取還原了就離線跑（#825）。** 2026-12-01 到 12-02，同一個錯誤出現了 14 次，每一次 `~/.gradle/caches` 都還原了，跑了三次都失敗，前後不到兩分鐘：合併佇列裡 4 次（run 46681244170、46733305110、46803886702、46804839845），PR 上 4 次，`cache-android` 6 次。快取裡有這個外掛，同一份快取在其他的執行裡建置成功；判斷是連得到網路時，Gradle 還是向套件庫查詢這個外掛，查詢沒有成功就回報找不到。加上 `--offline` 之後 Gradle 不向套件庫查詢。快取是 `main` 上用同一組建置檔跑完整個 `gradlew build` 之後存的（「快取」一節），這次建置要的外掛和程式庫都在裡面。
@@ -245,11 +246,11 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 - **誰告訴腳本快取還原了。** 還原 `~/.gradle/caches` 的步驟有 `id: gradle-caches`，跑 Gradle 的步驟把它的輸出 `cache-hit` 存入環境變數 `GRADLE_CACHE_RESTORED`；值是 `true` 時腳本才離線跑。鍵完全相同才算還原（不設 `restore-keys`）。兩個上傳的工作流程沒有快取，不設這個變數，照舊連網路跑。正式 app 的上傳跑的是它建的那個提交裡的 `gradle-retry.sh` 和下載用的腳本（「正式 app 只建上傳過測試 app 的提交」）：那個提交比這項修改舊時，重跑的次數和間隔是修改前的，下載也不重試。
 - **認哪些訊息。** 只看 Gradle 對這次失敗的說明，也就是輸出（stdout 和 stderr）裡第一個 `* What went wrong:` 之後的部分；建置過程裡編譯器、測試印出來的字不算，沒有這段說明（例如 Gradle 被砍掉）就不重跑。說明裡有其中一句才重跑：`was not found in any of the following sources`、`Could not resolve`、`Could not GET`、`Could not HEAD`、`Could not download`、`available for offline mode`。有 `Dependency verification failed` 時不重跑：那是下載到的檔和 `android/gradle/verification-metadata.xml` 對不上，不是網路的問題，要馬上看到。`Could not resolve` 也包括重跑也不會過的失敗（例如版本寫錯），這時多跑三次、多等 6 分鐘才失敗。
 - **重跑時印什麼。** 每次重跑前印一行 GitHub 的警告（`::warning::`，執行的摘要頁看得到），寫第幾次、Gradle 印了哪一句，例如 `gradle-retry: attempt 1 of 4 failed resolving a plugin or a library (Gradle printed "was not found in any of the following sources"); running it again in 60 seconds`；第四次還是這樣失敗時，同一行的結尾是 `not running it again`。從離線改成連網路時印的是 `gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache (Gradle printed "…"); running it with the network`。
-- **重跑什麼。** 同一行指令、同一個目錄，什麼都不清：前一次編好的（`device-core/target/`、Gradle 的建置目錄）不重做。四個工作的 `timeout-minutes` 沒改，幾次加起來超過就照舊逾時失敗。
+- **重跑什麼。** 同一行指令、同一個目錄，什麼都不清：前一次編好的（`device-core/target/`、Gradle 的建置目錄）不重做。這些工作的 `timeout-minutes` 沒有因此加長，幾次加起來超過就照舊逾時失敗。
 
 ## 其他下載失敗時重試（#825）
 
-- **`apt-get` 裝 libc++。** `checks.yml` 的 `device-core`、`android`，`cache.yml` 的 `cache-device-core`、`cache-android`，和兩個上傳 Android 的工作流程的 `build`，都用同一行指令裝 libc++：`apt-get update` 和 `apt-get install` 任何一個失敗就整組重跑，最多跑四次，中間等 30、60、90 秒；每一個 `apt-get` 超過 2 分鐘就停掉（`timeout 120`），算一次失敗，四次都逾時也在工作的 30 分鐘上限之內。每次失敗印一行警告 `apt-get failed, attempt 1 of 4`。2026-12-01 Ubuntu 的套件庫在開始下載 3 分鐘後回應 503，一個 PR 因此被移出合併佇列（run 46674066913）。這一行指令寫在步驟裡，不寫成程式庫裡的腳本：正式 app 的上傳可能在比 `main` 舊的提交上跑這個步驟（「正式 app 只建上傳過測試 app 的提交」），那個提交裡可能沒有新的腳本。
+- **`apt-get` 裝 libc++。** `checks.yml` 的 `device-core`、`android`，`cache.yml` 的 `cache-device-core`、`cache-android`，`android-flow.yml` 的 `android-flow`，和兩個上傳 Android 的工作流程的 `build`，都用同一行指令裝 libc++：`apt-get update` 和 `apt-get install` 任何一個失敗就整組重跑，最多跑四次，中間等 30、60、90 秒；每一個 `apt-get` 超過 2 分鐘就停掉（`timeout 120`），算一次失敗，四次都逾時也在工作的 30 分鐘上限之內。每次失敗印一行警告 `apt-get failed, attempt 1 of 4`。2026-12-01 Ubuntu 的套件庫在開始下載 3 分鐘後回應 503，一個 PR 因此被移出合併佇列（run 46674066913）。這一行指令寫在步驟裡，不寫成程式庫裡的腳本：正式 app 的上傳可能在比 `main` 舊的提交上跑這個步驟（「正式 app 只建上傳過測試 app 的提交」），那個提交裡可能沒有新的腳本。
 - **下載用的腳本。** `device-core/fetch-barretenberg.sh`、`device-core/fetch-crs.sh`、`android/fetch-zig.sh`、`circuits/fetch-nargo.sh`、`circuits/fetch-circom.sh` 的 `curl` 加了 `--retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60`：下載失敗時等 10 秒再試，最多再試 5 次；連線 30 秒連不上，或連續 60 秒每秒收不到 1024 位元組，算一次失敗。網址不存在這類重試也不會過的失敗，會多等約 50 秒才失敗。重試不影響核對：每個腳本照舊在下載完成後比對 SHA-256，對不上就停。2026-12-01 `checks-ios.yml` 下載 Barretenberg 時 GitHub 回應 502（run 46707307277 的第一次嘗試）。
 - **`checks-ios.yml` 和 `cache.yml` 的 `cache-ios` 先等到 runner 連得到 github.com 才往下跑。** 第一個步驟用 `curl --head --max-time 10 https://github.com` 試，每一次最多 10 秒，失敗後等 10 秒再試，連得到就往下，最多試 30 次（約 5 到 10 分鐘），都連不到就失敗。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。這個步驟在 checkout 之前，所以這一行指令也直接寫在步驟裡，不寫成程式庫裡的腳本。
 
@@ -338,21 +339,33 @@ GitHub 沒有 macOS 的機器給一個工作時，等約 15 分鐘就把它取�
 - **`worker/test/workflows.ts` 擋下的改動**：正式 app 的上傳沒給提交也能觸發、多收別的輸入；測試 app 的上傳收輸入；`build` 不等 `tested`、取出的不是 `tested` 交下來的提交（包括直接用輸入）；輸入寫進指令的文字裡；`tested` 查的是別的工作流程、權杖能寫、失敗了還往下跑。腳本的測試在 `worker/test/tested-commit.test.ts`（「在本機檢查」）。
 - **合併後才驗得到的**：維護者在同一個提交上先觸發 `upload-android-test.yml`、`upload-ios-test.yml`，再用那個提交觸發 `upload-android.yml`、`upload-ios.yml`，各一次：`tested` 通過，`build` 建的是那個提交。也各試一次沒上傳過測試 app 的提交，在 `tested` 停下、訊息是第 2 項。兩個測試 app 的上傳工作流程 2026-11-30 第一次成功，都在 `fbe2daa0` 上；正式 app 可以從那個提交上傳，也可以從之後又上傳過測試 app 的提交上傳。GitHub 的 API 對這個權杖的回答，只有在 GitHub 上看得到。
 
+## Android 的完整過卡流程（#911）
+
+[`workflows/android-flow.yml`](workflows/android-flow.yml) 在 GitHub 的 Linux runner 上開一台模擬器，跑 `android/test/card-proof.ts`（[`android/README.md`「模擬器上過一次卡」](../android/README.md#模擬器上過一次卡)）。採用之前在同一種 runner 上連跑十次，十次都過，整個工作 36 分 34 秒到 41 分 15 秒（2026-12-04，[run 47189501072](https://github.com/iamreal-tw/iamreal/actions/runs/47189501072)）。十次不代表之後不會失敗。怎麼量的、之前失敗過的原因，在 [#911](https://github.com/iamreal-tw/iamreal/issues/911)。
+
+- **它不連任何網站，也沒有真的資料。** 卡片、憑證和發證機關的金鑰在測試開始時產生，後端是同一台 runner 上的 Worker（`web/test/app-backend.ts`），測試會關掉模擬器的網路，只留後端的那一個埠。留下的 log 和截圖裡是假卡片的假姓名
+- **模擬器。** [`workflows/android-emulator.sh`](workflows/android-emulator.sh) 自己下載模擬器、Android 10（API 29，x86_64）的系統映像檔和 platform-tools，各釘在一個版本，解開之前核對 SHA-256，不用 runner 映像檔裡的。開機之後它重新啟動一次 zygote，再核對 app 的記憶體上限：系統有時在拿到 `dalvik.vm.heapsize` 之前就啟動 zygote，這時每個 app 只有 16 MB，放不下算證明的檔
+- **`main` 上每次合併都跑，不看改了什麼。** `full-flow` 要的是這個提交的結果，用 `paths` 濾掉的提交不會有
+- **`main` 連續合併時，中間的提交沒有結果。** 正在跑的不取消；等著的只留最新的一個（GitHub 的 `concurrency`），被取代的那幾個是 `cancelled`，那些提交不會有 `full-flow`
+- **測試那一步自己有 60 分鐘的上限。** 步驟超過上限，工作是失敗；整個工作超過上限（90 分鐘），工作是取消，而電腦把取消當成沒有結果
+- **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含每一份清單都有的那些），加上啟動這套測試的檔。後端（`worker/`）不在裡面：後端的改動大多和 app 無關，合併之後 `main` 的那一次會跑到
+- **`worker/test/workflows.ts` 擋下的改動**：`main` 上不跑、只在改到某些檔時跑；測試失敗了工作還是通過；權杖能寫；引用 secret；能存快取；多一個工作。工作逐步寫死，改一步就要同時改規則
+
 ## 上傳的提交要有 `full-flow`（#837）
 
-兩個 app 的完整過卡流程（`android/test/card-proof.ts`、iOS 的 `CardProofTests`）需要模擬器，拉取請求的檢查不跑。維護者的電腦在合併之後跑這兩套測試，把結果寫成 `main` 那個提交的 commit status `full-flow`（[`full-flow/README.md`](full-flow/README.md)：腳本、怎麼安裝和停用、怎麼看結果）。四個上傳的工作流程在建置之前跑 [`workflows/full-flow-commit.sh`](workflows/full-flow-commit.sh)，檢查要上傳的提交：
+兩個 app 的完整過卡流程合併之後都在 `main` 上跑：Android 的在 GitHub 上（上一節），iOS 的（`CardProofTests`）在維護者的電腦上。電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`（[`full-flow/README.md`](full-flow/README.md)：腳本、怎麼安裝和停用、怎麼看結果）。四個上傳的工作流程在建置之前跑 [`workflows/full-flow-commit.sh`](workflows/full-flow-commit.sh)，檢查要上傳的提交：
 
 - **測試 app**（`upload-android-test.yml`、`upload-ios-test.yml`）：第一個工作 `full-flow` 檢查這次執行的提交（`GITHUB_SHA`，觸發時 `main` 最新的提交，也就是 `build` 取出的那一個）；`build` 等它通過才跑
 - **正式 app**（`upload-android.yml`、`upload-ios.yml`）：`tested` 的 `tested-commit.sh` 通過之後，下一步檢查它交出來的那個提交
 
 腳本用 GitHub 的 API 讀那個提交的 commit status（[List commit statuses for a reference](https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference)），取 `full-flow` 最新的一筆（`id` 最大的）。下面兩種情況都會停，`build` 和 `upload` 不會跑：
 
-1. 那個提交沒有 `full-flow`：訊息是「… has no full-flow status」。這個提交還沒有跑過這兩套測試；等排程跑完，或手動跑一次（`full-flow/README.md`「怎麼手動跑」）
+1. 那個提交沒有 `full-flow`：訊息是「… has no full-flow status」。這個提交的兩套測試還沒有都跑完，或中間被更新的提交取代了；等排程跑完，或手動跑一次（`full-flow/README.md`「怎麼手動跑」）
 2. 最新的一筆不是 `success`：訊息是「full-flow is failure on …, not success」（或 `error`、`pending`）。從通過的提交上傳
 
 給腳本的不是完整的提交編號、GitHub 的 API 不回答、回答不是一份 status 的清單時，腳本也會停下，各有自己的訊息。
 
-- **測試 app 的上傳要等 `main` 最新的提交跑完測試。** 測試 app 建的是觸發時 `main` 最新的提交。排程每小時跑一次，兩套測試跑一輪約 35 分鐘（2026-12-02 在維護者的電腦上量的，建置的快取都在）；`main` 剛合併了 PR 時，最新的提交還沒有 `full-flow`，上傳會在第一個工作停下。等那個提交的測試跑完再觸發，或手動跑一次
+- **測試 app 的上傳要等 `main` 最新的提交跑完測試。** 測試 app 建的是觸發時 `main` 最新的提交。電腦的排程每小時跑一次；GitHub 上 Android 的那一套約 40 分鐘，前一個提交的還在跑時要再等它跑完。`main` 剛合併了 PR 時，最新的提交還沒有 `full-flow`，上傳會在第一個工作停下。等那個提交的測試跑完再觸發，或手動跑一次
 - **檢查的工作能取得什麼。** 這個工作沒有 secret。權杖能讀程式和 commit status（`permissions` 的 `contents: read`、`statuses: read`；正式 app 的 `tested` 另有 `actions: read`），經由管線交給 `curl`，不出現在命令列。status 的內容是寫它的人給的：錯誤訊息只印 GitHub 定義的四種 `state`，不印它的說明和連結
 - **這個檢查防什麼。** 防的是把沒有跑過完整流程、或跑了沒有通過的提交上傳給測試者。commit status 是有這個程式庫寫入權限的帳號寫的；有寫入權限的人自己寫一筆 `success`，這個檢查擋不住
 - **`worker/test/workflows.ts` 擋下的改動**：測試 app 的 `build` 不等 `full-flow`、沒有 `full-flow` 這個工作；正式 app 的 `tested` 少了檢查的那一步、檢查的是輸入而不是前一步交出來的提交；檢查失敗了還往下跑；檢查的工作的權杖能寫 commit status。腳本的測試在 `worker/test/full-flow-commit.test.ts`（「在本機檢查」）
@@ -502,7 +515,7 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 `rerun-ios.sh` 的測試在 `worker/test/rerun-ios.test.ts`：`curl` 換成一個照 GitHub 的 API 回答的替身，核對沒分到機器的執行重跑一次；重跑過的、被取代的、上過 runner 的、別的工作流程的、同一個分支有更新執行的不重跑；GitHub 不回答或回別的東西時失敗、不重跑；權杖不在命令列。
 
-`full-flow-commit.sh` 的測試在 `worker/test/full-flow-commit.test.ts`：`curl` 換成一個照 GitHub 的 API 回答的替身，核對最新一筆 `full-flow` 是 `success` 時通過（不管它在回答裡的順序，別的 context 不算）、問的是那個提交、權杖不在命令列；沒有 `full-flow`、最新一筆是 `failure`、`error`、`pending` 時各自停下、印出自己的訊息；status 帶的字串不會變成工作流程指令；不是完整的提交編號時不問 GitHub；GitHub 不回答時停下、印出它的回答。合併後跑測試、寫 status 的腳本 `full-flow/full-flow.ts` 的測試在 `worker/test/full-flow.test.ts`（[`full-flow/README.md`「測試」](full-flow/README.md#測試)）。
+`full-flow-commit.sh` 的測試在 `worker/test/full-flow-commit.test.ts`：`curl` 換成一個照 GitHub 的 API 回答的替身，核對最新一筆 `full-flow` 是 `success` 時通過（不管它在回答裡的順序，別的 context 不算）、問的是那個提交、權杖不在命令列；沒有 `full-flow`、最新一筆是 `failure`、`error`、`pending` 時各自停下、印出自己的訊息；status 帶的字串不會變成工作流程指令；不是完整的提交編號時不問 GitHub；GitHub 不回答時停下、印出它的回答。`android-flow.sh` 和 `android-emulator.sh` 的測試在 `worker/test/android-flow.test.ts`：測試換成替身，核對結束碼原樣傳回去、輸出完整留在 log 裡；模擬器只有在 GitHub 上才開得起來，這裡只核對它下載的每個檔都有 SHA-256。合併後寫 status 的腳本 `full-flow/full-flow.ts` 的測試在 `worker/test/full-flow.test.ts`（[`full-flow/README.md`「測試」](full-flow/README.md#測試)）。
 
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑；快取已還原時先加 `--offline` 跑一次、離線拿不到時改成連網路、離線的其他失敗馬上結束。
 

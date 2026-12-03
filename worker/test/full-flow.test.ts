@@ -2,15 +2,16 @@
 // merge and writes the commit status "full-flow". Here its steps are small
 // shell commands, in a git repository made here, and GitHub is a stand-in
 // that keeps the statuses, issues and comments it is sent and answers as
-// the REST API does. The real steps need two simulators and are run on the
-// maintainer's computer (.github/full-flow/README.md).
+// the REST API does. The real steps need a simulator and are run on the
+// maintainer's computer (.github/full-flow/README.md); Android's flow runs
+// on GitHub, and here its runs are the stand-in's.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ABOUT, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, steps } from "../../.github/full-flow/full-flow.ts";
+import { ABOUT, ANDROID_WORKFLOW, androidRun, CONTEXT, fullFlow, type Github, LABEL, marker, merged, type Options, REPOSITORY, shown, type Step, steps, type WorkflowRun } from "../../.github/full-flow/full-flow.ts";
 
 const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.com" } }).trim();
 
@@ -42,11 +43,14 @@ function github() {
   const statuses: Record<string, { id: number; state: string; context: string; description: string; target_url: string }[]> = {};
   const issues: { number: number; html_url: string; title: string; body: string; labels: string[]; state: string; comments: { body: string }[]; pull_request?: unknown }[] = [];
   const calls: Call[] = [];
+  /** What each ask for the runs of android-flow.yml is answered, in turn, and the last one from then on: whatever was asked for, so that what the answer holds is what is judged. */
+  const runs: (() => unknown)[] = [];
   let id = 0;
   const api: Github = (method, path, body) => {
     calls.push({ method, path, body });
     const p = path.replace(`repos/${REPOSITORY}/`, "");
     let m: RegExpExecArray | null;
+    if (method === "GET" && /^actions\/workflows\/android-flow\.yml\/runs\?head_sha=[0-9a-f]{40}&event=push&branch=main&per_page=100$/.test(p)) return (runs.length > 1 ? runs.shift()! : runs[0]!)();
     if (method === "GET" && (m = /^commits\/([0-9a-f]{40})\/statuses\?per_page=100$/.exec(p))) return [...(statuses[m[1]!] ?? [])].reverse();
     if (method === "POST" && (m = /^statuses\/([0-9a-f]{40})$/.exec(p))) return void (statuses[m[1]!] ??= []).push({ id: ++id, ...(body as { state: string; context: string; description: string; target_url: string }) });
     if (method === "GET" && p === `issues?labels=${LABEL}&state=open&per_page=100`) return issues.filter((i) => i.state === "open" && i.labels.includes(LABEL));
@@ -65,7 +69,7 @@ function github() {
     throw new Error(`the stand-in for GitHub has no ${method} ${path}`);
   };
   const latest = (commit: string) => statuses[commit]?.filter((s) => s.context === CONTEXT).at(-1);
-  return { api, statuses, issues, calls, latest, writes: () => calls.filter((c) => c.method !== "GET") };
+  return { api, statuses, issues, calls, runs, latest, writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 const sh = (name: string, script: string, more: Partial<Step> = {}): Step => ({ name, what: `the step ${name}`, cwd: ".", command: ["sh", "-c", script], ...more });
@@ -217,6 +221,156 @@ test("full-flow: a step is skipped when the step before it failed, and a pull re
   assert.deepEqual(gh.issues.map((i) => i.state), ["open", "open", "closed"]);
 });
 
+/** A run of android-flow.yml that a push to main started on `commit`, as GitHub lists one. */
+const run = (commit: string, more: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: 100,
+  path: ANDROID_WORKFLOW,
+  event: "push",
+  head_branch: "main",
+  head_sha: commit,
+  head_repository: { full_name: REPOSITORY },
+  status: "completed",
+  conclusion: "success",
+  html_url: `https://github.com/${REPOSITORY}/actions/runs/${more.id ?? 100}`,
+  ...more,
+});
+const list = (...workflow_runs: WorkflowRun[]) => (): unknown => ({ total_count: workflow_runs.length, workflow_runs });
+/** Android's result is GitHub's, asked for without waiting between. */
+const ON_GITHUB: Partial<Options> = { androidOnGithub: { wait: 5_000, every: 1 } };
+const IOS = (script = "true"): Step[] => [sh("install", "true"), sh("ios", script, { after: "install" })];
+
+test("full-flow: Android's result is that of its run on GitHub: success is written when both passed, and only then", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  const gh = github();
+  // Not there yet, waiting, running, then passed: it waits for it, and the iPhone's flow ran meanwhile.
+  gh.runs.push(list(), list(), list(run(head, { status: "queued", conclusion: null })), list(run(head, { status: "in_progress", conclusion: null })), list(run(head)));
+  const r = await fullFlow(options(c, gh, IOS(), ON_GITHUB));
+  assert.equal(r.outcome, "success");
+  assert.deepEqual(r.steps.map((s) => [s.name, s.state]), [["install", "passed"], ["ios", "passed"], ["android", "passed"]]);
+  assert.deepEqual(gh.writes(), [{ method: "POST", path: `repos/${REPOSITORY}/statuses/${head}`, body: { state: "success", context: "full-flow", description: "The full card proof flow of both apps passed", target_url: ABOUT } }]);
+
+  // The iPhone's failed: a failure, whatever Android's is.
+  const ios = github();
+  ios.runs.push(list(run(head)));
+  assert.equal((await fullFlow(options(c, ios, IOS("exit 1"), ON_GITHUB))).outcome, "failure");
+  assert.equal(ios.latest(head)!.description, "Failed: ios");
+  const noResult = github();
+  noResult.runs.push(list());
+  assert.equal((await fullFlow(options(c, noResult, IOS("exit 1"), { androidOnGithub: { wait: 5, every: 1 } }))).outcome, "failure");
+  assert.equal(noResult.latest(head)!.description, "Failed: ios");
+  assert.match(noResult.issues[0]!.body, /\n還沒有結果的：`android`\n/);
+});
+
+test("full-flow: Android's run on GitHub failing is a failure, and the issue links to the run", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
+    const gh = github();
+    gh.runs.push(list(run(head, { conclusion })));
+    const r = await fullFlow(options(c, gh, IOS(), ON_GITHUB));
+    assert.equal(r.outcome, "failure", conclusion);
+    assert.equal(gh.latest(head)!.state, "failure");
+    assert.equal(gh.latest(head)!.description, "Failed: android");
+    assert.equal(gh.issues[0]!.title, `full-flow 失敗：android（${head.slice(0, 8)}）`);
+    assert.ok(gh.issues[0]!.body.includes(`\n- \`android\`：Android：GitHub 上的過卡測試（\`.github/workflows/android-flow.yml\`），GitHub 上的結論是 \`${conclusion}\`。log 和截圖在[那一次執行](https://github.com/${REPOSITORY}/actions/runs/100)\n`), gh.issues[0]!.body);
+  }
+});
+
+test("full-flow: a run of another event, branch, commit, file or repository is not Android's result, whatever it is called and however it ended", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  const others: Record<string, Partial<WorkflowRun>> = {
+    "on a pull request": { event: "pull_request", head_branch: "fix/x" },
+    "on a pull request from a branch called main": { event: "pull_request" },
+    "started by hand": { event: "workflow_dispatch" },
+    "on another branch": { head_branch: "fix/x" },
+    "on a branch whose name ends in main": { head_branch: "fix/main" },
+    "of another commit": { head_sha: c.commits[2]! },
+    "of another file": { path: ".github/workflows/android-flow-2.yml" },
+    "of a fork": { head_repository: { full_name: "alice/iamreal" } },
+    "of a repository that is gone": { head_repository: null },
+  };
+  for (const [what, other] of Object.entries(others)) {
+    const gh = github();
+    gh.runs.push(list(run(head, { id: 999, ...other })));
+    assert.equal(androidRun(gh.api, head), undefined, what);
+    const r = await fullFlow(options(c, gh, IOS(), { androidOnGithub: { wait: 5, every: 1 } }));
+    assert.equal(r.outcome, "undecided", what);
+    assert.deepEqual(gh.writes(), [], what);
+    // Nor does one that failed count against the commit, beside main's own that passed.
+    gh.runs.splice(0, 1, list(run(head, { id: 999, conclusion: "failure", ...other }), run(head)));
+    assert.equal((await fullFlow(options(c, gh, IOS(), ON_GITHUB))).outcome, "success", what);
+  }
+});
+
+test("full-flow: of several runs of main's push on the commit the latest counts, and one running again has no result until it ends", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  const gh = github();
+  gh.runs.push(list(run(head, { id: 101 }), run(head, { id: 102, conclusion: "failure" }), run(head, { id: 100 })));
+  assert.equal(androidRun(gh.api, head)!.id, 102);
+  assert.equal((await fullFlow(options(c, gh, IOS(), ON_GITHUB))).outcome, "failure");
+  // Started again, then passed (the same ID, the next attempt), and the flow run again by hand: the status and the issue follow.
+  gh.runs.splice(0, 1, list(run(head, { id: 101 }), run(head, { id: 102, status: "in_progress", conclusion: null })), list(run(head, { id: 101 }), run(head, { id: 102 })));
+  assert.equal((await fullFlow(options(c, gh, IOS(), { ...ON_GITHUB, force: true }))).outcome, "success");
+  assert.equal(gh.latest(head)!.state, "success");
+  assert.equal(gh.issues[0]!.state, "closed");
+  assert.equal(gh.runs.length, 1);
+});
+
+test("full-flow: with no result of Android's run nothing is written: cancelled, not there, not ended, or not to be read", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  const ran = join(c.dir, "ran");
+  // Cancelled before it starts (GitHub keeps only the latest of the runs that wait): the iPhone's flow is not run for nothing.
+  for (const conclusion of ["cancelled", "skipped", "neutral", "stale", "action_required", "something_new", null]) {
+    const gh = github();
+    gh.runs.push(list(run(head, { conclusion })));
+    const r = await fullFlow(options(c, gh, IOS(`touch ${ran}`), ON_GITHUB));
+    assert.deepEqual([r.outcome, r.steps], ["undecided", []], String(conclusion));
+    assert.deepEqual(gh.writes(), []);
+    assert.ok(!existsSync(ran));
+  }
+  // Cancelled while the iPhone's runs.
+  const later = github();
+  later.runs.push(list(run(head, { status: "pending", conclusion: null })), list(run(head, { conclusion: "cancelled" })));
+  const r = await fullFlow(options(c, later, IOS(), ON_GITHUB));
+  assert.deepEqual([r.outcome, r.steps.map((s) => s.state)], ["undecided", ["passed", "passed", "undecided"]]);
+  assert.deepEqual(later.writes(), []);
+  // Nothing that ends before the wait does.
+  const answers: Record<string, () => unknown> = {
+    "no run": list(),
+    "still running": list(run(head, { status: "in_progress", conclusion: null })),
+    // "success" of a run that has not ended is no result.
+    "running, with a conclusion": list(run(head, { status: "in_progress" })),
+    "an error": () => {
+      throw new Error("gh: HTTP 503");
+    },
+    "not a list of runs": () => ({ message: "Not Found" }),
+    nothing: () => null,
+  };
+  for (const [what, answer] of Object.entries(answers)) {
+    const gh = github();
+    gh.runs.push(answer);
+    const said: string[] = [];
+    assert.equal((await fullFlow(options(c, gh, IOS(), { androidOnGithub: { wait: 20, every: 1 }, say: (l) => said.push(l) }))).outcome, "undecided", what);
+    assert.deepEqual(gh.writes(), [], what);
+    assert.match(said.join("\n"), /no result, and the wait is over/, what);
+  }
+  // An error that passes is only a delay.
+  const back = github();
+  back.runs.push(answers["an error"]!, answers["an error"]!, list(run(head)));
+  assert.equal((await fullFlow(options(c, back, IOS(), ON_GITHUB))).outcome, "success");
+});
+
+test("full-flow: with Android's flow run here (--local-android), GitHub is not asked for its runs", async (t) => {
+  const c = checkout(t);
+  const gh = github();
+  assert.equal((await fullFlow(options(c, gh, STEPS("true")))).outcome, "success");
+  assert.deepEqual(gh.calls.filter((x) => x.path.includes("/actions/")), []);
+});
+
 test("full-flow: --dry-run runs the steps and writes nothing to GitHub, printing what it would have written", async (t) => {
   const c = checkout(t);
   const gh = github();
@@ -314,7 +468,9 @@ test("full-flow: the Android test reads the emulator ANDROID_SERIAL names, the o
 });
 
 test("full-flow: the real steps are each app's flow as its README has it, each after what it needs", () => {
-  const real = steps("id=A-SIMULATOR");
+  // Android's are run here only with --local-android; without, its result is GitHub's.
+  assert.deepEqual(steps("id=A-SIMULATOR", { withAndroid: false }).map((s) => [s.name, s.after]), [["install", undefined], ["ios-setup", "install"], ["ios", "ios-setup"]]);
+  const real = steps("id=A-SIMULATOR", { withAndroid: true });
   assert.deepEqual(real.map((s) => [s.name, s.after]), [["install", undefined], ["android-setup", "install"], ["android", "android-setup"], ["ios-setup", "install"], ["ios", "ios-setup"]]);
   const backend = (kinds: string): string[] => ["node", "--experimental-strip-types", "test/app-backend.ts", kinds, "--"];
   const android = real.find((s) => s.name === "android")!;
