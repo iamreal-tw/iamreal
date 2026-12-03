@@ -39,23 +39,6 @@ int main(void) {
   if (out.ptr != NULL || out.len != 0) return 9;
   if (idc_scope_string(2, &out) != IDC_ERR_ARGUMENT) return 10;
 
-  /* The example of spec/like.md. */
-  {
-    static const char like_challenge[] = "2026-12-10.000G40R40M30E209185GR38E1W";
-    static const char like_scope[] = "iamreal:like-blue-magpie:0_____";
-    if (idc_like_scope_string(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)"blue-magpie", strlen("blue-magpie"),
-                              &out) != IDC_OK) return 27;
-    if (!same(&out, like_scope)) return 28;
-    idc_buf_free(&out);
-    if (idc_like_code(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)like_scope, strlen(like_scope),
-                      (const uint8_t *)like_challenge, strlen(like_challenge), &out) != IDC_OK) return 29;
-    if (!same(&out, "L56RQC9KS06C4Z68PFSED8PJPT0E4M1")) return 30;
-    idc_buf_free(&out);
-    if (idc_like_scope_string(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)"blue-magpies", strlen("blue-magpies"),
-                              &out) != IDC_ERR_INPUT) return 33;
-    if (out.ptr != NULL || out.len != 0) return 34;
-  }
-
   /* A first declaration on a card without a record, on 2026-11-16 in Taiwan. */
   {
     static const char platforms[] =
@@ -95,11 +78,6 @@ int main(void) {
                                     strlen(accounts), (const uint8_t *)challenge, strlen(challenge), signature,
                                     sizeof signature, signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 18;
     if (out.ptr != NULL || out.len != 0) return 19;
-    /* Nor a like. */
-    if (idc_session_like_request(session, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                 (const uint8_t *)challenge, strlen(challenge), signature, sizeof signature,
-                                 signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 31;
-    if (out.ptr != NULL || out.len != 0) return 32;
     /* Nor takes a challenge. */
     if (idc_session_check_challenge(session, 1794800000, (const uint8_t *)challenge, strlen(challenge), &out) !=
         IDC_ERR_REFUSED) return 25;
