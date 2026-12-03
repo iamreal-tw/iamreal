@@ -11,7 +11,7 @@ import { CONTRAST_LEAST } from "../src/face-check.ts";
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../src/pages/card-image.ts";
 import { pngSize } from "../src/png-read.ts";
-import { Canvas, png } from "../src/raster.ts";
+import { Canvas, png, roundedRect } from "../src/raster.ts";
 import { ACCOUNTS, candidateOf, cutToCard, least, startBench } from "../scripts/face-bench.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "iamreal-face-bench-"));
@@ -70,8 +70,10 @@ test("the wall shows every candidate as the site's card, with the account asked 
 });
 
 test("a candidate whose words are too faint is marked, and one told to have no shade has none", async () => {
-  // Mid-grey: neither ink nor white comes to the least contrast on it.
-  writeFileSync(join(dir, "grey.png"), await png(new Canvas(856, 540, [128, 128, 128])));
+  // Half white and half black: on any one grey either ink or white comes to the least contrast, on this neither does.
+  const halves = new Canvas(856, 540, [255, 255, 255]);
+  halves.fill([roundedRect(428, 0, 428, 540, 0)], [0, 0, 0]);
+  writeFileSync(join(dir, "grey.png"), await png(halves));
   writeFileSync(join(dir, "grey.png.json"), JSON.stringify({ shade: false }));
   const grey = await candidateOf(dir, "grey.png");
   assert.ok(least(grey.contrasts[grey.ink]) < CONTRAST_LEAST);

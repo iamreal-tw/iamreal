@@ -95,7 +95,7 @@ describe("listing a face", () => {
     const faint = await worker.faces.list(fields("fresh", { shade: false }), ["animals"], light);
     assert.ok(!faint.listed && faint.why === "contrast");
     assert.deepEqual(faint.contrasts!.map((c) => c.block), ["mark", "name", "ordinal", "signed", "say", "account"]);
-    assert.ok(faint.contrasts!.every((c) => c.contrast < 4.5 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)));
+    assert.ok(faint.contrasts!.every((c) => c.contrast < 3 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)));
     assert.deepEqual([await faceFiles(), await listFile(), (await worker.faces.now()).faces], [filesBefore, linesBefore, facesBefore], "nothing was stored, written or listed");
   });
 

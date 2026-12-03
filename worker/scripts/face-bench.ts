@@ -35,7 +35,7 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { type BlockContrast, CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast } from "../src/face-check.ts";
+import { type BlockContrast, CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, faceContrast } from "../src/face-check.ts";
 import { pageCopyOf, smallOf } from "../src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceSmallPath } from "../src/face-list.ts";
 import { type WordBlock, cardImagePng } from "../src/pages/card-image.ts";
@@ -160,12 +160,9 @@ const page = (title: string, body: Html): string =>
 ${body}
 </body></html>`.toString();
 
-/** A contrast as it is written: to one decimal, rounded down, so that one under the least is never written as the least. */
-const shown = (contrast: number): string => (Math.floor(contrast * 10) / 10).toFixed(1);
-
 const contrastWords = (c: Candidate): Html => {
   const l = least(c.contrasts[c.ink]);
-  return html`<span class="${l < CONTRAST_LEAST ? "faint" : ""}">${INK_NAME[c.ink]}・對比最低 ${shown(l)}${l < CONTRAST_LEAST ? `（不到 ${CONTRAST_LEAST}）` : ""}</span>`;
+  return html`<span class="${l < CONTRAST_LEAST ? "faint" : ""}">${INK_NAME[c.ink]}・對比最低 ${contrastShown(l)}${l < CONTRAST_LEAST ? `（不到 ${CONTRAST_LEAST}）` : ""}</span>`;
 };
 
 function wall(candidates: readonly Candidate[], refused: readonly string[], account: string): string {
@@ -187,7 +184,7 @@ function one(c: Candidate): string {
   const rows = WORD_BLOCKS.map((block) => {
     const cell = (ink: Ink): Html => {
       const found = c.contrasts[ink].find((b) => b.block === block)!;
-      return html`<td class="${found.contrast < CONTRAST_LEAST ? "faint" : ""}">${shown(found.contrast)}</td><td class="note">@${found.account}</td>`;
+      return html`<td class="${found.contrast < CONTRAST_LEAST ? "faint" : ""}">${contrastShown(found.contrast)}</td><td class="note">@${found.account}</td>`;
     };
     return html`<tr><td>${BLOCK_NAME[block]}</td>${cell("dark")}${cell("light")}</tr>`;
   });
