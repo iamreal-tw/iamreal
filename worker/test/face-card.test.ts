@@ -13,7 +13,7 @@ import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, faceContrast, tooFaint } f
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { smallOf } from "../src/face-copies.ts";
 import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
-import { CARD_VIEW, ISLAND_FACE, type PictureFace, SHADES, SHADE_SHAPE, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
+import { CARD_VIEW, ISLAND_FACE, type PictureFace, SHADE, SHADE_SHAPE, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -43,12 +43,13 @@ function count(c: Canvas, hex: string): number {
   return n;
 }
 
-test("the card of a picture has the picture from this site as its face, the shade if the face has it, and the same words in the same places as the default card", () => {
+test("the card of a picture has the picture from this site as its face, the shade if it is of white words and has it, and the same words in the same places as the default card", () => {
   const strip = (html: string): string => html.replace(/<svg class="face".*?<\/svg>\n|<img class="face"[^>]*>\n(<div class="shade"><\/div>\n)?/s, "").replace(/class="proof-card [^"]*"/, "");
   const usual = proofCard(WORDS, { heading: "h1" }).text;
-  for (const [ink, shade] of [["light", true], ["dark", false]] as const) {
+  // A face of ink words has no shade, whatever its setting says (#881).
+  for (const [ink, shade] of [["light", true], ["light", false], ["dark", true], ["dark", false]] as const) {
     const card = proofCard(WORDS, { face: face(ink, shade), heading: "h1" }).text;
-    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/face-img/${SHA}\\.png" alt="">\n${shade ? '<div class="shade"></div>\n' : ""}<h1`));
+    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/face-img/${SHA}\\.png" alt="">\n${shade && ink === "light" ? '<div class="shade"></div>\n' : ""}<h1`));
     assert.equal(strip(card), strip(usual), "everything but the face is the default card's");
     assert.ok(!card.includes("test-face"), "the face's code is no class of the page");
   }
@@ -118,10 +119,9 @@ test("the link preview of a picture: the picture in the card's rounded corners, 
   assert.ok(luma(shaded, left + 30, bottom - 30) < luma(plain, left + 30, bottom - 30), "darker at the bottom left");
   assert.ok(luma(shaded, 600, top + 20) < luma(plain, 600, top + 20), "darker along the top");
   assert.equal(pixel(shaded, right - 40, 380), hexOf(DARK_FIELD), "none at the right, under the top");
-  // The same shape in white under ink words.
+  // Nothing under ink words, whatever the face's setting says (#881): the picture as it is.
   const light = picture(LIGHT_FIELD);
-  const lit = drawCardImage(image(face("dark", true), light), { words: false });
-  assert.ok(luma(lit, left + 30, bottom - 30) > luma(drawCardImage(image(face("dark", false), light), { words: false }), left + 30, bottom - 30), "lighter at the bottom left");
+  assert.deepEqual(drawCardImage(image(face("dark", true), light), { words: false }).rgb, drawCardImage(image(face("dark", false), light), { words: false }).rgb, "no shade under ink words");
   // The words: white on a face of white words, with the mark of REVERSED_MARK; ink on one of ink words, with the page's mark.
   const written = drawCardImage(image(face("light", true), dark));
   assert.ok(count(written, TOKENS["--bg"]) - count(shaded, TOKENS["--bg"]) > 1000, "white words");
@@ -167,22 +167,23 @@ test("the contrast of the words on a face: every block is measured with a short 
   const grey = picture([150, 150, 150]);
   assert.ok(blocks(face("light", false), grey).includes("say"));
   assert.ok(!blocks(face("light", true), grey).includes("say"));
+  // Ink words have no shade, so the setting changes nothing of what is measured (#881).
+  assert.deepEqual(faceContrast(face("dark", true), grey), faceContrast(face("dark", false), grey));
 });
 
 test("the shade and the mark of a face of white words are design/tokens.json's, and the style sheet uses those tokens", () => {
   const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
   const rgb = (hex: string, alpha: number): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ")} / ${alpha})`;
   const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
-  for (const ink of ["light", "dark"] as const) {
-    const { colour, low, top } = SHADES[ink];
-    assert.equal(tokens[`--card-shade-${ink}`], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
+  {
+    const { colour, low, top } = SHADE;
+    assert.equal(tokens["--card-shade"], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
   }
   assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [REVERSED_MARK.card, REVERSED_MARK.chip, REVERSED_MARK.island]);
   assert.equal(REVERSED_MARK.around, REVERSED_MARK.chip, "the line around the island is the chip's colour");
   const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
   for (const rule of [
-    ".proof-card.ink-light .shade { background: var(--card-shade-light); }",
-    ".proof-card.ink-dark .shade { background: var(--card-shade-dark); }",
+    ".proof-card .shade { position: absolute; inset: 0; background: var(--card-shade); }",
     ".proof-card.ink-light .logo-card-body { fill: var(--mark-light-card); }",
     ".proof-card.ink-light .logo-chip { fill: var(--mark-light-chip); }",
     ".proof-card.ink-light .logo-island-body { fill: var(--mark-light-island); stroke: var(--mark-light-chip); }",

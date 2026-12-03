@@ -86,8 +86,7 @@
   --radius-card: 4.2% / 6.66%;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
   --shadow-card-on-top: 0 1px 2px rgb(0 0 0 / 0.18), 0 16px 36px rgb(0 0 0 / 0.24);
-  --card-shade-light: radial-gradient(130% 105% at 0% 100%, rgb(12 10 28 / 0.86), rgb(12 10 28 / 0.62) 40%, rgb(12 10 28 / 0) 74%), linear-gradient(180deg, rgb(12 10 28 / 0.55), rgb(12 10 28 / 0) 30%);
-  --card-shade-dark: radial-gradient(130% 105% at 0% 100%, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.66) 40%, rgb(255 255 255 / 0) 74%), linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0) 30%);
+  --card-shade: radial-gradient(130% 105% at 0% 100%, rgb(12 10 28 / 0.86), rgb(12 10 28 / 0.62) 40%, rgb(12 10 28 / 0) 74%), linear-gradient(180deg, rgb(12 10 28 / 0.55), rgb(12 10 28 / 0) 30%);
   --mark-light-card: #D94A72;
   --mark-light-chip: #1B1B1F;
   --mark-light-island: #F4F1EA;
@@ -4511,9 +4510,8 @@ body.why-page .button.big {
 }
 
 /* A face that is a picture (src/pages/proof-card.ts, PictureFace): the picture covers the card. Over it and under the
-   words, if the face has it, the shade: two gradients of one colour, the opposite of the words' (--card-shade-light under
-   white words, --card-shade-dark under ink ones; proof-card.ts, SHADES, has the same numbers, and
-   src/pages/card-image.ts draws them on the link preview). */
+   white words, if the face has it, the shade: two dark gradients (--card-shade; proof-card.ts, SHADE, has the same
+   numbers, and src/pages/card-image.ts draws them on the link preview). A face of ink words has none. */
 .proof-card img.face {
   object-fit: cover;
 }
@@ -4521,14 +4519,7 @@ body.why-page .button.big {
 .proof-card .shade {
   position: absolute;
   inset: 0;
-}
-
-.proof-card.ink-light .shade {
-  background: var(--card-shade-light);
-}
-
-.proof-card.ink-dark .shade {
-  background: var(--card-shade-dark);
+  background: var(--card-shade);
 }
 
 /* The mark on a face of white words (src/pages/card-image.ts, REVERSED_MARK): a light island, a lighter red card, a near-black chip

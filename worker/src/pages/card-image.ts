@@ -19,7 +19,7 @@
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
 import { LOGO_DRAWING } from "./layout.ts";
-import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, SHADES, SHADE_SHAPE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, signedWords } from "./proof-card.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, SHADE, SHADE_SHAPE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, shaded, signedWords } from "./proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
@@ -32,7 +32,7 @@ export const IMAGE_HEIGHT = 630;
  * that changes a pixel (test/card-image.test.ts keeps the pixels of two
  * cards and says so).
  */
-export const DRAWING = 4;
+export const DRAWING = 5;
 
 /**
  * The colours, as design/tokens.json has them (test/card-image.test.ts
@@ -328,8 +328,8 @@ export function drawCardImage({ words, face, over, picture }: CardImage, { words
     if (picture === undefined) throw new Error(`card image: the picture of the face ${face.name} was not read`);
     const layer = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
     layer.picture(picture, x0, y0, W, H);
-    if (face.shade) {
-      const { colour: hex, low, top } = SHADES[face.ink];
+    if (shaded(face)) {
+      const { colour: hex, low, top } = SHADE;
       const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
       // The ellipse about the card's bottom left corner: the first stop at its centre, the second part of the way out, none from the third on.
       layer.shade(x0, y0, W, H, colour(hex), (across, down) => {
