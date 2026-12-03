@@ -201,6 +201,13 @@ struct ScheduleView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 28)
 
+            if let expires = screen.expires {
+                Text(expires).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                    .lineSpacing(Theme.spacing(Theme.leadingBody, Theme.sizeBody))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            }
+
             if let message = screen.message {
                 Text(message).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -216,6 +223,7 @@ struct ScheduleView: View {
                 Parts.button(screen.cancel, main: false) { pages.back() }
             }
             .padding(.top, 36)
+            if let turnOff = screen.turnOff { Parts.link(turnOff) { pages.turnOff() }.padding(.top, 16) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter.value)
@@ -255,7 +263,6 @@ struct SettingsView: View {
         .environment(\.colorScheme, .light)
         // Drawn at once, as the card proof's screens (ScreenView).
         .transaction { $0.animation = nil }
-        .onAppear { pages.refreshSettings() }
     }
 
     private func content(_ screen: SettingsScreen) -> some View {
@@ -279,26 +286,7 @@ struct SettingsView: View {
                     }
             }
 
-            Parts.label(screen.reminder).padding(.top, 28)
-            Divider().overlay(Theme.line.color)
-            Parts.row {
-                Toggle(isOn: Binding(get: { screen.on }, set: { pages.setOn($0) })) {
-                    Text(screen.toggle).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                }
-                .toggleStyle(SwitchToggleStyle(tint: Theme.ink.color))
-            }
-            ForEach(Array(screen.rows.enumerated()), id: \.offset) { _, row in
-                Parts.row {
-                    HStack(spacing: 12) {
-                        Text(row.label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                        Spacer()
-                        Text(row.value).font(Theme.body(Theme.sizeBody))
-                        if let change = row.change { Parts.link(change) { pages.openSchedule() } }
-                    }
-                }
-            }
-
-            Parts.label(screen.about).padding(.top, 36)
+            Parts.label(screen.about).padding(.top, screen.proof == nil ? 28 : 36)
             Divider().overlay(Theme.line.color)
             Parts.row {
                 HStack {

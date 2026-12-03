@@ -223,7 +223,7 @@ final class BuildTests: XCTestCase {
     /// restores a scene with, and no content type on a field, by which the
     /// system would offer to save what is typed. What is kept: the highest
     /// CRL number of each issuer, in App/CRLNumbers.swift, and the four
-    /// settings of the reminder, in App/Reminder.swift (ADR-0016), and the
+    /// settings of the reminder or the mark that it was asked about, in App/Reminder.swift (ADR-0016), and the
     /// card proof device ID, in App/Counts.swift (ADR-0039), and the last
     /// island proof's card page, in App/KeptProof.swift, a file left out of
     /// backups (ADR-0016; Tests/HomeTests.swift checks what it holds).

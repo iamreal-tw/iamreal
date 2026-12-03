@@ -352,16 +352,6 @@
     "daily_limit": "這張自然人憑證今天已經確認 {count} 次，明天才能換卡面。"
   },
   "app_done": {
-    "reminder_title": "提醒我更新島民證明",
-    "reminder_next_about": "這支手機會在 {day}{time} 提醒你，大約{interval}後。",
-    "reminder_next": "這支手機會在 {day}{time} 提醒你。",
-    "reminder_set": "設定提醒",
-    "share_other": "用其他 app 分享",
-    "reminder_expires": "這張自然人憑證在 {valid_until} 到期，比下次提醒早。到期之後要展期或換新卡，才能再更新島民證明。"
-  },
-  "app_reminder": {
-    "why": "建議定期更新島民證明，增加說服力。",
-    "adjust": "改提醒間隔或時刻",
-    "skip": "這次不要"
+    "share_other": "用其他 app 分享"
   }
 }

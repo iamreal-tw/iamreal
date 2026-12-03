@@ -148,6 +148,12 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
                 }
                 BeforeQuestions(m, outside)
             }
+            remindRowWithoutProof(a, r.home)?.let { row ->
+                Column(Modifier.fillMaxWidth()) {
+                    Rule()
+                    HomeRowLine(row) { r.openSchedule() }
+                }
+            }
         }
     }
 }
@@ -274,8 +280,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 @Composable
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
-    val plan = r.plan
-    val view = homeView(a, m.copy, kept, taiwanToday(), plan?.day?.takeIf { !r.passed }, m.site, reminderOn = plan != null, paused = m.paused)
+    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused)
     val act = { action: HomeAction ->
         when (action) {
             HomeAction.SHARE -> {
@@ -318,8 +323,30 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Rule()
                 for (row in view.rows) HomeRowLine(row) { act(row.action) }
+                if (view.ask != null) {
+                    AskReminder(view.ask, view.expires, r::answerAsk)
+                } else {
+                    view.expires?.let { Small(it, Modifier.padding(top = 10.dp).testTag("home-expires"), colour = Colours.text) }
+                }
             }
         }
+    }
+}
+
+/**
+ * In the place of the reminder's row, until it is answered (design/copy/app.md, "有島民證明時"; design/screens/app-home-ask-phone.png):
+ * whether to turn the reminder on. Neither button is the screen's main one.
+ */
+@Composable
+private fun AskReminder(ask: HomeAsk, expires: String?, answer: (open: Boolean) -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(top = 14.dp).background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("home-ask"),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Subhead(ask.question)
+    expires?.let { Small(it, Modifier.testTag("home-expires"), colour = Colours.text) }
+    SideBySide(Modifier.fillMaxWidth(), firstOnRight = true) {
+        Button(ask.yes, Modifier.fillMaxWidth().testTag("home-ask-yes"), height = 44.dp) { answer(true) }
+        Button(ask.no, Modifier.fillMaxWidth().testTag("home-ask-no"), height = 44.dp) { answer(false) }
     }
 }
 

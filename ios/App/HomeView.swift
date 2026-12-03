@@ -170,8 +170,12 @@ struct KeptCardView: View {
 
 /// The rows under the home screen's buttons: each a line across, its words
 /// on the left, what it is set to and a chevron on the right.
+/// Under them the question of the reminder, until it is answered, or the
+/// sentence of a certificate that ends before the reminder's day.
 struct HomeRowsView: View {
     let rows: [HomeRow]
+    var ask: HomeAsk?
+    var expires: String?
     var perform: (Action) -> Void
 
     var body: some View {
@@ -192,8 +196,33 @@ struct HomeRowsView: View {
                     .disabled(!row.button.enabled)
                 }
             }
+            if let ask {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(ask.question).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let expires { small(expires) }
+                    ButtonRow(firstOnRight: true) {
+                        Parts.button(ask.yes.label, main: false) { perform(ask.yes.action) }
+                        Parts.button(ask.no.label, main: false) { perform(ask.no.action) }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.soft.color)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+                .padding(.top, 14)
+            } else if let expires {
+                small(expires).padding(.top, 10)
+            }
         }
         .padding(.top, 28)
+    }
+
+    private func small(_ text: String) -> some View {
+        Text(text).font(Theme.body(Theme.sizeSmall))
+            .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

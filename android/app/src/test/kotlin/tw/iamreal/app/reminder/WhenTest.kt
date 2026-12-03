@@ -26,11 +26,4 @@ class WhenTest {
         assertEquals("上午 11:05", words.time(LocalTime.of(11, 5)))
         assertEquals("上午 12:05", words.time(LocalTime.of(0, 5)))
     }
-
-    @Test
-    fun `an interval in short`() {
-        assertEquals("三個月", words.interval(Interval.WEEKS_12))
-        assertEquals("一個月", words.interval(Interval.WEEKS_4))
-        assertEquals("六個月", words.interval(Interval.WEEKS_26))
-    }
 }

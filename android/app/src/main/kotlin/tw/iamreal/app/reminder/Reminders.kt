@@ -33,8 +33,9 @@ interface Alarm {
 /**
  * The reminder to come back for a card proof (issue #93): a notification the phone schedules itself.
  * Nothing of it goes to a server. While it is on the phone stores four things (that it is on, the
- * interval, the time, the day of the next one; design/copy/app.md, "設定"), and nothing at all once it
- * is turned off: no account, short ID, link or date of a card proof, ever.
+ * interval, the time, the day of the next one; design/copy/app.md, "過卡提醒"); once it is turned off, or
+ * the home screen's question was answered, only the mark that it was asked about: no account, short ID,
+ * link or date of a card proof, ever.
  *
  * Every day is the phone's, in its own time zone: the caller says what today is.
  */
@@ -52,6 +53,14 @@ class Reminders(private val storage: Storage, private val alarm: Alarm) {
                 null
             }
         }
+
+    /** The home screen is to ask whether to turn the reminder on: it is off, never was on, and the question was not answered yet. */
+    val ask: Boolean get() = storage.read().isEmpty()
+
+    /** The home screen's question was answered, whatever the answer: never asked again. A reminder that is on stays as it is. */
+    fun answered() {
+        if (ask) storage.write(MARK)
+    }
 
     /** Turns the reminder on, or changes it: [picked] if a day was picked (for this once), else [interval] from [today]. */
     fun turnOn(interval: Interval, time: LocalTime, picked: LocalDate?, today: LocalDate): Plan {
@@ -76,10 +85,10 @@ class Reminders(private val storage: Storage, private val alarm: Alarm) {
         return set(Plan(interval, time, dayFor(interval, time, null, now)))
     }
 
-    /** Turns the reminder off: the alarm is cancelled and nothing of it is left on the phone. */
+    /** Turns the reminder off: the alarm is cancelled, and of it only the mark is left on the phone, so the home screen does not ask. */
     fun turnOff() {
         alarm.cancel()
-        storage.write(emptyMap())
+        storage.write(MARK)
     }
 
     /** A card proof was completed [today]: a reminder that is on comes again by its interval. Returns it, or null if off. */
@@ -127,5 +136,8 @@ class Reminders(private val storage: Storage, private val alarm: Alarm) {
         private const val INTERVAL = "interval"
         private const val TIME = "time"
         private const val DAY = "day"
+
+        /** What is stored while the reminder is off and the home screen's question was answered. */
+        private val MARK = mapOf("asked" to "true")
     }
 }

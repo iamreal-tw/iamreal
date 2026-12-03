@@ -67,15 +67,45 @@ class RemindersTest {
     }
 
     @Test
-    fun `turned off, the phone keeps nothing of the reminder and no alarm is left`() {
+    fun `turned off, the phone keeps only that it was asked about, and no alarm is left`() {
         val storage = MemoryStorage()
         val alarm = FakeAlarm()
         val reminders = Reminders(storage, alarm)
         reminders.turnOn(Interval.WEEKS_12, nine, null, monday)
         reminders.turnOff()
-        assertEquals(emptyMap<String, String>(), storage.values)
+        assertEquals(mapOf("asked" to "true"), storage.values)
         assertNull(alarm.at)
         assertNull(reminders.plan)
+    }
+
+    @Test
+    fun `the home screen asks until it is answered, once, and keeps only the mark of it`() {
+        val storage = MemoryStorage()
+        assertTrue(Reminders(storage, FakeAlarm()).ask)
+        assertEquals("asking stores nothing", emptyMap<String, String>(), storage.values)
+        Reminders(storage, FakeAlarm()).answered()
+        assertEquals(mapOf("asked" to "true"), storage.values)
+        val reminders = Reminders(storage, FakeAlarm())
+        assertFalse(reminders.ask)
+        assertNull(reminders.plan)
+        // Nor after a card proof, nor once it was turned on and off again.
+        reminders.afterCardProof(monday)
+        assertFalse(reminders.ask)
+        reminders.turnOn(Interval.WEEKS_12, nine, null, monday)
+        assertFalse(reminders.ask)
+        reminders.turnOff()
+        assertFalse(Reminders(storage, FakeAlarm()).ask)
+    }
+
+    @Test
+    fun `a reminder turned on before there was a question is not asked about once it is turned off`() {
+        val storage = MemoryStorage().apply { values.putAll(mapOf("on" to "true", "interval" to "WEEKS_12", "time" to "21:00", "day" to "2027-02-08")) }
+        val reminders = Reminders(storage, FakeAlarm())
+        assertFalse(reminders.ask)
+        reminders.answered()
+        assertEquals("a reminder that is on stays as it is", LocalDate.parse("2027-02-08"), reminders.plan?.day)
+        reminders.turnOff()
+        assertFalse(Reminders(storage, FakeAlarm()).ask)
     }
 
     @Test

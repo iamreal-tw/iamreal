@@ -49,14 +49,16 @@
 //    cannot be made with is held there: no PIN goes, the PIN typed is
 //    dropped, and the tap is not offered again. At the end the app's storage
 //    holds nothing of a card proof but the card proof device ID.
-// 5. The reminder (issue #297): set from the home screen (提醒我更新, then
-//    開啟提醒 on the screen it opens), the card proofs after it set it
-//    again, the settings show it. The emulator's clock is moved to the day
-//    and the time of the reminder: the notification's words, "一週後再提醒我"
-//    on it, the notification opening the home screen with the reminder's
-//    sentence, and the reminder turned off in the settings, after which the
-//    app's storage holds nothing of it. Every sentence is read from
-//    design/copy/app.json and card-proof.json.
+// 5. The reminder (issues #297, #742): the first time back on the home
+//    screen it is asked about, and not again after 不用; set from the home
+//    screen (提醒我更新, then 開啟提醒 on the screen it opens), the card
+//    proofs after it set it again, the settings have none of it. The
+//    emulator's clock is moved to the day and the time of the reminder: the
+//    notification's words, "一週後再提醒我" on it, the notification opening
+//    the home screen with the reminder's sentence, and the reminder turned
+//    off (關閉提醒), after which the app's storage holds only that it was
+//    asked about. Every sentence is read from design/copy/app.json and
+//    card-proof.json.
 //
 // 6. What interrupts a card proof (issue #171), before any record is made: a
 //    card that leaves at each tap, a wrong PIN, the PIN on its way when the
@@ -1127,7 +1129,7 @@ async function hangStep(o: { name: string; shortId: string; account: string; but
     check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
-  const absent = [...NOT_ON_HANG, say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), say("app_done.reminder_title"), ...neverAfter(o.account)];
+  const absent = [...NOT_ON_HANG, say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), app("reminder.title"), app("home.remind_ask"), ...neverAfter(o.account)];
   for (const a of absent) check(!s.includes(a), `step 6 does not say "${a.slice(0, 40)}"`);
   if (o.buttons) {
     // From the top, where the whole button is on the screen: after 打開 Threads above, only its lower edge may show under the
@@ -2433,17 +2435,38 @@ function countsChecked(shortId: string): void {
 const reminderStored = (): string => emulator.shell(`cat ${REMINDER_FILE} 2>/dev/null; true`);
 const storedDay = (): string | undefined => /<string name="day">([0-9-]+)<\/string>/.exec(reminderStored())?.[1];
 
+/** The names of what the phone stores of the reminder. */
+const reminderNames = (): string => [...reminderStored().matchAll(/name="([a-z]+)"/g)].map((m) => m[1]!).sort().join(",");
+
 /**
- * The reminder set from the home screen (design/copy/app.md, "主畫面"): 提醒我更新 opens the screen of its interval and time, left
- * without saving; again, and 開啟提醒 there sets the defaults and comes back to the home screen, which shows its day.
+ * The reminder set from the home screen (design/copy/app.md, "主畫面"): the first time back from a card proof it is asked about, once;
+ * answered 不用, the row says 沒開, in the app opened again too. 提醒我更新 opens the screen of its interval and time, left without
+ * saving; again, and 開啟提醒 there sets the defaults and comes back to the home screen, which shows its day.
  */
 async function reminderFromHome(shortId: string): Promise<void> {
-  console.log("\nthe home screen: 提醒我更新");
+  console.log("\nthe home screen: the reminder asked about once, then 提醒我更新");
   await atHome("the home screen", 10_000);
-  check(!/<string/.test(reminderStored()) && wholeScreen().includes(app("home.remind_off")), "a card proof done sets no reminder by itself: the home screen says 沒開");
+  {
+    const s = wholeScreen();
+    shows(s, "the home screen, the first time back,", [app("home.remind_ask"), app("reminder.turn_on"), app("home.remind_no")]);
+    check(!s.includes(app("home.remind")) && !s.includes(app("home.remind_off")), "the home screen, asking: the question is in the place of the reminder's row");
+    check(reminderNames() === "", `a card proof done sets no reminder by itself: ${reminderNames()}`);
+    shot("home-ask");
+    await designShot("app-home-ask-phone.png");
+  }
+  press(app("home.remind_no"));
+  await waitText(app("home.remind_off"), "the reminder's row, after 不用", 10_000);
+  check(!wholeScreen().includes(app("home.remind_ask")) && reminderNames() === "asked", `不用: the row says 沒開, and the phone keeps only that it was asked about: ${reminderNames()}`);
+  emulator.shell(`am force-stop ${APP}`);
+  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await atHome("the app opened again, after 不用", 20_000);
+  {
+    const s = wholeScreen();
+    check(s.includes(app("home.remind_off")) && !s.includes(app("home.remind_ask")), "the app opened again does not ask about the reminder again");
+  }
   press(app("home.remind"));
   await waitText(app("reminder.how_often"), "the screen of the interval and the time");
-  check(!/<string/.test(reminderStored()), "提醒我更新 stores nothing of the reminder: the screen of the interval and the time does, on 開啟提醒");
+  check(reminderNames() === "asked", "提醒我更新 stores nothing more of the reminder: the screen of the interval and the time does, on 開啟提醒");
   const next = (weeks: number): string => app("reminder.next", { day: dayText(weeksAfter(today, weeks)), time: NINE });
   {
     shot("reminder-schedule");
@@ -2454,7 +2477,7 @@ async function reminderFromHome(shortId: string): Promise<void> {
       app("reminder.weeks_26"), app("reminder.pick_date"), app("reminder.when"), app("reminder.time"), NINE, app("reminder.change"), next(12),
       app("reminder.turn_on"), app("reminder.cancel"),
     ]);
-    check(!s.includes(app("reminder.save")), "the screen of the interval and the time, with the reminder off, says 開啟提醒, not 儲存");
+    check(!s.includes(app("reminder.save")) && !s.includes(app("reminder.turn_off")), "the screen of the interval and the time, with the reminder off, says 開啟提醒, not 儲存 or 關閉提醒");
   }
   // The next reminder follows the interval chosen, from today, on the same day of the week.
   press(app("reminder.weeks_4"));
@@ -2465,20 +2488,28 @@ async function reminderFromHome(shortId: string): Promise<void> {
   // Left without saving: the home screen as it was, nothing stored.
   press(app("reminder.cancel"));
   await atHome("the home screen again, from the screen of the interval and the time", 10_000);
-  check(!/<string/.test(reminderStored()), "the screen of the interval and the time, left with 取消, stores nothing");
+  check(reminderNames() === "asked", "the screen of the interval and the time, left with 取消, stores nothing");
   // Again, then 開啟提醒 there as it opens: the defaults (this Android asks nothing before it lets an app notify).
   press(app("home.remind"));
   await waitText(app("reminder.how_often"), "the screen of the interval and the time, again");
   press(app("reminder.turn_on"));
   await atHome("the home screen, the reminder on", 10_000);
   check(storedDay() === weeksAfter(today, 12), `the phone stores the day of the next reminder: ${storedDay()}`);
-  const kept = [...reminderStored().matchAll(/name="([a-z]+)"/g)].map((m) => m[1]).sort();
-  check(JSON.stringify(kept) === JSON.stringify(["day", "interval", "on", "time"]), `the phone stores the reminder's four things and nothing else: ${JSON.stringify(kept)}`);
+  check(wholeScreen().includes(weeksAfter(today, 12)), "the home screen's row says the day of the next reminder");
+  check(reminderNames() === "day,interval,on,time", `the phone stores the reminder's four things and nothing else: ${reminderNames()}`);
+  // Opened with the reminder on: 儲存, and the way to turn it off.
+  press(app("home.remind"));
+  await waitText(app("reminder.save"), "the screen of the interval and the time, the reminder on");
+  shows(wholeScreen(), "the screen of the interval and the time, the reminder on,", [next(12), app("reminder.save"), app("reminder.cancel"), app("reminder.turn_off")]);
+  shot("reminder-schedule-on");
+  await designShot("app-reminder-2-schedule-on-phone.png");
+  press(app("reminder.cancel"));
+  await atHome("the home screen, the reminder left as it was", 10_000);
   check(!reminderStored().includes(shortId) && !reminderStored().includes("alice"), "the reminder's file has no short ID and no account");
 }
 
-/** The settings (design/copy/app.md, "設定"), with the reminder on and an island proof kept. Back at the home screen. */
-async function settingsWithReminder(): Promise<void> {
+/** The settings (design/copy/app.md, "設定"), with an island proof kept, and nothing of the reminder that is on. Back at the home screen. */
+async function settingsWithProof(): Promise<void> {
   console.log("\nthe settings");
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
@@ -2487,10 +2518,10 @@ async function settingsWithReminder(): Promise<void> {
     await designShot("app-settings-phone.png");
     const s = wholeScreen();
     shows(s, "the settings", [
-      app("test_site.mark"), app("settings.title"), app("settings.reminder"), app("settings.switch"), app("settings.interval"), app("interval.weeks_12"), app("settings.time"), NINE,
-      app("settings.next"), dayText(weeksAfter(today, 12)), app("settings.about"), app("settings.version"), app("settings.faq"),
+      app("test_site.mark"), app("settings.title"), app("settings.about"), app("settings.version"), app("settings.faq"),
       app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.withdraw", { account: "@alice" }), app("settings.forget"),
     ]);
+    check(!s.some((x) => x.includes("提醒") || x.includes(weeksAfter(today, 12)) || x.includes(NINE)), "the settings say nothing of the reminder");
     check(field("version").text === "dev", `the settings show the build's version: ${field("version").text}`);
   }
   press(app("settings.faq"));
@@ -2570,18 +2601,17 @@ async function reminderComes(day: string): Promise<void> {
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
   check(storedDay() === weeksAfter(later, 1), `一週後再提醒我 on the home screen: the reminder is 7 days on (${storedDay()})`);
 
-  // Turned off in the settings: nothing of it is left.
-  await pressBar(app("settings.open"));
-  await waitText(app("settings.back"), "the settings");
-  check(field("settings-next").text === dayText(weeksAfter(later, 1)), `the settings show the next reminder: ${field("settings-next").text}`);
-  emulator.tap(field("reminder-switch"));
-  await sleep(1_000);
+  // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
+  check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
+  press(app("home.remind"));
+  await waitText(app("reminder.turn_off"), "the screen of the interval and the time, from the introduction");
+  press(app("reminder.turn_off"));
+  await atHome("the home screen, after 關閉提醒", 10_000);
   {
     const s = wholeScreen();
-    check(!s.includes(app("settings.interval")) && !s.includes(app("settings.next")), "the settings, the reminder off, show no interval, time or day");
+    check(!s.includes(app("home.remind")) && !s.includes(app("home.remind_ask")), "the introduction, the reminder off: no row, and nothing asked");
   }
-  check(!/<string/.test(reminderStored()), `turned off, the phone stores nothing of the reminder: ${reminderStored()}`);
-  await pressBar(app("settings.back"));
+  check(reminderNames() === "asked", `turned off, the phone keeps only that it was asked about: ${reminderStored()}`);
 }
 
 /** The emulator's setting for the keyboard on the screen, before the test changed it. */
@@ -2677,7 +2707,7 @@ try {
   check(!anyStep(textsOf(visible())), "the first island proof: six screens, then the home screen with the card");
   await storeShot("phone-4-home.png");
   await reminderFromHome(shortId);
-  await settingsWithReminder();
+  await settingsWithProof();
   const page = await toBackend("GET", `/p/${shortId}`);
   const html = page.text;
   check(page.status === 200 && html.includes("@alice"), `the Worker's page of the card, /p/${shortId}, lists @alice`);
@@ -2826,13 +2856,13 @@ try {
   check(inAddress.length === 0, `no request of the app to the API has a short ID in its address: ${JSON.stringify(inAddress)}`);
 
   // What the app left on the emulator: the highest CRL number it used and the card proof device ID, and nothing else; the reminder's file,
-  // turned off, is empty. No PIN, no file of a card proof.
+  // turned off, holds only that it was asked about. No PIN, no file of a card proof.
   const stored = emulator.shell(`find /data/data/${APP} -type f`).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
   check(JSON.stringify(stored) === JSON.stringify([`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`]), `the app's storage holds the CRL numbers it used and the card proof device ID, and nothing else: ${JSON.stringify(stored)}`);
   const kept = emulator.shell(`cat /data/data/${APP}/shared_prefs/card_proof_device_id.xml`);
   const keptIds = [...kept.matchAll(/>([0-9a-f]{32})\.(\d{4}-\d{2}-\d{2})</g)];
   check(keptIds.length === 1 && (kept.match(/[0-9a-f]{32}/g) ?? []).length === 1, `the card proof device ID is kept once, with the date it was made on, and no other: ${kept.replace(/\s+/g, " ")}`);
-  check(!/<string|<int|<long|<boolean/.test(reminderStored()), `the reminder's file, turned off, holds nothing: ${reminderStored()}`);
+  check(reminderNames() === "asked" && !/<int|<long|<boolean/.test(reminderStored()), `the reminder's file, turned off, holds only that it was asked about: ${reminderStored()}`);
   check(emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));

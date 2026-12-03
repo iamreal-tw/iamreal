@@ -110,7 +110,7 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
     }
 }
 
@@ -131,7 +131,13 @@ enum Home: Equatable {
     /// The rows under the buttons, in their order: each label, and the value after it.
     var rowTexts: [String] {
         guard case .kept(let kept) = self else { return [] }
-        return kept.rows.flatMap { [$0.button.label] + ($0.value.map { [$0] } ?? []) }
+        return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
+    }
+
+    /// Under the introduction's questions: the reminder's row, while it is on.
+    var endTexts: [String] {
+        guard case .intro(let intro) = self else { return [] }
+        return intro.remind?.texts ?? []
     }
 }
 
@@ -156,6 +162,10 @@ struct HomeIntro: Equatable {
     /// "你需要" and what is needed.
     var needs: String
     var needed: [String]
+    /// Under the questions, only while the reminder is on: after every
+    /// account was withdrawn or the phone forgot the island proof, it is
+    /// changed and turned off here all the same.
+    var remind: HomeRow?
 }
 
 /// The home screen with an island proof kept: the card, how long ago it
@@ -169,6 +179,10 @@ struct HomeKept: Equatable {
     /// More than the three months recommended: the line is amber.
     var stale: Bool
     var rows: [HomeRow]
+    /// In the place of the reminder's row, until it is answered: whether to turn it on.
+    var ask: HomeAsk?
+    /// Under the reminder's row, or under the question: the card's certificate ends before the reminder's day.
+    var expires: String?
     /// The service's name, which the card drawn until the image came has under the mark.
     var name: String
     /// The name of the action that does what pulling down does, for VoiceOver: one cannot pull down with it.
@@ -180,6 +194,29 @@ struct HomeKept: Equatable {
 struct HomeRow: Equatable {
     var button: Button
     var value: String?
+
+    var texts: [String] { [button.label] + (value.map { [$0] } ?? []) }
+}
+
+/// The reminder as the home screen has it (ReminderScreens.home): whether it
+/// is on, the day of the next one (none when it came, and waits for the next
+/// card proof), whether to ask for it, and the sentence of a certificate
+/// that ends before it.
+struct HomeReminder: Equatable {
+    var on = false
+    var day: Day?
+    var ask = false
+    var expires: String?
+}
+
+/// The home screen's question whether to turn the reminder on, asked once
+/// (#736, 定了的, 5). Neither button is the screen's main one.
+struct HomeAsk: Equatable {
+    var question: String
+    var yes: Button
+    var no: Button
+
+    var texts: [String] { [question, yes.label, no.label] }
 }
 
 /// "你的島民證明" and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面):
@@ -507,6 +544,8 @@ enum Action: Equatable {
     case stopDemo
     /// The screen to choose the reminder's interval and time.
     case adjustReminder
+    /// The home screen's question of the reminder answered: `open`, on to its interval and time; or 不用.
+    case answerReminder(open: Bool)
     /// "一週後再提醒我", on step 1 opened from the notification.
     case snoozeReminder
     /// A face picked: the card is shown with it, nothing is chosen yet.
