@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         wiring(applicationContext).front?.paused(this)
+        model(applicationContext).facesLeft()
         super.onPause()
     }
 

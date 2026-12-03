@@ -1,5 +1,6 @@
 package tw.iamreal.app.faces
 
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,9 +11,9 @@ import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.home.KeptFace
 
 /**
- * Choosing a face (#736, 定了的, 19 to 23; docs/api/card-proof.md): a face picked is only previewed, the face is chosen
- * when the cardholder presses on, once, and only with a permit that is still good; nothing picked, nothing sent. The
- * server is a fake that answers as the API says and notes what it was asked.
+ * Choosing a face (#736, 定了的, 19 to 23; #879; docs/api/card-proof.md): with a permit that is still good, a face picked is the
+ * one chosen, shown at once and sent once; without one it is only previewed. The server is a fake that answers as the API
+ * says and notes what it was asked; [FakeFaces.onChoose] is what happens while a face is on its way.
  */
 class FaceChoiceTest {
     private val server = FakeFaces()
@@ -24,92 +25,197 @@ class FaceChoiceTest {
     private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
         FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit)
 
+    /** Pressed, its preview asked for, as the screens do (ui/Model.kt, pickFace). */
+    private fun FaceChoice.press(code: String, chooses: Boolean = true) {
+        pick(code, chooses)
+        preview(code)
+    }
+
+    private fun chosen() = server.asked.filter { it.startsWith("card-face") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
+
     @Test
-    fun `picking a face previews the card with it, and chooses nothing`() {
+    fun `a face picked is shown at once, before anything is asked, then the card drawn with it`() {
         val c = choice()
-        c.pick("black-bear")
-        assertEquals(listOf("""face-preview {"short_id":"7K2Q9FM4XD","face":"black-bear"}"""), server.asked)
+        c.pick("black-bear", chooses = true)
         assertEquals("black-bear", c.state.picked)
+        assertNull("no other face's card under its name", c.state.shown)
+        assertTrue(c.pending)
+        assertTrue(server.asked.isEmpty())
+        c.preview("black-bear")
+        assertEquals(listOf("""face-preview {"short_id":"7K2Q9FM4XD","face":"black-bear"}"""), server.asked)
         assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
     }
 
     @Test
-    fun `pressing on with nothing picked sends nothing, and the card is as it was`() {
+    fun `nothing picked, nothing sent, and the card is as it was`() {
         val c = choice()
-        assertEquals(Chosen.NothingPicked, c.choose())
+        assertEquals(Chosen.NothingPicked, c.send())
+        assertTrue(c.settle(c.failures) {})
         assertTrue(server.asked.isEmpty())
         assertArrayEquals(own, c.state.shown)
+        assertFalse(c.pending)
     }
 
     @Test
-    fun `pressing on with a face picked chooses it once, with the permit and the card`() {
+    fun `several picked, only the last is sent, once, with the permit and the card`() {
         val c = choice()
-        c.pick("blue-magpie")
-        c.pick("black-bear")
-        val chosen = c.choose()
+        c.press("blue-magpie")
+        c.press("black-bear")
+        val chosen = c.send()
         assertEquals(
             """card-face {"scope_string":"iamreal.tw/threads/v1","scoped_id":"0123abcd","face_permit":"1795321800.6a6a","face":"black-bear"}""",
             server.asked.last(),
         )
-        assertEquals(1, server.asked.count { it.startsWith("card-face") })
+        assertEquals(listOf("black-bear"), chosen())
         chosen as Chosen.Face
         assertEquals("aaaaaaaaaaaa", chosen.cardImageVersion)
-        assertEquals("black-bear", chosen.code)
+        assertEquals("black-bear", chosen.face.code)
         assertArrayEquals(server.previewOf("black-bear"), chosen.image)
-        // The card is the new face now, and nothing is picked: pressing on again sends nothing.
+        // The card is the new face now, and nothing is left to send.
         assertEquals("black-bear", c.state.face?.code)
         assertNull(c.state.picked)
-        assertEquals(Chosen.NothingPicked, c.choose())
-        assertEquals(1, server.asked.count { it.startsWith("card-face") })
+        assertFalse(c.pending)
+        assertEquals(Chosen.NothingPicked, c.send())
+        assertEquals(listOf("black-bear"), chosen())
     }
 
     @Test
     fun `the face can be changed again while the permit is good`() {
         val c = choice()
-        c.pick("black-bear")
-        c.choose()
-        c.pick("glass-white")
-        assertTrue(c.choose() is Chosen.Face)
-        assertEquals(2, server.asked.count { it.startsWith("card-face") })
+        c.press("black-bear")
+        c.send()
+        c.press("glass-white")
+        assertTrue(c.send() is Chosen.Face)
+        assertEquals(listOf("black-bear", "glass-white"), chosen())
     }
 
     @Test
     fun `picking the card's own face again is back to the card, with nothing asked`() {
         val c = choice()
-        c.pick("black-bear")
-        c.pick("glass-white")
+        c.press("black-bear")
+        c.press("glass-white")
         assertNull(c.state.picked)
         assertArrayEquals(own, c.state.shown)
         assertEquals(1, server.asked.size)
-        assertEquals(Chosen.NothingPicked, c.choose())
+        assertEquals(Chosen.NothingPicked, c.send())
+    }
+
+    @Test
+    fun `another picked while one is on its way, it is the one shown, and sent after it`() {
+        val c = choice()
+        c.press("black-bear")
+        server.onChoose = {
+            server.onChoose = {}
+            c.pick("blue-magpie", chooses = true)
+        }
+        val told = mutableListOf<String>()
+        assertTrue(c.settle(c.failures) { told += it.face.code })
+        assertEquals(listOf("black-bear", "blue-magpie"), chosen())
+        assertEquals(listOf("black-bear", "blue-magpie"), told)
+        assertEquals("blue-magpie", c.state.face?.code)
+        assertNull(c.state.picked)
+    }
+
+    @Test
+    fun `the card's face before picked while another is on its way, the server gets it back`() {
+        val c = choice()
+        c.press("black-bear")
+        server.onChoose = {
+            server.onChoose = {}
+            c.pick("glass-white", chooses = true)
+        }
+        assertTrue(c.settle(c.failures) {})
+        assertEquals(listOf("black-bear", "glass-white"), chosen())
+        assertEquals("glass-white", c.state.face?.code)
+    }
+
+    @Test
+    fun `the face on its way picked again, sent once`() {
+        val c = choice()
+        c.press("black-bear")
+        server.onChoose = { c.pick("black-bear", chooses = true) }
+        assertTrue(c.settle(c.failures) {})
+        assertEquals(listOf("black-bear"), chosen())
+        assertNull(c.state.failed)
     }
 
     @Test
     fun `a preview that does not come, the face picked all the same, and no card in its place`() {
         server.previewFails = true
         val c = choice()
-        c.pick("black-bear")
+        c.press("black-bear")
         assertEquals("black-bear", c.state.picked)
         assertNull("the card's place is empty, not the card as it was", c.state.shown)
-        assertTrue("and 下一步 chooses it", c.choose() is Chosen.Face)
+        assertTrue(c.send() is Chosen.Face)
+        assertNull("nor once it is chosen", c.state.shown)
+        // It comes after all: the card chosen.
+        server.previewFails = false
+        c.preview("black-bear")
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+    }
+
+    @Test
+    fun `a preview that comes after another face was picked does not take its place`() {
+        val c = choice()
+        c.pick("black-bear", chooses = true)
+        server.onPreview = {
+            server.onPreview = {}
+            c.pick("blue-magpie", chooses = true)
+        }
+        c.preview("black-bear")
+        assertEquals("blue-magpie", c.state.picked)
+        assertNull(c.state.shown)
+        // Not asked for any more once another is shown; asked for once.
+        c.preview("black-bear")
+        c.preview("blue-magpie")
+        c.pick("black-bear", chooses = true)
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+        c.preview("black-bear")
+        assertEquals(2, server.asked.size)
     }
 
     @Test
     fun `without a permit, or once its 30 minutes are over, nothing is sent and the card proof is asked for`() {
         val none = choice(permit = null)
-        none.pick("black-bear")
-        assertEquals(Chosen.NotChanged, none.choose())
+        none.pick("black-bear", chooses = true)
         assertEquals(Failed.Expired, none.state.failed)
+        assertNull(none.state.picked)
         assertFalse(none.state.permitted(clock))
 
         val c = choice()
         assertTrue(c.state.permitted(clock))
+        c.press("black-bear")
         clock += 30 * 60_000L
         assertFalse(c.state.permitted(clock))
-        c.pick("black-bear")
-        assertEquals(Chosen.NotChanged, c.choose())
+        assertFalse(c.settle(c.failures) {})
+        assertEquals(Failed.Expired, c.state.failed)
         assertEquals("the card as it was", null, c.state.picked)
-        assertTrue(server.asked.none { it.startsWith("card-face") })
+        assertArrayEquals(own, c.state.shown)
+        assertTrue(chosen().isEmpty())
+    }
+
+    @Test
+    fun `on the page of faces without a permit, a face is only previewed, and let go of`() {
+        val c = choice(permit = null)
+        c.press("black-bear", chooses = false)
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
+        assertFalse(c.pending)
+        assertEquals(Chosen.NothingPicked, c.send())
+        val before = server.asked.size
+        c.letGo()
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
+        assertEquals(before, server.asked.size)
+        assertTrue(chosen().isEmpty())
+    }
+
+    @Test
+    fun `leaving the page of faces does not let go of a face that is chosen`() {
+        val c = choice()
+        c.press("black-bear")
+        c.letGo()
+        assertEquals("black-bear", c.state.picked)
+        assertTrue(c.send() is Chosen.Face)
     }
 
     @Test
@@ -117,8 +223,8 @@ class FaceChoiceTest {
         for (code in listOf("permit_expired", "permit_unknown")) {
             server.chooseFails = ServerException(code, 400, "req-1")
             val c = choice()
-            c.pick("black-bear")
-            assertEquals(Chosen.NotChanged, c.choose())
+            c.press("black-bear")
+            assertFalse(c.settle(c.failures) {})
             assertEquals(Failed.Expired, c.state.failed)
             assertNull(c.state.picked)
             assertEquals("glass-white", c.state.face?.code)
@@ -128,41 +234,87 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `any other failure, its code and request ID, the card as it was, and the permit kept to pick and press again`() {
+    fun `any other failure, its code and request ID, the card the server says it has, and the permit kept to pick again`() {
         server.chooseFails = ServerException("rate_limited", 429, "5d0b7e3a9c2f4e61")
         val c = choice()
-        c.pick("black-bear")
-        assertEquals(Chosen.NotChanged, c.choose())
+        c.press("black-bear")
+        assertFalse(c.settle(c.failures) {})
         assertEquals(Failed.Code("rate_limited", "5d0b7e3a9c2f4e61"), c.state.failed)
         assertNull(c.state.picked)
         assertArrayEquals(own, c.state.shown)
         assertTrue(c.state.permitted(clock))
+        assertFalse(c.unsure)
+        // Told already: going on from there sends nothing.
+        assertTrue(c.settle(c.failures) {})
         server.chooseFails = null
-        c.pick("black-bear")
-        assertTrue(c.choose() is Chosen.Face)
+        c.press("black-bear")
+        assertTrue(c.send() is Chosen.Face)
         assertNull(c.state.failed)
         assertEquals("black-bear", c.state.face?.code)
     }
 
     @Test
-    fun `letting go of the face picked, the card as it is, nothing asked and nothing chosen`() {
+    fun `no answer, but carried out, the card has the face with the version the server says, and nothing is told`() {
         val c = choice()
-        c.pick("black-bear")
-        val before = server.asked.size
-        c.letGo()
-        assertNull(c.state.picked)
-        assertArrayEquals(own, c.state.shown)
-        assertEquals(before, server.asked.size)
-        assertEquals(Chosen.NothingPicked, c.choose())
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = card("black-bear", "bbbbbbbbbbbb")
+        val told = mutableListOf<Chosen.Face>()
+        assertTrue(c.settle(c.failures) { told += it })
+        assertEquals("bbbbbbbbbbbb", told.single().cardImageVersion)
+        assertEquals("black-bear", c.state.face?.code)
+        assertNull(c.state.failed)
+    }
+
+    @Test
+    fun `no answer, nor which face the card has, the last one known, and it can be sent again`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        assertFalse(c.settle(c.failures) {})
+        assertEquals("glass-white", c.state.face?.code)
+        assertTrue(c.unsure)
+        server.chooseFails = null
+        c.press("glass-white")
+        assertTrue(c.pending)
+        assertTrue(c.send() is Chosen.Face)
+        assertFalse(c.unsure)
+        assertEquals(listOf("black-bear", "glass-white"), chosen())
+    }
+
+    @Test
+    fun `one not chosen, another picked since, the other is sent and nothing is told of the first`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("busy", 503, null)
+        server.onChoose = {
+            server.onChoose = { server.chooseFails = null }
+            c.pick("blue-magpie", chooses = true)
+        }
+        assertTrue(c.settle(c.failures) {})
+        assertEquals(listOf("black-bear", "blue-magpie"), chosen())
+        assertNull(c.state.failed)
+    }
+
+    @Test
+    fun `a failure before going on was pressed is not one of going on, one after it is`() {
+        val c = choice()
+        c.press("black-bear")
+        val pressed = c.failures
+        server.chooseFails = ServerException("busy", 503, null)
+        c.send()
+        assertFalse(c.settle(pressed) {})
+        assertTrue(c.settle(c.failures) {})
     }
 
     @Test
     fun `a face picked clears the sentence of the last choosing`() {
         server.chooseFails = ServerException("network", 0, null)
         val c = choice()
-        c.pick("black-bear")
-        c.choose()
-        c.pick("blue-magpie")
+        c.press("black-bear")
+        c.send()
+        c.press("blue-magpie")
         assertNull(c.state.failed)
     }
 
@@ -223,13 +375,21 @@ class FaceChoiceTest {
     }
 }
 
+/** `card-page` of the card, with the face [code]. */
+private fun card(code: String, version: String) =
+    """{"cards":[{"ordinal":128,"proofs_today":0,"face":{"code":"$code","name":"","credit":"","credit_url":null},"card_image_version":"$version"}],"daily_limit":3}"""
+
 /** The server as docs/api/card-proof.md answers the four requests of choosing a face; it notes each request and its body. */
 class FakeFaces : FaceServer {
     val asked = mutableListOf<String>()
     var previewFails = false
     var listFails = false
     var chooseFails: ServerException? = null
-    var cardPage: String? = """{"cards":[{"ordinal":128,"proofs_today":0}],"daily_limit":3}"""
+    var cardPage: String? = card("glass-white", "cccccccccccc")
+
+    /** What happens while the request is on its way, once it was noted. */
+    var onChoose: () -> Unit = {}
+    var onPreview: () -> Unit = {}
 
     fun previewOf(code: String) = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()) + code.toByteArray()
 
@@ -241,12 +401,14 @@ class FakeFaces : FaceServer {
 
     override fun facePreview(shortId: String, face: String): ByteArray {
         asked += """face-preview {"short_id":"$shortId","face":"$face"}"""
+        onPreview()
         if (previewFails) throw ServerException("network", 0, null)
         return previewOf(face)
     }
 
     override fun cardFace(card: CardKey, permit: String, face: String): ByteArray {
         asked += """card-face {"scope_string":"${card.scopeString}","scoped_id":"${card.scopedId}","face_permit":"$permit","face":"$face"}"""
+        onChoose()
         chooseFails?.let { throw it }
         return """{"card_image_version":"aaaaaaaaaaaa"}""".toByteArray()
     }

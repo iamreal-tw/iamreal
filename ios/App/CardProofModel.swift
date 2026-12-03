@@ -161,22 +161,23 @@ final class CardProofModel: ObservableObject {
     private var faceListFailed = false
     private var faceListing: Task<Void, Never>?
     private var thumbnails: [String: Data] = [:]
-    /// The face picked, other than the card's, and the card drawn with each face picked, as the server drew it.
-    private var picked: String?
+    /// With a card proof done: the face pressed, and its sending. Nil on the page opened from the home screen.
+    private var choosing: FaceChoosing?
+    /// The face only previewed on the page of faces without a permit, other than the card's; and the card drawn with
+    /// each face pressed, as the server drew it, and those it did not draw.
+    private var previewed: String?
     private var previews: [String: Data] = [:]
+    private var previewsLost: Set<String> = []
     /// For the tests: nothing of the card is left once the page opened from the home screen is.
     var holdsFacePreviews: Bool { !previews.isEmpty }
     /// Choosing the face picked did not go through.
     private var notChanged = false
     /// It did not because the permit was not taken: choosing again takes a card proof.
     private var permitLapsed = false
-    /// The face chosen, while the kept island proof does not have its image yet: the card is shown with its preview.
+    /// The face chosen, for a phone that keeps no island proof.
     private var chosen: String?
-    /// The kept island proof asked for once the record was written; choosing a face waits for it, so its answer
-    /// cannot come after the one asked for once the face was chosen and put the face before back.
-    private var keptRefreshing: Task<KeptProofs.Refreshed, Never>?
-    /// The face is being chosen.
-    private var choosing = false
+    /// 下一步 was pressed, and waits until the server has the face pressed: the buttons wait.
+    private var goingOn = false
     /// The page of faces is up: over 你的島民證明, or from the home screen.
     private var facesPage = false
     private var facesFromHome = false
@@ -216,7 +217,7 @@ final class CardProofModel: ObservableObject {
     func openedFromReminder() {
         fromReminder = .asked
         // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
-        if !choosing, finished != nil || (flow == nil && work == nil) {
+        if choosing?.pending != true, finished != nil || (flow == nil && work == nil) {
             openedHome += 1
             goHome()
         } else {
@@ -706,13 +707,14 @@ final class CardProofModel: ObservableObject {
         copied = false
         reached = 0
         permit = nil
-        picked = nil
+        choosing = nil
+        previewed = nil
         previews = [:]
+        previewsLost = []
         notChanged = false
         permitLapsed = false
         chosen = nil
-        keptRefreshing = nil
-        choosing = false
+        goingOn = false
         facesPage = false
         facesFromHome = false
         faceCategory = nil
@@ -724,18 +726,18 @@ final class CardProofModel: ObservableObject {
     private func leaveFacesForHome() {
         facesPage = false
         facesFromHome = false
-        picked = nil
+        previewed = nil
         previews = [:]
+        previewsLost = []
         faceToday = nil
     }
 
     private func back() {
-        // The page of faces: 你的島民證明 again, or the home screen it was opened from; what was
-        // picked is let go, the card is its face now (card-proof.md, 你的島民證明和卡面, as the web's).
+        // The page of faces (選好了, 上一步): 你的島民證明 again, or the home screen it was opened from. A face pressed
+        // with a permit is chosen already; one only previewed is let go of (card-proof.md, 你的島民證明和卡面).
         if facesPage {
-            guard !choosing else { return }
             facesPage = false
-            picked = nil
+            previewed = nil
             if facesFromHome {
                 leaveFacesForHome()
                 screen = before()
@@ -1151,7 +1153,7 @@ final class CardProofModel: ObservableObject {
             finished = (done, single)
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
             if let kept = deps.kept, kept.keep(done) {
-                keptRefreshing = Task { await kept.refresh() }
+                Task { await kept.refresh() }
             }
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
             // server recorded, when that is not what step 5 said (card-proof.md, 拿掉所有帳號之後).
@@ -1168,13 +1170,13 @@ final class CardProofModel: ObservableObject {
             if let value = done.answer.facePermit, let card = done.card {
                 permit = (value, card, deps.flow.clock().addingTimeInterval(Self.permitLifetime))
             }
+            choosing = faceChoosing(done)
             after = .yours
             loadFaces()
             // The face asked for before the card was read: chosen now, with the new permit (#736, 定了的, 22).
             if case .face(let face) = route?.intent {
-                picked = face
-                redraw()
-                await choose(face)
+                choosing?.pick(face)
+                _ = await choosing?.settle()
             }
             redraw()
         } catch {
@@ -1210,19 +1212,22 @@ final class CardProofModel: ObservableObject {
         state.list = faceList
         state.listFailed = faceListFailed
         state.thumbnails = thumbnails
+        let picked = choosing?.picked ?? previewed
         state.picked = picked
         state.preview = picked.flatMap { previews[$0] }
+        state.previewLost = picked.map(previewsLost.contains) ?? false
         state.notChanged = notChanged
         state.expired = permitLapsed
         state.permit = permitNow != nil
         if let chosen, state.face?.code != chosen, let face = faceList?.face(chosen) {
             state.face = KeptProof.Face(code: face.code, name: face.name, credit: face.credit, creditURL: face.creditURL?.absoluteString)
-            // Its preview, or none: never the card with the face before under the name of the new one.
-            state.image = previews[chosen]
+            state.image = nil
         }
+        // Chosen before its preview came: never the card with the face before under the name of the new one.
+        if state.image == nil { state.image = state.face.flatMap { previews[$0.code] } }
         state.today = faceToday
         state.category = faceCategory
-        state.choosing = choosing
+        state.goingOn = goingOn
         return state
     }
 
@@ -1255,25 +1260,76 @@ final class CardProofModel: ObservableObject {
         facesPage || (finished != nil && after == .yours)
     }
 
-    /// A face picked: the card is shown with it, as the server draws it;
-    /// the card's own face again, as it is. Nothing is chosen.
+    /// The choosing of a face for the card of `done`, with its permit. What the server was told is kept even when the
+    /// screens are gone by the time it answers.
+    private func faceChoosing(_ done: CardProofFlow.Done) -> FaceChoosing {
+        let kept = deps.kept
+        let backend = deps.faces
+        let permit = permit
+        return FaceChoosing(FaceChoosing.Card(
+            permitted: { [weak self] in self?.permitNow != nil },
+            choose: { code in
+                guard let backend, let permit else { throw BackendFailure(code: "permit_unknown", requestID: nil) }
+                return try await backend.chooseFace(permit.card, permit: permit.value, face: code)
+            },
+            chosen: { [weak self] code, version in
+                let listed = self?.faceList?.face(code)
+                let face = KeptProof.Face(code: code, name: listed?.name ?? "", credit: listed?.credit ?? "", creditURL: listed?.creditURL?.absoluteString)
+                let image = self?.previews[code]
+                self?.chosen = code
+                kept?.chose(shortID: done.shortID, ordinal: done.answer.ordinal, face: face, version: version, image: image)
+                // Its name, or its image, is the server's to give.
+                if listed == nil || image == nil { Task { await kept?.refresh() } }
+            },
+            ask: { await kept?.refresh() == .kept },
+            face: { [weak self] in self?.faceCard?.face?.code ?? self?.chosen },
+            changed: { [weak self] in self?.redraw() },
+            notChosen: { [weak self] why in
+                guard let self else { return }
+                switch why {
+                case .expired:
+                    self.permit = nil
+                    self.permitLapsed = true
+                    // The page of faces says what changing the face takes now.
+                    if self.facesPage { self.askToday() }
+                case .failed: self.notChanged = true
+                }
+                self.redraw()
+            }))
+    }
+
+    /// The app is not in front any more: a face pressed is sent now, not once the presses stop.
+    func leftFront() {
+        choosing?.leaving()
+    }
+
+    /// A face pressed: with a permit it is the one chosen (FaceChoosing), on 你的島民證明 without one the screen says what
+    /// choosing takes. On the page of faces without a permit it is only previewed: the page's button is the one that
+    /// chooses, with a card proof; the card's own face again, the card as it is.
     private func pickFace(_ code: String) {
-        guard facesShown, !choosing, let card = faceCard, faceList?.face(code) != nil else { return }
+        guard facesShown, !goingOn, let card = faceCard, faceList?.face(code) != nil else { return }
         notChanged = false
-        guard code != card.face?.code else {
-            picked = nil
+        permitLapsed = false
+        if facesPage, permitNow == nil {
+            // Its 30 minutes ran out with the page up: the page is drawn as it is without one.
+            if permit != nil {
+                permit = nil
+                askToday()
+            }
+            previewed = code == card.face?.code ? nil : code
             redraw()
-            return
+        } else {
+            choosing?.pick(code)
         }
-        picked = code
+        guard code == previewed || code == choosing?.picked, previews[code] == nil, let backend = deps.faces else { return }
+        previewsLost.remove(code)
         redraw()
-        guard previews[code] == nil, let backend = deps.faces else { return }
         Task {
             let image = try? await backend.facePreview(shortID: card.shortID, face: code)
             // The card may have changed while the server drew it (another card proof, the kept one forgotten).
             // The page opened from the home screen may have been left: its previews went with it.
             guard facesShown, faceCard?.shortID == card.shortID else { return }
-            if let image { previews[code] = image } else if picked == code { picked = nil }
+            if let image { previews[code] = image } else { previewsLost.insert(code) }
             redraw()
         }
     }
@@ -1284,13 +1340,14 @@ final class CardProofModel: ObservableObject {
     /// cannot be read again today (#736, 定了的, 23).
     private func openFacesPage() {
         if finished != nil {
-            guard after == .yours, !choosing else { return }
+            guard after == .yours, !goingOn else { return }
             facesFromHome = false
         } else {
             guard flow == nil, screen.home != nil, deps.kept?.proof != nil else { return }
             facesFromHome = true
-            picked = nil
+            previewed = nil
             previews = [:]
+            previewsLost = []
             notChanged = false
         }
         facesPage = true
@@ -1314,85 +1371,33 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// The page's button: with a permit, the face picked is chosen and
-    /// 你的島民證明 is up again; without one, the card proof that updates the
-    /// island proof starts, and chooses the face once it is done.
+    /// The page's button without a permit: the card proof that updates the
+    /// island proof starts, and chooses the face previewed once it is done.
     private func useFace() {
-        guard facesPage, !choosing else { return }
-        // The permit's 30 minutes ran out with the page up: it is drawn again as it is without one, its
-        // button saying what it takes, before any card is read.
-        if permit != nil, permitNow == nil {
-            permit = nil
-            redraw()
-            askToday()
-            return
-        }
-        if permitNow != nil {
-            run {
-                if let face = self.picked { await self.choose(face) }
-                self.facesPage = false
-                self.redraw()
-            }
-            return
-        }
+        guard facesPage else { return }
         if let today = faceToday, today.proofs >= today.limit { return }
-        guard let face = picked, deps.canReadCards(), !version.stops else { return }
+        guard let face = previewed, deps.canReadCards(), !version.stops else { return }
         begin(.face(face))
     }
 
-    /// 下一步 of 你的島民證明: the face picked chosen, if one is, then 放到
-    /// Threads 個人檔案 when an account is new or changed, or the home screen.
-    /// Choosing did not go through: the screen stays and says so.
+    /// 下一步 of 你的島民證明: once the server has the face pressed, if one
+    /// is, 放到 Threads 個人檔案 when an account is new or changed, or the home
+    /// screen. It did not become the card's: the screen stays and says so.
     private func afterYours() async {
         guard finished != nil, after == .yours, !facesPage else { return }
-        if let face = picked {
-            guard await choose(face) else { return }
+        if let choosing, choosing.pending {
+            goingOn = true
+            redraw()
+            let settled = await choosing.settle()
+            goingOn = false
+            redraw()
+            guard settled else { return }
         }
+        // The server did not say which face the card has: asked again, for the link the home screen shares.
+        if choosing?.unsure == true, let kept = deps.kept { Task { await kept.refresh() } }
         guard route?.outcome == .changed else { return goHome() }
         after = .hang
         redraw()
-    }
-
-    /// Chooses `face` with the permit (`card-face`); the kept island proof
-    /// is asked for again, so the home screen's card and the link for sharing
-    /// are the new ones. True when it went through. Not: the card is as it
-    /// was, the screen says so, and the face can be picked again; a permit
-    /// the server no longer takes is dropped.
-    @discardableResult
-    private func choose(_ face: String) async -> Bool {
-        guard let backend = deps.faces, let permit = permitNow else {
-            self.permit = nil
-            picked = nil
-            permitLapsed = true
-            redraw()
-            return false
-        }
-        choosing = true
-        notChanged = false
-        permitLapsed = false
-        redraw()
-        do {
-            // The version of its image comes with the kept proof, asked for again below.
-            _ = try await backend.chooseFace(permit.card, permit: permit.value, face: face)
-            // The card is shown with the face picked until the kept proof has its new image.
-            _ = await keptRefreshing?.value
-            keptRefreshing = nil
-            await deps.kept?.refresh()
-            chosen = face
-            choosing = false
-            picked = nil
-            redraw()
-            return true
-        } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
-            self.permit = nil
-            permitLapsed = true
-        } catch {
-            notChanged = true
-        }
-        choosing = false
-        picked = nil
-        redraw()
-        return false
     }
 }
 

@@ -32,7 +32,9 @@ import tw.iamreal.app.ui.demo.HangTimeline
 import tw.iamreal.app.ui.demo.SenseDemoPlayer
 import java.security.SecureRandom
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
@@ -1017,8 +1019,11 @@ internal class Model(
 
     // 你的島民證明 and the page of faces ------------------------------------------------------
 
-    /** Choosing a face: the list, the previews and the choosing, one after the other, never in the way of a card proof's requests. */
+    /** The list of faces and the previews, one after the other, never in the way of a card proof's requests. */
     private val facesWorker = Executors.newSingleThreadExecutor { Thread(it, "faces") }
+
+    /** The face picked sent to the server, one at a time; a preview that is slow does not hold it. */
+    private val choosingWorker = Executors.newSingleThreadExecutor { Thread(it, "choosing") }
 
     /** The thumbnails of the faces, a few at a time. */
     private val thumbnailWorker = Executors.newFixedThreadPool(3) { Thread(it, "thumbnails") }
@@ -1033,8 +1038,12 @@ internal class Model(
     var facesPage by mutableStateOf(false)
         private set
 
-    /** A preview or a choosing is under way: the buttons wait. */
+    /** The face named before the card proof is being chosen, or [facesGoingOn]: the buttons wait. */
     var facesBusy by mutableStateOf(false)
+        private set
+
+    /** 下一步 was pressed, and waits until the server has the face picked. */
+    var facesGoingOn by mutableStateOf(false)
         private set
 
     /** The thumbnails that came, by their path: the same for every card, and never changed (docs/api/card-proof.md, `faces`). */
@@ -1045,9 +1054,9 @@ internal class Model(
     val facesShortId: String? get() = done?.shortId ?: kept?.shortId
 
     /** [run] for [c] on the faces' thread, then what it shows, if [c] is still the one on the screen. */
-    private fun withFaces(c: FaceChoice, busy: Boolean = false, run: () -> Unit, then: () -> Unit = {}) {
+    private fun withFaces(c: FaceChoice, busy: Boolean = false, on: Executor = facesWorker, run: () -> Unit, then: () -> Unit = {}) {
         if (busy) facesBusy = true
-        facesWorker.execute {
+        on.execute {
             try {
                 run()
             } finally {
@@ -1073,11 +1082,10 @@ internal class Model(
         show(c)
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
-        var chosen: Chosen = Chosen.NothingPicked
-        withFaces(c, busy = want != null, {
+        withFaces(c, busy = want != null, on = choosingWorker, run = {
             c.list()
-            if (want != null) chosen = c.chooseNow(want)
-        }) { (chosen as? Chosen.Face)?.let { chose(c, it) } }
+            if (want != null) (c.chooseNow(want) as? Chosen.Face)?.let { chose(c, it) }
+        })
     }
 
     /** [c] the choosing on the screen: a preview or a choosing of the one before, still under way, no longer holds the buttons. */
@@ -1085,49 +1093,89 @@ internal class Model(
         faceChoice = c
         faces = c?.state
         facesBusy = false
+        facesGoingOn = false
+        main.removeCallbacks(pressesStopped)
     }
 
     /**
-     * The face [f] was chosen: the phone keeps it, and the version the link shared from now on has (#736, 定了的, 6). Its
-     * name and credit not known (no list), the server says them (`card-page`), as after a card proof.
+     * The face [f] was chosen: the phone keeps it, and the version the link shared from now on has (#736, 定了的, 6), before
+     * anything goes on: the home screen never shares the link of the face before (#879). On the thread that chooses. Its
+     * name and credit not known (no list), the server says them (`card-page`), as after a card proof; the image of the new
+     * version is asked for when its preview had not come.
      */
     private fun chose(c: FaceChoice, f: Chosen.Face) {
-        val face = c.state.face ?: return
+        // The card proof that gave the permit is the one kept by then.
+        keeping?.get()
+        keptProofs.chose(c.shortId, c.ordinal, f.face, f.cardImageVersion, f.image)
+        keptChanged()
         keeper.execute {
-            keptProofs.chose(c.shortId, c.ordinal, face, f.cardImageVersion, f.image)
-            if (face.name.isEmpty()) keptProofs.refresh()
+            if (f.face.name.isEmpty()) keptProofs.refresh() else keptProofs.fillImage()
             keptChanged()
         }
     }
 
-    /** The face picked chosen for [c], once; [then] once it was. */
-    private fun choose(c: FaceChoice, then: () -> Unit) {
-        var chosen: Chosen = Chosen.NothingPicked
-        withFaces(c, busy = true, { chosen = c.choose() }) {
-            val f = chosen as? Chosen.Face ?: return@withFaces
-            chose(c, f)
-            then()
+    /** The presses stopped at a face ([QUIET_MS]): it is sent. */
+    private val pressesStopped = Runnable { sendPicked() }
+
+    /** The face picked, if it is to be chosen, sent now; one picked while it was on its way, once the presses stop. */
+    private fun sendPicked() {
+        main.removeCallbacks(pressesStopped)
+        val c = faceChoice ?: return
+        withFaces(c, on = choosingWorker, run = { (c.send() as? Chosen.Face)?.let { chose(c, it) } }) {
+            if (c.state.picked != null && !c.state.previewOnly && !facesBusy) sendWhenStopped()
         }
     }
 
-    /** A face of the row or of the page pressed: the card previewed with it. */
+    private fun sendWhenStopped() {
+        main.removeCallbacks(pressesStopped)
+        main.postDelayed(pressesStopped, QUIET_MS)
+    }
+
+    /** The app is not in front any more: the face picked is sent now, not once the presses stop. */
+    fun facesLeft() {
+        if (faceChoice?.pending == true && !facesBusy) sendPicked()
+    }
+
+    /**
+     * A face of the row or of the page pressed: it is the one chosen (#879), the card shown with it. On the page of faces
+     * without a permit it is only previewed: its button is the one that chooses, with a card proof.
+     */
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
-        withFaces(c, busy = true, { c.pick(code) })
+        c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()))
+        faces = c.state
+        main.removeCallbacks(pressesStopped)
+        if (c.state.picked == null) return
+        withFaces(c, run = { c.preview(code) })
+        if (!c.state.previewOnly) sendWhenStopped()
     }
 
-    /** 下一步 of 你的島民證明: the face picked chosen, once, then [afterFaces]; nothing picked, nothing sent. */
+    /** 下一步 of 你的島民證明: once the server has the face picked, [afterFaces]; nothing picked, nothing sent. */
     fun facesNext() {
         val c = faceChoice ?: return
         if (facesBusy || step != Step.FACES) return
-        if (c.state.picked == null) return afterFaces()
-        choose(c, ::afterFaces)
+        if (!c.pending) return afterFaces()
+        main.removeCallbacks(pressesStopped)
+        facesGoingOn = true
+        val before = c.failures
+        var settled = false
+        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { chose(c, it) } }) {
+            facesGoingOn = false
+            if (settled) afterFaces()
+        }
     }
 
     /** With an account new or changed, the link on the profile; otherwise the card proof is over (#736, 定了的, 12). */
     private fun afterFaces() {
         val d = done ?: return
+        // The server did not say which face the card has: asked again, for the link the home screen shares.
+        if (faceChoice?.unsure == true) {
+            keeper.execute {
+                keptProofs.refresh()
+                keptChanged()
+            }
+        }
         if (messages.ending(d) == Ending.HANG) step = Step.HANG else finish()
     }
 
@@ -1160,28 +1208,29 @@ internal class Model(
     }
 
     /**
-     * 上一步 of the page of faces: back to 你的島民證明, the face picked there let go of (card-proof.md, "你的島民證明和卡面"),
-     * or to the home screen.
+     * Back from the page of faces: to 你的島民證明, the face picked there chosen already, one only previewed (without a permit)
+     * let go of (card-proof.md, "你的島民證明和卡面"); or to the home screen.
      */
     fun closeFaces() {
         facesPage = false
         if (step == Step.HOME) return show(null)
         val c = faceChoice ?: return
-        withFaces(c, run = { c.letGo() })
+        c.letGo()
+        faces = c.state
     }
 
     /**
-     * The button of the page of faces: with a permit, the face picked chosen (用這一張), and back to 你的島民證明; without one,
-     * the card proof that gives one, the face chosen right after it (用自然人憑證確認後換上).
+     * The button of the page of faces: with a permit, back to 你的島民證明 (選好了); without one, the card proof that gives one,
+     * the face previewed chosen right after it (用自然人憑證確認後換上).
      */
     fun useFace() {
         val c = faceChoice ?: return
         val s = c.state
         if (facesBusy) return
+        // Without a permit the button cannot be pressed until a face is previewed: what was pressed is 選好了.
+        if (!s.previewOnly) return closeFaces()
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
-        if (!view.enabled) return
-        if (view.needsCardProof) return start(Purpose.Face(s.picked ?: return))
-        choose(c) { facesPage = false }
+        if (view.enabled) start(Purpose.Face(s.picked ?: return))
     }
 
     /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */
@@ -1218,6 +1267,10 @@ internal class Model(
     /** What is kept, read and written one at a time, never in the way of a card proof's requests. */
     private val keeper = Executors.newSingleThreadExecutor { Thread(it, "kept") }.also { it.execute { keptChanged() } }
 
+    /** Keeping what the last card proof got: until it is done, a face chosen for that card has nothing to be written to. */
+    @Volatile
+    private var keeping: Future<*>? = null
+
     private fun keptChanged() = main.post {
         kept = keptProofs.kept
         keptImage = keptProofs.image
@@ -1237,9 +1290,11 @@ internal class Model(
             keptImage = null
         }
         val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion)
-        keeper.execute {
+        keeping = keeper.submit {
             keptProofs.keep(got)
             keptChanged()
+        }
+        keeper.execute {
             // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
             keptProofs.afterCardProof()
             keptChanged()
@@ -1421,6 +1476,8 @@ internal class Model(
             faces = null
             facesPage = false
             facesBusy = false
+            facesGoingOn = false
+            main.removeCallbacks(pressesStopped)
             done = null
             single = null
             hangDemo = null
@@ -1433,6 +1490,9 @@ internal class Model(
          * before its answer came (docs/api/card-proof.md, `face_permit`).
          */
         const val PERMIT_MS = 29 * 60_000L
+
+        /** How long the presses must have stopped before the face is sent, as on the web: of the 30 requests a minute `card-face` takes (worker/wrangler.jsonc, the limits). */
+        const val QUIET_MS = 2_000L
 
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L

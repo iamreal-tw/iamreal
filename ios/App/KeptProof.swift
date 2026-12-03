@@ -110,6 +110,8 @@ final class KeptProofs {
     private let backend: CardPageBackend?
     private(set) var proof: KeptProof?
     private var observers: [() -> Void] = []
+    /// Changed by every card proof, choice of a face and forgetting: an answer to a request sent before is not kept over them.
+    private var generation = 0
 
     init(store: KeptProofStore, backend: CardPageBackend?) {
         self.store = store
@@ -131,8 +133,23 @@ final class KeptProofs {
 
     /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
     func forget() {
+        generation += 1
         store.forget()
         keep(nil)
+    }
+
+    /// The server has `face` as the face of the card of `shortID` and `ordinal` now, of this version: kept at once, so
+    /// that the link shared right after it has its version (#879). `image`: the card as the server drew it with the face;
+    /// without it there is none until it is asked for (`refresh`), never the one with the face before.
+    /// Another card's changes nothing.
+    func chose(shortID: String, ordinal: Int?, face: KeptProof.Face, version: String?, image: Data?) {
+        guard var now = proof, now.shortID == shortID, now.ordinal == ordinal else { return }
+        generation += 1
+        now.face = face
+        now.cardImageVersion = version
+        now.cardImage = image
+        now.cardImageOf = image == nil ? nil : version
+        keep(now)
     }
 
     /// A card proof was done on this phone: its card page is kept, in the
@@ -148,6 +165,7 @@ final class KeptProofs {
             forget()
             return false
         }
+        generation += 1
         // The same card again: its image stays until the new one comes.
         let before = proof.flatMap { $0.shortID == done.shortID && $0.ordinal == done.answer.ordinal ? $0 : nil }
         keep(KeptProof(
@@ -180,18 +198,19 @@ final class KeptProofs {
     @discardableResult
     func refresh() async -> Refreshed {
         guard let kept = proof, let backend else { return .failed }
+        let at = generation
         let body: Data
         do {
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
-            if proof?.shortID == kept.shortID { forget() }
+            if generation == at { forget() }
             return .gone
         } catch {
             return .failed
         }
         guard let cards = Self.cards(body) else { return .failed }
-        // Another card proof may have been done meanwhile: that one is kept.
-        guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return .failed }
+        // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
+        guard generation == at else { return .failed }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
         guard let card else {
             forget()
@@ -208,7 +227,7 @@ final class KeptProofs {
             now.cardImage = image
             now.cardImageOf = card.cardImageVersion
         }
-        guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return .failed }
+        guard generation == at else { return .failed }
         keep(now)
         return .kept
     }

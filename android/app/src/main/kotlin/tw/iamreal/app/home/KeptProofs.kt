@@ -170,7 +170,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /**
      * A face was chosen for the card of [shortId] and [ordinal] (#736, 定了的, 6): when it is the card kept, its face and the
      * version of its link preview are the chosen one's, and its image [image], the preview of it the server drew; without
-     * one, the image of the new version is asked for. Another card's changes nothing kept.
+     * one there is none until the caller asked for it ([fillImage]), never the one with the face before. Another card's changes nothing kept. Asks
+     * the server nothing: the link shared right after it has the new version (#879).
      */
     fun chose(shortId: String, ordinal: Long?, face: KeptFace, cardImageVersion: String?, image: ByteArray?) {
         synchronized(this) {
@@ -178,20 +179,18 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             if (p.shortId != shortId || p.ordinal != ordinal) return
             generation++
             val now = p.copy(face = face, cardImageVersion = cardImageVersion)
-            val written = image != null && isPng(image) && try {
-                storage.writeImage(image)
-                true
+            val shown = image?.takeIf(::isPng)
+            val written = try {
+                storage.writeImage(shown)
+                shown
             } catch (e: java.io.IOException) {
-                false
+                storage.writeImage(null)
+                null
             }
-            if (written) {
-                imageBytes = image
-                imageRead = true
-            }
-            write(now, if (written) cardImageVersion else imageVersion)
-            if (written) return
+            imageBytes = written
+            imageRead = true
+            write(now, if (written != null) cardImageVersion else null)
         }
-        fillImage()
     }
 
     /** "讓這支手機忘記這張島民證明": nothing of it is left on the phone. */

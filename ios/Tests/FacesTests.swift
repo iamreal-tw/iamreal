@@ -158,11 +158,28 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screens.facesPage(state).faces?.category, 1)
     }
 
-    func testWithAPermitTheButtonIsUseThisOne() throws {
+    func testWithAPermitTheOneButtonGoesBack() throws {
         let screen = screens.facesPage(try state())
-        XCTAssertEqual(screen.buttons.map(\.label), [copy("common.back"), copy("faces.use")])
-        XCTAssertEqual(screen.buttons.last?.action, .useFace)
+        XCTAssertEqual(screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(screen.buttons.last?.action, .back)
         XCTAssertNil(screen.faces?.above)
+    }
+
+    func testGoingOnBeforeTheServerHasTheFaceTheButtonSaysSo() throws {
+        var state = try state()
+        state.goingOn = true
+        let next = try XCTUnwrap(screens.yours(state).buttons.last)
+        XCTAssertEqual(next.label, "進行中……")
+        XCTAssertFalse(next.enabled)
+    }
+
+    func testAPreviewThatDidNotComeIsNotWaitedFor() throws {
+        var state = try state()
+        state.picked = "glass-night"
+        state.previewLost = true
+        let faces = try XCTUnwrap(screens.yours(state).faces)
+        XCTAssertFalse(faces.loading)
+        XCTAssertNil(faces.image, "nor the card with another face")
     }
 
     func testWithoutAPermitTheButtonSaysTheCardIsReadAndTheDateChanges() throws {

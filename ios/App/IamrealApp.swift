@@ -82,7 +82,7 @@ struct IamrealApp: App {
                 .preferredColorScheme(.light)
                 // Back from the system's settings, where notifications may have been allowed.
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { model.cameBack() }
+                    if phase == .active { model.cameBack() } else { model.leftFront() }
                 }
                 .task {
                     // The server is asked for its config while the splash screen is up.

@@ -548,15 +548,15 @@ enum Action: Equatable {
     case answerReminder(open: Bool)
     /// "一週後再提醒我", on step 1 opened from the notification.
     case snoozeReminder
-    /// A face picked: the card is shown with it, nothing is chosen yet.
+    /// A face pressed: the one chosen, with a permit; only previewed without one.
     case pickFace(String)
     /// 看全部, and the home screen's 換一張卡面: the page of faces.
     case allFaces
     /// A category of the page of faces.
     case faceCategory(String)
-    /// The page of faces' button: 用這一張 with a permit, 用自然人憑證確認後換上 without.
+    /// The page of faces' button without a permit, 用自然人憑證確認後換上.
     case useFace
-    /// 下一步 of 你的島民證明: the face picked is chosen, then on.
+    /// 下一步 of 你的島民證明: on, once the server has the face pressed.
     case afterYours
     /// 回報問題 under why a step stopped: the feedback in the app, with the
     /// server's request ID, if there was one, as the first line of its text.
