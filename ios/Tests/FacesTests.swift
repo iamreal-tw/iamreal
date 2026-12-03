@@ -400,7 +400,7 @@ final class FacesTests: XCTestCase {
 
     // MARK: How soon the pictures come (#880)
 
-    /// The server as it answered the maintainer's network on 2026-12-03, to the millisecond or so: 26 faces, asked for on the test site.
+    /// The server about as fast as the test site answered on 2026-12-03 (the delays are rounded): 26 faces.
     private final class SlowFaces: FaceBackend {
         static let first = ["lily", "black-bear", "glass-night", "leopard-cat"]
         /// The list is in the order of the codes; what the screen shows first is at its 5th, 11th, 16th and 17th place.

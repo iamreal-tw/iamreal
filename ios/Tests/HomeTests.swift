@@ -175,6 +175,23 @@ final class HomeTests: XCTestCase {
         }
     }
 
+    /// `card-page` is not answered, or not so that it can be read: the image that came is the card's all the same.
+    func testTheImageIsKeptWithoutThePage() async {
+        for page in [Result<Data, Error>.failure(BackendFailure(code: "rate_limited", requestID: nil, status: 429)), .success(Data("{}".utf8))] {
+            var proof = Self.alice
+            proof.cardImage = Data([1])
+            proof.cardImageOf = "111111111111"
+            proof.cardImageVersion = "ba9876543210"
+            let pages = Pages(page)
+            pages.images[128] = Data([9])
+            let kept = KeptProofs(store: MemoryKeptProofStore(proof), backend: pages)
+            let refreshed = await kept.refresh()
+            XCTAssertEqual(refreshed, .failed)
+            XCTAssertEqual(kept.proof?.cardImage, Data([9]))
+            XCTAssertEqual(kept.proof?.cardImageOf, "ba9876543210")
+        }
+    }
+
     func testAnImageThatDidNotComeIsAskedForNextTime() async {
         let pages = Pages(.success(Pages.cards([Self.card("alice", 128, version: "ba9876543210")])))
         let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)

@@ -61,8 +61,8 @@ import tw.iamreal.app.flow.Platforms
  */
 private fun shown(m: Model, s: FacesState): FacesState {
     val k = m.kept?.takeIf { it.shortId == m.facesShortId }
-    // Once a face was chosen here, the image the phone has may be of the face before it.
-    return s.copy(face = s.face ?: k?.face, image = s.image ?: if (s.chosen) null else k?.let { m.keptImage })
+    // Once a face was chosen here, the image the phone has is of the face before it until that one is kept (KeptProofs.chose).
+    return s.copy(face = s.face ?: k?.face, image = s.image ?: if (s.chosen && k?.face?.code != s.face?.code) null else k?.let { m.keptImage })
 }
 
 /** The account the card declares on Threads, for the card drawn until its image comes. */

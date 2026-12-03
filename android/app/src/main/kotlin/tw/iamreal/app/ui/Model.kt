@@ -1173,9 +1173,9 @@ internal class Model(
         c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()))
         faces = c.state
         main.removeCallbacks(pressesStopped)
-        if (c.state.picked == null) return
+        // Of the face chosen already too, when its preview did not come.
         withFaces(c, run = { c.preview(code) })
-        if (!c.state.previewOnly) sendWhenStopped()
+        if (c.state.picked != null && !c.state.previewOnly) sendWhenStopped()
     }
 
     /** 下一步 of 你的島民證明: once the server has the face picked, [afterFaces]; nothing picked, nothing sent. */

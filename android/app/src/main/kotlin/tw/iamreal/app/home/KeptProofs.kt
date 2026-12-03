@@ -108,36 +108,34 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /**
      * The card's image for the version kept, when the image there is of another version or there is none: the image of
      * its link preview, drawn by the server. Not asked without an ordinal (several cards may have the short ID). Nothing
-     * is changed when it does not come. [besides]: a version just asked for, not asked for again. The version asked for now.
+     * is changed when it does not come.
      */
-    fun fillImage(besides: String? = null): String? {
+    fun fillImage() {
         val (p, at) = synchronized(this) {
-            val p = kept ?: return null
-            if (image != null && imageVersion == p.cardImageVersion) return null
+            val p = kept ?: return
+            if (image != null && imageVersion == p.cardImageVersion) return
             p to generation
         }
-        val ordinal = p.ordinal ?: return null
-        if (besides != null && besides == p.cardImageVersion) return null
+        val ordinal = p.ordinal ?: return
         val png = try {
             pages.cardImage(p.shortId, ordinal)
         } catch (e: ServerException) {
-            return p.cardImageVersion
+            return
         }
-        if (!isPng(png)) return p.cardImageVersion
+        if (!isPng(png)) return
         synchronized(this) {
             // What the server said of the card meanwhile ([refresh]) stays; the image is of the version it was asked for.
             val now = kept
-            if (generation != at || now == null) return p.cardImageVersion
+            if (generation != at || now == null) return
             try {
                 storage.writeImage(png)
             } catch (e: java.io.IOException) {
-                return p.cardImageVersion
+                return
             }
             imageBytes = png
             imageRead = true
             write(now, p.cardImageVersion)
         }
-        return p.cardImageVersion
     }
 
     /**
@@ -174,15 +172,15 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * without an answer that can be used. [imageCame]: the image is here, the page may not be.
      */
     fun afterCardProof(imageCame: () -> Unit = {}): Refreshed {
-        var asked: String? = null
+        val asked = kept?.cardImageVersion
         val image = thread(name = "card image") {
-            asked = fillImage()
+            fillImage()
             imageCame()
         }
         val said = readPage()
         image.join()
         // Another version by then: that one's. One that did not come is not asked for again at once.
-        if (said != Refreshed.GONE) fillImage(besides = asked)
+        if (kept?.cardImageVersion != asked) fillImage()
         return said
     }
 

@@ -23,7 +23,7 @@ class FaceChoiceTest {
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
 
     private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
-        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit)
+        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
 
     /** Pressed, its preview asked for, as the screens do (ui/Model.kt, pickFace). */
     private fun FaceChoice.press(code: String, chooses: Boolean = true) {
@@ -50,6 +50,7 @@ class FaceChoiceTest {
     fun `the row's faces are drawn before one is picked, but for the card's own, and not asked for again`() {
         server.row = listOf("black-bear", "glass-white", "leopard-cat")
         val c = choice()
+        c.list()
         var came = 0
         c.previewRow(wanted = { true }) { came++ }
         val row = server.asked.filter { it.startsWith("face-preview") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
@@ -71,6 +72,36 @@ class FaceChoiceTest {
         server.previewFails = false
         choice().previewRow(wanted = { false }) {}
         assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+    }
+
+    @Test
+    fun `a list that could not be had is asked for again before the row, and is the one on the screen`() {
+        val c = choice()
+        server.listFails = true
+        c.list()
+        assertTrue(c.state.listFailed)
+        c.previewRow(wanted = { true }) {}
+        assertEquals("no row on the screen, none drawn", 0, server.asked.count { it.startsWith("face-preview") })
+        server.listFails = false
+        c.previewRow(wanted = { true }) {}
+        assertEquals(1, c.state.list?.row?.size)
+        assertFalse(c.state.listFailed)
+        assertEquals(1, server.asked.count { it.startsWith("face-preview") })
+    }
+
+    @Test
+    fun `a face chosen whose preview did not come is asked for again when it is pressed again`() {
+        val c = choice()
+        c.list()
+        server.previewFails = true
+        c.press("black-bear")
+        c.send()
+        assertTrue(c.state.chosen)
+        assertNull(c.state.shown)
+        server.previewFails = false
+        c.press("black-bear")
+        assertNull("it is the card's already", c.state.picked)
+        assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
     }
 
     @Test

@@ -747,6 +747,8 @@ tasks.withType<Test>().configureEach {
     inputs.files("src/main/res/values/strings.xml", "src/$testAppBuild/res/values/strings.xml", "src/debug/res/values/strings.xml")
     inputs.dir(rootProject.file("../spec/vectors"))
     inputs.files(rootProject.file("../design/copy/app.md"), rootProject.file("../design/copy/app.json"))
+    // Where the card is on the server's image (FacesViewTest).
+    inputs.files(rootProject.file("../docs/api/card-proof.md"))
     // The timelines the answers of spec/vectors/teaching-animation.json are for (HangMotionTest, SenseMotionTest).
     inputs.files(rootProject.file("../design/motion/hang.json"), rootProject.file("../design/motion/sense.json"))
 }

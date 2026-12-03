@@ -106,7 +106,7 @@ class FaceChoice(
     face: KeptFace?,
     image: ByteArray?,
     permit: Permit?,
-    private val lists: FaceLists = FaceLists(server, now),
+    private val lists: FaceLists,
 ) {
     private var permit: Permit? = permit
 
@@ -178,15 +178,19 @@ class FaceChoice(
     /**
      * The cards of the row's faces, one after the other, before any is picked: picked, the card is the server's at once
      * (#880). Only the row's: with every face of the list, they would be most of the 30 a minute the server draws
-     * (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it, the server has enough to do; and so does
-     * [wanted] not being true any more. [drawn]: one came.
+     * for one network (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it, the server has enough to do; and so does
+     * [wanted] not being true any more. A list that could not be had is asked for again, and is on the screen then too. [changed]: [state] may have.
      */
-    fun previewRow(wanted: () -> Boolean, drawn: () -> Unit) {
-        for (f in lists.get()?.row ?: return) {
+    fun previewRow(wanted: () -> Boolean, changed: () -> Unit) {
+        if (state.list == null) {
+            list()
+            changed()
+        }
+        for (f in state.list?.row ?: return) {
             if (!wanted()) return
             if (f.code == synchronized(this) { state.face?.code }) continue
             if (!draw(f.code)) return
-            drawn()
+            changed()
         }
     }
 

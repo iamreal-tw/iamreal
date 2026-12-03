@@ -107,7 +107,7 @@ final class FacePictures {
 
     /// The row's faces, one after the other, before any is pressed: pressed, the card is the server's at once. Only the
     /// row's: with every face of the list, they would be most of the 30 a minute the server draws
-    /// (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it: the server has enough to do.
+    /// for one network (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it: the server has enough to do.
     func previewRow(shortID: String, besides own: String?) async {
         let at = generation
         for code in list?.row ?? [] where code != own {
