@@ -232,7 +232,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在沒有對應任何帳號。",
             "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "上一次填的是 @bob，已經停用。填回 @bob 不用掉改帳號的次數。",
+            "停用之前填的是 @bob。填回 @bob 不用掉改帳號的次數。",
             "改過 1 次，還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "下一步",
@@ -428,7 +428,7 @@ final class ScreensTests: XCTestCase {
 
     /// The two points of step 5 with an account on the list; "公開之後無法刪除" in bold.
     private let points = Block.points([
-        "公開之後無法刪除。之後改了帳號或停用，這次的紀錄也會留著，任何人都看得到。",
+        "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
         "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
@@ -476,7 +476,7 @@ final class ScreensTests: XCTestCase {
             .lead("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 3 次。"),
             points,
         ])
-        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改到 @carol.tw"])
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
         document.check(screen)
         let last = screens.confirm(card(used: 4), consequence("switch", "carol.tw", switchesLeft: 0))
         XCTAssertTrue(last.texts.contains("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。"))
@@ -489,9 +489,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.blocks, [
             .title("確認"),
             .text("按下後，這張島民證明不再寫著任何帳號："),
-            .printed("停用 Threads 帳號 @alice 的島民證明", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
+            .printed("停用 @alice 的島民證明（Threads）", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .points([
-                "用 @alice 在網站上搜尋時，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
+                "在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
                 "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
@@ -525,7 +525,7 @@ final class ScreensTests: XCTestCase {
             "島民編號", "7K2Q9FM4XD 開頭",
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
-            "公開之後無法刪除。之後改了帳號或停用，這次的紀錄也會留著，任何人都看得到。",
+            "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步", "送出這份帳號清單",
             "取消",

@@ -42,14 +42,16 @@ internal data class UnderWay(val purpose: Purpose, val account: String)
 /**
  * What [step] says above itself that this card proof is for, so that a screen every card proof has does not look like another's:
  * from the settings until the accounts, the confirmation saying it itself. [status]: the card's, once it is read; its account is
- * said rather than the one [kept], and nothing when it has none to change, or none today.
+ * said rather than the one [kept], and nothing when the card cannot do it: no account, the day's limit, no switch left.
  */
 internal fun underWay(step: Step, purpose: Purpose, kept: String?, status: CardProof.Status?): UnderWay? {
     if (purpose != Purpose.Switch && purpose != Purpose.Withdraw) return null
     if (step != Step.READ && step != Step.PIN && step != Step.ACCOUNTS) return null
     if (status?.dailyLimit == true) return null
     val threads = Platforms.THREADS.platform
-    val account = if (status == null) kept else status.slots.find { it.platform == threads }?.current
+    val slot = status?.slots?.find { it.platform == threads }
+    if (purpose == Purpose.Switch && slot?.switchesLeft == 0) return null
+    val account = if (status == null) kept else slot?.current
     return account?.let { UnderWay(purpose, Platforms.handle(threads, it)) }
 }
 

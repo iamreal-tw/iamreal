@@ -291,7 +291,7 @@ final class CardProofTests: XCTestCase {
             "按下後，會公開這一句：",
             "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人",
             "\(today)・島民編號 \(shortID) 開頭",
-            "公開之後無法刪除。之後改了帳號或停用，這次的紀錄也會留著，任何人都看得到。",
+            "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步",
             "取得島民證明",
@@ -807,10 +807,10 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, .accounts)
         XCTAssertEqual(typed(in: model), "carol.tw")
         try await press("下一步", in: model)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "改到 @carol.tw"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
 
         card.nextTapFinds = other
-        try await press("改到 @carol.tw", in: model)
+        try await press("改成 @carol.tw", in: model)
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertEqual(model.screen.texts, [
             "進行中",
@@ -879,9 +879,9 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "確認",
             "按下後，這張島民證明不再寫著任何帳號：",
-            "停用 Threads 帳號 @carol.tw 的島民證明",
+            "停用 @carol.tw 的島民證明（Threads）",
             "\(CardProofFlow.dateInTaiwan(now))・島民編號 \(shortID) 開頭",
-            "用 @carol.tw 在網站上搜尋時，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
+            "在網站上搜尋 @carol.tw，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
             "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步",

@@ -88,6 +88,9 @@ class RouteTest {
             assertNull(underWay(Step.ACCOUNTS, purpose, "alice", status("alice", dailyLimit = true)))
             for (step in listOf(Step.HOME, Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(underWay(step, purpose, "alice", status("alice")))
         }
+        // All 5 changes used: the card cannot be changed to another account, and can still be withdrawn.
+        assertNull(underWay(Step.ACCOUNTS, Purpose.Switch, "alice", status("alice", switchesLeft = 0)))
+        assertEquals(UnderWay(Purpose.Withdraw, "@alice"), underWay(Step.ACCOUNTS, Purpose.Withdraw, "alice", status("alice", switchesLeft = 0)))
         for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(underWay(Step.READ, purpose, "alice", null))
     }
 

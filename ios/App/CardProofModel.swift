@@ -1023,11 +1023,13 @@ final class CardProofModel: ObservableObject {
     }
 
     /// What `step` says the card proof is for. The card's own account once it is read, rather than the one the phone keeps;
-    /// nothing when the card can sign no more today.
+    /// nothing when the card cannot do it: the day's limit, no switch left.
     private func underWay(on step: Screen.Step) -> UnderWay? {
         guard let route, route.saysPurpose(on: step), status?.dailyLimit != true else { return nil }
         let threads = Platform.threads.id
-        guard let account = status.map({ $0.rows.first { $0.platform == threads }?.current }) ?? deps.kept?.proof?.account else { return nil }
+        let row = status?.rows.first { $0.platform == threads }
+        if route.intent == .switchAccount, row?.switchesLeft == 0 { return nil }
+        guard let account = status == nil ? deps.kept?.proof?.account : row?.current else { return nil }
         return ReminderScreens(appCopy: deps.appCopy).underWay(route.intent, account: Platform.handle(threads, account))
     }
 
