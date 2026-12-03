@@ -589,9 +589,12 @@ function wholeScreen(): string[] {
 /** Scrolls the step back to its top. */
 function toTop(): void {
   let before = "";
-  for (let i = 0; i < 12; i++) {
+  let unmoved = 0;
+  for (let i = 0; i < 14; i++) {
     const now = JSON.stringify(visible().map((n) => [n.text, n.top]));
-    if (now === before) break;
+    // Twice, as in `find`: a swipe is now and then lost on a busy emulator.
+    unmoved = now === before ? unmoved + 1 : 0;
+    if (unmoved === 2) break;
     before = now;
     emulator.scrollUp();
   }
@@ -2704,6 +2707,9 @@ async function reminderComes(day: string): Promise<void> {
     shows(s, "the home screen, opened from the notification,", [app("from_notification.note"), app("notification.snooze")]);
     check(s.includes(HOME_GET) || s.includes(HOME_UPDATE), "opened from the notification: the home screen");
   }
+  // Read to its bottom: back to the top first. Where `press` finds the button on its way up, what is said in its place, which is
+  // shorter, can be above the screen.
+  toTop();
   press(app("notification.snooze"));
   const snoozed = app("from_notification.snoozed", { day: dayText(weeksAfter(later, 1)), time: NINE });
   await waitText(snoozed, "the home screen after 一週後再提醒我", 10_000);
@@ -2712,7 +2718,8 @@ async function reminderComes(day: string): Promise<void> {
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
   check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
   press(app("home.remind"));
-  await waitText(app("reminder.turn_off"), "the screen of the interval and the time, from the introduction");
+  // Not 關閉提醒, which is the last of that screen: `press` scrolls to it.
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, from the introduction");
   press(app("reminder.turn_off"));
   await atHome("the home screen, after 關閉提醒", 10_000);
   {
@@ -2952,7 +2959,9 @@ try {
     emulator.shell(`am force-stop ${APP}`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(HOME_GET, "the app opened again, after the withdrawal", 20_000);
-    check(!said.some((x) => wholeScreen().includes(x)), "the app opened again says nothing of the withdrawal");
+    // Read once, from the top: the screen is left at the bottom.
+    const reopened = wholeScreen();
+    check(!said.some((x) => reopened.includes(x)), "the app opened again says nothing of the withdrawal");
   }
 
   await reminderComes(weeksAfter(tomorrow, 12));
