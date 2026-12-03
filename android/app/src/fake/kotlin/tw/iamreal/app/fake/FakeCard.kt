@@ -137,6 +137,8 @@ internal class FakeCard(private val side: TestSide) : Card {
 
             private fun signVerified(message: ByteArray): ByteArray {
                 Thread.sleep(pause)
+                // As the card's own: a tap given up ends at the next command (card/GpkiCard.kt).
+                if (cancel.isCancelled) throw CardException(CardException.Reason.CANCELLED)
                 if (leaves == "signing") throw CardException(CardException.Reason.DROPPED)
                 val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(decode.decode(card.getString("key"))))
                 return Signature.getInstance("SHA256withRSA").run {

@@ -20,7 +20,6 @@ import java.time.LocalDate
  * back end of [VectorCardProofFixture], with the card of spec/vectors/.
  */
 class TwoTapsTest : VectorCardProofFixture() {
-    private val pin get() = "123456".toByteArray()
     private val alice = mapOf("threads" to "alice")
     private val states = "POST /api/v1/card-state"
     private val records = "POST /api/v1/records"
@@ -57,7 +56,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         assertEquals(listOf(true, false), listOf(f.inFormatBefore("threads", "alice"), f.inFormatBefore("threads", "Alice!")))
         assertEquals(before, server.lines.size)
 
-        val signed = f.signBoth(pin, alice, events)
+        val signed = f.signBoth(typed(), alice, events)
         assertEquals(listOf(2, 1), listOf(card.taps, card.pinsHanded))
         assertEquals(listOf("first"), signed.consequence?.rows?.map { it.kind })
         assertTrue(signed.sameList)
@@ -78,7 +77,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         val server = server()
         val f = flow(server, VectorCard())
         f.readCard(events)
-        f.signBoth(pin, alice, events)
+        f.signBoth(typed(), alice, events)
         f.cancel()
         assertFalse(f.signed)
         assertFalse(f.pinKept)
@@ -90,7 +89,7 @@ class TwoTapsTest : VectorCardProofFixture() {
     fun `tap 2 before the card was read and checked - no card is asked for`() {
         val card = VectorCard()
         val f = flow(server(), card)
-        assertEquals("state", stopOf { f.signBoth(pin, alice, events) }.code)
+        assertEquals("state", stopOf { f.signBoth(typed(), alice, events) }.code)
         assertEquals(0, card.taps)
     }
 
@@ -110,12 +109,12 @@ class TwoTapsTest : VectorCardProofFixture() {
             val card = Answering { refusal }
             val f = flow(server, card)
             f.readCard(events)
-            val stop = stopOf { f.signBoth(pin, alice, events) }
+            val stop = stopOf { f.signBoth(typed(), alice, events) }
             assertEquals(what, listOf("card", refusal.reason.name, left), listOf(stop.code, stop.values["reason"], stop.values["tries_left"]))
             // Over: the PIN is gone, the tap is not made again, and nothing that names the card went to the server.
             assertFalse(what, f.pinKept)
             assertFalse(what, f.signed)
-            assertEquals(what, "state", stopOf { f.signBoth(pin, alice, events) }.code)
+            assertEquals(what, "state", stopOf { f.signBoth(typed(), alice, events) }.code)
             assertEquals(what, 2, card.inner.taps)
             assertEquals(what, 0, server.lines.count { it == states || it == records })
         }
@@ -132,11 +131,11 @@ class TwoTapsTest : VectorCardProofFixture() {
             val card = Answering(accepts) { if (leaves) CardException(reason) else null }
             val f = flow(server, card)
             f.readCard(events)
-            val stop = stopOf { f.signBoth(pin, alice, events) }
+            val stop = stopOf { f.signBoth(typed(), alice, events) }
             assertEquals("$reason", listOf("card", reason.name, null), listOf(stop.code, stop.values["reason"], stop.values["tries_left"]))
             assertFalse("$reason", f.signed)
             leaves = false
-            val signed = f.signBoth(pin, alice, events)
+            val signed = f.signBoth(typed(), alice, events)
             assertTrue("$reason", signed.sameList)
             assertEquals("$reason", 3, card.inner.taps)
             f.cancel()
@@ -163,14 +162,13 @@ class TwoTapsTest : VectorCardProofFixture() {
         }
         val f = flow(server(), card)
         f.readCard(events)
-        assertEquals(CardException.Reason.DROPPED.name, stopOf { f.signBoth(pin, alice, events) }.values["reason"])
+        assertEquals(CardException.Reason.DROPPED.name, stopOf { f.signBoth(typed(), alice, events) }.values["reason"])
         accepts = false
         refusal = CardException(CardException.Reason.PIN_MAYBE_SENT)
         // The same PIN: the card took it, so it only left.
-        assertEquals(CardException.Reason.DROPPED.name, stopOf { f.signBoth(pin, alice, events) }.values["reason"])
-        // 上一步, and another PIN typed: nothing is known of it.
-        f.pinDone()
-        assertEquals(CardException.Reason.PIN_MAYBE_SENT.name, stopOf { f.signBoth("654321".toByteArray(), alice, events) }.values["reason"])
+        assertEquals(CardException.Reason.DROPPED.name, stopOf { f.signBoth(typed(), alice, events) }.values["reason"])
+        // One character changed, whatever way the field was open again (取消 of the panel as the card signed, 上一步): nothing is known of it.
+        assertEquals(CardException.Reason.PIN_MAYBE_SENT.name, stopOf { f.signBoth(typed("654321", typing = 2), alice, events) }.values["reason"])
         f.cancel()
     }
 
@@ -181,7 +179,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         val card = VectorCard()
         val f = flow(server, card)
         f.readCard(events)
-        val signed = f.signBoth(pin, alice, events)
+        val signed = f.signBoth(typed(), alice, events)
         // What the list the card signed does is said: whether it is what was pressed is the screen's to say.
         assertEquals(listOf("switch"), signed.consequence?.rows?.map { it.kind })
         assertTrue(signed.sameList)
@@ -211,12 +209,12 @@ class TwoTapsTest : VectorCardProofFixture() {
         val card = VectorCard()
         val f = flow(server, card)
         f.readCard(events)
-        f.signBoth(pin, alice, events)
+        f.signBoth(typed(), alice, events)
         f.pinDone()
         f.choose(mapOf("threads" to "bob"))
         assertEquals("state", stopOf { f.signAgain(null, events) }.code)
         assertEquals(2, card.taps)
-        f.signAgain(pin, events)
+        f.signAgain(typed(), events)
         assertEquals(listOf(3, 2), listOf(card.taps, card.pinsHanded))
         f.cancel()
     }
@@ -237,7 +235,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         }
         val f = flow(server, VectorCard())
         f.readCard(events)
-        val signed = f.signBoth(pin, alice, events)
+        val signed = f.signBoth(typed(), alice, events)
         assertEquals(listOf("elsewhere" to "alice.e", "threads" to "alice"), signed.consequence?.accounts?.sorted())
         assertFalse(signed.sameList)
         assertTrue(f.needsTap)
@@ -255,7 +253,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         server.answers = { request, _ -> if (request == states) Answer(200, withdrawn) else null }
         val f = flow(server, VectorCard())
         f.readCard(events)
-        val rows = f.signBoth(pin, alice, events).consequence!!.rows
+        val rows = f.signBoth(typed(), alice, events).consequence!!.rows
         assertEquals(listOf("switch" to null), rows.map { it.kind to it.current })
         assertEquals(listOf(true, false, false), listOf(Purpose.Get, Purpose.Switch, Purpose.Update).map { asPressed(it, Ending.HANG, rows, "bob") })
         f.cancel()
@@ -269,7 +267,7 @@ class TwoTapsTest : VectorCardProofFixture() {
         server.answers = { request, _ -> if (request == states) Answer(200, used) else null }
         val f = flow(server, VectorCard())
         f.readCard(events)
-        val signed = f.signBoth(pin, alice, events)
+        val signed = f.signBoth(typed(), alice, events)
         assertNull(signed.consequence)
         assertEquals("switch_limit", signed.blocked?.reason)
         assertEquals("state", stopOf { f.declare(events) }.code)
@@ -280,12 +278,117 @@ class TwoTapsTest : VectorCardProofFixture() {
     private fun List<Pair<String, String>>.sorted() = sortedBy { it.first }
 
     @Test
+    fun `a PIN typed 5 minutes ago - it does not go to the card again at the third tap, however lately the card signed`() {
+        // From the first character typed; the card signs 3 minutes later. By the phone's clock and by the one that only goes
+        // forward: just under 5 minutes, at 5, and at 5 with the phone's clock set back.
+        val min = 60_000L
+        for ((wall, forward, goes) in listOf(Triple(5 * min - 1, 5 * min - 1, true), Triple(5 * min, 3 * min, false), Triple(1 * min, 5 * min, false))) {
+            val what = "$wall, $forward"
+            val server = server()
+            server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+            var clock = now
+            var ahead = now
+            val card = VectorCard()
+            val f = flow(server, card, clock = { clock }, forward = { ahead })
+            f.readCard(events)
+            clock = now + 3 * min
+            ahead = clock
+            f.signBoth(typed(), alice, events)
+            f.choose(mapOf("threads" to "bob"))
+            clock = now + wall
+            ahead = now + forward
+            assertFalse("$what: the card signed less than 5 minutes ago", f.idleExpired())
+            if (goes) {
+                f.signAgain(null, events)
+                assertEquals(listOf(3, 2), listOf(card.taps, card.pinsHanded))
+                f.cancel()
+            } else {
+                assertEquals(what, "idle", stopOf { f.signAgain(null, events) }.code)
+                assertEquals("$what: no third tap, and no PIN handed over", listOf(2, 1), listOf(card.taps, card.pinsHanded))
+                assertFalse("$what: the PIN and the signatures are gone", f.pinKept || f.signed)
+            }
+            assertEquals(0, server.lines.count { it == records })
+        }
+    }
+
+    @Test
+    fun `a PIN typed 5 minutes ago - it does not go to the card at the second tap either`() {
+        val card = VectorCard()
+        var clock = now
+        val f = flow(server(), card, clock = { clock })
+        f.readCard(events)
+        clock = now + CardProof.IDLE_MS
+        val pin = typed()
+        assertEquals("idle", stopOf { f.signBoth(pin, alice, events) }.code)
+        assertEquals(listOf(1, 0), listOf(card.taps, card.pinsHanded))
+        assertTrue(pin.bytes.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun `the panel waits for the card past the PIN's 5 minutes - the card does not get it`() {
+        var clock = now
+        val inner = VectorCard()
+        val card = object : Card {
+            override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
+                // The first tap is the reading's.
+                if (inner.taps == 1) clock = now + CardProof.IDLE_MS
+                return inner.tap(cancel, use)
+            }
+        }
+        val f = flow(server(), card, clock = { clock })
+        f.readCard(events)
+        clock = now + CardProof.IDLE_MS - 10_000
+        assertEquals("idle", stopOf { f.signBoth(typed(), alice, events) }.code)
+        assertEquals(listOf(2, 0), listOf(inner.taps, inner.pinsHanded))
+    }
+
+    @Test
+    fun `given up while the challenge is asked for - the PIN is overwritten at once, and no card is asked for`() {
+        val server = server()
+        val card = VectorCard()
+        lateinit var f: CardProof
+        val pin = typed()
+        var seen: List<Byte>? = null
+        // The challenge of the reading is too old by then: another is asked for, and the card proof is given up meanwhile.
+        var clock = now
+        f = flow(server, card, clock = { clock })
+        f.readCard(events)
+        clock = now + CardProof.HELD_CHALLENGE_MS
+        server.answers = { request, _ ->
+            if (request == "POST /api/v1/challenges") {
+                f.cancel()
+                seen = pin.bytes.toList()
+            }
+            null
+        }
+        stopOf { f.signBoth(TypedPin(pin.bytes, 1, Moment(clock, clock)), alice, events) }
+        assertEquals(List<Byte>(6) { 0 }, seen)
+        assertEquals(listOf(1, 0), listOf(card.taps, card.pinsHanded))
+    }
+
+    @Test
+    fun `how long what the flow holds may be held - the PIN from its first character, then the signatures from tap 2`() {
+        var clock = now
+        val f = flow(server(), VectorCard(), clock = { clock })
+        f.readCard(events)
+        assertEquals(null, f.heldFor())
+        clock = now + 60_000
+        f.signBoth(typed(), alice, events)
+        clock = now + 2 * 60_000
+        assertEquals(3 * 60_000L, f.heldFor())
+        f.pinDone()
+        assertEquals(4 * 60_000L, f.heldFor())
+        f.cancel()
+        assertEquals(null, f.heldFor())
+    }
+
+    @Test
     fun `5 minutes after tap 2 without the confirmation - the signatures are dropped, and nothing is sent`() {
         val server = server()
         var clock = now
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
-        f.signBoth(pin, alice, events)
+        f.signBoth(typed(), alice, events)
         clock += CardProof.IDLE_MS - 1
         assertFalse(f.idleExpired())
         clock += 1

@@ -1688,6 +1688,34 @@ async function interruptions(): Promise<void> {
   press(say("app_read.tap_card"));
   await hold(leaving("signing"));
   await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step again: the sentence for a card that left after the PIN", 20_000);
+  // 上一步, the PIN typed, and 取消 on the panel once the card took it and is signing: the field is open, and can be changed. With one
+  // character typed again it may be another PIN. The card leaves while it is on its way: it is typed again, not kept to be sent again.
+  press(say("common.back"));
+  await waitText(BEFORE, "the account before the PIN, from the PIN's step, a second time");
+  press(say("common.next"));
+  await waitText(PIN_STEP, "the PIN's step, after the account, a second time");
+  emulator.tap(field("pin"));
+  emulator.type(PIN);
+  press(say("app_read.tap_card"));
+  await hold(await card(6_000));
+  await waitText(say("app_panel.signing"), "the panel while the card signs, before 取消", 20_000);
+  press(say("common.cancel"));
+  await waitText(say("app_read.tap_card"), "the PIN's step, after 取消 while the card was signing", 30_000);
+  check(field("pin").text.length === PIN.length, "取消 while the card was signing: the PIN is in its field");
+  emulator.tap(field("pin"));
+  emulator.shell("input keyevent KEYCODE_DEL");
+  emulator.type(PIN.slice(-1));
+  handed = pinsHanded;
+  press(say("app_read.tap_card"));
+  await hold(leaving("pin"));
+  await waitText(say("app_stops.pin_maybe_received"), "a PIN changed after the card took the one before: the sentence for a PIN that may have reached the card", 20_000);
+  check(pinsHanded === handed + 1 && field("pin").text === "" && !textsOf(visible()).includes(again), "a PIN changed after the card took the one before: handed once, its field empty, no 再感應一次");
+  // Typed again, and the card takes it and leaves: from here on it is kept.
+  emulator.tap(field("pin"));
+  emulator.type(PIN);
+  press(say("app_read.tap_card"));
+  await hold(leaving("signing"));
+  await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step once more: the sentence for a card that left after the PIN", 20_000);
   // In the background and back within the 5 minutes: as it was left.
   await awayAndBack();
   await waitText(again, "the PIN's step again, after the background, with 再感應一次", 20_000);

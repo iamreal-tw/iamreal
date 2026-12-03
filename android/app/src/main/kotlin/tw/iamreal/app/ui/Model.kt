@@ -3,6 +3,7 @@ package tw.iamreal.app.ui
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -21,6 +22,8 @@ import tw.iamreal.app.card.SecureChannel
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.Moment
+import tw.iamreal.app.flow.TypedPin
 import tw.iamreal.app.home.Got
 import tw.iamreal.app.home.KeptPermit
 import tw.iamreal.app.home.KeptProof
@@ -109,21 +112,25 @@ internal fun progressButtonAfter(stop: Stop): ProgressButton = if (stop.tooMany)
  * never a String of the app's. It is in memory only: not in the saved
  * state of the activity, not in any file.
  */
-internal class PinField(private val onFirst: () -> Unit = {}) {
+internal class PinField(private val now: () -> Moment, private val onFirst: () -> Unit = {}) {
     private val chars = CharArray(MAX)
     var length by mutableIntStateOf(0)
         private set
 
-    /** When the first character of the PIN that is here came, on the phone's clock in milliseconds; null while the field is empty. */
-    var since: Long? = null
+    /** When the first character of the PIN that is here came; null while the field is empty. */
+    var since: Moment? = null
         private set
+
+    /** Another number after every change of the field ([TypedPin.typing]). */
+    private var typing = 0
 
     fun append(c: Char) {
         // What a card's PIN can be made of: printable ASCII.
         if (length < MAX && c in '!'..'~') {
             chars[length++] = c
+            typing++
             if (length == 1) {
-                since = System.currentTimeMillis()
+                since = now()
                 onFirst()
             }
         }
@@ -131,17 +138,19 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
 
     fun removeLast() {
         if (length > 0) chars[--length] = 0.toChar()
+        typing++
         if (length == 0) since = null
     }
 
     fun clear() {
         chars.fill(0.toChar())
         length = 0
+        typing++
         since = null
     }
 
-    /** The PIN as the card takes it; the caller overwrites the bytes. */
-    fun bytes(): ByteArray = ByteArray(length) { chars[it].code.toByte() }
+    /** The PIN as the card takes it, for one tap; whoever is given it overwrites it. Null while the field is empty. */
+    fun typed(): TypedPin? = since?.let { at -> TypedPin(ByteArray(length) { chars[it].code.toByte() }, typing, at) }
 
     private companion object {
         const val MAX = 32
@@ -327,20 +336,26 @@ internal class Model(
     /** The name on the card: shown before the PIN, sent nowhere. */
     var name by mutableStateOf("")
         private set
-    val pin = PinField(onFirst = { main.postDelayed({ checkIdle() }, CardProof.IDLE_MS) })
+    val pin = PinField(::moment, onFirst = ::watchHeld)
 
-    /** When the PIN the flow keeps, until it knows no tap follows, was first typed: its 5 minutes go on from the field to the flow. */
-    private var keptPinSince: Long? = null
+    private fun moment() = Moment(System.currentTimeMillis(), SystemClock.elapsedRealtime())
 
     /**
-     * The PIN, in the field or kept by the flow, has been on the phone [CardProof.IDLE_MS] since its first character came
-     * (issue #133: 5 minutes at most). A clock that was set back does not make it longer.
+     * How long what is on the phone may still be: the PIN in the field or the flow's, from its first character (issue #133: 5 minutes
+     * at most), and the card's signatures, from tap 2. Null when there is none.
      */
-    private fun pinExpired(): Boolean {
-        val since = keptPinSince ?: pin.since ?: return false
-        val now = System.currentTimeMillis()
-        return now - since >= CardProof.IDLE_MS || now < since
+    private fun heldFor(): Long? = listOfNotNull(pin.since?.left(CardProof.IDLE_MS, moment()), flow?.heldFor()).minOrNull()
+
+    private fun heldTooLong(): Boolean = heldFor() == 0L
+
+    private val watch = Runnable { checkIdle() }
+
+    /** [checkIdle] when the time of what is held is over: again and again as long as something is held, so that none of it is forgotten. */
+    private fun watchHeld() {
+        main.removeCallbacks(watch)
+        heldFor()?.let { main.postDelayed(watch, it.coerceAtLeast(WATCH_MS)) }
     }
+
     var pinBusy by mutableStateOf<String?>(null)
         private set
     var pinMessage by mutableStateOf<String?>(null)
@@ -494,6 +509,7 @@ internal class Model(
             override fun openSession() = wiring.openSession()
             override fun bundled(name: String) = this@Model.bundled(name)
             override fun now() = System.currentTimeMillis()
+            override fun elapsed() = SystemClock.elapsedRealtime()
             override val appBuild = wiring.appBuild
             override val crlNumbers = this@Model.crlNumbers
             override val counts = this@Model.counts
@@ -732,7 +748,6 @@ internal class Model(
 
     private fun toPin() {
         pin.clear()
-        keptPinSince = null
         pinBusy = null
         pinMessage = null
         pinStop = null
@@ -750,11 +765,13 @@ internal class Model(
      * card proof is over, the card is read again, a new card proof.
      */
     fun backFromPin() {
+        // A tap, or what comes before and after it, is under way: the button is shut, and the system's back does as little.
+        if (pinBusy != null) return
         val toAccounts = !pinEnded && (status != null || fillsFirst(purpose) && flow?.signed == false)
         if (!toAccounts) return toRead()
+        // A PIN that was left is typed again.
         pin.clear()
-        // Another PIN may be typed next: what the card did with this one says nothing of it.
-        if (status == null) flow?.pinDone()
+        flow?.pinDone()
         step = Step.ACCOUNTS
     }
 
@@ -776,21 +793,23 @@ internal class Model(
      */
     fun confirmCard() {
         val f = flow ?: return
-        if (pinExpired()) return stopped(Stop("idle"))
+        // Pressed twice before the button was shut: one tap.
+        if (pinBusy != null) return
+        if (heldTooLong()) return stopped(Stop("idle"))
         val again = status != null
         // The PIN the flow kept from tap 2, when the field holds none.
         if (again && f.pinKept && pin.length == 0) return tapAgain(f, null)
-        if (pin.length == 0) {
+        val typed = pin.typed()
+        if (typed == null) {
             // Never sent without a PIN: no panel.
             pinMessage = copy.say("app_pin.need_pin")
             pinStop = null
             return
         }
-        val typed = pin.bytes()
         // A PIN no card takes is not sent, and no panel comes up: it is typed again.
-        val block = SecureChannel.pinBlock(typed)
+        val block = SecureChannel.pinBlock(typed.bytes)
         if (block == null) {
-            typed.fill(0)
+            typed.wipe()
             pin.clear()
             pinMessage = copy.say("app_pin.pin_format")
             pinStop = null
@@ -806,13 +825,7 @@ internal class Model(
         signedList = list.filterValues { it.isNotEmpty() }
         step(
             f,
-            {
-                try {
-                    f.signBoth(typed, list, events(f) {})
-                } finally {
-                    typed.fill(0)
-                }
-            },
+            { f.signBoth(typed, list, events(f) {}) },
             ::cardStateKnown,
             ::pinStopped,
         )
@@ -820,21 +833,15 @@ internal class Model(
 
     /**
      * The card signs the list chosen on the accounts, which is not the one it signed at tap 2. [typed]: the PIN of the field,
-     * overwritten here; null for the one the flow kept.
+     * the flow's from here on; null for the one the flow kept.
      */
-    private fun tapAgain(f: CardProof, typed: ByteArray?) {
+    private fun tapAgain(f: CardProof, typed: TypedPin?) {
         pinMessage = null
         pinStop = null
         pinBusy = ""
         step(
             f,
-            {
-                try {
-                    f.signAgain(typed, events(f) {})
-                } finally {
-                    typed?.fill(0)
-                }
-            },
+            { f.signAgain(typed, events(f) {}) },
             {
                 pinBusy = null
                 pinKept = false
@@ -849,16 +856,17 @@ internal class Model(
     private fun toConfirmed() {
         flow?.pinDone()
         pin.clear()
-        keptPinSince = null
         // Not at the button: no tap comes between it and the submission, only the proof, and the pictures would come after it.
         if (purpose != Purpose.Withdraw) prepareFaces()
+        confirmShown = SystemClock.elapsedRealtime()
         step = Step.CONFIRM
     }
 
     /** 再試一次 of step 3: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
     fun retryCardState() {
         val f = flow ?: return
-        if (pinExpired()) return stopped(Stop("idle"))
+        if (pinBusy != null) return
+        if (heldTooLong()) return stopped(Stop("idle"))
         pinMessage = null
         pinStop = null
         // The card has signed: the line beside the button says what is being done.
@@ -871,14 +879,13 @@ internal class Model(
      * dropped. Otherwise the accounts as the card has them, the PIN the flow's until a list is chosen there.
      */
     private fun cardStateKnown(signed: CardProof.Signed) {
-        keptPinSince = pin.since ?: keptPinSince
         // What was typed before the PIN, for the field of the accounts as the card has them.
         val threads = Platforms.THREADS.platform
         val before = if (fillsFirst(purpose)) typed(threads) else null
         pin.clear()
         pinBusy = null
         pinRetry = false
-        main.postDelayed({ checkIdle() }, CardProof.IDLE_MS)
+        watchHeld()
         val q = signed.consequence
         val pressed = q != null && asPressed(purpose, messages.ending(q), q.rows, kept?.account)
         if (q == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
@@ -914,6 +921,7 @@ internal class Model(
     private fun pinStopped(stop: Stop) {
         pinBusy = null
         if (pinRefused(stop)) return
+        if (stop.code == "idle") return stopped(stop)
         if (replacesHome(stop)) return
         if (step != Step.PIN) {
             // The tap began on the accounts, with the PIN the flow kept: what it stopped at is said where the PIN is.
@@ -932,7 +940,6 @@ internal class Model(
             // The card signed, and the server turned its state away as too many: the flow keeps the PIN,
             // and 再試一次 asks again.
             stop.tooMany -> {
-                keptPinSince = pin.since ?: keptPinSince
                 pin.clear()
                 pinKept = false
                 pinRetry = true
@@ -979,7 +986,6 @@ internal class Model(
         if (status.dailyLimit) {
             flow?.cancel()
             flow = null
-            keptPinSince = null
         }
         this.status = status
         single = messages.onePlatform(status)
@@ -1109,7 +1115,7 @@ internal class Model(
             consequence = f.choose(entries)
             when {
                 !f.needsTap -> toConfirmed()
-                f.pinKept && pinExpired() -> stopped(Stop("idle"))
+                f.pinKept && heldTooLong() -> stopped(Stop("idle"))
                 f.pinKept -> tapAgain(f, null)
                 else -> toPin()
             }
@@ -1137,9 +1143,16 @@ internal class Model(
         step = Step.ACCOUNTS
     }
 
-    /** The button of step 5: the proof of the two signatures the card made, and the submission. No card. */
+    /** When the confirmation came up, by a clock that only goes forward. */
+    private var confirmShown = 0L
+
+    /**
+     * The button of step 5: the proof of the two signatures the card made, and the submission. No card, and nothing to take back
+     * after it: a press meant for the screen before, or made as the confirmation came up by itself, is none ([CONFIRM_MS]).
+     */
     fun declare() {
         val f = flow ?: return
+        if (step != Step.CONFIRM || SystemClock.elapsedRealtime() - confirmShown < CONFIRM_MS) return
         if (f.idleExpired()) return stopped(Stop("idle"))
         progress(f, 0) { f.declare(it) }
     }
@@ -1701,7 +1714,7 @@ internal class Model(
     /** A stop outside the lists: the card proof is over. The counts are told why, unless the flow told them already. */
     private fun stopped(stop: Stop) {
         // With a PIN still on the phone, the sentence is about it; with none, that the confirmation was not pressed.
-        val pinHeld = pin.length > 0 || flow?.pinKept == true
+        val pinHeld = pin.length > 0 || flow?.pinKept == true || stop.values["held"] == "pin"
         flow?.end(stop)
         dropAll()
         notice = when {
@@ -1732,11 +1745,13 @@ internal class Model(
 
     /**
      * The PIN has been on the phone for [CardProof.IDLE_MS], or the card's signatures have waited that long for the
-     * confirmation: dropped with the card proof, back to the home screen, with the reason. Not in the middle of a tap that began in time: that tap is made.
+     * confirmation: dropped with the card proof, back to the home screen, with the reason. Not while the panel of a tap is up: the flow looks at the PIN again before a card gets it, and this comes back when the panel is gone.
      */
     fun checkIdle() {
-        if (panel != null) return
-        if (flow?.idleExpired() == true || pinExpired()) stopped(Stop("idle"))
+        // The button of the confirmation was pressed in time: what it began is done, and nothing waits for the cardholder.
+        if (step == Step.PROGRESS) return
+        if (panel == null && heldTooLong()) return stopped(Stop("idle"))
+        watchHeld()
     }
 
     private fun dropAll(keepDone: Boolean = false) {
@@ -1745,7 +1760,6 @@ internal class Model(
         panel = null
         senseDemo = null
         pin.clear()
-        keptPinSince = null
         pinBusy = null
         pinMessage = null
         pinStop = null
@@ -1788,5 +1802,11 @@ internal class Model(
 
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L
+
+        /** How long the confirmation is up before its button takes a press: longer than the second press of a double one comes after the first. */
+        const val CONFIRM_MS = 600L
+
+        /** How soon [checkIdle] looks again at what is held past its time while a panel is up. */
+        const val WATCH_MS = 1_000L
     }
 }
