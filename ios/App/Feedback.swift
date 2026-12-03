@@ -305,7 +305,8 @@ enum Feedback {
 
     /// An email as the back end takes one: at most 254 characters,
     /// something before an @ and something after it, no space, no other @,
-    /// no control character.
+    /// no control or format character (`controlCharacters` is both). The
+    /// server refuses a few more that cannot be seen (docs/api/feedback.md).
     static func isEmail(_ email: String) -> Bool {
         guard email.unicodeScalars.count <= emailMost else { return false }
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)

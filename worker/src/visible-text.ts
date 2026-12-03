@@ -19,9 +19,17 @@
  *           the tab;
  *   \p{DI}  ignored when drawn (Default_Ignorable_Code_Point), whatever its
  *           category: the variation selectors above all, any bytes can be
- *           written in, and the fillers of Hangul.
+ *           written in, and the fillers of Hangul;
+ *   and three that are drawn blank though no property says so: the braille
+ *           pattern of no dots, the null notehead, the Khitan filler.
  */
-const UNSEEN = /[^\P{C}\n\t]|\p{DI}/gu;
+const UNSEEN = /[^\P{C}\n\t]|\p{DI}|[\u2800\u{1d159}\u{16fe4}]/gu;
+
+/** Whatever ends a line, as one line feed. */
+const LINE_END = /\r\n?|[\v\f\u0085\u2028\u2029]/gu;
+
+/** A space of another width, or that does not break: a plain one, but for the full width one of Chinese. */
+const OTHER_SPACE = /(?![ \u3000])\p{Zs}/gu;
 
 /**
  * `text` with only the characters that can be seen, and its white space. A
@@ -29,7 +37,7 @@ const UNSEEN = /[^\P{C}\n\t]|\p{DI}/gu;
  * others by zero width joiners falls apart into those (a family is its people),
  * and one that asked to be drawn in colour may be drawn as a sign.
  */
-export const visibleText = (text: string): string => text.replace(/\r\n?/g, "\n").replace(UNSEEN, "");
+export const visibleText = (text: string): string => text.replace(LINE_END, "\n").replace(OTHER_SPACE, " ").replace(UNSEEN, "");
 
 /** `JSON.parse`'s reviver: every string of it, as `visibleText` gives it. */
 export const visibleStrings = (_key: string, value: unknown): unknown => (typeof value === "string" ? visibleText(value) : value);

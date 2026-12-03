@@ -71,11 +71,12 @@ const EMAIL_MOST = 254;
 
 /**
  * An email as the form takes one: something before an @ and something after
- * it, with no space anywhere, and no character that cannot be seen
- * (visible-text.ts). The maintainers write to it by hand; it is not checked
- * further.
+ * it, with no space anywhere. One that holds a character that cannot be
+ * seen (visible-text.ts) is refused too, by `isEmail`. The maintainers write
+ * to it by hand; it is not checked further.
  */
-const EMAIL = /^[^\s@\p{C}\p{DI}]+@[^\s@\p{C}\p{DI}]+$/u;
+const EMAIL = /^[^\s@]+@[^\s@]+$/u;
+const isEmail = (email: string): boolean => EMAIL.test(email) && visibleText(email) === email;
 
 /**
  * An app's build number (docs/api/feedback.md, "A build number"): 1 to 7
@@ -129,7 +130,7 @@ export function readFeedback(text: string): Feedback | "malformed" | "too_large"
   if ([...message].length > MESSAGE_MOST) return "too_large";
   // Left out, or a string in its form: `null` is neither (docs/api/feedback.md).
   const email = v.has("email") ? v.get("email") : undefined;
-  if (email !== undefined && (typeof email !== "string" || [...email].length > EMAIL_MOST || !EMAIL.test(email))) return "malformed";
+  if (email !== undefined && (typeof email !== "string" || [...email].length > EMAIL_MOST || !isEmail(email))) return "malformed";
   const device: Record<string, string> = {};
   for (const [name, inForm] of DEVICE_FIELDS) {
     const value = v.get(name);

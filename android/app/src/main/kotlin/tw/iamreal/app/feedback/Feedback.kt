@@ -30,7 +30,7 @@ object Feedback {
     /** A request ID the text may begin with (design/copy/feedback.md, "從過卡出錯的畫面打開時"). */
     private val REQUEST_ID = Regex("[0-9a-f]{1,64}")
 
-    /** Something before an `@` and something after it, no space, control character or format character (a zero width one): the server's `EMAIL`. */
+    /** Something before an `@` and something after it, no space, control character or format character (a zero width one). The server refuses a few more that cannot be seen (docs/api/feedback.md). */
     private val EMAIL = Regex("[^@\\p{Cntrl}\\p{Cf}\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+@[^@\\p{Cntrl}\\p{Cf}\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+")
 
     /** How many characters [text] is, as the page counts them: a Chinese character, a letter and a punctuation mark are one each. */

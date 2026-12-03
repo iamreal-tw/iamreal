@@ -51,23 +51,31 @@ upload, the same for two uploads of one day; the build tells them apart
   maintainers read is all there is (ADR-0041, "交給 AI、回信、開票"). It does
   not refuse a text for them, unless nothing but white space is left. They
   are, by their Unicode properties as the server's engine has them:
-  - control characters but the line feed and the tab (`Cc`); a carriage
-    return, alone or before a line feed, is kept as one line feed;
+  - control characters but the line feed and the tab (`Cc`), and those that
+    end a line (below);
   - format characters (`Cf`): zero width ones, the controls of
     bidirectional text, the tag characters;
   - private use characters (`Co`), code points that are not assigned
     (`Cn`), and half a surrogate pair (`Cs`);
   - whatever else is ignored when drawn (`Default_Ignorable_Code_Point`):
     the variation selectors, in which any bytes can be written, and a few
-    fillers.
+    fillers;
+  - three that are drawn blank though no property says so: U+2800, U+1D159
+    and U+16FE4.
 
-  White space, all scripts, accents and emoji are kept. The zero width
-  joiner is a format character, so an emoji that is several joined by it is
-  kept as those, one after the other (a family as its people); and one
-  followed by a variation selector that asks for its colours is kept without
-  it, and may be drawn as a plain sign. A client may count its characters
-  before any of this: it then refuses a text the server would take, never
-  the other way.
+  Whatever ends a line (a carriage return, alone or before a line feed, a
+  vertical tab, a form feed, U+0085, U+2028, U+2029) is kept as one line
+  feed, and a space of another width, or that does not break, as a plain
+  one; the full width space (U+3000) is kept. All scripts, accents and emoji
+  are kept, but for what joins or varies them: a variant of a Chinese
+  character is kept as the character, Persian without its zero width
+  non-joiners, and a character of someone's own (private use) is gone. The
+  zero width joiner is a format character, so an emoji that is several
+  joined by it is kept as those, one after the other (a family as its
+  people); and one followed by a variation selector that asks for its
+  colours is kept without it, and may be drawn as a plain sign. A client may
+  count its characters before any of this: it then refuses a text the server
+  would take, never the other way.
 
   **A build number** is 1 to 7 decimal digits: the app's build as the
   system has it, Android's `versionCode`, iOS's `CFBundleVersion`
