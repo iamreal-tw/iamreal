@@ -3139,7 +3139,7 @@ body.developers .document a {
 
 /* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): seven sections, a thin line between
    each two, each laid out its own way: the card's two texts side by side; what the proof says in the size of a
-   lead; the fields of a record as rows; the two things anyone can verify side by side, each under its number; the eight things a
+   lead; the fields of a record as rows; the two things anyone can verify side by side, each under its number; the nine things a
    proof cannot guarantee in two columns, each led by its first sentence in bold; the three ways on in a row. */
 body.how .part {
   margin-top: var(--section);
