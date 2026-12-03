@@ -228,7 +228,9 @@ final class FacesTests: XCTestCase {
 
     // MARK: From the home screen, with the model
 
-    /// The faces' requests, answered from memory, and what was asked.
+    /// The faces' requests, answered from memory, and what was asked. On the main actor: the app asks for several
+    /// thumbnails at a time, and `asked` written from several threads at once crashed the tests (#880).
+    @MainActor
     final class Faces: FaceBackend {
         var asked: [String] = []
         var list = FacesTests.listBody
@@ -260,6 +262,7 @@ final class FacesTests: XCTestCase {
         }
     }
 
+    @MainActor
     final class Pages: CardPageBackend {
         var proofsToday: Int
         var asked: [String] = []
