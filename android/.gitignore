@@ -9,3 +9,4 @@ test-output/
 # The Kotlin compiler daemon's session files
 .kotlin/
 gradle-test.log
+flow.log

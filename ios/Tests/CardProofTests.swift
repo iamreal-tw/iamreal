@@ -601,7 +601,7 @@ final class CardProofTests: XCTestCase {
         try await press("更新島民證明後換上", in: model)
         XCTAssertEqual(model.screen.step, .read)
         XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 4))
-        XCTAssertEqual(model.screen.underWay?.texts, ["換成「測試卡面乙」", "島民證明上的日期也會更新成今天。"])
+        XCTAssertEqual(model.screen.underWay?.texts, ["換成「測試卡面乙」", "島民證明上的簽署日期也會更新成今天。"])
         try await press("感應卡片", in: model)
         try await press("下一步", in: model)
         model.pinText = backend.pin

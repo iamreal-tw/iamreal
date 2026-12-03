@@ -2348,9 +2348,15 @@ async function facesFromHome(shortId: string): Promise<void> {
     emulator.shell(`sed -i 's|name="face_permit_expires">[0-9]*<|name="face_permit_expires">${emulatorNow() - 1}<|' ${KEPT_PREFS}`);
     check((keptPermit()?.expires ?? Infinity) < emulatorNow(), "the test put the permit's moment in the past");
     await startAgain();
+    const pagesBefore = pages();
     press(app("home.faces"));
     await waitText(say("app_faces.use_after_check"), "the page of faces, the permit past its moment", 20_000);
     check(keptPermit() === undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "past its moment, the permit is deleted; the island proof stays");
+    // The day's records are asked for after the list of faces (the app just started has none): waited for here, so that
+    // the request is not counted as the next page's.
+    await waitUntil(() => pages() > pagesBefore, 20_000);
+    await sleep(1_000);
+    check(pages() === pagesBefore + 1, `without a permit any more, the page asked card-page once (${pages() - pagesBefore})`);
     emulator.shell("input keyevent KEYCODE_BACK");
     await atHome("the home screen, after the page of faces", 10_000);
   }

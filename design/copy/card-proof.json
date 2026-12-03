@@ -350,7 +350,7 @@
   "app_faces": {
     "use_after_check": "更新島民證明後換上",
     "under_way_title": "換成「{face}」",
-    "under_way": "島民證明上的日期也會更新成今天。",
+    "under_way": "島民證明上的簽署日期也會更新成今天。",
     "not_changed": "沒有換成你選的卡面，可以再選一次。",
     "daily_limit": "這張島民證明今天已經簽署 {count} 次，明天才能換卡面。"
   },
