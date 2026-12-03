@@ -16,7 +16,7 @@
 // raspberry red is what you have to do, so a feedback that is 新的 or
 // 待處理, card proofs that are stopped, the button that saves, and the links;
 // 不處理 and 處理完 are on the soft grey. The button that deletes is drawn in
-// ink, apart from the others, never in red: red is not a warning. Teal is not
+// ink, apart from the others: it is not what you have to do. Teal is not
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //
@@ -111,6 +111,7 @@ p { margin: 0 0 6px; }
   font-weight: var(--weight-heading);
   white-space: nowrap;
 }
+.badge.unknown { background: var(--line); color: var(--ink); }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter) 48px; }

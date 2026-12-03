@@ -101,8 +101,8 @@ ${rows}
 
 /** What the overview shows: how many feedback are new and how many are open, the newest of the open ones, and the switches that stop taking card proofs. */
 export interface Overview {
-  /** How many are new or pending: more than `items` when there are more than one page of them. */
-  readonly open: number;
+  /** How many are new or pending, more than `items` when there are more than one page of them; null if they could not be read. */
+  readonly open: number | null;
   readonly items: readonly ListItem[];
   readonly switches: Switches;
 }
@@ -126,9 +126,9 @@ ${toReview("待核准的註冊")}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
 </ul>
 <h2>新的和待處理的回饋</h2>
-<p class="count">${o.open === 0 ? "現在沒有。" : `${o.open} 份，新的在前。`}</p>
+<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，新的在前。`}</p>
 ${feedbackRows(o.items, now)}
-${o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
+${o.open !== null && o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
   );
 }
 
@@ -225,7 +225,7 @@ export function problemPage(frame: Frame, problem: string, back: string): string
 const NO_PAGE = {
   404: ["找不到", "沒有這個網址，或它指的回饋、卡面已經不在了。"],
   403: ["沒有執行", "這個請求不是從管理後台自己的頁面送來的，什麼都沒有改。"],
-  500: ["出錯了", "後端出錯，這個動作可能沒有做完。回去看現在的狀態，再決定要不要重做。"],
+  500: ["出錯了", "後端出錯。剛剛如果按了按鈕，先看有沒有改成，再決定要不要重做。"],
 } as const;
 
 /** The page of a status that has no page of its own (NO_PAGE). */
@@ -275,7 +275,7 @@ export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: obj
     "過卡",
     frame,
     html`<div class="head">
-<h1>${cardProofsOf(s) === "stopped" ? "現在停止收過卡" : "現在照常收過卡"}</h1>
+<h1>${frame.cardProofs === "stopped" ? "現在停止收過卡" : "現在照常收過卡"}</h1>
 <p class="due">兩個開關任一個是停止就停。</p>
 </div>
 <div class="one">

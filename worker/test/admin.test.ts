@@ -353,7 +353,7 @@ describe("the overview", () => {
     }
   });
 
-  test("the AI is led to the list whatever it asks: how card proofs are is not the AI's to read", async () => {
+  test("the AI is led to the list whatever it asks: the overview is a page to look at", async () => {
     const jwt = await accessJwt(key, serviceTokenClaims(time));
     for (const [from, to] of [["", ""], ["?show=all", "?show=all"]] as const) {
       const res = await ask(`/admin/${from}`, { jwt });
@@ -362,6 +362,23 @@ describe("the overview", () => {
   });
 
   test("what cannot be read is said to be, and the page is there", async () => {
+    await sendFeedback("one");
+    await worker.failConnectionLog("list");
+    try {
+      const body = await overview();
+      assert.deepEqual([boxes(body)[0], boxes(body)[3]], ["新的回饋 讀不到", "收過卡 照常"]);
+      assert.ok(visible(body).includes("新的和待處理的回饋 讀不到。"), visible(body));
+      // The switch is there to be turned while the feedback cannot be read.
+      const page = await ask("/admin/card-proofs");
+      assert.equal(page.status, 200);
+      assert.ok(visible(await page.text()).includes("回饋 讀不到"));
+      // A page that is about the feedback itself is not: it is the page of a failure, in the frame.
+      const list = await ask("/admin/feedback");
+      assert.equal(list.status, 500);
+      assert.ok((await list.text()).includes("<h1>出錯了</h1>"));
+    } finally {
+      await worker.failConnectionLog(false);
+    }
     await worker.overloadCardProofsSwitch(true);
     try {
       const body = await overview();

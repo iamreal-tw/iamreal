@@ -68,14 +68,15 @@ import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./t
 let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
-/** Which writes to the connection log's bucket fail, as the test chose (`PUT /__test/connection-log-fault`): none, every one, or a screenshot's only (a type of `image/`). */
-let connectionLogFails: false | "all" | "images" = false;
+/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), or every listing. */
+let connectionLogFails: false | "all" | "images" | "list" = false;
 
-/** The connection log's bucket with every `put` failing, a bucket that cannot be written to, or with a screenshot's failing only. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" = "all"): R2Bucket =>
+/** A bucket with every `put` failing, a bucket that cannot be written to, with a screenshot's failing only, or with every `list` failing. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
-      if (name === "put")
+      if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
+      if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
           const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
           if (which === "all" || type?.startsWith("image/")) return Promise.reject(new Error("the test makes this write fail"));
@@ -818,9 +819,10 @@ export default {
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
    *   the CRL archive (src/proof-log.ts, `newestCrls`).
    *
-   * - `PUT /__test/connection-log-fault` with `true`, `images` or `false`:
+   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list` or `false`:
    *   from now on every write to the connection log's bucket fails, every
-   *   write of a screenshot (a type of `image/`) does, or none does.
+   *   write of a screenshot (a type of `image/`) does, every listing of it
+   *   does, or nothing does.
    * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
    *   from now on every call to the admin switch's object is turned away as
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
@@ -888,7 +890,7 @@ export default {
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       const fails = await request.text();
-      connectionLogFails = fails === "true" ? "all" : fails === "images" ? "images" : false;
+      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" ? fails : false;
       return done();
     }
     if (route === "PUT /__test/feedback-mail") {

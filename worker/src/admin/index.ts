@@ -69,13 +69,18 @@ const OPENING_CHARS = 80;
 /** The largest form read, in bytes, but the one that lists a face (MAX_FACE_FORM_BYTES): a few fields, the longest a list of issues or of faces' codes. */
 const MAX_FORM_BYTES = 4096;
 
-interface Asked {
+/** A request whose identity is known. */
+interface Asking {
   readonly request: Request;
   readonly url: URL;
   readonly env: Env;
   readonly setting: AdminSetting;
   /** Who asked: a maintainer is answered pages, the AI JSON. */
   readonly who: Identity;
+}
+
+/** The same, of a route: with what its path holds. */
+interface Asked extends Asking {
   /** The feedback's name, for a route with `{name}`. */
   readonly name: string;
   /** The screenshot's number, 1 to SCREENSHOTS_MOST, for a route with `{n}`. */
@@ -106,12 +111,14 @@ async function orNull<T>(what: string, read: () => Promise<T>): Promise<T | null
   }
 }
 
+/** Every feedback with its marks, or null if the bucket cannot be listed. */
+const listedOrNull = (env: Env): Promise<Listed[] | null> => orNull("feedback_list", () => listFeedback(env.CONNECTION_LOG));
 /** The two switches that stop card proofs, the admin's null if it cannot be read. */
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
 /** What the frame of the page that answers `asked` says (frame.ts), from what the route read already (`known`) and the rest read now. */
-async function frameOf({ env, setting, url }: Pick<Asked, "env" | "setting" | "url">, known: { readonly listed?: readonly Listed[]; readonly switches?: Switches } = {}): Promise<Frame> {
-  const [listed, switches] = await Promise.all([known.listed ?? orNull("feedback_list", () => listFeedback(env.CONNECTION_LOG)), known.switches ?? switchesOf(env)]);
+async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches } = {}): Promise<Frame> {
+  const [listed, switches] = await Promise.all([known.listed === undefined ? listedOrNull(env) : known.listed, known.switches ?? switchesOf(env)]);
   return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches) };
 }
 
@@ -124,8 +131,8 @@ const problem = async (asked: Asked, status: number, says: string, back: string)
 const notForm = (asked: Asked, back: string): Promise<Response> => problem(asked, 400, "送來的不是管理後台的表單，或太大。", back);
 
 /** The answers that have no page of their own: to a maintainer a page that says it, in the frame, to the AI a line. */
-const refusal = async (asked: Pick<Asked, "env" | "setting" | "url" | "who">, status: 403 | 404 | 500, line: string): Promise<Response> => (asked.who.kind === "ai" ? text(status, line) : page(status, noPage(await frameOf(asked), status)));
-const notFound = (asked: Pick<Asked, "env" | "setting" | "url" | "who">): Promise<Response> => refusal(asked, 404, "not found\n");
+const refusal = async (asked: Asking, status: 403 | 404 | 500, line: string): Promise<Response> => (asked.who.kind === "ai" ? text(status, line) : page(status, noPage(await frameOf(asked), status)));
+const notFound = (asked: Asking): Promise<Response> => refusal(asked, 404, "not found\n");
 
 /** A feedback's marks and when it is deleted, the feedback received at `received`, as the AI reads them (`json`). */
 const marksAndDeletion = (received: string, marks: Marks, at: Date): Record<string, unknown> => {
@@ -260,14 +267,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /": async () => seeOther("/admin/"),
   "GET /admin/": async (asked) => {
     const { env, url, who } = asked;
-    // The list was here before the overview (#931): its filter and its page lead to where it is now. The overview itself is the
-    // maintainers', since how card proofs are is not the AI's to read (ADR-0041); the AI is led to the list.
+    // The list was here before the overview (#931): its filter and its page lead to where it is now. The overview is a page
+    // to look at, and the AI is led to the list, which is what it reads.
     const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after"));
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
-    const [listed, switches] = await Promise.all([listFeedback(env.CONNECTION_LOG), switchesOf(env)]);
-    const open = listed.filter((l) => DEFAULT_FILTER.states.includes(l.marks.state)).reverse();
-    const items = await withOpenings(env, open.slice(0, LIST_PAGE));
-    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open.length, items, switches }, now()));
+    const [listed, switches] = await Promise.all([listedOrNull(env), switchesOf(env)]);
+    const open = listed?.filter((l) => DEFAULT_FILTER.states.includes(l.marks.state)).reverse() ?? null;
+    const items = await withOpenings(env, open?.slice(0, LIST_PAGE) ?? []);
+    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/feedback": async (asked) => {

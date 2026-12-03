@@ -50,7 +50,7 @@ export function reviewAddress(host: string): string | null {
 /** The sidebar: its items in #931's order, each with the number or the state it has. */
 function sidebar(frame: Frame): Html {
   const item = (section: Section | null, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${section !== null && section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
-  const unknown = html` <span class="badge">讀不到</span>`;
+  const unknown = html` <span class="badge unknown">讀不到</span>`;
   const review = reviewAddress(frame.host);
   const newFeedback = frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
   const cardProofs = frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;

@@ -2676,7 +2676,7 @@ node --experimental-strip-types test/site-check.ts http://localhost:8080 http://
 
 「審核」只是一個連結：審核頁在另一個 Worker、另一個 Access 應用程式後面，這個 Worker 不向它要任何東西，也讀不到那裡的資料（`studio/README.md`「審核頁」）。
 
-每一頁都要列一次回饋的前綴、問一次開關的物件，才寫得出側欄上的兩樣。其中一樣讀不到時，那一項寫「讀不到」，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"feedback_list",…}` 或 `"where":"card_proofs_switch"`，頁面照常：儲存桶壞掉時，維護者仍然停得了收過卡。
+每一頁都要列一次回饋的前綴、問一次開關的物件，才寫得出側欄上的兩樣。其中一樣讀不到時，那一項寫「讀不到」，即時的輸出寫一行 `{"event":"internal_error","page":"admin","where":"feedback_list",…}` 或 `"where":"card_proofs_switch"`，頁面照常，總覽也是：儲存桶壞掉時，維護者仍然停得了收過卡。回饋的清單和單一份回饋讀不到時回 `500`，也是同一個外框裡的一頁。
 
 總覽（`GET /admin/`）有四格和一張表。四格是新的回饋幾份、待審的作品、待核准的註冊（這兩格先只連到審核頁），和收過卡是照常還是停止。停止時那一格是紅色，寫出理由：管理後台的開關停止時，寫維護者當時寫的那一句，它和開關的狀態一起存在 Durable Object 裡；從設定值停止的沒有理由，寫明是設定值。開關如果是在 #932 部署之前停止的，物件裡沒有理由，那一格請人看公開檔的最後一行。表列出「新的」和「待處理」的回饋，新收到的在前，最多 50 份；超過時下面有連到清單的連結。
 
@@ -2712,7 +2712,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | 方法和路徑 | 誰可以 | 回什麼 |
 |---|---|---|
 | `GET /` | 維護者、AI | `303`，轉到 `/admin/` |
-| `GET /admin/` | 維護者、AI | 總覽（[外框](#外框)）。回饋的清單原本在這裡：帶 `?show=` 或 `?after=` 的網址 `303` 轉到 `/admin/feedback`，帶同樣的參數。AI 一律轉到 `/admin/feedback`：收過卡的狀態只給維護者看（ADR-0041 的權限表） |
+| `GET /admin/` | 維護者、AI | 總覽（[外框](#外框)）。回饋的清單原本在這裡：帶 `?show=` 或 `?after=` 的網址 `303` 轉到 `/admin/feedback`，帶同樣的參數。AI 一律轉到 `/admin/feedback`：總覽是給人看的一頁，AI 讀的是清單 |
 | `GET /admin/admin.css` | 維護者、AI | 管理後台的樣式表 |
 | `GET /admin/feedback` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/feedback/<名稱>` | 維護者、AI | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
@@ -2746,9 +2746,9 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `Cross-Origin-Opener-Policy` | `same-origin` | 開啟這一頁的網站，和這一頁開出去的視窗，彼此拿不到對方 |
 | `X-Robots-Tag` | `noindex` | 兩個網站的管理後台都不讓搜尋引擎收錄 |
 
-**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁，和 issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`。頁面上的字寫在 [`src/admin/pages.ts`](src/admin/pages.ts)，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
+**回饋的每個欄位都當文字顯示。** 內文、email、裝置欄位都是陌生人送來的，頁面用 `src/pages/html.ts` 的 `html` 跳脫每一個值，`<script>` 和其他 HTML 原樣以字元出現，不解讀 HTML 或 Markdown。頁面上的網址只有管理後台自己的路徑、設計師後台的審核頁、issue 的連結 `https://github.com/iamreal-tw/iamreal/issues/<編號>`，和卡面的署名連結（維護者上架時填的）。頁面上的字寫在 [`src/admin/`](src/admin) 的 `frame.ts`、`pages.ts` 和 `faces-page.ts`，不在 `design/copy/`：管理後台只有維護者看得到，和[維護者看數字的那一頁](#維護者看數字的那一頁)相同。
 
-**樣式是工具用的，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：一個畫面要放得下很多列，所以字級、行高和間距是自己的（`--tool-` 開頭的變數），比對外的頁面小；顏色只從 `design/tokens.json` 來，視窗窄於 `760px` 時換成手機的排法，要按的東西至少 44 像素高（`test/style-sheet.test.ts`）。這個檔只有樣式，不碰 Worker 的執行環境和綁定，設計師後台的審核頁可以直接引用（[#937](https://github.com/iamreal-tw/iamreal/issues/937)）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。清單的每一列有處理狀態的標籤、收到的時間、還有幾天刪除和內文的開頭；「新的」和「待處理」的標籤用覆盆子紅，表示還要處理，停止收過卡也是；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。每一頁在手機寬度不會左右捲動，表單的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
+**樣式是工具用的，手機上也能用。** 樣式表在 [`src/admin/style.ts`](src/admin/style.ts)：一個畫面要放得下很多列，所以字級、行高和間距是自己的（`--tool-` 開頭的變數），比對外的頁面小；顏色只從 `design/tokens.json` 來，視窗窄於 `760px` 時換成手機的排法（`test/style-sheet.test.ts`）。要按的東西在寬的畫面高 34 像素，在手機的排法至少 44 像素。這個檔只有樣式，不碰 Worker 的執行環境和綁定，設計師後台的審核頁可以直接引用（[#937](https://github.com/iamreal-tw/iamreal/issues/937)）。字型只用系統字型，因為回饋裡可能有任何字，網站的明體只收了用到的字。清單的每一列有處理狀態的標籤、收到的時間、還有幾天刪除和內文的開頭；「新的」和「待處理」的標籤用覆盆子紅，表示還要處理，停止收過卡也是；「不處理」和「處理完」的標籤用淺灰色的底。一份回饋的頁面用分隔線把內文、email、裝置欄位、截圖、處理狀態的表單和「提早刪除」分成幾區；「刪除」的按鈕用墨色的框，和「存下」分開，不用紅色表示警告（`design/DESIGN.md`「顏色」）。每一頁在手機寬度不會左右捲動，表單的按鈕按得到，處理狀態存得下來，由 `web/` 的 `pnpm test:worker` 在 375 像素寬檢查（[`web/test/worker-admin.ts`](../web/test/worker-admin.ts)）。
 
 ### AI 用 service token 進來
 

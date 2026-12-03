@@ -184,9 +184,13 @@ try {
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
   /** Opens a page at a width, checks it is there, under its item, and does not scroll sideways, and saves its screenshot. */
-  const look = async (w: number, which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
+  const look = async (w: number, which: string, one: (typeof PAGES)[number]): Promise<void> => {
     await width(w);
-    await page.goto(`${ORIGIN}${path}`);
+    await page.goto(`${ORIGIN}${one[0]}`);
+    await lookHere(which, one);
+  };
+  /** The same, of the page that is open. */
+  const lookHere = async (which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
     must((await page.text("h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
     const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstChild.textContent.trim() ?? null`);
     check(current === item, `${which}: ${path} is under ${item ?? "no item"}`, String(current));
@@ -204,6 +208,15 @@ try {
         check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
       }
     }
+  }
+
+  // What was refused is a page as well: 刪除 sent without the box ticked, the browser's own check of it taken away.
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await page.goto(`${ORIGIN}${feedbackPath}`);
+    await page.eval(`document.querySelector('input[name="confirm"]').required = false`);
+    await loads(page, () => page.clickButton("刪除"));
+    await lookHere(which, [`${feedbackPath}/delete`, "沒有存下", "回饋", "refused"]);
   }
 
   // 存下, at a phone's width: pending, two issues, replied.
