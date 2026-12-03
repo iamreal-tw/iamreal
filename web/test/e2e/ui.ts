@@ -423,7 +423,7 @@ async function waitStep(name: string, what: string, ms = 30_000): Promise<void> 
 const whereText = () => page.text("[data-where]");
 /** The href of each link on the screen, under the header (checkHeader). */
 const linksOnScreen = () => page.eval<string[]>(`[...document.querySelectorAll('#app .col a')].map((a) => a.getAttribute("href"))`);
-/** Steps 1 to 5 link to no other page (docs/design/principles.md, principle 1). */
+/** A screen that links to no other page: the default of steps 1 to 5 (docs/design/principles.md, principle 1). */
 async function noLinkOut(label: string): Promise<void> {
   const links = await linksOnScreen();
   check(links.length === 0, `${label}: no link to another page ${JSON.stringify(links)}`);
@@ -674,6 +674,8 @@ interface ConfirmSeen {
   unchanged: boolean;
   /** A switch with one platform: what anyone can tell afterwards, and what it uses up; "" when not there. */
   linked: string;
+  /** The line above the buttons, to the privacy statement: its words, and each link of the screen (words, address, target, rel). */
+  readPrivacy: string;
   links: string[];
   where: string;
 }
@@ -702,7 +704,8 @@ async function waitConfirm(): Promise<ConfirmSeen> {
     dated: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-dated]')?.innerText ?? ""`),
     unchanged: await page.eval<boolean>(`!!document.querySelector('[data-step="confirm"] [data-unchanged]')`),
     linked: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-linked]')?.innerText ?? ""`),
-    links: await linksOnScreen(),
+    readPrivacy: await page.text("[data-read-privacy]"),
+    links: await page.eval<string[]>(`[...document.querySelectorAll('#app .col a')].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`),
     where: await whereText(),
   };
 }
@@ -753,6 +756,27 @@ async function screenshot(name: string, p: Page = page): Promise<void> {
   const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? 1100);
   const { data } = await p.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
   writeFileSync(join(screens, `${name}.png`), Buffer.from(data, "base64"));
+}
+
+/**
+ * Step 5 as it is, and at a phone's width: there the line of the privacy statement is above the main button, and the
+ * button at most one screen down.
+ */
+async function screenshotConfirm(name: string): Promise<void> {
+  await screenshot(name);
+  const height = 844;
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height, deviceScaleFactor: 1, mobile: true });
+  try {
+    const at = await page.eval<{ line: number; top: number; bottom: number }>(`(() => {
+      const line = document.querySelector("[data-read-privacy]").getBoundingClientRect();
+      const main = [...document.querySelectorAll('[data-step="confirm"] .actions button')].pop().getBoundingClientRect();
+      return { line: line.bottom + scrollY, top: main.top + scrollY, bottom: main.bottom + scrollY };
+    })()`);
+    check(at.line <= at.top && at.bottom <= 2 * height, `${name}, on a phone: the line of the privacy statement, then the main button, at most one screen down ${JSON.stringify(at)}`);
+    await screenshot(`${name}-phone`);
+  } finally {
+    await page.send("Emulation.clearDeviceMetricsOverride");
+  }
 }
 
 /** Answers a same-origin request of the page with other bytes, or fails it. */
@@ -980,7 +1004,9 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
   const f = C.confirm;
   const rows = c.rows.map((r) => [r.platform, r.name, r.account, r.kinds]);
   const empty = want.every((r) => r[3].includes(C.kinds.withdraw));
-  check(c.links.length === 0, `${label}: step 5 links to no other page ${JSON.stringify(c.links)}`);
+  // Its one link (card-proof.md, step 5): the privacy statement, in a new tab.
+  check(c.readPrivacy === fill(f.read_privacy, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.readPrivacy}"`);
+  check(JSON.stringify(c.links) === JSON.stringify([`${f.privacy_statement} /privacy _blank noopener noreferrer`]), `${label}: step 5 links to the privacy statement only, in a new tab ${JSON.stringify(c.links)}`);
   // Hang it is there only when an account is new or changed; with everything withdrawn step 5 is the last.
   const steps = empty ? 5 : want.every((r) => r[3].includes(C.kinds.unchanged)) ? 6 : 7;
   check(c.where.includes(stepLine(5, steps)), `${label}: 第 5 步，共 ${steps} 步 "${c.where}"`);
@@ -2870,7 +2896,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   check(c.intro === "按下後，會公開這一句：", `step 5, one platform: "${c.intro}"`);
   check(c.said === "有人用一張自然人憑證，表示 Threads 的 @yui 是台灣人", `step 5, one platform: "${c.said}"`);
   check(c.buttons.includes("取得島民證明"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
-  await screenshot("single-5-confirm");
+  await screenshotConfirm("single-5-confirm");
   await finish({
     label: "one platform",
     button: C.confirm.button_get,
@@ -2902,7 +2928,7 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
   checkConfirm("one platform, 更新島民證明", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(C.confirm.button_refresh === A.refresh, "step 5's button is step 4's word: 更新島民證明");
-  await screenshot("single-5-confirm-refresh");
+  await screenshotConfirm("single-5-confirm-refresh");
   await page.clickButton(C.common.back);
   checkDeclared("上一步 from 更新島民證明", await waitAccounts(), [["", at("yui")]], 1);
   await page.clickButton(A.refresh);
@@ -2937,7 +2963,7 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") }), fill(C.confirm.uses_switch, { switches_left: 4 })]]];
   const switchButton = fill(C.confirm.button_switch, { account: at("yui.tw") });
   checkConfirm("one platform, a switch", await waitConfirm(), want, switchButton, THREADS_NAME);
-  await screenshot("single-5-confirm-switch");
+  await screenshotConfirm("single-5-confirm-switch");
   await page.clickButton(C.common.back);
   const again = await waitAccounts();
   check(again.mode === "switch" && again.rows[0]?.value === "yui.tw", `上一步: 改成別的帳號 with what was typed (${again.mode}, ${again.rows[0]?.value})`);
@@ -2962,7 +2988,7 @@ await tryStep("Threads only: 拿掉 @yui.tw; the next day, the field again with 
   const button = fill(C.confirm.button_withdraw, { account: at("yui.tw") });
   check(button === withdraw, "step 5's button is step 4's words: 拿掉 @yui.tw");
   checkConfirm("one platform, withdrawn", await waitConfirm(), [[THREADS, THREADS_NAME, at("yui.tw"), [K.withdraw]]], button, THREADS_NAME);
-  await screenshot("single-5-confirm-withdraw");
+  await screenshotConfirm("single-5-confirm-withdraw");
   const submissions: Record<string, unknown>[] = [];
   await finish({ label: "one platform, 收回", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
   check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `收回: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);

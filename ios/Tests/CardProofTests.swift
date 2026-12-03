@@ -290,12 +290,18 @@ final class CardProofTests: XCTestCase {
             "\(today)・島民編號 \(shortID) 開頭",
             "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+            "送出前，請先閱讀隱私權說明。",
             "上一步",
             "取得島民證明",
             "取消",
         ])
         XCTAssertTrue(model.holdsPIN, "the PIN waits in memory for the third tap")
         await Snapshot.save(model, as: "5-confirm")
+        // The privacy statement, in the browser; the card proof stays where it is.
+        try await press("隱私權說明", in: model)
+        XCTAssertEqual(opened.last?.path, "/privacy")
+        XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertTrue(model.holdsPIN, "the PIN still waits after the privacy statement")
 
         try await press("取得島民證明", in: model)
         // 你的島民證明: the card as the server draws it, a row of faces, nothing chosen yet (#729).
@@ -875,6 +881,7 @@ final class CardProofTests: XCTestCase {
             "\(CardProofFlow.dateInTaiwan(now))・島民編號 \(shortID) 開頭",
             "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
             "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+            "送出前，請先閱讀隱私權說明。",
             "上一步",
             "拿掉 @carol.tw",
             "取消",
