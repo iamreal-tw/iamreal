@@ -2100,8 +2100,9 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 
 - **截圖**：表單頁的程式（[`feedback/form.js`](feedback/form.js)）在選好的時候就用瀏覽器的 canvas 重新畫一次再存檔：EXIF 裡的定位、拍攝的裝置跟著拿掉，長邊超過 2,000 像素的縮到 2,000，PNG 存不進 1 MiB 的改存 JPEG（ADR-0041「回饋收什麼」）。後端不解碼圖片，只檢查張數（最多三張）、每張的大小（1 MiB 內）、開頭的位元組確實是 PNG 或 JPEG 而且和它寫的型別相同；不合就整份不收。檔名不讀也不存。不做自動偵測個資
 
+- **內文只留可見的字元**（[`src/visible-text.ts`](src/visible-text.ts)，ADR-0041）：零寬字元、標籤字元、雙向文字的控制字元、換行和 Tab 以外的控制字元、私人使用區和未指定的碼位、變體選擇符（variation selector）拿掉之後再量長度、再存。維護者在管理後台看不到這些字元，模型讀得到。用零寬連接字元組成的表情符號會拆成組成它的那幾個（一家三口變成三個人）。email 有這種字元時整份不收。在這之前收的回饋不改寫，管理後台顯示、回給 AI 和 `scripts/feedback.ts` 印出時用同一個過濾
 - 裝置欄位格式不對的，那一欄丟掉，其他照收
-- 內文超過 4,000 字、內文是空的、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）、截圖超過三張或超過 1 MiB、截圖不是 PNG 或 JPEG：整份不收
+- 內文超過 4,000 字、內文是空的（拿掉看不見的字元之後）、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）、截圖超過三張或超過 1 MiB、截圖不是 PNG 或 JPEG：整份不收
 - 回應只有收到（`204`）或沒收到和原因代碼，不回回饋的內容
 
 **存在哪裡**：連線紀錄的那個不公開的儲存桶（`CONNECTION_LOG`），前綴 `feedback/`，一份一個物件：`feedback/<日期>/<收到的時間>-<16 位十六進位>.json`，日期和時間是 UTC。物件裡只有 `received`（到秒）、`message`、`email`、`device`，沒有 IP、標頭，也沒有請求編號這一欄（`test/feedback.test.ts` 逐字比對）；送的人留在內文裡的請求編號，是 `message` 的一部分。物件寫了就不再改：R2 的生命週期規則從物件建立的時間算 90 天。截圖和處理狀態另存物件，放在那一份回饋自己的鍵底下（`feedback/<日期>/<鍵，不含 .json>/…`）：截圖是 `screenshot-<n>.png` 或 `.jpg`，`n` 是送來的順序（1 到 3），內容是收到的位元組，型別是檢查過的那一種。先寫回饋、再寫截圖；有一張寫不進去時，刪掉這一份回饋和已經寫進去的截圖，回 `500`。不直接放在當天的前綴底下：當天的前綴底下直接的物件就是當天的回饋，每天的上限和讀回饋的指令都照這樣數（ADR-0041）。
@@ -2118,7 +2119,7 @@ cd worker
 node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-11-29
 ```
 
-一份一行 JSON（鍵和物件的內容），舊的在前；`--from`、`--to` 是 UTC 的日期，最長 33 天。**交給 AI 工具時一次只給一份**（ADR-0041「交給 AI、回信、開票」）：用 `--key <鍵>` 只印那一份，不要把整段日期的輸出交給它。印出來的是別人寫的字和 email：和連線紀錄一樣，不要留著輸出的檔、不要貼到公開的地方。
+一份一行 JSON（鍵和物件的內容，字串只留可見的字元），舊的在前；`--from`、`--to` 是 UTC 的日期，最長 33 天。**交給 AI 工具時一次只給一份**（ADR-0041「交給 AI、回信、開票」）：用 `--key <鍵>` 只印那一份，不要把整段日期的輸出交給它。印出來的是別人寫的字和 email：和連線紀錄一樣，不要留著輸出的檔、不要貼到公開的地方。
 
 **通知信**（ADR-0041「有新的回饋時」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)）：排程每小時檢查一次；上一封通知信寄出之後收到新的回饋時，就寄一封通知信給維護者。程式在 [`src/feedback-notice.ts`](src/feedback-notice.ts)。
 
@@ -2721,7 +2722,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `GET /admin/` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/admin.css` | 維護者、AI | 管理後台的樣式表 |
 | `GET /admin/feedback/<名稱>` | 維護者、AI | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
-| `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者、AI | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404` |
+| `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者 | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404`。AI 要不到：截圖裡可以放人看不出來、模型讀得到的字（ADR-0041） |
 | `POST /admin/feedback/<名稱>/state` | 維護者、AI | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | 維護者 | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
 | `GET /admin/card-proofs` | 維護者 | 停止收過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)）。AI 不能停止、恢復收過卡（ADR-0041 的權限表），這一頁也只給維護者 |
@@ -2758,7 +2759,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 ### AI 用 service token 進來
 
-維護者電腦上的 AI（ADR-0041「交給 AI、回信、開票」）用 Access 的 service token `iamreal-test-admin-ai` 進入管理後台（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）。AI 用的路徑和維護者的相同；清單、一份回饋和改處理狀態的回答，Worker 給 AI 的是 JSON（下面的表）。AI 能做的事比維護者少：讀回饋的清單、讀一份回饋和它的截圖、改處理狀態，不能提早刪除回饋（ADR-0041 的權限表；每一條路徑誰可以用，見[路徑](#路徑)的表）。
+維護者電腦上的 AI（ADR-0041「交給 AI、回信、開票」）用 Access 的 service token `iamreal-test-admin-ai` 進入管理後台（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）。AI 用的路徑和維護者的相同；清單、一份回饋和改處理狀態的回答，Worker 給 AI 的是 JSON（下面的表）。AI 能做的事比維護者少：讀回饋的清單、讀一份回饋的文字、改處理狀態，不能看截圖，也不能提早刪除回饋（ADR-0041 的權限表；每一條路徑誰可以用，見[路徑](#路徑)的表）。
 
 **每個請求帶 service token 的兩個標頭**：`CF-Access-Client-Id` 和 `CF-Access-Client-Secret`，值保存在維護者電腦的 `.env.local`：`ADMIN_ACCESS_CLIENT_ID_TEST`、`ADMIN_ACCESS_CLIENT_SECRET_TEST`（[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過這兩個標頭之後，應該也以 `Cf-Access-Jwt-Assertion` 把 service token 的 JWT 傳給 Worker；這要部署之後才看得到（下面的「部署後的確認」）。兩個值不寫在命令列上（同一台電腦的 `ps` 看得到），也不用 cookie 檔保存回應裡的 `CF_Authorization` cookie（例如 `curl` 的 `-c`、`-b`）：每個請求都帶這兩個標頭就夠了。用 `curl` 時從標準輸入傳入標頭：
 
@@ -2775,8 +2776,8 @@ service token 的有效期限是一年，2027-11-29 之前要續期；到期或�
 | 方法和路徑 | 回什麼 |
 |---|---|
 | `GET /admin/` | `200`，`{"show":"open","count":2,"feedback":[…],"next":null}`。`feedback` 的每一份是 `name`、`received`（收到的時間）、`state`、`issues`、`replied`、`deleted_on`（哪一天刪除，UTC 的日期）、`days_left`（還有幾天刪除）；`count` 是這個篩選底下的份數，`next` 是下一頁的路徑，沒有下一頁時是 `null`。`?show=`、`?after=` 和維護者的清單相同。清單裡沒有內文：AI 一次只讀一份回饋（ADR-0041），讀清單時不會讀進每一份的內容 |
-| `GET /admin/feedback/<名稱>` | `200`，一份回饋：`name`、`received`、`message`（內文）、`email`（沒有填時是 `null`）、`device`（裝置欄位）、`state`、`issues`、`replied`、`deleted_on`、`days_left`，和 `screenshots`：每張截圖的 `type`（`image/png` 或 `image/jpeg`）和 `path`。截圖本身用 `path` 另外讀 |
-| `GET /admin/feedback/<名稱>/screenshots/<n>` | 和維護者收到的相同：截圖收到時的位元組 |
+| `GET /admin/feedback/<名稱>` | `200`，一份回饋：`name`、`received`、`message`（內文）、`email`（沒有填時是 `null`）、`device`（裝置欄位）、`state`、`issues`、`replied`、`deleted_on`、`days_left`，和 `screenshots`：有幾張截圖（數字）。每個字串都只留可見的字元，和維護者在頁面上看到的是同一串字 |
+| `GET /admin/feedback/<名稱>/screenshots/<n>` | `403`，不論那一張在不在 |
 | `POST /admin/feedback/<名稱>/state` | 欄位和維護者的表單相同，以 `application/x-www-form-urlencoded` 送出（例如 `curl --data-urlencode state=pending --data-urlencode issues=12`）。存下之後回 `200`，`{"name":…,"state":"pending","issues":[12],"replied":false}`；格式不對時回 `400`，`{"error":"form"}`（不是表單，或超過 4,096 位元組）、`"state"`、`"issues"` 或 `"replied"`（哪一個欄位不對），什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | `403` |
 
@@ -2792,7 +2793,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 `test/admin.test.ts` 涵蓋下面三種情形：AI 的請求兩個標頭都沒帶時接受，帶了指向別的網站的標頭時拒絕；維護者的請求兩個標頭都沒帶時拒絕。
 
-**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
+**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，要截圖、提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
 
 ### 處理狀態存在哪裡
 

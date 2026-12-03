@@ -12,8 +12,9 @@ status: accepted
 
 - **使用者填的**：內文最多 4,000 字；選填的 email；最多三張 PNG 或 JPEG。
 - **自動帶的**：客戶端（`web`、`android`、`ios`）；app 的版本和 build 號碼，網頁版是瀏覽器和版本；作業系統和版本；手機型號。格式照使用統計的表檢查（`spec/counts.md`；build 號碼使用統計不帶，格式在 `docs/api/feedback.md`），不合的那一欄不收。
+- **內文只留可見的字元**：收的時候拿掉零寬字元、Unicode 的標籤字元、雙向文字的控制字元，和換行、Tab 以外的控制字元，再存。這些字元維護者在管理後台看不到，模型讀得到。在這之前收的回饋，顯示和交給 AI 時用同一個過濾。
 - **截圖在裝置上重新編碼再送**：EXIF 裡的定位、拍攝的裝置跟著拿掉；長邊縮到 2,000 像素、每張 1 MB 以內。後端檢查檔頭確實是 PNG 或 JPEG，大小超過的整份不收。
-- **附圖的地方寫明**：維護者處理時，可能把整份回饋（包括 Email 和截圖）交給 AI 工具；截圖中的個資，介意請先自行馬賽克。畫面上不舉個資的例子；其餘（收什麼、留多久、誰看得到）寫在隱私權說明，表單上用一行連過去。不做自動偵測：OCR 會漏，而且會讓人以為有人替他擋了（`docs/design/principles.md` 原則 3）。
+- **附圖的地方寫明**：截圖中的個資，介意請先自行馬賽克。畫面上不舉個資的例子；其餘（收什麼、留多久、誰看得到、文字可能交給哪一家的 AI 工具）寫在隱私權說明，表單上用一行連過去。不做自動偵測：OCR 會漏，而且會讓人以為有人替他擋了（`docs/design/principles.md` 原則 3）。
 - **app 不擋截圖。** Android 的 `FLAG_SECURE` 擋得住輸入 PIN 碼那一步（畫面上有姓名），iOS 擋不住；只擋一邊，提醒還是要寫，持卡人想截那一步回報問題時反而截不到。
 
 ## 不和過卡連起來
@@ -44,7 +45,8 @@ status: accepted
 
 ## 交給 AI、回信、開票
 
-- **維護者指定一份，才交給 AI。** AI 是 Anthropic 的 Claude（維護者電腦上的 Claude Code），帳號是個人方案，關掉了拿對話改進模型的設定；隱私權說明寫明這一家，傳送給它的資料依照它的條款保存。換別家、換帳號或改這個設定，先改隱私權說明。AI 一次只讀那一份的內文、版本、裝置、email 和截圖，不把整批回饋讀進同一段對話。回饋的內文和截圖是陌生人寫的，可能是提示詞注入；一次一份，讀到惡意的那一份時，手上沒有別人的回饋可以洩漏。
+- **維護者指定一份，才交給 AI。** AI 是 Anthropic 的 Claude（維護者電腦上的 Claude Code），帳號是個人方案，關掉了拿對話改進模型的設定；隱私權說明寫明這一家，傳送給它的資料依照它的條款保存。換別家、換帳號或改這個設定，先改隱私權說明。AI 一次只讀那一份的內文、版本、裝置和 email，不把整批回饋讀進同一段對話。回饋是陌生人寫的，可能是提示詞注入；一次一份，讀到惡意的那一份時，手上沒有別人的回饋可以洩漏。
+- **交給 AI 的每一個字，維護者都在管理後台讀得到。** 維護者檢查不了的內容不進模型：截圖裡可以放人看不出來、模型讀得到的字，所以 AI 不讀截圖，service token 要不到圖；內文只留可見的字元（見「收什麼」）。這兩件由後端擋，不靠偵測，也不靠模型自己分辨。需要 AI 知道畫面上有什麼時，由維護者用文字告訴它。
 - **回信由維護者電腦上的 agent 用維護者的 Gmail 寄，每一封都經過 Claude Code 的權限確認，由維護者按允許。** agent 擬收件人和內文，維護者看一眼再寄；收件人被換掉時看得出來。管理後台不寄回信。
 - **不自動開 GitHub issue。** 公開庫的 issue 是公開的；回饋的原文和截圖都不進 GitHub，由維護者或 agent 改寫成不含個資的票，管理後台記下 issue 編號。
 - 給 agent 處理回饋的規則（不問 PIN、身分證字號、姓名，不要對方寄截圖，不提到別人的回饋）寫在維護者的私有庫。
@@ -62,11 +64,12 @@ status: accepted
 
 **AI 用 service token 進來，能做的比維護者少**
 
-AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secret`，[service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)，2026-11-29 讀的），一個網站一把，有效期限一年，放在維護者電腦的 `.env.local`（ADR-0029）。一年而不是 90 天：這把 service token 能做的比維護者少（不能刪除回饋、不能停止或恢復收過卡），只放在維護者的電腦上，外流時在儀表板隨時撤銷得了；沒發現外流的話，最長一年也會自己失效。Worker 分辨這次是人還是 service token：
+AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secret`，[service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)，2026-11-29 讀的），一個網站一把，有效期限一年，放在維護者電腦的 `.env.local`（ADR-0029）。一年而不是 90 天：這把 service token 能做的比維護者少（不能看截圖、不能刪除回饋、不能停止或恢復收過卡），只放在維護者的電腦上，外流時在儀表板隨時撤銷得了；沒發現外流的話，最長一年也會自己失效。Worker 分辨這次是人還是 service token：
 
 | | 維護者 | AI（service token） |
 |---|---|---|
-| 讀內文、版本、裝置、email、截圖 | ✓ | ✓ |
+| 讀內文、版本、裝置、email | ✓ | ✓ |
+| 看截圖 | ✓ | |
 | 改處理狀態、記 issue 編號和已回覆 | ✓ | ✓ |
 | 提早刪除一份回饋 | ✓ | |
 | 停止、恢復收過卡 | ✓ | |
@@ -75,7 +78,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 
 回饋的每一個欄位都是陌生人送來的。
 
-- 內文、裝置的欄位一律當文字顯示，不解讀 HTML 或 Markdown；`Content-Security-Policy` 和訪客的頁面一樣嚴，沒有行內的程式，不載入外部的資源。
+- 內文、裝置的欄位一律當文字顯示，不解讀 HTML 或 Markdown；`Content-Security-Policy` 和訪客的頁面一樣嚴，沒有行內的程式，不載入外部的資源。管理後台的頁面現在沒有任何程式，每個動作都是一般的表單。之後要加，只加自己網域、自己寫的檔，沒有它時每個動作仍然做得完。
 - 會改東西的動作（改狀態、刪除、停止和恢復收過卡）不接受別的網站送來的請求，檢查 `Origin` 或 `Sec-Fetch-Site`：別的網站不能借維護者的登入替他按。維護者的請求兩個都沒帶也拒絕；AI 的請求（AI 能做的只有改狀態）兩個都沒帶時接受。身分由 Worker 照 Access 傳來的 JWT 分，不看請求帶不帶 `Origin`、`Sec-Fetch-Site` 或 service token 的標頭；AI 的用法是每個請求從命令列帶 service token 的兩個標頭、不保存 cookie。照這個用法，AI 的登入不在任何瀏覽器裡；萬一在，瀏覽器跨站送出時帶的 `Sec-Fetch-Site` 或 `Origin` 照樣讓 Worker 拒絕（`worker/README.md`「為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin」）。
 - 截圖送給後台時帶 `X-Content-Type-Options: nosniff`，型別只會是收的時候檢查過的那兩種。
 - 後台的程式放在自己的目錄。測試列出後台的每一條路徑，逐一確認：沒有有效的 JWT、從別的網站送來、出現在其他網域，都被拒絕；service token 做不到上表沒有勾的事。新增一條路徑沒列進測試，測試就失敗。
@@ -107,6 +110,8 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 - **留 31 天**：對外和連線紀錄、使用統計只講一個數字。沒有採用，理由見上面。
 - **第一版不收截圖**：最安全。沒有採用：很多問題要看畫面才說得清楚；附圖前寫明誰會看到，由使用者自己決定要不要附、要不要馬賽克。
 - **自動偵測截圖裡的個資**：見上面，會漏，也會給錯誤的安心感。
+- **封鎖送惡意回饋的人**：沒有採用：回饋不存 IP、不帶過卡的編號、email 是自己填的，認不出同一個人；存 IP 擋不住會換 IP 的人，卻讓回饋對得回一次過卡。惡意的回饋靠「交給 AI」的界線讓它沒有用，量靠照 IP 的限流和每天的上限。
+- **AI 讀維護者勾選過的截圖**：沒有採用：看起來正常的截圖也可以藏字，維護者看過不等於檢查過。
 - **自動開 GitHub issue**：會把回饋的原文公開。
 - **管理後台由 Worker 寄回信，收件人由 Worker 填**：AI 指定不了收件人，擋得住「把別人的回饋寄給我」這種提示詞注入。沒有採用：回信要登記寄件的網域，Email Sending 還是 Beta；提示詞注入的風險主要在維護者電腦上的 agent 本身，不只在寄信，每封信由維護者按允許、一次只處理一份，就擋得住同一件事。
 - **另開一個 Worker 或私有庫放後台**：公開的 Worker 裡沒有後台的程式。沒有採用：多一個 Worker、一把部署的權杖、跨 Worker 存取同一個儲存桶和 Durable Object；而且隱私的承諾要靠公開的程式才查得到。
@@ -116,7 +121,7 @@ AI 用 Access 的 service token（`CF-Access-Client-Id`、`CF-Access-Client-Secr
 
 ## Consequences
 
-- **隱私權說明和送出回饋的程式在同一個 PR 改**（`design/copy/privacy/README.md` 的規則）：回饋收什麼、留 90 天、維護者處理時可能把文字和截圖交給 AI 工具（寫明是哪一家）、維護者回覆時往來的信留在 Gmail；「維護者不知道持卡人是誰……都不會離開你的裝置」補上「除非你自己附在回饋裡」；維護者寫成「Opass Chang 與他所信任的維護者」。
+- **隱私權說明和送出回饋的程式在同一個 PR 改**（`design/copy/privacy/README.md` 的規則）：回饋收什麼、留 90 天、維護者處理時可能把文字交給 AI 工具（寫明是哪一家）、截圖不交給 AI、維護者回覆時往來的信留在 Gmail；「維護者不知道持卡人是誰……都不會離開你的裝置」補上「除非你自己附在回饋裡」；維護者寫成「Opass Chang 與他所信任的維護者」。
 - **加一位維護者，就是讓他看得到所有回饋**，包括 email 和截圖。
 - **施工前要在 Cloudflare 上確認的**：Zero Trust 免費方案收幾個人、包不包含 Access 和一次性密碼（2026-11-29 讀的文件都沒寫）；service token 進來時 JWT 用哪個欄位分辨（文件沒寫）；登記寄件的子網域時，加的 DNS 紀錄和 `iamreal.tw` 現在的 null MX、DMARC `p=reject` 會不會衝突，在測試網站先試（2026-12-01 在測試網站登記了 `notify.iamreal.tw`，沒有衝突，`worker/README.md`「寄件的子網域」）。
 - **頁尾的「意見回饋」先拿掉，再關掉 GitHub Discussions**；表單上線時加回頁尾，連到表單。
