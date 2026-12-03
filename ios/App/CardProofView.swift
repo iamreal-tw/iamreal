@@ -152,10 +152,7 @@ struct ScreenView: View {
                     self.block(block, first: index == 0)
                 }
                 if let expired = screen.faces?.expired {
-                    Text(expired).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 28)
+                    StopBox(lines: [expired]).padding(.top, 28)
                 }
                 buttonRows
                 if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
@@ -197,7 +194,9 @@ struct ScreenView: View {
             .frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
-                if let above = faces.above {
+                if let above = faces.above, faces.aboveStops {
+                    StopBox(lines: [above])
+                } else if let above = faces.above {
                     Text(above).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.ink.color)
                         .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
                         .fixedSize(horizontal: false, vertical: true)

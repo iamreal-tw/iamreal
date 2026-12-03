@@ -161,7 +161,10 @@ internal fun FacesPage(m: Model, app: Copy, outside: Outside, top: @Composable (
         }
         // Too many people now: the card proof did not start, and the button stays to be pressed again (card-proof.md, step 1).
         if (m.startTurnedAway) Problem(m.copy.say("before.busy"))
-        v.above?.let { Small(it, Modifier.testTag("faces-above"), colour = Colours.text) }
+        v.above?.let {
+            val tag = Modifier.testTag("faces-above")
+            if (v.aboveStops) Problem(it, tag) else Small(it, tag, colour = Colours.text)
+        }
         v.aboveRequest?.let { Small(it) }
         Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
     }

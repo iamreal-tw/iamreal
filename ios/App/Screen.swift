@@ -257,6 +257,8 @@ struct FacePicker: Equatable {
     var tiles: [FaceTile]
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
+    /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.
+    var aboveStops = false
     /// 你的島民證明, above 下一步: the permit was not taken, choosing again takes a card proof (faces.expired).
     var expired: String?
     /// 你的島民證明, above its title: what the server recorded is not what step 5 said, or cannot be read.

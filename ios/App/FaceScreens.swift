@@ -96,6 +96,7 @@ extension Screens {
             use = Button(label: copy("faces.use"), action: .useFace, enabled: !state.choosing)
         } else {
             let full = state.today.map { $0.proofs >= $0.limit } ?? false
+            picker.aboveStops = full
             picker.above = full
                 ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)])
                 : copy("app_faces.confirm_first")
