@@ -33,12 +33,10 @@ class ConfirmViewTest {
     private val cannotDelete = copy.say("confirm.cannot_delete")
     private val stays = copy.say("confirm.stays", "cannot_delete" to cannotDelete)
     private val private = copy.say("confirm.private")
-    private val holder = copy.say("confirm.holder")
-    private val kept = listOf(stays to cannotDelete, private to null, holder to null)
+    private val kept = listOf(stays to cannotDelete, private to null)
     private val withdrawn = listOf(
         copy.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete) to cannotDelete,
         private to null,
-        copy.say("confirm.holder_withdraw") to null,
     )
 
     private fun sentence(account: String) = copy.say("confirm.sentence", "platform" to "Threads", "account" to account)
@@ -54,7 +52,7 @@ class ConfirmViewTest {
     }
 
     @Test
-    fun `a first account, the sentence printed as it is, the three points and 取得島民證明`() {
+    fun `a first account, the sentence printed as it is, the two points and 取得島民證明`() {
         val view = messages.confirmView(list(row("threads", "first", "alice")), one)
         assertEquals(copy.say("confirm.intro_sentence"), view.intro)
         assertEquals(sentence("@alice"), view.printed!!.sentence)
@@ -107,7 +105,7 @@ class ConfirmViewTest {
     }
 
     @Test
-    fun `the account withdrawn, the record printed, the three points of a withdrawal and the button that names it`() {
+    fun `the account withdrawn, the record printed, the two points of a withdrawal and the button that names it`() {
         val view = messages.confirmView(list(row("threads", "withdraw", "alice", current = "alice")), one)
         assertEquals(copy.say("confirm.intro_withdraw_all"), view.intro)
         assertEquals(copy.say("confirm.withdrawn", "platform" to "Threads", "account" to "@alice"), view.printed!!.sentence)

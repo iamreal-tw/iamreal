@@ -196,7 +196,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(CardProofModel.moica.absoluteString, "https://moica.nat.gov.tw/rac.html")
     }
 
-    /// Step 3 says two things under the field; who holds the card and the PIN is step 5's to say.
+    /// Step 3 says two things under the field; what who holds the card and the PIN can look up is in the FAQ (ADR-0004).
     func testStepThreeSaysTwoThingsUnderTheField() {
         XCTAssertEqual(Array(screens.pin(name: "王小明", state: .waiting(nil)).texts.suffix(4)), [
             "這一步只是查這張卡片現在對應哪個 Threads 帳號。",
@@ -247,9 +247,9 @@ final class ScreensTests: XCTestCase {
             "你的 Threads 帳號",
             "這張卡片現在對應：",
             "@alice",
-            "上次用自然人憑證確認：12 天前",
+            "上次用自然人憑證簽署：12 天前",
             "更新島民證明",
-            "帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
             "拿掉 @alice",
             "取消",
@@ -257,20 +257,20 @@ final class ScreensTests: XCTestCase {
         // One main button; the other two are links under it.
         XCTAssertEqual(Array(screen.blocks.suffix(4)), [
             .button(Button(label: "更新島民證明", action: .refresh), main: true),
-            .small("帳號不變，把島民證明上的日期更新成今天。"),
+            .small("帳號不變，把島民證明上的簽署日期更新成今天。"),
             .action(Button(label: "改成別的帳號", action: .toSwitch)),
             .action(Button(label: "拿掉 @alice", action: .withdraw)),
         ])
         XCTAssertEqual(screen.buttons, [])
         XCTAssertFalse(screen.blocks.contains { if case .account = $0 { return true } else { return false } }, "nothing to type")
         // The same day: "today", not "0 days ago".
-        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證確認：今天"))
+        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證簽署：今天"))
     }
 
     /// 拿掉 @alice of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
     func testStepFourFromWithdrawingInTheSettings() {
         let screen = screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil)
-        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證確認：12 天前", "拿掉 @alice", "取消"])
+        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "拿掉 @alice", "取消"])
         XCTAssertTrue(screen.texts.filter { $0 == "拿掉 @alice" }.count == 1)
         document.check(screen)
     }
@@ -307,7 +307,7 @@ final class ScreensTests: XCTestCase {
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再用自然人憑證確認。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -327,8 +327,8 @@ final class ScreensTests: XCTestCase {
                 "你的 Threads 帳號",
                 "這張卡片現在對應：",
                 "@alice",
-                "上次用自然人憑證確認：今天",
-                "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。",
+                "上次用自然人憑證簽署：今天",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。",
                 "打開你的島民證明看看。",
                 "重新放上連結", "回到開頭",
             ])
@@ -403,9 +403,9 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在對應：",
             "test-example", "alice-b", "這一頁還不認得這個平台。這個帳號會原樣保留，在這裡不能修改。",
             "Threads", "@alice",
-            "上次用自然人憑證確認：12 天前",
+            "上次用自然人憑證簽署：12 天前",
             "更新島民證明",
-            "帳號不變，把島民證明上的日期更新成今天。",
+            "帳號不變，把島民證明上的簽署日期更新成今天。",
             "修改帳號清單",
             "取消",
         ])
@@ -426,11 +426,10 @@ final class ScreensTests: XCTestCase {
 
     // Step 5 ---------------------------------------------------------------------
 
-    /// The three points of step 5 with an account on the list; "公開之後無法刪除" in bold.
+    /// The two points of step 5 with an account on the list; "公開之後無法刪除" in bold.
     private let points = Block.points([
         "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-        "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-        "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+        "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
     ], bold: "公開之後無法刪除")
 
     /// With one platform, the sentence the record makes public is printed as
@@ -454,7 +453,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.blocks, [
             .title("確認"),
             .text("按下後，會公開這一句："),
-            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，日期更新成今天"]),
+            .printed("有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭", "帳號不變，簽署日期更新成今天"]),
             points,
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "更新島民證明"])
@@ -463,7 +462,7 @@ final class ScreensTests: XCTestCase {
         let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
         let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], today: "2026-11-16"))
         XCTAssertEqual(back.buttons.map(\.label), ["上一步", "取得島民證明"])
-        XCTAssertFalse(back.texts.contains("帳號不變，日期更新成今天"))
+        XCTAssertFalse(back.texts.contains("帳號不變，簽署日期更新成今天"))
     }
 
     /// A switch: the new account's sentence, and above the points what anyone
@@ -493,8 +492,7 @@ final class ScreensTests: XCTestCase {
             .printed("拿掉 Threads 的 @alice", notes: ["2026-11-16・島民編號 7K2Q9FM4XD 開頭"]),
             .points([
                 "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
-                "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-                "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+                "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             ], bold: "公開之後無法刪除"),
         ])
         XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "拿掉 @alice"])
@@ -527,8 +525,7 @@ final class ScreensTests: XCTestCase {
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
             "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-            "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-            "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+            "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
             "上一步", "送出這份帳號清單",
             "取消",
         ])
@@ -539,7 +536,7 @@ final class ScreensTests: XCTestCase {
             accounts: [], rows: [row("test-example", false, "withdraw", "alice-b", "alice-b"), row("threads", true, "withdraw", "alice", "alice")], today: "2026-11-16"))
         XCTAssertEqual(empty.texts.first(where: { $0.hasPrefix("按下後") }), "按下後，這張島民證明不再寫著任何帳號：")
         XCTAssertFalse(empty.texts.contains("拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。"))
-        XCTAssertTrue(empty.texts.contains("拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。"))
+        XCTAssertTrue(empty.texts.contains("公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。"))
         XCTAssertEqual(empty.buttons.last?.label, "拿掉所有帳號")
     }
 

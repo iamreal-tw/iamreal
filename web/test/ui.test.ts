@@ -119,9 +119,9 @@ describe("stops", () => {
     [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, 4],
     // The record rules, when the card's state changed after it was asked.
     // The server's limit of a day, from the card's state (`card-state`'s `daily_limit`): 3 on both sites now.
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再用自然人憑證確認。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再取得或更新島民證明。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。", 4],
     // Without the card's state there is no number to say: the code alone.
     [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
     [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再改成別的帳號，整份清單都沒有公開。請再讀一次卡片。", 4],
@@ -134,9 +134,9 @@ describe("stops", () => {
     [{ code: "state" }, "[state]", null],
     [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
     [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再用自然人憑證確認。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再用自然人憑證確認。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再取得或更新島民證明。", null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。", null],
     // A switch the row says cannot be made: no sentence in the copy for typing one anyway.
     [{ code: "blocked", reason: "switch_limit", platform: "threads" }, "這一列不能改成別的帳號。請填回原本的帳號，或清空。", null],
   ];
@@ -348,14 +348,14 @@ describe("your accounts (step 4)", () => {
       v.current.map((c) => [c.name, c.account, c.raw, c.line === null ? null : t(c.line)]),
       [[null, "@alice", false, null]],
     );
-    assert.equal(text(v.last), "上次用自然人憑證確認：12 天前");
-    assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的日期更新成今天。");
+    assert.equal(text(v.last), "上次用自然人憑證簽署：12 天前");
+    assert.equal(t(v.refreshNote), "帳號不變，把島民證明上的簽署日期更新成今天。");
     assert.equal(v.switchAccount, true);
     assert.equal(t(v.withdraw!), "拿掉 @alice");
     assert.equal(v.editList, false);
     assert.equal(v.dailyLimit, null);
     // The last card proof today: 今天, not 0 天前.
-    assert.equal(text(declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY }))).last), "上次用自然人憑證確認：今天");
+    assert.equal(text(declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY }))).last), "上次用自然人憑證簽署：今天");
   });
 
   test("more than one platform, declared: the accounts by platform, 修改帳號清單 in place of switching and withdrawing", () => {
@@ -447,22 +447,22 @@ describe("your accounts (step 4)", () => {
 
   test("3 records today: the accounts as they are, no action, the sentence in place of the buttons", () => {
     const v = declaredOf(accountsView(status([slot(EXAMPLE, { current: "a-b", lastDeclared: "a-b" }), declared("alice")], { lastCardProof: TODAY, dailyLimit: true })));
-    assert.equal(text(v.last), "上次用自然人憑證確認：今天");
+    assert.equal(text(v.last), "上次用自然人憑證簽署：今天");
     assert.deepEqual(v.current.map((c) => [c.name, c.account]), [["test-example", "a-b"], ["Threads", "@alice"]]);
     assert.deepEqual([v.switchAccount, v.withdraw, v.editList], [false, null, false]);
-    assert.equal(t(v.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。");
+    assert.equal(t(v.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。");
     // One platform: the title names it.
     assert.equal(t(accountsView(status([declared("alice")], { lastCardProof: TODAY, dailyLimit: true })).title), "你的 Threads 帳號");
     // Everything withdrawn, 3 records today: the rows as they are, nothing to type in.
     const none = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob" })], { lastCardProof: TODAY, dailyLimit: true })));
     assert.ok(none.rows.every((r) => !r.editable && !r.preview && r.lines.length === 0));
     assert.deepEqual(none.notes, []);
-    assert.equal(t(none.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。");
+    assert.equal(t(none.dailyLimit!), "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。");
   });
 
   test("the number in the sentence is the server's limit of a day, not 3", () => {
     for (const n of [1, 3, 20]) {
-      const want = `這張卡片今天已經到了一天 ${n} 次的上限，明天才能再用自然人憑證確認。`;
+      const want = `這張卡片今天已經到了一天 ${n} 次的上限，明天才能再取得或更新島民證明。`;
       const declaredView = declaredOf(accountsView(status([declared("alice")], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
       assert.equal(t(declaredView.dailyLimit!), want, `declared, ${n}`);
       const fillView = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob" })], { lastCardProof: TODAY, dailyLimit: true, recordsPerDay: n })));
@@ -527,16 +527,14 @@ describe("confirm (step 5)", () => {
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
     "公開之後無法刪除。之後改了帳號或拿掉，這次的紀錄也會留著，任何人都看得到。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能像你一樣改帳號或拿掉。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
   ];
   const POINTS_WITHDRAW = [
     "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張卡片。",
-    "拿到這張卡片和 PIN 碼的人，查得出這張島民證明，也能再填上帳號。",
+    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
   ];
 
-  test("one platform, a first account: the sentence the card's page will show, as it is; the three points; 取得島民證明", () => {
+  test("one platform, a first account: the sentence the card's page will show, as it is; the two points; 取得島民證明", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })], { firstRecord: true }), "Threads");
     assert.equal(v.intro, "按下後，會公開這一句：");
     assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
@@ -558,7 +556,7 @@ describe("confirm (step 5)", () => {
     assert.equal(w.points[0]!.values.cannot_delete, "公開之後無法刪除");
   });
 
-  test("one platform, the account unchanged: 帳號不變，日期更新成今天 under the sentence; 更新島民證明", () => {
+  test("one platform, the account unchanged: 帳號不變，簽署日期更新成今天 under the sentence; 更新島民證明", () => {
     const v = cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" })]), "Threads");
     assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
     assert.equal(v.printed!.unchanged, true);
@@ -877,7 +875,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
 
 describe("choosing a face after the submission (card-proof.md, your island proof and the faces)", () => {
   test("the permit is over, or there was none: faces.expired", () => {
-    assert.deepEqual(facesExpired(), { template: "要換卡面，請再用自然人憑證確認一次。", values: {} });
+    assert.deepEqual(facesExpired(), { template: "要換卡面，請再用自然人憑證簽署一次。", values: {} });
   });
 
   test("another failure: the code alone, with the request ID when there is one", () => {

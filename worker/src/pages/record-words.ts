@@ -17,7 +17,7 @@ import { Html, html } from "./html.ts";
 export function recordWords(row: HistoryRow): Html {
   const { kind, before, after } = row;
   if (kind === "first" && after !== null) return html`表示 @${after} 是台灣人`;
-  if (kind === "refresh" && !row.afterWithdrawal) return html`用自然人憑證再次確認，帳號沒有改`;
+  if (kind === "refresh" && !row.afterWithdrawal) return html`用自然人憑證再次簽署，帳號沒有改`;
   if (kind === "refresh" && row.afterWithdrawal && after !== null) return html`再次表示 @${after} 是台灣人`;
   if (kind === "switch" && before !== null && after !== null) return html`從 @${before} 改成 @${after}`;
   if (kind === "withdraw" && before !== null) return html`拿掉 @${before}`;
@@ -31,7 +31,7 @@ export function recordWords(row: HistoryRow): Html {
 export function listWords(row: HistoryRow): string {
   const { kind } = row;
   if (kind === "first") return "取得島民證明";
-  if (kind === "refresh") return row.afterWithdrawal ? "再次表示之前拿掉的帳號是台灣人" : "用自然人憑證再次確認，帳號沒有改";
+  if (kind === "refresh") return row.afterWithdrawal ? "再次表示之前拿掉的帳號是台灣人" : "用自然人憑證再次簽署，帳號沒有改";
   if (kind === "switch") return "改成別的帳號";
   if (kind === "withdraw") return "拿掉帳號";
   throw new Error("pages: no words for a row of the list");

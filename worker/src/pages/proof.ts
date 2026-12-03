@@ -52,14 +52,15 @@ export function embed(account: string): Html {
 }
 
 /**
- * 個人檔案 as a link to the profile of a Threads account, in the heading
- * above its embedded profile on the page of a card and of an account: the
- * way to the profile that does not depend on the embed (proof-page.md,
- * section 2; account-page.md). The account must be a Threads username
+ * The small line under the embedded profile on the page of a card and of an
+ * account, with a link to the profile on Threads: the way to the profile
+ * that does not depend on the embed (proof-page.md, section 2;
+ * account-page.md). Always there: the page cannot tell whether the frame
+ * shows the profile. The account must be a Threads username
  * already checked; it is escaped all the same.
  */
-export function profileLink(account: string): Html {
-  return html`<a href="https://www.threads.com/@${account}">個人檔案</a>`;
+export function profileLine(account: string): Html {
+  return html`<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@${account}">到 Threads 上看</a></p>`;
 }
 
 /** How long ago a date was, as the pages write it: 今天 or N 天前, in whole days. A date after today (the clock stepped back) is written as today. */
@@ -89,7 +90,7 @@ const overThreeMonths = (card: PageCard, today: number): boolean => today - card
  */
 function staleLine(card: PageCard, today: number): Html {
   const days = today - card.lastCardProof;
-  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
+  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證簽署是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
 /** The two facts checked on the day of the last card proof, each after a check mark (proof-page.md, section 3). */
@@ -109,7 +110,7 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
-<p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
+<p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
     giving
       ? html`
 <p class="checked">那一天檢查過：</p>
@@ -125,7 +126,7 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
-<p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>` : new Html("")}
+<p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}
 </section>`;
 }
 
@@ -190,10 +191,11 @@ ${lastCardProofAndRecord(card, today)}
 ${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
 </section>
 ${what}<section class="owner">
-<h2 class="ask">@${account} 的${profileLink(account)}上，有沒有這個連結？</h2>
+<h2 class="ask">@${account} 的個人檔案上，有沒有這個連結？</h2>
 <p class="backlink">${site.host}/p/${shortId}</p>
 ${embed(account)}
 <p class="unless">如果沒有這個連結，代表 @${account} 沒有承認這張證明。</p>
+${profileLine(account)}
 </section>
 ${lastCardProofAndRecord(card, today)}
 </div>`;

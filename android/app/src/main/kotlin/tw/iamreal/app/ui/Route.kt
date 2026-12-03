@@ -32,7 +32,7 @@ internal sealed interface Purpose {
     /** 拿掉 @alice of the settings. */
     data object Withdraw : Purpose
 
-    /** 用自然人憑證確認後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. */
+    /** 用自然人憑證簽署後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. */
     data class Face(val code: String) : Purpose
 }
 

@@ -482,17 +482,21 @@ h2 {
 
 /* The profile on Threads. A fixed height that holds three lines of bio and
    two links; more than that scrolls inside the frame, rather than cut a
-   link off. The embed's page is white below its own card, so the frame
-   is drawn as one white box around all of it. */
+   link off. Threads draws its own card with its own frame at the top, also
+   when it has no profile to show, and its page is white below: no frame of
+   this page's around it. The card is as wide as the frame here, but for the
+   scroll bar Threads' page always keeps a place for (overflow-y: scroll),
+   seen where scroll bars take up room. The soft grey is only seen while
+   nothing has come from Threads. */
 iframe.threads-profile {
   display: block;
   width: 100%;
   max-width: 558px;
   height: 360px;
   margin: 0 0 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--radius-panel);
-  background: var(--bg);
+  background: var(--soft);
 }
 
 /* A main button (design/DESIGN.md, 元件): raspberry red, white words, square corners, --button-height high. */
@@ -3676,7 +3680,6 @@ body.hang .profile .link-icon {
   transform: rotate(-45deg);
 }
 
-body.check .profile .tag,
 body.hang .profile .tag,
 body.home .profile .tag {
   grid-column: 1 / -1;
@@ -3930,6 +3933,12 @@ body.proof .owner .unless {
   margin: 0;
   max-width: var(--measure);
   text-wrap: pretty;
+}
+
+/* The small line under the embedded profile, with the link to the profile on Threads (proof-page.md, section 2; account-page.md). */
+body.proof .owner .to-profile,
+body.account .owner .to-profile {
+  margin: 8px 0 0;
 }
 
 /* The two facts checked on the day of the last card proof (proof-page.md, section 3; design/DESIGN.md, 記號): each

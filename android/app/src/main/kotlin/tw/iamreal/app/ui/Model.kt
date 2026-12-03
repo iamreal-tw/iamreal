@@ -1172,7 +1172,7 @@ internal class Model(
 
     /**
      * The button of the page of faces: with a permit, the face picked chosen (用這一張), and back to 你的島民證明; without one,
-     * the card proof that gives one, the face chosen right after it (用自然人憑證確認後換上).
+     * the card proof that gives one, the face chosen right after it (用自然人憑證簽署後換上).
      */
     fun useFace() {
         val c = faceChoice ?: return

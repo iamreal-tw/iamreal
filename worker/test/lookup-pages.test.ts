@@ -42,9 +42,8 @@ async function exampleCards(withB: boolean): Promise<void> {
 function wantEmbed(page: string, username: string): void {
   const want = `<iframe class="threads-profile" src="https://www.threads.com/@${username}/embed/" title="Threads 個人檔案：@${username}" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>`;
   assert.equal(page.split("<iframe").length - 1, 1, "one frame");
-  // Right under the heading, whose 個人檔案 is the way to the profile on Threads; no sentence after it (account-page.md).
-  assert.ok(page.includes(`<a href="https://www.threads.com/@${username}">個人檔案</a>`), "個人檔案 links to the profile on Threads");
-  assert.ok(page.includes(`</h2>\n${want}\n</section>`), `the frame is ${want}, right under the heading, with nothing after it`);
+  // Right under the heading; after it only the small line whose link is the way to the profile on Threads (account-page.md).
+  assert.ok(page.includes(`</h2>\n${want}\n<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@${username}">到 Threads 上看</a></p>\n</section>`), `the frame is ${want}, right under the heading, with the line to the profile after it`);
 }
 
 /** account-page.md section 3's line of no card. */

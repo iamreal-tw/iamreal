@@ -292,7 +292,7 @@ try {
   // record's heading, the one record of the first card proof and the advice after it; section 4's small link to /check.
   const record = section("3. ");
   const checked = record.filter((l) => l.startsWith("那一天") || l.startsWith("☑")).map((l) => l.replace(/^☑ /, ""));
-  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次用自然人憑證確認：今天（${today}）`, ...checked, record.find((l) => l.startsWith("這張島民證明的紀錄"))!, `${today}　表示 @alice 是台灣人`, record.at(-1)!, "完整的檢查方法"]) {
+  for (const line of [section("2. ")[0]!, `iamreal.tw/p/${short}`, `上次用自然人憑證簽署：今天（${today}）`, ...checked, record.find((l) => l.startsWith("這張島民證明的紀錄"))!, `${today}　表示 @alice 是台灣人`, record.at(-1)!, "完整的檢查方法"]) {
     check(card.includes(squash(line)), `the page of the card says "${line}"`);
   }
   // The mark of a test log (design/copy/test-site.md), with the date of the Worker's setting in place of the example's.
@@ -302,7 +302,7 @@ try {
 
   await visitor.goto(`${ORIGIN}/`);
   const home = squash(await visitor.text("body"));
-  check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證確認過")) && home.includes(squash("現在有 1 張島民證明。")), "the home page counts the card (design/copy/home.md, 現在有幾張 and 結尾)");
+  check(home.includes(squash("現在有 1 張島民證明")) && home.includes(squash("其中 1 張在過去三個月內用自然人憑證簽署過")) && home.includes(squash("現在有 1 張島民證明。")), "the home page counts the card (design/copy/home.md, 現在有幾張 and 結尾)");
   await shot(visitor, "home-desktop.png", 1100);
   await shot(visitor, "home-phone.png", 390);
   check(await visitor.eval<boolean>("document.cookie === ''"), "the pages set no cookie");
