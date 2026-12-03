@@ -4,8 +4,8 @@
 // lay over a drawing, all 2022 by 1276 pixels, the card at 600 dpi. The
 // mark and the words are where the link preview draws them
 // (src/pages/card-image.ts, layCardWords), in the same outlines; the
-// gradient behind the words and the reversed mark of a face with white
-// words are #687's (定了的, 13 and 14). Run it by hand after the card's
+// gradient behind white words and the reversed mark of a face with white
+// words are #687's (定了的, 13 and 14); ink words have no gradient (#881). Run it by hand after the card's
 // layout changes:
 //
 //   node --experimental-strip-types scripts/face-template.ts
@@ -18,7 +18,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
 import { SMALL_PART } from "../src/face-list.ts";
-import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
+import { CARD_VIEW, type CardWords, SHADE } from "../src/pages/proof-card.ts";
 import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
 import { type PsdGroup, type PsdLayer, psd } from "./psd.ts";
 
@@ -42,29 +42,28 @@ export const CHECKED_ON = parseDay("2026-12-01")!;
 
 type Ink = "ink" | "white";
 
-/** Each colour of words: the words' colour, the mark's, and the gradient behind them (#687, 定了的, 13 and 14). */
-const INKS: Record<Ink, { words: Colour; mark: MarkColours; gradient: { colour: Colour; radial: readonly [number, number]; top: number } }> = {
+/** Each colour of words: the words' colour and the mark's (#687, 定了的, 14). */
+const INKS: Record<Ink, { words: Colour; mark: MarkColours }> = {
   ink: {
     words: colour(TOKENS["--ink"]),
     mark: { card: colour(TOKENS["--you"]), chip: colour(TOKENS["--bg"]), island: colour(TOKENS["--ink"]), around: colour(TOKENS["--bg"]) },
-    gradient: { colour: [255, 255, 255], radial: [0.9, 0.66], top: 0.62 },
   },
   white: {
     words: colour(TOKENS["--bg"]),
     mark: { card: colour(REVERSED_MARK.card), chip: colour(REVERSED_MARK.chip), island: colour(REVERSED_MARK.island), around: colour(REVERSED_MARK.around) },
-    gradient: { colour: [12, 10, 28], radial: [0.86, 0.62], top: 0.55 },
   },
 };
 
 /**
- * The gradient behind the words, as CSS draws it on a card W by H:
+ * The gradient behind white words (proof-card.ts, SHADE; ink words have
+ * none), as CSS draws it on a card W by H:
  * radial-gradient(130% 105% at 0% 100%, a, b 40%, transparent 74%) over
  * linear-gradient(180deg, c, transparent 30%), all one colour.
  */
 export const GRADIENT = { radius: [1.3, 1.05], radialStops: [0, 0.4, 0.74], topStop: 0.3 } as const;
 
-function gradientOpacity(ink: Ink): (x: number, y: number) => number {
-  const { radial, top } = INKS[ink].gradient;
+function gradientOpacity(): (x: number, y: number) => number {
+  const { low: radial, top } = SHADE;
   const [rx, ry] = [GRADIENT.radius[0] * WIDTH, GRADIENT.radius[1] * HEIGHT];
   const [, mid, end] = GRADIENT.radialStops;
   return (x, y) => {
@@ -103,10 +102,7 @@ const drawWords =
     for (const shape of markShapes(mark.x, mark.y, mark.size, INKS[ink].mark)) layer.fill(shape.outlines, shape.colour);
     for (const line of lines) layer.fill(lineOutlines(line), INKS[ink].words);
   };
-const drawGradient =
-  (ink: Ink): Draw =>
-  (layer) =>
-    layer.paint(INKS[ink].gradient.colour, gradientOpacity(ink));
+const drawGradient: Draw = (layer) => layer.paint(colour(SHADE.colour), gradientOpacity());
 const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
 const drawSmall: Draw = (layer) => {
   const { x, y, width, height } = SMALL_BOX;
@@ -120,7 +116,7 @@ export const NAMES = {
   small: "沒有字的小卡顯示的範圍",
   corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL.radius} mm）`,
   words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
-  gradient: { ink: "字後面的漸層（墨色字）", white: "字後面的漸層（白色字）" },
+  gradient: "字後面的漸層（白色字）",
   draw: "畫在這裡",
 } as const;
 
@@ -133,7 +129,7 @@ interface Guide {
   readonly svg: () => string;
 }
 
-/** The guides, the topmost first: the part a small card shows; the corners; the words, each colour with each account; the gradients. Shown at first: ink words with the short account and their gradient. */
+/** The guides, the topmost first: the part a small card shows; the corners; the words, each colour with each account; the gradient behind white words. Shown at first: ink words with the short account. */
 function guides(): Guide[] {
   const out: Guide[] = [
     { name: NAMES.small, id: "small-card", visible: true, draw: drawSmall, svg: svgSmall },
@@ -144,7 +140,7 @@ function guides(): Guide[] {
       out.push({ name: NAMES.words[ink][length], id: `words-${ink}-${length}`, visible: ink === "ink" && length === "short", draw: drawWords(ink, ACCOUNTS[length]), svg: () => svgWords(ink, ACCOUNTS[length]) });
     }
   }
-  for (const ink of ["ink", "white"] as const) out.push({ name: NAMES.gradient[ink], id: `gradient-${ink}`, visible: ink === "ink", draw: drawGradient(ink), svg: () => svgGradient(ink) });
+  out.push({ name: NAMES.gradient, id: "gradient-white", visible: false, draw: drawGradient, svg: svgGradient });
   return out;
 }
 
@@ -190,10 +186,11 @@ function svgWords(ink: Ink, account: string): string {
   return `${markSvg}<g fill="${hex(INKS[ink].words)}">${text}</g>`;
 }
 
-function svgGradient(ink: Ink): string {
-  const { colour: c, radial, top } = INKS[ink].gradient;
+function svgGradient(): string {
+  const { low: radial, top } = SHADE;
+  const c = colour(SHADE.colour);
   const [s0, s1, s2] = GRADIENT.radialStops;
-  return `<defs><radialGradient id="radial-${ink}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-${ink}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-${ink})"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-${ink})"/>`;
+  return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
 }
 
 /** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and Figma (its id). */
@@ -221,7 +218,7 @@ function drawn(...draws: Draw[]): Layer {
   return layer;
 }
 
-/** What the layers are flattened onto: a grey (--dot), on which the corners and both gradients show. */
+/** What the layers are flattened onto: a grey (--dot), on which the corners and the gradient show. */
 const UNDER: Colour = colour(TOKENS["--dot"]);
 
 /** The layers flattened onto UNDER: what a tool that does not read the PSD's layers shows. */
@@ -235,7 +232,7 @@ function flatten(layer: Layer): Uint8Array {
   return out;
 }
 
-/** Each PNG to lay over a drawing: the part a small card shows, the corners, the words of one colour with one account, and their gradient. */
+/** Each PNG to lay over a drawing: the part a small card shows, the corners, the words of one colour with one account, and under white words their gradient. */
 export const OVERLAYS: Readonly<Record<string, { ink: Ink; length: keyof typeof ACCOUNTS }>> = {
   "face-template-ink-short.png": { ink: "ink", length: "short" },
   "face-template-ink-long.png": { ink: "ink", length: "long" },
@@ -254,7 +251,7 @@ export async function faceTemplateFiles(): Promise<Record<string, Uint8Array>> {
     "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [group, empty], composite }),
     "face-template.svg": new TextEncoder().encode(svg()),
   };
-  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawSmall, drawCorners, drawWords(ink, ACCOUNTS[length]), drawGradient(ink)), DPI);
+  for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawSmall, drawCorners, drawWords(ink, ACCOUNTS[length]), ...(ink === "white" ? [drawGradient] : [])), DPI);
   return files;
 }
 

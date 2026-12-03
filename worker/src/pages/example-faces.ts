@@ -21,7 +21,7 @@ export const DECK_FACES = [FAN_FACES.front, FAN_FACES.right, FAN_FACES.left, "is
  * animal (one bear, one magpie, one deer), and no two neighbours alike in
  * colour. The row begins at its middle.
  */
-export const ROW_FACES = ["nightmarket", "glass-white", "banquet", "deer-sand", "station", "lily-night", "macaque", "breakfast", "island-gold", "magpie-pale", "lily", "bear-walk", "temple", "fruit", "wetmarket", "island-dark", "salmon", "leopard-cat", "arcade"] as const;
+export const ROW_FACES = ["old-street", "glass-white", "banquet", "deer-sand", "station", "lily-night", "macaque", "breakfast", "island-gold", "magpie-pale", "lily", "bear-walk", "temple", "fruit", "wetmarket", "island-dark", "salmon", "leopard-cat", "arcade"] as const;
 
 /** The small cards beside comments, in turn from the first: the faces whose subject can be told at 60 pixels wide, and is of Taiwan at a glance. The same on the home page and /why. */
 export const COMMENT_FACES = ["island-dark", "bear-sit", "deer-sand"] as const;

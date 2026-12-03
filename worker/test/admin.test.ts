@@ -715,6 +715,10 @@ describe("the page of faces", () => {
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
     assert.ok(page.includes("給作者的條款") && page.includes("政治類"));
+    assert.ok(page.includes("白色的字 · 加漸層") && page.includes("字後面的漸層（只有白色字的卡面會加）"));
+    // Ink words have no shade, whatever the form said (#881).
+    assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "yes" }, (await picturesOf()).light)).status, 303);
+    assert.ok((await facePage()).includes("墨色的字 · 不加漸層"));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: true, licence: "face-terms", political: true, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
