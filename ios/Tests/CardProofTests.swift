@@ -314,22 +314,22 @@ final class CardProofTests: XCTestCase {
             "複製連結",
             "到 Threads 貼上",
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
-            "再看一次",
+            "播放教學",
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
             "打開 Threads",
             "我放好了",
             "之後再放",
         ])
         await Snapshot.save(model, as: "6-hang")
-        // The demonstration, with this card's account and the address of its page. It plays when its picture
-        // comes onto the screen (the picture then asks for it, as here): its button stops it, at its last
-        // frame, and then plays it again.
+        // The demonstration, with this card's account and the address of its page. It does not start
+        // by itself: 播放教學 plays it, then its button stops it, at its last frame, and plays it again.
         let demo = try XCTUnwrap(demonstration(on: model.screen))
         XCTAssertEqual(demo.account, "@alice")
         XCTAssertEqual(demo.link, link)
         XCTAssertEqual(demo.description, Copy.bundled()("app_demo.hang"))
         XCTAssertEqual(demonstration(on: model.screen)?.played, false)
-        model.perform(.showDemo)
+        XCTAssertEqual(demonstration(on: model.screen)?.playing, false)
+        try await press("播放教學", in: model)
         XCTAssertEqual(demonstration(on: model.screen)?.control.label, Copy.bundled()("app_demo.stop"))
         try await press("停止播放", in: model)
         XCTAssertEqual(demonstration(on: model.screen)?.control.label, Copy.bundled()("app_demo.replay"))
@@ -369,8 +369,7 @@ final class CardProofTests: XCTestCase {
         try await press("打開 Threads", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://www.threads.com/@alice")
 
-        // The demonstration does not play by itself a second time.
-        model.perform(.showDemo)
+        // What was pressed since left the demonstration at its last frame.
         XCTAssertEqual(demonstration(on: model.screen)?.playing, false)
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
 

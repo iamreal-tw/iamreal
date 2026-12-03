@@ -130,7 +130,7 @@ final class CardProofModel: ObservableObject {
     private var hangingFromLimit = false
     /// "放到 Threads 個人檔案上" of the home screen: the same screen is up, for the island proof kept.
     private var hangingKept = false
-    /// The demonstration of hanging the link is playing; it has played in this card proof.
+    /// The demonstration of hanging the link is playing; it has played since its screen came up.
     private var demoPlaying = false
     private var demoPlayed = false
     /// The demonstration of step 2 is playing; it has played since the step came up.
@@ -350,7 +350,6 @@ final class CardProofModel: ObservableObject {
             hangingFromLimit = true
             redraw()
         // By itself only once in a card proof.
-        case .showDemo: if !demoPlayed { playDemo(true) }
         case .playDemo: playDemo(true)
         case .stopDemo: playDemo(false)
         case .snoozeReminder:
@@ -750,6 +749,7 @@ final class CardProofModel: ObservableObject {
             // Shown again by 重新放上連結, as it was the first time.
             copied = false
             demoPlaying = false
+            demoPlayed = false
             screen = accounts(status)
             return
         }

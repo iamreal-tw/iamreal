@@ -519,7 +519,7 @@ struct ScreenView: View {
         case .demo(let demo):
             // Without the timeline there is no picture, and no line under it.
             if let timeline = HangTimeline.bundled {
-                demoFrame(demo.control) { HangDemoView(demo: demo, timeline: timeline, perform: perform, step: $demoStep) }
+                demoFrame(demo.control, start: !demo.played) { HangDemoView(demo: demo, timeline: timeline, perform: perform, step: $demoStep) }
                     .padding(.top, 24)
             }
         case .action(let button):
@@ -562,7 +562,10 @@ struct ScreenView: View {
     /// button is the one that stands out. VoiceOver presses the words: the
     /// picture reads as its one sentence. Neither while the control cannot
     /// be pressed (a tap is under way).
-    private func demoFrame<Picture: View>(_ control: Button, @ViewBuilder picture: () -> Picture) -> some View {
+    ///
+    /// `start`: it has not played, and does not start by itself (放到 Threads
+    /// 個人檔案's): its control is a button in the middle of its first frame.
+    private func demoFrame<Picture: View>(_ control: Button, start: Bool = false, @ViewBuilder picture: () -> Picture) -> some View {
         picture()
             // Pressing the picture: a layer over it that VoiceOver does not see, so that the picture stays its one sentence.
             .overlay {
@@ -571,15 +574,46 @@ struct ScreenView: View {
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .bottomTrailing) {
-                SwiftUI.Button { perform(control.action) } label: {
-                    Text(control.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.ink.color)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.minTarget.value)
+                if !start {
+                    SwiftUI.Button { perform(control.action) } label: {
+                        Text(control.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.ink.color)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: Theme.minTarget.value)
+                    }
+                    .disabled(!control.enabled)
+                    .opacity(control.enabled ? 1 : 0.45)
+                    .padding(4)
                 }
-                .disabled(!control.enabled)
-                .opacity(control.enabled ? 1 : 0.45)
-                .padding(4)
             }
+            .overlay {
+                if start {
+                    SwiftUI.Button { perform(control.action) } label: { Text(control.label) }
+                        .buttonStyle(Start())
+                }
+            }
+    }
+
+    /// What plays a demonstration the first time: the whole of its first
+    /// frame is pressed. The panel's grey over the picture, so that the
+    /// buttons drawn in it are not taken for the screen's, and in the
+    /// middle what looks like a button, a triangle before its words.
+    private struct Start: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 12) {
+                Image(systemName: "play.fill").font(.system(size: 14)).accessibilityHidden(true)
+                configuration.label.font(Theme.body(Theme.sizeBody, Theme.weightHeading))
+            }
+            .foregroundColor(Theme.ink.color)
+            .padding(.horizontal, 24)
+            .frame(minHeight: Theme.buttonHeight.value)
+            .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1.5))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.soft.color.opacity(0.8))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
+            .contentShape(Rectangle())
+        }
     }
 
     /// A button (design/DESIGN.md, the components): the main one red with

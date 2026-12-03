@@ -1067,20 +1067,21 @@ const RECORD = process.env.IAMREAL_RECORD;
 
 /**
  * The demonstration of step 6 (design/copy/card-proof.md, "示範"): to a screen reader one element with its one sentence; in its corner
- * small words, 停止播放 while it plays and 再看一次 otherwise. It plays by itself once it is on the screen; 停止播放 goes straight to its last frame.
+ * small words, 停止播放 while it plays and 再看一次 otherwise. It does not start by itself: 播放教學, in the middle of its first frame, plays it,
+ * and the small words are there from then on; 停止播放 goes straight to its last frame.
  * Leaves it stopped, at its last frame. `record`: with IAMREAL_RECORD set, it is played once more from its start and recorded.
  */
 async function demonstration(record: boolean): Promise<void> {
   const picture = find((n) => n.id === "hang-demo", "the demonstration of step 6");
   check(picture.description === say("app_demo.hang"), `step 6's demonstration reads as its one sentence of the copy ("${picture.description.slice(0, 20)}…")`);
-  const [stop, replay] = [say("app_demo.stop"), say("app_demo.replay")];
-  // On the screen it has started; a test that got here late finds it played out, and plays it again.
-  field("hang-demo-button");
+  const [start, stop, replay] = [say("app_demo.start"), say("app_demo.stop"), say("app_demo.replay")];
   const says = (label: string): boolean => textsOf(visible()).includes(label);
-  if (says(replay)) {
-    press(replay);
-    await waitText(stop, "the demonstration playing again", 10_000);
-  }
+  field("hang-demo-button-start");
+  await sleep(1_000);
+  check(says(start) && !says(stop) && !says(replay), "step 6: on the screen, the demonstration waits at its first frame for 播放教學");
+  press(start);
+  await waitText(stop, "the demonstration playing", 10_000);
+  check(!says(start), "step 6: 播放教學 is gone once the demonstration plays");
   check(says(stop) && !says(replay), "step 6: while the demonstration plays its button says 停止播放");
   press(stop);
   await waitText(replay, "the demonstration stopped", 10_000);

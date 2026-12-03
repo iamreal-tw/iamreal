@@ -724,7 +724,7 @@ private fun HangWhole(
     val profile = profiles.firstOrNull()
     if (demo != null && profile != null) {
         val words = HangDemoWords(title, account ?: "", link, url, profile.label)
-        DemoFrame(demo, c, "hang-demo-button") { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
+        DemoFrame(demo, c, "hang-demo-button", start = c.say("app_demo.start")) { HangDemo(demo, c, words, c.say("app_demo.hang"), it) }
         // Not started yet: the first part; stopped or played out, the last frame and its line.
         val line = demoLines.getOrNull(demo.step) ?: demoLines.first()
         BasicText(

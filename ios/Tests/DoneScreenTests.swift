@@ -108,7 +108,7 @@ final class DoneScreenTests: XCTestCase {
             "到 Threads 貼上",
             // The demonstration: what VoiceOver reads in its place, and its one button.
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
-            "再看一次",
+            "播放教學",
             // The line under it, one for each part of it; the screen shows the one it is at.
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
             "打開 Threads",
@@ -143,10 +143,10 @@ final class DoneScreenTests: XCTestCase {
         return nil
     }
 
-    /// Its one button says what it does: it plays it again while it does not play, and stops it while it does.
+    /// Its one button says what it does: it plays it, stops it while it plays, and then plays it again.
     func testTheDemonstrationsButtonSaysWhatItDoes() throws {
         let still = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false)))
-        XCTAssertEqual(still.control, Button(label: "再看一次", action: .playDemo))
+        XCTAssertEqual(still.control, Button(label: "播放教學", action: .playDemo))
         XCTAssertFalse(still.playing)
         XCTAssertFalse(still.played, "its first frame, before it ever played")
         let playing = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, demoPlaying: true)))
@@ -154,7 +154,9 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertTrue(playing.playing)
         XCTAssertTrue(playing.played)
         // Stopped or at its end: its last frame.
-        XCTAssertTrue(try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, demoPlayed: true))).played)
+        let stopped = try XCTUnwrap(demo(of: screens.hang(again, single: "Threads", copied: false, demoPlayed: true)))
+        XCTAssertEqual(stopped.control, Button(label: "再看一次", action: .playDemo))
+        XCTAssertTrue(stopped.played)
         try CopyDocument.load().check(screens.hang(again, single: "Threads", copied: false, demoPlaying: true))
     }
 

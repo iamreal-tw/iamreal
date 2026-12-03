@@ -340,7 +340,7 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
-    /// The demonstration of hanging the link, and its one button.
+    /// The demonstration of hanging the link, which plays when its button is pressed, and that button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
@@ -424,10 +424,11 @@ struct HangDemo: Equatable {
 
     /// What VoiceOver reads in the place of the whole picture.
     var description: String
-    /// The one button beside it: it stops while the demonstration plays, and plays it again otherwise.
+    /// Its one button: in the middle of its first frame, it plays it; then, in its corner, it stops it
+    /// while it plays, and plays it again otherwise.
     var control: Button
     var playing: Bool
-    /// It has played, or is playing, in this card proof: not playing, it
+    /// It has played, or is playing, since the screen came up: not playing, it
     /// is then at its last frame; before, at its first.
     var played: Bool
     /// The card's account on Threads, as the screens write it, and its
@@ -535,9 +536,6 @@ enum Action: Equatable {
     /// "重新放上連結" of step 4 on a day at the limit: 放到 Threads 個人檔案
     /// for the accounts the card declares now.
     case hangFromLimit
-    /// The picture of the demonstration of hanging the link has come onto the screen: it
-    /// plays, the first time in a card proof.
-    case showDemo
     /// The demonstration on the screen from its start: its button.
     case playDemo
     /// The demonstration at its last frame: its button, or its end.

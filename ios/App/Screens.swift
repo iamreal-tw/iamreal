@@ -675,7 +675,7 @@ struct Screens {
     /// code and its sentence in one line. Nothing checks that the link is
     /// on the profile (ADR-0003): 我放好了 and 之後再放 both go back to the
     /// home screen. `demoPlaying`: the demonstration is playing;
-    /// `demoPlayed`: it has played in this card proof.
+    /// `demoPlayed`: it has played since the screen came up.
     func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         var blocks = hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         // The rare cases: a withdrawn account's link, the other cards that declare an account.
@@ -779,7 +779,7 @@ struct Screens {
             description: copy("app_demo.hang"),
             control: playing
                 ? Button(label: copy("app_demo.stop"), action: .stopDemo)
-                : Button(label: copy("app_demo.replay"), action: .playDemo),
+                : Button(label: copy(played ? "app_demo.replay" : "app_demo.start"), action: .playDemo),
             playing: playing,
             played: playing || played,
             account: handle,
