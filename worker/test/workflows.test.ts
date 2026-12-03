@@ -385,6 +385,7 @@ const CHANGES: Record<string, Change[]> = {
   "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n$/, "\n"))],
   "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
   "424 the upload's errors not through the filter": [replace(D, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
+  "426 the studio's upload's errors not through the filter": [replace(S, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "425 the filter showing a value after its name": [replace(D, '"(value not shown)"', "$0")],
   "335 the studio's upload skipped whether there is a token or not": [replace(S, 'if [ -z "$CLOUDFLARE_API_TOKEN" ]; then', "if true; then")],
   "336 the studio's upload running something else when there is no token": [replace(S, "(studio/README.md)\"; else", "(studio/README.md)\"; node scripts/anything.js; else")],

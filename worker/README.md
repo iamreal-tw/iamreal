@@ -1548,14 +1548,14 @@ pnpm run deploy:test
 
 權杖只在最後一步的環境裡：程式庫的 Actions secrets `CLOUDFLARE_API_TOKEN_TEST`、`CLOUDFLARE_ACCOUNT_ID`，交給 wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。
 
-**執行紀錄裡不印儀表板上的值。** Worker 的設定上一次是在儀表板改的時候，`wrangler deploy` 上傳前會印出儀表板上的設定和 `wrangler.jsonc` 差在哪裡；這次上傳會拿掉的變數，名稱和值都印。執行紀錄是公開的，誤設成一般變數的密鑰就這樣被印出來過（[#903](https://github.com/iamreal-tw/iamreal/issues/903)，[簽許可的密鑰](#簽許可的密鑰)「類型選錯會怎樣」）。wrangler 4.160.1 沒有只關掉這一段的選項（`WRANGLER_LOG=error` 會連其他警告一起關掉），所以上傳的那一行把 wrangler 的輸出（標準輸出和錯誤輸出）接到一段 `awk`（[`scripts/deploy.ts`](scripts/deploy.ts) 的 `hidingRemoteValues`）：
+**執行紀錄裡不印儀表板上的值。** Worker 的設定上一次是在儀表板改的，而且這次上傳會蓋掉或拿掉儀表板上的東西時，`wrangler deploy` 上傳前會印出儀表板上的設定和 `wrangler.jsonc` 差在哪裡；這次上傳會拿掉的變數，名稱和值都印。執行紀錄是公開的，誤設成一般變數的密鑰就這樣被印出來過（[#903](https://github.com/iamreal-tw/iamreal/issues/903)，[簽許可的密鑰](#簽許可的密鑰)「類型選錯會怎樣」）。wrangler 4.160.1 沒有只關掉這一段的選項（`WRANGLER_LOG=error` 會連其他警告一起關掉），所以上傳的那一行把 wrangler 的輸出（標準輸出和錯誤輸出）接到一段 `awk`（[`scripts/deploy.ts`](scripts/deploy.ts) 的 `hidingRemoteValues`）：
 
-- 從「differs from the remote configuration」那一句到「Uploading the Worker will override the remote configuration」那一句之間，只照原樣印空行和括號（括號前面有名稱的行，連名稱一起印）；有名稱和值的行印名稱和 `(value not shown)`；認不出來的行整行印成 `(line not shown)`。這一段的顏色碼會去掉。第二句要在行首才算；值裡面剛好有這一句時，這一段不會提早結束；第二句沒出現時，之後的每一行都這樣處理
+- 從「differs from the remote configuration」那一句到「Uploading the Worker will override the remote configuration」那一句之間，只照原樣印空行和括號（括號前面有名稱的行，連名稱一起印）；有名稱和值的行印名稱和 `(value not shown)`；認不出來的行整行印成 `(line not shown)`。這一段的顏色碼會去掉。第一句只在這一段開始之前才算，第二句要在行首才算；值裡面剛好有這兩句的其中一句時，那一行照樣遮掉，這一段不會提早結束；第二句沒出現時，之後的每一行都這樣處理
 - 這一段以外的行照原樣印：那裡的值是 `wrangler.jsonc` 的，本來就公開
 - `set -o pipefail`：上傳失敗時這一步照樣失敗，離開碼是 wrangler 的
 - `awk` 是執行環境內建的，不是程式庫的腳本；設計師後台的部署（`deploy-studio-test.yml`）用同一段
 - 測試：`test/deploy.test.ts` 用 #903 那一次執行紀錄的樣子（值是編的）跑這一行，並確認 lockfile 裡的 wrangler 還印這兩句、差異只印在這一處；升級 wrangler 後措辭如果變了，這個測試會失敗。`test/workflows.test.ts` 確認兩個工作流程的那一行少了 `pipefail`、少了這一段或沒把錯誤輸出接進去都不收
-- 遮不到的地方：在自己的電腦上跑 `pnpm run deploy:test` 時，wrangler 照原樣印在終端機
+- 遮不到的地方：在自己的電腦上跑 `pnpm run deploy:test` 時，wrangler 照原樣印在終端機；這個修正之前的執行紀錄也不會回頭遮掉
 
 **上傳的那一步還信任的東西**（改到它們的 PR 要逐行看，`CONTRIBUTING.md`「部署會執行到的東西」）：
 

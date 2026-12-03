@@ -189,7 +189,8 @@ export const REMOTE_DIFF_ENDS = "Uploading the Worker will override the remote c
  * empty or a bracket of the differences (with the name before it, if it
  * has one); of a line with a name and a value, the name and "(value not
  * shown)"; of any other line, nothing of it. The second sentence counts
- * only at the start of a line, so a value that holds it ends nothing. So what this
+ * only at the start of a line, and the first one only before the list, so a
+ * value that holds either is hidden like any other. So what this
  * does not recognise is hidden, not shown, and if the second sentence never
  * comes, the rest of the output is treated the same. Colours are taken out
  * of those lines first, and each line is flushed, so the log shows them
@@ -202,7 +203,7 @@ export const REMOTE_DIFF_ENDS = "Uploading the Worker will override the remote c
  * can stand in single quotes in a line of a workflow.
  */
 export const HIDE_REMOTE_VALUES = [
-  `/${REMOTE_DIFF_STARTS}/ { hidden = 1; print; fflush(); next }`,
+  `!hidden && /${REMOTE_DIFF_STARTS}/ { hidden = 1; print; fflush(); next }`,
   "!hidden { print; fflush(); next }",
   '{ gsub(/\\033\\[[0-9;]*m/, "") }',
   `/^ *${REMOTE_DIFF_ENDS}/ { hidden = 0; print; fflush(); next }`,
