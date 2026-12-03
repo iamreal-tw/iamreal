@@ -52,7 +52,7 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; the two categories of the server first; kept by a cache", async () => {
+  test("every listed face with its code, name, credit and thumbnail; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
@@ -70,7 +70,6 @@ describe("the list of faces", () => {
       ],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
-        { code: "most-liked", name: "最多人覺得水（好看）", faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],
