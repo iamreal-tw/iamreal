@@ -76,7 +76,7 @@ export const facePicturePath = (sha256: string): string => `${FACE_IMAGE_DIR}${s
 export const SHADE = { colour: "#0C0A1C", low: [0.86, 0.62], top: 0.55 } as const;
 
 /** Whether a face's shade is laid: under white words only. A face of ink words has none, whatever its setting says: the white one made the picture look washed (#881). */
-export const shaded = (face: PictureFace): boolean => face.shade && face.ink === "light";
+export const shaded = (face: Pick<PictureFace, "ink" | "shade">): boolean => face.shade && face.ink === "light";
 
 /** Where the low shade's ellipse ends and its two stops are, and where the top one ends: the numbers of the gradients above. */
 export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], topEnds: 0.3 } as const;

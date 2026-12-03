@@ -188,9 +188,9 @@ function svgWords(ink: Ink, account: string): string {
 
 function svgGradient(): string {
   const { low: radial, top } = SHADE;
-  const [c, ink] = [colour(SHADE.colour), "white"];
+  const c = colour(SHADE.colour);
   const [s0, s1, s2] = GRADIENT.radialStops;
-  return `<defs><radialGradient id="radial-${ink}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-${ink}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-${ink})"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-${ink})"/>`;
+  return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
 }
 
 /** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and Figma (its id). */

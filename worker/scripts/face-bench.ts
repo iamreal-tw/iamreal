@@ -20,7 +20,8 @@
 // A picture that is not in the card's proportions is cut to them about its
 // middle. Beside a picture, `<its name>.json` may say `{"ink": "dark" |
 // "light", "shade": true | false}`; without it the words are in the colour
-// that is read better on the picture, with the shade.
+// that is read better on the picture, white ones with the shade (ink words
+// have none: proof-card.ts, `shaded`).
 //
 //   /                    every candidate as a card, side by side
 //   /one?f=<file>        one candidate: the card at several sizes and with
@@ -71,7 +72,7 @@ export interface Candidate {
   readonly cut: boolean;
   /** The picture in the card's proportions. */
   readonly pixels: Pixels;
-  /** The contrast of each block of words in each colour, with the shade or without as `shade` says. */
+  /** The contrast of each block of words in each colour, white ones with the shade or without as `shade` says, ink ones without. */
   readonly contrasts: Readonly<Record<Ink, readonly BlockContrast[]>>;
   readonly ink: Ink;
   readonly shade: boolean;
