@@ -20,4 +20,4 @@ status: withdrawn
 
 ## 原本的設計在哪裡
 
-規格（`spec/like.md`）、三份實作和這份 ADR 原本的全文，在拿掉之前的提交裡：`LAST_COMMIT_BEFORE_REMOVAL`。之後要做，從那裡找回來，另開一份 ADR。
+規格（`spec/like.md`）、三份實作和這份 ADR 原本的全文，在拿掉之前的提交裡：`f4a8fb3300b903dc62ab0c6d962c5d0745e2a185`。之後要做，從那裡找回來，另開一份 ADR。
