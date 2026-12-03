@@ -108,6 +108,10 @@ final class CountingBackend: Backend {
     private var counted: [String: Int] = [:]
     /// Done before a record is sent on: for a test to change the back end between the challenge and the record.
     var beforeSubmit: (() async throws -> Void)?
+    /// Told the server's answer to a record, before the app has it.
+    var submitAnswered: (@MainActor (Data) -> Void)?
+    /// Waited for before `config` and a count are sent on: for a test to hold their answers back.
+    var hold: (@MainActor (String) async -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
     var submitFails = false
     /// The body of every record sent, as it went: for the card proof device ID it carries.
@@ -143,6 +147,7 @@ final class CountingBackend: Backend {
 
     func config(start: Bool) async throws -> Data {
         try request(start ? "config?start" : "config")
+        await hold?("config")
         if configFails { throw BackendFailure(code: "network", requestID: nil) }
         return try await backend.config(start: start)
     }
@@ -161,12 +166,17 @@ final class CountingBackend: Backend {
         try request("challenges")
         return try await backend.challenge()
     }
-    func count(_ body: Data) async { await backend.count(body) }
+    func count(_ body: Data) async {
+        await hold?("counts")
+        await backend.count(body)
+    }
     func submit(_ body: Data) async throws -> Data {
         try await beforeSubmit?()
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
-        return try await backend.submit(body)
+        let answer = try await backend.submit(body)
+        await submitAnswered?(answer)
+        return answer
     }
 }

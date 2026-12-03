@@ -41,6 +41,8 @@ final class CardProofTests: XCTestCase {
     private var pagesAsked: [String] = []
     /// What every model of a test asked the server of choosing a face (RecordingFaces), in order.
     private var facesAsked: [String] = []
+    /// Of each card proof of a model that keeps one, not a withdrawal: what was asked of the card after it, the last one last.
+    private var askings: [Asking] = []
     /// Done once, as the next face is being chosen: before the server has its `card-face`.
     private var whileChoosing: (() -> Void)?
     private var deviceIDStored: String?
@@ -51,6 +53,7 @@ final class CardProofTests: XCTestCase {
         backend = try TestBackend.load()
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
         now = backend.start
+        Answers.thumbnails = 0
         document = try CopyDocument.load()
         // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
         values = ["測試用戶": "王小明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物"]
@@ -79,7 +82,21 @@ final class CardProofTests: XCTestCase {
         let before = keptStore.proof
         try await withdraws()
         try await updatesACardThatDeclaresNothing(keeping: before)
+        ownTimeChecked()
         countsChecked()
+    }
+
+    /// The app's own time, from each submission's answer to its last request for the card (#880, #911): what the server and the
+    /// drawing take is in none of it. What else this machine does can only add to it, so the shortest tells the app's: an app
+    /// that waits longer each time does in the shortest too. The first has a limit of its own, in `declares`.
+    private func ownTimeChecked() {
+        let said = askings.map { $0.ms.map { String(format: "%.0f", $0) } ?? "never" }.joined(separator: ", ")
+        print("#880 iOS: asked for the card after the submission's answer, in ms: \(said)")
+        XCTAssertEqual(askings.count, 5, "five card proofs ended in 你的島民證明")
+        for (i, asking) in askings.enumerated() {
+            XCTAssertNotNil(asking.ms, "card proof \(i + 1): the app did not ask for \(asking.left.sorted()) in \(Int(Asking.within)) s of the submission's answer; meanwhile it had no answer to \(asking.waitedFor)")
+        }
+        XCTAssertLessThan(askings.compactMap(\.ms).min() ?? .infinity, Asking.limit, "the shortest of them: \(said)")
     }
 
     /// What the counts of the four card proofs say (#434; spec/counts.md): every count is the iOS app's, with the members
@@ -312,14 +329,13 @@ final class CardProofTests: XCTestCase {
         try await press("取得島民證明", in: model)
         // 你的島民證明: the card as the server draws it, a row of faces, nothing chosen yet (#729).
         XCTAssertEqual(model.screen.place, Route.Place(step: 5, of: 6))
-        let submitted = Date()
         try await until("the card and the row's thumbnails") {
             model.screen.faces?.image != nil && model.screen.faces?.tiles.count == 2 && model.screen.faces?.tiles.allSatisfy { $0.thumbnail != nil } == true
         }
-        let seconds = Date().timeIntervalSince(submitted)
-        print("#880 iOS: the card and the row's thumbnails came \(String(format: "%.2f", seconds)) s after the submission")
-        XCTAssertLessThan(seconds, 1.5, "the server taking 1 s to draw")
         Answers.slow = false
+        let first = try XCTUnwrap(askings.first)
+        XCTAssertEqual(first.thumbnailsBefore, 2, "the row's thumbnails came before the submission's answer")
+        XCTAssertLessThan(first.ms ?? .infinity, Asking.firstLimit, "the first time: the card was asked for soon after the submission's answer")
         try await yoursPicksAFace(model)
         // The link, to hang on the profile: the last screen.
         XCTAssertEqual(model.screen.step, .hang)
@@ -1626,6 +1642,12 @@ final class CardProofTests: XCTestCase {
     private func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin))
+        // Until the app asked for the card, the server answers nothing else (Asking).
+        let hold: @MainActor (String) async -> Void = { [unowned self] in await self.askings.last?.hold($0) }
+        if keeping {
+            asked.submitAnswered = { [unowned self] in self.submissionAnswered($0) }
+            asked.hold = hold
+        }
         if let before = self.asked { submitted += before.submitted }
         self.asked = asked
         notifier = FakeNotifier()
@@ -1666,8 +1688,11 @@ final class CardProofTests: XCTestCase {
             canReadCards: { canReadCards },
             minApp: { [unowned self] _, _ in self.minApp ?? minApp },
             storePage: storePage,
-            kept: keeping ? KeptProofs(store: keptStore, backend: RecordingPages(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in self.pagesAsked.append($0) }) : nil,
-            faces: RecordingFaces(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) { [unowned self] in
+            kept: keeping ? KeptProofs(store: keptStore, backend: RecordingPages(HTTPBackend(site: backend.origin, publicFiles: backend.origin), hold: hold) { [unowned self] in
+                self.pagesAsked.append($0)
+                self.askings.last?.asked($0)
+            }) : nil,
+            faces: RecordingFaces(HTTPBackend(site: backend.origin, publicFiles: backend.origin), hold: hold) { [unowned self] in
                 self.facesAsked.append($0)
                 if $0.hasPrefix("card-face"), let once = self.whileChoosing {
                     self.whileChoosing = nil
@@ -1676,6 +1701,18 @@ final class CardProofTests: XCTestCase {
             }))
         if opened { model.open() }
         return model
+    }
+
+    /// The server's answer to a submission, as it goes to the app: what the app is to ask of the card now. `card-page`, and the
+    /// image where the phone has none of the version the answer gives.
+    private func submissionAnswered(_ body: Data) {
+        let answer = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let kinds = (answer?["kinds"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }
+        // Everything withdrawn: there is no card to ask for.
+        if !kinds.isEmpty, kinds.allSatisfy({ $0 == "withdraw" }) { return }
+        let kept = keptStore.proof
+        let hasImage = kept?.cardImage != nil && kept?.cardImageOf == answer?["card_image_version"] as? String
+        askings.append(Asking(hasImage ? ["card-page"] : ["card-page", "card-image"], thumbnailsBefore: Answers.thumbnails))
     }
 
     /// A card proof for `intent`, started where the cardholder starts it: the home screen's button, or a row of the settings,
@@ -1991,11 +2028,66 @@ final class CardProofTests: XCTestCase {
     }
 }
 
+/// What the app asks of the card as soon as a submission is answered (#880): all of it at once. Until it did, the server
+/// answers nothing else, so an app that waits for another answer first never gets to it, however fast or slow this machine is (#911).
+@MainActor
+private final class Asking {
+    /// In milliseconds, from the submission's answer to the last request: of the shortest card proof, and of the first.
+    static let limit = 500.0
+    static let firstLimit = 1_000.0
+    /// How long the answers are held back at most, in seconds.
+    static let within = 15.0
+
+    /// What has not been asked yet.
+    private(set) var left: Set<String>
+    /// How many thumbnails had been answered by the submission's answer.
+    let thumbnailsBefore: Int
+    /// How long after the submission's answer the last of it was asked; without it, what the app was waiting for.
+    private(set) var ms: Double?
+    private(set) var waitedFor: [String] = []
+    private let submitted = ContinuousClock.now
+    private var held: [(what: String, go: CheckedContinuation<Void, Never>)] = []
+    private var over = false
+
+    init(_ lines: Set<String>, thumbnailsBefore: Int) {
+        left = lines
+        self.thumbnailsBefore = thumbnailsBefore
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.within * 1_000_000_000))
+            guard let self, !self.over else { return }
+            self.waitedFor = self.held.map(\.what)
+            self.end()
+        }
+    }
+
+    /// The app asks for `what`, as it comes in.
+    func asked(_ what: String) {
+        guard !over, left.remove(what) != nil, left.isEmpty else { return }
+        ms = (ContinuousClock.now - submitted) / .milliseconds(1)
+        end()
+    }
+
+    /// Returns once the answer to `what` may go.
+    func hold(_ what: String) async {
+        if over { return }
+        await withCheckedContinuation { held.append((what, $0)) }
+    }
+
+    private func end() {
+        over = true
+        let waiting = held
+        held = []
+        for one in waiting { one.go.resume() }
+    }
+}
+
 /// How long the server takes to answer what 你的島民證明 is made of, on an ordinary network: about what the test site took
 /// on 2026-12-03 (#880). `slow`: the requests below take that long.
 @MainActor
 private enum Answers {
     static var slow = false
+    /// How many thumbnails were answered since the test began.
+    static var thumbnails = 0
 
     static func wait(_ milliseconds: UInt64) async throws {
         if slow { try await Task.sleep(nanoseconds: milliseconds * 1_000_000) }
@@ -2005,27 +2097,34 @@ private enum Answers {
 /// The server's requests of choosing a face, through to it, each told by its name and, for a face, its code.
 private struct RecordingFaces: FaceBackend {
     let backend: HTTPBackend
+    let hold: @MainActor (String) async -> Void
     let asked: @MainActor (String) -> Void
 
-    init(_ backend: HTTPBackend, asked: @escaping @MainActor (String) -> Void) {
+    init(_ backend: HTTPBackend, hold: @escaping @MainActor (String) async -> Void, asked: @escaping @MainActor (String) -> Void) {
         self.backend = backend
+        self.hold = hold
         self.asked = asked
     }
 
     func faces() async throws -> Data {
         await asked("faces")
+        await hold("faces")
         try await Answers.wait(900)
         return try await backend.faces()
     }
 
     func thumbnail(_ path: String) async throws -> Data {
         await asked("thumbnail")
+        await hold("thumbnail")
         try await Answers.wait(230)
-        return try await backend.thumbnail(path)
+        let image = try await backend.thumbnail(path)
+        await MainActor.run { Answers.thumbnails += 1 }
+        return image
     }
 
     func facePreview(shortID: String, face: String) async throws -> Data {
         await asked("face-preview \(face)")
+        await hold("face-preview")
         try await Answers.wait(1_000)
         return try await backend.facePreview(shortID: shortID, face: face)
     }
@@ -2034,6 +2133,7 @@ private struct RecordingFaces: FaceBackend {
         await asked("card-face \(face)")
         // Sent with the permit alone: no scope string, no scoped ID (HTTPBackend.chooseFace).
         if card == nil { await asked("alone \(face)") }
+        await hold("card-face")
         return try await backend.chooseFace(card, permit: permit, face: face)
     }
 }
@@ -2041,21 +2141,25 @@ private struct RecordingFaces: FaceBackend {
 /// The server's two requests of a kept island proof, through to it, each told by its name as it is asked.
 private struct RecordingPages: CardPageBackend {
     let backend: HTTPBackend
+    let hold: @MainActor (String) async -> Void
     let asked: @MainActor (String) -> Void
 
-    init(_ backend: HTTPBackend, asked: @escaping @MainActor (String) -> Void) {
+    init(_ backend: HTTPBackend, hold: @escaping @MainActor (String) async -> Void, asked: @escaping @MainActor (String) -> Void) {
         self.backend = backend
+        self.hold = hold
         self.asked = asked
     }
 
     func cardPage(shortID: String) async throws -> Data {
         await asked("card-page")
+        await hold("card-page")
         try await Answers.wait(300)
         return try await backend.cardPage(shortID: shortID)
     }
 
     func cardImage(shortID: String, ordinal: Int) async throws -> Data {
         await asked("card-image")
+        await hold("card-image")
         try await Answers.wait(1_000)
         return try await backend.cardImage(shortID: shortID, ordinal: ordinal)
     }
