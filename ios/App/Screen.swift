@@ -123,27 +123,30 @@ enum Home: Equatable {
     /// The words above the screen's blocks, in their order.
     var texts: [String] {
         switch self {
-        case .intro(let intro): return [intro.picture.description, intro.title, intro.lead, intro.needs] + intro.needed
+        case .intro(let intro): return intro.title + [intro.lead]
         case .kept(let kept): return [kept.card.spoken ?? kept.card.label, kept.checked]
         }
     }
 
-    /// The rows under the buttons, in their order: each label, and the value after it.
+    /// Under the buttons: what is needed and the picture of the introduction;
+    /// the rows of a kept island proof, each label and the value after it.
     var rowTexts: [String] {
-        guard case .kept(let kept) = self else { return [] }
-        return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
+        switch self {
+        case .intro(let intro): return [intro.need, intro.picture.description]
+        case .kept(let kept): return kept.rows.flatMap(\.texts) + (kept.ask?.texts ?? []) + (kept.expires.map { [$0] } ?? [])
+        }
     }
 
-    /// Under the introduction's questions: the reminder's row, while it is on.
+    /// Under the introduction's questions: the reminder's row, while it is on, and the end of the screen.
     var endTexts: [String] {
         guard case .intro(let intro) = self else { return [] }
-        return intro.remind?.texts ?? []
+        return (intro.remind?.texts ?? []) + [intro.notOfficial] + intro.pages.map(\.label)
     }
 }
 
-/// The picture at the top of the introduction: a sketch of a profile on
-/// Threads, whose link leads down to an island proof card (design/copy/
-/// app.md, 還沒有島民證明時). Fixed examples, the same whoever looks.
+/// The introduction's picture: a sketch of a profile on Threads, and an
+/// island proof card laid over its lower edge (design/copy/app.md,
+/// 還沒有島民證明時). Fixed examples, the same whoever looks.
 struct IntroPicture: Equatable {
     /// What VoiceOver reads in the place of the whole picture.
     var description: String
@@ -157,15 +160,19 @@ struct IntroPicture: Equatable {
 /// is the screen's `buttons`, its questions the screen's `under`.
 struct HomeIntro: Equatable {
     var picture: IntroPicture
-    var title: String
+    /// The headline's two lines.
+    var title: [String]
     var lead: String
-    /// "你需要" and what is needed.
-    var needs: String
-    var needed: [String]
+    /// What is needed, in one line under the button.
+    var need: String
     /// Under the questions, only while the reminder is on: after every
     /// account was withdrawn or the phone forgot the island proof, it is
     /// changed and turned off here all the same.
     var remind: HomeRow?
+    /// At the end of the screen: that it is no certification of Threads or
+    /// the government, and 常見問題 and 隱私權說明, which open in the browser.
+    var notOfficial: String
+    var pages: [Button]
 }
 
 /// The home screen with an island proof kept: the card, how long ago it
@@ -507,6 +514,9 @@ enum Action: Equatable {
     case findOffice
     /// MOICA's page on applying, in the browser (step 1).
     case howToApply
+    /// The site's 常見問題 and 隱私權說明, in the browser (the introduction).
+    case openFAQ
+    case openPrivacy
     /// Tap 3, the proof and the submission.
     case declare
     /// Tap 3 again, with the PIN in memory.

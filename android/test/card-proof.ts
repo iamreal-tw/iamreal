@@ -619,7 +619,9 @@ async function atHome(what: string, ms = 60_000): Promise<Node> {
 /** Begins a card proof from the home screen. */
 const startFromHome = (): void => emulator.tap(find(atHomeButton, "the home screen's button for a card proof"));
 /** Where the home screen's first part is, its picture or its card: what stands above it is above everything of it. */
-const homeTop = (nodes: Node[]): number => nodes.find((n) => n.id === "home-picture" || n.id === "home-card")?.top ?? Number.NaN;
+/** The introduction's headline, in its two lines. */
+const HOME_TITLE = `${app("home.title_1")}\n${app("home.title_2")}`;
+const homeTop = (nodes: Node[]): number => nodes.find((n) => n.id === "home-title" || n.id === "home-card")?.top ?? Number.NaN;
 const READ_ITEMS = [say("read.server"), say("read.certificate"), say("read.check"), say("read.crl")];
 const PROGRESS_ITEMS = [say("progress.server"), say("app_progress.sign"), say("app_progress.compute", { seconds: 10 }), say("progress.submit")];
 
@@ -703,15 +705,15 @@ async function cardProof(p: Proof): Promise<string> {
     await designShot("app-home-phone.png");
     const picture = find((n) => n.id === "home-picture", "the home screen's picture");
     check(picture.description === app("home.picture_told"), `the home screen's picture reads as its one sentence ("${picture.description.slice(0, 20)}…")`);
+    toTop();
     const s = wholeScreen();
-    shows(s, "the home screen", [say("common.service_name"), app("home.title"), app("home.lede"), app("home.need"), app("home.need_card"), app("home.need_pin"), HOME_GET, app("home.what"), say("before.why_physical"), say("before.how_to_get")]);
+    shows(s, "the home screen", [say("common.service_name"), HOME_TITLE, app("home.lede"), HOME_GET, app("home.need"), say("before.why_physical"), say("before.how_to_get"), app("home.not_official"), app("settings.faq"), app("settings.privacy")]);
     check(!anyStep(s) && ![say("common.back"), say("common.next"), say("before.title"), say("before.duration")].some((x) => s.includes(x)), "the home screen has no step, no 上一步, no 下一步 and nothing of the old the home screen");
-    check(!s.includes(app("home.intro_1")) && !s.includes(say("before.why_physical_card")) && !s.includes(say("before.find_office")), "the home screen: the three questions are closed");
-    // The three questions, opened: the third has the two ways out of the app, for someone without a card yet.
-    press(app("home.what"));
+    check(!s.includes(say("before.why_physical_card")) && !s.includes(say("before.find_office")), "the home screen: the two questions are closed");
+    // The two questions, opened: the second has the two ways out of the app, for someone without a card yet.
     press(say("before.why_physical"));
     press(say("before.how_to_get"));
-    shows(wholeScreen(), "the home screen, the questions opened,", [app("home.intro_1"), app("home.intro_2"), app("home.citizens_only"), say("before.why_physical_card"), say("before.why_physical_mobile"), say("before.how_to_get_counter"), say("before.find_office"), say("before.how_to_get_moica")]);
+    shows(wholeScreen(), "the home screen, the questions opened,", [say("before.why_physical_card"), say("before.why_physical_mobile"), say("before.how_to_get_counter"), say("before.find_office"), say("before.how_to_get_moica")]);
     press(say("before.find_office"));
     await sleep(2_000);
     {
@@ -1491,7 +1493,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
     const nodes = visible();
     const top = (text: string): number => nodes.find((n) => n.text === text)?.top ?? Number.NaN;
     check(top(soon) < homeTop(nodes), "the home screen, before the start date: the sentence is above everything of it");
-    shows(wholeScreen(), "the home screen, before the start date,", [soon, update, app("home.title"), HOME_GET]);
+    shows(wholeScreen(), "the home screen, before the start date,", [soon, update, HOME_TITLE, HOME_GET]);
   }
   shot("step-1-update-soon");
   press(update);
@@ -1543,7 +1545,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
   {
     const s = wholeScreen();
     shows(s, "an old version", [say("app_before.too_old", { min_app_from: today }), say("app_before.nothing_sent"), update, say("app_before.or_reader", { domain })]);
-    check(![app("home.title"), HOME_GET, HOME_UPDATE, say("app_read.tap_card")].some((x) => s.includes(x)), "an old version: no step, no 下一步");
+    check(![HOME_TITLE, HOME_GET, HOME_UPDATE, say("app_read.tap_card")].some((x) => s.includes(x)), "an old version: no step, no 下一步");
   }
   shot("step-1-too-old");
   press(update);
@@ -1590,7 +1592,7 @@ async function oldVersionAndNoNfc(): Promise<void> {
   {
     const s = wholeScreen();
     shows(s, "a phone without NFC", [say("app_before.no_nfc"), say("app_before.no_nfc_reader", { domain })]);
-    check(![app("home.title"), HOME_GET, HOME_UPDATE, say("app_read.tap_card")].some((x) => s.includes(x)), "a phone without NFC: no step, no 下一步");
+    check(![HOME_TITLE, HOME_GET, HOME_UPDATE, say("app_read.tap_card")].some((x) => s.includes(x)), "a phone without NFC: no step, no 下一步");
   }
   shot("step-1-no-nfc");
   // The site's name is the link to it: the one way left.
@@ -1990,7 +1992,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     check(card.description === told, `the home screen's card reads as the card's sentence: ${card.description}`);
     const s = wholeScreen();
     shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
-    check(!anyStep(s) && ![app("home.title"), HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
+    check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
   }
 
   // What the phone keeps: the public content, outside the backups (BackupTest), and the image only as the server drew it.
@@ -2834,7 +2836,7 @@ try {
     const now = visible();
     check(said.every((x) => now.some((n) => n.text === x && n.bottom <= homeTop(now))), "everything withdrawn: the two sentences are above the introduction");
     const s = wholeScreen();
-    shows(s, "the home screen, everything withdrawn,", [...said, app("home.title"), HOME_GET]);
+    shows(s, "the home screen, everything withdrawn,", [...said, HOME_TITLE, HOME_GET]);
     const absent = [HOME_UPDATE, app("home.share"), app("home.hang"), app("home.faces"), HANDLE.bob, ...wholeHang(HANDLE.bob), ...neverAfter(HANDLE.bob)];
     for (const a of absent) check(!s.includes(a), `the home screen, everything withdrawn, does not say "${a.slice(0, 40)}"`);
     check(!anyStep(s) && keptFiles().length === 0, `everything withdrawn: the phone keeps no island proof (${JSON.stringify(keptFiles())})`);
@@ -2907,7 +2909,7 @@ function bringBack(): void {
 async function stepOneStopped(where: string): Promise<void> {
   await waitText(say("before.paused"), `${where}: the home screen's sentence for card proofs stopped`, 20_000);
   const s = wholeScreen();
-  shows(s, `${where}, the home screen,`, [app("home.title"), say("before.paused"), say("before.why_physical")]);
+  shows(s, `${where}, the home screen,`, [HOME_TITLE, say("before.paused"), say("before.why_physical")]);
   check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
 }
 

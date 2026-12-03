@@ -3,8 +3,8 @@ import XCTest
 @testable import IamrealApp
 
 /// design/copy/card-proof.md, against which a screen's sentences are held;
-/// with app.md and the home page's two lines (home.md, 兩行介紹), whose
-/// sentences the home screen in the place of step 1 has (app.md, 主畫面).
+/// with app.md and home.md, whose sentences the home screen in the place of
+/// step 1 has (app.md, 主畫面).
 struct CopyDocument {
     let text: String
 

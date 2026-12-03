@@ -159,17 +159,12 @@ final class CardProofTests: XCTestCase {
         // The home screen, in the place of step 1: nothing is kept on this phone yet.
         let appSay = Copy.bundled("app")
         XCTAssertEqual(model.screen.texts, [
-            appSay("home.picture_told"),
-            "在 Threads 上證明你是台灣人",
+            "在 Threads 上",
+            "證明你是台灣人",
             appSay("home.lede"),
-            "你需要",
-            "自然人憑證的實體卡片",
-            "卡片的 PIN 碼",
             "取得我的島民證明",
-            "島民證明是什麼？",
-            appSay("home.intro_1"),
-            appSay("home.intro_2"),
-            "非本國國民持有的自然人憑證無法用於島民證明。",
+            "需要自然人憑證的實體卡片和 PIN 碼",
+            appSay("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -177,12 +172,20 @@ final class CardProofTests: XCTestCase {
             "滿 18 歲，未受監護宣告，本人攜帶身分證到戶政事務所臨櫃申辦，當場拿到卡片，費用 250 元。",
             "找附近的戶政事務所",
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
+            "島民證明不是 Threads 或政府發的認證。",
+            "常見問題",
+            "隱私權說明",
         ])
         // The two ways to a card: the phone's map, and MOICA's page on applying. Nothing of the app goes with them.
         try await press("找附近的戶政事務所", in: model)
         XCTAssertEqual(opened.last?.absoluteString.removingPercentEncoding, "https://maps.apple.com/?q=戶政事務所")
         try await press("內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）", in: model)
         XCTAssertEqual(opened.last?.absoluteString, "https://moica.nat.gov.tw/rac.html")
+        // The site's two pages at the end of the screen.
+        model.perform(.openFAQ)
+        XCTAssertEqual(opened.last?.path, "/faq")
+        model.perform(.openPrivacy)
+        XCTAssertEqual(opened.last?.path, "/privacy")
         XCTAssertEqual(model.screen.step, .home)
 
         try await press("取得我的島民證明", in: model)

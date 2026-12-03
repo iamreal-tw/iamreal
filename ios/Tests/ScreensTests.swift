@@ -163,21 +163,16 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The home screen in the place of step 1 (app.md, 主畫面): what is
-    /// needed, the three questions, and under the last the two ways out.
+    /// needed, the picture, the two questions, and the site's two pages.
     func testTheHomeScreenSaysWhatIsNeededAndWhereToGetACard() {
         let screen = screens.home(nil, Self.homeState())
         XCTAssertEqual(screen.texts, [
-            appCopy("home.picture_told"),
-            "在 Threads 上證明你是台灣人",
+            "在 Threads 上",
+            "證明你是台灣人",
             appCopy("home.lede"),
-            "你需要",
-            "自然人憑證的實體卡片",
-            "卡片的 PIN 碼",
             "取得我的島民證明",
-            "島民證明是什麼？",
-            appCopy("home.intro_1"),
-            appCopy("home.intro_2"),
-            "非本國國民持有的自然人憑證無法用於島民證明。",
+            "需要自然人憑證的實體卡片和 PIN 碼",
+            appCopy("home.picture_told"),
             "為什麼一定要實體的卡片？",
             "實體卡片簽章在卡片裡完成，卡片效期約 5 ~ 8 年。",
             "行動自然人憑證簽章依賴內政部伺服器，而且每年會更換金鑰，不適合作為島民證明使用。",
@@ -185,8 +180,11 @@ final class ScreensTests: XCTestCase {
             "滿 18 歲，未受監護宣告，本人攜帶身分證到戶政事務所臨櫃申辦，當場拿到卡片，費用 250 元。",
             "找附近的戶政事務所",
             "內政部憑證管理中心：怎麼申辦自然人憑證（moica.nat.gov.tw）",
+            "島民證明不是 Threads 或政府發的認證。",
+            "常見問題",
+            "隱私權說明",
         ])
-        // The way on above the questions, which can be skipped (card-proof.md, step 1).
+        // The way on above the picture and the questions, which can be skipped (card-proof.md, step 1).
         XCTAssertEqual(screen.buttons.map(\.label), ["取得我的島民證明"])
         guard case .question(_, let answer)? = screen.under.last else { return XCTFail("no question at the end: \(screen.under)") }
         XCTAssertEqual(Array(answer.dropFirst()), [
@@ -841,21 +839,20 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The home screen's button shows without scrolling, on the smallest
-    /// phone too: the picture shrinks, to nothing if it must (app.md,
-    /// 主畫面). On a larger phone the picture is there, above the button.
+    /// phone too: only the headline and a sentence are above it (app.md,
+    /// 主畫面).
     func testTheIntroductionsButtonIsOnTheFirstScreen() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         // The room under the header: an iPhone SE (1st gen.), 320 by 568, and an iPhone 17, 402 by 874, less the
         // status bar, the header and the test site's band.
-        for (width, viewport, picture) in [(CGFloat(320), CGFloat(440), false), (402, 740, true)] {
+        for (width, viewport) in [(CGFloat(320), CGFloat(440)), (402, 740)] {
             var button = CGRect.zero
             let view = ScreenView(
                 screen: screens.home(nil, Self.homeState()), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in },
-                unscrolled: true, viewport: viewport, mainButtonFrame: { button = $0 })
+                unscrolled: true, mainButtonFrame: { button = $0 })
             _ = await Self.draw(view, width: width, height: viewport)
             XCTAssertGreaterThan(button.height, 0, "\(width)")
             XCTAssertLessThanOrEqual(button.maxY, viewport, "\(width): the button below the first screen")
-            if picture { XCTAssertGreaterThan(button.minY, 500, "\(width): no picture above the words") }
         }
     }
 

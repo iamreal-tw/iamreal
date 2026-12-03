@@ -298,6 +298,8 @@ final class CardProofModel: ObservableObject {
         case .openStore: if let page = deps.storePage { deps.open(page) }
         case .findOffice: deps.open(Self.findOffice)
         case .howToApply: deps.open(Self.moica)
+        case .openFAQ: deps.open(deps.site.appendingPathComponent("faq"))
+        case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .declare: run { await self.declare() }
         case .signAgain: run { await self.signAndSubmit() }
         case .submitAgain: run { await self.submit() }
