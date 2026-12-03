@@ -2100,9 +2100,9 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 
 - **截圖**：表單頁的程式（[`feedback/form.js`](feedback/form.js)）在選好的時候就用瀏覽器的 canvas 重新畫一次再存檔：EXIF 裡的定位、拍攝的裝置跟著拿掉，長邊超過 2,000 像素的縮到 2,000，PNG 存不進 1 MiB 的改存 JPEG（ADR-0041「回饋收什麼」）。後端不解碼圖片，只檢查張數（最多三張）、每張的大小（1 MiB 內）、開頭的位元組確實是 PNG 或 JPEG 而且和它寫的型別相同；不合就整份不收。檔名不讀也不存。不做自動偵測個資
 
-- **內文只留可見的字元**（[`src/visible-text.ts`](src/visible-text.ts)，ADR-0041）：零寬字元、標籤字元、雙向文字的控制字元、換行和 Tab 以外的控制字元、私人使用區和未指定的碼位、變體選擇符（variation selector）拿掉之後再量長度、再存。維護者在管理後台看不到這些字元，模型讀得到。用零寬連接字元組成的表情符號會拆成組成它的那幾個（一家三口變成三個人）。email 有這種字元時整份不收。在這之前收的回饋不改寫，管理後台顯示、回給 AI 和 `scripts/feedback.ts` 印出時用同一個過濾
+- **內文只留可見的字元**（[`src/visible-text.ts`](src/visible-text.ts)，ADR-0041）：零寬字元、標籤字元、雙向文字的控制字元、換行和 Tab 以外的控制字元、私人使用區和未指定的碼位、變體選擇符（variation selector）移除之後再量長度、再存。維護者在管理後台看不到這些字元，模型讀得到。用零寬連接字元組成的表情符號會拆成組成它的那幾個（一家三口變成三個人）。email 有這種字元時整份不收。在這之前收的回饋不改寫，管理後台顯示、回給 AI 和 `scripts/feedback.ts` 印出時用同一個過濾
 - 裝置欄位格式不對的，那一欄丟掉，其他照收
-- 內文超過 4,000 字、內文是空的（拿掉看不見的字元之後）、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）、截圖超過三張或超過 1 MiB、截圖不是 PNG 或 JPEG：整份不收
+- 內文超過 4,000 字、內文是空的（移除看不見的字元之後）、email 格式不對、不是 JSON、多了不認得的欄位（包括過卡裝置編號、嘗試編號、請求編號、造訪編號）、截圖超過三張或超過 1 MiB、截圖不是 PNG 或 JPEG：整份不收
 - 回應只有收到（`204`）或沒收到和原因代碼，不回回饋的內容
 
 **存在哪裡**：連線紀錄的那個不公開的儲存桶（`CONNECTION_LOG`），前綴 `feedback/`，一份一個物件：`feedback/<日期>/<收到的時間>-<16 位十六進位>.json`，日期和時間是 UTC。物件裡只有 `received`（到秒）、`message`、`email`、`device`，沒有 IP、標頭，也沒有請求編號這一欄（`test/feedback.test.ts` 逐字比對）；送的人留在內文裡的請求編號，是 `message` 的一部分。物件寫了就不再改：R2 的生命週期規則從物件建立的時間算 90 天。截圖和處理狀態另存物件，放在那一份回饋自己的鍵底下（`feedback/<日期>/<鍵，不含 .json>/…`）：截圖是 `screenshot-<n>.png` 或 `.jpg`，`n` 是送來的順序（1 到 3），內容是收到的位元組，型別是檢查過的那一種。先寫回饋、再寫截圖；有一張寫不進去時，刪掉這一份回饋和已經寫進去的截圖，回 `500`。不直接放在當天的前綴底下：當天的前綴底下直接的物件就是當天的回饋，每天的上限和讀回饋的指令都照這樣數（ADR-0041）。
@@ -2722,7 +2722,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `GET /admin/` | 維護者、AI | 回饋的清單。預設列「新的」和「待處理」（`open`），`?show=` 換篩選：`open`、`new`、`pending`、`wontfix`、`done`、`all`。較舊的回饋排在前面，一頁 50 份，`?after=<名稱>` 是下一頁。每一份寫收到的時間（UTC）、處理狀態、issue 編號、已回覆、還有幾天刪除，和內文的前 80 個字 |
 | `GET /admin/admin.css` | 維護者、AI | 管理後台的樣式表 |
 | `GET /admin/feedback/<名稱>` | 維護者、AI | 一份回饋：內文、email、裝置欄位、截圖、處理狀態，改處理狀態的表單，提早刪除的按鈕；寫明哪一天刪除、還有幾天。回饋已經不在時回 `404` |
-| `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者 | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404`。AI 要不到：截圖裡可以放人看不出來、模型讀得到的字（ADR-0041） |
+| `GET /admin/feedback/<名稱>/screenshots/<n>` | 維護者 | 那一份回饋的第 `n` 張截圖（1 到 3），收到時的位元組。`Content-Type` 照物件的名稱是 `image/png` 或 `image/jpeg`，不看物件自己寫的型別；加上每個回應都有的 `X-Content-Type-Options: nosniff`，瀏覽器只會把它當成圖片。回饋或那一張不在時回 `404`。AI 無法取得截圖：截圖裡可以放人看不出來、模型讀得到的字（ADR-0041） |
 | `POST /admin/feedback/<名稱>/state` | 維護者、AI | 改處理狀態：`state`（`new`、`pending`、`wontfix`、`done`）、`issues`（用逗號或空白隔開的 issue 編號，可以加 `#`，最多 20 個）、`replied`（勾了是 `yes`）。存下之後 `303` 回到那一份；格式不對回 `400`，什麼都不寫 |
 | `POST /admin/feedback/<名稱>/delete` | 維護者 | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
 | `GET /admin/card-proofs` | 維護者 | 停止收過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)）。AI 不能停止、恢復收過卡（ADR-0041 的權限表），這一頁也只給維護者 |
@@ -2793,7 +2793,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 `test/admin.test.ts` 涵蓋下面三種情形：AI 的請求兩個標頭都沒帶時接受，帶了指向別的網站的標頭時拒絕；維護者的請求兩個標頭都沒帶時拒絕。
 
-**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，要截圖、提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
+**部署後的確認**：維護者在自己的終端機帶 service token 對 `https://test-admin.iamreal.tw/admin/` 讀清單，Worker 應回 `200` 和 JSON；讀一份回饋、改它的處理狀態也一樣，取得截圖、提早刪除則回 `403`。這一步同時核對 Access 傳給 Worker 的 JWT 照[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)的分法認得出是 AI。維護者把看到的結果寫進這一段。
 
 ### 處理狀態存在哪裡
 
