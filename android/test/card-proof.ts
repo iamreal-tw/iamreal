@@ -562,9 +562,12 @@ function wholeScreen(): string[] {
 /** Scrolls the step back to its top. */
 function toTop(): void {
   let before = "";
-  for (let i = 0; i < 12; i++) {
+  let unmoved = 0;
+  for (let i = 0; i < 14; i++) {
     const now = JSON.stringify(visible().map((n) => [n.text, n.top]));
-    if (now === before) break;
+    // Twice, as in `find`: a swipe is now and then lost on a busy emulator.
+    unmoved = now === before ? unmoved + 1 : 0;
+    if (unmoved === 2) break;
     before = now;
     emulator.scrollUp();
   }
@@ -2658,7 +2661,8 @@ async function reminderComes(day: string): Promise<void> {
   // The phone keeps no island proof (everything was withdrawn), and the reminder is on: its row is under the introduction's questions.
   check(wholeScreen().includes(weeksAfter(later, 1)), "the introduction, the reminder on: the row says the next reminder");
   press(app("home.remind"));
-  await waitText(app("reminder.turn_off"), "the screen of the interval and the time, from the introduction");
+  // Not 關閉提醒, which is the last of that screen: `press` scrolls to it.
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, from the introduction");
   press(app("reminder.turn_off"));
   await atHome("the home screen, after 關閉提醒", 10_000);
   {
@@ -2898,8 +2902,8 @@ try {
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(HOME_GET, "the app opened again, after the withdrawal", 20_000);
     // Read once, from the top: the screen is left at the bottom.
-    const again = wholeScreen();
-    check(!said.some((x) => again.includes(x)), "the app opened again says nothing of the withdrawal");
+    const reopened = wholeScreen();
+    check(!said.some((x) => reopened.includes(x)), "the app opened again says nothing of the withdrawal");
   }
 
   await reminderComes(weeksAfter(tomorrow, 12));
