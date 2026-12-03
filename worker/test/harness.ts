@@ -13,7 +13,7 @@ import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "../src/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting } from "../src/face-list.ts";
+import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "../test-build/card-door.ts";
@@ -203,13 +203,21 @@ export interface TestWorker {
     list(fields: { readonly [K in keyof FaceFields]?: unknown }, categories: readonly string[], picture: Uint8Array): Promise<Listing>;
     /** Everything the object of the list keeps. */
     now(): Promise<FacesNow>;
-    /** Makes or changes a category. */
+    /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time). Its code and name are not looked at, as `makeCategory` does; which faces it may have is. */
     setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting>;
+    makeCategory(code: string, name: string): Promise<Setting>;
+    nameCategory(code: string, name: string): Promise<Setting>;
+    moveCategory(code: string, step: Step): Promise<Setting>;
     removeCategory(code: string): Promise<Setting>;
+    /** The steps of a category's faces, or with null of the row's. */
+    addFaces(category: string | null, faces: readonly string[]): Promise<Setting>;
+    moveFace(category: string | null, face: string, step: Step): Promise<Setting>;
+    dropFace(category: string | null, face: string): Promise<Setting>;
     setRow(faces: readonly string[]): Promise<Setting>;
     setDefault(code: string | null): Promise<Setting>;
     unlist(code: string): Promise<Relisting>;
-    relist(code: string): Promise<Relisting>;
+    /** Lists a face again, into `categories` too (none, if it is in one). */
+    relist(code: string, categories?: readonly string[]): Promise<Relisting>;
     /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
     makeSeries(designer: string, name: string): Promise<SeriesMade>;
     /** Names the series `code` again (`nameSeries`). */
@@ -921,15 +929,23 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         return (await res.json()) as T;
       };
       const setting = (body: unknown): Promise<Setting> => door("/setting", { method: "POST", body: JSON.stringify(body) });
+      /** One of the object's own methods that change a setting a step at a time. */
+      const step = (method: string, args: readonly unknown[]): Promise<Setting> => setting({ step: { method, args } });
       return {
         list: (fields, categories, picture) => door<Listing>("/list", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify({ fields, categories })) }, body: picture as BodyInit }),
         now: () => door<FacesNow>("", {}),
         setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
-        removeCategory: (code) => setting({ remove_category: code }),
+        makeCategory: (...args) => step("makeCategory", args),
+        nameCategory: (...args) => step("nameCategory", args),
+        moveCategory: (...args) => step("moveCategory", args),
+        removeCategory: (...args) => step("removeCategory", args),
+        addFaces: (...args) => step("addFaces", args),
+        moveFace: (...args) => step("moveFace", args),
+        dropFace: (...args) => step("dropFace", args),
         setRow: (faces) => setting({ row: faces }),
         setDefault: (code) => setting({ default: code }),
         unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
-        relist: (code) => door<Relisting>("/relist", { method: "POST", body: code }),
+        relist: (code, categories = []) => door<Relisting>(`/relist?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
         makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
         nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {

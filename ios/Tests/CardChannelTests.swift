@@ -81,7 +81,17 @@ final class CardChannelTests: XCTestCase {
     /// counter that skips the commands without data gives the second
     /// VERIFY the wrong IV (the card answers 6988, issue #89).
     func testEveryCommandOfASessionAndItsCounter() throws {
-        let sequence = try XCTUnwrap(vectors["sequence"] as? [String: Any])
+        try wrapsAsTheVectors("sequence")
+    }
+
+    /// One tap that signs two messages with the PIN sent once: 15 commands.
+    func testEveryCommandOfATapThatSignsTwoMessages() throws {
+        XCTAssertEqual(try wrapsAsTheVectors("sign_two"), 15)
+    }
+
+    @discardableResult
+    private func wrapsAsTheVectors(_ name: String) throws -> Int {
+        let sequence = try XCTUnwrap(vectors[name] as? [String: Any])
         let session = CardChannel.Session(sEnc: try bytes(sequence, "s_enc"), sMac: try bytes(sequence, "s_mac"), mcv: try bytes(sequence, "mcv"))
         let steps = try XCTUnwrap(sequence["steps"] as? [[String: Any]])
         XCTAssertTrue(steps.contains { ($0["data"] as? String ?? "").isEmpty }, "the sequence has commands without data")
@@ -96,6 +106,7 @@ final class CardChannelTests: XCTestCase {
             XCTAssertEqual(hex(wrapped.body), step["body"] as? String, name)
             XCTAssertEqual(hex(session.mcv), step["mcv"] as? String, name)
         }
+        return steps.count
     }
 
     func testPINBlock() throws {

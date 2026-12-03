@@ -76,7 +76,8 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+summary:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
@@ -230,6 +231,25 @@ ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1
 .face.asked { margin-bottom: 24px; }
 /* A page read from the top down, one part under the other, no wider than a line is read. */
 .sections { display: grid; gap: 24px; max-width: 40rem; }
+/* The categories and the row: each face a row with its buttons. What a button moved is where the page opens again, with what is around it in sight. */
+.arrange { display: grid; gap: 32px; max-width: 56rem; }
+.arrange > section { display: grid; gap: 12px; align-content: start; }
+.category { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); scroll-margin-top: 8px; }
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+h3 { margin: 0; color: var(--ink); font-size: var(--tool-size); font-weight: var(--weight-heading); }
+.title > .count { flex: 1; }
+ol.arranged { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+ol.arranged > li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 40vh; }
+ol.arranged > li:target { background: var(--soft); }
+ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; height: auto; aspect-ratio: 85.6 / 54; border: 1px solid var(--line); border-radius: 4.2% / 6.66%; }
+.arranged .what { flex: 1; min-width: 0; color: var(--ink); }
+.arranged .mark:last-child { justify-content: flex-end; min-width: 6rem; }
+.now { display: flex; align-items: center; gap: 12px; }
+.more > summary { display: flex; align-items: center; min-height: var(--tool-control); color: var(--you); cursor: pointer; text-decoration: underline; }
+.more > summary:hover { color: var(--you-hover); }
+.pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin-bottom: 12px; }
+.pick > label { display: flex; align-items: center; gap: 8px; min-height: var(--min-target); padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.pick > label:has(:checked) { border-color: var(--ink); background: var(--soft); color: var(--ink); }
 /* What was wrong with what was sent, above the form that has it still. */
 .wrong { max-width: 40rem; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--ink); border-radius: var(--radius); color: var(--ink); }
 .wrong > :last-child { margin-bottom: 0; }
@@ -323,9 +343,16 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .mark { flex: 1 0 100%; }
   .one { grid-template-columns: minmax(0, 1fr); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  ol.arranged > li { flex-wrap: wrap; }
+  .arranged .what { flex-basis: calc(100% - 88px); }
+  .arranged .mark { flex: 1; }
+  .arranged .mark:last-child { justify-content: flex-start; min-width: 0; }
+  .arranged .mark:first-of-type { flex: 2; }
+  .title > .count { flex-basis: 60%; }
+  .pick { grid-template-columns: minmax(0, 1fr); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, button { min-height: var(--min-target); }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button { min-height: var(--min-target); }
   input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
   button, .press { width: 100%; }
   .mark button { flex: 1; width: auto; }

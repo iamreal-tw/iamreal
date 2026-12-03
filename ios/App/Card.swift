@@ -35,6 +35,39 @@ protocol CardConnection {
     /// Sends the PIN to the card and has it sign `message` (RSA PKCS #1
     /// v1.5 with SHA-256): 256 bytes.
     func sign(_ message: Data, pin: PIN) async throws -> Data
+    /// Sends the PIN to the card once and has it sign `first`, then
+    /// `second`, in this one connection (spec/card-channel.md, `sign_two`):
+    /// the two signatures, in that order. Both or neither: when the card
+    /// leaves or refuses after the first, nothing is returned, and the PIN
+    /// is not sent a second time whatever the card answers. Only on a
+    /// connection whose `certificates()` were read; a connection sends one
+    /// PIN, so after `sign` or `signTwo` sent one, neither sends another.
+    /// The card proof does not use it yet (issue #956).
+    func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data)
+    /// What the card answered to the PIN of this connection, when it
+    /// refused it; nil when it did not, and from a card that does not say.
+    var pinRefusal: PINRefusal? { get }
+    /// The card's answer (SW1 SW2) to a command it refused after it had
+    /// accepted the PIN of this connection, as a card that wants the PIN
+    /// again before a second signature; nil when there was none.
+    var refusedAfterPIN: UInt16? { get }
+}
+
+extension CardConnection {
+    var pinRefusal: PINRefusal? { nil }
+    var refusedAfterPIN: UInt16? { nil }
+}
+
+/// What a card answered to a PIN it refused: said beside `CardFailure`'s
+/// `pinIncorrect` and `locked`, which the tap ends with.
+enum PINRefusal: Equatable {
+    /// Not its PIN. `triesLeft`: the wrong PINs the card still takes
+    /// before it locks, 1 or more.
+    case incorrect(triesLeft: Int)
+    /// Not its PIN, and no try is left: this PIN locked the card.
+    case lockedByThisPIN
+    /// The card was locked before: it did not take this PIN.
+    case lockedBefore
 }
 
 /// Why a tap ended without what it was for.

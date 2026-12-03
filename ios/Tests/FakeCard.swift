@@ -51,12 +51,25 @@ final class FakeCard: Card {
         }
 
         func sign(_ message: Data, pin: PIN) async throws -> Data {
+            try verify(pin)
+            return try signVerified(message)
+        }
+
+        func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
+            try verify(pin)
+            return (try signVerified(first), try signVerified(second))
+        }
+
+        private func verify(_ pin: PIN) throws {
             if let failure = card.nextSignFails {
                 card.nextSignFails = nil
                 throw failure
             }
             card.pinsReceived += 1
             guard pin.withBytes({ Array($0) }) == Array(card.pin.utf8) else { throw CardFailure.pinIncorrect }
+        }
+
+        private func signVerified(_ message: Data) throws -> Data {
             guard let key = card.key,
                   let signature = SecKeyCreateSignature(key, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, nil)
             else { throw CardFailure.failed(code: "fake_card") }
