@@ -298,4 +298,3 @@ https://iamreal.tw/p/7K2Q9FM4XD
 ## 還沒定的
 
 - 手機上按「打開 Threads」，開的是 Threads 的 app 還是瀏覽器、能不能直接到編輯個人檔案，還沒實測
-- 之後在手機 app 上過卡時，完成的畫面直接給「複製連結」和「打開 Threads」，不用 QR code；那時的句子還沒寫
