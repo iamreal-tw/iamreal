@@ -138,7 +138,7 @@
     "row_unused": "還沒有填過。",
     "row_no_switches_yet": "還沒有改過，還可以改 {switches_left} 次。",
     "row_switches": "改過 {switches_used} 次，還可以改 {switches_left} 次。",
-    "row_withdrawn": "停用之前填的是 {last_declared}。填回 {last_declared} 不用掉改帳號的次數。",
+    "row_withdrawn": "上一次填的是 {last_declared}。填回 {last_declared} 不用掉改帳號的次數。",
     "row_used_up": "已經改過 {switches_used} 次，這個平台不能再改成別的帳號。",
     "row_can_clear": "這一列不能改成別的帳號，可以清空。",
     "row_only_back": "這個平台只能填回 {last_declared}。",

@@ -232,7 +232,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在沒有對應任何帳號。",
             "填上你的 Threads 帳號。",
             "Threads", "預覽",
-            "停用之前填的是 @bob。填回 @bob 不用掉改帳號的次數。",
+            "上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。",
             "改過 1 次，還可以改 4 次。",
             "請預覽你的 Threads 個人檔案，避免打錯帳號。",
             "下一步",

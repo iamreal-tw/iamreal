@@ -333,7 +333,7 @@ describe("your accounts (step 4)", () => {
     const v = fillOf(accountsView(status([slot(THREADS, { lastDeclared: "bob", switchCount: 1 })])));
     assert.equal(v.state, "nothing");
     assert.deepEqual(leadOf(v), ["這張卡片現在沒有對應任何帳號。", "填上你的 Threads 帳號。"]);
-    assert.deepEqual(v.rows[0]!.lines.map(t), ["停用之前填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
+    assert.deepEqual(v.rows[0]!.lines.map(t), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     assert.deepEqual(
       v.notes.map((n) => n.map(t).join("")),
       ["請預覽你的 Threads 個人檔案，避免打錯帳號。"],
@@ -429,13 +429,13 @@ describe("your accounts (step 4)", () => {
     assert.deepEqual(lines(declared("alice")), ["還沒有改過，還可以改 5 次。"]);
     assert.deepEqual(lines(declared("alice", { switchCount: 2 })), ["改過 2 次，還可以改 3 次。"]);
     // Withdrawn: the account withdrawn first, then the count.
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["停用之前填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 1 })), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "改過 1 次，還可以改 4 次。"]);
     // 3 or 4 switches: the rest of the 5, on the web too.
     assert.deepEqual(lines(declared("alice", { switchCount: 3 })), ["改過 3 次，還可以改 2 次。"]);
     assert.deepEqual(lines(declared("alice", { switchCount: 4 })), ["改過 4 次，還可以改 1 次。"]);
     // 5: used up; the row can be cleared.
     assert.deepEqual(lines(declared("alice", { switchCount: 5 })), ["已經改過 5 次，這個平台不能再改成別的帳號。", "這一列不能改成別的帳號，可以清空。"]);
-    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["停用之前填的是 @bob。填回 @bob 不用掉改帳號的次數。", "已經改過 5 次，這個平台不能再改成別的帳號。", "這個平台只能填回 @bob。"]);
+    assert.deepEqual(lines(slot(THREADS, { lastDeclared: "bob", switchCount: 5 })), ["上一次填的是 @bob。填回 @bob 不用掉改帳號的次數。", "已經改過 5 次，這個平台不能再改成別的帳號。", "這個平台只能填回 @bob。"]);
   });
 
   test("a platform the device does not know: a row as the server sent it, which cannot be changed", () => {
