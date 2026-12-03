@@ -214,11 +214,11 @@ export function hangPage(site: Site, short: string, account: string): Document {
 ${demo(site, account, short)}
 ${steps(site, account, short, "剛才複製的連結")}
 </div>
-<p class="done"><a href="/p/${short}">掛好了嗎？打開你的島民證明看看。</a></p>
+<p class="done"><a href="/p/${short}">放好了嗎？打開你的島民證明看看。</a></p>
 <p class="small">頁面上的個人檔案裡看得到這個連結，就成功了。</p>
 ${sketch(
   "result",
-  "掛好之後的個人檔案（示意）",
+  "放好之後的個人檔案（示意）",
   `你的個人檔案：帳號 @${account}，簡介下面多了一行粗體的連結 ${address}。訪客在你的個人檔案上找的就是這一行。`,
   profile({ name: null, account: `@${account}`, followers: null, link: { address, found: "訪客找的就是這一行" } }),
 )}
