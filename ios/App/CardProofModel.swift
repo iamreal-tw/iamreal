@@ -352,7 +352,6 @@ final class CardProofModel: ObservableObject {
             guard screen.step == .accounts, let status, status.dailyLimit else { return }
             hangingFromLimit = true
             redraw()
-        // By itself only once in a card proof.
         case .playDemo: playDemo(true)
         case .stopDemo: playDemo(false)
         case .snoozeReminder:

@@ -36,21 +36,21 @@ internal sealed interface Purpose {
     data class Face(val code: String) : Purpose
 }
 
-/** What a card proof begun in the settings is to change ([changing]): its [purpose], and the [account] the card declares, as written (`@alice`). */
-internal data class Changing(val purpose: Purpose, val account: String)
+/** What a card proof begun in the settings is to change ([underWay]): its [purpose], and the [account] the card declares, as written (`@alice`). */
+internal data class UnderWay(val purpose: Purpose, val account: String)
 
 /**
  * What [step] says above itself that this card proof is for, so that a screen every card proof has does not look like another's:
  * from the settings until the accounts, the confirmation saying it itself. [status]: the card's, once it is read; its account is
  * said rather than the one [kept], and nothing when it has none to change, or none today.
  */
-internal fun changing(step: Step, purpose: Purpose, kept: String?, status: CardProof.Status?): Changing? {
+internal fun underWay(step: Step, purpose: Purpose, kept: String?, status: CardProof.Status?): UnderWay? {
     if (purpose != Purpose.Switch && purpose != Purpose.Withdraw) return null
     if (step != Step.READ && step != Step.PIN && step != Step.ACCOUNTS) return null
     if (status?.dailyLimit == true) return null
     val threads = Platforms.THREADS.platform
     val account = if (status == null) kept else status.slots.find { it.platform == threads }?.current
-    return account?.let { Changing(purpose, Platforms.handle(threads, it)) }
+    return account?.let { UnderWay(purpose, Platforms.handle(threads, it)) }
 }
 
 /** The last screen of a card proof, by what it does to the card's list. */

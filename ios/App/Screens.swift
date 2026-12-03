@@ -479,9 +479,7 @@ struct Screens {
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
         let cannotDelete = copy("confirm.cannot_delete")
-        let points = empty
-            ? Block.points([copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
-            : Block.points([copy("confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")], bold: cannotDelete)
+        let points = [copy(empty ? "confirm.stays_withdraw" : "confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")]
         var blocks: [Block] = [.title(copy("confirm.title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first {
@@ -497,11 +495,8 @@ struct Screens {
                 blocks.append(.lead(linked + switchUse(only)))
             }
             // What a withdrawal does, before what it does not: the account's search finds the card no more.
-            if empty, case .points(let items, let bold) = points {
-                blocks.append(.points([copy("confirm.withdraw_search", ["account": account])] + items, bold: bold))
-            } else {
-                blocks.append(points)
-            }
+            let does = empty ? [copy("confirm.withdraw_search", ["account": account])] : []
+            blocks.append(.points(does + points, bold: cannotDelete))
             button = empty
                 ? copy("confirm.button_withdraw", ["account": account])
                 : unchanged ? copy("confirm.button_refresh")
@@ -518,7 +513,7 @@ struct Screens {
                 if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
                 blocks.append(.lead(copy("confirm.listed_together")))
             }
-            blocks.append(points)
+            blocks.append(.points(points, bold: cannotDelete))
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
         return Screen(

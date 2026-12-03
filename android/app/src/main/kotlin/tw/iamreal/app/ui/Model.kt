@@ -257,7 +257,7 @@ internal class Model(
         }
 
     /** What the screen that is up says above itself that the card proof is for (design/copy/app.md, "設定"). */
-    val changing: Changing? get() = changing(step, purpose, kept?.account, status)
+    val underWay: UnderWay? get() = underWay(step, purpose, kept?.account, status)
 
     /** What stands in the place of the home screen (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
     val gate: Gate?

@@ -618,9 +618,9 @@ async function atHome(what: string, ms = 60_000): Promise<Node> {
 }
 /** Begins a card proof from the home screen. */
 const startFromHome = (): void => emulator.tap(find(atHomeButton, "the home screen's button for a card proof"));
-/** Where the home screen's first part is, its picture or its card: what stands above it is above everything of it. */
 /** The introduction's headline, in its two lines. */
 const HOME_TITLE = `${app("home.title_1")}\n${app("home.title_2")}`;
+/** Where the home screen's first part is, its headline or its card: what stands above it is above everything of it. */
 const homeTop = (nodes: Node[]): number => nodes.find((n) => n.id === "home-title" || n.id === "home-card")?.top ?? Number.NaN;
 const READ_ITEMS = [say("read.server"), say("read.certificate"), say("read.check"), say("read.crl")];
 const PROGRESS_ITEMS = [say("progress.server"), say("app_progress.sign"), say("app_progress.compute", { seconds: 10 }), say("progress.submit")];

@@ -81,14 +81,14 @@ class RouteTest {
     @Test
     fun `a card proof begun in the settings says what it is for until the confirmation`() {
         for (purpose in listOf(Purpose.Switch, Purpose.Withdraw)) {
-            for (step in listOf(Step.READ, Step.PIN)) assertEquals(Changing(purpose, "@alice"), changing(step, purpose, "alice", null))
+            for (step in listOf(Step.READ, Step.PIN)) assertEquals(UnderWay(purpose, "@alice"), underWay(step, purpose, "alice", null))
             // The card's own account once it is read, whatever the phone keeps.
-            assertEquals(Changing(purpose, "@bob"), changing(Step.ACCOUNTS, purpose, "alice", status("bob")))
-            assertNull(changing(Step.ACCOUNTS, purpose, "alice", status(null)))
-            assertNull(changing(Step.ACCOUNTS, purpose, "alice", status("alice", dailyLimit = true)))
-            for (step in listOf(Step.HOME, Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(changing(step, purpose, "alice", status("alice")))
+            assertEquals(UnderWay(purpose, "@bob"), underWay(Step.ACCOUNTS, purpose, "alice", status("bob")))
+            assertNull(underWay(Step.ACCOUNTS, purpose, "alice", status(null)))
+            assertNull(underWay(Step.ACCOUNTS, purpose, "alice", status("alice", dailyLimit = true)))
+            for (step in listOf(Step.HOME, Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG)) assertNull(underWay(step, purpose, "alice", status("alice")))
         }
-        for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(changing(Step.READ, purpose, "alice", null))
+        for (purpose in listOf(Purpose.Get, Purpose.Update, Purpose.Face("x"))) assertNull(underWay(Step.READ, purpose, "alice", null))
     }
 
     @Test

@@ -110,7 +110,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     // What stands in the place of the home screen has no step bar and nothing above it (design/screens/app-update-required-phone.png, app-no-nfc-phone.png).
                     val gate = if (m.step == Step.HOME) m.gate else null
                     // Out of the count: the whole of step 6 from step 4's daily limit, or from the home screen.
-                    m.changing?.let { UnderWay(r.app, it) }
+                    m.underWay?.let { UnderWayBox(r.app, it) }
                     m.place?.takeUnless { m.hangFromLimit }?.let {
                         StepBar(m.copy, it)
                         Spacer(Modifier.height(6.dp))
@@ -148,13 +148,13 @@ private fun Withdrawn(lines: List<String>) = Column(
 
 /** Above the steps of a card proof begun in the settings: what it is for, and that nothing has changed yet. */
 @Composable
-private fun UnderWay(app: Copy, changing: Changing) = Column(
+private fun UnderWayBox(app: Copy, underWay: UnderWay) = Column(
     Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("under-way"),
     verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
-    val switches = changing.purpose == Purpose.Switch
-    Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to changing.account), strong = true)
-    Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to changing.account), colour = Colours.text)
+    val switches = underWay.purpose == Purpose.Switch
+    Body(app.say(if (switches) "settings.switch_account" else "settings.withdraw", "account" to underWay.account), strong = true)
+    Small(app.say(if (switches) "settings.switch_under_way" else "settings.withdraw_under_way", "account" to underWay.account), colour = Colours.text)
 }
 
 /**
