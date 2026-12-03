@@ -534,7 +534,7 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
-  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
   // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
   const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {

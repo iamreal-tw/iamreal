@@ -1,8 +1,8 @@
 // The admin's pages (ADR-0041, "管理後台"): the overview, the list of
 // feedback, one feedback with the form of its marks, the page of the switch
 // that stops taking card proofs, and the page that says what was not found
-// or not done; the page of faces is faces-page.ts, and the frame they are
-// all in is frame.ts. They are
+// or not done; the pages of faces are faces-page.ts and arrange-page.ts, and
+// the frame they are all in is frame.ts. They are
 // the maintainers' pages, not the public's, so their words are written here
 // (the states and the filters in views.ts) and not in design/copy/, as the maintainers' page of counts
 // (scripts/maintainer-page.ts) does.
