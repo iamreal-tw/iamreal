@@ -32,7 +32,7 @@ export const IMAGE_HEIGHT = 630;
  * that changes a pixel (test/card-image.test.ts keeps the pixels of two
  * cards and says so).
  */
-export const DRAWING = 5;
+export const DRAWING = 6;
 
 /**
  * The colours, as design/tokens.json has them (test/card-image.test.ts

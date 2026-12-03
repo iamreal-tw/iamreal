@@ -2242,7 +2242,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 - **卡面的名稱和署名**（#733）：島民證明頁在卡（和琥珀色那一行）的正下方寫一行「卡面：名稱　繪：署名」（`design/copy/proof-page.md` 第 1 段「署名」），名稱和署名照清單寫。署名的連結只用清單裡的那一個，而且必須是上架時接受的網址（`src/face-list.ts` 的 `isCreditUrl`），在新分頁打開、不帶來源（`rel="noopener noreferrer"`）；清單裡的卡面沒有署名的連結時，署名是一般的字。程式畫的那一張卡面沒有這一行。預覽圖上不寫這一行。
 - **字後面的漸層**（#687「定了的」第 13 點）：白色字的卡面設成要加時，圖和字中間多一層深色的漸層，是 `design/tokens.json` 的 `--card-shade`，和 [`src/pages/proof-card.ts`](src/pages/proof-card.ts) 的 `SHADE` 是同一組數字（`test/face-card.test.ts` 比對）。墨色字的卡面不畫漸層，清單裡它的「加不加漸層」不論是哪一個都一樣（#881：原本有一層白色的漸層，2026-12-03 拿掉；`proof-card.ts` 的 `shaded`）
 - **白色字的卡面用反白的記號**：島是 `#F4F1EA`，卡是 `#D94A72`，晶片和島外面那一圈是 `#1B1B1F`（`src/pages/card-image.ts` 的 `REVERSED_MARK`；`design/tokens.json` 的 `--mark-light-*`）
-- **預覽圖**：[`src/pages/card-image.ts`](src/pages/card-image.ts) 讀寬 1200 像素的那一份，縮到卡在圖上的大小（每個像素取它蓋到的原圖範圍的平均），畫上漸層，照卡的圓角切掉四個角，再用和程式畫的那一張卡面相同的程式畫字和記號，所以字和記號的位置相同（`test/face-card.test.ts` 比對兩種卡面畫出來的每一個字的外框）。版本號的 `face` 那一行是卡面的代號；卡面上架之後不會變，所以代號相同，圖就相同。加這個功能時程式畫的那一張卡面的像素沒有變，`DRAWING` 沒有加；#881 拿掉墨色字後面的白色漸層，設成加漸層的墨色字卡面的像素變了，`DRAWING` 加到 5
+- **預覽圖**：[`src/pages/card-image.ts`](src/pages/card-image.ts) 讀寬 1200 像素的那一份，縮到卡在圖上的大小（每個像素取它蓋到的原圖範圍的平均），畫上漸層，照卡的圓角切掉四個角，再用和程式畫的那一張卡面相同的程式畫字和記號，所以字和記號的位置相同（`test/face-card.test.ts` 比對兩種卡面畫出來的每一個字的外框）。版本號的 `face` 那一行是卡面的代號；卡面上架之後不會變，所以代號相同，圖就相同。加這個功能時程式畫的那一張卡面的像素沒有變，`DRAWING` 沒有加；#881 拿掉墨色字後面的白色漸層，設成加漸層的墨色字卡面的像素變了，`DRAWING` 加到 6
 
 ### 首頁和 `/why` 的示意圖
 
