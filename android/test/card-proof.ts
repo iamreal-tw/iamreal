@@ -150,7 +150,7 @@ const NINE = `${app("when.evening")} 9:00`;
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
   console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
-  if (!ok) failures++;
+  if (!ok && ++failures <= 5) saveFailure();
   return ok;
 };
 
@@ -414,6 +414,27 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
+/** What there is to find out why a check failed, in test-output/failures/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
+function saveFailure(): void {
+  const dir = join(out, "failures", String(failures));
+  mkdirSync(dir, { recursive: true });
+  for (const [file, read] of Object.entries<() => string | Buffer>({
+    "screen.png": () => emulator.screenshot(),
+    "logcat.txt": () => emulator.adb("logcat", "-d", "-v", "threadtime"),
+    "activity.txt": () => emulator.shell(`dumpsys activity ${APP}`),
+    "gfxinfo.txt": () => emulator.shell(`dumpsys gfxinfo ${APP}`),
+    "window.txt": () => emulator.shell("dumpsys window windows"),
+    "nodes.json": () => JSON.stringify(emulator.dump(), null, 1),
+  })) {
+    try {
+      writeFileSync(join(dir, file), read());
+    } catch (e) {
+      console.log(`       ${file} could not be saved: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  console.log(`       the screen, its nodes, the app's views and the log at failure ${failures}: ${dir}`);
+}
+
 /**
  * Where to save the screens design/screens/ has of the app, when IAMREAL_DESIGN_SCREENS names a directory (design/screens/README.md):
  * each as a phone's screen there is, 390 wide, a pixel a dp, from under the system's bar to the end of the step, at least 844 tall.
@@ -510,15 +531,24 @@ async function designShot(file: string): Promise<void> {
   await testSize();
 }
 
-/** What is on the screen now. */
-const visible = (): Node[] => emulator.dump();
+/** What is on the screen now. Read again if the emulator lost the app's window by then, once it is drawn again (Emulator.redrawIfLost): what was read may be a part of the screen. */
+function visible(): Node[] {
+  for (let i = 0; i < 5; i++) {
+    const nodes = emulator.dump();
+    if (!emulator.redrawIfLost(APP)) return nodes;
+    console.log("note   the emulator was too busy to draw, and the system gave up the app's window: laid out again, and the app drew it");
+  }
+  throw new Error("the system gave up the app's window each of the five times the screen was read");
+}
+/** The time a wait for the screen goes by: what it took to have the app's window drawn again is not time the app had. */
+const clock = (): number => Date.now() - emulator.redrawMs;
 const textsOf = (nodes: Node[]): string[] => nodes.map((n) => n.text).filter((t) => t !== "");
 
 /** Waits until the screen shows `text`, or stops with what it shows. */
 async function waitText(text: string, what: string, ms = 60_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     await pictures;
     last = visible();
     const found = last.find((n) => n.text === text);
@@ -534,9 +564,9 @@ async function waitText(text: string, what: string, ms = 60_000): Promise<Node> 
  */
 async function stepFiveStarted(): Promise<void> {
   const titles = [say("progress.title"), say("app_panel.android_wait_title")];
-  const until = Date.now() + 60_000;
+  const until = clock() + 60_000;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     if (last.some((n) => titles.includes(n.text))) return;
     await sleep(300);
@@ -633,9 +663,9 @@ const HOME_UPDATE = app("home.update");
 const atHomeButton = (n: Node): boolean => n.text === HOME_GET || n.text === HOME_UPDATE;
 /** Waits for the home screen. The introduction read past its button, which is near its top, is scrolled back to it. */
 async function atHome(what: string, ms = 60_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     last = visible();
     const found = last.find(atHomeButton);
     if (found) return found;
@@ -1765,15 +1795,15 @@ function slowMaking(): () => void {
 
 /** Waits until `done`, at most `ms`: whether it came. */
 async function waitUntil(done: () => boolean, ms = 10_000): Promise<boolean> {
-  for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) if (done()) return true;
+  for (const until = clock() + ms; clock() < until; await sleep(300)) if (done()) return true;
   return done();
 }
 
 /** Waits until the screen has a node that `match`es, or stops with what it shows. */
 async function waitNode(match: (n: Node) => boolean, what: string, ms = 20_000): Promise<Node> {
-  const until = Date.now() + ms;
+  const until = clock() + ms;
   let last: Node[] = [];
-  while (Date.now() < until) {
+  while (clock() < until) {
     await pictures;
     last = visible();
     const found = last.find(match);
@@ -1867,7 +1897,7 @@ async function feedbackForms(): Promise<void> {
     await choose([...NOISE_FILES, TALL_FILE]);
     let v = visible();
     check(!textsOf(v).includes(app("feedback.screenshot_type")), "chosen again: the sentence goes");
-    for (const until = Date.now() + 10_000; !v.some((n) => n.id === "feedback-making-3") && Date.now() < until; ) v = visible();
+    for (const until = clock() + 10_000; !v.some((n) => n.id === "feedback-making-3") && clock() < until; ) v = visible();
     check(v.some((n) => n.id === "feedback-making-3" && n.text === app("feedback.making")), `the third cell says 處理中 (${JSON.stringify(textsOf(v))})`);
     check(v.some((n) => n.id === "feedback-making-3") && !v.some((n) => n.id === "feedback-remove-3"), "a cell 處理中 has no 移除");
     // While it is 處理中: from the same reading of the screen, or found below it.
@@ -2625,7 +2655,7 @@ function posted(): string | undefined {
 
 /** Waits for the reminder's notification; returns what the system says of it. */
 async function notification(what: string): Promise<string> {
-  for (const until = Date.now() + 60_000; Date.now() < until; await sleep(500)) {
+  for (const until = clock() + 60_000; clock() < until; await sleep(500)) {
     const ours = posted();
     if (ours !== undefined) return ours;
   }
@@ -2724,7 +2754,7 @@ try {
   // The splash first: the name and the site of app.json, for a moment.
   {
     let seen: string[] = [];
-    for (const until = Date.now() + 5_000; Date.now() < until && !seen.includes(APP_COPY.splash.site); ) seen = textsOf(visible());
+    for (const until = clock() + 5_000; clock() < until && !seen.includes(APP_COPY.splash.site); ) seen = textsOf(visible());
     if (DESIGN_SCREENS !== undefined && seen.includes(APP_COPY.splash.site)) designCapture("app-splash-phone.png", 844);
     check(seen.includes(APP_COPY.splash.site) && seen.includes(APP_COPY.splash.name), `the app opens on the splash: ${APP_COPY.splash.name} │ ${APP_COPY.splash.site} (${JSON.stringify(seen)})`);
     if (DESIGN_SCREENS !== undefined) await testSize();
@@ -2946,6 +2976,7 @@ try {
   check(emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
+  if (failures > 5) saveFailure();
 } finally {
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
@@ -2964,7 +2995,10 @@ try {
 }
 
 // With every check passed, app-backend.ts goes on to iamreal-verify.
-console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+const lost = emulator.lostWindows;
+// app-backend.ts prints it as the last of the whole run, after iamreal-verify.
+if (lost > 1) writeFileSync(join(dirname(backendFile), "warning.txt"), `the system gave up the app's window ${lost} times (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws`);
+console.log(`\n${failures === 0 ? "all passed" : `${failures} failed`}; times the system gave up the app's window, and it was laid out again: ${lost}`);
 process.exit(failures === 0 ? 0 : 1);
 
 // 7. Card proofs stopped ---------------------------------------------------------------
