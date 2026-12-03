@@ -41,8 +41,8 @@ const ENTRIES: readonly Entry[] = [
   made("2026-11-22T12:00:00.000Z", "0000000000000006", A, LAPTOP, { status: 201, seq: 10 }),
 ];
 
-/** The entries of two likes, in the keys the back end wrote until 2026-12-02 (it writes none for a like now, ADR-0022; the bucket keeps those for 31 days): no device ID, no `seq`, no body. */
-const LIKES: readonly Entry[] = [
+/** Two entries in the keys the back end wrote until 2026-12-02 for the submissions of an interface it no longer has (the bucket keeps those for 31 days): no device ID, no `seq`, no body. */
+const OLD: readonly Entry[] = [
   { request_id: "0000000000000007", time: "2026-11-26T01:00:00.000Z", result: 201, ip: A, country: null, asn: null },
   { request_id: "0000000000000008", time: "2026-11-26T02:00:00.000Z", result: 400, error: "proof", ip: A, country: null, asn: null },
 ];
@@ -51,7 +51,7 @@ before(async () => {
   worker = await startWorker();
   await worker.emptyConnectionLog();
   // Written out of order: the query lists each day's keys, and sorts what it found.
-  for (const e of [...ENTRIES, ...LIKES].reverse()) await worker.putInConnectionLogBucket(keyOf(e), JSON.stringify(e));
+  for (const e of [...ENTRIES, ...OLD].reverse()) await worker.putInConnectionLogBucket(keyOf(e), JSON.stringify(e));
   // Something else in the bucket, not under connection/: never read.
   await worker.putInConnectionLogBucket("counts/2026-11-20/x.json", '{"not":"an entry"}');
 });
@@ -91,7 +91,7 @@ test("by result: accepted, refused, a status, an error code", async () => {
   assert.deepEqual(await ids({ result: "daily_limit" }), []);
 });
 
-test("the old entries of likes: a kept one is accepted and a refused one refused, though neither has a `seq`; no device ID finds them", async () => {
+test("the old entries that were no records: a kept one is accepted and a refused one refused, though neither has a `seq`; no device ID finds them", async () => {
   const day = { from: "2026-11-26", to: "2026-11-26" };
   assert.deepEqual(await ids({ ...day }), ["7", "8"]);
   assert.deepEqual(await ids({ ...day, result: "accepted" }), ["7"]);
@@ -99,7 +99,7 @@ test("the old entries of likes: a kept one is accepted and a refused one refused
   assert.deepEqual(await ids({ ...day, result: "proof" }), ["8"]);
   assert.deepEqual(await ids({ ...day, ip: A }), ["7", "8"]);
   assert.deepEqual(await ids({ ...day, device: PHONE }), []);
-  assert.deepEqual(JSON.parse(lineOf(LIKES[0]!, true)), LIKES[0]);
+  assert.deepEqual(JSON.parse(lineOf(OLD[0]!, true)), OLD[0]);
 });
 
 test("by IP address: exactly that address, IPv4 or IPv6", async () => {

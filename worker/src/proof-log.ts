@@ -23,14 +23,6 @@
 //   face_permits the permits to choose a face (face-permits.ts) that have not
 //                expired, one to a card at most
 //   card_faces   the face each card chose (#687, 定了的 2)
-//   likes        the likes of card faces (like-table.ts; ADR-0042): no
-//                part of the proof log, and nothing of the proof log is
-//                read or written for one, but the challenge and the newest
-//                CRLs
-//   like_counts, like_publication, likes_waiting
-//                what the like logs were last published as: the numbers the
-//                list of faces gives; and the publication that has begun
-//                (like-publication.ts)
 //
 // The views are derived from the records: they are written with each record,
 // in its transaction, and can be cleared and written again from the records
@@ -59,9 +51,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, POLITICAL_FACE_PERMIT_AGE_MS, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
-import { type Like, likeProblem } from "iamreal-protocol/like.ts";
-import { LIKE_PUBLICATION_TABLES, LikeLogsDiffer, type PublishedLikeCounts, likesPublishedOn, publishLikes, publishedLikeCounts, waitIfPublishing } from "./like-publication.ts";
-import { LIKE_TABLE, RETIRED_BALLOT_TABLES, keepLike, likesOf } from "./like-table.ts";
+import { dropRetiredTables } from "./retired-tables.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -186,7 +176,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  *
  * retries: one row per piece of timed work whose last try failed
  * (`Retries`): `work` names the piece (`views`, `full_files`,
- * `publication`, `summary`, `likes`), `failures` is how many tries in a row failed, `again_ms`
+ * `publication`, `summary`), `failures` is how many tries in a row failed, `again_ms`
  * when it is tried again, in milliseconds since the epoch on the object's
  * clock. The row is deleted when the work is done. It is kept here and not
  * in memory because an object that has nothing to do for some seconds
@@ -332,21 +322,6 @@ const TABLES: readonly string[] = [
      face         TEXT NOT NULL,
      PRIMARY KEY (scope_string, scoped_id)
    ) WITHOUT ROWID`,
-  // The likes (like-table.ts). The table came after the others, with SCHEMA_VERSION unchanged.
-  LIKE_TABLE,
-  // What the like logs were last published as (like-publication.ts), with SCHEMA_VERSION unchanged.
-  ...LIKE_PUBLICATION_TABLES,
-  // The tables of the monthly vote that likes replaced (like-table.ts): an object that has them drops them.
-  ...RETIRED_BALLOT_TABLES,
-  // What each challenge that was submitted was first submitted as, "record" or "like" (`#countSubmission`): a row
-  // from the first submission that counted until the challenge is deleted. It came after the others, with
-  // SCHEMA_VERSION unchanged: a challenge an object counted before it had the table has no row, and gets one at its
-  // next submission. A row an object wrote as "ballot", while it took the ballots of the monthly vote, is neither:
-  // its challenge is `challenge_used` for both, for the ten minutes it has left.
-  `CREATE TABLE IF NOT EXISTS challenge_uses (
-     challenge TEXT PRIMARY KEY,
-     use       TEXT NOT NULL
-   ) WITHOUT ROWID`,
 ];
 
 /**
@@ -385,19 +360,6 @@ export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used
 
 /** Why the object does not write a record whose proof verified, in the order of docs/api/card-proof.md. */
 export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
-
-/**
- * Why the object does not keep a like whose proof the Worker verified, in
- * the order of docs/api/likes.md.
- */
-export type LikeRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "daily_limit";
-
-/**
- * What became of a like: kept, or refused. A like that is kept is answered
- * the same whether its card liked the face before or not (#747, 定了的, 1):
- * the object does not say which.
- */
-export type LikeAnswer = { readonly outcome: "kept" } | { readonly outcome: "refused"; readonly code: LikeRefusal };
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
 export interface AcceptedKind {
@@ -512,7 +474,7 @@ function streamOf(chunks: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array
  * which R2 refuses (https://developers.cloudflare.com/r2/platform/limits/).
  */
 const FIRST_RETRY_MS = 60 * 1000;
-/** The longest wait of moving the full files and of publishing the proof log or the like logs: an hour, short next to the day a full file and a publication have. */
+/** The longest wait of moving the full files and of publishing the proof log: an hour, short next to the day a full file and a publication have. */
 const LONGEST_RETRY_MS = 60 * 60 * 1000;
 /**
  * The longest wait of filling the views: five minutes. While they are
@@ -525,7 +487,7 @@ const LONGEST_VIEWS_RETRY_MS = 5 * 60 * 1000;
 
 /**
  * When a piece of timed work that failed is tried again (moving the full
- * files, publishing the proof log or the like logs, filling the views; each keeps its own): a
+ * files, publishing the proof log, filling the views; each keeps its own): a
  * minute after a first failure, and after each failure in a row that
  * follows it, twice as long as before, up to the piece's longest wait: an
  * hour (1, 2, 4, 8, 16, 32 minutes, then an hour each time), or five
@@ -687,6 +649,8 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#replaced) console.log(JSON.stringify({ event: "proof_log_object_replaced", object: ctx.id.name ?? null }));
     const sql = ctx.storage.sql;
     for (const statement of TABLES) sql.exec(statement);
+    // What an object of an earlier build kept and this one does not (retired-tables.ts).
+    dropRetiredTables(sql);
     // A new proof log: no record, a state computed by the rules of this build,
     // tables made by this build. On an object that has the row this changes
     // nothing: neither version is ever brought up to the build's here.
@@ -868,44 +832,15 @@ export class ProofLog extends DurableObject<Env> {
     if (this.#paused || this.#rebuilding()) return "paused";
     // Before the submission is counted: a record could not be written, and the challenge stays as it was.
     this.#checkViews();
-    return this.#countSubmission(challenge, "record");
+    return this.#countSubmission(challenge);
   }
 
-  /**
-   * `beginSubmission` for a like (`POST /api/v1/likes`): the same
-   * challenges, counted the same way and used once. The views are not
-   * looked at: a like is not written with them.
-   */
-  beginLike(challenge: string): "ok" | SubmissionRefusal {
-    this.#checkTables();
-    if (this.#paused || this.#rebuilding()) return "paused";
-    return this.#countSubmission(challenge, "like");
-  }
-
-  /**
-   * Counts one submission of a challenge that can be submitted; says why
-   * for one that cannot.
-   *
-   * A challenge is a record's or a like's, whichever it was first
-   * submitted as, and never both: submitted as the other, it is
-   * `challenge_used` and not counted. A record's line holds its challenge,
-   * and a submission of a record that counted and was refused is in the
-   * connection log with its body, the challenge and the card's scoped ID of
-   * the proof log among it, next to an IP address and a card proof device
-   * ID (ADR-0022); a like's line holds its challenge too. One challenge in
-   * both would tie that like to that record or to that entry (ADR-0042).
-   * For the same reason one challenge is never in two likes: a like is
-   * kept for a challenge once (`acceptLike`), so no two lines, of one like
-   * log or of two faces', hold the same one.
-   */
-  #countSubmission(challenge: string, use: "record" | "like"): "ok" | Exclude<SubmissionRefusal, "paused"> {
+  /** Counts one submission of a challenge that can be submitted; says why for one that cannot. */
+  #countSubmission(challenge: string): "ok" | Exclude<SubmissionRefusal, "paused"> {
     const sql = this.ctx.storage.sql;
     const row = this.#challenge(challenge);
     if (row === null) return "challenge_unknown";
     if (row.accepted) return "challenge_used";
-    const first = sql.exec<{ use: string }>("SELECT use FROM challenge_uses WHERE challenge = ?", challenge).toArray()[0];
-    if (first !== undefined && first.use !== use) return "challenge_used";
-    sql.exec("INSERT OR IGNORE INTO challenge_uses (challenge, use) VALUES (?, ?)", challenge, use);
     sql.exec("UPDATE challenges SET submissions = submissions + 1 WHERE challenge = ?", challenge);
     return row.submissions + 1 > MAX_SUBMISSIONS ? "challenge_attempts" : "ok";
   }
@@ -1084,7 +1019,7 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
-   * The back end's rule on the root of a record or a like of `issuer`
+   * The back end's rule on the root of a record of `issuer`
    * whose challenge was issued at `issuedMs`, at this moment: the newest CRL
    * of the issuer, at most 3 days old (`crl_stale` otherwise); the second
    * newest only for a challenge issued before the newest was first told, or
@@ -1099,54 +1034,6 @@ export class ProofLog extends DurableObject<Env> {
     const acceptable = issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
     if (!acceptable.some((crl) => crl.root === smtRoot)) return "root";
     return newest.filter((crl) => crl.root === smtRoot).map((crl) => crl.date);
-  }
-
-  /**
-   * Keeps a like whose proof the Worker verified, if it is one to keep
-   * (docs/api/likes.md; ADR-0042). `like` is in its formats, its scope
-   * string a like scope string of this site (like-submission.ts). In order:
-   * the challenge again, as for a record; the back end's rule on
-   * `smt_root`, the one of a record; the checks of a like (protocol/,
-   * likeProblem); the back end's limit of likes a card sends a face a date.
-   *
-   * Nothing here waits, so no other request runs in between. The like and
-   * its challenge's being used are written in one transaction. Nothing of
-   * the proof log is read or written: not the records, the cards' states,
-   * the views or the proof log's row. The like is kept without a time and
-   * without the order it came in among other cards' (like-table.ts).
-   *
-   * Whether the face is a listed one is not asked here: the Worker asked
-   * the list's object before the proof was verified (api.ts).
-   */
-  acceptLike(like: Like): LikeAnswer {
-    this.#checkTables();
-    const no = (code: LikeRefusal): LikeAnswer => ({ outcome: "refused", code });
-    if (this.#paused || this.#rebuilding()) return no("paused");
-    const sql = this.ctx.storage.sql;
-    const { kind, likeDailyLimit } = this.settings;
-    const date = parseChallenge(like.challenge);
-    if (date === null || (like.issuer !== "G2" && like.issuer !== "G3")) throw new Error("the like's fields are not in their formats");
-
-    const challenge = this.#challenge(like.challenge);
-    if (challenge === null) return no("challenge_unknown");
-    if (challenge.accepted) return no("challenge_used");
-
-    const crlDates = this.#crlDatesOf(like.issuer, like.smtRoot, challenge.issuedMs);
-    if (typeof crlDates === "string") return no(crlDates);
-    // Throws for a scope string that is not a like scope string of this site.
-    const problem = likeProblem(kind, like, { verifies: true, crlDates });
-    if (problem === "proof") throw new Error("the checks of a like refused what was already checked");
-    if (problem !== null) return no(problem);
-
-    const before = likesOf(sql, like.scopeString, like.scopedId, formatDay(date));
-    if (before.onDate >= likeDailyLimit) return no("daily_limit");
-
-    this.ctx.storage.transactionSync(() => {
-      keepLike(sql, like, before.all + 1);
-      waitIfPublishing(sql, like.scopeString, like.scopedId, before.all + 1);
-      sql.exec("UPDATE challenges SET accepted = 1 WHERE challenge = ?", like.challenge);
-    });
-    return { outcome: "kept" };
   }
 
   /**
@@ -1443,8 +1330,6 @@ export class ProofLog extends DurableObject<Env> {
     },
     run: (time) => {
       this.ctx.storage.sql.exec("DELETE FROM challenges WHERE issued_ms <= ?", time - CHALLENGE_LIFETIME_MS);
-      // What a challenge was submitted as goes with it, also for one a rebuild deleted (rebuild.ts).
-      this.ctx.storage.sql.exec("DELETE FROM challenge_uses WHERE challenge NOT IN (SELECT challenge FROM challenges)");
     },
   };
 
@@ -2089,50 +1974,9 @@ export class ProofLog extends DurableObject<Env> {
     },
   };
 
-  /** The failures in a row of publishing the like logs, and when it is tried again. */
-  readonly #likeRetries = new Retries(this.ctx.storage.sql, "likes", LONGEST_RETRY_MS);
-
-  /**
-   * Publishing the like logs, once for each date in Taiwan (#747, 定了的, 7
-   * and 8; like-publication.ts, `publishLikes`): due when the date after the
-   * last publication begins (after the date the object first ran, if there
-   * was none), the same moment as the publication of the proof log
-   * (`#dailyPublication`); after a failure, not before the wait of the
-   * failures in a row so far is over (`Retries`). An object that ran before
-   * it had this work publishes them at its first alarm. The date of the
-   * count is the date in Taiwan when the publication begins, and once it
-   * ended well nothing of that date is written again.
-   *
-   * A piece of its own: whether the proof log's publication is due, or
-   * fails, has no bearing on it, nor the other way round, and it runs while
-   * the proof log is paused or rebuilt, as it reads nothing of it. In one
-   * alarm it runs last, as `timedWork()` lists it, so that however long the
-   * like logs take, the proof log is published first.
-   */
-  #dailyLikes: TimedWork = {
-    due: () => {
-      return Math.max(this.#dateAfter(likesPublishedOn(this.ctx.storage.sql)), this.#likeRetries.againAt() ?? 0);
-    },
-    run: async (time) => {
-      try {
-        await publishLikes(this.ctx.storage, this.bucket(), this.settings.kind, taiwanDay(now().getTime()));
-        this.#likeRetries.succeeded();
-      } catch (e) {
-        this.#likeRetries.failedAt(time);
-        logFailure(e instanceof LikeLogsDiffer ? "like_logs_differ" : "likes_not_published", e);
-      }
-    },
-  };
-
-  /** The numbers of the last publication of the like logs, which the list of faces gives (api.ts, `GET /api/v1/faces`): never a count of the likes as they come in. */
-  publishedLikeCounts(): PublishedLikeCounts {
-    this.#checkTables();
-    return publishedLikeCounts(this.ctx.storage.sql);
-  }
-
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary, this.#dailyLikes];
+    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#fullFiles, this.#dailyPublication, this.#dailySummary];
   }
 
   /**

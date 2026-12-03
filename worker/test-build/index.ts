@@ -511,13 +511,25 @@ export class ProofLog extends DeployedProofLog {
   }
 
   /**
-   * Makes the three tables of the monthly vote on card faces, as the build
-   * that took ballots made them, with a ballot and a count in them: the
-   * object is then as one a test site ran before likes replaced the vote
-   * (src/like-table.ts, RETIRED_BALLOT_TABLES).
+   * Makes the tables this build no longer has (src/retired-tables.ts), as
+   * the builds that had them made them, with a row in each, and a failure
+   * of the timed work that published from them: the object is then as one
+   * a test site ran before. `challenge_uses` says `first` was first
+   * submitted as something else than a record, and `record` as a record.
    */
-  testMakeBallotTables(): void {
+  testMakeRetiredTables(first: string, record: string): void {
     const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE likes (scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, n INTEGER NOT NULL, date TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY (scope_string, scoped_id, n)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE like_counts (scope_string TEXT PRIMARY KEY, likes INTEGER NOT NULL, cards INTEGER NOT NULL, recent INTEGER NOT NULL, files TEXT NOT NULL) WITHOUT ROWID");
+    sql.exec("CREATE TABLE like_publication (id INTEGER PRIMARY KEY CHECK (id = 1), published TEXT, moment TEXT, in_bucket TEXT, writing TEXT)");
+    sql.exec("CREATE TABLE likes_waiting (scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (scope_string, scoped_id, n)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE challenge_uses (challenge TEXT PRIMARY KEY, use TEXT NOT NULL) WITHOUT ROWID");
+    sql.exec("INSERT INTO likes VALUES ('iamreal-test:like-blue-magpie:0', 'x', 1, '2026-12-01', 'a line')");
+    sql.exec("INSERT INTO like_counts VALUES ('iamreal-test:like-blue-magpie:0', 1, 1, 1, '[]')");
+    sql.exec("INSERT INTO like_publication VALUES (1, '2026-12-02', '2026-12-03', NULL, NULL)");
+    sql.exec("INSERT INTO likes_waiting VALUES ('iamreal-test:like-blue-magpie:0', 'x', 1)");
+    sql.exec("INSERT INTO challenge_uses VALUES (?, 'like'), (?, 'record')", first, record);
+    sql.exec("INSERT OR REPLACE INTO retries (work, failures, again_ms) VALUES ('likes', 3, 0)");
     sql.exec("CREATE TABLE ballots (scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, n INTEGER NOT NULL, face TEXT NOT NULL, date TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY (scope_string, scoped_id, n)) WITHOUT ROWID");
     sql.exec("CREATE TABLE ballot_counts (month TEXT NOT NULL, face TEXT NOT NULL, votes INTEGER NOT NULL, PRIMARY KEY (month, face)) WITHOUT ROWID");
     sql.exec("CREATE TABLE ballots_counted (id INTEGER PRIMARY KEY CHECK (id = 1), date TEXT NOT NULL)");
@@ -613,11 +625,6 @@ export class ProofLog extends DeployedProofLog {
       records: sql.exec<{ seq: number; line: string; record_hash: string; fingerprint: string }>("SELECT seq, line, record_hash, fingerprint FROM records ORDER BY seq").toArray(),
       proofLog: sql.exec<{ count: number; fingerprint: string }>("SELECT count, fingerprint FROM proof_log WHERE id = 1").one(),
     };
-  }
-
-  /** The rows of `likes` (src/like-table.ts), every column as it is stored, in the order of the table's key. */
-  testLikes(): Record<string, unknown>[] {
-    return this.ctx.storage.sql.exec("SELECT * FROM likes ORDER BY scope_string, scoped_id, n").toArray();
   }
 
   /**
@@ -783,9 +790,9 @@ export default {
    * - `PUT /__test/proof-log/fail-writes` with `{what}`, a table, or
    *   `challenges.accepted`, or null: every write to it fails from now on,
    *   or none does.
-   * - `POST /__test/proof-log/make-ballot-tables` makes the three tables of
-   *   the monthly vote, with a row in each, as an object of a build that
-   *   took ballots has them.
+   * - `POST /__test/proof-log/make-retired-tables` with `{first, record}`,
+   *   two challenges, makes the tables this build no longer has, with a row
+   *   in each, as an object of a build that had them has them.
    * - `POST /__test/proof-log/drop-newest-crls` drops the table of the newest
    *   CRLs, and `POST /__test/proof-log/drop-crl-arrivals` the table of when
    *   each was first told, as on an object made before the build had it.
@@ -804,8 +811,6 @@ export default {
    * - `POST /__test/proof-log/page-plans` with a PagePlanQuestion answers
    *   PagePlans: the plan SQLite makes for each statement the pages' reads
    *   run.
-   * - `GET /__test/proof-log/likes` answers the rows of the object's
-   *   table of likes, every column.
    * - `GET /__test/proof-log/stored` answers a StoredProofLog: the rows the
    *   object keeps of its records, and the count and the proof log
    *   fingerprint of its row of the proof log. `GET /__test/proof-log/kept`
@@ -1033,8 +1038,9 @@ export default {
       await testProofLogOf(env).testDropNewestCrls();
       return done();
     }
-    if (route === "POST /__test/proof-log/make-ballot-tables") {
-      await testProofLogOf(env).testMakeBallotTables();
+    if (route === "POST /__test/proof-log/make-retired-tables") {
+      const { first, record } = (await request.json()) as { first: string; record: string };
+      await testProofLogOf(env).testMakeRetiredTables(first, record);
       return done();
     }
     if (route === "POST /__test/proof-log/drop-crl-arrivals") {
@@ -1058,7 +1064,6 @@ export default {
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
     if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
-    if (route === "GET /__test/proof-log/likes") return json(await testProofLogOf(env).testLikes());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
