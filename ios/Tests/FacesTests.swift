@@ -220,7 +220,7 @@ final class FacesTests: XCTestCase {
     /// permit, and without one. Pictures for a person to look at (#902): how many faces the page shows when it opens.
     func testThePageOfFacesAsTheAppDrawsItOnAPhone390Wide() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
-        let thumbnail = try Repository.data("design/faces/lily.png")
+        let thumbnail = try Repository.data("design/screens/proof-og-image.png")
         let codes = (1...8).map { "face-\($0)" }
         let faces = codes.enumerated().map { #"{"code":"\#($1)","name":"台灣百合・\#($0 + 1)","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(Self.thumb("a"))"}"# }
         let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
