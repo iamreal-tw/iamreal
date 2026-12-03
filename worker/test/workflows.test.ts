@@ -524,6 +524,7 @@ Object.assign(CHANGES, {
   "android-flow 14 the flow's exit code ignored": [replace(F, FLOW_RUN, FLOW_RUN.replace(/\n$/, " || true\n"))],
   "android-flow 15 the flow run only on a pull request": [replace(F, FLOW_STEP, `${FLOW_STEP}        if: github.event_name == 'pull_request'\n`)],
   "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 60\n", "")],
+  "android-flow 16b an emulator that hangs cancelled with the job, not failed": [replace(F, "        timeout-minutes: 15\n", "")],
   "android-flow 17 bb not checked": [replace(F, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
   "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
   "android-flow 19 a second job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],

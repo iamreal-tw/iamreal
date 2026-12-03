@@ -37,7 +37,8 @@
 // 4. All passed: the status is success, and an issue an earlier failure
 //    opened is closed with a comment that names the commit.
 //    None failed and Android has no result: nothing is written, and the
-//    schedule's next start, finding no status, begins again.
+//    schedule's next start, finding no status, begins again, on what main's
+//    latest commit then is.
 //    A step failed: the status is failure, and an issue says which commit,
 //    which step, the pull requests merged since the last commit whose
 //    full-flow succeeded, and where the log is. While such an issue is
@@ -45,7 +46,8 @@
 //    steps failing on the same commit again add nothing.
 //
 // A commit whose Android run is cancelled already is left alone before
-// anything is run.
+// anything is run, at every start, until that run is started again on GitHub
+// or main has a later commit.
 //
 // --dry-run runs the steps and reads from GitHub, and prints what it would
 // have written (the status, the issue, the comment) without writing it.
@@ -249,7 +251,7 @@ function verdict(run: WorkflowRun | undefined): "passed" | "failed" | "undecided
 }
 
 /** Waits for the result of Android's run on GitHub, and gives it as a step's. What cannot be read is asked for again until the wait is over. */
-async function androidOnGithub(github: Github, commit: string, { wait, every }: { wait: number; every: number }, say: (line: string) => void): Promise<StepResult> {
+async function waitForAndroid(github: Github, commit: string, { wait, every }: { wait: number; every: number }, say: (line: string) => void): Promise<StepResult> {
   const step = { name: "android", what: `Android：GitHub 上的過卡測試（\`${ANDROID_WORKFLOW}\`）` };
   const end = Date.now() + wait;
   let said: string | undefined;
@@ -377,14 +379,14 @@ export async function fullFlow(options: Options): Promise<Result> {
 
   // A run that GitHub cancelled will not come: nothing is run for a commit that cannot get a success. Not being able to ask is no reason to stop: it is asked again after the steps.
   if (options.androidOnGithub) {
-    let run: WorkflowRun | undefined;
+    let onGithub: WorkflowRun | undefined;
     try {
-      run = androidRun(github, commit);
+      onGithub = androidRun(github, commit);
     } catch (e) {
       say(`android, on GitHub: could not be read: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (verdict(run) === "undecided") {
-      say(`${commit}: its Android run on GitHub is ${run!.conclusion}, so nothing is run and nothing is written (${run!.html_url})`);
+    if (verdict(onGithub) === "undecided") {
+      say(`${commit}: its Android run on GitHub is ${onGithub!.conclusion}, so nothing is run and nothing is written (${onGithub!.html_url})`);
       return { commit, outcome: "undecided", steps: [] };
     }
   }
@@ -442,7 +444,7 @@ async function testAndReport(options: Options, commit: string, say: (line: strin
       say(`${step.name}: ${code === 0 ? "passed" : code === undefined ? "failed, stopped or not started" : `failed, exit code ${code}`}`);
     }
   }
-  if (options.androidOnGithub) results.push(await androidOnGithub(github, commit, options.androidOnGithub, say));
+  if (options.androidOnGithub) results.push(await waitForAndroid(github, commit, options.androidOnGithub, say));
   // What ran is what was checked out: when HEAD has moved since, the results are of no one commit.
   if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: nothing is written`);
 
@@ -510,6 +512,8 @@ const gh: Github = (method, path, body) => {
     encoding: "utf8",
     stdio: ["pipe", "pipe", "inherit"],
     maxBuffer: 64 * 1024 * 1024,
+    // A connection that hangs is an error, not a run that never ends and holds back every later one.
+    timeout: 2 * 60_000,
   });
   return out === "" ? {} : JSON.parse(out);
 };

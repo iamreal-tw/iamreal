@@ -31,10 +31,10 @@
 # made-up name and nobody's data.
 #
 # The emulator, its system image and the platform tools are the ones
-# android-emulator.sh names, each checked against its SHA-256. The step of the
-# flow has a limit of its own, shorter than the job's: a step that takes too
-# long fails the job, while a job that does is cancelled, and a cancelled run
-# is no result.
+# android-emulator.sh names, each checked against its SHA-256. The two
+# steps that may hang, the emulator's start and the flow, have limits of
+# their own, shorter than the job's: a step that takes too long fails the
+# job, while a job that does is cancelled, and a cancelled run is no result.
 name: android-flow
 
 on:
@@ -141,6 +141,7 @@ jobs:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
       - name: Start the emulator
+        timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
       - name: The whole card proof flow
         timeout-minutes: 60

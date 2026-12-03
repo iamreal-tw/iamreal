@@ -3,11 +3,11 @@
 # again when it failed resolving a plugin or a library: four runs at most,
 # with a wait of 60 seconds after the first, 120 after the second and 180
 # after the third (#573, #825). The android job of checks.yml, cache-android
-# of cache.yml and the build jobs of upload-android.yml and
+# of cache.yml, android-flow.yml's job and the build jobs of upload-android.yml and
 # upload-android-test.yml run Gradle through it, from android/.
 #
-# With GRADLE_CACHE_RESTORED=true in the environment (checks.yml and
-# cache.yml set it when ~/.gradle/caches was restored for exactly the key's
+# With GRADLE_CACHE_RESTORED=true in the environment (checks.yml,
+# cache.yml and android-flow.yml set it when ~/.gradle/caches was restored for exactly the key's
 # files) Gradle is first run once with --offline added: every plugin and
 # library the build names is then in the restored cache, which a whole
 # `gradlew build` of the same build files filled, and Gradle asks no

@@ -373,7 +373,7 @@ export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_H
 export const GRADLE_BUILD = gradlewThroughRetry("build");
 /**
  * The id of the step that restores ~/.gradle/caches, in the android job of
- * checks.yml and in cache.yml's, and what the step that runs Gradle is told
+ * checks.yml, in cache.yml's and in android-flow.yml's, and what the step that runs Gradle is told
  * in its env: whether that cache was restored. "cache-hit - A string value
  * to indicate an exact match was found for the key"
  * (https://github.com/actions/cache/blob/v6.1.0/restore/README.md); with no
@@ -725,10 +725,10 @@ export const DEVICE_CORE_JOB_STEPS: YamlMap = {
 };
 
 /**
- * The steps the android job of checks.yml and the job of cache.yml that
- * fills its caches share, written once, for the reason given at
+ * The steps the android job of checks.yml, the job of cache.yml that fills
+ * its caches and the job of android-flow.yml share, written once, for the reason given at
  * DEVICE_CORE_SETUP: cargo and Gradle reuse what they find only for the same
- * commands with the same SDK and JDK. The same `gradlew build` in both: with
+ * commands with the same SDK and JDK. The same `gradlew build` in the first two: with
  * --no-daemon no Gradle is left running when cache.yml's caches are saved.
  */
 const ANDROID_SETUP: readonly YamlMap[] = [
@@ -2037,10 +2037,10 @@ export const ANDROID_FLOW_JOBS: YamlMap = {
       OLD_SOURCES_STEP,
       ...ANDROID_SETUP,
       { name: "Build the app of the test (build type fake)", "working-directory": "android", env: GRADLE_STEP_ENV, run: gradlewThroughRetry(":app:assembleFake") },
-      { name: "Start the emulator", run: 'mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"' },
+      // This step's limit and the next one's are shorter than the job's, whose end cancels the run instead of failing it: full-flow.ts takes a cancelled run for no result.
+      { name: "Start the emulator", "timeout-minutes": "15", run: 'mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"' },
       {
         name: "The whole card proof flow",
-        // Shorter than the job's, whose end cancels the run instead of failing it: full-flow.ts takes a cancelled run for no result.
         "timeout-minutes": "60",
         "working-directory": "web",
         env: { ANDROID_SERIAL: "emulator-5554", IAMREAL_SKIP_BUILD: "1" },

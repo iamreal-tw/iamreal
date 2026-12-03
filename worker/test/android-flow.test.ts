@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
-import { ANDROID_WORKFLOW } from "../../.github/full-flow/full-flow.ts";
+import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
 
@@ -20,6 +20,13 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {
   assert.equal(ANDROID_WORKFLOW, `.github/workflows/${ANDROID_FLOW_WORKFLOW}`);
   assert.ok(existsSync(join(REPO, ANDROID_WORKFLOW)));
+});
+
+test("the flow android-flow.sh runs is the one full-flow.ts runs with --local-android", () => {
+  const script = readFileSync(join(WORKFLOWS_DIR, "android-flow.sh"), "utf8").replaceAll("\\\n", "").replace(/ +/g, " ");
+  const here = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
+  assert.equal(here.cwd, "web");
+  assert.ok(script.includes(`\n${here.command.join(" ")} > "$log" 2>&1\n`), script);
 });
 
 test("a pull request that changes app-backend.ts, or a file of web/test/ it imports, runs the flow", () => {

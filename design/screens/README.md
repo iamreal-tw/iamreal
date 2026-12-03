@@ -25,7 +25,7 @@
 | 定稿版 | 施工前定下的樣子，還沒有實際的截圖 | 在 |
 | 實作版 | 網站的截圖，由 `pnpm screens` 拍 | 不在 |
 | 實作版（iOS） | iPhone app 的截圖，由 `ios/Tests/ScreensTests.swift` 拍（`ios/README.md`「截圖」） | 不在 |
-| 實作版（Android） | Android app 的截圖，由模擬器上的過卡測試拍（`android/README.md`「模擬器上過一次卡」） | 在：GitHub Actions 上沒有跑這個測試 |
+| 實作版（Android） | Android app 的截圖，由模擬器上的過卡測試拍（`android/README.md`「模擬器上過一次卡」） | 在：GitHub Actions 上的 `android-flow` 跑這個測試，但是不拍這幾張（沒有設 `IAMREAL_DESIGN_SCREENS`） |
 | 實作版（程式畫的） | 伺服器畫的連結預覽圖，不是截圖，同樣的程式畫出同樣的圖 | 在：app 把它包進去，測試拿它和程式畫的比 |
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
