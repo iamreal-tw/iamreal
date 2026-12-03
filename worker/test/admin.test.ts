@@ -29,7 +29,10 @@ const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-ur
 const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "GET /admin/faces", "GET /admin/faces/{code}/picture", "POST /admin/faces/list", "POST /admin/faces/{code}/unlist", "POST /admin/faces/{code}/relist", "POST /admin/face-settings/category", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/series", "POST /admin/face-settings/row", "POST /admin/face-settings/default"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
-const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state"];
+const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state"];
+
+/** Characters that show as nothing (src/visible-text.ts): a zero width space, a control of bidirectional text, two tags, a variation selector, a control, a private one. */
+const HIDDEN = "\u200b\u202e\u{e0068}\u{e0069}\u{e0100}\u0007\ue000";
 
 let worker: TestWorker;
 let key: SigningKey;
@@ -1099,7 +1102,7 @@ describe("the AI, with a service token's JWT", () => {
     assert.equal(all.count, 3);
   });
 
-  test("reads one feedback as JSON, its screenshots by the addresses it gives, each as it was sent", async () => {
+  test("reads one feedback as JSON, with how many screenshots it has and no way to one", async () => {
     const name = await sendFeedback("看圖 <b>bold</b>", { email: "alice@example.com", app_version: "1.0.0" }, [png, jpeg]);
     const res = await askAsAi(`/admin/feedback/${name}`);
     assert.equal(res.status, 200);
@@ -1115,19 +1118,34 @@ describe("the AI, with a service token's JWT", () => {
       replied: false,
       deleted_on: deletedOn,
       days_left: 90,
-      screenshots: [
-        { type: "image/png", path: `/admin/feedback/${name}/screenshots/1` },
-        { type: "image/jpeg", path: `/admin/feedback/${name}/screenshots/2` },
-      ],
+      screenshots: 2,
     });
-    for (const [n, shot] of [[1, png], [2, jpeg]] as const) {
+    // One that is there and one that is not: the same 403 as every route that is the maintainers' only.
+    for (const n of [1, 2, 3]) {
       const one = await askAsAi(`/admin/feedback/${name}/screenshots/${n}`);
-      assert.equal(one.status, 200);
-      assert.equal(one.headers.get("content-type"), shot.type);
-      assert.equal(one.headers.get("x-content-type-options"), "nosniff");
-      assert.deepEqual(new Uint8Array(await one.arrayBuffer()), shot.bytes);
+      assert.equal(one.status, 403);
+      assert.equal(await one.text(), "forbidden\n");
     }
     assert.equal((await askAsAi(`/admin/feedback/${name.slice(0, -1)}${name.endsWith("0") ? "1" : "0"}`)).status, 404, "one that is not there");
+  });
+
+  test("is given no character a maintainer does not see, of a feedback kept before they were taken out either, whose object is not written again", async () => {
+    const name = await sendFeedback("hello");
+    const key = `feedback/${name.slice(0, 10)}/${name}.json`;
+    const kept = `${JSON.stringify({ received: name.slice(0, 20), message: `第 3 步${HIDDEN}\n\t一直轉圈`, email: `alice${HIDDEN}@example.com`, device: { client: "web", os: `windows${HIDDEN}` } })}\n`;
+    await worker.putInConnectionLogBucket(key, kept);
+    const read = (await json(await askAsAi(`/admin/feedback/${name}`))) as Record<string, unknown>;
+    assert.deepEqual([read.message, read.email, read.device], ["第 3 步\n\t一直轉圈", "alice@example.com", { client: "web", os: "windows" }]);
+    // The maintainer's pages, the openings of the text in the list and the overview too, hold none of them.
+    for (const path of [`/admin/feedback/${name}`, "/admin/feedback", "/admin/"]) {
+      const page = await (await ask(path)).text();
+      assert.ok(page.includes("第 3 步") && page.includes("一直轉圈"), path);
+      for (const c of HIDDEN) assert.ok(!page.includes(c), `${path}: U+${c.codePointAt(0)!.toString(16)}`);
+    }
+    assert.equal((await worker.connectionLog()).find((o) => o.key === key)!.text, kept);
+    // An object that is not as it was written is shown as its text, by the same.
+    await worker.putInConnectionLogBucket(key, `not JSON${HIDDEN}`);
+    assert.equal(((await json(await askAsAi(`/admin/feedback/${name}`))) as Record<string, unknown>).message, "not JSON");
   });
 
   test("marks a feedback, with neither Sec-Fetch-Site nor Origin: its marks are answered as JSON, and read back as written; the feedback's own object is not written again", async () => {

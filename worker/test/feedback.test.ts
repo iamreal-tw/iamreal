@@ -62,6 +62,13 @@ const day = (): string => time.toISOString().slice(0, 10);
 const received = (): string => `${time.toISOString().slice(0, 19)}Z`;
 
 describe("feedback that is taken", () => {
+  test("is kept without the characters that cannot be seen, and measured without them", async () => {
+    assert.equal((await send({ message: `第 3 步\u200b一直\u{e0068}\u{e0069}轉圈。\r\n\t用的是\u202e Chrome。`, ...WEB })).status, 204);
+    assert.deepEqual((await bucket()).feedback.map((o) => o.entry.message), ["第 3 步一直轉圈。\n\t用的是 Chrome。"]);
+    assert.equal((await send({ message: "字".repeat(4000) + "\u200b".repeat(100) })).status, 204);
+    assert.ok((await bucket()).feedback.some((o) => o.entry.message === "字".repeat(4000)));
+  });
+
   test("is answered 204 with nothing, and is one object: the text, the email, the device's fields and when it was received; nothing else", async () => {
     const res = await send({ message: "第 3 步一直轉圈。\n用的是 Chrome。", email: "alice@example.com", ...WEB });
     assert.equal(res.status, 204);
@@ -169,6 +176,10 @@ describe("feedback that is refused whole", () => {
       ["an email that is null: left out, or a string", JSON.stringify({ message: "hi", email: null })],
       ["an email without @", JSON.stringify({ message: "hi", email: "alice.example.com" })],
       ["an email with a space", JSON.stringify({ message: "hi", email: "alice @example.com" })],
+      ["an email with a zero width space", JSON.stringify({ message: "hi", email: "alice@exam\u200bple.com" })],
+      ["an email with a variation selector", JSON.stringify({ message: "hi", email: "alice\ufe01@example.com" })],
+      ["an email with a tag character", JSON.stringify({ message: "hi", email: "alice\u{e0061}@example.com" })],
+      ["a text of characters that cannot be seen", JSON.stringify({ message: "\u200b\u{e0068}\u{e0069}\n\ufeff" })],
       ["an email longer than 254", JSON.stringify({ message: "hi", email: `${"a".repeat(250)}@b.co` })],
       ["a member it does not know", JSON.stringify({ message: "hi", subject: "x" })],
       ["a card proof device ID", JSON.stringify({ message: "hi", device_id: "0123456789abcdef0123456789abcdef" })],

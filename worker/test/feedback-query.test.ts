@@ -32,6 +32,14 @@ test("the feedback of the days asked, oldest first, with their keys; not what is
   assert.equal(found[1]!.key, "feedback/2026-11-29/2026-11-29T01:00:00Z-0000000000000001.json");
 });
 
+test("only the characters that can be seen are printed, of one feedback and of a day's", async () => {
+  const key = "feedback/2026-11-29/2026-11-29T01:00:00Z-0000000000000001.json";
+  const hidden: Store = { keys: async () => [key], text: async () => JSON.stringify({ message: "看\u200b得\u{e0068}到", email: "alice\u202e@example.com" }) };
+  const feedback = { message: "看得到", email: "alice@example.com" };
+  assert.deepEqual(await oneFeedback(hidden, key), { key, feedback });
+  assert.deepEqual(await feedbackOf(hidden, "2026-11-29", "2026-11-29"), [{ key, feedback }]);
+});
+
 test("an object that is not JSON stops it, saying which", async () => {
   const bad: Store = { keys: async () => ["feedback/2026-11-29/x.json"], text: async () => "not json" };
   await assert.rejects(feedbackOf(bad, "2026-11-29", "2026-11-29"), /feedback\/2026-11-29\/x\.json is not a feedback/);

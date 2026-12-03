@@ -35,8 +35,8 @@ upload, the same for two uploads of one day; the build tells them apart
 
   | Member | Value | |
   |---|---|---|
-  | `message` | The text: a string of 1 to 4,000 characters (Unicode code points), not only white space | Required |
-  | `email` | An email to write back to: at most 254 characters, something before an `@` and something after it, no space or control character | May be left out |
+  | `message` | The text: a string of 1 to 4,000 characters (Unicode code points), not only white space, once the characters that cannot be seen are taken out (below) | Required |
+  | `email` | An email to write back to: at most 254 characters, something before an `@` and something after it, no space and none of the characters that are taken out of a text (below): an email with one is refused | May be left out |
   | `client` | A code of "Clients" (spec/counts.md) | May be left out |
   | `browser`, `os` | A code of "Browsers", "Operating systems" | May be left out |
   | `browser_version`, `os_version`, `app_version` | A version number (spec/counts.md, "A version number") | May be left out |
@@ -44,6 +44,38 @@ upload, the same for two uploads of one day; the build tells them apart
   | `model` | A phone's model (spec/counts.md, "A phone's model") | May be left out |
 
   `{"message":"第 3 步一直轉圈。","email":"alice@example.com","client":"web","browser":"chrome","os":"windows","browser_version":"131","os_version":"10.0"}`
+
+  **Characters that are taken out.** A text can hold characters that show
+  as nothing and that a language model reads all the same. The server takes
+  them out of `message` before it measures and keeps it, so that what the
+  maintainers read is all there is (ADR-0041, "交給 AI、回信、開票"). It does
+  not refuse a text for them, unless nothing but white space is left. They
+  are, by their Unicode properties as the server's engine has them:
+  - control characters but the line feed and the tab (`Cc`), and those that
+    end a line (below);
+  - format characters (`Cf`): zero width ones, the controls of
+    bidirectional text, the tag characters;
+  - private use characters (`Co`), code points that are not assigned
+    (`Cn`), and half a surrogate pair (`Cs`);
+  - whatever else is ignored when drawn (`Default_Ignorable_Code_Point`):
+    the variation selectors, in which any bytes can be written, and a few
+    fillers;
+  - three that are drawn blank though no property says so: U+2800, U+1D159
+    and U+16FE4.
+
+  Whatever ends a line (a carriage return, alone or before a line feed, a
+  vertical tab, a form feed, U+0085, U+2028, U+2029) is kept as one line
+  feed, and a space of another width, or that does not break, as a plain
+  one; the full width space (U+3000) is kept. All scripts, accents and emoji
+  are kept, but for what joins or varies them: a variant of a Chinese
+  character is kept as the character, Persian without its zero width
+  non-joiners, and a character of someone's own (private use) is gone. The
+  zero width joiner is a format character, so an emoji that is several
+  joined by it is kept as those, one after the other (a family as its
+  people); and one followed by a variation selector that asks for its
+  colours is kept without it, and may be drawn as a plain sign. A client may
+  count its characters before any of this: it then refuses a text the server
+  would take, never the other way.
 
   **A build number** is 1 to 7 decimal digits: the app's build as the
   system has it, Android's `versionCode`, iOS's `CFBundleVersion`
@@ -81,7 +113,7 @@ upload, the same for two uploads of one day; the build tells them apart
     (32 KiB, or 3,194,880 bytes for a form), a `feedback` part over 32 KiB,
     or a screenshot over 1 MiB;
   - `400` `malformed`: not one JSON object (or not UTF-8, or a key twice),
-    no text or a text of white space only, an email not in its form, or a
+    no text, or one with nothing but white space left, an email not in its form, or a
     member that is not in the table. For a form: one that cannot be read,
     no `feedback` part or more than one, one that is a file, a part that is
     not in the table, a `screenshot` that is not a file, more than three
@@ -118,8 +150,12 @@ sent as read above, and the time it was received, to the second (UTC):
   were sent, with the type they were checked as: the first sent is the
   first, and so on. Deleted 90 days after it was received, as the feedback,
   and with the feedback when the maintainers delete one early. The
-  maintainers see them in the admin (ADR-0041, "管理後台"), answered as
+  maintainers see them in the admin (ADR-0041, "管理後台"), and the AI they
+  may hand a feedback's text to is not given them; they are answered as
   `image/png` or `image/jpeg` only, with `X-Content-Type-Options: nosniff`.
+- A text kept before the server took characters out of it is not written
+  again: the same are taken out as it is shown to the maintainers or given to
+  the AI.
 - Not the IP address, which is used for the per-IP limit and for nothing
   else; no header of the request; not the request ID. A feedback is not in
   the connection log.

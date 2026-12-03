@@ -301,8 +301,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const f = await readFeedbackOf(env.CONNECTION_LOG, name);
     if (f === null) return notFound(asked);
     if (who.kind === "ai") {
-      const screenshots = f.screenshots.map((s) => ({ type: s.type, path: `/admin/feedback/${name}/screenshots/${s.n}` }));
-      return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(f.received, f.marks, now()), screenshots });
+      // How many screenshots, and not where: the AI reads no picture, in which words can be hidden from who looks at it (ADR-0041).
+      return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(f.received, f.marks, now()), screenshots: f.screenshots.length });
     }
     return page(200, feedbackPage(await frameOf(asked), name, f, now()));
   },

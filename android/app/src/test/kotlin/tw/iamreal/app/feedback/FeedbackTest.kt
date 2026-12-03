@@ -98,9 +98,9 @@ class FeedbackTest {
     }
 
     @Test
-    fun `an email is none, or something before an @ and something after it, with no space or control character`() {
+    fun `an email is none, or something before an @ and something after it, with no space, control or format character`() {
         for (ok in listOf("", "alice@example.com", "a@b", "愛麗絲@例子.台灣")) assertTrue(ok, Feedback.emailOk(ok))
-        for (bad in listOf("alice", "@example.com", "alice@", "a@b@c", "a b@c", "a@b\u0001", "a\u3000@b", "a@${"b".repeat(253)}")) assertFalse(bad, Feedback.emailOk(bad))
+        for (bad in listOf("alice", "@example.com", "alice@", "a@b@c", "a b@c", "a@b\u0001", "a\u200b@b", "a@b\u202e", "a\udb40\udc61@b", "a\u3000@b", "a@${"b".repeat(253)}")) assertFalse(bad, Feedback.emailOk(bad))
         // 254 characters at most.
         assertTrue(Feedback.emailOk("a@${"b".repeat(252)}"))
     }
