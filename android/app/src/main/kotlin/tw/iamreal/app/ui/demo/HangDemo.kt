@@ -71,7 +71,6 @@ import tw.iamreal.app.ui.Type
 /** The platform whose way back the app shows: on Threads for Android, the cross at the top left. */
 private const val VARIANT = "android"
 
-
 /** What the demonstration shows of this card proof: its account, its link, and the words of the app's own step 6. */
 internal class HangDemoWords(
     /** hang.title_single, or hang.title: the title of step 6. */
