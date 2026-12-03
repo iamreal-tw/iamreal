@@ -213,7 +213,7 @@ final class FacesTests: XCTestCase {
         state.picked = "glass-white"
         state.today = (3, 3)
         let screen = screens.facesPage(state)
-        XCTAssertEqual(screen.faces?.above, "這張自然人憑證今天已經確認 3 次，明天才能換卡面。")
+        XCTAssertEqual(screen.faces?.above, "這張島民證明今天已經簽署 3 次，明天才能換卡面。")
         XCTAssertEqual(screen.buttons.last?.enabled, false)
     }
 
@@ -390,7 +390,7 @@ final class FacesTests: XCTestCase {
     func testFromTheHomeScreenAtTheLimitThePageSaysTomorrow() async throws {
         let model = model(Faces(), Pages(proofsToday: 3))
         model.perform(.allFaces)
-        try await until("today's records") { model.screen.faces?.above == "這張自然人憑證今天已經確認 3 次，明天才能換卡面。" }
+        try await until("today's records") { model.screen.faces?.above == "這張島民證明今天已經簽署 3 次，明天才能換卡面。" }
         model.perform(.pickFace("glass-white"))
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
         // Pressed all the same: nothing starts.

@@ -79,7 +79,7 @@ data class FacesState(
     val permitUntil: Long?,
     val limit: Int? = null,
     val failed: Failed? = null,
-    /** [picked] is only shown: there is no permit, and a card proof has to be done to choose it (用自然人憑證確認後換上). */
+    /** [picked] is only shown: there is no permit, and a card proof has to be done to choose it (用自然人憑證簽署後換上). */
     val previewOnly: Boolean = false,
     /** The face picked here is the card's: [image] is its preview, none while it has not come. Otherwise the phone may have the card's image. */
     val chosen: Boolean = false,

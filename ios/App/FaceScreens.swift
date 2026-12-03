@@ -88,7 +88,7 @@ extension Screens {
     /// The page of faces: the card on top, the categories and the faces of
     /// the one chosen. With a permit a face pressed is chosen, and the one
     /// button is 選好了, back (#879); without one, 上一步 and
-    /// 用自然人憑證確認後換上, and what it takes above it, or that the card
+    /// 用自然人憑證簽署後換上, and what it takes above it, or that the card
     /// cannot be read again today.
     func facesPage(_ state: FaceState) -> Screen {
         let categories = state.list?.categories ?? []

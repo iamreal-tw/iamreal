@@ -97,7 +97,7 @@ internal fun yourProofView(c: Copy, s: FacesState): YourProofView {
 
 /**
  * The page of faces at [now] (the phone's clock, as the permit's time is counted). With a permit, a face pressed is chosen,
- * and the button is 選好了, back to 你的島民證明 (#879); without one, 用自然人憑證確認後換上 and the line that says what it takes,
+ * and the button is 選好了, back to 你的島民證明 (#879); without one, 用自然人憑證簽署後換上 and the line that says what it takes,
  * or, the card at the day's limit or card proofs [paused], the sentence that says so, and the button cannot be pressed, nor
  * before a face other than the card's is picked. The last choosing not done, why, in that line's place.
  */

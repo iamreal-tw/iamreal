@@ -809,7 +809,7 @@ async function cardProof(p: Proof): Promise<string> {
     if (p.thorough) {
       shows(s, "step 3", [say("pin.title"), say("pin.card_read"), say("pin.label"), say("pin.purpose_single", { platform: THREADS }), say("app_pin.stays"), say("common.back"), say("app_read.tap_card")]);
       check(!s.includes(say("pin.stays")) && !s.includes(say("pin.pin_characters")), "step 3 says 這支手機, and nothing about characters a PIN may not have");
-      // Who can look the card's accounts up with the card and the PIN is step 5's to say, once.
+      // Who can look the card's accounts up with the card and the PIN is in the FAQ (ADR-0004).
       check(!s.some((t) => t.includes(say("pin.label")) && t !== say("pin.label") && t !== say("pin.title") && t !== say("pin.purpose_single", { platform: THREADS }) && t !== say("app_pin.stays")), "step 3 has the two points and no third");
       // Without a PIN, no panel.
       press(say("app_read.tap_card"));
@@ -2154,7 +2154,7 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
 
 /**
  * 換一張卡面 of the home screen (#736, 定了的, 21 to 23): the page of faces, without a permit, asks card-page once for the day's
- * records; a face is previewed without the card; 用自然人憑證確認後換上 is 更新島民證明 without step 4, and the face is the card's
+ * records; a face is previewed without the card; 用自然人憑證簽署後換上 is 更新島民證明 without step 4, and the face is the card's
  * right after it, on 你的島民證明. With the card at the day's limit, the page says so before a card is read.
  */
 async function facesFromHome(shortId: string): Promise<void> {
@@ -2660,12 +2660,13 @@ try {
 
   // 4. Six card proofs ---------------------------------------------------------------
   const HANDLE = { alice: "@alice", bob: "@bob" };
-  /** Step 5's three points when the list is not empty, and the three when it is. */
+  /** Step 5's two points when the list is not empty, and the two when it is. */
   const cannotDelete = say("confirm.cannot_delete");
-  const KEPT = [say("confirm.stays", { cannot_delete: cannotDelete }), say("confirm.private"), say("confirm.holder")];
-  const WITHDRAWN = [say("confirm.stays_withdraw", { cannot_delete: cannotDelete }), say("confirm.private"), say("confirm.holder_withdraw")];
-  const NOT_WITHDRAWN = [KEPT[0]!, KEPT[2]!];
-  const NOT_KEPT = [WITHDRAWN[0]!, WITHDRAWN[2]!];
+  const KEPT = [say("confirm.stays", { cannot_delete: cannotDelete }), say("confirm.private")];
+  const WITHDRAWN = [say("confirm.stays_withdraw", { cannot_delete: cannotDelete }), say("confirm.private")];
+  // The second point is the same in both.
+  const NOT_WITHDRAWN = [KEPT[0]!];
+  const NOT_KEPT = [WITHDRAWN[0]!];
   const sentence = (account: string): string => say("confirm.sentence", { platform: THREADS, account });
 
   await anotherCardThenCancel();

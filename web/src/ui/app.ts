@@ -579,7 +579,7 @@ export function startApp(o: AppOptions): void {
         el("div", { class: "cardname", attrs: { "data-card-read": "" } }, el("span", { class: "k" }, c.card_read), el("span", { class: "name" }, name), el("span", { class: "k" }, c.name_note)),
         el("div", { class: "pinfield" }, el("label", { attrs: { for: "pin" } }, c.label), field),
         message.node,
-        // Two of the three things to say before the PIN; the third (who holds the card and the PIN can look the accounts up) is said once, on step 5.
+        // The two things to say before the PIN. That whoever holds the card and the PIN can look the accounts up is in the FAQ (ADR-0004).
         el("ul", { class: "facts" }, el("li", {}, say(pinText.purpose)), el("li", {}, c.stays)),
         // What the card is doing, beside the button it follows from, at the end of the row.
         actions(back, el("div", { class: "go" }, working, confirm)),
