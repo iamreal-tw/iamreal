@@ -1357,9 +1357,15 @@ body.home .get .draw {
   background: var(--soft);
 }
 
-/* 1: a hand holds a phone with NFC on its screen against the red citizen digital certificate, the arcs of the reading beside them (home.ts, CARD_PHONE). */
+/* 1: a hand holds a phone with NFC on its screen, the red citizen digital certificate behind it, the arcs of the reading over the card (home.ts, CARD_PHONE). The drawing is as wide as the panel; the sleeve runs on past the drawing, and the panel cuts it off. */
+body.home .get .draw.card-phone {
+  overflow: hidden;
+}
+
 body.home .card-phone svg {
-  height: 88%;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   fill: none;
   stroke: var(--ink);
   stroke-width: 2.6;
@@ -1369,26 +1375,27 @@ body.home .card-phone svg {
 
 body.home .card-phone .id-card {
   fill: var(--you);
-  stroke: none;
 }
 
 body.home .card-phone .chip {
   fill: var(--mark);
-  stroke: none;
 }
 
+body.home .card-phone .chip,
 body.home .card-phone .on-chip {
-  stroke: var(--you);
-  stroke-width: 1;
+  stroke-width: 1.4;
 }
 
+body.home .card-phone .hand,
+body.home .card-phone .sleeve,
 body.home .card-phone .phone,
-body.home .card-phone .hand {
+body.home .card-phone .thumb {
   fill: var(--bg);
 }
 
 body.home .card-phone .letters {
-  stroke-width: 2.3;
+  fill: var(--ink);
+  stroke: none;
 }
 
 /* 2: one whole box with @alice in it, and after it a caret that does not blink. */
