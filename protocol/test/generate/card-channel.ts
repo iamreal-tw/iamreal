@@ -307,10 +307,11 @@ const sequenceSteps: { name: string; cla: number; ins: number; p1: number; p2: n
 ];
 const opened = establish(card0.k_enc, card0.k_mac, HOST, CHALLENGE, cardCryptogram(card0.k_mac, HOST, CHALLENGE));
 if (!opened.accepted) throw new Error("the sequence's session");
+const openedSession = { s_enc: opened.s_enc, s_mac: opened.s_mac, mcv: opened.mcv };
 type Step = (typeof sequenceSteps)[number];
 /** The steps wrapped in order in a session opened as `session`'s first case. */
 function wrapped(name: string, steps: Step[]) {
-  const s: Session = { s_enc: opened.s_enc, s_mac: opened.s_mac, mcv: opened.mcv, counter: 1 };
+  const s: Session = { ...openedSession, counter: 1 };
   return {
     name,
     s_enc: hex(s.s_enc),

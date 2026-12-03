@@ -205,6 +205,23 @@ class GpkiCardTest {
     }
 
     @Test
+    fun `a connection sends one PIN - a second call sends nothing`() {
+        for (two in listOf(false, true)) {
+            val card = SimulatedCard()
+            val e = runCatching {
+                GpkiCard(card::transceive, TapCancel()).use {
+                    it.readCertificates()
+                    it.sign(message, pin)
+                    val sent = card.commands.size
+                    try { if (two) it.signTwo(message, second, pin) else it.sign(second, pin) } finally { assertEquals(sent, card.commands.size) }
+                }
+            }.exceptionOrNull()
+            assertEquals(CardException.Reason.OTHER, (e as CardException).reason)
+            assertEquals(1, card.pinsReceived)
+        }
+    }
+
+    @Test
     fun `two signings on a connection whose certificates were not read send nothing`() {
         // The card proof compares the certificates before it hands over the PIN: a card that is not the one read first gets none.
         val card = SimulatedCard()

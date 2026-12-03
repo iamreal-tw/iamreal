@@ -86,11 +86,13 @@ interface CardConnection {
      * this one connection (spec/card-channel.md, `sign_two`): the two signatures, in that order. Both or
      * neither: a card that left, or refused, after the first signature leaves nothing to use, and the PIN is
      * not sent a second time whatever the card answers. [pin] and [readCertificates] as for [sign].
+     *
+     * A connection takes one PIN: after [sign] or [signTwo] sent one, neither sends another.
      */
     fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray>
 
     /**
-     * Whether the card took the PIN of [sign] on this connection, also when [sign] then failed: a card that left
+     * Whether the card took the PIN of [sign] or [signTwo] on this connection, also when the call then failed: a card that left
      * while it signed had accepted the PIN before. The caller sends a PIN a card has accepted again by itself, and
      * never one no card has (issue #133).
      */

@@ -27,7 +27,10 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     /** [readCertificates] went to its end on this connection: the channel works. */
     private var ready = false
 
-    /** The card answered the PIN of [sign] with 9000. */
+    /** A PIN went to the card on this connection, whatever came of it: no other goes. */
+    private var pinSent = false
+
+    /** The card answered the PIN of [sign] or [signTwo] with 9000. */
     override var pinAccepted = false
         private set
 
@@ -70,7 +73,7 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
      * left (63CX); 63C0 is the wrong PIN that locked the card, 6983 a card locked before.
      */
     private fun verify(pin: ByteArray) {
-        if (!ready) fail(CardException.Reason.OTHER)
+        if (!ready || pinSent) fail(CardException.Reason.OTHER)
         val s = session ?: fail(CardException.Reason.OTHER)
         // A PIN no card takes is not sent: it would only cost a try.
         val block = SecureChannel.pinBlock(pin) ?: fail(CardException.Reason.PIN_INCORRECT)
@@ -80,6 +83,7 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
             block.fill(0)
         }
         // Sent once as it is, whatever the card answers: no 6CXX, no GET RESPONSE. A card that left on the way may have taken it.
+        pinSent = true
         val answer = send(apdu(wrapped.header[0].toInt() and 0xFF, 0x20, 0x00, 0x01, wrapped.body, 0), CardException.Reason.PIN_MAYBE_SENT)
         when {
             answer.sw == 0x9000 -> pinAccepted = true
@@ -96,30 +100,27 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
      */
     private fun signVerified(message: ByteArray): ByteArray {
         if (!pinAccepted) fail(CardException.Reason.OTHER)
-        refusedAfterPin(sm(0x00, 0xA4, 0x00, 0x04, fid(CARD_DF), 0, true)) { it.accepted }
-        refusedAfterPin(sm(0x00, 0xA4, 0x00, 0x04, fid(KEY_EF), 0, true)) { it.accepted }
+        for (f in listOf(CARD_DF, KEY_EF)) smSelected(f).let { if (!it.accepted) refusedAfterPin(it) }
         val toSign = SecureChannel.signBlock(message)
         var out = ByteArray(0)
         for (i in 0 until 2) {
             val more = i == 0
             val r = sm(0x80, 0xEA, if (more) 0x82 else 0x02, keyRef, toSign.copyOfRange(i * 128, i * 128 + 128), if (more) 0 else 0x80, true)
-            refusedAfterPin(r) { it.ok }
+            if (!r.ok) refusedAfterPin(r)
             out += r.data
         }
         var guard = 0
         while (out.size < RSA_LEN && guard++ < 4) {
             val r = sm(0x80, 0xC1, 0x00, 0x80, ByteArray(0), 0x80, false)
-            refusedAfterPin(r) { it.ok && it.data.isNotEmpty() }
+            if (!r.ok || r.data.isEmpty()) refusedAfterPin(r)
             out += r.data
         }
         if (out.size < RSA_LEN) fail(CardException.Reason.OTHER)
         return out.copyOf(RSA_LEN)
     }
 
-    /** Ends the tap with the card's answer unless [taken] says the card did what the command was for. */
-    private inline fun refusedAfterPin(r: Response, taken: (Response) -> Boolean) {
-        if (!taken(r)) throw CardException(CardException.Reason.OTHER, statusWord = r.sw)
-    }
+    /** Ends the tap on a command the card did not do after it accepted the PIN, with the card's answer when that is a refusal (not 9000 with nothing in it). */
+    private fun refusedAfterPin(r: Response): Nothing = throw CardException(CardException.Reason.OTHER, statusWord = r.sw.takeIf { !r.ok })
 
     /** Overwrites the session's keys. */
     override fun close() {
@@ -249,8 +250,10 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
         return transmit(w.header[0].toInt() and 0xFF, ins, p1, p2, w.body, le)
     }
 
+    private fun smSelected(f: Int): Response = sm(0x00, 0xA4, 0x00, 0x04, fid(f), 0, true)
+
     private fun smSelect(f: Int, refused: CardException.Reason) {
-        if (!sm(0x00, 0xA4, 0x00, 0x04, fid(f), 0, true).accepted) fail(refused)
+        if (!smSelected(f).accepted) fail(refused)
     }
 
     // Commands -----------------------------------------------------------------------------
