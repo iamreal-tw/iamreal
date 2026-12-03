@@ -36,10 +36,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
@@ -289,7 +288,7 @@ internal class ReminderModel(
 /**
  * Above the home screen, opened from the notification (design/screens/app-reminder-4-from-notification-phone.png). Pressed, its
  * button goes and the box gets shorter, which would leave what it says then above a screen scrolled down to the button: it is
- * brought into sight, and a screen that shows all of it does not move. One text, which changes: a screen reader is told it.
+ * brought into sight, and a screen that shows all of it does not move. A screen reader is told it.
  */
 @Composable
 internal fun FromReminder(r: ReminderModel) {
@@ -297,23 +296,23 @@ internal fun FromReminder(r: ReminderModel) {
     val snoozed = r.snoozed
     if (snoozed == null && r.plan == null) return
     val box = remember { BringIntoViewRequester() }
+    val view = LocalView.current
     var pressed by remember { mutableStateOf(false) }
+    val said = if (snoozed == null) r.app.say("from_notification.note") else r.app.say("from_notification.snoozed", "day" to r.words.day(snoozed.day), "time" to r.words.time(snoozed.time))
     LaunchedEffect(pressed) {
         if (!pressed) return@LaunchedEffect
         // Once the box has been laid out without its button.
         withFrameNanos {}
+        // Not a live region: Compose says nothing of a text that was off the screen before it changed, which is when it matters.
+        @Suppress("DEPRECATION")
+        view.announceForAccessibility(said)
         box.bringIntoView()
-        pressed = false
     }
     Column(
         Modifier.fillMaxWidth().bringIntoViewRequester(box).background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("from-reminder"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BasicText(
-            if (snoozed == null) r.app.say("from_notification.note") else r.app.say("from_notification.snoozed", "day" to r.words.day(snoozed.day), "time" to r.words.time(snoozed.time)),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = TextStyle(color = Colours.ink, fontSize = 15.sp, lineHeight = 1.75.em),
-        )
+        BasicText(said, style = TextStyle(color = Colours.ink, fontSize = 15.sp, lineHeight = 1.75.em))
         if (snoozed == null) {
             Button(r.app.say("notification.snooze"), Modifier.fillMaxWidth(), height = 44.dp) {
                 r.snooze()

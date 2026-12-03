@@ -257,6 +257,12 @@ export class Emulator {
     this.shell(`input tap ${node.x} ${node.y}`);
   }
 
+  /** Taps, and returns what an accessibility service is sent in the seconds after it, one event a line: what a screen reader goes by. */
+  tapListening(node: { x: number; y: number }): string {
+    const events = "/data/local/tmp/iamreal-events.txt";
+    return this.shell(`(timeout 8 uiautomator events > ${events} 2>/dev/null & sleep 4; input tap ${node.x} ${node.y}; wait); cat ${events}; rm ${events}`);
+  }
+
   /** Moves what is on the screen up by about a third of it. */
   scrollDown(): void {
     const { width, height } = this.size();
