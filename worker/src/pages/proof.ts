@@ -90,7 +90,7 @@ const overThreeMonths = (card: PageCard, today: number): boolean => today - card
  */
 function staleLine(card: PageCard, today: number): Html {
   const days = today - card.lastCardProof;
-  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證確認是 ${days} 天前，超過建議的三個月</p>` : new Html("");
+  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證簽署是 ${days} 天前，超過建議的三個月</p>` : new Html("");
 }
 
 /** The two facts checked on the day of the last card proof, each after a check mark (proof-page.md, section 3). */
@@ -110,7 +110,7 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
   return html`<section class="last">
-<p class="when">上次用自然人憑證確認：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
+<p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
     giving
       ? html`
 <p class="checked">那一天檢查過：</p>
@@ -126,7 +126,7 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
 </ol>${giving ? html`
-<p class="small advice">建議持卡人每三個月用自然人憑證確認一次</p>` : new Html("")}
+<p class="small advice">建議持卡人每三個月用自然人憑證簽署一次</p>` : new Html("")}
 </section>`;
 }
 

@@ -477,14 +477,14 @@ describe("the page of a card", () => {
     await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
     let { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
-    wantLines(page, ["@alice", "上次用自然人憑證確認：今天（2026-11-20）", "2026-11-20　表示 @alice 是台灣人"]);
+    wantLines(page, ["@alice", "上次用自然人憑證簽署：今天（2026-11-20）", "2026-11-20　表示 @alice 是台灣人"]);
     await mustSubmit(worker, await sub(worker, card, root, "threads:bob"), "threads switch");
     ({ status, page } = await getPage(worker, `/p/${CARD_A}`));
     wantLines(page, ["@bob", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     // An account on another platform of the test log is not shown: the pages list Threads only.
     await mustSubmit(worker, await sub(worker, card, root, "test-example:a-b", "threads:bob"), "test-example first, threads refresh");
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
-    wantLines(page, ["2026-11-20　用自然人憑證再次確認，帳號沒有改", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
+    wantLines(page, ["2026-11-20　用自然人憑證再次簽署，帳號沒有改", "2026-11-20　從 @alice 改成 @bob", "2026-11-20　表示 @alice 是台灣人"]);
     notOnPage(page, "a-b");
   });
 });
@@ -606,7 +606,7 @@ describe("the home page", () => {
       "看完整的說明",
       "假扮台灣人的成本就越高。",
       "張寫著 Threads 帳號的島民證明",
-      "超過三個月沒有用自然人憑證確認",
+      "超過三個月沒有用自然人憑證簽署",
       "從我們自己開始。",
     );
     assert.ok(!/class="(ratio|dot-field|rings|crowd)"/.test(page), "no ratio bar and no dots");
@@ -760,7 +760,7 @@ describe("the home page", () => {
       const first = /現在有 ([\d,]+) 張島民證明/.exec(stat)?.[1] ?? "";
       // The end says the first number again.
       assert.equal(/現在有 ([\d,]+) 張島民證明。/.exec(end)?.[1], first);
-      return [first, /其中 ([\d,]+) 張在過去三個月內用自然人憑證確認過/.exec(recent)?.[1] ?? ""];
+      return [first, /其中 ([\d,]+) 張在過去三個月內用自然人憑證簽署過/.exec(recent)?.[1] ?? ""];
     };
     assert.deepEqual(await numbers(), ["0", "0"]);
     const a = newCard();

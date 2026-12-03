@@ -249,7 +249,7 @@ final class ScreensTests: XCTestCase {
             "你的 Threads 帳號",
             "這張卡片現在對應：",
             "@alice",
-            "上次用自然人憑證確認：12 天前",
+            "上次用自然人憑證簽署：12 天前",
             "更新島民證明",
             "帳號不變，把島民證明上的簽署日期更新成今天。",
             "改成別的帳號",
@@ -266,13 +266,13 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.buttons, [])
         XCTAssertFalse(screen.blocks.contains { if case .account = $0 { return true } else { return false } }, "nothing to type")
         // The same day: "today", not "0 days ago".
-        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證確認：今天"))
+        XCTAssertTrue(screens.accounts(card(days: 0), typed: [:], errors: [:], message: nil).texts.contains("上次用自然人憑證簽署：今天"))
     }
 
     /// 拿掉 @alice of the settings: that alone, and out of it (card-proof.md, app 的來意和步數).
     func testStepFourFromWithdrawingInTheSettings() {
         let screen = screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil)
-        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證確認：12 天前", "拿掉 @alice", "取消"])
+        XCTAssertEqual(screen.texts, ["你的 Threads 帳號", "這張卡片現在對應：", "@alice", "上次用自然人憑證簽署：12 天前", "拿掉 @alice", "取消"])
         XCTAssertTrue(screen.texts.filter { $0 == "拿掉 @alice" }.count == 1)
         document.check(screen)
     }
@@ -309,7 +309,7 @@ final class ScreensTests: XCTestCase {
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
-            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再用自然人憑證確認。"
+            let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再用自然人憑證簽署。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
             XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
@@ -329,8 +329,8 @@ final class ScreensTests: XCTestCase {
                 "你的 Threads 帳號",
                 "這張卡片現在對應：",
                 "@alice",
-                "上次用自然人憑證確認：今天",
-                "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證確認。",
+                "上次用自然人憑證簽署：今天",
+                "這張卡片今天已經到了一天 3 次的上限，明天才能再用自然人憑證簽署。",
                 "打開你的島民證明看看。",
                 "重新放上連結", "回到開頭",
             ])
@@ -405,7 +405,7 @@ final class ScreensTests: XCTestCase {
             "這張卡片現在對應：",
             "test-example", "alice-b", "這一頁還不認得這個平台。這個帳號會原樣保留，在這裡不能修改。",
             "Threads", "@alice",
-            "上次用自然人憑證確認：12 天前",
+            "上次用自然人憑證簽署：12 天前",
             "更新島民證明",
             "帳號不變，把島民證明上的簽署日期更新成今天。",
             "修改帳號清單",

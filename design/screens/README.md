@@ -76,7 +76,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 |---|---|---|
 | `home-desktop.png`、`home-phone.png` | `/` | 實作版 |
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
-| `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證確認超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
+| `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證簽署超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
 | `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
 | `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，全部拿掉之後（`proof-page.md` 第 5 段） | 實作版 |
 | `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
@@ -100,7 +100,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `why-desktop.png`、`why-phone.png` | `/why`（為什麼需要島民證明？） | 實作版 |
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
-| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證確認超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
+| `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張；和上次用自然人憑證簽署超過三個月的（2026-08-01）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
 
 ### 網頁的過卡流程（`/proof/`）
 

@@ -121,7 +121,7 @@ ${AGAIN}
 <div class="in">
 <div class="words">
 <p class="stat"><span class="label">現在有</span> <b class="number">${declared}</b> <span class="unit">張島民證明</span></p>
-<p class="recent">其中 ${thousands(numbers.recent)} 張在過去三個月內用自然人憑證確認過</p>
+<p class="recent">其中 ${thousands(numbers.recent)} 張在過去三個月內用自然人憑證簽署過</p>
 <p class="note">每一張島民證明，背後都是一張自然人憑證。</p>
 <p class="more"><a href="/proof-log">看大家的島民證明</a></p>
 </div>

@@ -12,7 +12,7 @@ enum Intent: Equatable {
     case switchAccount
     /// 拿掉 @alice of the settings.
     case withdraw
-    /// 用自然人憑證確認後換上 of the page of faces: an update, and the face is chosen once it is done.
+    /// 用自然人憑證簽署後換上 of the page of faces: an update, and the face is chosen once it is done.
     case face(String)
 
     /// The card proof updates what the card declares: no step 4 for a card that declares an account.

@@ -90,8 +90,8 @@ ${domainRow(html`ia<mark>rn</mark>real.tw`, "rn 看起來像 m")}`,
 </ol>
 <section class="date">
 <h2>再看一眼日期</h2>
-${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證確認是 12 天前。", html`<p class="date-line">上次用自然人憑證確認：<mark>12 天前</mark></p>`)}
-<p>離上次用自然人憑證確認越久，越難確定那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證確認一次。</p>
+${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁面上的一行：上次用自然人憑證簽署是 12 天前。", html`<p class="date-line">上次用自然人憑證簽署：<mark>12 天前</mark></p>`)}
+<p>離上次用自然人憑證簽署越久，越難確定那張卡片現在還有沒有效。我們建議持卡人每三個月用自然人憑證簽署一次。</p>
 </section>
 <section class="limits">
 <h2>島民證明看不出來的事</h2>

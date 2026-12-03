@@ -84,11 +84,11 @@ class FacesViewTest {
     @Test
     fun `a permit expired, its sentence above the button, and 下一步 goes on`() {
         val v = yourProofView(card, state(failed = Failed.Expired, permit = false))
-        assertEquals("要換卡面，請再用自然人憑證確認一次。", v.failure)
+        assertEquals("要換卡面，請再用自然人憑證簽署一次。", v.failure)
         assertNull(v.notChanged)
         val page = facesPageView(card, state(failed = Failed.Expired, permit = false), now, paused = false)
-        assertEquals("要換卡面，請再用自然人憑證確認一次。", page.above)
-        assertEquals("用自然人憑證確認後換上", page.button)
+        assertEquals("要換卡面，請再用自然人憑證簽署一次。", page.above)
+        assertEquals("用自然人憑證簽署後換上", page.button)
     }
 
     @Test
@@ -123,10 +123,10 @@ class FacesViewTest {
     }
 
     @Test
-    fun `without a permit, or with one whose time is over, the line that says what it takes and 用自然人憑證確認後換上`() {
+    fun `without a permit, or with one whose time is over, the line that says what it takes and 用自然人憑證簽署後換上`() {
         for (v in listOf(facesPageView(card, state(picked = "black-bear", permit = false), now, paused = false), facesPageView(card, state(picked = "black-bear"), now + 1, paused = false))) {
-            assertEquals("換卡面要用自然人憑證確認一次，島民證明上的簽署日期也會更新成今天。", v.above)
-            assertEquals("用自然人憑證確認後換上", v.button)
+            assertEquals("換卡面要用自然人憑證簽署一次，島民證明上的簽署日期也會更新成今天。", v.above)
+            assertEquals("用自然人憑證簽署後換上", v.button)
             assertTrue(v.enabled)
             assertTrue(v.needsCardProof)
         }
@@ -135,8 +135,8 @@ class FacesViewTest {
     @Test
     fun `at the day's limit, said before a card is read, with the server's number, and the button cannot be pressed`() {
         val v = facesPageView(card, state(picked = "black-bear", permit = false, limit = 3), now, paused = false)
-        assertEquals("這張自然人憑證今天已經確認 3 次，明天才能換卡面。", v.above)
-        assertEquals("用自然人憑證確認後換上", v.button)
+        assertEquals("這張島民證明今天已經簽署 3 次，明天才能換卡面。", v.above)
+        assertEquals("用自然人憑證簽署後換上", v.button)
         assertFalse(v.enabled)
     }
 

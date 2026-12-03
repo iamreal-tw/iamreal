@@ -2148,7 +2148,7 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
 
 /**
  * 換一張卡面 of the home screen (#736, 定了的, 21 to 23): the page of faces, without a permit, asks card-page once for the day's
- * records; a face is previewed without the card; 用自然人憑證確認後換上 is 更新島民證明 without step 4, and the face is the card's
+ * records; a face is previewed without the card; 用自然人憑證簽署後換上 is 更新島民證明 without step 4, and the face is the card's
  * right after it, on 你的島民證明. With the card at the day's limit, the page says so before a card is read.
  */
 async function facesFromHome(shortId: string): Promise<void> {
