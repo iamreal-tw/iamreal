@@ -113,8 +113,8 @@ const android = join(here, "..");
 const repo = join(android, "..");
 const out = join(android, "test-output");
 /** What is kept of this run's failures: a directory of its own, which the next run leaves there. The newest ten runs that failed stay. */
-const failed = join(android, "test-failures");
-const failedNow = join(failed, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
+const failuresDir = join(android, "test-failures");
+const thisRunsFailures = join(failuresDir, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
 const APP = "tw.iamreal.app.dev.fake";
 /** The build number of the development build and of the fake build (app/build.gradle.kts, buildNumbers). */
 const DEV_BUILD = "2000000";
@@ -303,6 +303,8 @@ let pictures: Promise<void> | undefined;
  */
 interface Asking {
   proof: string;
+  /** The card's image is asked for too. */
+  image: boolean;
   /** What has not been asked yet. */
   left: Set<string>;
   submitted: number;
@@ -328,7 +330,7 @@ function submissionAnswered(): void {
   if (toAsk === undefined) return;
   let end!: () => void;
   const over = new Promise<void>((r) => (end = r));
-  const asking: Asking = { proof: toAsk.proof, left: new Set(toAsk.lines), submitted: Date.now(), held: new Set(), over, end };
+  const asking: Asking = { proof: toAsk.proof, image: toAsk.lines.includes(CARD_IMAGE), left: new Set(toAsk.lines), submitted: Date.now(), held: new Set(), over, end };
   toAsk = undefined;
   askings.push(asking);
   const late = setTimeout(() => {
@@ -341,7 +343,8 @@ function submissionAnswered(): void {
 /** The app asks for [line], as it comes in. */
 function askedOfCard(line: string): void {
   const asking = askings.at(-1);
-  if (asking === undefined || !asking.left.delete(line) || asking.left.size > 0 || asking.waitedFor !== undefined) return;
+  // Past the limit, [left] stays as it was then: it is what the failure says was not asked.
+  if (asking === undefined || asking.waitedFor !== undefined || !asking.left.delete(line) || asking.left.size > 0) return;
   asking.ms = Date.now() - asking.submitted;
   noted(`asked for the card ${asking.ms} ms after the submission's answer (${asking.proof})`);
   asking.end();
@@ -357,7 +360,8 @@ async function heldBack(line: string): Promise<void> {
 /**
  * The app's own time, from the submission's answer to its last request for the card; what the server and the drawing take is in none of
  * it. What else this machine does can only add to it, so the shortest of the card proofs tells the app's: an app that waits longer each
- * time does in the shortest too. The first, where a wait of the first time only would be, has a limit of its own.
+ * time does in the shortest too. Of those that ask for the image: the others have `card-page` only, and would be the shortest of an app
+ * that is late with the image. The first, where a wait of the first time only would be, has a limit of its own.
  */
 const APP_MS = 500;
 const FIRST_MS = 1_000;
@@ -365,7 +369,9 @@ function ownTimeChecked(): void {
   const said = askings.map((a) => `${a.proof} ${a.ms ?? "never"}`).join(", ");
   console.log(`#880 Android: asked for the card after the submission's answer, in ms: ${said}`);
   check(askings.length === 5, `five card proofs ended in 你的島民證明 (${askings.length})`);
-  check(Math.min(...askings.map((a) => a.ms ?? Infinity)) < APP_MS, `你的島民證明: the app asked for the card within ${APP_MS} ms of the submission's answer, in the shortest of them (${said})`);
+  const withImage = askings.filter((a) => a.image);
+  check(withImage.length === 3, `three of them asked for the card's image (${withImage.map((a) => a.proof).join(", ")})`);
+  check(Math.min(...withImage.map((a) => a.ms ?? Infinity)) < APP_MS, `你的島民證明: the app asked for the card and its image within ${APP_MS} ms of the submission's answer, in the shortest of the three (${said})`);
 }
 
 /**
@@ -527,11 +533,11 @@ function shot(name: string): void {
   writeFileSync(join(out, "screens", `${String(++shots).padStart(2, "0")}-${name}.png`), emulator.screenshot());
 }
 
-/** What there is to find out why a check failed, in test-failures/<when the test began>/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log. Of the first five, and of what stopped the test. */
+/** What there is to find out why a check failed, in test-failures/<when the test began>/<n>/: the screen, what uiautomator reads of it, the app's window and views, the log, the app's requests. Of the first five, and of what stopped the test. */
 function saveFailure(): void {
-  const dir = join(failedNow, String(failures));
+  const dir = join(thisRunsFailures, String(failures));
   mkdirSync(dir, { recursive: true });
-  for (const old of readdirSync(failed).sort().slice(0, -10)) rmSync(join(failed, old), { recursive: true, force: true });
+  for (const old of readdirSync(failuresDir).sort().slice(0, -10)) rmSync(join(failuresDir, old), { recursive: true, force: true });
   for (const [file, read] of Object.entries<() => string | Buffer>({
     "screen.png": () => emulator.screenshot(),
     "logcat.txt": () => emulator.adb("logcat", "-d", "-v", "threadtime"),
@@ -2308,19 +2314,19 @@ let pictureLines: string[] = [];
 
 /** Waits until each of [pictureLines] was answered, for 20 seconds at most. */
 async function picturesAnswered(): Promise<void> {
-  const submitted = sentAt.get("POST /api/v1/records")!;
+  const submitted = sentAt.get(SUBMISSION)!;
   const list = JSON.parse(await (await fetch(`${backend.origin}/api/v1/faces`)).text()) as { faces: { code: string; thumbnail: string }[]; row: string[] };
-  pictureLines = ["POST /api/v1/card-image", ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
+  pictureLines = [CARD_IMAGE, ...list.row.map((code) => `GET ${list.faces.find((f) => f.code === code)!.thumbnail}`)];
   const came = (line: string): boolean => (line.startsWith("GET") ? sentAt.has(line) : (sentAt.get(line) ?? 0) > submitted);
   await waitUntil(() => pictureLines.every(came), 20_000);
 }
 
 /** The server answering as on an ordinary network, how long after the submission's answer the card and the row's thumbnails had all come (#880). */
 function soonAfterTheSubmission(): void {
-  const submitted = sentAt.get("POST /api/v1/records")!;
+  const submitted = sentAt.get(SUBMISSION)!;
   const ms = Math.max(...pictureLines.map((line) => (sentAt.get(line) ?? Infinity) - submitted));
   console.log(`#880 Android: the card and the row's thumbnails came ${ms} ms after the submission's answer`);
-  for (const line of ["POST /api/v1/card-page", "GET /api/v1/faces", ...pictureLines]) {
+  for (const line of [CARD_PAGE, "GET /api/v1/faces", ...pictureLines]) {
     console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
   }
   check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "你的島民證明: the row's thumbnails came before the submission");

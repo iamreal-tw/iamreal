@@ -95,7 +95,7 @@ final class MemoryCRLNumbers: CRLNumbers {
     }
 }
 
-/// A back end that counts the requests for `config` on their way to the real one.
+/// A back end that counts the requests on their way to the real one; a test can turn them away, and hold their answers back.
 final class CountingBackend: Backend {
     private let backend: Backend
     /// The requests for `config` without the mark of a start, and with it.
@@ -108,6 +108,10 @@ final class CountingBackend: Backend {
     private var counted: [String: Int] = [:]
     /// Done before a record is sent on: for a test to change the back end between the challenge and the record.
     var beforeSubmit: (() async throws -> Void)?
+    /// Told the server's answer to a record, before the app has it.
+    var submitAnswered: (@MainActor (Data) -> Void)?
+    /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
+    var hold: (@MainActor (String) async -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
     var submitFails = false
     /// The body of every record sent, as it went: for the card proof device ID it carries.
@@ -144,29 +148,47 @@ final class CountingBackend: Backend {
     func config(start: Bool) async throws -> Data {
         try request(start ? "config?start" : "config")
         if configFails { throw BackendFailure(code: "network", requestID: nil) }
-        return try await backend.config(start: start)
+        let answer = try await backend.config(start: start)
+        await hold?("config")
+        return answer
     }
 
-    func crlIndex() async throws -> Data { try await backend.crlIndex() }
-    func crl(sha256: String) async throws -> Data { try await backend.crl(sha256: sha256) }
+    func crlIndex() async throws -> Data {
+        let answer = try await backend.crlIndex()
+        await hold?("crl/index.jsonl")
+        return answer
+    }
+    func crl(sha256: String) async throws -> Data {
+        let answer = try await backend.crl(sha256: sha256)
+        await hold?("crl")
+        return answer
+    }
     /// Changes the server's answer to `card-state`: for a card's state the test back end cannot make without
     /// records a test does not want in the proof log (3 records today).
     var cardStateAnswer: ((Data) throws -> Data)?
     func cardState(_ body: Data) async throws -> Data {
         try request("card-state")
         let answer = try await backend.cardState(body)
+        await hold?("card-state")
         return try cardStateAnswer?(answer) ?? answer
     }
     func challenge() async throws -> String {
         try request("challenges")
-        return try await backend.challenge()
+        let answer = try await backend.challenge()
+        await hold?("challenges")
+        return answer
     }
-    func count(_ body: Data) async { await backend.count(body) }
+    func count(_ body: Data) async {
+        await backend.count(body)
+        await hold?("counts")
+    }
     func submit(_ body: Data) async throws -> Data {
         try await beforeSubmit?()
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
-        return try await backend.submit(body)
+        let answer = try await backend.submit(body)
+        await submitAnswered?(answer)
+        return answer
     }
 }
