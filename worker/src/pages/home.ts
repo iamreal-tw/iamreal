@@ -103,7 +103,7 @@ export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces):
 <div class="drawing" aria-hidden="true">
 <div class="framed">
 <p class="drawing-title">Threads 個人檔案（示意）</p>
-${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true } })}
+${profile({ name: null, account: `@${EXAMPLE.account}`, link: { address: `${site.host}/p/${EXAMPLE.shortId}`, framed: true, plain: true } })}
 </div>
 ${proofCard({ account: EXAMPLE.account, checkedOn: SIGNED, ordinal: EXAMPLE.ordinal }, { face: faces.defaultFace })}
 </div>
@@ -121,7 +121,7 @@ ${AGAIN}
 <div class="in">
 <div class="words">
 <p class="stat"><span class="label">現在有</span> <b class="number">${declared}</b> <span class="unit">張島民證明</span></p>
-<p class="recent">其中 ${thousands(numbers.recent)} 張在過去三個月內用自然人憑證確認過</p>
+<p class="recent">其中 ${thousands(numbers.recent)} 張在過去三個月內用自然人憑證簽署過</p>
 <p class="note">每一張島民證明，背後都是一張自然人憑證。</p>
 <p class="more"><a href="/proof-log">看大家的島民證明</a></p>
 </div>

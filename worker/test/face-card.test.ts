@@ -139,7 +139,7 @@ test("the pixels of two cards of a picture are the ones they were: a change of t
   const pixels = (i: CardImage): string => createHash("sha256").update(drawCardImage(i).rgb).digest("hex");
   assert.deepEqual(
     { light: pixels(image(face("light", true), spotted)), dark: pixels(image(face("dark", false), picture(LIGHT_FIELD), "three-months")) },
-    { light: "05b391330546888b0eaf6cfb167b976bf0e2e322921374ed08735cb82f877139", dark: "8d227568dadc37e84125b347fd40f470a1421b8dfd8e44ca6a389b4b9f7bd22f" },
+    { light: "05b391330546888b0eaf6cfb167b976bf0e2e322921374ed08735cb82f877139", dark: "e38af7b23cf9e1cd817e2bc4ef388f3aade1d5eb68714f3c074fd8b1bdd60bcc" },
     `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`,
   );
 });

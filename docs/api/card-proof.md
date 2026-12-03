@@ -704,7 +704,7 @@ new app.
   ```json
   {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","likes":{"cards":412,"recent":128}}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
-                 {"code":"most-liked","name":"最多人喊水","faces":["black-bear"]},
+                 {"code":"most-liked","name":"最多人覺得水（好看）","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
    "row":["black-bear"],
    "likes":{"date":"2026-12-10","days":30}}
@@ -734,7 +734,7 @@ new app.
     be in several. A category with no face listed now is left out. The
     first two are made by the server from the numbers, and have every face
     listed now: `popular`, "熱門", by `recent`, and `most-liked`,
-    "最多人喊水", by `cards`, the largest number first; of faces with the
+    "最多人覺得水（好看）", by `cards`, the largest number first; of faces with the
     same number, the one listed last is first. No category of the
     maintainer's has either code.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.

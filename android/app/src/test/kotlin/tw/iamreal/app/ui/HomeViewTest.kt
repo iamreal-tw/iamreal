@@ -27,7 +27,7 @@ class HomeViewTest {
     @Test
     fun `12 days on, the date line, and 分享到 Threads is the main button`() {
         val v = on("2026-11-18")
-        assertEquals("上次用自然人憑證確認：12 天前", v.checked)
+        assertEquals("上次用自然人憑證簽署：12 天前", v.checked)
         assertFalse(v.stale)
         assertEquals(HomeAction.SHARE, v.main.action)
         assertEquals("分享到 Threads", v.main.label)
@@ -37,20 +37,20 @@ class HomeViewTest {
 
     @Test
     fun `on the day of the last card proof, today`() {
-        assertEquals("上次用自然人憑證確認：今天", on("2026-11-06").checked)
+        assertEquals("上次用自然人憑證簽署：今天", on("2026-11-06").checked)
     }
 
     @Test
     fun `90 days on is not yet over three months`() {
         val v = on("2027-02-04")
-        assertEquals("上次用自然人憑證確認：90 天前", v.checked)
+        assertEquals("上次用自然人憑證簽署：90 天前", v.checked)
         assertFalse(v.stale)
     }
 
     @Test
     fun `100 days on, the amber line, 更新島民證明 is the main button and sharing moves to the rows`() {
         val v = on("2027-02-14")
-        assertEquals("上次用自然人憑證確認是 100 天前，超過建議的三個月", v.checked)
+        assertEquals("上次用自然人憑證簽署是 100 天前，超過建議的三個月", v.checked)
         assertTrue(v.stale)
         assertEquals(HomeAction.UPDATE, v.main.action)
         assertEquals("更新島民證明", v.main.label)

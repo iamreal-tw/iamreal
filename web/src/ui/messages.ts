@@ -663,7 +663,7 @@ export interface ConfirmView {
   withdrawStays: boolean;
   /** confirm.listed_together: the list is not empty, and the screens speak of more than one platform (onePlatform). */
   listedTogether: boolean;
-  /** The three points; in the first, the value `cannot_delete` is shown in bold. */
+  /** The two points; in the first, the value `cannot_delete` is shown in bold. */
   points: Sentence[];
   button: string;
 }
@@ -683,8 +683,8 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   const empty = cq.accounts.length === 0;
   const unchanged = allUnchanged(cq.rows);
   const points = empty
-    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder_withdraw)]
-    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private), say(c.holder)];
+    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private)]
+    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private)];
   const dated = say(c.dated, { date: cq.today, short_id: shortId });
   const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
   if (only !== null) {
@@ -926,18 +926,6 @@ export function doneView(d: Done, single: string | null = null): DoneView {
       .map((k) => say(t.other_cards, { account: accountOf(k.platform, k.username) })),
     shortIdLine: say(t.short_id, { short_id: d.shortId }),
   };
-}
-
-/**
- * What common.next on your island proof, or faces.use on the page of faces, does
- * with the face shown (card-proof.md, the section on your island proof and the faces): `keep`, nothing
- * to send (none picked, or the one the card has); `send`, choose the one
- * picked with the permit; `expired`, one picked and no permit left: the
- * screen says faces.expired and shows the card as it is.
- */
-export function faceChoice(picked: string | null, current: string | null, permit: string | null): "keep" | "send" | "expired" {
-  if (picked === null || picked === current) return "keep";
-  return permit === null ? "expired" : "send";
 }
 
 /** The permit to choose a face is over (`permit_expired`, `permit_unknown`), or there was none: faces.expired. */

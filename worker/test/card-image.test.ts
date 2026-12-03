@@ -105,7 +105,7 @@ test("the pixels of three cards are the ones they were: a change of the drawing 
   const kept = { alice: await pixels(ALICE), long: await pixels(LONG), widest: await pixels(WIDEST) };
   assert.deepEqual(
     kept,
-    { alice: "108c5dbfa9aab960fd0d11ed681f1d63ed774acd3936703d1d03c982f90dfe7a", long: "ea037ffc6ee38729cb70694cab1d56519b069da4eb65682d3ae2349d4d2ef0f4", widest: "7176539bdfc0a91d8c77ae0f96fd37a7fc10acd33ff102475f1dadbf2080b8e1" },
+    { alice: "108c5dbfa9aab960fd0d11ed681f1d63ed774acd3936703d1d03c982f90dfe7a", long: "135a6cda9e7222e41b465da2e07538f848750e20ec290daf66e76cab50127858", widest: "7176539bdfc0a91d8c77ae0f96fd37a7fc10acd33ff102475f1dadbf2080b8e1" },
     `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`,
   );
 });

@@ -94,8 +94,8 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
 interface Shot {
   readonly name: string;
   readonly path: string;
-  /** The demonstration of /hang: at its last frame, or not there because its player is not loaded. */
-  readonly demo?: "last-frame" | "no-player";
+  /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
+  readonly demo?: "first-frame" | "last-frame" | "no-player";
 }
 /** The short ID of the example of design/copy/, and the one the README gives for a page that is not found. */
 const ALICE = "7K2Q9FM4XD";
@@ -130,8 +130,10 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
     shots: [
       { name: "proof", path: PROOF },
       { name: "account", path: "/threads/@alice" },
+      { name: "hang-proof-start", path: `/hang/${ALICE}`, demo: "first-frame" },
       { name: "hang-proof", path: `/hang/${ALICE}`, demo: "last-frame" },
       { name: "hang-proof-still", path: `/hang/${ALICE}`, demo: "no-player" },
+      { name: "hang-start", path: "/hang", demo: "first-frame" },
       { name: "hang", path: "/hang", demo: "last-frame" },
       { name: "hang-still", path: "/hang", demo: "no-player" },
       { name: "proof-log", path: "/proof-log" },
@@ -214,8 +216,9 @@ async function take(page: Page, url: string, width: number, demo: Shot["demo"]):
   await page.goto(url);
   // The embedded profile of Threads: an empty frame. The browser resolves no name but this computer's, so nothing was asked of Threads.
   await page.eval(`document.querySelectorAll("iframe").forEach((f) => { f.src = "about:blank"; })`);
+  if (demo === "first-frame" || demo === "last-frame") await page.waitFor(`document.querySelector("[data-demo]").dataset.playing`, "the player to show the demonstration", 10_000);
   if (demo === "last-frame") {
-    await page.eval(`document.querySelector(".demo-picture").scrollIntoView({ block: "center" })`);
+    await page.click("[data-demo-start]");
     await page.waitFor(`document.querySelector("[data-demo]").dataset.playing === "true"`, "the demonstration to start", 10_000);
     await page.click("[data-demo-button]");
     await page.waitFor(`document.querySelector("[data-demo]").dataset.playing === "false"`, "the demonstration to stop at its last frame", 10_000);
