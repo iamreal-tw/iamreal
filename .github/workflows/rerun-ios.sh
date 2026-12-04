@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a run of checks-ios.yml again, once, when no runner took its job (#869).
+# Runs what did not run of a run of checks-ios.yml again, once, when no runner took it (#869).
 #
 #   rerun-ios.sh <the run's id>
 #
@@ -11,10 +11,14 @@
 # 1. the run is of checks-ios.yml, for a pull request, at its first attempt,
 #    and ended as a failure. One that a newer push replaced, or that somebody
 #    cancelled, ends as cancelled;
-# 2. no job of it was on a runner (runner_id 0, or null for a skipped one):
-#    at least one was cancelled, and the others were cancelled or skipped, as
-#    comment-ios is when ios, which it needs, did not run. A job that failed
-#    was on one;
+# 2. ios-tests and ios-builds are among its jobs, and of its jobs on a macOS
+#    machine, which are all but ios and comment-ios, at
+#    least one was cancelled without having been on a runner (runner_id 0),
+#    and each of the others passed or was cancelled like it. One that failed,
+#    or was cancelled on a runner, is a result, and nothing is run again: a
+#    failure is never replaced by a second try (#1034). ios only says whether
+#    the others passed, so it has failed here, and comment-ios, which needs
+#    it, was skipped: neither decides anything;
 # 3. no newer run of checks-ios.yml is there for the same branch of the same
 #    repository. The runs of one pull request are in one concurrency group,
 #    and the older one, run again, would cancel the newer. The branch stands
@@ -23,11 +27,12 @@
 #    left as it is. A push in the seconds between this and the re-run is not
 #    seen: the newer run may be cancelled, and is then run again by hand.
 # Otherwise it says why not and changes nothing. A run at its second attempt
-# is never run again, so there is no loop.
+# is never run again, so there is no loop. What is run again is what did not
+# pass, with the jobs that need it: a job that passed keeps its result.
 #
 # GH_TOKEN is the job's token, which may write to Actions (actions: write:
-# "Re-run a workflow",
-# https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-workflow);
+# "Re-run failed jobs from a workflow run",
+# https://docs.github.com/en/rest/actions/workflow-runs#re-run-failed-jobs-from-a-workflow-run);
 # it goes to curl through a pipe, as its header file (--header @-), never on
 # a command line. GitHub's answer to a re-run it refuses goes to stderr,
 # indented. GITHUB_API_URL and GITHUB_REPOSITORY are the runner's. curl
@@ -69,8 +74,8 @@ first=$(printf '%s' "$run" | jq --raw-output 'if .id == null then error("no run"
 
 # 2. Its jobs.
 jobs=$(read_api "$actions/runs/$id/attempts/1/jobs?per_page=100") || stop "could not read the jobs of run $id from GitHub"
-untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | any(.[]; .conclusion == "cancelled") and all(.[]; (.conclusion == "cancelled" or .conclusion == "skipped") and (.runner_id // 0) == 0)') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
-[ "$untaken" = true ] || leave "run $id has a job a runner took, or none that was cancelled"
+untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | (["ios-tests", "ios-builds"] - map(.name) == []) and (map(select(.name != "ios" and .name != "comment-ios") | if .conclusion == "cancelled" and (.runner_id // 0) == 0 then "untaken" else .conclusion end) | any(.[]; . == "untaken") and all(.[]; . == "untaken" or . == "success"))') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
+[ "$untaken" = true ] || leave "a job of run $id failed, was cancelled on a runner or is missing, or a runner took every one"
 
 # 3. No newer run in the same concurrency group.
 runs=$(read_api "$actions/workflows/checks-ios.yml/runs?event=pull_request&per_page=100") || stop "could not read the runs of checks-ios.yml from GitHub"
@@ -78,10 +83,10 @@ newer=$(printf '%s\n%s' "$run" "$runs" | jq --raw-output --slurp '.[0] as $run |
 [ "$newer" = false ] || leave "checks-ios.yml has a newer run than $id for the same branch"
 
 # Asked once: a re-run GitHub began without answering would be refused the second time.
-if ! answer=$(api --fail-with-body --request POST "$actions/runs/$id/rerun"); then
+if ! answer=$(api --fail-with-body --request POST "$actions/runs/$id/rerun-failed-jobs"); then
   printf '%s\n' "$answer" | sed 's/^/  /' >&2
   stop "GitHub did not say it runs $id again; its answer is above"
 fi
-message="No runner took the iOS check; run again, once: $(printf '%s' "$run" | jq --raw-output .html_url)"
+message="No runner took a job of the iOS check; what did not pass is run again, once: $(printf '%s' "$run" | jq --raw-output .html_url)"
 echo "$message"
 echo "$message" >> "$GITHUB_STEP_SUMMARY"

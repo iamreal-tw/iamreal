@@ -24,7 +24,7 @@
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
-// checks-circuits.yml, the one of android-flow.yml, the two of checks-ios.yml, the three of
+// checks-circuits.yml, the one of android-flow.yml, the four of checks-ios.yml, the three of
 // checks-browser.yml, and the one job of rerun-ios.yml (the
 // only one whose GITHUB_TOKEN can write to Actions), must be exactly the
 // ones written here.
@@ -328,7 +328,10 @@ export const CIRCUITS_JOB = "circuits";
  */
 export const IOS_RUNNER = "xcode-27";
 export const IOS_DEVELOPER_DIR = "/Applications/Xcode_27.2.app/Contents/Developer";
-/** The one job of checks-ios.yml. Like the device-core job, it runs no bb. */
+/** The jobs of checks-ios.yml on that runner, at the same time (#1034). Like the device-core job, they run no bb. */
+export const IOS_TESTS_JOB = "ios-tests";
+export const IOS_BUILDS_JOB = "ios-builds";
+/** The job that is the check of the two: it fails unless both passed. */
 export const IOS_JOB = "ios";
 
 export const NODE_VERSION = "22.23.4";
@@ -440,7 +443,8 @@ const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/pr
  * The screens (#859): the browser tests and the iOS check keep the screens
  * they take as an artifact, on a pull request and, after a merge, on main
  * (design/screens/README.md). For each: the job that takes them, what the
- * comment on the pull request calls them, and the directory kept.
+ * comment on the pull request calls them, and the directory kept. The iOS
+ * one is the job that passes when the job that takes them and the other have.
  */
 const SCREENS = {
   web: { job: "browser", what: "Screens of the website", path: "${{ runner.temp }}/screens-web" },
@@ -641,7 +645,7 @@ const ANDROID_KEY_FILES: readonly string[] = [
   "android/gradle/wrapper/gradle-wrapper.properties",
 ];
 /**
- * The files whose hash is in the keys of the iOS job's caches: device-core's;
+ * The files whose hash is in the keys of the iOS jobs' caches: device-core's;
  * ios/build-core.sh, which holds the cargo commands; and
  * ios/Config/Shared.xcconfig, which names the lowest iOS, read by rustc and
  * by the C compiler (IPHONEOS_DEPLOYMENT_TARGET). The Xcode is in cache.yml.
@@ -681,7 +685,7 @@ const OLD_SOURCES_STEP: YamlMap = { name: "Give the sources of device-core/ an o
 const CACHE_WORKFLOW_PATH = `.github/workflows/${CACHE_WORKFLOW}`;
 const hashOf = (files: readonly string[]): string => `\${{ hashFiles(${[CACHE_WORKFLOW_PATH, ...files].map((f) => `'${f}'`).join(", ")}) }}`;
 /**
- * Every file a key hashes (android's list and the iOS job's hold
+ * Every file a key hashes (android's list and the iOS jobs' hold
  * device-core's), and the directories, written `<directory>/**`.
  * test/workflows.test.ts checks that each one is there: hashFiles skips a
  * path that matches nothing, so a misspelt one would quietly leave its file
@@ -734,7 +738,7 @@ export const ANDROID_CACHES = {
   gradleWrapper: { path: "~/.gradle/wrapper", key: cacheKey("android-gradle-wrapper", ANDROID_HASH) },
 } as const satisfies Record<string, Cache>;
 /**
- * The iOS job's caches (#838): cargo's registry, and all of target/, which
+ * The iOS jobs' caches (#838): cargo's registry, and all of target/, which
  * ios/build-core.sh alone fills: the simulator's library, the library of the
  * tests (target/test-issuers/), the iPhone's, and the build scripts and
  * procedural macros of the Mac.
@@ -746,7 +750,7 @@ export const IOS_CACHES = {
 const cacheSteps = (use: "read" | "write", caches: Readonly<Record<string, Cache>>): YamlMap[] =>
   Object.values(caches).map((c) => ({ uses: uses(CACHE_ACTION[use]), ...(c === ANDROID_CACHES.gradleCaches ? { id: GRADLE_CACHES_STEP } : {}), with: { ...c } }));
 /** The caches each job of checks.yml and checks-ios.yml may restore: its own. */
-const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> = { [DEVICE_CORE_JOB]: DEVICE_CORE_CACHES, [ANDROID_JOB]: ANDROID_CACHES, [IOS_JOB]: IOS_CACHES };
+const CACHES_OF_JOB: Readonly<Record<string, Readonly<Record<string, Cache>>>> = { [DEVICE_CORE_JOB]: DEVICE_CORE_CACHES, [ANDROID_JOB]: ANDROID_CACHES, [IOS_TESTS_JOB]: IOS_CACHES, [IOS_BUILDS_JOB]: IOS_CACHES };
 
 /**
  * The steps the device-core job of checks.yml and the job of cache.yml that
@@ -823,7 +827,7 @@ export const ANDROID_JOB_STEPS: YamlMap = {
 
 /**
  * The steps that build device-core/ for the simulator and for an iPhone,
- * which the iOS job and the job of cache.yml that fills its caches share,
+ * which the iOS jobs and the job of cache.yml that fills their caches share,
  * written once, for the reason given at DEVICE_CORE_SETUP.
  */
 const IOS_CORE_SIMULATOR: readonly YamlMap[] = [
@@ -836,43 +840,80 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
 ];
 
 /**
- * The iOS job, exactly. ios/build-core.sh is the one step that gets
+ * The jobs of the iOS check, exactly (#1034): ios-tests and ios-builds at the
+ * same time, each on a machine of its own, and ios, the check of the two.
+ * ios/build-core.sh is the one step that gets
  * Barretenberg and the CRS: it calls device-core/fetch-barretenberg.sh and
  * device-core/fetch-crs.sh, which check each SHA-256 before use, then runs
  * cargo in device-core/. Xcode links what that step left. The destination is
  * a simulator the runner's image has (.github/README.md gives the source).
- * The last steps archive the production app and the test app for an iPhone
+ * ios-tests does not start it before the build: tried once, the machine was
+ * so busy with it that the job took longer (#1034).
+ * The last steps of ios-builds archive the production app and the test app for an iPhone
  * with the script upload-ios.yml and upload-ios-test.yml run (#176, #484),
  * so that a pull request that breaks an archive or its check is seen before
  * an upload is started by hand; the version and builds are fixed ones, each
  * in its app's range, and the check's test is given the same.
  */
 const XCODEBUILD = 'xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build';
-export const IOS_JOB_STEPS: YamlMap = {
-  "runs-on": IOS_RUNNER,
-  "timeout-minutes": "45",
-  steps: [
-    WAIT_FOR_GITHUB_STEP,
-    step("actions/checkout"),
-    ...cacheSteps("read", IOS_CACHES),
-    OLD_SOURCES_STEP,
-    ...IOS_CORE_SIMULATOR,
-    { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
-    { uses: uses("actions/upload-artifact"), with: screensArtifact("ios") },
-    { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
-    { name: "Build the release configuration, with its checks", "working-directory": "ios", run: `${XCODEBUILD} -configuration Release build` },
-    ...IOS_CORE_DEVICE,
-    {
-      name: "Archive the production app as upload-ios.yml does, and check-archive.sh turns away what it should",
-      "working-directory": "ios",
-      run: "./archive.sh build/IamrealApp.xcarchive 1 2026.1.1 && ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1",
-    },
-    {
-      name: "Archive the test app as upload-ios-test.yml does, and check-archive.sh turns away what it should",
-      "working-directory": "ios",
-      run: "./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001",
-    },
-  ],
+const IOS_CHECK_SETUP: readonly YamlMap[] = [step("actions/checkout"), ...cacheSteps("read", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR];
+/** The last steps of ios-tests, when one before failed: what Xcode and macOS wrote about it, kept for a week. A test that crashed says where only there. */
+const IOS_FAILURE_STEPS: readonly YamlMap[] = [
+  {
+    name: "What Xcode and macOS wrote about the failure",
+    if: "failure()",
+    run: 'mkdir -p "$RUNNER_TEMP/ios-failure" && { cp -R ios/build/Logs/Test/*.xcresult "$RUNNER_TEMP/ios-failure/" || true; cp "$HOME"/Library/Logs/DiagnosticReports/IamrealApp*.ips "$RUNNER_TEMP/ios-failure/" || true; }',
+  },
+  { uses: uses("actions/upload-artifact"), if: "failure()", with: { name: "ios-failure", path: "${{ runner.temp }}/ios-failure", "if-no-files-found": "ignore", "retention-days": "7", overwrite: "true" } },
+];
+export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
+  [IOS_TESTS_JOB]: {
+    "runs-on": IOS_RUNNER,
+    "timeout-minutes": "45",
+    steps: [
+      WAIT_FOR_GITHUB_STEP,
+      ...IOS_CHECK_SETUP,
+      { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
+      { uses: uses("actions/upload-artifact"), with: screensArtifact("ios") },
+      ...IOS_FAILURE_STEPS,
+    ],
+  },
+  [IOS_BUILDS_JOB]: {
+    "runs-on": IOS_RUNNER,
+    "timeout-minutes": "45",
+    steps: [
+      WAIT_FOR_GITHUB_STEP,
+      ...IOS_CHECK_SETUP,
+      { name: "Build the app for the simulator", "working-directory": "ios", run: `${XCODEBUILD} build` },
+      { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
+      { name: "Build the release configuration, with its checks", "working-directory": "ios", run: `${XCODEBUILD} -configuration Release build` },
+      ...IOS_CORE_DEVICE,
+      {
+        name: "Archive the production app as upload-ios.yml does, and check-archive.sh turns away what it should",
+        "working-directory": "ios",
+        run: "./archive.sh build/IamrealApp.xcarchive 1 2026.1.1 && ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1",
+      },
+      {
+        name: "Archive the test app as upload-ios-test.yml does, and check-archive.sh turns away what it should",
+        "working-directory": "ios",
+        run: "./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001",
+      },
+    ],
+  },
+  [IOS_JOB]: {
+    needs: [IOS_TESTS_JOB, IOS_BUILDS_JOB],
+    // Also when one of them failed or was cancelled: without it this job would be skipped, which is not a failure.
+    if: "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    steps: [
+      {
+        name: "The tests and the builds passed",
+        env: { TESTS: `\${{ needs.${IOS_TESTS_JOB}.result }}`, BUILDS: `\${{ needs.${IOS_BUILDS_JOB}.result }}` },
+        run: `echo "${IOS_TESTS_JOB} ended with $TESTS, ${IOS_BUILDS_JOB} with $BUILDS" && [ "$TESTS" = success ] && [ "$BUILDS" = success ]`,
+      },
+    ],
+  },
 };
 
 /**
@@ -1364,7 +1405,7 @@ export const CACHE_GROUP = "cache";
  * The library c_link.rs links is built too, by the command that test runs:
  * `cargo test --no-run` does not build it.
  * cache-android: the whole `gradlew build` of the android job, tests and
- * lint included. cache-ios: the two builds of device-core/ of the iOS job,
+ * lint included. cache-ios: the two builds of device-core/ of the iOS jobs,
  * on the same runner with the same Xcode (#838). A job's id is no id of checks.yml's jobs (REQUIRED_CHECKS,
  * below, on why names are unique across workflows).
  */
@@ -2308,7 +2349,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (required !== undefined && !same(Object.keys(doc.jobs).sort(), [...required, CHANGES_JOB].sort())) p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, and ${CHANGES_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
     if (required !== undefined) for (const x of pathsProblems(checkPaths)) p(x);
     const screens = rules.screens;
-    const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === undefined ? [] : [SCREENS[screens].job];
+    const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === "ios" ? Object.keys(IOS_JOBS) : [];
     if (screens !== undefined && !same(Object.keys(doc.jobs), [...screensJobs, `comment-${screens}`])) p(`the jobs are not exactly ${screensJobs.join(", ")} and the one that comments: ${Object.keys(doc.jobs).join(", ")}`);
     for (const [name, whole] of Object.entries(doc.jobs)) {
       const j = (s: string): number => p(`job ${name}: ${s}`);
@@ -2323,6 +2364,11 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (screens === "web") {
         // Exactly the jobs written above: no part can be left out, skipped or fail, and the check pass.
         if (!same(whole, BROWSER_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
+        continue;
+      }
+      if (screens === "ios" && name === IOS_JOB) {
+        // The one job here that waits for others: exactly the one written above, so that neither of the two can fail, be cancelled or be skipped and the check pass.
+        if (!same(whole, IOS_JOBS[IOS_JOB])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
       let job = whole;
@@ -2354,6 +2400,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
           sp("not a map");
           continue;
         }
+        // Two steps run only after a failure, exactly the ones written above; every other step has no if, so none is skipped.
+        if (name === IOS_TESTS_JOB && IOS_FAILURE_STEPS.some((x) => same(s, x))) continue;
         const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory", "id", "env"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         // One step has an id and one an env (#825): the one that restores Gradle's caches, and the one that runs Gradle and is told whether they were restored.
@@ -2391,10 +2439,10 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         // Exactly the steps written above: Gradle is the wrapper of android/, and Barretenberg, Zig
         // and the parameter files come from the scripts that check their SHA-256.
         if (!same(job, ANDROID_JOB_STEPS)) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
-      } else if (f === "checks-ios.yml" && name === IOS_JOB) {
+      } else if (f === "checks-ios.yml" && name in IOS_JOBS) {
         // Exactly the steps written above, for the same reason: the one step that gets Barretenberg
         // and the CRS is ios/build-core.sh, which has each checked before cargo or Xcode uses it.
-        if (!same(job, IOS_JOB_STEPS)) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
+        if (!same(job, IOS_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
       } else if (f === "checks-circuits.yml" && name === CIRCUITS_JOB) {
         // Exactly the steps written above: nargo, bb and circom each come from the script of circuits/
         // that checks its SHA-256, and the last step turns away a comparison without circom.
