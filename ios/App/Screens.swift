@@ -950,9 +950,9 @@ struct Screens {
 
     /// Before the home screen, or the step that follows: what the server recorded is not what the confirmation said, or cannot
     /// be read. Nil: nothing to say.
-    func recorded(_ done: Flow.Done, single: String?) -> Screen? {
+    func recorded(_ done: Flow.Done, single: String?, goingOn: Bool = false) -> Screen? {
         let blocks = recordNotes(done) + record(done, single: single)
-        return blocks.isEmpty ? nil : Screen(step: .withdrawn, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .afterRecorded)])
+        return blocks.isEmpty ? nil : Screen(step: .withdrawn, blocks: blocks, buttons: [Button(label: copy(goingOn ? "common.working" : "common.next"), action: .afterRecorded, enabled: !goingOn)])
     }
 
     /// On the home screen after a card proof for another face, which the server did not choose.

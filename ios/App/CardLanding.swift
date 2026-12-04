@@ -22,6 +22,9 @@ struct CardPicture {
         decoded.first { $0.of == image }?.picture ?? UIImage(data: image).map { keep(image, $0) }
     }
 
+    /// The island proof was forgotten: no picture of it is left in memory (design/copy/privacy/).
+    static func forget() { decoded = [] }
+
     @discardableResult
     private static func keep(_ image: Data, _ picture: UIImage) -> CardPicture {
         let made = CardPicture(image: picture, place: InterimCard.Place.of(picture))
