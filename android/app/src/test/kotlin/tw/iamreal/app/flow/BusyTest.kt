@@ -54,7 +54,7 @@ class BusyTest : VectorCardProofFixture() {
         f.begin()
         // Back with the challenge still on its way.
         f.connect()
-        server.challengeAsked()
+        server.challengeCame(answered = false)
         assertEquals(0, card.taps)
         assertEquals(listOf("GET /api/v1/config?start", "POST /api/v1/challenges"), server.lines)
         // The tap waits for it: no card is asked for before it is in hand.
@@ -91,7 +91,7 @@ class BusyTest : VectorCardProofFixture() {
         val f = flow(server, card)
         f.begin()
         assertNull(f.startedWith)
-        f.connect()
+        f.connected()
         assertEquals(0, card.taps)
         assertEquals(listOf("GET /api/v1/config?start", "GET /api/v1/config"), server.lines.take(2))
         f.cancel()
@@ -108,7 +108,7 @@ class BusyTest : VectorCardProofFixture() {
             server.away("GET /api/v1/config", status, code)
             val card = VectorCard()
             val f = flow(server, card, first.startedWith)
-            f.connect()
+            f.connected()
             assertEquals("$status", 0, card.taps)
             assertEquals("$status", listOf("GET /api/v1/config?start", "GET /api/v1/config"), server.lines.take(2))
             assertFalse("$status: asked with the mark again", server.lines.drop(1).contains("GET /api/v1/config?start"))
@@ -136,8 +136,7 @@ class BusyTest : VectorCardProofFixture() {
         var clock = now
         val f = flow(server, card, clock = { clock })
         f.begin()
-        f.connect()
-        server.challengeAsked()
+        f.connected()
         // The tap comes 3 minutes after the start: the challenge asked for then is too old, and another is asked for first.
         clock += CardProof.HELD_CHALLENGE_MS
         // Nothing to ask again before something was turned away.

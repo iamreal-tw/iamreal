@@ -404,8 +404,8 @@ final class CardProofTests: XCTestCase {
         model.perform(.stopDemo)
         XCTAssertEqual(demonstration(on: model.screen)?.control.label, "再看一次")
 
-        // When it opened, and by the start, whose first request had the mark of one (docs/api/card-proof.md, `config`).
-        XCTAssertEqual(asked.configRequests, 2, "the app asked for config when it opened, and the start asked again")
+        // When it opened; then the start's, which has the mark of one, and whose answer is the card proof's (docs/api/card-proof.md, `config`).
+        XCTAssertEqual(asked.configRequests, 1, "the app asked for config when it opened, and not again without the mark")
         XCTAssertEqual(asked.startRequests, 1, "取得我的島民證明 asked for config with the mark of a start, once")
         XCTAssertEqual(asked.asked["challenges"], 1, "one challenge")
         // The card was tapped once and signed twice, its state was asked for once and one record sent; nothing is held any more.
