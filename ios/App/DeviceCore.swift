@@ -187,7 +187,7 @@ enum DeviceCore {
             guard code == IDC_OK else { throw Failure(code: code) }
         }
 
-        /// Step 1: chooses and checks the certificate. JSON; it holds the name on the card.
+        /// Step 1: chooses and checks the certificate. JSON; of the name on the card it holds only `masked_name`.
         func checkCertificates(now: Date) throws -> Data {
             try output { idc_session_check_certificates(handle, seconds(now), $0) }
         }

@@ -53,15 +53,22 @@ final class CardProofModel: ObservableObject {
         get { shown }
         set {
             var next = newValue
-            next.openedFromReminder = openedHome
+            next.homeAnew = homeAnew
             // The whole of 放到 Threads shown from the home screen, or on a day at the limit, is none of the steps.
             next.place = hangingKept || hangingFromLimit ? nil : route?.place(of: next.step)
             next.underWay = hangingFromLimit ? nil : underWay(on: next.step)
             shown = next
         }
     }
-    /// What the PIN field holds. Emptied as soon as the PIN is handed on.
-    @Published var pinText = ""
+    /// What the PIN field holds: until the card has signed, also while 感應卡片 is up, whose 上一步 leads back to it. Changed
+    /// before that, it is another PIN, whatever its characters.
+    @Published var pinText = "" {
+        didSet {
+            guard pinText != oldValue, screen.step == .pin, status == nil else { return }
+            pin?.clear()
+            pin = nil
+        }
+    }
 
     /// The sentences, for what every screen has above its blocks.
     var copy: Copy { deps.copy }
@@ -75,11 +82,11 @@ final class CardProofModel: ObservableObject {
     /// The maintainer stopped taking card proofs, as the config last said
     /// (docs/api/card-proof.md, `paused`): step 1 says so in place of its
     /// button. Until the config answers, and when it does not: false, and
-    /// step 2 asks again.
+    /// the start asks again.
     private var paused = false
     /// What `config` answered when a card proof was last started
     /// (GET /api/v1/config?start), when it could be read: the card proofs
-    /// that follow fall back on it when the server turns the `config` they
+    /// that follow, and the rest of that start, fall back on it when the server turns the `config` they
     /// ask away as too many (docs/api/card-proof.md, `config`).
     private var startConfig: Data?
     /// A card proof's button was pressed, and the server has not answered yet: what it is for, as pressed last.
@@ -95,8 +102,8 @@ final class CardProofModel: ObservableObject {
     private var version = MinApp.ok
     /// Looks again at what is held when its time is over (watchHeld).
     private var watch: Task<Void, Never>?
-    /// Why the card proof before ended on the home screen: what it held was held too long, or the card refused the PIN. Said
-    /// until the next one starts.
+    /// Why the card proof before ended on the home screen, or did not start: what it held was held too long, the card refused the PIN, the
+    /// server could not be asked. Said until the next one starts.
     private var ended: Notice?
     /// The card proof done last withdrew every account: the home screen says so until the next one starts. Not kept on the phone.
     private var withdrawnNote: Notice?
@@ -107,8 +114,7 @@ final class CardProofModel: ObservableObject {
     /// Which step `work` is: one that was broken off says nothing of the next.
     private var workNumber = 0
 
-    private var name = ""
-    /// The PIN taken from the field, the flow's as well from tap 2 on,
+    /// The PIN taken from the field, the flow's as well from the tap on,
     /// which clears it when it may not be sent again: not cleared, the tap
     /// is made again with it.
     private var pin: PIN?
@@ -127,16 +133,17 @@ final class CardProofModel: ObservableObject {
     /// The demonstration of hanging the link is playing; it has played since its screen came up.
     private var demoPlaying = false
     private var demoPlayed = false
-    /// The demonstration of step 2 is playing; it has played since the step came up.
+    /// The demonstration of 感應卡片 is playing; it has played since the screen came up.
     private var sensePlaying = false
     private var sensePlayed = false
-    /// What step 2 shows: how far the list is, whether a tap is under way, why it stopped.
-    private var reading: (reached: Int, running: Bool, stop: CardProofFlow.Stop?) = (0, false, nil)
+    /// What 感應卡片 shows.
+    private var reading = Screens.ReadState.waiting
     private var copied = false
     /// The app was opened from the reminder: step 1 says so until the card proof starts.
     private var fromReminder: FromReminder?
-    /// How many times the notification opened the home screen (Screen.openedFromReminder).
-    private var openedHome = 0
+    /// How many times the home screen came up with a note on top it is to be read from (Screen.homeAnew).
+    private var homeAnew = 0
+    /// How many items of 感應卡片's list are done.
     private var reached = 0
     /// When the confirmation came up, by the clock that only goes forward.
     private var confirmShown: TimeInterval = 0
@@ -218,7 +225,7 @@ final class CardProofModel: ObservableObject {
         fromReminder = .asked
         // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
         if choosing?.settled != false, !goingOn, finished != nil || (flow == nil && work == nil) {
-            openedHome += 1
+            homeAnew += 1
             goHome()
         } else {
             redraw()
@@ -255,20 +262,17 @@ final class CardProofModel: ObservableObject {
         open()
     }
 
-    /// Whether a PIN is in memory, here or in the flow: for tests.
+    /// Whether a PIN is in memory, here or in the flow.
     var holdsPIN: Bool {
         keptPIN != nil || (flow?.holdsPIN ?? false) || !pinText.isEmpty
     }
 
-    /// The PIN of the third tap is one typed again for it, the one of the second gone: until the card signed, it is the field's as
-    /// at the second (card-proof.md, 確認和進行中). False for the one kept since the second.
+    /// The PIN of the tap for another list is one typed again for it, the one the card accepted gone: until the card signed, it is
+    /// the field's (card-proof.md, 確認和進行中). False for the one kept since the first tap.
     private var typedForThird = false
 
     /// The app was left while a tap with the PIN, or what comes before or after it, was under way: the PIN is gone, whatever it stops at.
     private var leftWithPIN = false
-
-    /// The account typed before the PIN, while another card is read (換一張卡片).
-    private var accountKept = ""
 
     /// The PIN typed before, when the tap can be made again with it.
     private var keptPIN: PIN? { pin.flatMap { $0.isEmpty ? nil : $0 } }
@@ -289,22 +293,17 @@ final class CardProofModel: ObservableObject {
     }
 
     func perform(_ action: Action) {
-        // The PIN, or the signatures, have been held for five minutes: back to the start, whatever was pressed.
+        // The signatures have been held for five minutes: back to the start, whatever was pressed.
         if endIfHeldTooLong() { return }
         switch action {
         case .start(let intent):
             // Not from a screen that stands in the place of the home screen.
             guard deps.canReadCards(), !version.stops else { return }
             begin(intent)
-        case .readAgain:
-            reset()
-            // The card was tapped once already: the demonstration is at rest, and plays again only by its button.
-            sensePlayed = true
-            screen = read(reached: 0, running: false, stop: nil)
-        case .changeCard: changeCard()
+        case .pinAgain: run { await self.pinAgain() }
         case .back: back()
+        case .toRead: toRead()
         case .readCard: run { await self.readCard() }
-        case .afterRead: afterRead()
         case .confirmCard: run { await self.confirmCard() }
         case .retryCardState: run { await self.retryCardState() }
         case .toConfirm: toConfirm()
@@ -409,7 +408,6 @@ final class CardProofModel: ObservableObject {
     /// The card proof is over, done or not: everything of it is dropped, and the home screen is up.
     private func goHome() {
         reset()
-        accountKept = ""
         askConfigAgain()
         screen = before()
     }
@@ -455,7 +453,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The attempt of the card proof going on: the one step 1 opened, or
-    /// a new one if it has begun (a card proof started again from step 2).
+    /// a new one if it has begun (a card proof started again from the PIN).
     private func going() -> Counts.Attempt? {
         if let attempt, !attempt.begun { return attempt }
         attempt = deps.flow.counts?.attempt()
@@ -476,17 +474,17 @@ final class CardProofModel: ObservableObject {
         guard waiting || work == nil else { return }
         starting = intent
         reset()
-        accountKept = ""
         screen = before()
         if !waiting { run { await self.start() } }
     }
 
-    /// The start of a card proof: `config` asked with the mark of a start,
+    /// The start of a card proof, all of it on the home screen: `config` asked with the mark of a start,
     /// the one request of a card proof the server counts against its
-    /// site-wide limit (docs/api/card-proof.md, `config`; ADR-0026), before
-    /// step 2. Turned away as too many, step 1 stays and says so; card
-    /// proofs stopped, step 1 says that in place of its button. No answer, or
-    /// another refusal: on to step 2, whose reading asks again.
+    /// site-wide limit (docs/api/card-proof.md, `config`; ADR-0026), then what
+    /// `connect` asks. Turned away as too many, step 1 stays and says so; card
+    /// proofs stopped, step 1 says that in place of its button; what else
+    /// stops it is said on top of step 1. No answer to the first, or
+    /// another refusal: `connect` asks again.
     private func start() async {
         ended = nil
         withdrawnNote = nil
@@ -521,14 +519,29 @@ final class CardProofModel: ObservableObject {
         } else {
             startConfig = nil
         }
-        // The reading asks config again, without the mark: asked now, while step 2 comes up.
+        // Asked again without the mark, for the card proof itself.
         askConfigAgain()
+        let flow: CardProofFlow
+        do {
+            flow = try await connect()
+        } catch {
+            if let stop = error as? CardProofFlow.Stop {
+                if stop.tooMany {
+                    startTurnedAway = true
+                } else if !Screens.isPaused(stop) {
+                    ended = screens.notStartedNote(stop)
+                    homeAnew += 1
+                }
+            }
+            notStarted()
+            return
+        }
         reset()
+        self.flow = flow
         route = starting.map(Route.init)
         starting = nil
-        // The demonstration of where the card goes plays as the step comes up.
-        sensePlaying = true
-        screen = read(reached: 0, running: false, stop: nil)
+        guard let intent = route?.intent, intent.fillsFirst else { return toPIN() }
+        fillFirst(intent, account: "")
     }
 
     /// The start did not go through: the home screen says why, whatever was opened from it meanwhile.
@@ -538,10 +551,55 @@ final class CardProofModel: ObservableObject {
         screen = before()
     }
 
+    /// This version can no longer do a card proof: the home screen says so (`version`).
+    private struct TooOld: Error {}
+
+    /// A new card proof, as far as it goes without a card or a PIN: the
+    /// server's `config`, whether it takes card proofs, the lowest version
+    /// that may do one, the platforms, and a challenge (CardProofFlow.connect).
+    /// Throws a `Stop`, or `TooOld`.
+    private func connect() async throws -> CardProofFlow {
+        let attempt = going()
+        attempt?.step("read")
+        do {
+            let config: Data
+            do {
+                config = try await askedConfig()
+            } catch let failure as BackendFailure where failure.tooMany && startConfig != nil {
+                // Turned away as too many: the card proof goes on with the config of its start (docs/api/card-proof.md, `config`).
+                configuring = nil
+                config = startConfig!
+            } catch {
+                configuring = nil
+                throw CardProofFlow.Stop.server(error as? BackendFailure ?? BackendFailure(code: "network", requestID: nil))
+            }
+            // The server answered a config a card proof can start from.
+            if CardProofFlow.takes(config) { attempt?.step("config") }
+            version = deps.minApp(config, deps.flow.clock())
+            switch version {
+            case .stop: throw TooOld()
+            // As a platform table that cannot be read: the card proof does not go on (ADR-0035).
+            case .unreadable: throw CardProofFlow.Stop.server(BackendFailure(code: "malformed_response", requestID: nil))
+            case .ok, .okUntil: break
+            }
+            // Step 1 says so from now on.
+            paused = CardProofFlow.paused(config) == true
+            let flow = try CardProofFlow(deps.flow, config: config, attempt: attempt)
+            await flow.connect()
+            return flow
+        } catch let stop as CardProofFlow.Stop {
+            if let reason = Counts.reason(of: stop) { attempt?.stop(reason) }
+            throw stop
+        } catch {
+            attempt?.stop("app_too_old")
+            throw error
+        }
+    }
+
     // What is held for five minutes at most ------------------------------------------------
 
     /// The seconds the card's signatures may still wait for the
-    /// confirmation, from tap 2 (issue #949). Nil when there are none: the
+    /// confirmation, from the tap (issue #949). Nil when there are none: the
     /// PIN has no clock (issue #947).
     private var heldFor: TimeInterval? { flow?.heldFor }
 
@@ -562,7 +620,7 @@ final class CardProofModel: ObservableObject {
     /// The signatures have waited for five minutes, or a panel still waits
     /// for a card half a minute before (`CardProofFlow.over`): they are
     /// dropped with the card proof, and a PIN kept with them, and the home
-    /// screen says why (card-proof.md, app：感應兩次). Whatever is under way is broken off:
+    /// screen says why (card-proof.md, app：只感應一次). Whatever is under way is broken off:
     /// the system's panel closes, and an answer that still comes is no
     /// one's. Nothing is held any more once the confirmation was pressed.
     /// True when it did so.
@@ -606,8 +664,8 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The app was left or the phone locked: the PIN goes at once (issue #947), whatever the
-    /// system does with the app from here on. A panel that waits for a card closes. Back on the PIN's screen the
-    /// field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
+    /// system does with the app from here on. A panel that waits for a card closes. Before the card has signed, 感應卡片 goes back to
+    /// the PIN's screen; there the field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
     private func dropPINOnLeaving() {
         guard holdsPIN else { return }
         flow?.pinDone()
@@ -617,7 +675,7 @@ final class CardProofModel: ObservableObject {
         if work != nil {
             leftWithPIN = true
             if flow?.waitsForCard == true { work?.cancel() }
-        } else if screen.step == .pin, flow?.signed != true || status != nil {
+        } else if screen.step == .pin || screen.step == .read, flow?.signed != true || status != nil {
             toPIN()
         }
     }
@@ -637,23 +695,22 @@ final class CardProofModel: ObservableObject {
     /// The home screen is up, or the one in its place.
     private var onHome: Bool { screen.step == .home || screen.step == .unavailable }
 
-    /// Step 2 as it is now, with its demonstration.
-    private func read(reached: Int, running: Bool, stop: CardProofFlow.Stop?) -> Screen {
-        reading = (reached, running, stop)
+    /// 感應卡片 as it is now, with its demonstration.
+    private func read(_ state: Screens.ReadState) -> Screen {
+        reading = state
         if sensePlaying { sensePlayed = true }
-        return screens.read(reached: reached, running: running, stop: stop, demoPlaying: sensePlaying, demoPlayed: sensePlayed)
+        return screens.read(state, demoPlaying: sensePlaying, demoPlayed: sensePlayed)
     }
 
     /// The demonstration of the screen that is up (of where the card goes, of
     /// hanging the link) from its start, or at its last frame. The screen draws it; here is only which, for
     /// its one button.
     private func playDemo(_ playing: Bool) {
-        // Step 2's, of where the card goes: not while a tap is under way.
+        // Of where the card goes: not while a tap, or 重新輸入 PIN 碼, is under way.
         if screen.step == .read {
-            guard !reading.running, sensePlaying != playing else { return }
+            guard work == nil, sensePlaying != playing else { return }
             sensePlaying = playing
-            if playing { sensePlayed = true }
-            screen = read(reached: reading.reached, running: reading.running, stop: reading.stop)
+            screen = read(reading)
             return
         }
         guard screen.step == .hang, demoPlaying != playing else { return }
@@ -732,12 +789,11 @@ final class CardProofModel: ObservableObject {
         pinText = ""
     }
 
-    /// Drops the card proof under way, and the PIN with it. What it was for stays, for the card to be read again;
+    /// Drops the card proof under way, and the PIN with it. What it was for stays, for another from the PIN;
     /// the home screen drops that too.
     private func reset() {
         dropPIN()
         route = route.map { Route($0.intent) }
-        name = ""
         status = nil
         mode = .open
         typed = [:]
@@ -830,15 +886,16 @@ final class CardProofModel: ObservableObject {
         // A tap, or what comes before and after it, is under way: the buttons are shut.
         guard work == nil else { return }
         switch screen.step {
-        case .read: goHome()
-        // The account typed before the PIN: the card is read again.
-        case .accounts where beforePIN: toRead()
+        case .read:
+            // The card signed already, and the server turned its state away: from the PIN, as another card proof.
+            if flow?.signed == true { return run { await self.pinAgain() } }
+            // The PIN is in its field, and can be corrected.
+            pinText = keptPIN?.text ?? ""
+            screen = pinScreen(.waiting([]))
         case .pin:
-            // From the accounts as the card has them (the PIN was gone, and the list needs the card again): back to them. Where
-            // the account was typed first, and the card has not signed: back to it, as typed. Otherwise, the card is read again.
-            // A PIN that was left is typed again.
-            let typedFirst = route?.intent.fillsFirst == true && flow?.signed == false
-            guard status != nil || typedFirst else { return toRead() }
+            // From the accounts as the card has them (the PIN was gone, and the list needs the card again): back to them. Before the
+            // tap, back to the account typed first, as typed; where none is, this is the first screen. A PIN that was left is typed again.
+            guard status != nil || route?.intent.fillsFirst == true else { return }
             flow?.pinDone()
             dropField()
             screen = status.map { accounts($0) } ?? accountsBefore()
@@ -852,23 +909,6 @@ final class CardProofModel: ObservableObject {
         // Nothing goes back once the record was sent.
         default: break
         }
-    }
-
-    /// Back to step 2: the card is read again, as another card proof for the same thing.
-    private func toRead() {
-        reset()
-        accountKept = ""
-        sensePlaying = true
-        screen = read(reached: 0, running: false, stop: nil)
-    }
-
-    /// 換一張卡片, under the name on the card: step 2 again, for another card. The PIN in the field goes; an account typed before
-    /// it is in its field again.
-    private func changeCard() {
-        guard work == nil, screen.step == .pin, status == nil, flow?.signed != true else { return }
-        let account = route?.intent.fillsFirst == true ? typed[Platform.threads.id] ?? "" : ""
-        toRead()
-        accountKept = account
     }
 
     private func proofAddress(_ shortID: String) -> URL {
@@ -887,122 +927,56 @@ final class CardProofModel: ObservableObject {
         finished?.done.shortID ?? (screen.step == .accounts || hangingFromLimit ? status?.shortID : nil) ?? (hangingKept || screen.home != nil ? deps.kept?.proof?.shortID : nil)
     }
 
-    // Tap 1 -------------------------------------------------------------------------
+    // Another card proof, from the PIN ------------------------------------------------
+
+    /// 重新輸入 PIN 碼, after a card proof that stopped: what is left of it
+    /// is dropped, and another for the same thing begins, as the start does
+    /// but without its mark; then the PIN, its field empty, the account typed
+    /// before it kept. What stops it is said on the screen it was pressed on,
+    /// with the same button.
+    private func pinAgain() async {
+        dropPIN()
+        askConfigAgain()
+        let from = screen.step
+        screen.buttons = screen.buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
+        let flow: CardProofFlow
+        do {
+            flow = try await connect()
+        } catch {
+            // This version can no longer do a card proof: in the place of the home screen.
+            guard let stop = error as? CardProofFlow.Stop else { return goHome() }
+            switch from {
+            case .pin: screen = pinScreen(.stopped(screens.message(stop, tap: 1)), stop: stop)
+            case .confirm: screen = screens.progressOver(stop)
+            default: screen = read(.over(stop, reached: nil))
+            }
+            return
+        }
+        let account = typed[Platform.threads.id] ?? ""
+        reset()
+        self.flow = flow
+        guard let intent = route?.intent, intent.fillsFirst else { return toPIN() }
+        fillFirst(intent, account: account)
+        if !Platform.threads.tidy(account).isEmpty { toPIN() }
+    }
 
     /// The config: the one kept, or the one asked for when the app opened,
     /// or asked for now.
-    private func askedConfig() async throws -> Data? {
+    private func askedConfig() async throws -> Data {
         if let known = config { return known }
         open()
-        guard let configuring else { return nil }
+        guard let configuring else { throw BackendFailure(code: "network", requestID: nil) }
         let config = try await configuring.value
         self.config = config
         return config
     }
 
-    private func readCard() async {
-        reset()
-        // The tap is on: the demonstration is at rest, and does not play again by itself.
-        sensePlayed = true
-        reached = 0
-        screen = read(reached: 0, running: true, stop: nil)
-        let attempt = going()
-        attempt?.step("read")
-        // The server first: the lowest version that may do a card proof is its to say.
-        var config: Data
-        do {
-            guard let known = try await askedConfig() else { return }
-            config = known
-            if CardProofFlow.paused(config) == true {
-                // An answer that said card proofs are stopped is asked again: the maintainer may have resumed since.
-                self.config = nil
-                configuring = nil
-                guard let again = try await askedConfig() else { return }
-                config = again
-            }
-        } catch let failure as BackendFailure where failure.tooMany && startConfig != nil {
-            // Turned away as too many: the card proof goes on with the config of its start (docs/api/card-proof.md, `config`).
-            configuring = nil
-            config = startConfig!
-        } catch {
-            configuring = nil
-            let failure = error as? BackendFailure ?? BackendFailure(code: "network", requestID: nil)
-            stopped(.server(failure))
-            screen = read(reached: 0, running: false, stop: .server(failure))
-            return
-        }
-        // The server answered a config a card proof can start from.
-        if CardProofFlow.takes(config) { attempt?.step("config") }
-        // The lowest version, from the config this card proof will use: before any card is read.
-        version = deps.minApp(config, deps.flow.clock())
-        switch version {
-        case .stop:
-            attempt?.stop("app_too_old")
-            // In the place of step 1 from now on.
-            screen = before()
-            return
-        case .unreadable:
-            // As a platform table that cannot be read: the card proof does not go on (ADR-0035).
-            let stop = CardProofFlow.Stop.server(BackendFailure(code: "malformed_response", requestID: nil))
-            stopped(stop)
-            screen = read(reached: 0, running: false, stop: stop)
-            return
-        case .ok, .okUntil:
-            break
-        }
-        let flow: CardProofFlow
-        do {
-            flow = try CardProofFlow(deps.flow, config: config, attempt: attempt)
-        } catch CardProofFlow.Stop.server(let failure) where failure.code == "paused" {
-            // Step 1 says so from now on.
-            paused = true
-            stopped(.server(failure))
-            screen = read(reached: 0, running: false, stop: .server(failure))
-            return
-        } catch {
-            let stop = error as? CardProofFlow.Stop ?? .state
-            stopped(stop)
-            screen = read(reached: 0, running: false, stop: stop)
-            return
-        }
-        self.flow = flow
-        reached = 1
-        screen = read(reached: 1, running: true, stop: nil)
-        do {
-            name = try await flow.readCard { [weak self] progress in
-                guard let self, self.flow === flow else { return }
-                switch progress {
-                case .certificatesRead: self.reached = 2
-                case .certificateChecked: self.reached = 3
-                }
-                self.screen = self.read(reached: self.reached, running: true, stop: nil)
-            }
-            // The list ends with the CRL; the tree is built while the PIN is typed.
-            try await flow.revocationChecked()
-            guard self.flow === flow else { return }
-            reached = 4
-            screen = read(reached: 4, running: false, stop: nil)
-        } catch CardProofFlow.Stop.card(.cancelled) {
-            // The panel was closed: the step as before the button, no reason.
-            guard self.flow === flow else { return }
-            reached = 0
-            screen = read(reached: 0, running: false, stop: nil)
-        } catch {
-            guard self.flow === flow else { return }
-            screen = read(reached: reached, running: false, stop: error as? CardProofFlow.Stop ?? .state)
-        }
-    }
-
     // The account typed before the PIN -------------------------------------------------
 
-    /// 下一步 of step 2, the card read: the account first where one is typed
-    /// (a first island proof, another account), otherwise the PIN.
-    private func afterRead() {
-        guard screen.step == .read, flow != nil else { return }
-        guard let intent = route?.intent, intent.fillsFirst else { return toPIN() }
+    /// The first screen where the account is typed first: a first island proof, another account.
+    private func fillFirst(_ intent: Intent, account: String) {
         mode = intent == .switchAccount ? .switchBefore : .firstBefore
-        typed = [Platform.threads.id: accountKept]
-        accountKept = ""
+        typed = [Platform.threads.id: account]
         screen = accountsBefore()
     }
 
@@ -1031,7 +1005,7 @@ final class CardProofModel: ObservableObject {
             return true
         } catch let stop as CardProofFlow.Stop {
             if case .username = stop {
-                screen = accountsBefore(errors: [platform: screens.message(stop, tap: 2).first ?? ""])
+                screen = accountsBefore(errors: [platform: screens.message(stop, tap: 1).first ?? ""])
                 return false
             }
             // Anything else is told where the card's state is read.
@@ -1041,8 +1015,9 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    // The taps with the PIN ---------------------------------------------------------
+    // The PIN ------------------------------------------------------------------------
 
+    /// 輸入 PIN 碼, its field empty.
     private func toPIN() {
         dropField()
         typedForThird = status != nil
@@ -1057,11 +1032,130 @@ final class CardProofModel: ObservableObject {
     }
 
     private func pinScreen(_ state: Screens.PINState, stop: CardProofFlow.Stop? = nil) -> Screen {
-        screens.pin(name: name, state: state, stop: stop, again: status != nil, typed: typedForThird)
+        let again = status != nil
+        return screens.pin(state: state, stop: stop, again: again, typed: typedForThird, first: !again && route?.intent.fillsFirst != true)
     }
 
-    /// The list tap 2 has the card sign, decided before it
-    /// (card-proof.md, app：感應兩次): the account just typed; none for a
+    /// 下一步 of the PIN, before the card is held to the phone: 感應卡片, the PIN still in its field.
+    private func toRead() {
+        guard screen.step == .pin, work == nil, status == nil, flow != nil else { return }
+        // The one taken from the field before, if the field was not changed since: a card may have accepted it.
+        let typed = keptPIN.flatMap { $0.text == pinText ? $0 : nil } ?? PIN(pinText)
+        guard !typed.isEmpty else {
+            screen = pinScreen(.waiting([deps.copy("app_pin.need_pin")]))
+            return
+        }
+        // A PIN no card takes goes to no card: no tap, nothing used up.
+        guard CardChannel.cardTakes(typed) else {
+            typed.clear()
+            dropField()
+            screen = pinScreen(.waiting([deps.copy("app_pin.pin_format")]))
+            return
+        }
+        pin = typed
+        // The demonstration of where the card goes plays as the screen comes up.
+        sensePlaying = true
+        screen = read(.waiting)
+    }
+
+    // The tap --------------------------------------------------------------------------
+
+    /// "感應卡片", and "再感應一次": the card is checked, gets the PIN, and
+    /// signs the scope string and the declaration code of the list decided
+    /// before; then what needs the network, the card gone. On by itself.
+    private func readCard() async {
+        guard screen.step == .read, let flow else { return }
+        guard let pin = keptPIN else { return toPIN() }
+        // The lowest version may start on a day that came since the start.
+        version = deps.minApp(flow.config, deps.flow.clock())
+        if version.stops {
+            attempt?.stop("app_too_old")
+            // In the place of the home screen from now on.
+            return goHome()
+        }
+        // The tap is on: the demonstration is at rest, and does not play again by itself.
+        sensePlaying = false
+        sensePlayed = true
+        reached = 0
+        screen = read(.running(reached: 0))
+        do {
+            let signed = try await flow.signBoth(pin: pin, entries: listBefore()) { [weak self] progress in
+                guard let self, self.flow === flow else { return }
+                switch progress {
+                case .signed:
+                    // The PIN is the flow's alone from here on, and what the card signed is held for five minutes.
+                    self.pinText = ""
+                    self.reached = Screens.signedItems
+                    self.watchHeld()
+                case .checked: self.reached = Screens.checkedItems
+                }
+                self.screen = self.read(.running(reached: self.reached))
+            }
+            guard self.flow === flow else { return }
+            cardStateKnown(signed)
+        } catch {
+            guard self.flow === flow else { return }
+            readStopped(error as? CardProofFlow.Stop ?? .state)
+        }
+    }
+
+    /// 再試一次 of 感應卡片: the card's state asked again, after the server
+    /// turned it away as too many. Nothing is signed again.
+    private func retryCardState() async {
+        guard let flow else { return }
+        screen = read(.running(reached: reached))
+        do {
+            let signed = try await flow.retryCardState()
+            guard self.flow === flow else { return }
+            cardStateKnown(signed)
+        } catch {
+            guard self.flow === flow else { return }
+            readStopped(error as? CardProofFlow.Stop ?? .state)
+        }
+    }
+
+    /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
+    /// (card-proof.md, app：只感應一次).
+    private func readStopped(_ stop: CardProofFlow.Stop) {
+        let why = screens.message(stop, tap: 1)
+        switch stop {
+        case .pinRefused, .heldTooLong:
+            endOnHome(stop)
+        case _ where stop.tooMany && flow?.signed == true:
+            screen = read(.retry(stop))
+        case .card(.dropped(.sent)), .card(.failed):
+            // The card may have counted a try: the PIN is typed again, and goes to no card by itself.
+            toPIN()
+            screen = pinScreen(.waiting(why), stop: stop)
+        case _ where stop.tooMany:
+            // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
+            if leftWithPIN { toPIN() } else { screen = read(.turnedAway(stop)) }
+        case .card(.noTap), .card(.cancelled), .card(.otherCard), .card(.dropped):
+            // The PIN is kept, and the tap made again; but not one the app was left with.
+            if leftWithPIN { return toPIN() }
+            screen = read(stop == .card(.cancelled) ? .waiting : .tapAgain(stop))
+        default:
+            // The card proof is over, and the PIN gone with it.
+            dropField()
+            // A certificate refused: the card was read, and stopped at its check.
+            if reached == 0, case .certificate = stop { reached = 1 }
+            screen = read(.over(stop, reached: reached))
+        }
+    }
+
+    /// The card refused the PIN, or the signatures waited too long: once is enough, the card proof is over, and the home screen
+    /// says so (card-proof.md, PIN 碼不正確之後).
+    private func endOnHome(_ stop: CardProofFlow.Stop) {
+        if case .pinRefused(let triesLeft) = stop {
+            ended = screens.pinRefusedNote(triesLeft: triesLeft, name: flow?.maskedName ?? "")
+        } else {
+            ended = screens.heldTooLongNote()
+        }
+        goHome()
+    }
+
+    /// The list the card signs, decided before the tap
+    /// (card-proof.md, app：只感應一次): the account just typed; none for a
     /// withdrawal; the one the phone remembers for an update.
     private func listBefore() -> [String: String] {
         switch route?.intent {
@@ -1071,12 +1165,10 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// "感應卡片" of step 3, and "再感應一次": tap 2, where the card signs
-    /// the scope string and the declaration code of the list decided before
-    /// it; or, once the card's state is known and another list was chosen,
-    /// the tap where it signs that one.
+    /// "感應卡片" of the PIN's screen, and "再感應一次" there: the tap for another list than the one the card signed, once its
+    /// state is known.
     private func confirmCard() async {
-        guard let flow else { return }
+        guard flow != nil, status != nil else { return }
         // What goes to the card is what the field holds, and nothing when it is empty. While the field is shut the tap is made
         // again, with the PIN typed for it; what came into the field since is no PIN.
         let before = screen
@@ -1100,19 +1192,7 @@ final class CardProofModel: ObservableObject {
             return
         }
         self.pin = pin
-        guard status == nil else { return await signAgain(pin, before: before) }
-        screen = pinScreen(.tapping)
-        do {
-            let signed = try await flow.signBoth(pin: pin, entries: listBefore()) { [weak self] in
-                guard let self, self.flow === flow else { return }
-                self.screen = self.pinScreen(.signed)
-            }
-            guard self.flow === flow else { return }
-            cardStateKnown(signed)
-        } catch {
-            guard self.flow === flow else { return }
-            pinStopped(error as? CardProofFlow.Stop ?? .state, before: before)
-        }
+        await signAgain(pin, before: before)
     }
 
     /// The card signs the list chosen on the accounts, which is not the one
@@ -1130,30 +1210,11 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// 再試一次 of step 3: the card's state asked again, after the server
-    /// turned it away as too many. Nothing is signed again.
-    private func retryCardState() async {
-        guard let flow else { return }
-        // The PIN is the flow's: one typed into the field meanwhile goes to no card, and is not kept.
-        pinText = ""
-        screen = pinScreen(.signed)
-        do {
-            let signed = try await flow.retryCardState()
-            guard self.flow === flow else { return }
-            cardStateKnown(signed)
-        } catch {
-            guard self.flow === flow else { return }
-            pinStopped(error as? CardProofFlow.Stop ?? .state)
-        }
-    }
-
     /// The card signed, and its state is known. What the list it signed
     /// does is what was pressed: the confirmation, the PIN dropped.
     /// Otherwise the accounts as the card has them, the PIN the flow's until
     /// a list is chosen there.
     private func cardStateKnown(_ signed: CardProofFlow.Signed) {
-        // What came into the field while the card signed is no PIN: the third tap's, if there is one, is the one the card accepted.
-        pinText = ""
         let (status, before) = (signed.status, beforePIN ? typed[Platform.threads.id] : nil)
         // The card has had its card proofs of today: nothing of this one is sent, so the PIN and the signatures the flow keeps
         // go now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
@@ -1175,7 +1236,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The confirmation is next, and no tap follows: the PIN goes now, in
-    /// the field and in the flow (card-proof.md, app：感應兩次, 輸入 PIN 碼).
+    /// the field and in the flow (card-proof.md, app：只感應一次, 輸入 PIN 碼).
     private func toConfirmation() {
         guard let status, let consequence else { return }
         flow?.pinDone()
@@ -1188,37 +1249,24 @@ final class CardProofModel: ObservableObject {
         screen = screens.confirm(status, consequence)
     }
 
-    /// A tap with the PIN, or what comes before and after it, stopped: what step 3 says of it, and the way on.
+    /// The tap for another list, or what comes before it, stopped: what the PIN's screen says of it, and the way on.
     /// `before`: the screen 感應卡片 or 再感應一次 was pressed on.
     private func pinStopped(_ stop: CardProofFlow.Stop, before: Screen? = nil) {
         // What came into the field while the tap was prepared or under way is no PIN.
         pinText = ""
-        let why = screens.message(stop, tap: status == nil ? 2 : 3)
+        let why = screens.message(stop, tap: 3)
         switch stop {
-        case .pinRefused(let triesLeft):
-            // Once is enough: the card proof is over, and the home screen says so (card-proof.md, PIN 碼不正確之後).
-            ended = screens.pinRefusedNote(triesLeft: triesLeft)
-            goHome()
-        case .heldTooLong:
-            ended = screens.heldTooLongNote()
-            goHome()
-        case _ where stop.tooMany && flow?.signed == true:
-            // The card signed, the flow keeps the PIN, and 再試一次 asks for the card's state again.
-            screen = pinScreen(.retry(why))
-        case _ where stop.tooMany && leftWithPIN:
-            screen = pinScreen(.waiting(why))
+        case .pinRefused, .heldTooLong:
+            endOnHome(stop)
         case .card(.otherCard) where leftWithPIN, .card(.firstGeneration) where leftWithPIN, .card(.noTap) where leftWithPIN,
              .card(.cancelled) where leftWithPIN, .card(.dropped(.notSent)) where leftWithPIN, .card(.dropped(.accepted)) where leftWithPIN,
              .state where leftWithPIN:
             // The PIN these would keep is gone; `state`, before the tap with the one the flow kept had begun.
             toPIN()
-        case _ where stop.tooMany:
-            // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
-            screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why))
-        case .card(.cancelled) where status == nil || typedForThird:
+        case .card(.cancelled) where typedForThird:
             // The panel was closed: the screen as before the button, without a reason said of a PIN typed before it.
             screen = pinBackInField(before) ? pinScreen(.waiting([])) : before ?? pinScreen(.waiting([]))
-        case .card(.channel) where status == nil, .card(.dropped(.sent)):
+        case .card(.dropped(.sent)):
             // The flow dropped the PIN: it is typed again.
             screen = pinScreen(.waiting(why), stop: stop)
         case .card(.otherCard), .card(.firstGeneration), .card(.noTap), .card(.dropped), .card(.cancelled):
@@ -1340,7 +1388,7 @@ final class CardProofModel: ObservableObject {
 
     /// What is wrong with the list, on the row it is about or under the list.
     private func show(_ stop: CardProofFlow.Stop, in status: CardProofFlow.CardStatus) {
-        let why = screens.message(stop, tap: 2, recordsPerDay: status.recordsPerDay).first ?? ""
+        let why = screens.message(stop, tap: 1, recordsPerDay: status.recordsPerDay).first ?? ""
         switch stop {
         case .username(let platform), .blocked(_, let platform?):
             screen = accounts(status, errors: [platform: why])

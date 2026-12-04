@@ -86,23 +86,102 @@ struct Screens {
         }
     }
 
-    // Step 2: reading the card ------------------------------------------------------------------
+    // The PIN ------------------------------------------------------------------
 
-    /// `reached`: how many items of the list are done (0 to 4). `stop`:
-    /// why it stopped at the next one. `demoPlaying`: the demonstration of
+    enum PINState: Equatable {
+        /// Waiting for the PIN, with what went wrong the last time, if anything.
+        case waiting([String])
+        /// The tap for another list is under way.
+        case tapping
+        /// That tap ended and the PIN is kept (another card than the one that signed, one of the first generation, no card, the
+        /// card left before the PIN went or after it was accepted): why, and the same tap again.
+        case tapAgain([String])
+        /// The card proof stopped at that tap.
+        case stopped([String])
+    }
+
+    /// 輸入 PIN 碼. Before the card is held to the phone, its way on is 下一步, to 感應卡片, and `first` says that no screen came
+    /// before it: 取消, and no 上一步. `again`: the card's state is known and the card signs another list, at a tap that begins here;
+    /// stopped with the PIN in memory, the way out is 取消, as step 5's (card-proof.md, app：只感應一次). `typed`: but with the PIN
+    /// typed again for it, the way back is 上一步. `stop`: why the step stopped, for 回報問題 under its sentence where it is one to
+    /// report.
+    func pin(state: PINState, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false, first: Bool = false) -> Screen {
+        // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another, or 取消 at the tap for another list.
+        let open: Bool
+        if case .waiting = state { open = true } else { open = false }
+        var blocks: [Block] = [.title(copy("pin.title")), .pinField(label: copy("pin.label"), open: open)]
+        var cancel: Button?
+        let on = again ? Button(label: copy("app_read.tap_card"), action: .confirmCard) : Button(label: copy("common.next"), action: .toRead)
+        var buttons = (first ? [] : [Button(label: copy("common.back"), action: .back)]) + [on]
+        if first { cancel = self.cancel }
+        switch state {
+        case .waiting(let why):
+            blocks += why.map(Block.message)
+            blocks += stop.map(report) ?? []
+        case .tapping:
+            buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
+        case .tapAgain(let why):
+            blocks += why.map(Block.message)
+            blocks += stop.map(report) ?? []
+            let kept = again && !typed
+            buttons = (kept ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
+            if kept { cancel = self.cancel }
+        case .stopped(let why):
+            blocks += why.map(Block.message)
+            blocks += stop.map(report) ?? []
+            // The phone could not talk to the card at the tap for another list, or the server takes no card proof for now:
+            // back to the start (card-proof.md, step 5, and its app).
+            let start = (again && stop == .card(.channel)) || stop.map(Self.isPaused) == true
+            buttons = [start ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain]
+        }
+        blocks.append(.points([copy("app_pin.purpose"), copy("app_pin.stays")]))
+        return Screen(step: .pin, blocks: blocks, buttons: buttons, cancel: cancel)
+    }
+
+    /// The way on after a card proof that stopped: another, from the PIN.
+    private var pinAgain: Button { Button(label: copy("app_read.pin_again"), action: .pinAgain) }
+
+    // The tap, and what is checked after it ------------------------------------------------
+
+    /// What 感應卡片 shows. Of the list's four items the first two are done
+    /// together, once the card has signed.
+    enum ReadState: Equatable {
+        /// The button was not pressed, or its panel was closed.
+        case waiting
+        /// The server turned the challenge away as too many, before the tap: the same button again.
+        case turnedAway(Flow.Stop)
+        /// The tap, or what follows it, is under way; `reached` items are done.
+        case running(reached: Int)
+        /// The tap ended and the PIN is kept: the same tap again.
+        case tapAgain(Flow.Stop)
+        /// The card signed and the server turned its state away as too many: the same request again.
+        case retry(Flow.Stop)
+        /// The card proof is over, at the item `reached`; nil when another could not begin.
+        case over(Flow.Stop, reached: Int?)
+    }
+
+    /// How many items of the list are done once the card has signed, and once every check before the card's state has passed.
+    static let (signedItems, checkedItems) = (2, 3)
+
+    /// 感應卡片 (card-proof.md, app：只感應一次). `demoPlaying`: the demonstration of
     /// where the card goes is playing; `demoPlayed`: it has played since
-    /// the step came up.
-    func read(reached: Int, running: Bool, stop: Flow.Stop?, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
-        let labels = [copy("read.server"), copy("read.certificate"), copy("read.check"), copy("read.crl")]
-        let done = reached == labels.count
-        let spot = copy("app_read.spot_iphone")
+    /// the step came up. It goes on by itself: no 下一步.
+    func read(_ state: ReadState, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+        let labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), says("app_read.state", single: "app_read.state_single")]
+        let (signed, running): (Bool, Bool)
+        switch state {
+        case .running(let reached): (signed, running) = (reached >= Self.signedItems, true)
+        case .over(_, let reached): (signed, running) = (reached ?? 0 >= Self.signedItems, false)
+        case .retry: (signed, running) = (true, false)
+        case .waiting, .turnedAway, .tapAgain: (signed, running) = (false, false)
+        }
         var blocks: [Block] = [
-            .title(copy("read.title")),
-            .text(done ? copy("app_read.lift") : copy("app_read.how", ["spot": spot])),
+            .title(copy("app_read.title")),
+            .text(signed ? copy("app_read.lift") : copy("app_read.how", ["spot": copy("app_read.spot_iphone")])),
         ]
-        // Where the card goes, until it is read; the system's panel covers it while it is, and it does
+        // Where the card goes, until it has signed; the system's panel covers it while it is read, and it does
         // not play then: its button waits for the tap to end.
-        if !done {
+        if !signed {
             let playing = demoPlaying && !running
             var control = playing
                 ? Button(label: copy("app_demo.stop"), action: .stopDemo)
@@ -111,98 +190,36 @@ struct Screens {
             blocks.append(.senseDemo(SenseDemo(
                 description: copy("app_demo.sense_iphone"), control: control, playing: playing, played: playing || demoPlayed || running)))
         }
-        let list = Block.items(items(labels, reached: reached, running: running, why: stop.map { message($0, tap: 1) }, report: stop.flatMap(reportButton)))
-        // Once the list has something to say (all done, where it stopped and why), it is read before the button.
-        if done { return Screen(step: .read, blocks: blocks + [list], buttons: [Button(label: copy("common.next"), action: .afterRead)]) }
-        if let stop {
-            // No card came, or it left: the same tap again. Anything else: the card is read again from the start.
-            let again = Self.tapsAgain(stop)
-            let button = again ? Button(label: copy("app_read.tap_again"), action: .readCard) : Button(label: copy("app_read.restart"), action: .readAgain)
-            return Screen(step: .read, blocks: blocks + [list], buttons: [button])
+        let back = Button(label: copy("common.back"), action: .back)
+        let tap = Button(label: copy("app_read.tap_card"), action: .readCard)
+        func halted(_ stop: Flow.Stop, at reached: Int) -> Block {
+            .items(items(labels, reached: reached, running: false, why: message(stop, tap: 1), report: reportButton(stop)))
         }
-        // "感應卡片" right under the demonstration, where it is seen without scrolling. Before it is pressed, no list:
-        // its items, none started, are not there to be pressed instead; while the card is read, the list under the
-        // buttons, which do not move (card-proof.md, "2. 讀取卡片", app).
-        return Screen(
-            step: .read, blocks: blocks,
-            buttons: [Button(label: copy("common.back"), action: .back, enabled: !running), Button(label: copy("app_read.tap_card"), action: .readCard, enabled: !running)],
-            under: running ? [list] : [])
-    }
-
-    // Step 3: the PIN ------------------------------------------------------------------
-
-    enum PINState: Equatable {
-        /// Waiting for the PIN, with what went wrong the last time, if anything.
-        case waiting([String])
-        /// Tap 2, or 3, is under way.
-        case tapping
-        /// The card signed; the card's state is being asked for.
-        case signed
-        /// The tap ended and the PIN is kept (another card than the one read, one of the first generation, no card, the card
-        /// left before the PIN went or after it was accepted): why, and the same tap again.
-        case tapAgain([String])
-        /// The card signed and the server turned its state away as too many: why, and the same request again.
-        case retry([String])
-        /// The card proof stopped here.
-        case stopped([String])
-    }
-
-    /// `stop`: why the step stopped, for 回報問題 under its sentence where it is one to report. `again`: the card's state is known
-    /// and the card signs another list (tap 3): stopped with the PIN in memory, the way out is 取消, as step 5's
-    /// (card-proof.md, app：感應兩次). `typed`: but with the PIN typed again for it, the way back is 上一步, as at tap 2.
-    func pin(name: String, state: PINState, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false) -> Screen {
-        // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another, or 取消 at the third tap.
-        let open: Bool
-        if case .waiting = state { open = true } else { open = false }
-        var blocks: [Block] = [
-            .title(copy("pin.title")),
-            .cardName(label: copy("pin.card_read"), name: name, note: copy("pin.name_note")),
-        ]
-        // The way to another card before a PIN is sent: not at the third tap, whose card is the one that signed, and not once it
-        // signed or the card proof ended here (card-proof.md, app：感應兩次, 輸入 PIN 碼).
-        let other = { (enabled: Bool) in Block.aside(copy("app_pin.other_card"), Button(label: copy("app_pin.change_card"), action: .changeCard, enabled: enabled)) }
+        // Once the list has something to say (where it stopped and why), it is read before the buttons. Before the button is
+        // pressed, no list: its items, none started, are not there to be pressed instead; while the card is read, the list under
+        // the buttons, which do not move (card-proof.md, "2. 讀取卡片", app). Once the card has signed there is nothing to press.
         switch state {
-        case .waiting, .tapAgain: if !again { blocks.append(other(true)) }
-        case .tapping: if !again { blocks.append(other(false)) }
-        case .signed, .retry, .stopped: break
+        case .waiting:
+            return Screen(step: .read, blocks: blocks, buttons: [back, tap])
+        case .turnedAway(let stop):
+            return Screen(step: .read, blocks: blocks + message(stop, tap: 1).map(Block.message), buttons: [back, tap])
+        case .running(let reached):
+            let list = Block.items(items(labels, reached: reached, running: true, why: nil))
+            if signed { return Screen(step: .read, blocks: blocks + [list]) }
+            let shut = [back, tap].map { Button(label: $0.label, action: $0.action, enabled: false) }
+            return Screen(step: .read, blocks: blocks, buttons: shut, under: [list])
+        case .tapAgain(let stop):
+            return Screen(step: .read, blocks: blocks + [halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
+        case .retry(let stop):
+            return Screen(step: .read, blocks: blocks + [halted(stop, at: Self.checkedItems)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)])
+        case .over(let stop, let reached):
+            let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
+            return Screen(step: .read, blocks: blocks + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
         }
-        blocks.append(.pinField(label: copy("pin.label"), open: open))
-        var cancel: Button?
-        var buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .confirmCard)]
-        switch state {
-        case .waiting(let why):
-            blocks += why.map(Block.message)
-            blocks += stop.map(report) ?? []
-        case .tapping:
-            buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
-        case .signed:
-            blocks.append(.busy(pinSays("app_pin.signed", single: "app_pin.signed_single")))
-            buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
-        case .tapAgain(let why):
-            blocks += why.map(Block.message)
-            blocks += stop.map(report) ?? []
-            let kept = again && !typed
-            buttons = (kept ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
-            if kept { cancel = self.cancel }
-        case .retry(let why):
-            // Asked again, the card not tapped again; 上一步 reads the card again (card-proof.md, step 3).
-            blocks += why.map(Block.message)
-            buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("progress.retry"), action: .retryCardState)]
-        case .stopped(let why):
-            blocks += why.map(Block.message)
-            blocks += stop.map(report) ?? []
-            // The phone could not talk to the card at the tap for another list, or the server takes no card proof for now:
-            // back to the start (card-proof.md, step 5, and its app).
-            let start = (again && stop == .card(.channel)) || stop.map(Self.isPaused) == true
-            buttons = [start ? Button(label: copy("accounts.restart"), action: .restart) : Button(label: copy("app_read.restart"), action: .readAgain)]
-        }
-        blocks.append(.points([copy("app_pin.purpose"), copy("app_pin.stays")]))
-        return Screen(step: .pin, blocks: blocks, buttons: buttons, cancel: cancel)
     }
 
-    /// Step 3's sentence that speaks of the card's accounts: as on step 1,
-    /// by the platforms the app knows; with one, it names it (card-proof.md, step 3).
-    private func pinSays(_ key: String, single: String) -> String {
+    /// A sentence that speaks of the card's accounts: by the platforms the app knows; with one, it names it.
+    private func says(_ key: String, single: String) -> String {
         guard Platform.known.count == 1, let only = Platform.known.first else { return copy(key) }
         return copy(single, ["platform": only.name])
     }
@@ -230,22 +247,29 @@ struct Screens {
         return lines
     }
 
-    /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：感應兩次).
+    /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：只感應一次).
     func heldTooLongNote() -> Notice {
         Notice(text: copy("app_before.confirm_idle"), button: nil, stop: true)
     }
 
+    /// On the home screen after a card proof that could not start: why, and the server's request ID, if there was one.
+    func notStartedNote(_ stop: Flow.Stop) -> Notice {
+        Notice(text: message(stop, tap: 1).joined(separator: "\n"), button: nil, stop: true)
+    }
+
     /// On the home screen after a PIN the card refused, which ended the
     /// card proof (card-proof.md, PIN 碼不正確之後): that nothing was made
-    /// public, the tries the card says are left, and what to do; or that
-    /// this PIN locked the card.
-    func pinRefusedNote(triesLeft: Int?) -> Notice {
+    /// public, whose card it was (`name`, masked as the core gives it; no
+    /// line when it is empty), the tries the card says are left, and what to
+    /// do; or that this PIN locked the card.
+    func pinRefusedNote(triesLeft: Int?, name: String) -> Notice {
+        let whose = name.isEmpty ? [] : [copy("app_before.whose_card", ["name": name])]
         let lines: [String]
         switch triesLeft {
-        case 0: lines = [copy("app_before.pin_locked"), copy("app_before.pin_unlock")]
+        case 0: lines = [copy("app_before.pin_locked")] + whose + [copy("app_before.pin_unlock")]
         default:
             let left = triesLeft == 2 ? "read.pin_tries_2" : triesLeft == 1 ? "read.pin_tries_1" : "read.pin_tries_unknown"
-            lines = [copy("read.pin_incorrect"), copy(left), copy("app_before.pin_restart")]
+            lines = [copy("read.pin_incorrect")] + whose + [copy(left), copy("app_before.pin_restart")]
         }
         return Notice(text: lines.joined(separator: "\n"), button: nil, stop: true)
     }
@@ -314,8 +338,8 @@ struct Screens {
 
     private func tapNote(_ taps: Bool) -> [Block] { taps ? [.small(copy("app_accounts.tap_again"))] : [] }
 
-    /// The account typed before the PIN (card-proof.md, app：感應兩次, 你的帳號（輸入 PIN 之前）): nothing of what the card
-    /// declares, which is not known yet. `switching`: for another account. 上一步 reads the card again.
+    /// The account typed before the PIN (card-proof.md, app：只感應一次, 你的帳號（輸入 PIN 之前）): nothing of what the card
+    /// declares, which is not known yet. `switching`: for another account. The first screen: 取消, and no 上一步.
     func accountsBefore(switching: Bool, typed: [String: String], errors: [String: String]) -> Screen {
         let threads = Platform.threads
         let row = Flow.StatusRow(platform: threads.id, known: true, current: nil, lastDeclared: nil, switchCount: 0, switchesLeft: 0)
@@ -326,7 +350,7 @@ struct Screens {
         ] + previewNote(threads.name, counted: false) + (switching ? [.text(copy("app_accounts.switches_later"))] : [])
         return Screen(
             step: .accounts, blocks: blocks,
-            buttons: [Button(label: copy("common.back"), action: .back), Button(label: copy("common.next"), action: .toConfirm)],
+            buttons: [Button(label: copy("common.next"), action: .toConfirm)],
             cancel: cancel, accountsMode: switching ? .switchBefore : .firstBefore)
     }
 
@@ -606,7 +630,7 @@ struct Screens {
         // The seconds are the copy's figure for an iPhone (card-proof.md, step 5, "app").
         let labels = [copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
         var blocks: [Block] = [.title(copy("progress.title")), .text(copy("app_progress.keep_open"))]
-        let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 2, recordsPerDay: recordsPerDay) }
+        let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 1, recordsPerDay: recordsPerDay) }
         blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton))))
         guard let stop else { return Screen(step: .confirm, blocks: blocks) }
         if stop.tooMany {
@@ -620,9 +644,16 @@ struct Screens {
         if Self.isPaused(stop) {
             return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
         }
-        var buttons = [Button(label: copy("app_read.restart"), action: .readAgain)]
+        var buttons = [pinAgain]
         if submitFailed { buttons.append(Button(label: copy("progress.retry"), action: .submitAgain)) }
         return Screen(step: .confirm, blocks: blocks, buttons: buttons)
+    }
+
+    /// The same screen after 重新輸入 PIN 碼, when another card proof could not begin: why, and the same button.
+    func progressOver(_ stop: Flow.Stop) -> Screen {
+        Screen(
+            step: .confirm, blocks: [.title(copy("progress.title"))] + message(stop, tap: 1).map(Block.message) + report(stop),
+            buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
     }
 
     // After the record was sent ------------------------------------------------
@@ -860,16 +891,6 @@ struct Screens {
         return digits.enumerated().map { i, c in (i > 0 && (digits.count - i) % 3 == 0 ? "," : "") + String(c) }.joined()
     }
 
-    /// The tap ended in a way that leaves it to be made again as it is:
-    /// no card came or the panel was closed, another card than the one
-    /// read, the card left.
-    static func tapsAgain(_ stop: Flow.Stop) -> Bool {
-        switch stop {
-        case .card(.noTap), .card(.cancelled), .card(.otherCard), .card(.dropped): return true
-        default: return false
-        }
-    }
-
     // Why a step stopped -------------------------------------------------------------
 
     /// 回報問題 under why a step stopped, where it is an error to report
@@ -883,8 +904,8 @@ struct Screens {
     }
 
     /// 回報問題 for `stop`, or none where it is not one to report: in a
-    /// progress list, under the halted item's why (steps 2 and 5); a block
-    /// under the sentence elsewhere (step 3, `report`).
+    /// progress list, under the halted item's why; a block under the
+    /// sentence elsewhere (`report`).
     func reportButton(_ stop: Flow.Stop) -> Button? {
         Self.reportable(stop) ? Button(label: copy("stops.report"), action: .report(Self.requestID(of: stop))) : nil
     }
@@ -905,8 +926,8 @@ struct Screens {
     }
 
     /// The sentence for a stop, and after it the server's request ID when
-    /// there is one. `tap`: in which tap a card failure happened (the
-    /// sentences differ). Where the copy has no sentence the screen shows
+    /// there is one. `tap`: in which tap a card failure happened, 1 or
+    /// 3 (CardProofFlow; the sentences differ). Where the copy has no sentence the screen shows
     /// the code alone, as the web page does (web/src/ui/messages.ts): a
     /// reason code the app does not know, a step called out of order.
     /// `recordsPerDay`: the server's limit of a day as the card's state had it,
@@ -920,12 +941,11 @@ struct Screens {
         case .card(.locked): return [copy("stops.card_locked")]
         case .card(.channel): return [copy("app_stops.channel")]
         case .card(.firstGeneration): return [copy("app_stops.first_generation")]
-        // The card left: in tap 1 nothing is lost. In the others the PIN is kept, but for a PIN that went to the card
-        // and was never accepted: that one is typed again (#133).
+        // The card left: the PIN is kept, but for one that went to the card and was never accepted: that one is typed again (#133).
+        case .card(.dropped(.sent)): return [copy("app_stops.pin_maybe_received")]
         case .card(.dropped(let pin)):
-            if tap == 1 { return [copy("app_stops.read_dropped")] }
-            if pin == .sent { return [copy("app_stops.pin_maybe_received")] }
-            return [copy(tap == 2 ? "app_stops.dropped_pin_kept" : "app_stops.dropped")]
+            if tap == 3 { return [copy("app_stops.dropped")] }
+            return [copy(pin == .accepted ? "app_stops.dropped_pin_kept" : "app_stops.read_dropped")]
         // The panel closed by the cardholder: said only at the tap for another list.
         case .card(.cancelled): return tap == 3 ? [copy("app_stops.tap_cancelled")] : []
         case .card(.failed(let code)): return [copy("stops.card_error", ["code": code])]
@@ -980,7 +1000,8 @@ struct Screens {
         }
     }
 
-    private static func isPaused(_ stop: Flow.Stop) -> Bool {
+    /// The server takes no card proof for now.
+    static func isPaused(_ stop: Flow.Stop) -> Bool {
         if case .server(let failure) = stop { return failure.code == "paused" }
         return false
     }
