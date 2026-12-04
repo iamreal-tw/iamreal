@@ -4,7 +4,9 @@
 // at a phone's; then a maintainer opens the review pages (#768), approves
 // one of the two, does not approve the other, and disables the first; in
 // between, the approved one uploads a face, sees which words cannot be read
-// on it and gives it words that can (#769). The browser fills in `Origin` and `Sec-Fetch-Site` itself,
+// on it and gives it words that can (#769), and submits it; the maintainer
+// returns it, the designer reads why and submits it again, and the
+// maintainer approves it (#770). The browser fills in `Origin` and `Sec-Fetch-Site` itself,
 // by the studio's own `Referrer-Policy`, and keeps the session's cookie by
 // its own rules: studio/test/studio.test.ts writes those headers and that
 // cookie itself, and cannot see whether a browser's are taken.
@@ -272,6 +274,61 @@ try {
   await loads(page, () => page.click('main a[href="/"]'));
   check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
   await both("works");
+
+  // The designer submits it (#770), in a new series.
+  const work = await page.eval<string>("document.querySelector('.works a').getAttribute('href')");
+  await page.goto(`${ORIGIN}${work}`);
+  await loads(page, () => page.clickButton("前往送審"));
+  must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).includes("設計師保證這是自己的作品，沒有侵害他人的權利。"), "the page that submits a work opens, with the terms on it", await page.text("body"));
+  await both("submit");
+  // The box is one the browser itself wants ticked; without it the form is not sent.
+  const asked0 = browser.requests.length;
+  await page.clickButton("送審");
+  check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "without the box ticked the browser does not send it");
+  await page.click('input[name="series"][value="new"]');
+  await page.type("#series-name", "花的系列");
+  await page.click('input[name="agree"]');
+  await loads(page, () => page.clickButton("送審"));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
+  await both("work-in-review");
+
+  // The maintainer sees it, and returns it.
+  /** A review page at both widths. */
+  const reviewBoth = async (path: string, name: string): Promise<void> => {
+    for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
+      await widthOf(w);
+      await reviewer.goto(`${ORIGIN}${path}`);
+      check((await reviewSideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await reviewSideways()));
+      await shotOf(`studio-${name}-${which}.png`);
+    }
+  };
+  await reviewBoth("/admin/works", "review-works");
+  check((await reviewer.text("main")).includes("1 件作品等待審核。"), "the maintainer's list has the work", await reviewer.text("main"));
+  await loads(reviewer, () => reviewer.click(".works a"));
+  must((await reviewer.text("h1")) === "百合" && (await reviewer.text("main")).includes("alice@example.com") && (await reviewer.text("main")).includes("花的系列"), "and its page says whose it is", await reviewer.text("body"));
+  await reviewBoth(`/admin${work}`, "review-work");
+  check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === "[1200,1200]", "with the card of two accounts");
+  await studio.mails();
+  await reviewer.type("#reason", "右上角的「第 N 張」後面的花太密。");
+  await loads(reviewer, () => reviewer.clickButton("退回"));
+  must((await reviewer.eval<string>("location.pathname")) === "/admin/works" && (await reviewer.text("main")).includes("現在沒有等待審核的作品。"), "退回: the browser's own form is taken, and no work waits", await reviewer.text("body"));
+  const returned = await studio.mails();
+  check(returned.length === 1 && returned[0]!.to === "alice@example.com" && returned[0]!.subject === "你送審的一件作品被退回", "the designer is mailed", JSON.stringify(returned));
+
+  // The designer reads why, and submits it again.
+  await page.goto(`${ORIGIN}${work}`);
+  check((await page.text(".reason")) === "右上角的「第 N 張」後面的花太密。", "the designer reads why it was returned", await page.text("main"));
+  await both("work-returned");
+  await loads(page, () => page.clickButton("前往送審"));
+  check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked && document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "its series is chosen, and the box is to be ticked again");
+  await page.click('input[name="agree"]');
+  await loads(page, () => page.clickButton("送審"));
+  await reviewer.goto(`${ORIGIN}/admin${work}`);
+  await reviewer.click('input[name="political"][value="no"]');
+  await loads(reviewer, () => reviewer.clickButton("通過"));
+  check((await reviewer.eval<string>("location.pathname")) === "/admin/works", "通過: the browser's own form is taken", await reviewer.text("body"));
+  await page.goto(`${ORIGIN}/`);
+  check((await page.text("main")).includes("已通過審核"), "the designer's page says it is approved", await page.text("main"));
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 
   // Not approving Bob deletes the sign-up.
@@ -304,8 +361,8 @@ try {
   const others = [...new Set(asked.map((r) => r.url).filter((u) => !u.startsWith(`${ORIGIN}/`)))];
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
-  const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/^\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>"]), "and for these paths only", JSON.stringify(paths));
+  const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();
