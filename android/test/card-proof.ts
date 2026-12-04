@@ -1758,7 +1758,8 @@ async function interruptions(): Promise<void> {
   await kept();
   // The notifications pulled down and put away: the app was not left, and the PIN is kept.
   await shadeDownAndUp();
-  await waitText(again, "感應卡片 again, after the notifications, with 再感應一次", 20_000);
+  await waitText(say("app_stops.dropped_pin_kept"), "感應卡片 again, after the notifications", 20_000);
+  find((n) => n.text === again, "再感應一次, after the notifications");
   // NFC turned off: no PIN goes, the tap is made again.
   handed = pinsHanded;
   press(again);
@@ -1773,7 +1774,6 @@ async function interruptions(): Promise<void> {
   press(again);
   await hold(leaving("pin"));
   await waitText(say("app_stops.dropped_pin_kept"), "a PIN the card took before is kept when the card leaves as it is sent", 20_000);
-  check(textsOf(visible()).includes(again), "感應卡片: 再感應一次 again");
   press(again);
   await tap();
   await waitText(say("confirm.title"), "the confirmation, with the PIN typed once since it was last dropped", 120_000);
