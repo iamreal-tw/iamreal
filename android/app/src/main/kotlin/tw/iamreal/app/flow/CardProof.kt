@@ -623,11 +623,15 @@ class CardProof(
     }
 
     /** Tap [number] (1, 2 or 3). A card that is not there, or left, ends nothing: the screen offers the tap again. */
-    private fun <T> tap(events: Events, number: Int, use: (CardConnection) -> T): T {
+    private fun <T> tap(events: Events, number: Int, pin: TypedPin? = null, use: (CardConnection) -> T): T {
         val cancel = TapCancel()
         tapCancel = cancel
-        // A card proof that ended before the line above gives this tap up here; one that ends after it, through `cancel`.
+        // A card proof that ended before the line above, or a PIN that went, gives this tap up here; after it, through `cancel`.
         live()
+        if (pin?.gone == true) {
+            tapCancel = null
+            throw Stop("card", mapOf("reason" to CardException.Reason.CANCELLED.name))
+        }
         events.tap(Tap.WAITING)
         try {
             return deps.card.tap(cancel, use)
@@ -649,7 +653,7 @@ class CardProof(
     private fun <T> withPin(events: Events, number: Int, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
         checkPinAge(pin, LAST_TAP_MS)
         if ((signaturesLeft() ?: IDLE_MS) <= LAST_TAP_MS) fail(Stop("idle"))
-        return tap(events, number) { connection -> signWith(connection, events, pin, signing) }
+        return tap(events, number, pin) { connection -> signWith(connection, events, pin, signing) }
     }
 
     private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
@@ -669,6 +673,7 @@ class CardProof(
         val handed = pin.bytes.copyOf()
         return try {
             live()
+            if (pin.gone) throw CardException(CardException.Reason.CANCELLED)
             events.tap(Tap.SIGNING)
             signing(connection, handed).also { events.tap(Tap.SIGNED) }
         } catch (e: CardException) {
@@ -1044,6 +1049,15 @@ class CardProof(
     fun pinDone() {
         pin?.wipe()
         pin = null
+    }
+
+    /**
+     * The cardholder left the app (issue #947): the PIN is overwritten at once, whatever is going on. A tap that did not hand it to a card
+     * ends as one cancelled on its panel, and the card proof goes on with a PIN typed again; what the card has signed stays.
+     */
+    fun forgetPin() {
+        pinDone()
+        tapCancel?.cancel()
     }
 
     /** The card signed at tap 2: what follows asks its state, or another signature, never tap 2 again. */

@@ -492,6 +492,9 @@ internal class Model(
     var pinKept by mutableStateOf(false)
         private set
 
+    /** The app was left while a tap with the PIN, or what comes before or after it, was under way ([left]): the PIN is gone, whatever it stops at. */
+    private var pinLeft = false
+
     /** The card proof ended while the PIN was asked for: the only way on ([pinEndAfter]). Null while it goes on. */
     var pinEnded: PinEnd? by mutableStateOf(null)
         private set
@@ -929,6 +932,7 @@ internal class Model(
         val f = flow ?: return
         // Pressed twice before the button was shut: one tap.
         if (pinBusy != null) return
+        pinLeft = false
         if (CardProof.over(heldFor(), waits = true)) return stopped(Stop("idle"))
         val again = status != null
         // The PIN the flow kept from tap 2, when the field holds none.
@@ -970,6 +974,7 @@ internal class Model(
      * the flow's from here on; null for the one the flow kept.
      */
     private fun tapAgain(f: CardProof, typed: TypedPin?) {
+        pinLeft = false
         pinMessage = null
         pinStop = null
         pinBusy = ""
@@ -996,11 +1001,33 @@ internal class Model(
         step = Step.CONFIRM
     }
 
+    /**
+     * The app's screen is not seen any more ([MainActivity.onStop]): the PIN goes at once (issue #947), since the system may stop the app,
+     * and its timer with it, at any moment from here on. Back on the PIN's step the field is empty; a sentence that says the PIN is still there
+     * goes too. The card's signatures stay, for their 5 minutes.
+     */
+    fun left() {
+        val busy = pinBusy != null
+        if (!busy && pin.length == 0 && flow?.pinKept != true) return
+        pinLeft = busy
+        pin.clear()
+        flow?.forgetPin()
+        if (!busy && !pinRetry) pinAgain()
+    }
+
+    /** The PIN is to be typed, and nothing is said of the one before. */
+    private fun pinAgain() {
+        pinKept = false
+        pinMessage = null
+        pinStop = null
+    }
+
     /** 再試一次 of step 3: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
     fun retryCardState() {
         val f = flow ?: return
         if (pinBusy != null) return
         if (CardProof.over(heldFor(), waits = false)) return stopped(Stop("idle"))
+        pinLeft = false
         pinMessage = null
         pinStop = null
         // The card has signed: the line beside the button says what is being done.
@@ -1068,6 +1095,8 @@ internal class Model(
             pinKept = false
             step = Step.PIN
         }
+        val left = pinLeft
+        if (left) pinKept = false
         val after = afterTap(stop, thirdTap, pin.length > 0, pinKept)
         pinMessage = messages.stop(stop, after.at)
         pinStop = PastStop(stop.requestId, Messages.reportable(stop))
@@ -1104,6 +1133,7 @@ internal class Model(
             }
             // The PIN did not reach a card, or the tap was cancelled: the same PIN, the tap again.
             stop.code == "card" || stop.code == "other_card" -> {
+                if (left) return pinAgain()
                 pinKept = after.shut
                 if (pinMessage == null && reason != CardException.Reason.CANCELLED.name) pinMessage = copy.say("common.halted")
             }

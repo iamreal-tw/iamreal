@@ -253,6 +253,15 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /**
+     * The app's screen is not seen any more: another app, the home screen, the system's settings, or the phone locked. Not the notifications'
+     * shade, a permission's dialog, or another app beside it (android/README.md); nor the activity made again for another configuration.
+     */
+    override fun onStop() {
+        if (!isChangingConfigurations) model(applicationContext).left()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         // Left (the system's back on the first or the last screen), not turned: the model outlives the activity in this
         // process, but the attempt ID of a card proof that was done goes with the app (spec/counts.md, ADR-0039).

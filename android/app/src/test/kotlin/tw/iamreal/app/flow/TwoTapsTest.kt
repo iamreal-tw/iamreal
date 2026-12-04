@@ -531,6 +531,118 @@ class TwoTapsTest : VectorCardProofFixture() {
         assertEquals(0, server.lines.count { it == records })
     }
 
+    /**
+     * The app was left ([CardProof.forgetPin]) at [place] of tap 2, before the card had the PIN: overwritten at once, the tap ends as one
+     * cancelled on its panel, and the card proof goes on with a PIN typed again.
+     */
+    private fun leftBeforeTheCard(place: String) {
+        var clock = now
+        val inner = VectorCard()
+        val server = server()
+        lateinit var f: CardProof
+        val pin = TypedPin("123456".toByteArray(), 1, Moment(now + CardProof.HELD_CHALLENGE_MS, now + CardProof.HELD_CHALLENGE_MS))
+        var left = false
+        var seen: List<Byte>? = null
+        var givenUp = false
+        fun leave(at: String) {
+            if (left || at != place) return
+            left = true
+            f.forgetPin()
+            seen = pin.bytes.toList()
+        }
+        val card = object : Card {
+            override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
+                if (inner.taps == 0) return inner.tap(cancel, use)
+                givenUp = false
+                cancel.onCancel { givenUp = true }
+                leave("the panel")
+                if (givenUp) throw CardException(CardException.Reason.CANCELLED)
+                return inner.tap(cancel) { c ->
+                    use(object : CardConnection by c {
+                        override fun readCertificates() = c.readCertificates().also { leave("the card read") }
+                    })
+                }
+            }
+        }
+        server.answers = { request, _ -> null.also { if (request == "POST /api/v1/challenges" && inner.taps == 1 && clock > now) leave("the challenge") } }
+        f = flow(server, card, clock = { clock })
+        f.readCard(events)
+        // The challenge of the reading is too old by then: another is asked for.
+        clock = now + CardProof.HELD_CHALLENGE_MS
+        val stop = stopOf { f.signBoth(pin, alice, events) }
+        assertEquals(place, listOf("card", "CANCELLED"), listOf(stop.code, stop.values["reason"]))
+        assertEquals("$place: overwritten at once", List<Byte>(6) { 0 }, seen)
+        assertEquals("$place: no card got it, and no panel opens after the app was left", listOf(if (place == "the card read") 2 else 1, 0), listOf(inner.taps, inner.pinsHanded))
+        assertNull("$place: nothing is held", f.heldFor())
+        f.signBoth(typed(at = clock, typing = 2), alice, events)
+        assertEquals("$place: the same card proof goes on", 1, inner.pinsHanded)
+        assertTrue(f.signed)
+        f.cancel()
+    }
+
+    @Test
+    fun `the app left while the challenge is asked for - the PIN is gone, and no panel opens`() = leftBeforeTheCard("the challenge")
+
+    @Test
+    fun `the app left while the panel waits - the PIN is gone, and the panel closes`() = leftBeforeTheCard("the panel")
+
+    @Test
+    fun `the app left once a card is there - it does not get the PIN`() = leftBeforeTheCard("the card read")
+
+    @Test
+    fun `the app left while the card's state is asked for - the PIN is gone, the signatures stay, and another list needs it typed again`() {
+        val server = server()
+        val card = VectorCard()
+        lateinit var f: CardProof
+        val pin = typed()
+        var seen: List<Byte>? = null
+        server.answers = { request, _ ->
+            if (request == states) {
+                f.forgetPin()
+                seen = pin.bytes.toList()
+                Answer(200, stateWith("bob"))
+            } else {
+                null
+            }
+        }
+        f = flow(server, card)
+        f.readCard(events)
+        f.signBoth(pin, alice, events)
+        assertEquals(List<Byte>(6) { 0 }, seen)
+        assertEquals("the signatures stay, the PIN does not", listOf(true, false), listOf(f.signed, f.pinKept))
+        f.choose(mapOf("threads" to "bob"))
+        assertEquals("state", stopOf { f.signAgain(null, events) }.code)
+        f.signAgain(typed(typing = 2), events)
+        assertEquals(listOf(3, 2), listOf(card.taps, card.pinsHanded))
+        f.cancel()
+    }
+
+    @Test
+    fun `the app left while the third tap waits - the PIN kept since tap 2 is gone, the signatures of tap 2 stay`() {
+        val server = server()
+        server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+        val inner = VectorCard()
+        lateinit var f: CardProof
+        var givenUp = false
+        val card = object : Card {
+            override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
+                if (inner.taps < 2 || givenUp) return inner.tap(cancel, use)
+                cancel.onCancel { givenUp = true }
+                f.forgetPin()
+                throw CardException(if (givenUp) CardException.Reason.CANCELLED else CardException.Reason.NO_TAP)
+            }
+        }
+        f = flow(server, card)
+        f.readCard(events)
+        f.signBoth(typed(), alice, events)
+        f.choose(mapOf("threads" to "bob"))
+        assertEquals("CANCELLED", stopOf { f.signAgain(null, events) }.values["reason"])
+        assertEquals(listOf(true, false), listOf(f.signed, f.pinKept))
+        f.signAgain(typed(typing = 2), events)
+        assertEquals(listOf(3, 2), listOf(inner.taps, inner.pinsHanded))
+        f.cancel()
+    }
+
     @Test
     fun `the confirmation pressed in time - nothing is held any more that the 5 minutes would end, and the record goes`() {
         val server = server()
