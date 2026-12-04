@@ -22,7 +22,6 @@ import tw.iamreal.app.card.SecureChannel
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
-import tw.iamreal.app.flow.Moment
 import tw.iamreal.app.flow.TypedPin
 import tw.iamreal.app.home.Got
 import tw.iamreal.app.home.KeptPermit
@@ -144,10 +143,10 @@ internal fun offersOtherCard(thirdTap: Boolean, busy: String?, retry: Boolean, e
 internal fun confirmationPressed(shownAt: Long, now: Long): Boolean = now - shownAt >= 600
 
 /**
- * Ends the card proof ([end]) when the time of what is on the phone is over ([CardProof.over]), whatever is going on by then: looks at
- * it once a second as long as anything is held, since a panel may open or close, the PIN go before the signatures, and the phone's
- * clock be set. [left]: how long what is held may still be, null for nothing; [waits]: whether a panel waits for a card; [after] calls
- * back once after that many milliseconds, in the place of what it was asked for before, or not at all for null.
+ * Ends the card proof ([end]) when the time of the card's signatures is over ([CardProof.over]), whatever is going on by then: looks at
+ * it once a second as long as there are any, since a panel may open or close, and the phone's clock be set. [left]: how long they may
+ * still wait, null for none; [waits]: whether a panel waits for a card; [after] calls back once after that many milliseconds, in the
+ * place of what it was asked for before, or not at all for null.
  */
 internal class HeldWatch(
     private val left: () -> Long?,
@@ -174,13 +173,9 @@ internal class HeldWatch(
  * never a String of the app's. It is in memory only: not in the saved
  * state of the activity, not in any file.
  */
-internal class PinField(private val now: () -> Moment, private val onFirst: () -> Unit = {}) {
+internal class PinField {
     private val chars = CharArray(MAX)
     var length by mutableIntStateOf(0)
-        private set
-
-    /** When the first character of the PIN that is here came; null while the field is empty. */
-    var since: Moment? = null
         private set
 
     /** Another number after every change of the field ([TypedPin.typing]). */
@@ -229,16 +224,9 @@ internal class PinField(private val now: () -> Moment, private val onFirst: () -
             for (i in length - tail until length) put(chars[i])
         }
         if (size != length || (0 until size).any { next[it] != chars[it] }) {
-            val kept = length > 0 && (head + tail > 0 || next[0] == chars[0])
             next.copyInto(chars)
             length = size
             typing++
-            if (size == 0) {
-                since = null
-            } else if (!kept) {
-                since = now()
-                onFirst()
-            }
         }
         next.fill(0.toChar())
     }
@@ -247,14 +235,14 @@ internal class PinField(private val now: () -> Moment, private val onFirst: () -
         chars.fill(0.toChar())
         length = 0
         typing++
-        since = null
     }
 
     /**
      * The PIN as the card takes it, for one tap, 0 for a character it does not take ([SecureChannel.pinBlock] is null then); whoever is
      * given it overwrites it. Null while the field is empty.
      */
-    fun typed(): TypedPin? = since?.let { at -> TypedPin(ByteArray(length) { i -> chars[i].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }, typing, at) }
+    fun typed(): TypedPin? =
+        if (length == 0) null else TypedPin(ByteArray(length) { i -> chars[i].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }, typing)
 
     companion object {
         private const val MAX = 32
@@ -452,15 +440,10 @@ internal class Model(
     /** The name on the card: shown before the PIN, sent nowhere. */
     var name by mutableStateOf("")
         private set
-    val pin = PinField(::moment, onFirst = ::checkIdle)
+    val pin = PinField()
 
-    private fun moment() = Moment(System.currentTimeMillis(), SystemClock.elapsedRealtime())
-
-    /**
-     * How long what is on the phone may still be: the PIN in the field or the flow's, from its first character (issue #133: 5 minutes
-     * at most), and the card's signatures, from tap 2. Null when there is none.
-     */
-    private fun heldFor(): Long? = listOfNotNull(pin.since?.left(CardProof.IDLE_MS, moment()), flow?.heldFor()).minOrNull()
+    /** How long the card's signatures may still wait for the confirmation; null when there are none. The PIN has no clock (issue #947). */
+    private fun heldFor(): Long? = flow?.heldFor()
 
     private val held = HeldWatch(
         ::heldFor,
@@ -1006,9 +989,8 @@ internal class Model(
     }
 
     /**
-     * The app's screen is not seen any more ([MainActivity.onStop]): the PIN goes at once (issue #947), since the system may stop the app,
-     * and its timer with it, at any moment from here on. Back on the PIN's step the field is empty; a sentence that says the PIN is still there
-     * goes too. The card's signatures stay, for their 5 minutes.
+     * The app's screen is not seen any more ([MainActivity.onStop]): the PIN goes at once (issue #947). Back on the PIN's step the field is
+     * empty; a sentence that says the PIN is still there goes too. The card's signatures stay, for their 5 minutes.
      */
     fun left() {
         val busy = pinBusy != null
@@ -1053,6 +1035,7 @@ internal class Model(
         pin.clear()
         pinBusy = null
         pinRetry = false
+        main.post(::checkIdle)
         val q = signed.consequence
         val pressed = q != null && asPressed(purpose, messages.ending(q), q.rows, kept?.account)
         if (q == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
@@ -1121,6 +1104,7 @@ internal class Model(
                 pin.clear()
                 pinKept = false
                 pinRetry = true
+                main.post(::checkIdle)
             }
             // The card may have got the PIN: it is typed again (never sent again by itself), and the one the flow kept goes.
             // Nor is it kept for a card the secure channel cannot be made with: the sentence sends the cardholder to a card reader,
@@ -1891,15 +1875,9 @@ internal class Model(
 
     /** A stop outside the lists: the card proof is over. The counts are told why, unless the flow told them already. */
     private fun stopped(stop: Stop) {
-        // With a PIN still on the phone, the sentence is about it; with none, that the confirmation was not pressed.
-        val pinHeld = pin.length > 0 || flow?.pinKept == true || stop.values["held"] == "pin"
         flow?.end(stop)
         dropAll()
-        notice = when {
-            stop.code != "idle" -> null
-            pinHeld -> copy.say("app_before.idle")
-            else -> copy.say("app_before.confirm_idle")
-        }
+        notice = if (stop.code == "idle") copy.say("app_before.confirm_idle") else null
         askConfigAgain()
         step = Step.HOME
         opened()
@@ -1922,9 +1900,8 @@ internal class Model(
     }
 
     /**
-     * The PIN has been on the phone for [CardProof.IDLE_MS], or the card's signatures have waited that long for the
-     * confirmation: dropped with the card proof, whatever is going on, back to the home screen, with the reason ([HeldWatch]). Looked
-     * at again from here on as long as something is held.
+     * The card's signatures have waited for the confirmation for [CardProof.IDLE_MS]: dropped with the card proof, and the PIN if it is
+     * kept, whatever is going on, back to the home screen, with the reason ([HeldWatch]). Looked at again from here on as long as there are any.
      */
     fun checkIdle() = held.look()
 

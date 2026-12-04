@@ -120,11 +120,10 @@ const EXAMPLE_NAME = "Example (no real service)";
 const THREADS = "threads";
 const THREADS_NAME = "Threads";
 /**
- * How long the PIN may be in the test build, from its first character (in the
- * page 5 minutes, test/flow.test.ts): long enough for every case here, short
- * enough to wait out.
+ * The test build's wait for the second signature (the page's is 5 minutes,
+ * test/flow.test.ts): long enough for every case here, short enough to wait out.
  */
-const IDLE_MS = 40_000;
+const IDLE_MS = 25_000;
 
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
@@ -2351,23 +2350,6 @@ await tryStep("step 3's 上一步: step 2 again, the card read again", async () 
   await waitStep("read", "step 2");
   await page.clickButton(C.common.back);
   await backAtTheBeginning("上一步 to step 1");
-});
-
-await tryStep("a PIN typed and left in its field: back to step 1", async () => {
-  await toRead();
-  check((await readCard()).done, "read");
-  await page.clickButton(C.common.next);
-  await waitStep("pin", "step 3");
-  const signs = componentCount("MakeSignature");
-  await page.type("#pin", PIN);
-  const t0 = Date.now();
-  await waitStep("before", "step 1, after the wait", IDLE_MS + 15_000);
-  const waited = Date.now() - t0;
-  const m = await messageText();
-  check(m === C.before.idle && waited > IDLE_MS - 5_000, `a PIN left in its field: back to step 1 after ${Math.round(waited / 1000)} s: "${m}"`);
-  check(await pinGone(), "a PIN left in its field: the PIN is nowhere on the page");
-  await lastCardProofGone("a PIN left in its field", main);
-  check(componentCount("MakeSignature") === signs, "a PIN left in its field: the card signed nothing");
 });
 
 await tryStep("the PIN's wait runs out: back to step 1", async () => {

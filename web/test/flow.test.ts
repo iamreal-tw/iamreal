@@ -9,10 +9,9 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
-import { READY_MS, REPLY_MS } from "../src/card/hipki.ts";
 import { buildWith } from "../src/crl/build.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
-import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, LAST_SIGN_MS, type Progress, type Stop } from "../src/flow.ts";
+import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { ArtifactError, loadCircuit } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
@@ -51,10 +50,8 @@ interface Setup {
   proveCalls: Record<string, unknown>[];
   /** The flow's clock: moves only when a test moves it. */
   advance: (ms: number) => void;
-  /** The flow's clock set by someone, the other one not (FlowDeps, `elapsed`). */
-  setClock: (ms: number) => void;
-  /** Runs the flow's timers that are due, as the page's setTimeout would. `heldBack`: but none that another timer set, as in a tab in the background. */
-  fireTimers: (o?: { heldBack?: boolean }) => void;
+  /** Runs the flow's timers that are due, as the page's setTimeout would. */
+  fireTimers: () => void;
   idleStops: Stop[];
   /** The flow's onProgress events, in order. */
   progress: Progress[];
@@ -169,8 +166,6 @@ async function setup(o: {
   let onStop: (s: Stop) => void = () => undefined;
   const backgroundStop = new Promise<Stop>((r) => (onStop = r));
   let now = o.start ?? NOW;
-  /** How far the clock was set (setClock). */
-  let set = 0;
   const gates = new Map<string, Promise<void>>();
   const hold = (path: string): (() => void) => {
     let open!: () => void;
@@ -200,9 +195,7 @@ async function setup(o: {
     random: (bytes) => crypto.getRandomValues(bytes as Uint8Array<ArrayBuffer>),
     userAgent: USER_AGENT,
   });
-  // `chained`: set by another timer's callback.
-  const timers: { at: number; f: () => void; done: boolean; chained: boolean }[] = [];
-  let inTimer = false;
+  const timers: { at: number; f: () => void; done: boolean }[] = [];
   let crlTaken = false;
   let beforeCrl: string[] | null = null;
   const idleStops: Stop[] = [];
@@ -225,7 +218,6 @@ async function setup(o: {
         return res;
       },
       clock: () => now,
-      elapsed: () => now - set,
       store,
       card,
       prover,
@@ -242,29 +234,22 @@ async function setup(o: {
       onProgress: (p) => progress.push(p),
       counts,
       setTimer: (ms, f) => {
-        // Like the page's, they run on the clock that nobody sets.
-        const t = { at: now - set + ms, f, done: false, chained: inTimer };
+        const t = { at: now + ms, f, done: false };
         timers.push(t);
         return () => (t.done = true);
       },
     },
   );
   const advance = (ms: number) => (now += ms);
-  const setClock = (ms: number) => {
-    now += ms;
-    set += ms;
-  };
-  const fireTimers = (o: { heldBack?: boolean } = {}) => {
+  const fireTimers = () => {
     for (const t of timers) {
-      if (!t.done && t.at <= now - set && !(o.heldBack && t.chained)) {
+      if (!t.done && t.at <= now) {
         t.done = true;
-        inTimer = true;
         t.f();
-        inTimer = false;
       }
     }
   };
-  return { w, backend, data, card, flow, store, backgroundStop, proveCalls, advance, setClock, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
+  return { w, backend, data, card, flow, store, backgroundStop, proveCalls, advance, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
 }
 
 /** A slot of the card-state answer (docs/api/card-proof.md): empty unless the test says otherwise. */
@@ -1101,7 +1086,7 @@ describe("the PIN, the card and the windows", () => {
     // Just under: everything goes on.
     const s = await setup({ echoPublicInputs: true });
     await toChosen(s);
-    s.advance(IDLE_MS - LAST_SIGN_MS - 1);
+    s.advance(IDLE_MS - 1);
     s.fireTimers();
     assert.equal(s.flow.stop, null);
     s.flow.back();
@@ -1605,13 +1590,13 @@ describe("the challenge, asked for before the CRL", () => {
     assert.equal(requestsOn(s, "/api/v1/challenges"), 2);
   });
 
-  test("the first signature in time, proceed() as late as the PIN lets it: still the reading's challenge, at most 8 minutes old when the card signs", async () => {
+  test("the first signature in time, proceed() almost 5 minutes after it: still the reading's challenge, at most 8 minutes old when the card signs", async () => {
     const s = await setup({ echoPublicInputs: true });
     await s.flow.readCard();
     await s.flow.checksDone();
     s.advance(HELD_CHALLENGE_MS - 1);
     const cq = s.flow.choose(listOf(await s.flow.confirmCard(PIN), { threads: "alice" }));
-    s.advance(IDLE_MS - LAST_SIGN_MS - 1);
+    s.advance(IDLE_MS - 1);
     assert.equal((await s.flow.proceed(cq.accounts)).seq, 1);
     assert.equal(requestsOn(s, "/api/v1/challenges"), 1);
   });
@@ -1940,10 +1925,10 @@ describe("a step called again while it is under way", () => {
     const [secondResult] = await Promise.allSettled([second]);
     const cq = pick(s, { threads: "alice" });
     const openRecord = s.hold("/api/v1/records");
-    s.advance(3 * 60_000 + 10_000); // 4 min 10 s after the PIN's first character
+    s.advance(3 * 60_000 + 50_000); // 4 min 50 s after the first signature
     const pending = s.flow.proceed(cq.accounts);
     await untilRequested(s, "/api/v1/records");
-    s.advance(50_000); // 5 min after the PIN's first character
+    s.advance(10_000); // 5 min after the first signature
     s.fireTimers();
     assert.equal(s.flow.stop, null, "not stopped while the record is on its way");
     assert.deepEqual(s.idleStops, [], "the screen is not told to go back");
@@ -2019,198 +2004,22 @@ describe("a step called again while it is under way", () => {
   });
 });
 
-/** What a page that looks at its clock once a second does in `ms`. */
-function pass(s: Setup, ms: number): void {
-  for (let left = ms; left > 0; left -= 1_000) {
-    s.advance(Math.min(left, 1_000));
+describe("the wait for the second signature has one timer", () => {
+  test("a second start of the wait cancels the first's timer", async () => {
+    // confirmCard() is its only caller and no longer runs twice at once;
+    // this holds the timer to the same rule on its own.
+    const s = await setup();
+    await toStatus(s); // the first timer: due 5 minutes from now
+    s.advance(60_000);
+    (s.flow as unknown as { startIdleTimer(): void }).startIdleTimer(); // the second: due a minute after the first
+    s.advance(IDLE_MS - 60_000);
     s.fireTimers();
-  }
-}
-
-describe("the PIN is in the page for 5 minutes from its first character (#947)", () => {
-  test("typed and left in its field: over after 5 minutes, not before, with nothing pressed", async () => {
-    const s = await setup();
-    await s.flow.readCard();
-    await s.flow.checksDone();
-    s.flow.pinTyped();
-    pass(s, 60_000);
-    s.flow.pinTyped(); // the next character: no more time
-    pass(s, IDLE_MS - 60_001);
-    assert.equal(s.flow.stop, null);
-    pass(s, 1);
-    assert.deepEqual(s.flow.stop, { code: "idle" });
-    assert.deepEqual(s.idleStops, [{ code: "idle" }], "the screen is told once");
-    assertNothingHeld(s.flow, "typed and left");
-    assert.equal(s.card.signed.length, 0);
-    await new Promise((sent) => setImmediate(sent));
-    assert.equal(s.counted.filter((c) => c.event === "stop").at(-1)?.reason, "idle");
-  });
-
-  test("in a tab in the background, where the browser holds back the timers that set one another: over after 5 minutes all the same", async () => {
-    const s = await setup();
-    await s.flow.readCard();
-    await s.flow.checksDone();
-    s.flow.pinTyped();
-    for (let i = 0; i < 299; i++) {
-      s.advance(1_000);
-      s.fireTimers({ heldBack: true });
-    }
-    assert.equal(s.flow.stop, null);
-    s.advance(1_000);
-    s.fireTimers({ heldBack: true });
-    assert.deepEqual(s.idleStops, [{ code: "idle" }]);
-    assertNothingHeld(s.flow, "in the background");
-  });
-
-  test("the field emptied: no time runs, and the next PIN has its own", async () => {
-    const s = await setup();
-    await s.flow.readCard();
-    await s.flow.checksDone();
-    s.flow.pinTyped();
-    pass(s, IDLE_MS - 1_000);
-    s.flow.pinEmptied();
-    pass(s, IDLE_MS);
-    assert.equal(s.flow.stop, null);
-    s.flow.pinTyped();
-    pass(s, IDLE_MS - 1);
-    assert.equal(s.flow.stop, null);
-    pass(s, 1);
-    assert.deepEqual(s.flow.stop, { code: "idle" });
-  });
-
-  test("the time counts from the first character, not from the signature: over on the accounts and on the confirmation", async () => {
-    for (const where of ["status_known", "chosen"] as const) {
-      const s = await setup();
-      await s.flow.readCard();
-      await s.flow.checksDone();
-      s.flow.pinTyped();
-      pass(s, 4 * 60_000);
-      await s.flow.confirmCard(PIN);
-      if (where === "chosen") pick(s, { threads: "alice" });
-      assert.equal(heldPin(s.flow), PIN);
-      pass(s, 60_000 - 1);
-      assert.equal(s.flow.stop, null, where);
-      pass(s, 1);
-      assert.deepEqual(s.idleStops, [{ code: "idle" }], where);
-      assertNothingHeld(s.flow, where);
-      assert.equal(s.backend.submissions.length, 0);
-    }
-  });
-
-  test("the clock set back gives no more time; set forward, it is over", async () => {
-    const s = await setup();
-    await toStatus(s);
-    pass(s, 4 * 60_000);
-    s.setClock(-60 * 60_000);
-    pass(s, 60_000 - 1);
-    assert.equal(s.flow.stop, null);
-    pass(s, 1);
-    assert.deepEqual(s.flow.stop, { code: "idle" });
-
-    const t = await setup();
-    await toStatus(t);
-    t.setClock(IDLE_MS);
-    pass(t, 1_000);
-    assert.deepEqual(t.flow.stop, { code: "idle" });
-  });
-
-  test("in the last 40 seconds the card is asked for no signature, the first nor the second", async () => {
-    assert.ok(LAST_SIGN_MS > READY_MS + REPLY_MS, "a signature that was asked for before has ended");
-    for (const [after, goes] of [[IDLE_MS - LAST_SIGN_MS - 1, true], [IDLE_MS - LAST_SIGN_MS, false]] as const) {
-      const s = await setup();
-      await s.flow.readCard();
-      await s.flow.checksDone();
-      s.flow.pinTyped();
-      s.advance(after);
-      const first = s.flow.confirmCard(PIN);
-      if (goes) await first;
-      else assert.deepEqual(await stopOf(first), { code: "idle" });
-      assert.equal(s.card.signed.length, goes ? 1 : 0, `the first, ${after}`);
-
-      const t = await setup({ echoPublicInputs: true });
-      const cq = await toChosen(t);
-      t.advance(after);
-      const second = t.flow.proceed(cq.accounts);
-      if (goes) await second;
-      else assert.deepEqual(await stopOf(second), { code: "idle" });
-      assert.equal(t.card.signed.length, goes ? 2 : 1, `the second, ${after}`);
-      if (!goes) for (const f of [s.flow, t.flow]) assertNothingHeld(f, `${after}`);
-    }
-  });
-
-  test("over while the card signs, the first signature and the second: the PIN is dropped all the same, and nothing is sent", async () => {
-    for (const n of [1, 2]) {
-      const s = await setup();
-      await s.flow.readCard();
-      await s.flow.checksDone();
-      const accounts = n === 2 ? (await toChosenFromRead(s)).accounts : null;
-      let answer: () => void = () => undefined;
-      let asked: () => void = () => undefined;
-      const under = new Promise<void>((done) => (asked = done));
-      const sign = s.card.sign.bind(s.card);
-      s.card.sign = async (message, pin) => {
-        const signed = await sign(message, pin);
-        asked();
-        await new Promise<void>((go) => (answer = go));
-        return signed;
-      };
-      const requests = s.backend.log.length;
-      const pending = stopOf(accounts ? s.flow.proceed(accounts) : s.flow.confirmCard(PIN));
-      await under;
-      const before = s.backend.log.length;
-      pass(s, IDLE_MS);
-      assert.deepEqual(s.idleStops, [{ code: "idle" }], `signature ${n}: the screen is told`);
-      assertNothingHeld(s.flow, `signature ${n}, while the card signs`);
-      answer();
-      assert.deepEqual(await pending, { code: "idle" });
-      assertNothingHeld(s.flow, `signature ${n}, after the card answered`);
-      assert.equal(s.backend.log.length, before, `signature ${n}: no request after (${before - requests} before)`);
-    }
-  });
-
-  test("too many people, to the card's state or to the challenge: the PIN is kept for the next try, and no longer than its 5 minutes", async () => {
-    const busy = { status: 503, body: { error: "busy" } };
-    for (const to of ["card-state", "challenge"] as const) {
-      const s = await setup({ backend: to === "card-state" ? { cardStateReply: () => busy } : { challenge: () => busy } });
-      await s.flow.readCard();
-      const pending = to === "card-state" ? s.flow.confirmCard(PIN) : s.flow.confirmCard(PIN).then(() => s.flow.proceed(pick(s, { threads: "alice" }).accounts));
-      assert.deepEqual(await stopOf(pending), { code: "server", server: "busy", status: 503 }, to);
-      assert.equal(heldPin(s.flow), PIN, to);
-      pass(s, IDLE_MS - 1);
-      assert.equal(s.flow.stop, null, to);
-      pass(s, 1);
-      assert.deepEqual(s.idleStops, [{ code: "idle" }], to);
-      assertNothingHeld(s.flow, to);
-    }
-  });
-
-  test("over while the proof is made: the PIN is gone already, and the card proof is not stopped", async () => {
-    const s = await setup({ echoPublicInputs: true });
-    const cq = await toChosen(s);
-    const prove = s.prover.prove;
-    let held: unknown;
-    s.prover.prove = async (circuit, inputs) => {
-      held = heldPin(s.flow);
-      pass(s, IDLE_MS);
-      return prove(circuit, inputs);
-    };
-    assert.equal((await s.flow.proceed(cq.accounts)).seq, 1);
-    assert.equal(held, null);
+    assert.equal(s.flow.stop, null, "5 minutes after the first start: the first timer was cancelled");
     assert.deepEqual(s.idleStops, []);
-  });
-
-  test("over while the checks go on: the PIN is dropped at once, and the card is not asked", async () => {
-    let crl: () => void = () => undefined;
-    const s = await setup({ crlHeld: new Promise<void>((go) => (crl = go)) });
-    await s.flow.readCard();
-    const pending = stopOf(s.flow.confirmCard(PIN));
-    assert.equal(heldPin(s.flow), PIN);
-    pass(s, IDLE_MS);
-    assert.deepEqual(s.idleStops, [{ code: "idle" }]);
-    assertNothingHeld(s.flow, "while the checks go on");
-    crl();
-    assert.deepEqual(await pending, { code: "idle" });
-    assert.equal(s.card.signed.length, 0);
+    s.advance(60_000);
+    s.fireTimers();
+    assert.deepEqual(s.flow.stop, { code: "idle" }, "5 minutes after the second start");
+    assert.deepEqual(s.idleStops, [{ code: "idle" }], "the screen is told once");
   });
 });
 

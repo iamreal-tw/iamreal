@@ -28,11 +28,6 @@ interface Card {
      * ([CardException.Reason.NFC_OFF]). It may ask something that takes a moment: not for the main thread.
      */
     val hasNfc: Boolean get() = true
-
-    companion object {
-        /** How long one command may take the card, in milliseconds. Signing takes it about a second. */
-        const val COMMAND_MS = 10_000
-    }
 }
 
 /**

@@ -14,10 +14,10 @@ class Moment(val wall: Long, val elapsed: Long) {
 
 /**
  * A PIN as it was typed, for one tap: whoever holds it last overwrites it ([wipe]). [typing] is another number as soon as one
- * character of the field was changed, so what a card did with a PIN is known of that PIN and of no other; [at]: when its first
- * character was typed.
+ * character of the field was changed, so what a card did with a PIN is known of that PIN and of no other. It has no clock: what
+ * happens clears it (issue #947).
  */
-class TypedPin(val bytes: ByteArray, val typing: Int, val at: Moment) {
+class TypedPin(val bytes: ByteArray, val typing: Int) {
     /** Overwritten: it goes to no card any more. */
     @Volatile
     var gone = false

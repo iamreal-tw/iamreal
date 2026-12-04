@@ -16,10 +16,9 @@
 //     storage, URL, log, global or DOM attribute). The field is not in a form
 //     and has no name, so the browser has nothing to remember it by. Until
 //     that step ends, the field and the button cannot be used. The engine
-//     holds it until the second signature. It is dropped, out of its field
-//     too, 5 minutes after its first character was typed, and when "cancel"
-//     or "back to the beginning" is pressed (the screen then goes back to
-//     step 1).
+//     holds it until the second signature, and drops it if that is not made
+//     within 5 minutes of the first, or when "cancel" or "back to the
+//     beginning" is pressed (the screen then goes back to step 1).
 //   - The name on the certificate is shown on step 3 only; the screen keeps
 //     it while step 3 is up.
 //   - The accounts typed are kept in this module's memory while steps 4 and
@@ -236,9 +235,6 @@ export function startApp(o: AppOptions): void {
   let onProgress: ((step: Progress) => void) | null = null;
 
   const drop = (): void => {
-    // A PIN still in its field goes too, before the screen does.
-    const field = root.querySelector<HTMLInputElement>("#pin");
-    if (field) field.value = "";
     flow?.cancel();
     flow = null;
     onProgress = null;
@@ -536,12 +532,7 @@ export function startApp(o: AppOptions): void {
     });
     const confirm = primary(c.confirm_card, onConfirm);
     confirm.disabled = true;
-    field.addEventListener("input", () => {
-      confirm.disabled = field.disabled || field.value === "";
-      // The PIN's 5 minutes are from its first character, pressed or not (issue #947).
-      if (field.value === "") f.pinEmptied();
-      else f.pinTyped();
-    });
+    field.addEventListener("input", () => (confirm.disabled = field.disabled || field.value === ""));
     field.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && !confirm.disabled) confirm.click();
     });
@@ -556,7 +547,6 @@ export function startApp(o: AppOptions): void {
       if (value === "") return; // never sent without a PIN
       if (!card.open()) {
         // Nothing was sent, and the PIN went nowhere: typed again, pressed again.
-        f.pinEmptied();
         pageCounts().retry("popup_blocked");
         message.show(stopMessage({ code: "card", card: "popup_blocked" }));
         field.focus();

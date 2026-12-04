@@ -18,8 +18,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
     private val challenges = "POST /api/v1/challenges"
 
     /** Tap 2, with the list decided before it: @alice on Threads. */
-    /** [at]: the phone's clock when the PIN is typed. */
-    private fun toChosen(f: CardProof, at: Long = now) = f.signBoth(typed(at = at), mapOf("threads" to "alice"), events)
+    private fun toChosen(f: CardProof) = f.signBoth(typed(), mapOf("threads" to "alice"), events)
 
     @Test
     fun `the challenge is asked for after the server's config, before the CRL's index`() {
@@ -54,7 +53,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         // The mirror hands the server a newer CRL, and the cardholder takes 2 minutes over the PIN and one more over the confirmation.
         changed = true
         clock += 2 * 60_000
-        toChosen(f, clock)
+        toChosen(f)
         clock += 60_000
         val done = f.declare(events)
         assertEquals(listOf("threads" to "alice"), done.accounts)
@@ -69,7 +68,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             val f = flow(server, VectorCard(), clock = { clock })
             f.readCard(events)
             clock += after
-            toChosen(f, clock)
+            toChosen(f)
             f.declare(events)
             assertEquals("$after", requests, server.lines.count { it == challenges })
         }
@@ -82,7 +81,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
         clock += CardProof.HELD_CHALLENGE_MS - 1
-        toChosen(f, clock)
+        toChosen(f)
         clock += CardProof.IDLE_MS - 1
         f.declare(events)
         assertEquals(1, server.lines.count { it == challenges })
@@ -141,7 +140,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         f.readCard(events)
         clock += 4 * 60_000
         // The vectors' challenge is of the day before, so the new one stops too: what this looks at is that it was asked for.
-        assertEquals("date_mismatch", stopOf { toChosen(f, clock) }.code)
+        assertEquals("date_mismatch", stopOf { toChosen(f) }.code)
         assertEquals(2, server.lines.count { it == challenges })
         assertEquals(1, card.taps)
     }
@@ -154,7 +153,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
         clock += 2 * 60_000
-        toChosen(f, clock)
+        toChosen(f)
         clock += 2 * 60_000
         assertEquals("date_mismatch", stopOf { f.declare(events) }.code)
         // No challenge is asked for at the confirmation, and no record went.

@@ -164,7 +164,7 @@ await build({
   define: {
     __IAMREAL_TEST_ISSUERS__: JSON.stringify(issuers),
     __IAMREAL_TEST_COMPONENT__: JSON.stringify(COMPONENT),
-    __IAMREAL_TEST_IDLE_MS__: JSON.stringify(40_000),
+    __IAMREAL_TEST_IDLE_MS__: JSON.stringify(25_000),
   },
   build: { outDir: dist, emptyOutDir: true },
 });

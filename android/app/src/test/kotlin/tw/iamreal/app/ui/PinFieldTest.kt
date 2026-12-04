@@ -6,13 +6,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import tw.iamreal.app.card.SecureChannel
-import tw.iamreal.app.flow.Moment
 
 /** The PIN's field: which PIN it holds after each change of its text, and what it says of the one a tap is given ([tw.iamreal.app.flow.TypedPin]). */
 class PinFieldTest {
-    private var firsts = 0
-    private var clock = 0L
-    private val field = PinField({ Moment(clock, clock) }) { firsts++ }
+    private val field = PinField()
 
     /** The field's text in a test: '_' for a character that is here, drawn as its dot. */
     private fun edit(text: String) = field.edit(text.replace('_', PinField.MARK))
@@ -150,30 +147,6 @@ class PinFieldTest {
         edit("___7")
         edit("___78")
         assertEquals("78", held())
-    }
-
-    /** The five minutes are those of the first character that is still here; of a PIN set in the place of another, its own. */
-    @Test
-    fun `the time of a PIN begins with its first character`() {
-        type("1")
-        assertEquals(1, firsts)
-        val since = field.since
-        clock = 5_000
-        type("23456")
-        edit("9______")
-        assertEquals("characters that were here are here still", "9123456", held())
-        edit("__")
-        assertEquals(since, field.since)
-        assertEquals(1, firsts)
-        edit("777777")
-        assertEquals("another PIN", 2, firsts)
-        assertNotEquals(since, field.since)
-        edit("")
-        assertNull(field.since)
-        clock = 9_000
-        type("1")
-        assertEquals(3, firsts)
-        assertEquals(9_000L, field.typed()!!.at.wall)
     }
 
     @Test

@@ -2030,6 +2030,25 @@ async function leavingTheApp(): Promise<void> {
   await empty("the app left with the PIN kept for 再感應一次");
   check(pinsHanded === handed, "the app left: no PIN was handed to a card");
 
+  // The tap being prepared: the challenge of the reading is too old, and another is asked for. Back after the PIN's 5 minutes, which went with it.
+  const challenges = "POST /api/v1/challenges";
+  const later = clockFromHere();
+  later(3 * 60 + 30);
+  typeIt();
+  hideKeyboard();
+  const answer = holdAnswer(challenges);
+  const challengesBefore = asked.get(challenges) ?? 0;
+  press(say("app_read.tap_card"));
+  check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
+  emulator.shell("input keyevent KEYCODE_HOME");
+  later(9 * 60);
+  await sleep(1_500);
+  emulator.shell(front);
+  answer();
+  await empty("the app left while the tap is prepared, and back after 5 minutes");
+  check(pinsHanded === handed, "the app left while the tap is prepared: no PIN was handed to a card");
+  later(0);
+
   // The card's state asked for while the app is left: the card has signed, and the confirmation needs no PIN.
   typeIt();
   const states = "POST /api/v1/card-state";
