@@ -365,15 +365,13 @@ struct Notice: Equatable {
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
 }
 
-/// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
+/// The face an update is for, above its steps (design/copy/card-proof.md, 你的島民證明和卡面, app).
 struct UnderWay: Equatable {
     var title: String
-    /// That nothing has changed yet; none of a card proof for another face.
-    var text: String
-    /// The thumbnail of the face the card proof is for, when it is for one and the thumbnail is here.
+    /// The face's thumbnail, when it is here.
     var picture: Data? = nil
 
-    var texts: [String] { text.isEmpty ? [title] : [title, text] }
+    var texts: [String] { [title] }
 }
 
 enum Block: Equatable {

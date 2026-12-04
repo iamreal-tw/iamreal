@@ -91,7 +91,7 @@ final class FacesTests: XCTestCase {
         page.title = faces.title
         XCTAssertEqual(faces, page)
         // The document's examples are the categories' and the faces' names.
-        for sentence in [faces.title, copy("app_sign.face_use"), copy("faces.in_use")] { XCTAssertTrue(try CopyDocument.loadWithTheSignFlow().contains(sentence), sentence) }
+        for sentence in [faces.title, copy("app_sign.face_use"), copy("faces.in_use")] { XCTAssertTrue(try CopyDocument.load().contains(sentence), sentence) }
     }
 
     /// The card in words is the state's, as it came (#923); with no card there is none.

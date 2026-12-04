@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -247,14 +248,18 @@ internal fun Frame(framed: Messages.Framed, modifier: Modifier = Modifier) = Col
 internal fun OneLine(text: String, style: TextStyle) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val measurer = rememberTextMeasurer()
     val fits = constraints.maxWidth.toFloat() / measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.coerceAtLeast(1)
-    BasicText(text, style = if (fits >= 1f) style else style.copy(fontSize = style.fontSize * fits * 0.98f), maxLines = 1, softWrap = false)
+    // By pixels: the system makes small letters larger than large ones, so a part of the size is not as small as that part.
+    val smaller = with(LocalDensity.current) { (style.fontSize.toPx() * fits * 0.98f).toSp() }
+    BasicText(text, style = if (fits >= 1f) style else style.copy(fontSize = smaller), maxLines = 1, softWrap = false)
 }
 
 /** The notes under the frame, each after a small round dot. */
 @Composable
 internal fun Notes(notes: List<Messages.Note>) = Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     for (note in notes) Row {
-        Box(Modifier.width(16.dp).padding(start = 3.dp, top = 9.dp)) { Box(Modifier.size(5.dp).background(Colours.ink, CircleShape)) }
+        // In the middle of the first line, however large the letters are.
+        val line = with(LocalDensity.current) { Type.sizeSmall.toDp() * Type.leadingKicker.value }
+        Box(Modifier.width(16.dp).padding(start = 3.dp, top = (line - 5.dp) / 2)) { Box(Modifier.size(5.dp).background(Colours.ink, CircleShape)) }
         BasicText(emphasised(note.text, note.strong), Modifier.weight(1f), style = style(Type.sizeSmall, Type.leadingKicker))
     }
 }

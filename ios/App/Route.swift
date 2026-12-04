@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the cardholder set out to do when a card proof started (#736,
-/// 定了的, 9 to 14; design/copy/card-proof.md, app：只感應一次). It decides
+/// 定了的, 9 to 14; design/copy/card-proof.md, app：每個畫面). It decides
 /// which screens the card proof has, and the list the card signs.
 enum Intent: Equatable {
     /// 取得我的島民證明 of the home screen.
@@ -17,7 +17,7 @@ enum Intent: Equatable {
     /// 更新島民證明後換上 of the page of faces: an update, and the face is chosen once it is done.
     case face(String)
 
-    /// The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, app：只感應一次).
+    /// The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, app：每個畫面).
     var fillsFirst: Bool {
         switch self {
         case .get, .newCard, .switchAccount: return true
@@ -36,7 +36,7 @@ enum Intent: Equatable {
     /// Whether what the list the card signed does, as the card stands, is
     /// what the cardholder pressed: then the confirmation is next;
     /// otherwise the accounts, as the card has them (design/copy/card-proof.md,
-    /// app：只感應一次, 來意和步數). `kept`: the account the phone remembers,
+    /// app 的來意和步數). `kept`: the account the phone remembers,
     /// which 停用 @alice 的島民證明 named. Looked at by what the card has
     /// now, not by the kind alone: a card that withdrew its account and
     /// declares another is a switch by the record rules (spec/record.md),
@@ -57,7 +57,7 @@ enum Intent: Equatable {
 
 /// Where the screens of one card proof are in it: as long as the intent
 /// makes it, until the card's accounts and the list chosen say otherwise
-/// (design/copy/card-proof.md, app：只感應一次, 來意和步數).
+/// (design/copy/card-proof.md, app 的來意和步數).
 struct Route: Equatable {
     /// The accounts as the card has them, once they are a screen of this
     /// card proof: what it does was not what was pressed, or 上一步 of the
@@ -97,9 +97,9 @@ struct Route: Equatable {
         var of: Int
     }
 
-    /// The step says above itself what the card proof is for (`Screen.underWay`), so that a screen every card proof has does not
-    /// look like another's: one for another face (#902), on every step up to the confirmation, which says nothing of a face.
-    func saysPurpose(on step: Screen.Step) -> Bool {
+    /// The step says above itself which face the card proof is for (`Screen.underWay`, #902): every step up to the confirmation, which says
+    /// nothing of a face.
+    func saysFace(on step: Screen.Step) -> Bool {
         guard case .face = intent else { return false }
         return step == .pin || step == .read || step == .confirm || (step == .accounts && accounts != .fill)
     }

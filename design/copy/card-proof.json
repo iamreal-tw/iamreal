@@ -280,26 +280,18 @@
   "app_panel": {
     "iphone_wait": "把自然人憑證貼在 iPhone 背面的上方",
     "reading": "讀取中，不要移動卡片……",
-    "signing": "卡片確認中，不要移動卡片……",
-    "signed": "卡片確認好了，可以拿開卡片",
     "failed": "沒有完成，請看 app 畫面上的說明。",
-    "android_wait_title": "把卡片貼在手機背面",
     "android_wait": "自然人憑證平貼在手機背面。沒有反應就慢慢上下移動卡片，感應到就停住。",
-    "android_busy_title": "讀取中",
-    "android_done_title": "可以拿開卡片了"
+    "android_busy_title": "讀取中"
   },
   "app_read": {
     "title": "感應卡片",
-    "how": "按「感應卡片」，再把自然人憑證平貼在{spot}，不要移動，直到畫面說可以拿開。",
     "spot_iphone": "手機背面的上方",
-    "how_android": "按「感應卡片」，再把自然人憑證平貼在手機背面。每支手機感應的位置不同：沒有反應就慢慢上下移動卡片，畫面變成「讀取中」就停住，直到畫面說可以拿開。",
-    "tap_card": "感應卡片",
     "lift": "可以把卡片拿開了。",
     "tap_again": "再感應一次",
     "state": "查這張卡片現在對應的帳號",
     "state_single": "查這張卡片現在對應的 {platform} 帳號",
     "pin_again": "重新輸入 PIN 碼",
-    "nfc_retry": "再按一次「感應卡片」",
     "nfc_settings": "打開 NFC 設定"
   },
   "app_demo": {
@@ -345,8 +337,6 @@
     "first_generation": "這是第一代的自然人憑證，app 不能使用這張卡片。請換發新卡後再試。"
   },
   "app_pin": {
-    "stays": "PIN 碼、卡片上的姓名和憑證、卡片的簽章，都不會離開這支手機。",
-    "purpose": "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
     "need_pin": "請輸入 PIN 碼。",
     "nfc_off": "手機的 NFC 關著。請先打開 NFC，再輸入 PIN 碼。",
     "pin_format": "卡片的 PIN 碼是 6 到 10 個半形的英數字或符號。這個 PIN 碼沒有送給卡片，請再輸入一次。"
@@ -363,7 +353,6 @@
   "app_faces": {
     "use_after_check": "更新島民證明後換上",
     "under_way_title": "換成「{face}」",
-    "under_way": "島民證明上的簽署日期也會更新成今天。",
     "not_changed": "沒有換成你選的卡面，可以再選一次。",
     "daily_limit": "這張島民證明今天已經簽署 {count} 次，明天才能換卡面。"
   },

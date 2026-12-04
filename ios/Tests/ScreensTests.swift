@@ -22,7 +22,7 @@ final class ScreensTests: XCTestCase {
         copy = Copy(json: try Repository.data("design/copy/card-proof.json"))
         appCopy = Copy(json: try Repository.data("design/copy/app.json"))
         screens = Screens(copy: copy, appCopy: appCopy, host: "iamreal.tw")
-        document = try CopyDocument.loadWithTheSignFlow()
+        document = try CopyDocument.load()
     }
 
     /// The reminder's screens on 2026-11-16 (a Monday), at noon in Taiwan,
@@ -111,7 +111,7 @@ final class ScreensTests: XCTestCase {
     private func anotherFace() throws -> Screen {
         var screen = placed(screens.pin(state: .waiting([]), signs: published, first: true), route(.face("blue-magpie"), nil))
         screen.underWay = UnderWay(
-            title: copy("app_faces.under_way_title", ["face": "台灣藍鵲"]), text: "", picture: try Repository.data("design/screens/proof-og-image.png"))
+            title: copy("app_faces.under_way_title", ["face": "台灣藍鵲"]), picture: try Repository.data("design/screens/proof-og-image.png"))
         return screen
     }
 
@@ -968,7 +968,7 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
     }
 
-    /// Why the card proof before ended, on the home screen (card-proof.md, PIN 碼不正確之後, and app：只感應一次, 確認): a PIN the
+    /// Why the card proof before ended, on the home screen (card-proof.md, PIN 碼不正確之後, and app：每個畫面, 確認): a PIN the
     /// card refused, with what it said is left, and the confirmation not pressed in time.
     func testTheHomeScreenSaysWhyTheCardProofEnded() {
         func lines(_ left: Int?, name: String = "") -> [String] { screens.pinRefusedNote(triesLeft: left, name: name).text.components(separatedBy: "\n") }
@@ -993,7 +993,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// What a tap that ended says, by which it was (card-proof.md, app：只感應一次): 1, or 3 for another list than the one the card signed.
+    /// What a tap that ended says, by which it was (card-proof.md, app：每個畫面): 1, or 3 for another list than the one the card signed.
     func testWhatATapThatEndedSaysByWhichTapItWas() {
         let left = Flow.Stop.card(.dropped(.notSent))
         XCTAssertEqual(screens.message(left, tap: 1), ["卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。"])

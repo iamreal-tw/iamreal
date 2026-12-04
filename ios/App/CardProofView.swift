@@ -384,11 +384,8 @@ struct ScreenView: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line.color, lineWidth: 1))
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !underWay.text.isEmpty { small(underWay.text, color: Theme.text) }
-            }
+            Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -492,7 +489,7 @@ struct ScreenView: View {
             // large on a line of its own, smaller when it is long.
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(sentence.replacingOccurrences(of: "，", with: "，\n"))
+                    Text(sentence.replacingOccurrences(of: "\u{FF0C}", with: "\u{FF0C}\n"))
                         .font(Theme.body(Theme.sizeSigned, Theme.weightSigned))
                         .lineSpacing(Theme.spacing(Theme.leadingSigned, Theme.sizeSigned) - 3)
                         .fixedSize(horizontal: false, vertical: true)

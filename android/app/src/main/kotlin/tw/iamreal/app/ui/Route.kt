@@ -71,7 +71,7 @@ internal sealed interface Purpose {
 /** A first island proof of the card: its card is read before anything is typed. */
 internal fun isFirst(purpose: Purpose): Boolean = purpose == Purpose.Get || purpose == Purpose.NewCard
 
-/** The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, "app：只感應一次"). */
+/** The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, "app：每個畫面"). */
 internal fun fillsFirst(purpose: Purpose): Boolean = isFirst(purpose) || purpose == Purpose.Switch
 
 /** An update, which is made public as the card signs when the card is as the screen said ([asPublished]). */
@@ -104,7 +104,7 @@ internal data class Place(val step: Int, val steps: Int)
 
 /**
  * Whether what the list the card signed does, as the card stands, is what the cardholder pressed: then the confirmation is next;
- * otherwise the accounts, as the card has them (design/copy/card-proof.md, "app：只感應一次", 來意和步數). [ending] and [rows]: of
+ * otherwise the accounts, as the card has them (design/copy/card-proof.md, "app 的來意和步數"). [ending] and [rows]: of
  * that list's consequence. [kept]: the account the phone remembers, which 停用 @alice 的島民證明 named. Looked at by what the
  * card has now, not by the kind alone: a card that withdrew its account and declares another is a switch by the record rules
  * (spec/record.md), and has no account to change.

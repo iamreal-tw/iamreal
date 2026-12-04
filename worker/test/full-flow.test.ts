@@ -474,13 +474,13 @@ test("full-flow: the real steps are each app's flow as its README has it, each a
   assert.deepEqual(real.map((s) => [s.name, s.after]), [["install", undefined], ["android-setup", "install"], ["android", "android-setup"], ["ios-setup", "install"], ["ios", "ios-setup"]]);
   const backend = (kinds: string): string[] => ["node", "--experimental-strip-types", "test/app-backend.ts", kinds, "--"];
   const android = real.find((s) => s.name === "android")!;
-  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, [...backend("first,refresh,refresh,refresh,switch,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"]]);
+  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"]]);
   const ios = real.find((s) => s.name === "ios")!;
-  assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
+  assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
   // The two READMEs give the same commands.
   const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "README.md"), "utf8");
-  assert.ok(readme("android").includes("test/app-backend.ts \\\n  first,refresh,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts"));
-  assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
+  assert.ok(readme("android").includes("test/app-backend.ts \\\n  first,refresh,refresh,refresh,switch,first,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts"));
+  assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
 });
 
 test("run.sh: it brings the checkout to origin/main and starts full-flow.ts with its arguments, and leaves the checkout alone while a run is going on", (t) => {

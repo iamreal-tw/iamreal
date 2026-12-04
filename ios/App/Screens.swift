@@ -134,7 +134,7 @@ struct Screens {
 
     /// 輸入 PIN 碼. Before the card is held to the phone, its way on is 下一步, to 感應卡片, and `first` says that no screen came
     /// before it: 取消, and no 上一步. `again`: the card's state is known and the card signs another list, at a tap that begins here;
-    /// stopped with the PIN in memory, the way out is 取消, as step 5's (card-proof.md, app：只感應一次). `typed`: but with the PIN
+    /// stopped with the PIN in memory, the way out is 取消, as step 5's (card-proof.md, app：每個畫面). `typed`: but with the PIN
     /// typed again for it, the way back is 上一步. `stop`: why the step stopped, for 回報問題 under its sentence where it is one to
     /// report.
     func pin(state: PINState, signs: Signs = .list, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false, first: Bool = false) -> Screen {
@@ -383,7 +383,7 @@ struct Screens {
         return lines
     }
 
-    /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：只感應一次).
+    /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：每個畫面).
     func heldTooLongNote() -> Notice {
         Notice(text: copy("app_before.confirm_idle"), button: nil, stop: true)
     }
@@ -477,7 +477,7 @@ struct Screens {
 
     private func tapNote(_ taps: Bool) -> [Block] { taps ? [.small(copy("app_accounts.tap_again"))] : [] }
 
-    /// The account typed before the PIN (card-proof.md, app：只感應一次, 你的帳號（輸入 PIN 之前）): nothing of what the card
+    /// The account typed before the PIN (card-proof.md, app：每個畫面, 你的帳號（輸入 PIN 之前）): nothing of what the card
     /// declares, which is not known yet. `switching`: for another account. The first screen: 取消, and no 上一步.
     func accountsBefore(switching: Bool, now: String?, typed: [String: String], errors: [String: String]) -> Screen {
         let threads = Platform.threads

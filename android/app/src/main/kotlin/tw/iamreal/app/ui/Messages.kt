@@ -19,7 +19,7 @@ internal class Messages(private val c: Copy) {
     /**
      * Where a stop is shown: the sentences differ by the step. [READ] is before the card has signed
      * (感應卡片, and the start); [PIN] another tap with a PIN typed again that was cancelled; [AGAIN] another tap, for another list than the
-     * one the card signed: its sentences are step 5's (design/copy/card-proof.md, "app：只感應一次").
+     * one the card signed: its sentences are step 5's (design/copy/card-proof.md, "app：每個畫面").
      */
     enum class At { READ, PIN, AGAIN, DECLARE }
 

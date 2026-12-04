@@ -164,7 +164,9 @@ export class Emulator {
   /** Every node on the screen that has a text, a name or a description (the system's choice of files names its files so). */
   dump(): Node[] {
     let xml = "";
-    for (let i = 0; i < 5 && !xml.includes("<hierarchy"); i++) {
+    for (let i = 0; i < 10 && !xml.includes("<hierarchy"); i++) {
+      // A window that is only coming up has nothing to read for a moment.
+      if (i > 0) execFileSync("sleep", ["1"]);
       try {
         xml = this.adb("exec-out", "uiautomator", "dump", "/dev/tty");
       } catch {

@@ -698,7 +698,7 @@ final class CardProofModel: ObservableObject {
     /// The signatures have waited for five minutes, or a panel still waits
     /// for a card half a minute before (`CardProofFlow.over`): they are
     /// dropped with the card proof, and a PIN kept with them, and the home
-    /// screen says why (card-proof.md, app：只感應一次). Whatever is under way is broken off:
+    /// screen says why (card-proof.md, app：每個畫面). Whatever is under way is broken off:
     /// the system's panel closes, and an answer that still comes is no
     /// one's. Nothing is held any more once the confirmation was pressed.
     /// True when it did so.
@@ -1288,7 +1288,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
-    /// (card-proof.md, app：只感應一次).
+    /// (card-proof.md, app：每個畫面).
     private func readStopped(_ stop: CardProofFlow.Stop) {
         screens.newCardInSettings = saysNewCard
         let why = screens.message(stop, tap: 1)
@@ -1332,7 +1332,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The list the card signs, decided before the tap
-    /// (card-proof.md, app：只感應一次): the account just typed; none for a
+    /// (card-proof.md, app：每個畫面): the account just typed; none for a
     /// withdrawal; the one the phone remembers for an update.
     private func listBefore() -> [String: String] {
         switch route?.intent {
@@ -1462,7 +1462,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The confirmation is next, and no tap follows: the PIN goes now, in
-    /// the field and in the flow (card-proof.md, app：只感應一次, 輸入 PIN 碼).
+    /// the field and in the flow (card-proof.md, app：每個畫面, 用自然人憑證簽署).
     private func toConfirmation() {
         guard let status, let consequence else { return }
         flow?.pinDone()
@@ -1529,20 +1529,11 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// What `step` says the card proof is for. The card's own account once it is read, rather than the one the phone keeps;
-    /// nothing when the card cannot do it: the day's limit, no switch left.
+    /// The face `step` says the card proof is for, by the name the list gave it; nothing at the day's limit, nor for a card with
+    /// no account, which goes the way of a first island proof and chooses no face.
     private func underWay(on step: Screen.Step) -> UnderWay? {
-        guard let route, route.saysPurpose(on: step), status?.dailyLimit != true else { return nil }
-        if case .face(let code) = route.intent {
-            // Which face, by the name the list gave it; a card with no account goes the way of a first card proof, and chooses no face.
-            guard route.accounts != .fill, let name = pictures.list?.face(code)?.name else { return nil }
-            return UnderWay(title: deps.copy("app_faces.under_way_title", ["face": name]), text: "", picture: pictures.thumbnails[code])
-        }
-        let threads = Platform.threads.id
-        let row = status?.rows.first { $0.platform == threads }
-        if route.intent == .switchAccount, row?.switchesLeft == 0 { return nil }
-        guard let account = status == nil ? deps.kept?.proof?.account : row?.current else { return nil }
-        return ReminderScreens(appCopy: deps.appCopy).underWay(route.intent, account: Platform.handle(threads, account))
+        guard let route, route.saysFace(on: step), status?.dailyLimit != true, case .face(let code) = route.intent, let name = pictures.list?.face(code)?.name else { return nil }
+        return UnderWay(title: deps.copy("app_faces.under_way_title", ["face": name]), picture: pictures.thumbnails[code])
     }
 
     // The list ----------------------------------------------------------------------

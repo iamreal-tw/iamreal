@@ -3,7 +3,7 @@ import Security
 import XCTest
 @testable import IamrealApp
 
-/// What stops a card proof around its one tap, with the certificates and the
+/// What stops a card proof around the tap that signs, with the certificates and the
 /// CRLs of spec/vectors/device-checks.json and no Worker: a certificate that
 /// does not pass, and the card gets no PIN; a card on the CRL, or a CRL that
 /// cannot be had, once the card has signed, and no request names the card.
@@ -74,8 +74,9 @@ final class OneTapTests: XCTestCase {
         return try XCTUnwrap(cases.first { $0["what"] as? String == what }, what)
     }
 
-    /// The card of `certificate`, the server as `mirror` says, and a card proof that updates, on 感應卡片 with the PIN typed.
-    private func onRead(_ certificate: [String: Any], mirror: [String: Any] = [:]) async throws -> CardProofModel {
+    /// The card of `certificate`, the server as `mirror` says, and a card proof that reads the card at the tap that signs, on
+    /// 用自然人憑證簽署 with the PIN typed.
+    private func onSign(_ certificate: [String: Any], mirror: [String: Any] = [:]) async throws -> CardProofModel {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
         let start = elapsed
@@ -113,14 +114,13 @@ final class OneTapTests: XCTestCase {
             open: { _ in }, copyText: { _ in }, share: { _ in }))
         model.perform(.start(.withdraw))
         while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .pin)
         model.pinText = Self.pin
-        model.perform(.toRead)
-        XCTAssertEqual(model.screen.step, .read)
         return model
     }
 
     private func tap(_ model: CardProofModel) async {
-        model.perform(.readCard)
+        model.perform(.toRead)
         while let work = model.work { await work.value }
     }
 
@@ -129,12 +129,12 @@ final class OneTapTests: XCTestCase {
         return []
     }
 
-    /// The card proof is over on 感應卡片, stopped at the item `at`: nothing of the card is on the phone, and only the PIN again leads on.
-    private func over(_ model: CardProofModel, at: Int, why: String, _ what: String) {
+    /// The card proof is over, stopped at the item `at`: nothing of the card is on the phone, and only another leads on.
+    private func over(_ model: CardProofModel, at: Int, why: String, expired: Bool = false, _ what: String) {
         XCTAssertEqual(model.screen.step, .read, what)
         XCTAssertEqual(items(model.screen).map(\.state), (0..<4).map { $0 < at ? .done : $0 == at ? .halted : .pending }, what)
         XCTAssertEqual(items(model.screen).first { $0.state == .halted }?.why, [why], what)
-        XCTAssertEqual(model.screen.buttons, [Button(label: Copy.bundled()("app_read.pin_again"), action: .pinAgain)], what)
+        XCTAssertEqual(model.screen.buttons, [Button(label: Copy.bundled()(expired ? "app_sign.change_card" : "app_read.pin_again"), action: .pinAgain)], what)
         XCTAssertFalse(model.holdsPIN, what)
         XCTAssertFalse(model.holdsSignatures, what)
         XCTAssertFalse(backend.asked.contains("card-state") || backend.asked.contains("records"), "\(what): \(backend.asked)")
@@ -151,11 +151,11 @@ final class OneTapTests: XCTestCase {
             let problem = try XCTUnwrap(result["problem"] as? String)
             // One of each.
             guard problems.insert(problem).inserted else { continue }
-            let model = try await onRead(refused)
+            let model = try await onSign(refused)
             let before = backend.asked.count
             await tap(model)
             let stop = Flow.Stop.certificate(problem: problem, date: (result["not_after"] ?? result["not_before"]) as? String)
-            over(model, at: 1, why: Screens(copy: say, appCopy: Copy.bundled("app"), host: "", storePage: false).message(stop, tap: 1)[0], what)
+            over(model, at: 1, why: Screens(copy: say, appCopy: Copy.bundled("app"), host: "", storePage: false).message(stop, tap: 1)[0], expired: problem == "expired", what)
             XCTAssertEqual(card.taps, 1, what)
             XCTAssertEqual(card.pinsReceived, 0, "\(what): the card got the PIN")
             XCTAssertEqual(card.signatures, 0, what)
@@ -184,7 +184,7 @@ final class OneTapTests: XCTestCase {
             ("no index", [:], say("stops.crl_unavailable", ["code": "crl_unavailable"])),
             ("no CRL", mirror.filter { $0.key == "index.jsonl" }, say("stops.crl_unavailable", ["code": "crl_unavailable"])),
         ] {
-            let model = try await onRead(certificate, mirror: files)
+            let model = try await onSign(certificate, mirror: files)
             XCTAssertFalse(backend.asked.contains("index.jsonl"), "\(what): the checks follow the tap")
             var states: [[Item.State]] = []
             var texts: [String] = []
@@ -207,13 +207,13 @@ final class OneTapTests: XCTestCase {
     /// pressed: all of it is dropped, the home screen says so, and no request names the card.
     func testTheSignaturesTimeRunsWhileTheChecksDo() async throws {
         let (certificate, mirror) = try revoked()
-        let model = try await onRead(certificate, mirror: mirror)
+        let model = try await onSign(certificate, mirror: mirror)
         backend.hold = { [unowned self] _ in
             self.elapsed += Flow.heldSeconds
             // Broken off, or the test waits for it in vain.
             try? await Task.sleep(nanoseconds: 60_000_000_000)
         }
-        model.perform(.readCard)
+        model.perform(.toRead)
         for _ in 0..<500 where model.screen.step != .home { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertEqual(model.screen.warnings.map(\.text), [Copy.bundled()("app_before.confirm_idle")])

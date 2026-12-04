@@ -241,7 +241,7 @@ final class DoneScreenTests: XCTestCase {
         var without = screen
         without.blocks.remove(at: link - 1)
         XCTAssertEqual(without, screens.hang(first, single: "Threads", copied: false))
-        try CopyDocument.loadWithTheSignFlow().check(screen)
+        try CopyDocument.load().check(screen)
     }
 
     // What was recorded, where it is not what the confirmation said --------------------------------

@@ -55,6 +55,8 @@ const EXAMPLES: Record<string, string> = {
   short_id: "7K2Q9FM4XD",
   // app_faces.under_way_title: the name of the face the update changes the card to.
   face: "台灣藍鵲",
+  // app_sign.card_not_this: the link in the sentence.
+  change_card: "換一張卡片",
   request_id: "3f9c2a7e5b1d4c80",
   step: "2",
   steps: "7",
@@ -87,6 +89,9 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   "accounts.row_used_up": { switches_used: "5" },
   "confirm.uses_switch": { switches_left: "1" },
   "accounts.switch_limit": { switches_left: "3" },
+  // The words in bold end the sentence here.
+  "app_sign.kept_forever": { cannot_delete: "公開之後無法刪除。" },
+  "app_sign.withdraw_kept": { cannot_delete: "公開之後無法刪除。" },
   // Step 5, a switch: the account switched to.
   "confirm.linked": { account: "@carol.tw" },
   "confirm.button_switch": { account: "@carol.tw" },
@@ -112,6 +117,8 @@ const VALUES = new Set([
   "test-example",
   EXAMPLES.today!,
   EXAMPLES.name!,
+  // The app shows the name masked.
+  "王○明",
   LINK,
   "Threads",
   "X",
@@ -155,6 +162,9 @@ test("every entry of card-proof.json is in card-proof.md, word for word", () => 
 /** The columns of the Markdown's tables that hold what the screen writes; the others describe the case. */
 const SCREEN_COLUMNS = new Set(["畫面寫", "標題", "證明紀錄會公開記下", "按鈕"]);
 
+/** The tables that say which screens come, not what they say, by their first header. */
+const TABLES_OF_WAYS = new Set(["來意", "不同的地方"]);
+
 /** The text the screens show: the lines of the code blocks, and the table cells of the screen's columns. */
 function screenText(): string[] {
   const lines: string[] = [];
@@ -172,7 +182,7 @@ function screenText(): string[] {
     const cells = line.split("|").slice(1, -1).map((c) => c.trim());
     if (columns === null) {
       columns = cells.map((h) => SCREEN_COLUMNS.has(h)); // the header row
-      assert.ok(columns.some(Boolean), `card-proof.md: a table with no column of the screen's text: ${line}`);
+      assert.ok(columns.some(Boolean) || TABLES_OF_WAYS.has(cells[0]!), `card-proof.md: a table with no column of the screen's text: ${line}`);
       tables++;
       continue;
     }
@@ -205,8 +215,8 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
     // buttons and questions, the circles of list items, the numbers of numbered steps;
     // and values shown as they are.
     const left = rest
-      .replace(/^[1-9]　/, " ")
-      .replace(/[·[\]›▸○]/g, " ")
+      .replace(/^([1-9]　|○)/, " ")
+      .replace(/[·[\]›▸]/g, " ")
       .split(/\s+/)
       .filter((t) => t !== "" && !VALUES.has(t));
     assert.deepEqual(left, [], `card-proof.md: "${line}" is not made of card-proof.json's entries`);
@@ -241,7 +251,7 @@ test("the screen's files hold no sentence of their own", () => {
 // (card-proof.md's notes, GLOSSARY.md). Each word with what the screens say
 // instead, in card-proof.md's opening notes.
 const OLD_WORDS = ["過卡", "宣告", "更換", "收回", "掛上", "掛好", "證明紀錄", "簽章", "零知識證明", "廢止清冊"];
-/** The app's buttons that read the card and have the card sign: both 感應卡片 (pin.confirm_card is the web's). */
+/** The web's button that has the card sign (pin.confirm_card). */
 const OLD_APP_BUTTONS = ["確認卡片"];
 /**
  * Where a word means something else, and the screen keeps it (card-proof.md's opening notes):
@@ -249,7 +259,8 @@ const OLD_APP_BUTTONS = ["確認卡片"];
  * that a mobile certificate's keys are replaced every year; iOS's reason for reading NFC,
  * a setting of the build left for the project owner to decide (app.md); and the PIN screen's
  * line of what never leaves the device, which names the card's signature on purpose (the project
- * owner, 2026-12-01: card-proof.md, step 3).
+ * owner, 2026-12-01: card-proof.md, step 3); and where the old island proof stays once the card is
+ * replaced (the project owner, 2026-12-04: card-proof.md, 換了新的自然人憑證).
  */
 const OTHER_MEANINGS: Record<string, string[]> = {
   "before.how_to_get_counter": ["宣告"],
@@ -257,7 +268,8 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "before.why_physical_mobile": ["簽章", "更換"],
   "nfc.usage": ["簽章"],
   "pin.stays": ["簽章"],
-  "app_pin.stays": ["簽章"],
+  "app_sign.stays": ["簽章"],
+  "app_new_card.old_stays": ["證明紀錄"],
 };
 
 test("the old words of the flow are on no screen of getting and updating an island proof, nor in the apps", () => {

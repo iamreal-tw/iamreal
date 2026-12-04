@@ -1365,7 +1365,7 @@ class CardProof(
 
         /**
          * Why the first tap is made again on the same card proof, with the PIN, or with one typed again where the card may have got it;
-         * any other reason ends it (design/copy/card-proof.md, "app：只感應一次").
+         * any other reason ends it (design/copy/card-proof.md, "app：每個畫面").
          */
         private val TAPPED_AGAIN: Set<String> = setOf(
             CardException.Reason.NO_TAP.name, CardException.Reason.DROPPED.name, CardException.Reason.NFC_OFF.name, CardException.Reason.CANCELLED.name,

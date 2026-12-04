@@ -1150,7 +1150,7 @@ internal class Model(
         synchronized(this) { if (config.isDone) config = askConfig() }
     }
 
-    /** The list the card signs, decided before the tap: for every platform the app knows, the account or "" (design/copy/card-proof.md, "app：只感應一次"). */
+    /** The list the card signs, decided before the tap: for every platform the app knows, the account or "" (design/copy/card-proof.md, "app：每個畫面"). */
     private fun listBefore(): Map<String, String> {
         val threads = Platforms.THREADS.platform
         val none = Platforms.known.associate { it.platform to "" }
@@ -1292,7 +1292,7 @@ internal class Model(
         )
     }
 
-    /** The confirmation is next, and no tap follows: the PIN goes now, in the field and in the flow (design/copy/card-proof.md, "app：只感應一次", 輸入 PIN 碼). */
+    /** The confirmation is next, and no tap follows: the PIN goes now, in the field and in the flow (design/copy/card-proof.md, "app：每個畫面", 用自然人憑證簽署). */
     private fun toConfirmed() {
         flow?.pinDone()
         pin.clear()
@@ -1449,6 +1449,8 @@ internal class Model(
             pinEnded = null
             pinKept = false
             nfcOff = false
+            // Not the list of the first tap, which the screen said then.
+            signs = Signs.Chosen
             step = Step.PIN
         }
         val left = pinLeft

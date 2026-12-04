@@ -28,7 +28,7 @@ class InterruptionsViewTest {
         // The rule (design/copy/card-proof.md, after step 2): moving the card is how its place is found; it is kept still once the
         // screen says it is being read. So "不要移動" only where the sentence is about that moment.
         val still = "不要移動"
-        for (key in listOf("app_read.how_android", "app_panel.android_wait", "app_sign.card_step_2_android", "app_demo.sense_android", "app_stops.no_tap_android")) {
+        for (key in listOf("app_panel.android_wait", "app_sign.card_step_2_android", "app_demo.sense_android", "app_stops.no_tap_android")) {
             assertEquals("$key says not to move the card", false, copy.say(key).contains(still))
         }
         val reading = copy.say("app_panel.android_busy_title")
@@ -116,7 +116,7 @@ class InterruptionsViewTest {
         for (stop in listOf(card(CardException.Reason.DROPPED), card(CardException.Reason.PIN_MAYBE_SENT), Stop("other_card"), Stop("idle"))) assertEquals(stop.code, null, messages.pinRefused(stop, "王○明"))
     }
 
-    /** design/copy/card-proof.md, "app：只感應一次", 確認和進行中. */
+    /** design/copy/card-proof.md, "app：每個畫面", 確認和進行中. */
     @Test
     fun `another tap that stopped with the PIN still good - the PIN of the field can be corrected after 取消`() {
         fun after(stop: Stop, typed: Boolean, shut: Boolean = false) = afterTap(stop, typed, shut).let { messages.stop(stop, it.at) to it.shut }

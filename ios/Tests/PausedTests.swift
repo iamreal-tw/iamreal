@@ -129,18 +129,17 @@ final class PausedTests: XCTestCase {
         try await until("common.next again") { model.screen.buttons.map(\.action) == [.start(.get)] }
         model.perform(.start(.get))
         await model.work?.value
-        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertEqual(model.screen.step, .card)
     }
 
     /// Stopped since the start: the challenge of the tap says so, and the PIN is gone. 回到開頭 only.
     func testChallengesAnsweredPausedEndsTheCardProofBeforeTheTap() async throws {
         let model = model(PausedBackend(paused: false))
-        model.perform(.start(.update))
+        model.perform(.start(.withdraw))
         await model.work?.value
         XCTAssertEqual(model.screen.step, .pin)
         model.pinText = "123456"
         model.perform(.toRead)
-        model.perform(.readCard)
         await model.work?.value
         XCTAssertEqual(model.screen.step, .read)
         XCTAssertEqual(why(model.screen), [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])], "not app_stops.no_tap: no panel")
@@ -165,7 +164,7 @@ final class PausedTests: XCTestCase {
 
     func testChallengesOrRecordsAnsweredPausedOnlyANewCardProof() {
         let stop = Flow.Stop.server(BackendFailure(code: "paused", requestID: "0123456789abcdef"))
-        // challenges: on 感應卡片, before the tap; records: under 送出. Only 回到開頭: not progress.retry, it would be paused again.
+        // challenges: before the tap; records: under 送出. Only 回到開頭: not progress.retry, it would be paused again.
         let said = [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])]
         let start = [Button(label: copy("accounts.restart"), action: .restart)]
         for screen in [screens.read(.over(stop, reached: 0)), screens.progress(reached: 1, stop: stop, submitFailed: false)] {

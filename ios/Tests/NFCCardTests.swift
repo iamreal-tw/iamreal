@@ -103,7 +103,7 @@ final class NFCCardTests: XCTestCase {
             let why = await stopped { _ = try await tap.value }
             XCTAssertNotNil(why, "there: \(there)")
             XCTAssertTrue(panel.told.contains(.fail(failed)), "there: \(there): \(panel.told)")
-            XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
+            XCTAssertFalse(panel.told.contains(.finish(copy("app_sign.panel_signed"))))
             // Another tap can begin.
             _ = try await self.card(over: Panel(card: try SimulatedGpkiCard())).tap { try await $0.certificates() }
         }
@@ -134,7 +134,7 @@ final class NFCCardTests: XCTestCase {
             XCTAssertEqual(simulated.pinsReceived, pins, "\(at) \(sessionEnds)")
             XCTAssertEqual(simulated.signaturesMade, 0)
             XCTAssertTrue(panel.told.contains(.fail(failed)))
-            XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
+            XCTAssertFalse(panel.told.contains(.finish(copy("app_sign.panel_signed"))))
         }
     }
 
@@ -147,8 +147,8 @@ final class NFCCardTests: XCTestCase {
         XCTAssertEqual(panel.told, [
             .wait(copy("app_panel.iphone_wait")),
             .say(copy("app_panel.reading")),
-            .say(copy("app_panel.signing")),
-            .finish(copy("app_panel.signed")),
+            .say(copy("app_sign.panel_signing")),
+            .finish(copy("app_sign.panel_signed")),
         ])
     }
 
@@ -158,7 +158,7 @@ final class NFCCardTests: XCTestCase {
         let message = self.message
         let why = await stopped { _ = try await self.card(over: panel).tap { try await $0.sign(message, pin: PIN("654321")) } }
         XCTAssertEqual(why, .pinIncorrect)
-        XCTAssertEqual(Array(panel.told.dropFirst()), [.say(copy("app_panel.reading")), .say(copy("app_panel.signing")), .fail(failed)])
+        XCTAssertEqual(Array(panel.told.dropFirst()), [.say(copy("app_panel.reading")), .say(copy("app_sign.panel_signing")), .fail(failed)])
     }
 
     /// Whatever stops a tap once the card is there, the panel is closed

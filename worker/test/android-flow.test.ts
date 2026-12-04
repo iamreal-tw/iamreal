@@ -67,7 +67,7 @@ test("android-flow.sh: ends with the flow's exit code, and the whole output is i
     const r = spawnSync("bash", [join(WORKFLOWS_DIR, "android-flow.sh"), log], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}`, CODE: String(code) } });
     assert.equal(r.status, code, r.stderr);
     const lines = readFileSync(log, "utf8").trimEnd().split("\n");
-    assert.equal(lines[0], "node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts");
+    assert.equal(lines[0], "node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts");
     assert.equal(lines.length, 2002);
     assert.equal(lines.at(-1), "the last line");
     assert.ok(r.stdout.startsWith(`${lines.join("\n")}\n`), "everything in the log is printed too");
