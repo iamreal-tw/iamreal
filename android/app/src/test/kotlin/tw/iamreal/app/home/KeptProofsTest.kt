@@ -210,6 +210,22 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `the image is the card's as it is now only for the version kept`() {
+        keepAlice()
+        assertNull(proofs.imageNow)
+        server.image = png
+        proofs.fillImage()
+        assertArrayEquals(png, proofs.imageNow)
+        proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-07", "222222222222"))
+        assertArrayEquals("the one of before stays kept", png, proofs.image)
+        assertNull("but it is not the one put down on the home screen", proofs.imageNow)
+        proofs.fillImage()
+        assertArrayEquals(png, proofs.imageNow)
+        proofs.chose("7K2Q9FM4XD", 128, KeptFace("black-bear", "台灣黑熊", "島民證明提供"), "333333333333", null)
+        assertNull("nor the one with the face before", proofs.imageNow)
+    }
+
+    @Test
     fun `an answer that is not a PNG is not kept`() {
         keepAlice()
         server.image = "<html>".toByteArray()

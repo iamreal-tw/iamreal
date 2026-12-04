@@ -104,6 +104,9 @@ struct SettingsScreen: Equatable {
         var switchAccount: String
         /// Under it, the account it is now.
         var switchAccountNow: String
+        var newCard: String
+        /// Under it, what it is for.
+        var newCardMeans: String
         var withdraw: String
         /// Under it, what it does.
         var withdrawMeans: String
@@ -190,18 +193,6 @@ struct ReminderScreens {
         day.map { appCopy("reminder.expires", ["valid_until": $0.iso]) }
     }
 
-    /// What the two card proofs begun in the settings say they are for, above their steps; nil for the others.
-    func underWay(_ intent: Intent, account: String) -> UnderWay? {
-        switch intent {
-        case .switchAccount:
-            return UnderWay(title: appCopy("settings.switch_account"), text: appCopy("settings.switch_under_way", ["account": account]))
-        case .withdraw:
-            return UnderWay(title: appCopy("settings.withdraw", ["account": account]), text: appCopy("settings.withdraw_under_way"))
-        case .get, .update, .face:
-            return nil
-        }
-    }
-
     /// `version`: of this app; `kept`: the island proof the phone keeps, if any.
     func settings(version: String, kept: KeptProof? = nil) -> SettingsScreen {
         var proof: SettingsScreen.Proof?
@@ -211,6 +202,8 @@ struct ReminderScreens {
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
                 switchAccountNow: appCopy("settings.switch_account_now", ["account": account]),
+                newCard: appCopy("settings.new_card"),
+                newCardMeans: appCopy("settings.new_card_means"),
                 withdraw: appCopy("settings.withdraw", ["account": account]),
                 withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),

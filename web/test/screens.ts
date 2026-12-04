@@ -282,7 +282,7 @@ function copy(group: Group, dir: string, out: string, from: (file: string) => st
 }
 
 /** The records android/test/card-proof.ts leaves, which test/app-backend.ts checks (android/README.md, 模擬器上過一次卡). */
-export const ANDROID_RECORDS = "first,refresh,refresh,refresh,switch,withdraw";
+export const ANDROID_RECORDS = "first,refresh,refresh,refresh,switch,first,withdraw";
 
 const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Promise<void>>> = {
   pages,

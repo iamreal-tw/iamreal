@@ -97,6 +97,7 @@ final class Counts {
         private let counts: Counts
         private let id: String
         private var reached: Set<String> = []
+        private var timed: Set<String> = []
         private var stopped = false
 
         fileprivate init(counts: Counts, id: String) {
@@ -157,6 +158,8 @@ final class Counts {
         func took(_ step: String, seconds: TimeInterval) {
             // A time below 0 (the clock went back) is no duration (spec/counts.md, "Durations").
             guard !stopped, seconds >= 0, let took = try? DeviceCore.countTook(milliseconds: UInt64(seconds * 1000)) else { return }
+            // The CRL checked again, for a later challenge: the cardholder's first wait is the one counted.
+            guard timed.insert(step).inserted else { return }
             _ = counts.send(["event": "duration", "step": step, "took": took], attempt: id)
         }
 

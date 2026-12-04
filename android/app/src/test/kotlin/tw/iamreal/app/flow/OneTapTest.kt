@@ -515,7 +515,7 @@ class OneTapTest : VectorCardProofFixture() {
         f.connected()
         val rows = f.signBoth(typed(), alice, events).consequence!!.rows
         assertEquals(listOf("switch" to null), rows.map { it.kind to it.current })
-        assertEquals(listOf(true, false, false), listOf(Purpose.Get, Purpose.Switch, Purpose.Update).map { asPressed(it, Ending.HANG, rows, "bob") })
+        assertEquals(listOf(true, false, false), listOf(Purpose.Get, Purpose.Switch, Purpose.Update).map { asPressed(it, Ending.CHANGED, rows, "bob") })
         f.cancel()
     }
 

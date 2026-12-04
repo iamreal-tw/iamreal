@@ -14,9 +14,11 @@ struct Screen: Equatable {
         /// card proof, this phone cannot read a card.
         case unavailable
         case home
-        /// 輸入 PIN 碼.
+        /// 感應卡片, the first of a first island proof: the card is read, without a PIN.
+        case card
+        /// 用自然人憑證簽署: what is signed, and the PIN.
         case pin
-        /// 感應卡片, and what follows the tap.
+        /// The same once its button was pressed: the tap, and what follows it.
         case read
         case accounts
         /// The confirmation, and the record on its way.
@@ -29,6 +31,10 @@ struct Screen: Equatable {
         case faces
         /// Every account withdrawn, and the server recorded otherwise than step 5 said.
         case withdrawn
+        /// 換了新的自然人憑證, opened from the settings: what a new card means, and its first island proof.
+        case newCard
+        /// 這是另一張自然人憑證: an update was signed by another card than the one of the island proof kept, and nothing was sent.
+        case anotherCard
     }
 
     var step: Step
@@ -44,6 +50,8 @@ struct Screen: Equatable {
     /// there are more than two, the way on on top (design/DESIGN.md, the
     /// components: buttons).
     var buttons: [Button] = []
+    /// Right above `buttons`: what pressing them accepts, with its link.
+    var agree: Block?
     /// The screen's main button alone above `buttons`, as wide as the
     /// screen: the home screen's sharing (design/DESIGN.md, the components: buttons).
     var top: Button?
@@ -112,7 +120,7 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (agree?.texts ?? []) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
     }
 
     /// The home screen right after a card proof.
@@ -137,7 +145,7 @@ enum Home: Equatable {
     var texts: [String] {
         switch self {
         case .intro(let intro): return intro.title + [intro.lead]
-        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { [$0.share] } ?? [])
+        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { $0.others + [$0.share] } ?? [])
         }
     }
 
@@ -209,6 +217,8 @@ struct HomeKept: Equatable {
     var refresh: String
     /// Right after a card proof.
     var finished: HomeFinished?
+    /// The card is put down now: right after a card proof, or with the face just chosen.
+    var lands = false
 }
 
 /// What the home screen says right after a card proof that left an account
@@ -218,6 +228,8 @@ struct HomeFinished: Equatable {
     var share: String
     /// The screen comes up for the first time: its card is put down (CardLanding).
     var cardLands: Bool
+    /// Under the day, in small words: the other cards that declare the account (done.other_cards).
+    var others: [String] = []
 }
 
 /// One row under the home screen's buttons: what it does, and on the
@@ -250,17 +262,9 @@ struct HomeAsk: Equatable {
     var texts: [String] { [question, yes.label, no.label] }
 }
 
-/// "你的島民證明" and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面):
-/// the same parts in two arrangements. The buttons at the bottom are the screen's.
+/// 選一張卡面 of a card proof and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面): the card fixed on top, the
+/// categories, the grid. The buttons at the bottom are the screen's.
 struct FacePicker: Equatable {
-    enum Kind: Equatable {
-        /// In the card proof, after the record: the card, a row of faces, 看全部.
-        case yours
-        /// The page of faces: the card fixed on top, the categories, the grid.
-        case page
-    }
-
-    var kind: Kind
     var title: String
     /// The card as the server drew it, with its face now or the one picked; none until it came.
     var image: Data?
@@ -278,20 +282,15 @@ struct FacePicker: Equatable {
     /// The credit at the end of the caption, and where it leads: the credit is a link then.
     var credit: String?
     var creditURL: URL?
-    /// Under the card: the face was not changed (app_faces.not_changed).
-    var notChanged: String?
-    /// "選一張卡面" and 看全部 above the row (yours); nil without a list.
-    var pick: String?
-    var all: Button?
-    /// 換一張卡面 in place of the row (yours), for a card that had an account before (#1002).
-    var change: Button?
-    /// In place of the row or the grid: the list could not be had.
+    /// In place of the grid: the list could not be had.
     var unavailable: String?
-    /// The categories as tabs (page), and which is chosen.
+    /// The categories as tabs, and which is chosen.
     var categories: [Button]
     var category: Int?
-    /// The faces of the row, or of the category chosen.
+    /// The faces of the category chosen.
     var tiles: [FaceTile]
+    /// The faces of every category, in the order of the tabs: the pages slid between.
+    var pages: [[FaceTile]] = []
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
     /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.
@@ -299,18 +298,14 @@ struct FacePicker: Equatable {
     /// Above the button at the bottom, why the face pressed was not chosen: choosing again takes a card proof
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
-    /// 你的島民證明, above its title: what the server recorded is not what step 5 said, or cannot be read.
-    var notes: [Block] = []
-
     var texts: [String] {
-        notes.flatMap(\.texts) + [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
-            + (change.map { [$0.label] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
+        [title] + (caption.map { [$0] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label)
+            + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
             + failed
     }
 }
 
-/// The card while the server has not drawn it: the face's thumbnail, which has no words on it, at the place the card has
-/// on the server's image, so that nothing moves when that image comes (#880). The words are the server's only.
+/// The card while the server has not drawn it: the face's thumbnail, which has no words on it, where the card is, so that nothing moves when that image comes (#880). The words are the server's only.
 struct InterimCard: Equatable {
     /// Where the card is on the server's image, in its pixels, and the radius of its corners (docs/api/card-proof.md, `face-preview`).
     struct Place: Equatable {
@@ -325,7 +320,6 @@ struct InterimCard: Equatable {
     }
 
     var thumbnail: Data
-    var place: Place
 }
 
 /// One face to pick: its thumbnail, marked when it is the one shown.
@@ -349,15 +343,13 @@ struct Notice: Equatable {
     var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
 }
 
-/// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
+/// The face an update is for, above its steps (design/copy/card-proof.md, 你的島民證明和卡面, app).
 struct UnderWay: Equatable {
     var title: String
-    /// That nothing has changed yet; or, of a card proof for another face, what else it changes.
-    var text: String
-    /// The thumbnail of the face the card proof is for, when it is for one and the thumbnail is here.
+    /// The face's thumbnail, when it is here.
     var picture: Data? = nil
 
-    var texts: [String] { [title, text] }
+    var texts: [String] { [title] }
 }
 
 enum Block: Equatable {
@@ -377,10 +369,11 @@ enum Block: Equatable {
     case lead(String)
     /// A note in small words.
     case small(String)
-    /// The sentence a record makes public, printed as the card's page will
-    /// show it, a little larger and in ink; `notes`: the small lines under
-    /// it (step 5 with one platform).
-    case printed(String, notes: [String])
+    /// What the card is to sign, or a record makes public, in a frame: the
+    /// sentence, and what is only known once the card signed, each with its label.
+    case signed(String, account: String, [Fact])
+    /// Small words under it, a paragraph each; `bold`: the words among them in bold.
+    case notes([String], bold: String)
     /// The line under the demonstration of 放到 Threads 個人檔案, one for each of its parts (the
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
@@ -417,6 +410,8 @@ enum Block: Equatable {
     case action(Button)
     /// The demonstration of where the card goes on the phone (感應卡片), and its one button.
     case senseDemo(SenseDemo)
+    /// What to do, in its place among the others: a number, then the words.
+    case numbered(Int, String)
 
     var texts: [String] {
         switch self {
@@ -424,7 +419,8 @@ enum Block: Equatable {
              .lead(let text), .small(let text), .message(let text), .link(let text), .declared(let text):
             return [text]
         case .sentences(let lines), .demoLine(let lines): return lines
-        case .printed(let sentence, let notes): return [sentence] + notes
+        case .signed(let sentence, let account, let facts): return [sentence, account] + facts.flatMap { [$0.label, $0.value] }
+        case .notes(let notes, _): return notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
@@ -437,8 +433,14 @@ enum Block: Equatable {
         case .buttons(let buttons): return buttons.map(\.label)
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
+        case .numbered(_, let text): return [text]
         }
     }
+}
+
+struct Fact: Equatable {
+    var label: String
+    var value: String
 }
 
 /// The demonstration of 感應卡片 (design/copy/card-proof.md, the section on
@@ -538,6 +540,8 @@ struct Button: Equatable {
     var label: String
     var action: Action
     var enabled = true
+    /// Among the text (`Block.buttons`): the main button of the screen.
+    var main = false
     /// What VoiceOver reads in the place of the label, where the label is
     /// a short form of it.
     var spoken: String?
@@ -549,9 +553,15 @@ enum Action: Equatable {
     case start(Intent)
     /// Back one screen.
     case back
-    /// 下一步 of the PIN, to 感應卡片.
+    /// 感應卡片 of the first screen of a first island proof: the card is read, without a PIN.
+    case readFirst
+    /// 換一張卡片: the one that was read is not the one to sign with.
+    case otherCard
+    /// 下一步 once the card was read: the account.
+    case toAccount
+    /// The button of 用自然人憑證簽署: the tap with the PIN of the field.
     case toRead
-    /// The tap: the card is checked, and signs.
+    /// The same tap again: the card is checked, and signs.
     case readCard
     /// The tap for another list than the one the card signed, with the PIN of the field or the one in memory.
     case confirmCard
@@ -599,6 +609,10 @@ enum Action: Equatable {
     case shareOn(String)
     /// "放到 Threads 個人檔案上" of the home screen: the same screen for the island proof kept.
     case hangKept
+    /// 我換了新的自然人憑證 of the settings: what it means, before its card proof starts.
+    case newCard
+    /// 用這張卡取得島民證明 of 這是另一張自然人憑證: to the confirmation.
+    case getWithThisCard
     /// The system's share sheet, with the sentence and the card's page.
     case share
     /// The page of the account typed on a platform.
@@ -627,8 +641,10 @@ enum Action: Equatable {
     case chooseFace
     /// The page of faces' button without a permit, 更新島民證明後換上.
     case useFace
-    /// 下一步 of 你的島民證明: on, once the server has the face pressed.
-    case afterYours
+    /// 選這張卡面: on, once the server has the face previewed, if it is another.
+    case useFirstFace
+    /// 下一步 of what was recorded, where it is not what the confirmation said.
+    case afterRecorded
     /// 回報問題 under why a step stopped: the feedback in the app, with the
     /// server's request ID, if there was one, as the first line of its text.
     case report(String?)

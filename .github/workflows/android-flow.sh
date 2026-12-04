@@ -13,7 +13,7 @@ log=$1
 : > "$log"
 tail -n +1 -f "$log" &
 tail=$!
-node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,withdraw -- \
+node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \
   node --experimental-strip-types ../android/test/card-proof.ts > "$log" 2>&1
 status=$?
 sleep 2

@@ -57,20 +57,20 @@ final class NFCCard: Card {
         let panel = open()
         let failed = copy("app_panel.failed")
         return try await withTaskCancellationHandler {
-            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), reading: copy("app_panel.reading"), signing: copy("app_panel.signing"), done: copy("app_panel.signed"), failed: failed, body)
+            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), reading: copy("app_panel.reading"), signing: copy("app_sign.panel_signing"), read: copy("app_sign.panel_read"), done: copy("app_sign.panel_signed"), failed: failed, body)
         } onCancel: {
             panel.fail(failed)
         }
     }
 
-    private static func tap<T>(_ panel: CardPanel, wait: String, reading: String, signing: String, done: String, failed: String, _ body: (CardConnection) async throws -> T) async throws -> T {
+    private static func tap<T>(_ panel: CardPanel, wait: String, reading: String, signing: String, read: String, done: String, failed: String, _ body: (CardConnection) async throws -> T) async throws -> T {
         // No card came: the system closed the panel itself.
         let transport = try await panel.waitForCard(wait)
         panel.say(reading)
         let card = GpkiCard(transport, signing: { panel.say(signing) })
         do {
             let result = try await body(card)
-            panel.finish(done)
+            panel.finish(card.pinSent ? done : read)
             return result
         } catch {
             // Read before the session is ended here, which the system may also report as cancelled.

@@ -2,7 +2,7 @@ import XCTest
 @testable import IamrealApp
 
 /// The steps a card proof has, by what the cardholder set out to do and by
-/// what the card has (design/copy/card-proof.md, app：只感應一次, 來意和步數).
+/// what the card has (design/copy/card-proof.md, app 的來意和步數).
 final class RouteTests: XCTestCase {
     private func places(_ route: Route, _ steps: [Screen.Step]) -> [String] {
         steps.map { step in route.place(of: step).map { "\(step) \($0.step)/\($0.of)" } ?? "\(step) none" }
@@ -15,86 +15,77 @@ final class RouteTests: XCTestCase {
         return route
     }
 
-    /// The account and the PIN before the tap, and the confirmation right after it.
-    func testTheFirstTimeIsSixStepsAndSoIsAnotherAccount() {
-        for intent in [Intent.get, .switchAccount] {
-            XCTAssertEqual(places(route(intent), [.accounts, .pin, .read]), ["accounts 1/6", "pin 2/6", "read 3/6"])
+    /// The card read first, then the account and the signing, and the confirmation; a face and the link after it.
+    func testTheFirstTimeIsSixSteps() {
+        for intent in [Intent.get, .newCard] {
+            XCTAssertEqual(places(route(intent), [.card, .accounts, .pin, .read]), ["card 1/6", "accounts 2/6", "pin 3/6", "read 3/6"])
             XCTAssertEqual(places(route(intent, nil, .changed), [.confirm, .yours, .hang]), ["confirm 4/6", "yours 5/6", "hang 6/6"])
         }
     }
 
-    func testAnUpdateIsFourAndSoIsAnotherFace() {
+    func testAnotherAccountIsFour() {
+        XCTAssertEqual(places(route(.switchAccount), [.accounts, .pin, .read]), ["accounts 1/4", "pin 2/4", "read 2/4"])
+        XCTAssertEqual(places(route(.switchAccount, nil, .changed), [.confirm, .hang]), ["confirm 3/4", "hang 4/4"])
+    }
+
+    /// An update is one screen, with no steps to count.
+    func testAnUpdateHasNoStepsAndNeitherHasAnotherFace() {
         for intent in [Intent.update, .face("glass-white")] {
-            XCTAssertEqual(places(route(intent), [.pin, .read]), ["pin 1/4", "read 2/4"])
-            XCTAssertEqual(places(route(intent, nil, .unchanged), [.confirm, .yours]), ["confirm 3/4", "yours 4/4"])
+            XCTAssertEqual(places(route(intent), [.pin, .read]), ["pin none", "read none"])
         }
     }
 
-    func testWithdrawingIsThreeAndEndsWithTheConfirmation() {
-        XCTAssertEqual(places(route(.withdraw), [.pin, .read]), ["pin 1/3", "read 2/3"])
-        XCTAssertEqual(places(route(.withdraw, nil, .withdrawn), [.confirm]), ["confirm 3/3"])
+    func testWithdrawingIsTwoAndEndsWithTheConfirmation() {
+        XCTAssertEqual(places(route(.withdraw), [.pin, .read]), ["pin 1/2", "read 1/2"])
+        XCTAssertEqual(places(route(.withdraw, nil, .withdrawn), [.confirm]), ["confirm 2/2"])
     }
 
-    /// The account typed is the one the card has: the confirmation says it is an update, with no link to hang.
-    func testGettingTheAccountTheCardHasIsFive() {
-        XCTAssertEqual(places(route(.get, nil, .unchanged), [.confirm, .yours]), ["confirm 4/5", "yours 5/5"])
+    /// The account typed is the one the card has: the confirmation is the last, with no face to choose and no link to hang.
+    func testGettingTheAccountTheCardHasIsFour() {
+        var had = route(.get, nil, .unchanged)
+        had.had = true
+        XCTAssertEqual(places(had, [.confirm]), ["confirm 4/4"])
     }
 
     /// What the card has is not what was pressed: the accounts come after the tap. Where they were typed first they are that step again.
     func testTheAccountsAsTheCardHasThem() {
-        for accounts in [Route.Accounts.declared, .fill, .limit] {
-            for intent in [Intent.get, .switchAccount] {
-                XCTAssertEqual(places(route(intent, accounts), [.accounts]), ["accounts 1/6"], "\(intent) \(accounts)")
-            }
+        XCTAssertEqual(places(route(.get, .declared), [.accounts, .pin]), ["accounts 2/5", "pin 3/5"])
+        XCTAssertEqual(places(route(.get, .fill), [.accounts, .pin]), ["accounts 2/6", "pin 3/6"])
+        XCTAssertEqual(places(route(.switchAccount, .declared), [.accounts, .pin]), ["accounts 1/4", "pin 2/4"])
+        XCTAssertEqual(places(route(.switchAccount, .fill), [.accounts, .pin]), ["accounts 1/5", "pin 2/5"])
+        // One step more, the second, where the signing was the first; the PIN asked for after them is no step before theirs (#972).
+        for intent in [Intent.update, .face("glass-white")] {
+            XCTAssertEqual(places(route(intent, .declared), [.accounts, .pin]), ["accounts 2/4", "pin 2/4"], "\(intent)")
         }
+        XCTAssertEqual(places(route(.withdraw, .declared), [.accounts, .pin]), ["accounts 2/3", "pin 2/3"], "only the withdrawal, and its confirmation, are left")
         for intent in [Intent.update, .face("glass-white"), .withdraw] {
-            XCTAssertEqual(places(route(intent, .fill), [.accounts]), ["accounts 3/6"], "\(intent)")
-            XCTAssertEqual(places(route(intent, .limit), [.accounts]), ["accounts 3/4"], "\(intent)")
+            XCTAssertEqual(places(route(intent, .fill), [.accounts, .pin]), ["accounts 2/5", "pin 2/5"], "\(intent)")
+            XCTAssertEqual(places(route(intent, .limit), [.accounts]), ["accounts 2/2"], "\(intent)")
         }
-        XCTAssertEqual(places(route(.update, .declared), [.accounts]), ["accounts 3/6"])
-        XCTAssertEqual(places(route(.withdraw, .declared), [.accounts]), ["accounts 3/4"], "only the withdrawal, and its confirmation, are left")
-        // The PIN asked for after them, for the list chosen there: no step before theirs (#972).
-        for accounts in [Route.Accounts.declared, .fill] {
-            for intent in [Intent.get, .switchAccount] {
-                XCTAssertEqual(places(route(intent, accounts), [.pin]), ["pin 2/6"], "\(intent) \(accounts)")
-            }
-            for intent in [Intent.update, .face("glass-white")] {
-                XCTAssertEqual(places(route(intent, accounts), [.pin]), ["pin 3/6"], "\(intent) \(accounts)")
-            }
+        // From there on: the confirmation next, and after it what is new to the card.
+        for intent in [Intent.update, .withdraw] {
+            XCTAssertEqual(places(route(intent, .declared, .changed), [.confirm, .hang]), ["confirm 3/4", "hang 4/4"], "\(intent)")
+            XCTAssertEqual(places(route(intent, .declared, .unchanged), [.confirm]), ["confirm 3/3"], "\(intent)")
+            XCTAssertEqual(places(route(intent, .declared, .withdrawn), [.confirm]), ["confirm 3/3"], "\(intent)")
+            XCTAssertEqual(places(route(intent, .fill, .changed), [.confirm, .yours, .hang]), ["confirm 3/5", "yours 4/5", "hang 5/5"], "\(intent)")
         }
-        XCTAssertEqual(places(route(.withdraw, .declared), [.pin]), ["pin 3/4"])
-        XCTAssertEqual(places(route(.withdraw, .fill), [.pin]), ["pin 3/6"])
-        // From there the confirmation is the fourth, whatever was pressed on the home screen.
-        for intent in [Intent.get, .switchAccount, .update, .withdraw] {
-            XCTAssertEqual(places(route(intent, .declared, .changed), [.confirm, .yours, .hang]), ["confirm 4/6", "yours 5/6", "hang 6/6"], "\(intent)")
-            XCTAssertEqual(places(route(intent, .declared, .unchanged), [.confirm, .yours]), ["confirm 4/5", "yours 5/5"], "\(intent)")
-            XCTAssertEqual(places(route(intent, .declared, .withdrawn), [.confirm]), ["confirm 4/4"], "\(intent)")
-        }
-    }
-
-    func testAnUpdateRecordedAsAChangeIsSix() {
-        XCTAssertEqual(places(route(.update, nil, .changed), [.yours, .hang]), ["yours 5/6", "hang 6/6"])
     }
 
     func testAScreenThatIsNoStepHasNoPlace() {
-        for step in [Screen.Step.home, .unavailable, .faces, .withdrawn] {
+        for step in [Screen.Step.home, .unavailable, .faces, .withdrawn, .newCard, .anotherCard] {
             XCTAssertNil(Route(.get).place(of: step))
         }
     }
 
-    /// Above the steps until the confirmation, only for what is begun in the settings (design/copy/app.md, 設定).
-    func testOnlyTheSettingsTwoSayWhatTheyAreFor() {
-        let steps: [Screen.Step] = [.accounts, .pin, .read, .confirm, .yours, .hang]
-        for intent in [Intent.switchAccount, .withdraw] {
-            XCTAssertEqual(steps.filter(route(intent).saysPurpose), [.accounts, .pin, .read])
-            XCTAssertEqual(steps.filter(route(intent, .declared).saysPurpose), [.accounts, .pin, .read])
-            XCTAssertEqual(steps.filter(route(intent, .fill).saysPurpose), [.pin, .read], "the card declares nothing to change")
+    /// #902: an update for another face says which, above its steps up to the confirmation; nothing else says what it is for there,
+    /// the frame does.
+    func testOnlyAnotherFaceSaysWhich() {
+        let steps: [Screen.Step] = [.card, .accounts, .pin, .read, .confirm, .yours, .hang]
+        for intent in [Intent.get, .newCard, .update, .switchAccount, .withdraw] {
+            XCTAssertEqual(steps.filter(route(intent).saysFace), [])
         }
-        for intent in [Intent.get, .update] {
-            XCTAssertEqual(steps.filter(route(intent).saysPurpose), [])
-        }
-        // #902: an update for another face says which up to the confirmation, which says nothing of a face itself.
-        XCTAssertEqual(steps.filter(route(.face("glass-white")).saysPurpose), [.accounts, .pin, .read, .confirm])
+        XCTAssertEqual(steps.filter(route(.face("glass-white")).saysFace), [.accounts, .pin, .read, .confirm])
+        XCTAssertEqual(steps.filter(route(.face("glass-white"), .fill).saysFace), [.pin, .read, .confirm], "the card declares nothing to change")
     }
 
     // What the card has against what was pressed -------------------------------------------------
@@ -119,6 +110,7 @@ final class RouteTests: XCTestCase {
             [first, refresh, change, afterWithdrawing, withdrawal].map { intent.isWhatWasPressed($0, kept: "alice") }
         }
         XCTAssertEqual(done(.get), [true, true, false, true, false])
+        XCTAssertEqual(done(.newCard), done(.get))
         XCTAssertEqual(done(.update), [false, true, false, false, false])
         XCTAssertEqual(done(.face("glass-white")), [false, true, false, false, false])
         XCTAssertEqual(done(.switchAccount), [false, false, true, false, false])

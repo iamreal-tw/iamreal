@@ -280,26 +280,18 @@
   "app_panel": {
     "iphone_wait": "把自然人憑證貼在 iPhone 背面的上方",
     "reading": "讀取中，不要移動卡片……",
-    "signing": "卡片確認中，不要移動卡片……",
-    "signed": "卡片確認好了，可以拿開卡片",
     "failed": "沒有完成，請看 app 畫面上的說明。",
-    "android_wait_title": "把卡片貼在手機背面",
     "android_wait": "自然人憑證平貼在手機背面。沒有反應就慢慢上下移動卡片，感應到就停住。",
-    "android_busy_title": "讀取中",
-    "android_done_title": "可以拿開卡片了"
+    "android_busy_title": "讀取中"
   },
   "app_read": {
     "title": "感應卡片",
-    "how": "按「感應卡片」，再把自然人憑證平貼在{spot}，不要移動，直到畫面說可以拿開。",
     "spot_iphone": "手機背面的上方",
-    "how_android": "按「感應卡片」，再把自然人憑證平貼在手機背面。每支手機感應的位置不同：沒有反應就慢慢上下移動卡片，畫面變成「讀取中」就停住，直到畫面說可以拿開。",
-    "tap_card": "感應卡片",
     "lift": "可以把卡片拿開了。",
     "tap_again": "再感應一次",
     "state": "查這張卡片現在對應的帳號",
     "state_single": "查這張卡片現在對應的 {platform} 帳號",
     "pin_again": "重新輸入 PIN 碼",
-    "nfc_retry": "再按一次「感應卡片」",
     "nfc_settings": "打開 NFC 設定"
   },
   "app_demo": {
@@ -326,7 +318,7 @@
     "link_title": "標題（選填）"
   },
   "app_stops": {
-    "nfc_off": "手機的 NFC 關著。請打開 NFC，再按一次「感應卡片」。",
+    "nfc_off": "手機的 NFC 關著。請先打開 NFC，再按「開始感應」。",
     "nfc_off_tap": "手機的 NFC 關著。請打開 NFC，再感應一次。",
     "read_dropped": "卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。",
     "read_dropped_android": "卡片在讀取途中離開了手機。請再感應一次；畫面變成「讀取中」之後不要移動卡片，直到畫面說可以拿開。",
@@ -345,8 +337,6 @@
     "first_generation": "這是第一代的自然人憑證，app 不能使用這張卡片。請換發新卡後再試。"
   },
   "app_pin": {
-    "stays": "PIN 碼、卡片上的姓名和憑證、卡片的簽章，都不會離開這支手機。",
-    "purpose": "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
     "need_pin": "請輸入 PIN 碼。",
     "nfc_off": "手機的 NFC 關著。請先打開 NFC，再輸入 PIN 碼。",
     "pin_format": "卡片的 PIN 碼是 6 到 10 個半形的英數字或符號。這個 PIN 碼沒有送給卡片，請再輸入一次。"
@@ -363,11 +353,70 @@
   "app_faces": {
     "use_after_check": "更新島民證明後換上",
     "under_way_title": "換成「{face}」",
-    "under_way": "島民證明上的簽署日期也會更新成今天。",
     "not_changed": "沒有換成你選的卡面，可以再選一次。",
     "daily_limit": "這張島民證明今天已經簽署 {count} 次，明天才能換卡面。"
   },
   "app_done": {
     "share_other": "用其他 app 分享"
+  },
+  "app_sign": {
+    "card_step_1": "拿出自然人憑證，按下按鈕",
+    "card_start": "開始感應",
+    "card_step_2": "把卡片平貼在{spot}",
+    "card_step_2_android": "把卡片平貼在手機背面，慢慢上下移動，感應到就停住",
+    "sentence": "有人用一張自然人憑證，表示這個 {platform} 帳號是台灣人",
+    "card_not_this": "不是這張？{change_card}",
+    "change_card": "換一張卡片",
+    "title": "用自然人憑證簽署",
+    "intro_sign": "你要簽署的是：",
+    "intro_publish": "簽署後，會公開下列資訊：",
+    "withdraw": "停用這個 {platform} 帳號的島民證明",
+    "pin_label": "輸入自然人憑證 PIN 碼",
+    "stays": "PIN 碼、姓名、憑證和簽章，都不會傳送到伺服器。",
+    "button_sign": "感應卡片，開始簽署",
+    "button_publish": "感應卡片，簽署並公開",
+    "private": "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "cannot_delete": "公開之後無法刪除。",
+    "kept_forever": "{cannot_delete}即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
+    "agree_sign": "簽署即表示你接受{privacy_statement}。",
+    "agree_publish": "公開即表示你接受{privacy_statement}。",
+    "agree_withdraw": "停用即表示你接受{privacy_statement}。",
+    "wait_title": "把卡片貼到手機背面",
+    "busy_title": "簽署中，不要移動卡片",
+    "item_sign": "卡片簽署",
+    "confirm_title": "確認公開",
+    "confirm_title_withdraw": "確認停用",
+    "confirm_intro": "按下後，會公開下列資訊：",
+    "button_publish_proof": "公開島民證明",
+    "panel_read": "讀到了，可以拿開卡片",
+    "panel_signing": "簽署中，不要移動卡片……",
+    "panel_signed": "簽好了，可以拿開卡片",
+    "left": "你離開了 app，這次沒有完成，也沒有公開任何東西。",
+    "date": "簽署日期",
+    "date_today": "{date}（今天）",
+    "withdraw_search": "停用後，在網站上搜尋 {account}，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
+    "withdraw_kept": "{cannot_delete}停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
+    "switch_now": "現在是 {account}，要改成哪個帳號？",
+    "face_title": "選一張卡面",
+    "face_use": "選這張卡面"
+  },
+  "app_new_card": {
+    "title": "換了新的自然人憑證",
+    "intro": "新卡要重新取得一張島民證明。",
+    "same_account": "可以填同一個 {platform} 帳號。島民編號和連結會換成新的。",
+    "link": "取得之後，記得把 {platform} 個人檔案上的連結換掉。",
+    "old_stays": "舊的島民證明會留在證明紀錄裡，無法刪除。它的簽署日期會停住，不用另外停用。",
+    "renewed": "如果只是展期、卡片沒有換，照常更新就好，不用重新取得。",
+    "button": "用新卡取得島民證明",
+    "another_title": "這是另一張自然人憑證",
+    "another_none": "這張卡片還沒有島民證明。",
+    "another_nothing": "剛才沒有公開任何東西。",
+    "another_new": "如果你換了新卡，可以用它取得一張新的島民證明，連結會和原本的不同。",
+    "another_wrong": "如果拿錯卡片，請換成原本那一張再更新。",
+    "another_button": "用這張卡取得島民證明",
+    "another_change": "換一張卡片",
+    "another_accounts": "這是另一張自然人憑證，剛才沒有公開任何東西。",
+    "expired": "如果換了新卡，請到設定按「我換了新的自然人憑證」。",
+    "replace_link": "如果個人檔案上有舊的連結，請換成這一個。"
   }
 }

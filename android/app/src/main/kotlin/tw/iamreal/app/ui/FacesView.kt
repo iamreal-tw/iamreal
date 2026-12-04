@@ -6,35 +6,13 @@ import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Failed
 
 /**
- * 你的島民證明 (design/copy/card-proof.md, "你的島民證明和卡面"): the card, its face's name and credit under it, the row
- * of faces with the one shown [marked], 選一張卡面 and 看全部; without a list, the sentence in their place. For a card that had
- * an account before, only 換一張卡面 ([change]) in place of all that (#1002). [notChanged],
- * under the card: the face named before the card proof was not chosen; [failure], above the button: the permit expired, or
- * the code of any other reason, with [failureRequest], the request's ID, under it.
- */
-internal class YourProofView(
-    val title: String,
-    val credit: String?,
-    val creditLinked: String?,
-    val creditUrl: String?,
-    val pick: String?,
-    val all: String?,
-    val change: String?,
-    val row: List<Face>,
-    val marked: String?,
-    val unavailable: String?,
-    val notChanged: String?,
-    val failure: String?,
-    val failureRequest: String?,
-    val next: String,
-)
-
-/**
  * The page of faces: the card fixed at the top and its line of name and credit, the categories, the face of the card now
- * ([inUse]) with its label, and two buttons, with the line [above] them: 上一步, and 換成這一張 ([chooses]), or, without a permit,
+ * ([inUse]) with its label, and two buttons, with what [stops] it above them: 上一步, and 換成這一張 ([chooses]), or, without a permit,
  * the card proof that gives one, the face picked chosen right after it (#736, 定了的, 22; #1001).
  */
 internal class FacesPageView(
+    /** Of 選一張卡面; the page of faces has none, the card says what it is. */
+    val title: String?,
     val credit: String?,
     val creditLinked: String?,
     val creditUrl: String?,
@@ -43,12 +21,11 @@ internal class FacesPageView(
     val inUse: String?,
     val inUseLabel: String,
     val unavailable: String?,
-    val notChanged: String?,
-    val above: String?,
-    /** [above] says why it goes no further, not what pressing the button takes. */
-    val aboveStops: Boolean,
-    val aboveRequest: String?,
-    val back: String,
+    /** Above the buttons: why it goes no further, and the request's ID. */
+    val stops: String?,
+    val stopsRequest: String?,
+    /** 上一步; none on 選一張卡面, which comes after the record. */
+    val back: String?,
     val button: String,
     /** The button is 換成這一張. */
     val chooses: Boolean,
@@ -67,6 +44,23 @@ internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height
     companion object {
         const val IMAGE_WIDTH = 1200f
         const val IMAGE_HEIGHT = 630f
+
+        /** The colour of the line under [STALE] (design/tokens.json, `--stale`). */
+        private const val LINE = 0x8A5A00
+
+        /**
+         * Where the card is on an image of [width] by [height] pixels, by the image itself: the one the phone keeps may be from before
+         * those 90 days were over, or the card may have had another card proof since. [STALE] has the line's colour under the card, and
+         * on both sides of it only white and its shadow, where [RECENT] has the card. `pixel`: the colour at x, y.
+         */
+        fun of(width: Int, height: Int, pixel: (Int, Int) -> Int): CardPlace {
+            if (width != IMAGE_WIDTH.toInt() || height != IMAGE_HEIGHT.toInt()) return RECENT
+            val below = STALE.y + STALE.height
+            if ((below until RECENT.y + RECENT.height).none { y -> (STALE.x until STALE.x + STALE.width).any { x -> pixel(x, y) and 0xFFFFFF == LINE } }) return RECENT
+            val sides = (RECENT.x + 8 until STALE.x step 8) + (STALE.x + STALE.width + 8 until RECENT.x + RECENT.width step 8)
+            val bare = sides.all { x -> (RECENT.y + 40 until below step 20).all { y -> pixel(x, y).let { it and 0xFF == it shr 8 and 0xFF && it and 0xFF == it shr 16 and 0xFF } } }
+            return if (bare) STALE else RECENT
+        }
     }
 }
 
@@ -96,28 +90,19 @@ private fun failure(c: Copy, s: FacesState): String? = when (val f = s.failed) {
 
 private fun failureRequest(c: Copy, s: FacesState): String? = (s.failed as? Failed.Code)?.requestId?.let { c.say("stops.request_id", "request_id" to it) }
 
-private fun notChanged(c: Copy, s: FacesState): String? = if (s.failed == Failed.NotChanged) c.say("app_faces.not_changed") else null
-
-/** [hadAccount]: the card had an account before this card proof (Messages.hadAccount); [ends]: no screen comes after this one. */
-internal fun yourProofView(c: Copy, s: FacesState, hadAccount: Boolean, ends: Boolean): YourProofView {
-    val listed = s.list != null && !hadAccount
-    val credit = creditLine(s)
-    return YourProofView(
-        title = c.say("faces.title"),
-        credit = credit?.text,
-        creditLinked = credit?.linked,
-        creditUrl = credit?.url,
-        pick = if (listed) c.say("faces.pick") else null,
-        all = if (listed) c.say("faces.all") else null,
-        change = if (hadAccount) c.say("faces.change") else null,
-        row = s.list?.row?.takeIf { listed } ?: emptyList(),
-        marked = s.picked ?: s.face?.code,
-        unavailable = if (s.listFailed && !hadAccount) c.say("faces.unavailable") else null,
-        notChanged = notChanged(c, s),
-        failure = failure(c, s),
-        failureRequest = failureRequest(c, s),
-        next = c.say(if (ends) "common.done" else "common.next"),
-    )
+/**
+ * 選一張卡面, after a record of a card that had no account before: the page of faces, with a title and one button. A face pressed is
+ * only previewed; the button chooses it, and goes on with the card's own when it is the one shown. Not chosen, or without the list, it
+ * still goes on.
+ */
+internal fun firstFaceView(c: Copy, s: FacesState): FacesPageView {
+    val why = when (val f = s.failed) {
+        null -> null
+        Failed.Expired -> c.say("faces.expired")
+        Failed.NotChanged -> c.say("app_faces.not_changed")
+        is Failed.Code -> c.say("app_faces.not_changed") + "\n" + f.code
+    }
+    return page(c, s, title = c.say("app_sign.face_title"), stops = why, button = c.say("app_sign.face_use"), chooses = true, enabled = true)
 }
 
 /**
@@ -135,8 +120,20 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         limit != null -> c.say("app_faces.daily_limit", "count" to limit)
         else -> null
     }
+    return page(
+        c, s,
+        title = null,
+        stops = stopped,
+        button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
+        chooses = permitted,
+        enabled = s.picked != null && s.picked != s.face?.code && (permitted || (!paused && limit == null)),
+    )
+}
+
+private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button: String, chooses: Boolean, enabled: Boolean): FacesPageView {
     val credit = creditLine(s)
     return FacesPageView(
+        title = title,
         credit = credit?.text,
         creditLinked = credit?.linked,
         creditUrl = credit?.url,
@@ -145,14 +142,12 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
-        notChanged = notChanged(c, s),
-        // What the update changes besides the face is said on its screens (ui/Route.kt, underWay): here, only what stops it.
-        above = stopped,
-        aboveStops = stopped != null,
-        aboveRequest = failureRequest(c, s),
-        back = c.say("common.back"),
-        button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
-        chooses = permitted,
-        enabled = s.picked != null && s.picked != s.face?.code && (permitted || (!paused && limit == null)),
+        // What the update changes besides the face is said on its screens: here, only what stops it.
+        stops = stops,
+        stopsRequest = failureRequest(c, s),
+        back = if (title == null) c.say("common.back") else null,
+        button = button,
+        chooses = chooses,
+        enabled = enabled,
     )
 }

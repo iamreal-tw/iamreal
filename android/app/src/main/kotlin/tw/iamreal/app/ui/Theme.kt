@@ -25,6 +25,7 @@ internal object Tokens {
         "--line" to "#E2E2E2",
         "--soft" to "#F6F7F7",
         "--dot" to "#CDD2D6",
+        "--frame" to "#B9BFC4",
         "--you" to "#BF2150",
         "--you-hover" to "#A51A44",
         "--stale" to "#8A5A00",
@@ -35,14 +36,18 @@ internal object Tokens {
         "--size-body-phone" to "16px",
         "--size-kicker-phone" to "14px",
         "--size-small" to "14px",
+        "--size-signed" to "15px",
+        "--size-signed-account" to "30px",
         "--weight-heading" to "700",
         "--weight-account" to "800",
         "--weight-body" to "400",
+        "--weight-signed" to "500",
         "--leading-h2" to "1.34",
         "--leading-h3" to "1.5",
         "--leading-body" to "1.85",
         "--leading-kicker" to "1.6",
         "--leading-small" to "1.7",
+        "--leading-signed" to "1.55",
         "--gutter-phone" to "20px",
         "--button-height" to "56px",
         "--radius" to "4px",
@@ -71,6 +76,9 @@ internal object Colours {
     val line = Color(Tokens.colour("--line"))
     val soft = Color(Tokens.colour("--soft"))
     val dot = Color(Tokens.colour("--dot"))
+
+    /** The line around what is signed or made public. */
+    val frame = Color(Tokens.colour("--frame"))
     val you = Color(Tokens.colour("--you"))
     val youPressed = Color(Tokens.colour("--you-hover"))
 
@@ -92,6 +100,7 @@ internal object Type {
     val weightHeading = FontWeight(Tokens.number("--weight-heading").toInt())
     val weightAccount = FontWeight(Tokens.number("--weight-account").toInt())
     val weightBody = FontWeight(Tokens.number("--weight-body").toInt())
+    val weightSigned = FontWeight(Tokens.number("--weight-signed").toInt())
 
     val sizeH2 = Tokens.px("--size-h2-phone").sp
     val sizeH3 = Tokens.px("--size-h3-phone").sp
@@ -99,12 +108,15 @@ internal object Type {
     val sizeBody = Tokens.px("--size-body-phone").sp
     val sizeKicker = Tokens.px("--size-kicker-phone").sp
     val sizeSmall = Tokens.px("--size-small").sp
+    val sizeSigned = Tokens.px("--size-signed").sp
+    val sizeSignedAccount = Tokens.px("--size-signed-account").sp
 
     val leadingH2 = Tokens.number("--leading-h2").em
     val leadingH3 = Tokens.number("--leading-h3").em
     val leadingBody = Tokens.number("--leading-body").em
     val leadingKicker = Tokens.number("--leading-kicker").em
     val leadingSmall = Tokens.number("--leading-small").em
+    val leadingSigned = Tokens.number("--leading-signed").em
 
     val gutter = Tokens.px("--gutter-phone").dp
     val buttonHeight = Tokens.px("--button-height").dp

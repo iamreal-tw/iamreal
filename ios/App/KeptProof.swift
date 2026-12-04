@@ -28,6 +28,8 @@ struct KeptProof: Equatable, Codable {
     /// The card's image as the server drew it (`card-image`), a PNG, and the version it is of. None until it came.
     var cardImage: Data?
     var cardImageOf: String?
+    /// The image, when it is the card's as it is now: not the one of before the last card proof, or of the face before.
+    var imageNow: Data? { cardImageVersion != nil && cardImageOf == cardImageVersion ? cardImage : nil }
     /// The permit to choose a face for this island proof (#900), kept with it and gone with it; none when the last
     /// card proof gave none with its moment, or it is over.
     var facePermit: Permit? = nil

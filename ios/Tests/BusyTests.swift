@@ -179,7 +179,7 @@ final class BusyTests: XCTestCase {
             // Pressed again once the server lets it: on to the first screen, the sentence gone.
             backend.start = nil
             await perform(.start(.get), on: model)
-            XCTAssertEqual(model.screen.step, .accounts, failure.code)
+            XCTAssertEqual(model.screen.step, .card, failure.code)
         }
     }
 
@@ -190,16 +190,14 @@ final class BusyTests: XCTestCase {
         model.perform(.start(.withdraw))
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .pin)
-        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 3))
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 2))
     }
 
-    /// From the first screen of `intent` to 感應卡片, with a PIN a card takes.
-    private func toRead(_ model: CardProofModel, _ intent: Intent = .update) async {
-        await perform(.start(intent), on: model)
+    /// To 用自然人憑證簽署, which is the first screen here, with a PIN a card takes in its field.
+    private func toSign(_ model: CardProofModel) async {
+        await perform(.start(.withdraw), on: model)
         XCTAssertEqual(model.screen.step, .pin)
         model.pinText = "123456"
-        await perform(.toRead, on: model)
-        XCTAssertEqual(model.screen.step, .read)
     }
 
     /// The reminder's notification pressed while a card proof waits for the server, and once it is on its way: it goes on, as what
@@ -208,19 +206,18 @@ final class BusyTests: XCTestCase {
         let card = CountedNoCard()
         let backend = ChallengedBackend()
         let model = model(backend, card)
-        model.perform(.start(.update))
+        model.perform(.start(.withdraw))
         model.openedFromReminder()
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .pin)
         model.openedFromReminder()
         model.pinText = "123456"
-        await perform(.toRead, on: model)
-        model.perform(.readCard)
+        model.perform(.toRead)
         model.openedFromReminder()
         while let work = model.work { await work.value }
         XCTAssertEqual(card.taps, 1)
         XCTAssertEqual(model.screen.step, .read)
-        XCTAssertEqual(model.screen.place, Route.Place(step: 2, of: 4))
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 2))
     }
 
     /// As BusyBackend, with challenges dated today: the tap comes.
@@ -253,9 +250,9 @@ final class BusyTests: XCTestCase {
         backend.hold = { while !answered { try? await Task.sleep(nanoseconds: 5_000_000) } }
         let card = CountedNoCard()
         let model = model(backend, card)
-        await toRead(model)
+        await toSign(model)
         XCTAssertEqual(backend.busy.asked, [true])
-        model.perform(.readCard)
+        model.perform(.toRead)
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(backend.challenges, 1)
         XCTAssertEqual(card.taps, 0, "no panel before the challenge is in hand")
@@ -270,13 +267,12 @@ final class BusyTests: XCTestCase {
         let backend = ChallengedBackend()
         let card = CountedNoCard()
         let model = model(backend, card)
-        await toRead(model)
+        await toSign(model)
         backend.busy.plain = Self.rateLimited
         await perform(.pinAgain, on: model)
         XCTAssertEqual(model.screen.step, .pin)
         model.pinText = "123456"
         await perform(.toRead, on: model)
-        await perform(.readCard, on: model)
         // On to the card, which never comes here: not a stop of the server.
         XCTAssertEqual(card.taps, 1)
         XCTAssertEqual(why(model.screen), [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")])])
@@ -318,7 +314,7 @@ final class BusyTests: XCTestCase {
         }
         backend.plain = nil
         await perform(.start(.get), on: model)
-        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertEqual(model.screen.step, .card)
         await perform(.restart, on: model)
         XCTAssertEqual(model.screen.warnings, [])
     }
@@ -330,9 +326,9 @@ final class BusyTests: XCTestCase {
         backend.turnAway = Self.rateLimited
         let card = CountedNoCard()
         let model = model(backend, card)
-        await toRead(model)
+        await toSign(model)
         let asked = backend.challenges
-        await perform(.readCard, on: model)
+        await perform(.toRead, on: model)
         XCTAssertEqual(backend.challenges, asked + 1)
         XCTAssertEqual(card.taps, 0)
         XCTAssertEqual(model.screen.step, .read)
@@ -355,11 +351,11 @@ final class BusyTests: XCTestCase {
     func testTheChallengeOrTheRecordTurnedAwayIsAskedOrSentAgain() {
         for failure in [Self.rateLimited, Self.busy] {
             let said = [copy("stops.too_many"), copy("stops.request_id", ["request_id": "0123456789abcdef"])]
-            // The challenge, before the tap: 感應卡片 again, with the PIN typed before, and nothing of the list.
+            // The challenge, before the tap: 再試一次, with the PIN typed before, and nothing of the list.
             let challenge = screens.read(.turnedAway(.server(failure)))
             XCTAssertEqual(why(challenge), [], failure.code)
             XCTAssertEqual(challenge.blocks.compactMap { if case .message(let text) = $0 { return text } else { return nil } }, said, failure.code)
-            XCTAssertEqual(challenge.buttons, [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .readCard)], failure.code)
+            XCTAssertEqual(challenge.buttons, [Button(label: copy("common.back"), action: .back), Button(label: copy("progress.retry"), action: .readCard)], failure.code)
             // The record: the last item; the same record again, not the sentence of a submission that failed.
             let record = screens.progress(reached: 1, stop: .server(failure), submitFailed: true)
             XCTAssertEqual(why(record), said, failure.code)

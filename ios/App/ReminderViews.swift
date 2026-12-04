@@ -276,6 +276,7 @@ struct SettingsView: View {
                 Parts.label(proof.title).padding(.top, 28)
                 Divider().overlay(Theme.line.color)
                 chevronRow(proof.switchAccount, note: proof.switchAccountNow) { pages.changeKeptProof(.switchAccount) }
+                chevronRow(proof.newCard, note: proof.newCardMeans) { pages.newCard() }
                 chevronRow(proof.withdraw, note: proof.withdrawMeans) { pages.changeKeptProof(.withdraw) }
                 chevronRow(proof.forget) { asking = true }
                     .alert(proof.forgetAsk, isPresented: $asking) {
