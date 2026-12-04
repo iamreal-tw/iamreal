@@ -387,7 +387,7 @@ pnpm typecheck
 pnpm test             # Node 裡的測試，約 20 秒（含一次正式的建置）
 IAMREAL_BB=/path/to/bb pnpm test:e2e     # 引擎對本機的 Worker，無頭的 Chrome，約 3 分鐘
 IAMREAL_BB=/path/to/bb pnpm test:ui      # 畫面、橋接對本機的 Worker，無頭的 Chrome，約 6 分鐘（要 Go：建置 iamreal-verify）
-pnpm test:worker      # 過卡之後訪客的頁面和管理後台的按鈕，對本機的 Worker，無頭的 Chrome，約 40 秒
+pnpm test:worker      # 過卡之後訪客的頁面、管理後台的按鈕、「所有島民證明」的「更多」，對本機的 Worker，無頭的 Chrome，約 50 秒
 pnpm build            # 正式的建置，到 dist/
 IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網站的建置，到 dist/
 ```
@@ -482,6 +482,8 @@ node --experimental-strip-types test/generate/records-response.ts
 `test/worker-card-proof.ts`：同樣的 Worker 和小服務，從畫面走完七步宣告 `@alice`，按「完成」打開 `/p/<短編號>`，再分別打開同一頁和首頁，比對 `design/copy/` 的句子和測試的證明紀錄的標示，各拍桌機和手機寬度的截圖（`test-output/worker/screens/`）。
 
 `test/worker-admin.ts`：接著另外啟動一個 Worker，透過回饋的 API 送進幾份測試用的回饋，再用管理後台設好處理狀態（四種處理狀態都有），在管理後台的網域（`worker/wrangler.jsonc` 的 `env.test.vars.ADMIN.host`）用桌機（1280 像素）和手機（375 像素）的寬度打開每一頁，確認頁面不會左右捲動，各拍一張截圖（`test-output/worker-admin/screens/`）。接著點一份回饋的名稱，確認整個名稱都選起來；在手機的寬度從清單勾選兩份、按「把勾選的標成不處理」，再用其中一份自己的按鈕標成「待處理」，每次都回到原來的篩選，儲存桶裡的處理狀態也跟著改。然後同樣在手機的寬度改一份回饋的處理狀態、填 issue 編號、勾選「已回覆」之後按「存下」。瀏覽器到下一則，測試按「上一則」回到這份回饋，從頁面讀回的處理狀態，和儲存桶裡存下的處理狀態相同。接著勾選刪除的確認、按「刪除」，也在手機的寬度，頁面回到清單，清單上已經沒有這份回饋，儲存桶裡也沒有。再用手機的寬度上架一張卡面：先選一張太小的圖，被拒絕之後確認填過的欄位都還在，換成對的圖就上架；從清單按「下架」到確認頁，確認這時還沒有下架，按了那一頁的「下架」才下架，再重新上架。在「分類和排列」按「往上」，確認順序改了、頁面打開時那一張還在畫面裡；勾兩張加進「你的島民證明」那一排，再拿掉一張；把沒有上架中卡面的分類拿掉之後，原本在裡面的卡面從「重新上架」先選分類才上架。`Origin` 和 `Sec-Fetch-Site` 由瀏覽器自己填寫；管理後台的 `Referrer-Policy` 改回 `no-referrer` 時，瀏覽器把 `Origin` 填成 `null`，Worker 回 `403`，這個測試就會失敗（`worker/README.md`「管理後台」）。瀏覽器把管理後台的網域解析到 127.0.0.1，其他網域除了 localhost 都解析不到。這個測試不經過 Cloudflare Access：分頁送出的每個請求都帶一個 JWT，由測試自己的金鑰簽署。
+
+`test/worker-proof-log.ts`：最後另外啟動一個 Worker，證明紀錄裡有 120 筆編出來的過卡，在「所有島民證明」頁按「更多」（`design/copy/proof-log-page.md`「更多」）。確認接著列的不重複、不漏（中間寫進一筆新的），頁面不動，焦點在第一筆新的，使用統計只算打開一次；等待時連按只抓一次，抓不到時頁面寫得出來、再按一次接得上；點進一張再按上一頁，列出來的和位置都還在；擋掉 `/more.js` 時，「更多」和「回到最新的」是連結。截圖在 `test-output/worker-proof-log/screens/`。
 
 ### 其他的小程式（不在測試裡）
 

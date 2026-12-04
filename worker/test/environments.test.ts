@@ -164,7 +164,7 @@ test("every environment sends the files of site/ past the Worker, with the heade
       feedbackSha256: inHead("worker/site/feedback.js"),
       committedFeedbackSha256: inHead("worker/site/feedback.js"),
       fontSha256s: Object.fromEntries(FONT_FILES.map((f) => [f, createHash("sha256").update(readFileSync(fontSource(f))).digest("hex")])),
-      ogImageSha256: createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "screens", "more.js", "og-image.png"))).digest("hex"),
+      ogImageSha256: createHash("sha256").update(readFileSync(join(WORKER_DIR, "..", "design", "screens", "og-image.png"))).digest("hex"),
     });
   }
   assert.deepEqual(RUN_WORKER_FIRST, ["/*", "!/copy.js", "!/count.js", "!/deck.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/more.js", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"]);
