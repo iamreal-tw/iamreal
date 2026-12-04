@@ -28,18 +28,24 @@
 // Every hour the schedule (wrangler.jsonc, "triggers") sends the maintainers
 // the mail of new sign-ups, if there are any (notice.ts).
 import { now } from "#target";
-import type { Signup } from "./account.ts";
+import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
-import { emailOf, formOf, lineOf } from "./forms.ts";
+import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
+import type { Account, Signup } from "./account.ts";
+import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
-import { LINK_MOST, NAME_MOST, accountPage, codePage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { LINK_MOST, NAME_MOST, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "./pages.ts";
 import { noticeNewSignups } from "./notice.ts";
 import { isReviewPath, review } from "./review/index.ts";
-import { type RouteKey, STUDIO_ROUTES, type StudioRoute } from "./routes.ts";
+import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
+import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
+import { Uploads } from "./uploads.ts";
+import { FIRST_WORDS, type PictureKind, type Work, type WorkFields, isSubject } from "./work.ts";
+import { type WorkProblem, deskPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -48,6 +54,8 @@ interface Asked {
   readonly env: Env;
   readonly setting: StudioSetting;
   readonly limits: CodeLimits;
+  /** The ID of the work the path names; "" for a path that names none. */
+  readonly work: string;
 }
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...STUDIO_HEADERS } });
@@ -73,12 +81,81 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
   return page(200, codePage(setting, email, signup));
 }
 
+/** Who asks for something of works: an approved account, and the token of its session, which the accounts' object goes by (accounts.ts). */
+interface Designer {
+  readonly token: string;
+  readonly account: Account;
+}
+
+/** The account a request's session logs in, with the session's token; null without one. */
+async function loggedIn({ request, env }: Asked): Promise<Designer | null> {
+  const token = sessionTokenOf(request);
+  const account = token === null ? null : await accountsOf(env).accountOf(token, now().getTime());
+  return token === null || account === null ? null : { token, account };
+}
+
+/** A route of works: for an approved account only. Without a session to the login page (303); an account that waits is refused, before anything of its request is read. */
+const forDesigner =
+  (answers: (asked: Asked, designer: Designer) => Promise<Response>) =>
+  async (asked: Asked): Promise<Response> => {
+    const designer = await loggedIn(asked);
+    if (designer === null) return seeOther("/login");
+    return designer.account.state === "approved" ? answers(asked, designer) : text(403, "forbidden\n");
+  };
+
+/** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
+const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+  forDesigner(async (asked, designer) => {
+    const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
+    return work === null ? text(404, "not found\n") : answers(asked, designer, work);
+  });
+
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, studio_full: 503, uploads: 429, busy: 503 };
+const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
+
+const workAddress = (id: string): string => `/works/${id}`;
+const image = (bytes: Uint8Array): Response => answer(200, { "Content-Type": "image/png" }, bytes as Uint8Array<ArrayBuffer>);
+
+/** One of the pictures kept of a work, with the work, made into the image that is answered. */
+const pictureOf = (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => Promise<Uint8Array> = async (bytes) => bytes): ((asked: Asked) => Promise<Response>) =>
+  forDesigner(async ({ env, work: id }, { token }) => {
+    const kept = await accountsOf(env).picture(token, id, kind, now().getTime());
+    return kept === null ? text(404, "not found\n") : image(await made(kept.bytes, kept.work));
+  });
+
+/** The card of one of the accounts the words are measured with, on a work. */
+const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
+
+/** The uploads this copy of the Worker works on now. */
+const UPLOADS = new Uploads();
+
+/**
+ * An upload, for a work more (`another`) or for one there is: `takes` gets
+ * its file, and `refused` answers why there is none. Counted, and looked at
+ * for whether it may be uploaded, before anything of it is read.
+ */
+async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>): Promise<Response> {
+  const done = UPLOADS.start(now().getTime());
+  if (done === null) return refused("busy");
+  try {
+    const no = await accountsOf(env).mayUpload(token, another, now().getTime());
+    if (no !== null) return await refused(no);
+    const file = await fileOf(request, "picture", FACE_MOST_BYTES);
+    if (file === null) return text(400, "bad request\n");
+    return await (typeof file === "string" ? refused(file) : takes(file));
+  } finally {
+    done();
+  }
+}
+
 /** What each route of STUDIO_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
-  "GET /": async ({ request, env, setting }) => {
-    const token = sessionTokenOf(request);
-    const account = token === null ? null : await accountsOf(env).accountOf(token, now().getTime());
-    return account === null ? seeOther("/login") : page(200, accountPage(setting, account));
+  "GET /": async (asked) => {
+    const { env, setting } = asked;
+    const designer = await loggedIn(asked);
+    if (designer === null) return seeOther("/login");
+    const { token, account } = designer;
+    return page(200, account.state === "pending" ? pendingPage(setting, account) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
   },
   "GET /signup": async ({ setting }) => page(200, signupPage(setting)),
   "POST /signup": async (asked) => {
@@ -125,10 +202,66 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (token !== null) await accountsOf(env).logout(token);
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   },
+  "POST /works": forDesigner(async (asked, designer) => {
+    const { env, setting } = asked;
+    const accounts = accountsOf(env);
+    const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), deskPage(setting, designer.account, await accounts.works(designer.token, now().getTime()), problem));
+    return upload(asked, designer, true, refused, async (file) => {
+      const taken = await takePicture(file, FIRST_WORDS);
+      if (typeof taken === "string") return refused(taken);
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...FIRST_WORDS }, taken.contrasts, taken.pictures, now().getTime());
+      return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
+    });
+  }),
+  "GET /works/:work": ofWork(async ({ setting }, _designer, work) => page(200, workPage(setting, work))),
+  "POST /works/:work": ofWork(async ({ request, env, setting }, { token }, work) => {
+    const accounts = accountsOf(env);
+    const form = await formOf(request);
+    const ink = form?.get("ink");
+    if (form === null || (ink !== "light" && ink !== "dark")) return text(400, "bad request\n");
+    const name = (form.get("name") ?? "").trim();
+    const fields: WorkFields = { name, ink, shade: form.get("shade") === "yes", subjects: [...new Set(form.getAll("subject").filter(isSubject))] };
+    if (name !== "" && !isWords(name, WORK_NAME_MOST)) return page(400, workPage(setting, work, "name", fields));
+    // Written only over the work it was measured of: if that changed meanwhile, what it is now is measured. A change that leaves the words as they were measures nothing.
+    for (let of: Work | null = work; of !== null; of = await accounts.work(token, work.id, now().getTime())) {
+      let contrasts = of.contrasts;
+      if (of.ink !== fields.ink || of.shade !== fields.shade) {
+        const whole = await accounts.picture(token, work.id, "whole", now().getTime());
+        if (whole === null) break;
+        if (whole.work.revision !== of.revision) continue;
+        contrasts = await measureKept(whole.bytes, fields);
+      }
+      if (await accounts.changeWork(token, of, fields, contrasts, null, now().getTime())) return seeOther(workAddress(work.id));
+    }
+    return text(404, "not found\n");
+  }),
+  "POST /works/:work/picture": ofWork(async (asked, designer, work) => {
+    const { env, setting } = asked;
+    const accounts = accountsOf(env);
+    const refused = (problem: WorkProblem): Response => page(statusOf(problem), workPage(setting, work, problem));
+    return upload(asked, designer, false, refused, async (file) => {
+      const taken = await takePicture(file, work);
+      if (typeof taken === "string") return refused(taken);
+      // As above: over the work whose words the picture was measured with.
+      for (let of: Work | null = work; of !== null; of = await accounts.work(designer.token, work.id, now().getTime())) {
+        const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
+        if (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) return seeOther(workAddress(work.id));
+      }
+      return text(404, "not found\n");
+    });
+  }),
+  "POST /works/:work/delete": ofWork(async ({ request, env, setting }, { token }, work) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    if (form.get("confirm") !== "yes") return page(400, workPage(setting, work, "confirm"));
+    await accountsOf(env).deleteWork(token, work.id, now().getTime());
+    return seeOther("/");
+  }),
+  "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
+  "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
+  "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
 };
-
-const routeOf = (method: string, pathname: string): StudioRoute | null => STUDIO_ROUTES.find((r) => r.method === method && r.path === pathname) ?? null;
 
 /**
  * Whether a request that changes something may: a browser says it is the
@@ -160,12 +293,13 @@ export default {
     if (url.hostname !== setting.host) return text(404, "not found\n");
     if (isReviewPath(url.pathname)) return review(request, env, setting, fromThisSite);
     if (!(await withinLimit(env, "studio", request))) return tooMany(setting);
-    const route = routeOf(request.method, url.pathname);
-    if (route === null) return text(404, "not found\n");
+    const found = routeOf(request.method, url.pathname);
+    if (found === null) return text(404, "not found\n");
+    const { route, key, work } = found;
     if (route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
     if (route.code && !(await withinLimit(env, "codes", request))) return tooMany(setting);
     try {
-      return await ANSWERS[`${route.method} ${route.path}` as RouteKey]({ request, env, setting, limits });
+      return await ANSWERS[key]({ request, env, setting, limits, work });
     } catch (e) {
       console.error(JSON.stringify({ event: "internal_error", where: "route", error: e instanceof Error ? e.name : "unknown" }));
       return text(500, "internal error\n");

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, faceContrast, tooFaint } from "../src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, contrastsOf, faceContrast, leastOf, tooFaint } from "../src/face-check.ts";
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { smallOf } from "../src/face-copies.ts";
 import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
@@ -165,6 +165,11 @@ test("the contrast of the words on a face: every block is measured with a short 
   // What a short account does not reach, the one of 30 characters does: a patch at the bottom right.
   const far = tooFaint(faceContrast(face("light", false), patch(560, 440, 296, 100)));
   assert.deepEqual(far.map((c) => [c.block, c.account]), [["account", CHECK_ACCOUNTS[1]]]);
+  // Each account's own card, as the designers' studio shows them: on the short one every block can be read.
+  const each = contrastsOf(face("light", false), patch(560, 440, 296, 100));
+  assert.deepEqual(each.map((c) => [c.account, c.block]), CHECK_ACCOUNTS.flatMap((account) => WORD_BLOCKS.map((block) => [account, block])));
+  assert.deepEqual(tooFaint(each), far);
+  assert.deepEqual(leastOf(each), faceContrast(face("light", false), patch(560, 440, 296, 100)));
   // The shade is part of what is measured: a mid-grey picture fails with white words, and passes under their shade at the bottom left.
   const grey = picture([150, 150, 150]);
   assert.ok(blocks(face("light", false), grey).includes("say"));

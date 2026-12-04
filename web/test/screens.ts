@@ -22,7 +22,7 @@
 //   maintainer   worker/test/maintainer-page-browser.ts
 //   ios          ios/Tests/ScreensTests.swift in a simulator (a Mac, and ios/build-core.sh simulator first;
 //                IAMREAL_IOS_DESTINATION for another simulator than iPhone 17)
-//   android      android/test/card-proof.ts on an emulator (a Mac, android/README.md)
+//   android      android/test/flow.ts on an emulator (a Mac, android/README.md)
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -281,9 +281,6 @@ function copy(group: Group, dir: string, out: string, from: (file: string) => st
   for (const { file } of listed().filter((l) => l.group === group)) copyFileSync(join(dir, from(file)), join(out, file));
 }
 
-/** The records android/test/card-proof.ts leaves, which test/app-backend.ts checks (android/README.md, 模擬器上過一次卡). */
-export const ANDROID_RECORDS = "first,refresh,refresh,refresh,switch,first,withdraw";
-
 const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Promise<void>>> = {
   pages,
   "card-proof": (out, lastRun) => {
@@ -313,7 +310,7 @@ const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Pro
   android: (out) => {
     const dir = mkdtempSync(join(tmpdir(), "iamreal-screens-android-"));
     try {
-      node(web, ["test/app-backend.ts", ANDROID_RECORDS, "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts"], { IAMREAL_DESIGN_SCREENS: dir });
+      node(web, ["../android/test/flow.ts"], { IAMREAL_DESIGN_SCREENS: dir });
       copy("android", dir, out);
     } finally {
       rmSync(dir, { recursive: true, force: true });

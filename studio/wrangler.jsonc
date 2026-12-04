@@ -14,7 +14,8 @@
   // wrangler sends Cloudflare no usage report.
   "send_metrics": false,
   // The accounts' Durable Object keeps its state in SQLite (src/accounts.ts): the accounts, the
-  // codes and the sessions, as hashes, the day's counts of codes sent, and the hashes of disabled emails.
+  // codes and the sessions, as hashes, the day's counts of codes sent and pictures uploaded, the hashes of disabled
+  // emails, and the works with their pictures.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Accounts"] }],
   "env": {
     // The test site's studio (ADR-0028).

@@ -17,7 +17,7 @@
 //   is set, is not the back end's admin's; there is no build command, no
 //   route, no workers.dev address, no service binding and no secret store.
 // - The build holds nothing of the test build (`checkNothingOfTheTestBuild`)
-//   and no address but its own and the site's, and asks no host for
+//   and no address but its own, the site's and this repository's, and asks no host for
 //   anything but the Access team domain for its keys (`checkAddresses`).
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -152,10 +152,21 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 /**
  * The addresses written in the build, exactly: the studio's own, in the
  * mails, and the site's privacy statement, on the sign-up page, both made
- * from the setting (`checkConfiguration` holds its two domains). The code
- * names no other host, and asks none for anything.
+ * from the setting (`checkConfiguration` holds its two domains); and this
+ * repository's on GitHub, where the designer's page links to the template
+ * (src/work-pages.ts, TEMPLATE) and, by itself, the address the site's pages
+ * write (worker/src/pages/layout.ts, which comes with the drawing of the
+ * card; no page here writes it). The code names no other host, and asks none
+ * for anything.
  */
-export const ADDRESSES: readonly string[] = ["https://${setting.host}", "https://${setting.site}/privacy", "https://${setting.site}/privacy#designers"];
+export const ADDRESSES: readonly string[] = [
+  "https://${setting.host}",
+  "https://${setting.site}/privacy",
+  "https://${setting.site}/privacy#designers",
+  "https://github.com/iamreal-tw/iamreal",
+  "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
+  "https://github.com/iamreal-tw/iamreal/tree/main/design/face-template",
+];
 
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual([...urlsIn(b.code)].sort(), [...ADDRESSES].sort(), "the addresses the deploy build names");

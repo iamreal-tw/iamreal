@@ -92,7 +92,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `proof-log-desktop.png`、`proof-log-phone.png` | `/proof-log` | 實作版 |
 | `verify-desktop.png`、`verify-phone.png` | `/verify` | 實作版 |
 | `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明） | 實作版 |
-| `faq-desktop.png`、`faq-phone.png` | `/faq`（「最多人問的」五題展開，其他題收著；最後是「取得我的島民證明」） | 實作版 |
+| `faq-desktop.png`、`faq-phone.png` | `/faq`（「最多人問的」六題展開，其他題收著；最後是「取得我的島民證明」） | 實作版 |
 | `faq-question-desktop.png`、`faq-question-phone.png` | `/faq#threads-knows`（連到某一題：那一題展開） | 實作版 |
 | `maintainer-page-desktop.png` | 維護者在自己電腦上看數字的那一頁（`worker/scripts/maintainer-page.ts`），用固定的假資料（`worker/test/maintainer-page-browser.ts` 產生）；只有維護者看，不是網站的頁面 | 實作版 |
 | `busy-desktop.png`、`busy-phone.png` | 要讀證明紀錄的頁面，證明紀錄撐不住時（`503`，「現在人太多」；這裡是 `/p/7K2Q9FM4XD`） | 實作版 |
@@ -141,7 +141,10 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `studio-signup-desktop.png`、`studio-signup-phone.png` | 註冊，填好了 | 實作版 |
 | `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
 | `studio-pending-desktop.png`、`studio-pending-phone.png` | 登入之後，帳號等待核准 | 實作版 |
-| `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了 | 實作版 |
+| `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了，還沒有作品 | 實作版 |
+| `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
+| `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
+| `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
 | `studio-review-signups-desktop.png`、`studio-review-signups-phone.png` | 維護者的審核頁：待核准的註冊 | 實作版 |
 | `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
 

@@ -44,7 +44,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 |---|---|---|
 | `install` | 根目錄的 `pnpm install --frozen-lockfile` | |
 | `android-setup`（`--local-android`） | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
-| `android`（`--local-android`） | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts`（測試自己建置 `fake` 的安裝檔） | `android-setup` |
+| `android`（`--local-android`） | `web/` 的 `node --experimental-strip-types ../android/test/flow.ts`（測試的八份一份接一份，測試自己建置 `fake` 的安裝檔） | `android-setup` |
 | `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator` | `install` |
 | `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
 | `android`（沒有加 `--local-android`） | 讀 `android-flow` 在同一個提交的結果，最多等 120 分鐘 | |
@@ -76,7 +76,7 @@ PR 或別的分支上的執行，名稱相同也不算。符合的不只一筆�
 | 還沒有這一筆、還在排隊或還在跑、API 不回答 | 每分鐘再問一次，最多 120 分鐘；還是沒有就當成沒有結果 |
 | 結論是 `cancelled` 或其他（等著的時候被更新的提交取代，就是 `cancelled`） | 沒有結果 |
 
-沒有結果時，iOS 通過也不寫 status；iOS 失敗就照樣寫 `failure`。下一次排程時，最新的提交如果還沒有 `full-flow`，腳本會從頭再跑。例外是那個提交在 GitHub 上的結論已經是 `cancelled` 或其他（上表最後一列）：腳本什麼都不跑，連 iOS 的測試也不跑，也不開 issue，加了 `--force` 也一樣。`main` 最新的提交停在這種情況時（例如有人手動取消了那次執行、整個工作超過 90 分鐘，或重跑一次比較舊的執行，把它從排隊中擠掉），要在 GitHub 上重跑最新提交的那次執行，或用 `--local-android`，它才會有 `full-flow`。
+沒有結果時，iOS 通過也不寫 status；iOS 失敗就照樣寫 `failure`。下一次排程時，最新的提交如果還沒有 `full-flow`，腳本會從頭再跑。例外是那個提交在 GitHub 上的結論已經是 `cancelled` 或其他（上表最後一列）：腳本什麼都不跑，連 iOS 的測試也不跑，也不開 issue，加了 `--force` 也一樣。`main` 最新的提交停在這種情況時（例如有人手動取消了那次執行，或重跑一次比較舊的執行，把它從排隊中擠掉），要在 GitHub 上重跑最新提交的那次執行，或用 `--local-android`，它才會有 `full-flow`。
 
 取出的提交已經有 `full-flow` 時，腳本什麼都不跑；`--force` 會再跑一次，寫一筆新的 status；舊的那一筆還在，讀的時候以最新的一筆為準。
 

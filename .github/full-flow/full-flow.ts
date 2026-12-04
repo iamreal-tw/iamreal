@@ -116,9 +116,10 @@ const localAndroid: Step[] = [
   },
   {
     name: "android",
-    what: "Android：模擬器上的過卡測試（`android/test/card-proof.ts`）",
+    what: "Android：模擬器上的過卡測試（`android/test/flow.ts`）",
     cwd: "web",
-    command: [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "node", "--experimental-strip-types", "../android/test/card-proof.ts"],
+    // Without a part: all of them, one after the other.
+    command: ["node", "--experimental-strip-types", "../android/test/flow.ts"],
     after: "android-setup",
     emulator: true,
   },

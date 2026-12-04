@@ -38,17 +38,20 @@ after(async () => {
   await Promise.all([backEnd?.close(), studio?.close()]);
 });
 
+/** A route's path, with the ID of a work where it names one. */
+const pathOf = (route: { readonly path: string }): string => route.path.replace(":work", "0".repeat(32));
 /** The studio's paths, each once: every route but `/`, which the site has a page of its own at. */
-const PATHS = [...new Set(STUDIO_ROUTES.map((r) => r.path))].filter((p) => p !== "/");
+const PATHS = [...new Set(STUDIO_ROUTES.map(pathOf))].filter((p) => p !== "/");
 
 describe("the studio's paths", () => {
-  test("are /signup, /login, /login/code, /logout and /studio.css", () => {
-    assert.deepEqual(PATHS, ["/signup", "/login", "/login/code", "/logout", "/studio.css"]);
+  test("are /signup, /login, /login/code, /logout, the ones of works and /studio.css", () => {
+    const work = `/works/${"0".repeat(32)}`;
+    assert.deepEqual(PATHS, ["/signup", "/login", "/login/code", "/logout", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, "/studio.css"]);
   });
 
   test("are not there on the site", async () => {
     for (const route of STUDIO_ROUTES.filter((r) => r.path !== "/")) {
-      const res = await backEnd.fetch(`${SITE}${route.path}`, { method: route.method, headers: { "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com" }) });
+      const res = await backEnd.fetch(`${SITE}${pathOf(route)}`, { method: route.method, headers: { "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com" }) });
       assert.ok(res.status === 404 || res.status === 405, `${route.method} ${route.path}: ${res.status}`);
       assert.equal(res.headers.get("Set-Cookie"), null);
       assert.ok(!(await res.text()).includes("設計師"), `${route.method} ${route.path}`);
