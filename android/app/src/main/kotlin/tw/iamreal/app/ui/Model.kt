@@ -125,22 +125,61 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
     var typing = 0
         private set
 
-    fun append(c: Char) {
-        // What a card's PIN can be made of: printable ASCII.
-        if (length < MAX && c in '!'..'~') {
-            chars[length++] = c
+    /**
+     * The field's text was changed to [text], where a [MARK] stands for each character that is here; a character that came since the
+     * field was drawn stands for itself. What is not a mark is taken as it is, also what no card takes: without it the rest would
+     * be another PIN, and the card would count it wrong. Where it cannot be told which characters are left, the PIN is one no card takes.
+     */
+    fun edit(text: String) = change(asMarks(text))
+
+    /** [text] with marks for the dots an accessibility service read off the screen, when it set them again with something after them, or fewer of them. */
+    private fun asMarks(text: String): String {
+        val dots = text.takeWhile { it == DOT }.length
+        val read = dots > 0 && MARK !in text && (dots == length || dots < length && dots == text.length)
+        return if (read) MARK.toString().repeat(dots) + text.drop(dots) else text
+    }
+
+    private fun change(text: String) {
+        val marks = text.count { it == MARK }
+        // More marks than characters: the PIN was cleared, and the field not drawn since. As many new characters as were cleared would
+        // have to come before it is drawn, not to be told here.
+        val stale = marks > length
+        val next = CharArray(MAX)
+        var size = 0
+        fun put(c: Char) {
+            if (size < MAX) next[size++] = c
+        }
+        val head: Int
+        val tail: Int
+        if (marks == text.length) {
+            // Nothing came: deleting takes from the end.
+            head = if (stale) length else marks
+            tail = 0
+            for (i in 0 until head) put(chars[i])
+        } else {
+            head = if (stale) 0 else text.indexOfFirst { it != MARK }
+            tail = if (stale) 0 else text.length - 1 - text.indexOfLast { it != MARK }
+            for (i in 0 until head) put(chars[i])
+            // The line break at the end of a paste, and the Enter key's, are no part of a PIN.
+            val last = text.indexOfLast { it != '\n' && it != '\r' }
+            for (i in head until text.length - tail) {
+                if (i <= last && !(stale && text[i] == MARK)) put(if (text[i] == MARK) UNKNOWN else text[i])
+            }
+            for (i in length - tail until length) put(chars[i])
+        }
+        if (size != length || (0 until size).any { next[it] != chars[it] }) {
+            val kept = length > 0 && (head + tail > 0 || next[0] == chars[0])
+            next.copyInto(chars)
+            length = size
             typing++
-            if (length == 1) {
+            if (size == 0) {
+                since = null
+            } else if (!kept) {
                 since = System.currentTimeMillis()
                 onFirst()
             }
         }
-    }
-
-    fun removeLast() {
-        if (length > 0) chars[--length] = 0.toChar()
-        typing++
-        if (length == 0) since = null
+        next.fill(0.toChar())
     }
 
     fun clear() {
@@ -150,11 +189,20 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
         since = null
     }
 
-    /** The PIN as the card takes it; the caller overwrites the bytes. */
-    fun bytes(): ByteArray = ByteArray(length) { chars[it].code.toByte() }
+    /** The PIN as the card takes it, 0 for a character it does not take ([SecureChannel.pinBlock] is null then); the caller overwrites the bytes. */
+    fun bytes(): ByteArray = ByteArray(length) { chars[it].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }
 
-    private companion object {
-        const val MAX = 32
+    companion object {
+        private const val MAX = 32
+
+        /** Stands in the field's text for a character that is here: one no keyboard has, so that a dot that is typed is none. Drawn as a dot. */
+        const val MARK = '\uE000'
+
+        /** What a [MARK] is drawn as. */
+        const val DOT = '•'
+
+        /** In the place of a character that cannot be told: no card takes it. */
+        private const val UNKNOWN = '\u0000'
     }
 }
 
