@@ -17,8 +17,9 @@ import tw.iamreal.app.flow.Stop
  */
 internal class Messages(private val c: Copy) {
     /**
-     * Where a stop is shown: the sentences differ by the step. [AGAIN] is the third tap, for another list than the one the card
-     * signed: its sentences are step 5's (design/copy/card-proof.md, "app：感應兩次").
+     * Where a stop is shown: the sentences differ by the step. [READ] is before the card has signed
+     * (感應卡片, and the start); [PIN] another tap with a PIN typed again that was cancelled; [AGAIN] another tap, for another list than the
+     * one the card signed: its sentences are step 5's (design/copy/card-proof.md, "app：只感應一次").
      */
     enum class At { READ, PIN, AGAIN, DECLARE }
 
@@ -30,7 +31,7 @@ internal class Messages(private val c: Copy) {
             CardException.Reason.NO_TAP.name -> c.say("app_stops.no_tap_android")
             // The confirmation has no tap (#949).
             CardException.Reason.DROPPED.name -> when (at) {
-                At.READ -> c.say("app_stops.read_dropped_android")
+                At.READ -> if (stop.values["pin_accepted"] == "true") c.say("app_stops.dropped_pin_kept") else c.say("app_stops.read_dropped_android")
                 At.AGAIN -> c.say("app_stops.dropped")
                 else -> c.say("app_stops.dropped_pin_kept")
             }
@@ -38,11 +39,11 @@ internal class Messages(private val c: Copy) {
             // A PIN the card refused is said on the home screen ([pinRefused]).
             CardException.Reason.PIN_INCORRECT.name -> null
             CardException.Reason.LOCKED.name -> c.say("stops.card_locked")
-            // At step 2 the sentence names its button; later the tap is made again once NFC is back on.
+            // The sentence of 感應卡片 names its button; at another tap it is made again once NFC is back on.
             CardException.Reason.NFC_OFF.name -> if (at == At.READ) c.say("app_stops.nfc_off") else c.say("app_stops.nfc_off_tap")
             CardException.Reason.CHANNEL.name -> c.say("app_stops.channel")
             CardException.Reason.FIRST_GENERATION.name -> c.say("app_stops.first_generation")
-            // Cancelling a panel says nothing, but that of the third tap.
+            // Cancelling a panel says nothing, but that of another tap.
             CardException.Reason.CANCELLED.name -> if (at == At.AGAIN) c.say("app_stops.tap_cancelled") else null
             else -> null
         }
@@ -83,15 +84,18 @@ internal class Messages(private val c: Copy) {
 
     /**
      * Above the home screen after a PIN the card refused, which ended the card proof (design/copy/card-proof.md, "PIN 碼不正確之後"):
-     * that nothing was made public, the tries the card says are left, and what to do. A card this PIN locked says so; null for
-     * any other stop, a card that was locked before among them.
+     * that nothing was made public, whose card it is, the tries the card says are left, and what to do. [name]: the card's, masked
+     * ([CardProof.maskedName]); no line of it when it is empty. A card this PIN locked says so; null for any other stop, a card
+     * that was locked before among them.
      */
-    fun pinRefused(stop: Stop): List<String>? {
+    fun pinRefused(stop: Stop, name: String): List<String>? {
         if (stop.code != "card") return null
+        val whose = if (name.isEmpty()) null else c.say("app_before.whose_card", "name" to name)
         val left = stop.values["tries_left"]
         return when (stop.values["reason"]) {
-            CardException.Reason.PIN_INCORRECT.name -> listOf(
+            CardException.Reason.PIN_INCORRECT.name -> listOfNotNull(
                 c.say("read.pin_incorrect"),
+                whose,
                 c.say(
                     when (left) {
                         "2" -> "read.pin_tries_2"
@@ -101,7 +105,7 @@ internal class Messages(private val c: Copy) {
                 ),
                 c.say("app_before.pin_restart"),
             )
-            CardException.Reason.LOCKED.name -> if (left == "0") listOf(c.say("app_before.pin_locked"), c.say("app_before.pin_unlock")) else null
+            CardException.Reason.LOCKED.name -> if (left == "0") listOfNotNull(c.say("app_before.pin_locked"), whose, c.say("app_before.pin_unlock")) else null
             else -> null
         }
     }

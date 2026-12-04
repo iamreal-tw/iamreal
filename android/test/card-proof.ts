@@ -33,25 +33,25 @@
 //    (`adb reverse`): the app reaches this server and nothing else.
 // 4. Goes through the card proof the way a cardholder does (taps and typing,
 //    the screen read with uiautomator), six times with the same card, the card
-//    held to the phone twice (#949): the certificates, then, with the PIN, both
-//    signatures at one tap; the confirmation comes after it and asks for no
-//    card. Each way has its own number of steps: a first island proof (six
-//    screens, the account typed before the PIN, 放到 Threads last, then the home
-//    screen with the card), 更新島民證明 of the home screen (four) and one to
-//    change the card's face (換一張卡面); the next day, after 忘記, the card on a
-//    phone that keeps none (another account typed: the three choices, 更新島民證明
-//    there and a third tap for the list the card had not signed), another
-//    account (改成別的帳號 of the settings, six) and its withdrawal (停用 @bob of
-//    the settings, three, then the introduction with what was done above it).
-//    Between them, without a record: 更新島民證明 at the day's limit, with a card
-//    that has no account (a third tap, then 取消), one whose third tap has the
-//    PIN typed again, and 取得我的島民證明 typed with the account the card has,
-//    after 換一張卡片; the back end's clock and the emulator's are
-//    moved a day on. Every sentence it expects on a screen is read from
-//    design/copy/card-proof.json. Twice a card with another certificate is
-//    held to the phone at a tap that would hand over the PIN (the second, the
-//    third): it gets none. A card the secure channel cannot be made with is
-//    held there: no PIN goes, the PIN typed is dropped, and the tap is not
+//    held to the phone once (#1004): the PIN is typed first, then the card's
+//    certificate is checked and it signs both at one tap; the confirmation
+//    comes after it and asks for no card. Each way has its own number of
+//    steps: a first island proof (six screens, the account typed before the
+//    PIN, 放到 Threads last, then the home screen with the card), 更新島民證明
+//    of the home screen (four) and one to change the card's face (換一張卡面);
+//    the next day, after 忘記, the card on a phone that keeps none (another
+//    account typed: the three choices, 更新島民證明 there and another tap for
+//    the list the card had not signed), another account (改成別的帳號 of the
+//    settings, six) and its withdrawal (停用 @bob of the settings, three, then
+//    the introduction with what was done above it). Between them, without a
+//    record: 更新島民證明 at the day's limit, with a card that has no account
+//    (another tap, then 取消), one whose other tap has the PIN typed again,
+//    and 取得我的島民證明 typed with the account the card has; the back end's
+//    clock and the emulator's are moved a day on. Every sentence it expects on
+//    a screen is read from design/copy/card-proof.json. A card with another
+//    certificate is held to the phone once a card has taken the PIN, and at
+//    another tap: it gets none. A card the secure channel cannot be made with
+//    is held there: no PIN goes, the PIN typed is dropped, and the tap is not
 //    offered again. At the end the app's storage holds nothing of a card proof
 //    but the card proof device ID.
 // 5. The reminder (issues #297, #742): the first time back on the home
@@ -65,22 +65,24 @@
 //    asked about. Every sentence is read from design/copy/app.json and
 //    card-proof.json.
 //
-// 6. What interrupts a card proof (issues #171, #949), before any record is
-//    made: a card that leaves at each tap, a PIN the card refuses (once ends
-//    the card proof: the home screen says what the card said is left, 2, 1,
-//    no number, or that this PIN locked it), a card that was locked before,
-//    the PIN on its way when the card leaves (never sent again by itself),
-//    NFC turned off after step 2, the app in the background and back, the 5
-//    minutes (of the confirmation not pressed, and of a PIN left in its
-//    field; the emulator's clock is moved), the app ended by the system. Then
-//    the minimum app version (the sentence above the home screen before its
-//    start date, the screen in place of the home screen from it on, a field
-//    that cannot be read, a config that does not come) and a phone without NFC.
+// 6. What interrupts a card proof (issues #171, #949, #1004), before any
+//    record is made: a card that leaves at each part of the tap, a PIN the card
+//    refuses (once ends the card proof: the home screen says whose card it is,
+//    its name masked, and what the card said is left, 2, 1, no number, or that
+//    this PIN locked it), a card that was locked before, the PIN on its way
+//    when the card leaves (never sent again by itself), NFC turned off, the
+//    app left with a PIN on the phone (the PIN is typed again), in the
+//    background with the card's signatures, the 5 minutes of the confirmation
+//    not pressed (the emulator's clock is moved), the app ended by the system.
+//    Then the minimum app version (the sentence above the home screen before
+//    its start date, the screen in place of the home screen from it on, a
+//    field that cannot be read, a config that does not come), NFC turned off
+//    as the PIN is to be typed, and a phone without NFC.
 // 7. The maintainer stops taking card proofs, and takes them again (#394, #402;
 //    app-backend.ts's PUT /__app-test/paused), before the first declaration:
 //    the app opened while stopped (the home screen's sentence in place of its button);
-//    stopped after the card was read, so that challenges answers paused before
-//    the second tap (no card asked for), then records does after the
+//    stopped after the PIN was typed, so that challenges answers paused before
+//    the tap (no card asked for), then records does after the
 //    confirmation (stops.paused, and only 回到開頭); taken again, the first
 //    declaration goes through.
 // 8. Too many people (ADR-0026, #419), in the card proof again: the server
@@ -89,8 +91,8 @@
 //    has no mark turned away: the home screen goes on as it was. The start
 //    (config?start) turned away, busy then rate limited: the home screen stays and
 //    says so above its button, and the app does not wait for a card. The config
-//    the reading asks again, without the mark, turned away: the card is
-//    read all the same. Then the challenge (before the second tap), the card's
+//    the start asks again, without the mark, turned away: the card proof goes
+//    on all the same. Then the challenge (before the tap), the card's
 //    state (after it) and the submission (after the confirmation) turned away:
 //    the same request is sent again, and the card is
 //    held to the phone no more than in any card proof.
@@ -132,6 +134,8 @@ const DEV_BUILD = "2000000";
 const DEVICE_PORT = 18169;
 const SITE = `127.0.0.1:${DEVICE_PORT}`;
 const NAME = "測試用戶";
+/** The name as the app writes it, only after a PIN the card refused. */
+const NAME_MASKED = "測○○戶";
 const C = JSON.parse(readFileSync(join(repo, "design", "copy", "card-proof.json"), "utf8")) as Record<string, Record<string, string>>;
 const say = (key: string, values: Record<string, string | number> = {}): string => {
   const [group, item] = key.split(".") as [string, string];
@@ -264,6 +268,8 @@ let challengesAsked = 0;
 let dropNextChallenge = false;
 /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
 let phoneHasNfc = true;
+/** Whether its NFC is turned on (GET /__test/phone). */
+let phoneNfcOn = true;
 /**
  * What the app gets as the config's `min_app` in place of the back end's: a value, or "unanswered" for a config that does not
  * come. Undefined: the back end's own.
@@ -436,7 +442,7 @@ const front = createServer(async (req, res) => {
   try {
     const path = (req.url ?? "/").split("?")[0]!;
     if (path === "/__test/issuers") return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(backend.issuers));
-    if (path === "/__test/phone") return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ nfc: phoneHasNfc }));
+    if (path === "/__test/phone") return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ nfc: phoneHasNfc, nfc_on: phoneNfcOn }));
     if (path === "/api/v1/config" && minApp === "unanswered") return void req.socket.destroy();
     if (path === "/api/v1/challenges" && req.method === "POST") {
       challengesAsked++;
@@ -780,7 +786,7 @@ function shows(screen: string[], where: string, sentences: string[]): void {
  */
 const step = (n: number, steps = 6): string => say("common.step", { step: n, steps });
 /** What the screens of a first island proof say above, by those sections: until the confirmation, whatever becomes of it. */
-const [READ, BEFORE, PIN_STEP, CONFIRM] = [step(1), step(2), step(3), step(4)];
+const [BEFORE, PIN_STEP, READ, CONFIRM] = [step(1), step(2), step(3), step(4)];
 /** The accounts as the card has them, shown to an update: its third step, and the way goes on as a first island proof's. */
 const UPDATE_ACCOUNTS = step(3);
 /** A screen out of the count says no step at all. */
@@ -813,41 +819,37 @@ const startFromHome = (): void => emulator.tap(find(atHomeButton, "the home scre
 const HOME_TITLE = `${app("home.title_1")}\n${app("home.title_2")}`;
 /** Where the home screen's first part is, its headline or its card: what stands above it is above everything of it. */
 const homeTop = (nodes: Node[]): number => nodes.find((n) => n.id === "home-title" || n.id === "home-card")?.top ?? Number.NaN;
-const READ_ITEMS = [say("read.server"), say("read.certificate"), say("read.check"), say("read.crl")];
+const READ_ITEMS = [say("read.certificate"), say("read.check"), say("read.crl"), say("app_read.state_single", { platform: "Threads" })];
 /** The confirmation in progress: the proof and the submission; the card signed before it (design/copy/card-proof.md, "確認和進行中"). */
 const PROGRESS_ITEMS = [say("app_progress.compute", { seconds: 10 }), say("progress.submit")];
 
-/** The panel of a tap, while the card is read or signs: what it says in turn (design/copy/card-proof.md, "app：感應的面板"). */
-async function tapWithPanel(o: { signs: boolean; store?: string }): Promise<void> {
+/** The panel of a tap, while the card is read and signs: what it says in turn (design/copy/card-proof.md, "app：感應的面板"). */
+async function tapWithPanel(store: string): Promise<void> {
   await waitText(say("app_panel.android_wait_title"), "the panel");
   shot("panel-waiting");
-  if (o.store !== undefined) await storeShot(o.store, false);
+  await storeShot(store, false);
   shows(textsOf(visible()), "the panel, waiting for the card,", [say("app_panel.android_wait_title"), say("app_panel.android_wait"), say("common.cancel")]);
   await hold(await card(6_000));
   await waitText(say("app_panel.reading"), "the panel while the card is read", 20_000);
   shows(textsOf(visible()), "the panel, reading,", [say("app_panel.android_busy_title"), say("app_panel.reading")]);
-  if (o.signs) {
-    await waitText(say("app_panel.signing"), "the panel while the card signs", 20_000);
-    shows(textsOf(visible()), "the panel, signing,", [say("app_panel.android_busy_title"), say("app_panel.signing")]);
-  }
-  const done = o.signs ? say("app_panel.signed") : say("app_panel.read");
-  await waitText(done, "the panel when the card is done", 20_000);
+  await waitText(say("app_panel.signing"), "the panel while the card signs", 20_000);
+  shows(textsOf(visible()), "the panel, signing,", [say("app_panel.android_busy_title"), say("app_panel.signing")]);
+  await waitText(say("app_panel.signed"), "the panel when the card is done", 20_000);
   shot("panel-done");
-  shows(textsOf(visible()), "the panel, done,", [say("app_panel.android_done_title"), done]);
+  shows(textsOf(visible()), "the panel, done,", [say("app_panel.android_done_title"), say("app_panel.signed")]);
 }
 
 /** A tap without reading the panel: the card is held to the phone as soon as the app waits for it. */
 const tap = async (): Promise<void> => hold(await card());
 
-/**
- * A first island proof, from its step 2 on the screen to the PIN's step: the first tap, 下一步, `account` typed before the PIN
- * (design/copy/card-proof.md, "你的帳號（輸入 PIN 之前）"), 下一步.
- */
-async function readToPin(account = "alice"): Promise<void> {
-  press(say("app_read.tap_card"));
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
-  press(say("common.next"));
+/** The button 感應卡片 of the screen 感應卡片, whose title has the same words: by its name. */
+const tapButton = (n: Node): boolean => n.id === "tap-card";
+const pressTapCard = (): void => emulator.tap(field("tap-card"));
+/** 感應卡片 as it is before its button is pressed. */
+const atTapCard = async (what: string, ms = 20_000): Promise<Node> => waitNode(tapButton, what, ms);
+
+/** Types an account into the first screen of a first island proof, or of another account, and 下一步: the PIN's step. */
+async function accountToPin(account = "alice"): Promise<void> {
   await waitText(BEFORE, "the account before the PIN");
   emulator.tap(field("account-threads"));
   emulator.type(account);
@@ -856,11 +858,18 @@ async function readToPin(account = "alice"): Promise<void> {
   await waitText(PIN_STEP, "the PIN's step");
 }
 
-/** The PIN typed and the second tap made, with the card that was read: the card signs both. */
-async function pinAndTap(): Promise<void> {
+/** Types a PIN on the PIN's step, and 下一步: 感應卡片, which waits for its button. */
+async function pinToTap(pin = PIN): Promise<void> {
   emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
+  emulator.type(pin);
+  press(say("common.next"));
+  await atTapCard("感應卡片, after the PIN");
+}
+
+/** The PIN typed and the tap made: the card signs both. */
+async function pinAndTap(): Promise<void> {
+  await pinToTap();
+  pressTapCard();
   await tap();
 }
 
@@ -874,11 +883,11 @@ interface Proof {
   /** Reads every screen against the copy (the first card proof); the others read what differs. */
   thorough: boolean;
   /**
-   * What is done about the accounts (design/copy/card-proof.md, "app：感應兩次"), and what the accounts as the card has them
+   * What is done about the accounts (design/copy/card-proof.md, "app：只感應一次"), and what the accounts as the card has them
    * say when they are shown (`shows`, `absent`):
    * fill: a first island proof, the account typed before the PIN; the card has none, so the confirmation is next.
    * refresh: a first island proof on a phone that keeps none, `typed` before the PIN, and the card has another account: the
-   *   three choices, 更新島民證明 there, and a third tap for the list the card has not signed.
+   *   three choices, 更新島民證明 there, and another tap for the list the card has not signed.
    * switch (from the settings): the other account typed before the PIN; the confirmation is next (`after`: what the accounts
    *   say of the change when 上一步 of the confirmation shows them).
    * withdraw (from the settings), skipped (an update, a face chosen without the card): nothing typed; the confirmation is next.
@@ -916,7 +925,8 @@ async function cardProof(p: Proof): Promise<string> {
   toAsk = p.after === "faces" ? { proof: p.name, lines: p.newImage ? [CARD_PAGE, CARD_IMAGE] : [CARD_PAGE] } : undefined;
   /** What is typed before the PIN: the account of a first island proof, or the other account; null where none is typed. */
   const typedFirst = p.accounts.act.do === "fill" || p.accounts.act.do === "switch" ? p.accounts.act.type : p.accounts.act.do === "refresh" ? p.accounts.act.typed : null;
-  const [read, before, pin] = [step(1, p.steps.before), step(2, p.steps.before), step(typedFirst === null ? 2 : 3, p.steps.before)];
+  const before = step(1, p.steps.before);
+  const [pin, read] = typedFirst === null ? [step(1, p.steps.before), step(2, p.steps.before)] : [step(2, p.steps.before), step(3, p.steps.before)];
   /** The confirmation's number: the fourth where an account was typed before the PIN, otherwise the third. */
   let confirmAt = typedFirst === null ? 3 : 4;
   let steps = p.steps.from;
@@ -956,83 +966,15 @@ async function cardProof(p: Proof): Promise<string> {
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     find((n) => atHomeButton(n) || n.text === say("before.find_office"), "the app again, still at the home screen");
   }
-  if (p.turnedAway) await turnedAwayAtStart();
+  // The challenge the start asks for (#553) turned away: that is no stop, and the tap asks for its own first.
+  if (p.turnedAway) {
+    await turnedAwayAtStart();
+    away("POST /api/v1/challenges", 429, "rate_limited");
+  }
+  const [challengesAtStart, tapsAtStart] = [asked.get("POST /api/v1/challenges") ?? 0, taps];
   await (p.start ?? startFromHome)();
 
-  // Step 2
-  await waitText(read, "step 2");
-  if (p.thorough) {
-    // The demonstration of where the card goes (design/copy/card-proof.md, "示範"): one element to a screen reader; it plays by itself
-    // when the step comes up, three rounds, and 停止播放 goes straight to its rest: the card in place.
-    {
-      const picture = find((n) => n.id === "sense-demo", "the demonstration of step 2");
-      check(picture.description === say("app_demo.sense_android"), `step 2's demonstration reads as its one sentence of the copy ("${picture.description.slice(0, 20)}…")`);
-      const [stop, replay] = [say("app_demo.stop"), say("app_demo.replay")];
-      const says = (label: string): boolean => textsOf(visible()).includes(label);
-      check(says(stop) && !says(replay), "step 2: the demonstration plays by itself, and its button says 停止播放");
-      press(stop);
-      await waitText(replay, "step 2's demonstration stopped", 10_000);
-      check(says(replay) && !says(stop), "step 2: 停止播放 stops the demonstration, and its button says 再看一次");
-      // Pressing the picture itself does what its words in the corner say.
-      emulator.tap(find((n) => n.id === "sense-demo", "the demonstration of step 2"));
-      await waitText(stop, "step 2's demonstration played again by pressing it", 10_000);
-      emulator.tap(find((n) => n.id === "sense-demo", "the demonstration of step 2"));
-      await waitText(replay, "step 2's demonstration stopped by pressing it", 10_000);
-      check(true, "step 2: pressing the demonstration plays it again, and stops it");
-      if (RECORD_SENSE !== undefined) {
-        emulator.adb("emu", "screenrecord", "start", "--fps", "60", "--bit-rate", "12M", "--time-limit", "40", RECORD_SENSE);
-        await sleep(1_000);
-        press(replay);
-        await sleep(28_000);
-        emulator.adb("emu", "screenrecord", "stop");
-        await waitText(replay, "step 2's demonstration at rest after its three rounds", 10_000);
-        check(true, `step 2: the demonstration came to rest by itself after its rounds, recorded as ${RECORD_SENSE}`);
-      }
-      toTop();
-    }
-    shot("step-2");
-    await designShot("card-proof-app-2-read-android-phone.png");
-    {
-      // Before the card is read: 感應卡片 on the first screen, right under the demonstration, beside 上一步; no list.
-      toTop();
-      const now = visible();
-      const tapCard = now.find((n) => n.text === say("app_read.tap_card"));
-      const back = now.find((n) => n.text === say("common.back"));
-      const picture = now.find((n) => n.id === "sense-demo");
-      if (check(tapCard !== undefined && back !== undefined && picture !== undefined && tapCard.bottom < emulator.size().height, "step 2: 感應卡片 is on the first screen, without scrolling")) {
-        check(picture!.bottom < tapCard!.top, "step 2: 感應卡片 is under the demonstration");
-        check(Math.abs(tapCard!.y - back!.y) < 40 && back!.x < tapCard!.x, `step 2: 上一步 and 感應卡片 are side by side, 上一步 on the left (${back!.x},${back!.y} and ${tapCard!.x},${tapCard!.y})`);
-        toTop();
-      }
-    }
-    const s = wholeScreen();
-    shows(s, "step 2", [say("read.title"), say("app_read.how_android"), say("app_demo.replay"), say("common.back"), say("app_read.tap_card")]);
-    // The list comes once 感應卡片 is pressed (#738). Its item read.certificate is also the step's title: on the screen once.
-    const items = READ_ITEMS.filter((x) => x !== say("read.title"));
-    check(!items.some((x) => s.includes(x)), "step 2: before 感應卡片 is pressed, none of the list's items");
-    check(s.filter((t) => t === say("read.title")).length === 1, "step 2: before 感應卡片 is pressed, 讀取卡片 only as the title");
-    check(![say("read.component"), say("read.reader")].some((x) => s.includes(x)), "step 2's list has no item of MOICA's component or a card reader");
-    // Where on its back differs from one Android phone to another: nothing here says the middle, or not to move the card.
-    check(!s.some((t) => t.includes(say("app_read.spot_iphone")) || t === say("app_read.how", { spot: say("app_read.spot_iphone") })), "step 2 does not say where on the phone's back, nor the iPhone's sentence that says not to move the card");
-  }
-  // The challenge the reading asks for, before the CRL's index (#553), turned away: that is no stop, and the second tap asks for its own first.
-  const challengesAtReading = asked.get("POST /api/v1/challenges") ?? 0;
-  if (p.turnedAway) away("POST /api/v1/challenges", 429, "rate_limited");
-  press(say("app_read.tap_card"));
-  if (p.thorough) await tapWithPanel({ signs: false, store: "phone-1-read.png" });
-  else await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
-  if (p.turnedAway) check((asked.get("POST /api/v1/challenges") ?? 0) - challengesAtReading === 1 && (turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "step 2: the reading asked for a challenge, and was turned away");
-  {
-    if (p.thorough) shot("step-2-read");
-    const s = wholeScreen();
-    check(s.filter((t) => t === say("common.done")).length >= 1 && !s.includes(say("common.halted")) && !s.includes(say("common.working")), "step 2: the card was read, its certificate checked, the CRL the Worker mirrored downloaded and checked");
-    shows(s, "step 2, done,", [say("app_read.lift"), ...READ_ITEMS, say("common.next")]);
-    check(!s.includes(say("app_read.tap_card")), "step 2, done: 感應卡片 gave way to 下一步");
-  }
-  press(say("common.next"));
-
-  // The account before the PIN (design/copy/card-proof.md, "你的帳號（輸入 PIN 之前）"): a first island proof, and another account.
+  // The account before the PIN (design/copy/card-proof.md, "你的帳號（輸入 PIN 之前）"): a first island proof, and another account. The first screen.
   const act = p.accounts.act;
   /** Types an account into the Threads field, which is empty. */
   const typeAccount = (account: string): void => {
@@ -1047,7 +989,8 @@ async function cardProof(p: Proof): Promise<string> {
     shot(`before-${p.name}`);
     const s = wholeScreen();
     const note = say("accounts.preview_note_single", { platform: THREADS });
-    shows(s, "the account before the PIN", [say("accounts.title_single", { platform: THREADS }), THREADS, "@", say("app_accounts.preview"), note, say("common.next"), say("common.back"), say("common.cancel")]);
+    shows(s, "the account before the PIN", [say("accounts.title_single", { platform: THREADS }), THREADS, "@", say("app_accounts.preview"), note, say("common.next"), say("common.cancel")]);
+    check(!s.includes(say("common.back")), "the account before the PIN, the first screen: no 上一步");
     // The card's state is not known yet: nothing of what the card has now, nor of how many changes are left.
     for (const a of [say("accounts.none_yet"), say("accounts.nothing_now"), say("accounts.declared_now"), say("accounts.refresh"), say("accounts.withdraw", { account: `@${p.current}` }), say("accounts.title"), say("accounts.edit_list"), say("accounts.preview"), ...(p.current === "" ? [] : [`@${p.current}`])]) {
       check(!s.includes(a), `the account before the PIN does not say "${a.slice(0, 40)}"`);
@@ -1069,16 +1012,18 @@ async function cardProof(p: Proof): Promise<string> {
     press(say("common.next"));
   }
 
-  // The PIN
+  // The PIN, before any card was read
   await waitText(pin, "the PIN's step");
+  check((asked.get("POST /api/v1/challenges") ?? 0) - challengesAtStart === 1 && (turnAway.get("POST /api/v1/challenges") ?? []).length === 0, `the start asked for a challenge before a PIN is typed${p.turnedAway ? ", and was turned away" : ""}`);
   {
-    if (p.thorough) shot("step-3");
+    if (p.thorough) shot("step-pin");
     const s = wholeScreen();
-    // The way to another card before a PIN is sent: under the name.
-    shows(s, "the PIN's step", [NAME, say("pin.name_note"), say("app_pin.other_card"), say("app_pin.change_card"), say("app_pin.purpose")]);
+    shows(s, "the PIN's step", [say("pin.title"), say("pin.label"), say("app_pin.purpose"), say("app_pin.stays"), say("common.next")]);
+    check(s.includes(say("common.back")) === (typedFirst !== null) && s.includes(say("common.cancel")) === (typedFirst === null), `the PIN's step: ${typedFirst === null ? "the first screen, 取消 and no 上一步" : "上一步, to the account"}`);
+    // No card was read, and no name is on any screen of a card proof that goes well (#1004).
+    check(!s.some((t) => t.includes(NAME) || t.includes(NAME_MASKED)) && !s.includes(say("app_read.tap_card")) && taps === tapsAtStart && waitingTaps.length === 0, "the PIN's step: no name of a card, no 感應卡片, no card asked for yet");
     check(!s.includes(say("pin.purpose_single", { platform: THREADS })) && !s.includes(say("pin.purpose")), "the PIN's step does not say the tap only looks the card's account up: the card signs both at it");
     if (p.thorough) {
-      shows(s, "the PIN's step", [say("pin.title"), say("pin.card_read"), say("pin.label"), say("app_pin.stays"), say("common.back"), say("app_read.tap_card")]);
       check(!s.includes(say("pin.stays")) && !s.includes(say("pin.pin_characters")), "the PIN's step says 這支手機, and nothing about characters a PIN may not have");
       // Who can look the card's accounts up with the card and the PIN is in the FAQ (ADR-0004).
       check(!s.some((t) => t.includes(say("pin.label")) && t !== say("pin.label") && t !== say("pin.title") && t !== say("app_pin.purpose") && t !== say("app_pin.stays")), "the PIN's step has the two points and no third");
@@ -1088,16 +1033,16 @@ async function cardProof(p: Proof): Promise<string> {
       check(field("account-threads").text === typedFirst, `the PIN's step: 上一步 goes back to the account, "${typedFirst}" still in the field`);
       press(say("common.next"));
       await waitText(pin, "the PIN's step again");
-      // Without a PIN, no panel.
-      press(say("app_read.tap_card"));
+      // Without a PIN, not on to the card.
+      press(say("common.next"));
       await waitText(say("app_pin.need_pin"), "the sentence for an empty PIN", 10_000);
-      check(waitingTaps.length === 0 && !textsOf(visible()).includes(say("app_panel.android_wait_title")), "the PIN's step: with no PIN typed, no panel and no tap");
-      // A PIN no card takes: not sent, no panel, and gone (the right PIN typed next into an empty field signs below).
+      check(textsOf(visible()).includes(say("pin.title")), "the PIN's step: with no PIN typed, 下一步 stays");
+      // A PIN no card takes: not sent, and gone (the right PIN typed next into an empty field signs below).
       emulator.tap(field("pin"));
       emulator.type("12345");
-      press(say("app_read.tap_card"));
+      press(say("common.next"));
       await waitText(say("app_pin.pin_format"), "the sentence for a PIN no card takes", 10_000);
-      check(waitingTaps.length === 0 && !textsOf(visible()).includes(say("app_panel.android_wait_title")), "the PIN's step: a PIN of 5 characters brings no panel and no tap");
+      check(textsOf(visible()).includes(say("pin.title")) && field("pin").text === "", "the PIN's step: with a PIN of 5 characters, 下一步 stays, and the field is empty");
     }
   }
   emulator.tap(field("pin"));
@@ -1112,27 +1057,100 @@ async function cardProof(p: Proof): Promise<string> {
     check(!s.some((t) => t.includes(PIN)), "the PIN's step: the PIN typed is not on the screen");
     check(!s.includes(say("app_pin.need_pin")) && !s.includes(say("app_pin.pin_format")), "the PIN's step: with a PIN typed, no 請輸入 PIN 碼。 and no sentence of the PIN's form");
   }
+  press(say("common.next"));
+
+  // 感應卡片
+  await waitText(read, "感應卡片");
+  if (p.thorough) {
+    // The demonstration of where the card goes (design/copy/card-proof.md, "示範"): one element to a screen reader; it plays by itself
+    // when the step comes up, three rounds, and 停止播放 goes straight to its rest: the card in place.
+    {
+      const picture = find((n) => n.id === "sense-demo", "the demonstration of 感應卡片");
+      check(picture.description === say("app_demo.sense_android"), `the demonstration of 感應卡片 reads as its one sentence of the copy ("${picture.description.slice(0, 20)}…")`);
+      const [stop, replay] = [say("app_demo.stop"), say("app_demo.replay")];
+      const says = (label: string): boolean => textsOf(visible()).includes(label);
+      check(says(stop) && !says(replay), "感應卡片: the demonstration plays by itself, and its button says 停止播放");
+      press(stop);
+      await waitText(replay, "the demonstration of 感應卡片 stopped", 10_000);
+      check(says(replay) && !says(stop), "感應卡片: 停止播放 stops the demonstration, and its button says 再看一次");
+      // Pressing the picture itself does what its words in the corner say.
+      emulator.tap(find((n) => n.id === "sense-demo", "the demonstration of 感應卡片"));
+      await waitText(stop, "the demonstration of 感應卡片 played again by pressing it", 10_000);
+      emulator.tap(find((n) => n.id === "sense-demo", "the demonstration of 感應卡片"));
+      await waitText(replay, "the demonstration of 感應卡片 stopped by pressing it", 10_000);
+      check(true, "感應卡片: pressing the demonstration plays it again, and stops it");
+      if (RECORD_SENSE !== undefined) {
+        emulator.adb("emu", "screenrecord", "start", "--fps", "60", "--bit-rate", "12M", "--time-limit", "40", RECORD_SENSE);
+        await sleep(1_000);
+        press(replay);
+        await sleep(28_000);
+        emulator.adb("emu", "screenrecord", "stop");
+        await waitText(replay, "the demonstration of 感應卡片 at rest after its three rounds", 10_000);
+        check(true, `感應卡片: the demonstration came to rest by itself after its rounds, recorded as ${RECORD_SENSE}`);
+      }
+      toTop();
+    }
+    shot("step-tap");
+    await designShot("card-proof-app-2-read-android-phone.png");
+    {
+      // Before the card is read: 感應卡片 on the first screen, right under the demonstration, beside 上一步; no list.
+      toTop();
+      const now = visible();
+      const tapCard = now.find(tapButton);
+      const back = now.find((n) => n.text === say("common.back"));
+      const picture = now.find((n) => n.id === "sense-demo");
+      if (check(tapCard !== undefined && back !== undefined && picture !== undefined && tapCard.bottom < emulator.size().height, "感應卡片: 感應卡片 is on the first screen, without scrolling")) {
+        check(picture!.bottom < tapCard!.top, "感應卡片: 感應卡片 is under the demonstration");
+        check(Math.abs(tapCard!.y - back!.y) < 40 && back!.x < tapCard!.x, `感應卡片: 上一步 and 感應卡片 are side by side, 上一步 on the left (${back!.x},${back!.y} and ${tapCard!.x},${tapCard!.y})`);
+        toTop();
+      }
+    }
+    const s = wholeScreen();
+    shows(s, "感應卡片", [say("app_read.title"), say("app_read.how_android"), say("app_demo.replay"), say("common.back")]);
+    // The list comes once 感應卡片 is pressed (#738).
+    check(!READ_ITEMS.some((x) => s.includes(x)), "感應卡片: before its button is pressed, none of the list's items");
+    check(![say("read.component"), say("read.reader"), say("read.server")].some((x) => s.includes(x)), "感應卡片 has no item of MOICA's component, of a card reader or of the connection");
+    // Where on its back differs from one Android phone to another: nothing here says the middle, or not to move the card.
+    check(!s.some((t) => t.includes(say("app_read.spot_iphone")) || t === say("app_read.how", { spot: say("app_read.spot_iphone") })), "感應卡片 does not say where on the phone's back, nor the iPhone's sentence that says not to move the card");
+    // 上一步: the PIN in its field, where it can be corrected.
+    press(say("common.back"));
+    await waitText(pin, "the PIN's step, from 感應卡片", 10_000);
+    check(field("pin").text.length === PIN.length && !wholeScreen().some((t) => t.includes(PIN)), "感應卡片: 上一步 goes back to the PIN's step, the PIN still in its field, as dots");
+    press(say("common.next"));
+    await atTapCard("感應卡片 again");
+  }
   if (p.turnedAway) {
-    // The challenge is in hand before the panel opens: the reading's was turned away, and so is the one asked for now. Nothing
-    // was signed, the PIN was not handed to a card and stays in its field; the button again asks for a challenge, then the tap.
+    // The challenge is in hand before the panel opens: the start's was turned away, and so is the one asked for now. Nothing
+    // was signed, the PIN was not handed to a card and is kept; the button again asks for a challenge, then the tap.
     const handed = pinsHanded;
     away("POST /api/v1/challenges", 429, "rate_limited");
-    press(say("app_read.tap_card"));
-    await waitText(say("stops.too_many"), "the PIN's step: the challenge turned away", 60_000);
+    pressTapCard();
+    await waitText(say("stops.too_many"), "感應卡片: the challenge turned away", 60_000);
     await sleep(1_000);
     const s = wholeScreen();
-    shows(s, "the PIN's step, the challenge turned away,", [pin, say("stops.too_many"), say("app_read.tap_card"), say("common.back")]);
-    check(!s.includes(say("stops.report")) && !s.includes(say("progress.retry")) && !s.includes(say("app_read.tap_again")), "the PIN's step, the challenge turned away: no 回報問題, and the button is still 感應卡片");
-    check(waitingTaps.length === 0 && pinsHanded === handed && (turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "the PIN's step, the challenge turned away: the app waits for no card, and no PIN was handed over");
-    check(field("pin").text !== "", "the PIN's step, the challenge turned away: the PIN is still in its field");
+    shows(s, "感應卡片, the challenge turned away,", [read, say("stops.too_many"), say("common.back")]);
+    check(!s.includes(say("stops.report")) && !s.includes(say("progress.retry")) && !s.includes(say("app_read.tap_again")) && !READ_ITEMS.some((x) => s.includes(x)), "感應卡片, the challenge turned away: no 回報問題, no list, and the button is still 感應卡片");
+    check(waitingTaps.length === 0 && pinsHanded === handed && (turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "感應卡片, the challenge turned away: the app waits for no card, and no PIN was handed over");
     away("POST /api/v1/card-state", 503, "busy");
   }
-  // Tap 2: the card signs the scope string and the declaration code of the list decided before it.
-  const [statesBefore, recordsBefore] = [asked.get("POST /api/v1/card-state") ?? 0, asked.get("POST /api/v1/records") ?? 0];
-  press(say("app_read.tap_card"));
-  if (p.thorough) await tapWithPanel({ signs: true });
-  else await tap();
-  if (p.turnedAway) await turnedAwayAtCardState(pin, say("confirm.title"));
+  // The tap: the card's certificate is checked, then it signs the scope string and the declaration code of the list decided before it.
+  const [statesBefore, recordsBefore, handedBefore] = [asked.get("POST /api/v1/card-state") ?? 0, asked.get("POST /api/v1/records") ?? 0, pinsHanded];
+  // The card's state held back in the first card proof: 感應卡片 as it is while that is asked for.
+  const answerState = p.thorough ? holdAnswer("POST /api/v1/card-state") : undefined;
+  pressTapCard();
+  if (p.thorough) {
+    await tapWithPanel("phone-1-read.png");
+    await waitText(say("app_read.lift"), "感應卡片, the card signed: 可以把卡片拿開了。", 60_000);
+    check(await waitUntil(() => (asked.get("POST /api/v1/card-state") ?? 0) === statesBefore + 1, 120_000), "感應卡片: the card's state is asked for once the CRL the Worker mirrored was downloaded and checked");
+    await waitUntil(() => !textsOf(visible()).includes(say("app_panel.signed")));
+    shot("step-tap-signed");
+    const s = wholeScreen();
+    shows(s, "感應卡片, the card signed,", [read, say("app_read.lift"), ...READ_ITEMS, say("common.working")]);
+    check(s.includes(say("common.done")) && !s.includes(say("common.halted")) && !s.includes(say("common.next")), "感應卡片, the card signed: items done, none stopped, and no 下一步: it goes on by itself");
+    answerState!();
+  } else await tap();
+  if (p.turnedAway) await turnedAwayAtCardState(read, say("confirm.title"));
+  check(pinsHanded === handedBefore + 1, "the PIN was handed to the card once");
 
   // The accounts as the card has them, when what the list the card signed does is not what was pressed.
   if (act.do === "refresh") {
@@ -1140,7 +1158,7 @@ async function cardProof(p: Proof): Promise<string> {
     shot(`step-4-${p.name}`);
     const account = `@${p.current}`;
     const s = wholeScreen();
-    // Still step 2 of the six: the account typed before the PIN was this step.
+    // Still step 1 of the six: the account typed before the PIN was this step.
     shows(s, "the accounts as the card has them", [before, say("accounts.title_single", { platform: THREADS }), ...p.accounts.shows, say("accounts.declared_now"), account, say("accounts.refresh"), say("accounts.refresh_note"), say("accounts.switch"), say("accounts.withdraw", { account }), say("common.cancel")]);
     for (const a of [...p.accounts.absent, say("accounts.title"), say("accounts.edit_list"), say("accounts.switches_limited"), say("accounts.preview"), say("common.next"), say("app_accounts.preview"), say("common.back")]) check(!s.includes(a), `the accounts as the card has them do not say "${a.slice(0, 40)}"`);
     check(field("current-threads").text === account, `the accounts: the card has ${account}, not the @${act.typed} typed before the PIN`);
@@ -1149,11 +1167,11 @@ async function cardProof(p: Proof): Promise<string> {
     check((asked.get("POST /api/v1/records") ?? 0) === recordsBefore, "the accounts as the card has them: nothing was sent");
     const handed = pinsHanded;
     press(say("accounts.refresh"));
-    // The third tap, with the PIN kept since the second: the panel at once, nothing typed.
+    // Another tap, with the PIN kept since the first: the panel at once, nothing typed.
     await waitText(say("app_panel.android_wait_title"), "the panel of the third tap", 20_000);
     if (p.otherCardAtLastTap) {
       // What stops the third tap says step 5's sentences, where the PIN is, with 再感應一次 and 取消 (design/copy/card-proof.md,
-      // "app：感應兩次"). 取消 on its panel first.
+      // "5. 確認", app). 取消 on its panel first.
       press(say("common.cancel"));
       await waitText(say("app_stops.tap_cancelled"), "the third tap: the sentence for a panel given up", 20_000);
       for (let i = 0; i < 50 && waitingTaps.length > 0; i++) await sleep(100);
@@ -1161,7 +1179,6 @@ async function cardProof(p: Proof): Promise<string> {
         const now = wholeScreen();
         shows(now, "the third tap, its panel given up,", [pin, say("app_stops.tap_cancelled"), say("app_read.tap_again"), say("common.cancel")]);
         check(!now.includes(say("app_read.tap_card")) && !now.includes(say("common.back")) && pinsHanded === handed, "the third tap, its panel given up: no PIN handed over, and the buttons are 再感應一次 and 取消");
-        check(!now.includes(say("app_pin.other_card")) && !now.includes(say("app_pin.change_card")), "the third tap: no 換一張卡片, the card is the one that signed");
       }
       press(say("app_read.tap_again"));
       await waitText(say("app_panel.android_wait_title"), "the panel of the third tap again", 20_000);
@@ -1178,7 +1195,7 @@ async function cardProof(p: Proof): Promise<string> {
       press(say("app_read.tap_again"));
       await hold(leaving("signing"));
       await waitText(say("app_stops.dropped"), "the third tap: the sentence for a card that left after the PIN", 20_000);
-      check(pinsHanded === handed + 1, "the third tap: the PIN kept since the second tap was handed to the card");
+      check(pinsHanded === handed + 1, "the third tap: the PIN kept since the first tap was handed to the card");
       taps--;
       press(say("app_read.tap_again"));
       await waitText(say("app_panel.android_wait_title"), "the panel of the third tap again", 20_000);
@@ -1307,8 +1324,8 @@ async function cardProof(p: Proof): Promise<string> {
     check(confirmAt === steps, `the confirmation was the last step: "${step(confirmAt, steps)}"`);
     await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
   } else await waitText(step(confirmAt + 1, steps), "你的島民證明", 300_000);
-  const tapped = act.do === "refresh" ? 3 : 2;
-  check(taps - tapsBefore === tapped, `the card was held to the phone ${tapped} times (${taps - tapsBefore})`);
+  const tapped = act.do === "refresh" ? 2 : 1;
+  check(taps - tapsBefore === tapped, `the card was held to the phone ${tapped === 1 ? "once" : "twice"} (${taps - tapsBefore})`);
   check(waitingTaps.length === 0 && pinsHanded === handedAtConfirm, "after the confirmation's button, the card was not asked for, nor handed a PIN");
   check((asked.get("POST /api/v1/records") ?? 0) - recordsBefore === (p.turnedAway ? 2 : 1), `the record was sent ${p.turnedAway ? "twice, the first turned away" : "once"}`);
   // The app sends its counts one after the other, each once the one before was answered, and this process answers nothing while it reads
@@ -1474,35 +1491,40 @@ async function hangStep(o: { name: string; shortId: string; account: string; but
 }
 
 /**
- * Before any record: the first tap is given up on the panel and made again; at the second tap a card with another certificate is held to the phone. It gets no PIN; the first card
- * then signs, and 取消 of the confirmation goes back to the home screen: nothing was sent.
+ * Before any record: the tap is given up on the panel and made again; the card takes the PIN and leaves, and a card with another certificate is
+ * held to the phone. It gets no PIN, which the first card has accepted; the first card then signs, and 取消 of the confirmation goes back
+ * to the home screen: nothing was sent.
  */
 async function anotherCardThenCancel(): Promise<void> {
-  console.log("\n取消 on the panel, another card at the second tap, then 取消");
+  console.log("\n取消 on the panel, another card once a card took the PIN, then 取消");
   await atHome("the home screen");
   startFromHome();
-  await waitText(READ, "step 2");
+  await accountToPin();
+  await pinToTap();
   // 取消 on the panel: back to the screen as it was, nothing said.
-  press(say("app_read.tap_card"));
+  pressTapCard();
   await waitText(say("app_panel.android_wait_title"), "the panel");
   press(say("common.cancel"));
-  for (let i = 0; i < 50 && waitingTaps.length > 0; i++) await sleep(100);
+  await waitUntil(() => waitingTaps.length === 0);
+  await atTapCard("感應卡片, after 取消 on the panel");
   const back = textsOf(visible());
-  check(waitingTaps.length === 0 && !back.includes(say("app_panel.android_wait_title")) && back.includes(say("app_read.tap_card")) && !back.includes(say("common.halted")), "step 2: 取消 on the panel gives the tap up and leaves the step as it was");
-  await readToPin();
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
+  check(waitingTaps.length === 0 && !back.includes(say("app_panel.android_wait_title")) && !back.includes(say("common.halted")) && !READ_ITEMS.some((x) => back.includes(x)), "感應卡片: 取消 on the panel gives the tap up and leaves the screen as it was");
+  // The card takes the PIN and leaves before it has signed; then another card.
+  const handed = pinsHanded;
+  pressTapCard();
+  await hold(leaving("signing"));
+  await waitText(say("app_stops.dropped_pin_kept"), "感應卡片: the sentence for a card that left after the PIN", 20_000);
+  press(say("app_read.tap_again"));
   await hold(otherCard);
-  await waitText(say("app_stops.other_card"), "step 3: the sentence for another card", 20_000);
-  check(pinsHanded === 0, "step 3: the other card was not handed the PIN");
-  // The PIN is kept: the same tap again, with the card that was read.
-  check(!textsOf(visible()).includes(say("app_read.tap_card")), "step 3, another card: the button is 再感應一次, not 感應卡片");
+  await waitText(say("app_stops.other_card"), "感應卡片: the sentence for another card", 20_000);
+  check(pinsHanded === handed + 1, "感應卡片: the other card was not handed the PIN the first card took");
+  // The PIN is kept: the same tap again, with the card that took it.
+  check(!visible().some(tapButton), "感應卡片, another card: the button is 再感應一次, not 感應卡片");
   const sent = recordsSent();
   press(say("app_read.tap_again"));
   await tap();
   await waitText(say("confirm.title"), "the confirmation", 120_000);
-  check(pinsHanded === 1, "step 3: the card that was read was handed the PIN, once");
+  check(pinsHanded === handed + 2, "感應卡片: the card that took the PIN was handed it again, and signed");
   check(textsOf(visible()).includes(CONFIRM), `the confirmation of a first island proof is "${CONFIRM}"`);
   // 取消: the card's signatures are dropped, and nothing was sent.
   press(say("common.cancel"));
@@ -1513,37 +1535,41 @@ async function anotherCardThenCancel(): Promise<void> {
 }
 
 /**
- * Before any record: a card the secure channel cannot be made with, at the tap that would hand over the PIN (design/copy/card-proof.md, "3. 輸入 PIN 碼",
- * app; issue #365). The sentence sends the cardholder to a card reader, so the tap is not offered again with the PIN kept: the PIN is gone
+ * 感應卡片 stopped for good before the card signed: `sentence`, 重新輸入 PIN 碼 and no other button, no PIN handed over since `handed`. The button is
+ * pressed: the PIN's step, its field empty.
+ */
+async function endedAtTheTap(sentence: string, what: string, handed: number): Promise<void> {
+  await waitText(sentence, `感應卡片: the sentence for ${what}`, 20_000);
+  toTop();
+  const s = wholeScreen();
+  shows(s, `感應卡片, ${what},`, [READ, sentence, say("common.halted"), say("app_read.pin_again")]);
+  check(!s.includes(say("app_read.tap_again")) && !s.includes(say("common.back")) && pinsHanded === handed, `感應卡片, ${what}: no 再感應一次, no 上一步, and the card was not handed the PIN`);
+  press(say("app_read.pin_again"));
+  await waitText(PIN_STEP, `the PIN's step, after ${what}`, 20_000);
+  check(field("pin").text === "" && waitingTaps.length === 0, `重新輸入 PIN 碼, after ${what}: the PIN's field is empty, and the app waits for no card`);
+}
+
+/**
+ * Before any record: a card the secure channel cannot be made with, at the tap that would hand over the PIN (design/copy/card-proof.md, "app：只感應一次";
+ * issue #365). The sentence sends the cardholder to a card reader, so the tap is not offered again with the PIN kept: the PIN is gone
  * and is typed again.
  */
 async function noSecureChannel(): Promise<void> {
-  console.log("\na card the secure channel cannot be made with, at the second tap");
-  const channel = say("app_stops.channel");
+  console.log("\na card the secure channel cannot be made with");
   await atHome("the home screen");
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
+  await accountToPin();
+  await pinToTap();
   const handed = pinsHanded;
-  press(say("app_read.tap_card"));
+  pressTapCard();
   await hold(cardWithoutChannel);
-  await waitText(channel, "step 3: the sentence for a card without a secure channel", 20_000);
-  {
-    // The step is scrolled to its sentence, and its count can be above the screen.
-    toTop();
-    const s = wholeScreen();
-    shows(s, "step 3, no secure channel,", [PIN_STEP, channel, say("common.back"), say("app_read.tap_card")]);
-    check(!s.includes(say("app_read.tap_again")) && !s.includes(say("app_read.restart")), "step 3, no secure channel: no 再感應一次");
-    check(field("pin").text === "", `step 3, no secure channel: the PIN's field is empty ("${field("pin").text}")`);
-    check(pinsHanded === handed, "step 3, no secure channel: the card was not handed the PIN");
-  }
-  // The PIN is gone: 感應卡片 brings no panel and no tap until it is typed again.
-  press(say("app_read.tap_card"));
-  await waitText(say("app_pin.need_pin"), "step 3: the sentence for an empty PIN, after the channel failed", 10_000);
-  check(waitingTaps.length === 0 && !textsOf(visible()).includes(say("app_panel.android_wait_title")), "step 3, no secure channel: 感應卡片 with the PIN gone brings no panel and no tap");
-  // Typed again, with a card whose channel works: the card signs, and the confirmation comes.
+  await endedAtTheTap(say("app_stops.channel"), "a card without a secure channel", handed);
+  // The account is still there; the PIN typed again, with a card whose channel works: the card signs, and the confirmation comes.
+  press(say("common.back"));
+  await waitText(BEFORE, "the account before the PIN", 10_000);
+  check(field("account-threads").text === "alice", "重新輸入 PIN 碼: the account typed first is kept");
+  press(say("common.next"));
+  await waitText(PIN_STEP, "the PIN's step");
   await pinAndTap();
   await waitText(say("confirm.title"), "the confirmation", 120_000);
   press(say("common.cancel"));
@@ -1573,9 +1599,9 @@ async function shadeDownAndUp(): Promise<void> {
 const emulatorNow = (): number => Number(emulator.shell("date +%s").trim());
 
 /**
- * What interrupts a card proof, before any record (issues #171, #949; design/copy/card-proof.md, "app：感應兩次"): a tap that
+ * What interrupts a card proof, before any record (issues #171, #949, #1004; design/copy/card-proof.md, "app：只感應一次"): a tap that
  * did not get to the card's answer is made again alone, and the PIN is sent again only when the card took it once. A PIN the
- * card refuses ends the card proof at once: the home screen says so, with the tries the card says are left.
+ * card refuses ends the card proof at once: the home screen says so, with whose card it was and the tries the card says are left.
  */
 async function interruptions(): Promise<void> {
   console.log("\na card that leaves, a PIN the card refuses, NFC turned off, the background, the 5 minutes, the app ended");
@@ -1583,48 +1609,48 @@ async function interruptions(): Promise<void> {
   const sent = recordsSent();
   await atHome("the home screen");
   startFromHome();
-  await waitText(READ, "step 2");
+  await accountToPin();
 
-  // Tap 1: the card leaves while it is read.
-  press(say("app_read.tap_card"));
+  // The card leaves while it is read, before any PIN went: the tap again, the PIN kept.
+  let handed = pinsHanded;
+  await pinToTap();
+  pressTapCard();
   await hold(leaving("reading"));
-  await waitText(say("app_stops.read_dropped_android"), "step 2: Android's sentence for a card that left", 20_000);
-  shows(wholeScreen(), "step 2, the card left,", [say("common.halted"), again]);
-  press(again);
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end, at the tap made again", 120_000);
-  press(say("common.next"));
-  await waitText(BEFORE, "the account before the PIN");
-  emulator.tap(field("account-threads"));
-  emulator.type("alice");
-  hideKeyboard();
-  press(say("common.next"));
-  await waitText(PIN_STEP, "the PIN's step");
+  await waitText(say("app_stops.read_dropped_android"), "感應卡片: Android's sentence for a card that left", 20_000);
+  shows(wholeScreen(), "感應卡片, the card left,", [say("common.halted"), again, say("common.back")]);
+  check(pinsHanded === handed, "感應卡片, the card left while it was read: it was handed no PIN");
 
-  // A PIN the card refuses, once: the card proof is over, the PIN gone, and the home screen says what the card said is left
-  // (design/copy/card-proof.md, "PIN 碼不正確之後"). Each time from the home screen: the card read again, its name seen again.
+  // A PIN the card refuses, once: the card proof is over, the PIN gone, and the home screen says whose card it is and what the card
+  // said is left (design/copy/card-proof.md, "PIN 碼不正確之後"). Each time from the home screen, the PIN typed again.
   const refusing = (o: { tries_left?: number; locked?: boolean }): string => JSON.stringify({ certificates: backend.certificates, key, pin: PIN, pause_ms: 0, ...o });
   const nothing = say("read.pin_incorrect");
+  const whose = say("app_before.whose_card", { name: NAME_MASKED });
   const restart = say("app_before.pin_restart");
   const refusals: { what: string; card: string; lines: string[] }[] = [
-    { what: "2 tries left", card: refusing({ tries_left: 2 }), lines: [nothing, say("read.pin_tries_2"), restart] },
-    { what: "1 try left", card: refusing({ tries_left: 1 }), lines: [nothing, say("read.pin_tries_1"), restart] },
-    { what: "no number the app writes", card: refusing({}), lines: [nothing, say("read.pin_tries_unknown"), restart] },
-    { what: "this PIN locked the card", card: refusing({ tries_left: 0 }), lines: [say("app_before.pin_locked"), say("app_before.pin_unlock")] },
+    { what: "2 tries left", card: refusing({ tries_left: 2 }), lines: [nothing, whose, say("read.pin_tries_2"), restart] },
+    { what: "1 try left", card: refusing({ tries_left: 1 }), lines: [nothing, whose, say("read.pin_tries_1"), restart] },
+    { what: "no number the app writes", card: refusing({}), lines: [nothing, whose, say("read.pin_tries_unknown"), restart] },
+    { what: "this PIN locked the card", card: refusing({ tries_left: 0 }), lines: [say("app_before.pin_locked"), whose, say("app_before.pin_unlock")] },
   ];
   let first = true;
   for (const r of refusals) {
-    if (!first) {
+    if (first) {
+      // The PIN of the tap above, corrected into a wrong one: 上一步, and its field.
+      press(say("common.back"));
+      await waitText(PIN_STEP, "the PIN's step, from 感應卡片");
+      check(field("pin").text.length === PIN.length, "感應卡片, the card left: 上一步 goes back to the PIN in its field");
+      emulator.tap(field("pin"));
+      emulator.shell(`input keyevent ${"KEYCODE_DEL ".repeat(PIN.length).trim()}`);
+      await pinToTap(WRONG_PIN);
+    } else {
       startFromHome();
-      await waitText(READ, "step 2");
-      await readToPin();
-      check(textsOf(visible()).includes(NAME) && field("pin").text === "", `after a PIN the card refused: the card is read again, its name shown again, the PIN's field empty`);
+      await accountToPin();
+      check(field("pin").text === "" && !textsOf(visible()).some((t) => t.includes(NAME_MASKED)), "after a PIN the card refused: the PIN's field is empty, and no name of a card");
+      await pinToTap(WRONG_PIN);
     }
     first = false;
-    const handed = pinsHanded;
-    emulator.tap(field("pin"));
-    emulator.type(WRONG_PIN);
-    press(say("app_read.tap_card"));
+    handed = pinsHanded;
+    pressTapCard();
     await hold(r.card);
     const notice = r.lines.join("\n");
     await waitText(notice, `the home screen after a PIN the card refused (${r.what})`, 20_000);
@@ -1633,144 +1659,110 @@ async function interruptions(): Promise<void> {
     check(s.some(atHomeText) && !anyStep(s), `a PIN the card refused (${r.what}): back at the home screen, not at the PIN's step`);
     check((nodes.find((n) => n.text === notice)?.top ?? Number.NaN) < homeTop(nodes), `a PIN the card refused (${r.what}): the sentences are above everything of the home screen`);
     check(pinsHanded === handed + 1 && waitingTaps.length === 0, `a PIN the card refused (${r.what}): handed to the card once, and the app waits for no card`);
-    for (const a of [say("stops.report"), say("app_before.idle")]) check(!s.includes(a), `a PIN the card refused (${r.what}): the home screen does not say "${a.slice(0, 30)}"`);
+    check(!s.includes(say("stops.report")) && !s.some((t) => t.includes(NAME)), `a PIN the card refused (${r.what}): no 回報問題, and the whole name is nowhere`);
     if (r.what === "2 tries left") shot("home-pin-refused");
   }
 
-  // A card that was locked before takes no PIN: its own sentence where the PIN is typed, and the only way on is to read a card again.
+  // A card that was locked before takes no PIN: its own sentence on 感應卡片, and the only way on is the PIN again.
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
+  await accountToPin();
+  await pinToTap();
+  pressTapCard();
   await hold(refusing({ locked: true }));
-  await waitText(say("stops.card_locked"), "the PIN's step: the sentence for a card that was locked before", 20_000);
+  await waitText(say("stops.card_locked"), "感應卡片: the sentence for a card that was locked before", 20_000);
   {
     const s = wholeScreen();
-    shows(s, "the PIN's step, a card locked before,", [PIN_STEP, say("stops.card_locked"), say("app_read.restart")]);
-    check(!s.includes(again) && !s.includes(say("app_read.tap_card")) && field("pin").text === "", "the PIN's step, a card locked before: no tap offered, the PIN's field empty");
+    shows(s, "感應卡片, a card locked before,", [say("stops.card_locked"), say("app_read.pin_again")]);
+    check(!s.includes(again) && !s.includes(say("common.back")), "感應卡片, a card locked before: no tap offered");
   }
-  press(say("app_read.restart"));
-  await waitText(say("app_panel.android_wait_title"), "the panel of a card read again", 20_000);
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end, read again", 120_000);
-  press(say("common.next"));
-  await waitText(BEFORE, "the account before the PIN");
-  emulator.tap(field("account-threads"));
-  emulator.type("alice");
-  hideKeyboard();
-  press(say("common.next"));
-  await waitText(PIN_STEP, "the PIN's step");
+  press(say("app_read.pin_again"));
+  await waitText(PIN_STEP, "the PIN's step, after a card locked before", 20_000);
+  check(field("pin").text === "", "the PIN's step, after a card locked before: the field is empty");
 
   // The card leaves while the PIN is on its way, and never took a PIN before: not sent again, typed again. Not a PIN the card refused.
-  let handed = pinsHanded;
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await hold(leaving("pin"));
-  await waitText(say("app_stops.pin_maybe_received"), "the PIN's step: the sentence for a PIN that may have reached the card", 20_000);
-  await sleep(2_000);
-  {
+  const maybe = async (what: string): Promise<void> => {
+    handed = pinsHanded;
+    pressTapCard();
+    await hold(leaving("pin"));
+    await waitText(say("app_stops.pin_maybe_received"), `${what}: the sentence for a PIN that may have reached the card`, 20_000);
+    await sleep(2_000);
     const s = textsOf(visible());
-    check(pinsHanded === handed + 1 && waitingTaps.length === 0, "the PIN on its way: handed once, and the app waits for no card by itself");
-    check(field("pin").text === "" && !s.includes(again), "the PIN on its way: the field is empty, no 再感應一次");
-    check(s.includes(PIN_STEP), "the PIN on its way: still the PIN's step, the card proof is not over");
-  }
-  press(say("app_read.tap_card"));
+    check(pinsHanded === handed + 1 && waitingTaps.length === 0, `${what}: handed once, and the app waits for no card by itself`);
+    check(s.includes(say("pin.title")) && field("pin").text === "" && !s.includes(again), `${what}: the PIN's step, its field empty, no 再感應一次`);
+  };
+  const kept = async (): Promise<void> => {
+    pressTapCard();
+    await hold(leaving("signing"));
+    await waitText(say("app_stops.dropped_pin_kept"), "感應卡片: the sentence for a card that left after the PIN", 20_000);
+  };
+  await pinToTap();
+  await maybe("the PIN on its way");
+  press(say("common.next"));
   await waitText(say("app_pin.need_pin"), "the PIN's step: the sentence for an empty PIN, after the PIN was dropped", 10_000);
-  check(waitingTaps.length === 0, "the PIN on its way: 感應卡片 without a PIN brings no tap");
 
   // The card took the PIN, then left: the PIN is kept, the tap is made again.
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await hold(leaving("signing"));
-  await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step: the sentence for a card that left after the PIN", 20_000);
+  await pinToTap();
+  await kept();
   {
     const s = wholeScreen();
-    shows(s, "the PIN's step, the card left after the PIN,", [again, say("common.back")]);
-    check(!s.includes(say("app_read.tap_card")), "the PIN's step, the card left after the PIN: 再感應一次 in the place of 感應卡片");
+    shows(s, "感應卡片, the card left after the PIN,", [again, say("common.back")]);
+    check(!visible().some(tapButton), "感應卡片, the card left after the PIN: 再感應一次 in the place of 感應卡片");
   }
-  // 上一步, and a PIN typed anew: it may be another one, so what the card did with the one before says nothing of it. The card
+  // 上一步 twice, and a PIN typed anew: it may be another one, so what the card did with the one before says nothing of it. The card
   // leaves while it is on its way: it is not kept to be sent again, but typed again.
+  press(say("common.back"));
+  await waitText(PIN_STEP, "the PIN's step, from 感應卡片");
   press(say("common.back"));
   await waitText(BEFORE, "the account before the PIN, from the PIN's step");
   press(say("common.next"));
   await waitText(PIN_STEP, "the PIN's step, after the account");
   check(field("pin").text === "" && !textsOf(visible()).includes(again), "上一步 of the PIN's step and back: the PIN's field is empty, and no 再感應一次");
-  handed = pinsHanded;
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await hold(leaving("pin"));
-  await waitText(say("app_stops.pin_maybe_received"), "a PIN typed after one the card took: the sentence for a PIN that may have reached the card", 20_000);
-  await sleep(2_000);
-  check(pinsHanded === handed + 1 && waitingTaps.length === 0 && field("pin").text === "" && !textsOf(visible()).includes(again), "a PIN typed after one the card took: handed once, its field empty, no 再感應一次");
-  // Typed again, and the card takes it and leaves, as before: from here on it is kept.
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await hold(leaving("signing"));
-  await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step again: the sentence for a card that left after the PIN", 20_000);
-  // 上一步, the PIN typed, and 取消 on the panel once the card took it and is signing: the field is open, and can be changed. With one
+  await pinToTap();
+  await maybe("a PIN typed after one the card took");
+  // Typed again, the card takes it, and 取消 on the panel while it is signing. 上一步: the field is open, and can be changed. With one
   // character typed again it may be another PIN. The card leaves while it is on its way: it is typed again, not kept to be sent again.
-  press(say("common.back"));
-  await waitText(BEFORE, "the account before the PIN, from the PIN's step, a second time");
-  press(say("common.next"));
-  await waitText(PIN_STEP, "the PIN's step, after the account, a second time");
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
+  await pinToTap();
+  pressTapCard();
   await hold(await card(6_000));
   await waitText(say("app_panel.signing"), "the panel while the card signs, before 取消", 20_000);
   press(say("common.cancel"));
-  await waitText(say("app_read.tap_card"), "the PIN's step, after 取消 while the card was signing", 30_000);
+  await atTapCard("感應卡片, after 取消 while the card was signing", 30_000);
+  press(say("common.back"));
+  await waitText(PIN_STEP, "the PIN's step, after 取消 while the card was signing");
   check(field("pin").text.length === PIN.length, "取消 while the card was signing: the PIN is in its field");
   emulator.tap(field("pin"));
   emulator.shell("input keyevent KEYCODE_DEL");
   emulator.type(PIN.slice(-1));
-  handed = pinsHanded;
-  press(say("app_read.tap_card"));
-  await hold(leaving("pin"));
-  await waitText(say("app_stops.pin_maybe_received"), "a PIN changed after the card took the one before: the sentence for a PIN that may have reached the card", 20_000);
-  check(pinsHanded === handed + 1 && field("pin").text === "" && !textsOf(visible()).includes(again), "a PIN changed after the card took the one before: handed once, its field empty, no 再感應一次");
+  press(say("common.next"));
+  await atTapCard("感應卡片, the PIN changed");
+  await maybe("a PIN changed after the card took the one before");
   // Typed again, and the card takes it and leaves: from here on it is kept.
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await hold(leaving("signing"));
-  await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step once more: the sentence for a card that left after the PIN", 20_000);
+  await pinToTap();
+  await kept();
   // The notifications pulled down and put away: the app was not left, and the PIN is kept.
   await shadeDownAndUp();
-  await waitText(again, "the PIN's step again, after the notifications, with 再感應一次", 20_000);
-  // 取消 on the panel of the tap made again: the PIN stays kept, 感應卡片 and an open field do not come back.
-  press(again);
-  await waitText(say("app_panel.android_wait_title"), "the panel of the tap made again");
-  press(say("common.cancel"));
-  for (let i = 0; i < 50 && waitingTaps.length > 0; i++) await sleep(100);
-  await waitText(again, "the PIN's step again, after 取消 on the panel", 10_000);
-  check(!textsOf(visible()).includes(say("app_read.tap_card")), "the PIN kept, 取消 on the panel: still 再感應一次, not 感應卡片");
-  // NFC turned off since step 2: no PIN goes, the tap is made again.
+  await waitText(again, "感應卡片 again, after the notifications, with 再感應一次", 20_000);
+  // NFC turned off: no PIN goes, the tap is made again.
   handed = pinsHanded;
   press(again);
   await hold(nfc("off"));
-  await waitText(say("app_stops.nfc_off_tap"), "the PIN's step: the sentence for NFC turned off", 20_000);
-  press(again);
+  await waitText(say("app_stops.nfc_off"), "感應卡片: the sentence for NFC turned off", 20_000);
+  shows(wholeScreen(), "感應卡片, NFC turned off,", [say("app_read.nfc_settings"), say("app_read.nfc_retry")]);
+  press(say("app_read.nfc_retry"));
   await hold(otherCard);
-  await waitText(say("app_stops.other_card"), "the PIN's step: the sentence for another card, at the tap made again", 20_000);
-  check(pinsHanded === handed, "the PIN's step: with NFC off, and with another card, no PIN was handed over");
+  await waitText(say("app_stops.other_card"), "感應卡片: the sentence for another card, at the tap made again", 20_000);
+  check(pinsHanded === handed, "感應卡片: with NFC off, and with another card, no PIN was handed over");
   // The card leaves while the PIN is on its way again; it took this PIN before, so the PIN is kept.
   press(again);
   await hold(leaving("pin"));
   await waitText(say("app_stops.dropped_pin_kept"), "a PIN the card took before is kept when the card leaves as it is sent", 20_000);
-  check(textsOf(visible()).includes(again), "the PIN's step: 再感應一次 again");
+  check(textsOf(visible()).includes(again), "感應卡片: 再感應一次 again");
   press(again);
   await tap();
   await waitText(say("confirm.title"), "the confirmation, with the PIN typed once since it was last dropped", 120_000);
   check(pinsHanded === handed + 2, "the PIN in memory was handed to the card at each tap made again");
 
-  // More than 5 minutes since the second tap without the confirmation: the signatures are dropped, back to the home screen,
+  // More than 5 minutes since the tap without the confirmation: the signatures are dropped, back to the home screen,
   // which says why. No PIN is on the phone by then, and the sentence does not speak of one.
   const later = clockFromHere();
   later(6 * 60);
@@ -1779,36 +1771,25 @@ async function interruptions(): Promise<void> {
     const nodes = visible();
     const top = (text: string): number => nodes.find((n) => n.text === text)?.top ?? Number.NaN;
     check(top(say("app_before.confirm_idle")) < homeTop(nodes), "the home screen, after the 5 minutes: the sentence is above everything of it");
-    check(!textsOf(nodes).includes(say("app_before.idle")), "the home screen, after the 5 minutes of the confirmation: not the sentence of a PIN left on the phone");
   }
   shot("step-1-idle");
   later(0);
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
+  await accountToPin();
   check(field("pin").text === "", "after the 5 minutes: the PIN is typed again");
-  press(say("common.back"));
-  await waitText(BEFORE, "the account before the PIN, from the PIN's step, after the 5 minutes");
-  press(say("common.back"));
-  await waitText(READ, "step 2, from the account before the PIN");
-  press(say("common.back"));
-  await atHome("the home screen, from step 2", 20_000);
-  startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
   await pinAndTap();
   await waitText(say("confirm.title"), "the confirmation", 120_000);
 
   // In the background and back within the 5 minutes: the confirmation as it was left.
   await awayAndBack();
   await waitText(say("confirm.title"), "the confirmation again, after the background", 20_000);
-  check(!textsOf(visible()).some((t) => t === say("app_before.idle") || t === say("app_before.confirm_idle")), "the confirmation, back within the 5 minutes: nothing dropped");
+  check(!textsOf(visible()).includes(say("app_before.confirm_idle")), "the confirmation, back within the 5 minutes: nothing dropped");
 
   // The app ended by the system, with the card's signatures in memory: from the home screen, with nothing said.
   emulator.shell(`am force-stop ${APP}`);
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await atHome("the home screen, after the app was ended", 20_000);
-  check(!textsOf(visible()).some((t) => t === say("app_before.idle") || t === say("app_before.confirm_idle")), "the app ended and opened again: the home screen, without a sentence of the 5 minutes");
+  check(!textsOf(visible()).includes(say("app_before.confirm_idle")), "the app ended and opened again: the home screen, without a sentence of the 5 minutes");
   check(waitingTaps.length === 0, "the app ended and opened again: it waits for no card");
   check(recordsSent() === sent, "none of the interruptions sent a record");
   taps = 0;
@@ -1821,83 +1802,34 @@ function clockFromHere(): (seconds: number) => void {
 }
 
 /**
- * 5 minutes from the PIN's first character, whatever is going on by then (issue #947): the PIN is gone and the card proof over, with
- * nothing pressed and the app left in front. Half a minute before, a panel that waits for a card closes. The places of the third tap
- * are [pinTooOldForTheThirdTap]'s. Then two presses that are none.
+ * The PIN has no clock of its own (issue #947): an hour later it is still in its field, and the card takes it. The signatures have 5 minutes
+ * ([interruptions], [anotherListTooLate]). The system's back does nothing while a tap is prepared. Then two presses that are none.
  */
-async function fiveMinutes(): Promise<void> {
-  console.log("\nthe 5 minutes from the PIN's first character, and presses that are none");
+async function noClockOfThePin(): Promise<void> {
+  console.log("\nthe PIN an hour in its field, and presses that are none");
   const sent = recordsSent();
-  const [states, challenges] = ["POST /api/v1/card-state", "POST /api/v1/challenges"];
+  const challenges = "POST /api/v1/challenges";
   const handed = pinsHanded;
-  /** The PIN's step of a card proof just begun, the PIN typed; the clock from there. */
-  const typed = async (): Promise<(seconds: number) => void> => {
-    startFromHome();
-    await waitText(READ, "step 2");
-    await readToPin();
-    const later = clockFromHere();
-    emulator.tap(field("pin"));
-    emulator.type(PIN);
-    return later;
-  };
-  const over = async (where: string): Promise<void> => {
-    await waitText(say("app_before.idle"), `${where}, the 5 minutes over: the home screen with the sentence of the PIN`, 20_000);
-    await waitUntil(() => waitingTaps.length === 0);
-    const s = textsOf(visible());
-    check(waitingTaps.length === 0 && !s.includes(say("app_panel.android_wait_title")) && !s.includes(say("app_panel.signing")), `${where}, the 5 minutes over: no panel, and the app waits for no card`);
-  };
-
-  let later = await typed();
-  later(4 * 60 + 40);
-  await sleep(3_000);
-  check(textsOf(visible()).includes(PIN_STEP), "the PIN in its field, 4 minutes and 40 seconds: still there");
-  later(5 * 60 + 5);
-  await over("the PIN in its field, nothing pressed");
-  later(0);
-
-  later = await typed();
-  press(say("app_read.tap_card"));
-  await waitText(say("app_panel.android_wait_title"), "the panel of the second tap");
-  later(4 * 60);
-  await sleep(3_000);
-  check(waitingTaps.length === 1 && textsOf(visible()).includes(say("app_panel.android_wait_title")), "the panel that waits for a card, 4 minutes: still there");
-  later(4 * 60 + 35);
-  await over("the panel that waits for a card, half a minute before");
-  later(0);
-  check(pinsHanded === handed, "the 5 minutes: no PIN was handed to a card");
-
-  // A card that came before signs to the end; then its state is asked for, the PIN still kept.
-  later = await typed();
-  press(say("app_read.tap_card"));
-  let go = holdAnswer(states);
-  const askedBefore = asked.get(states) ?? 0;
-  await hold(await card(5_000));
-  await waitText(say("app_panel.signing"), "the panel while the card signs", 20_000);
-  later(4 * 60 + 35);
-  check(await waitUntil(() => (asked.get(states) ?? 0) === askedBefore + 1, 40_000), "a card that came before the last half minute: it signed to the end, and its state is asked for");
-  later(5 * 60 + 5);
-  await over("the card's state asked for");
-  go();
-  await sleep(2_000);
-  check(textsOf(visible()).includes(say("app_before.idle")) && recordsSent() === sent, "the card's state answered after the 5 minutes: nothing comes of it");
-  later(0);
-
-  // The system's back while a tap is prepared: the challenge of the reading is too old, and another is asked for before the panel opens.
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
-  later = clockFromHere();
-  later(3 * 60 + 30);
+  await accountToPin();
+  const later = clockFromHere();
   emulator.tap(field("pin"));
   emulator.type(PIN);
   hideKeyboard();
-  go = holdAnswer(challenges);
+  later(60 * 60);
+  await sleep(3_000);
+  check(textsOf(visible()).includes(PIN_STEP) && field("pin").text.length === PIN.length, "the PIN an hour in its field: still there");
+  press(say("common.next"));
+  await atTapCard("感應卡片, an hour later");
+
+  // The system's back while the tap is prepared: the challenge of the start is too old, and another is asked for before the panel opens.
+  const go = holdAnswer(challenges);
   const challengesBefore = asked.get(challenges) ?? 0;
-  press(say("app_read.tap_card"));
+  pressTapCard();
   check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
   emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
-  check(textsOf(visible()).includes(PIN_STEP) && field("pin").text.length === PIN.length && waitingTaps.length === 0, "the system's back while the tap is prepared: still the PIN's step, the PIN in its field, no panel yet");
+  check(textsOf(visible()).includes(READ) && waitingTaps.length === 0, "the system's back while the tap is prepared: still 感應卡片, no panel yet");
   go();
   await waitText(say("app_panel.android_wait_title"), "the panel, the challenge answered", 20_000);
   await tap();
@@ -1921,13 +1853,13 @@ async function fiveMinutes(): Promise<void> {
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
   later(0);
-  check(recordsSent() === sent && pinsHanded === handed + 2, "the 5 minutes: no record was sent, and the PIN was handed to a card at the two taps that had one");
+  check(recordsSent() === sent && pinsHanded === handed + 1, "the PIN an hour in its field: no record was sent, and the PIN was handed to a card once");
   taps = 0;
 }
 
 /**
  * The app left or the phone locked with a PIN on it (issue #947): the PIN is gone when the app is back, and the card proof goes on with it
- * typed again. What counts as leaving is in android/README.md, "什麼算離開 app"; the place of the accounts is [pinTooOldForTheThirdTap]'s.
+ * typed again. What counts as leaving is in android/README.md, "什麼算離開 app"; the place of the accounts is [anotherListTooLate]'s.
  */
 async function leavingTheApp(): Promise<void> {
   console.log("\nthe app left with a PIN on the phone");
@@ -1941,9 +1873,9 @@ async function leavingTheApp(): Promise<void> {
   const empty = async (where: string): Promise<void> => {
     await waitText(PIN_STEP, `${where}: the PIN's step again`, 20_000);
     hideKeyboard();
-    await waitText(say("app_read.tap_card"), `${where}: 感應卡片`, 10_000);
+    await waitText(say("common.next"), `${where}: 下一步`, 10_000);
     const s = textsOf(visible());
-    check(field("pin").text === "" && s.includes(say("app_read.tap_card")) && !s.some((t) => t.includes("PIN 碼還在")), `${where}: the PIN's field is empty, to be typed again, and nothing says it is still there`);
+    check(field("pin").text === "" && !s.some((t) => t.includes("PIN 碼還在")), `${where}: the PIN's field is empty, to be typed again, and nothing says it is still there`);
     check(waitingTaps.length === 0 && !s.includes(say("app_panel.android_wait_title")), `${where}: no panel, and the app waits for no card`);
   };
   // Not left: another app beside it on a split screen (3 is the half above, 4 the one below), touched and left again.
@@ -1964,8 +1896,7 @@ async function leavingTheApp(): Promise<void> {
   await touchTheApp();
   await atHome("the home screen, on half of a split screen", 20_000);
   startFromHome();
-  await waitText(READ, "step 2, on half of a split screen");
-  await readToPin();
+  await accountToPin();
   typeIt();
   hideKeyboard();
   const beside = (): string => emulator.shell("dumpsys window | grep mCurrentFocus");
@@ -1980,8 +1911,7 @@ async function leavingTheApp(): Promise<void> {
 
   // Nor the system's notifications over it.
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
+  await accountToPin();
   typeIt();
   await shadeDownAndUp();
   check(field("pin").text.length === PIN.length, "the notifications pulled down and put away: the PIN is in its field");
@@ -2015,54 +1945,55 @@ async function leavingTheApp(): Promise<void> {
     await empty(way);
   }
 
-  typeIt();
-  press(say("app_read.tap_card"));
-  await waitText(say("app_panel.android_wait_title"), "the panel of the second tap");
+  // On 感應卡片, where the field is not seen: to the PIN's step.
+  await pinToTap();
+  await awayAndBack();
+  await empty("the app left on 感應卡片");
+  await pinToTap();
+  pressTapCard();
+  await waitText(say("app_panel.android_wait_title"), "the panel of the tap");
   await awayAndBack();
   await empty("the app left while the panel waits for a card");
-
-  // Kept for the tap again, with the sentence that says so.
-  typeIt();
-  press(say("app_read.tap_card"));
-  await hold(otherCard);
-  await waitText(say("app_stops.other_card"), "the PIN's step: the sentence for another card", 20_000);
-  await awayAndBack();
-  await empty("the app left with the PIN kept for 再感應一次");
   check(pinsHanded === handed, "the app left: no PIN was handed to a card");
 
-  // The tap being prepared: the challenge of the reading is too old, and another is asked for. Back after the PIN's 5 minutes, which went with it.
+  // Kept for the tap again, with the sentence that says so.
+  await pinToTap();
+  pressTapCard();
+  await hold(leaving("signing"));
+  await waitText(say("app_stops.dropped_pin_kept"), "感應卡片: the sentence for a card that left after the PIN", 20_000);
+  await awayAndBack();
+  await empty("the app left with the PIN kept for 再感應一次");
+  check(pinsHanded === handed + 1, "the app left with the PIN kept: handed to a card once, before");
+
+  // The tap being prepared: the challenge of the start is too old, and another is asked for.
   const challenges = "POST /api/v1/challenges";
   const later = clockFromHere();
   later(3 * 60 + 30);
-  typeIt();
-  hideKeyboard();
+  await pinToTap();
   const answer = holdAnswer(challenges);
   const challengesBefore = asked.get(challenges) ?? 0;
-  press(say("app_read.tap_card"));
+  pressTapCard();
   check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
   emulator.shell("input keyevent KEYCODE_HOME");
-  later(9 * 60);
   await sleep(1_500);
   emulator.shell(front);
   answer();
-  await empty("the app left while the tap is prepared, and back after 5 minutes");
-  check(pinsHanded === handed, "the app left while the tap is prepared: no PIN was handed to a card");
+  await empty("the app left while the tap is prepared");
+  check(pinsHanded === handed + 1, "the app left while the tap is prepared: no PIN was handed to a card");
   later(0);
 
   // The card's state asked for while the app is left: the card has signed, and the confirmation needs no PIN.
-  typeIt();
   const states = "POST /api/v1/card-state";
   const go = holdAnswer(states);
   const before = asked.get(states) ?? 0;
-  press(say("app_read.tap_card"));
-  await tap();
-  check(await waitUntil(() => (asked.get(states) ?? 0) === before + 1, 40_000), "the card signed, and its state is asked for");
+  await pinAndTap();
+  check(await waitUntil(() => (asked.get(states) ?? 0) === before + 1, 60_000), "the card signed, and its state is asked for");
   await awayAndBack();
   go();
   await waitText(say("confirm.title"), "the app left while the card's state is asked for: the confirmation", 60_000);
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(recordsSent() === sent && pinsHanded === handed + 1, "the app left: no record was sent, and one PIN was handed to a card");
+  check(recordsSent() === sent && pinsHanded === handed + 2, "the app left: no record was sent, and the PIN was handed to a card at the two taps that had one");
   taps = 0;
 }
 
@@ -2100,34 +2031,28 @@ async function oldVersionAndNoNfc(): Promise<void> {
   check(onTop().includes(STORE_PAGE), "the home screen, before the start date: the button opens the app's page of Google Play outside the app");
   await backHome();
 
-  // The start date comes with the home screen on the screen: the tap of step 2 is not made, and the home screen is replaced.
+  // The start date comes with the home screen on the screen: the start stops before a PIN is asked for, and the home screen is replaced.
   const before = emulatorNow();
   const started = Date.now();
   emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
   startFromHome();
-  await waitText(READ, "step 2");
-  press(say("app_read.tap_card"));
-  await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from step 2", 20_000);
-  check(waitingTaps.length === 0, "from the start date: step 2 stops before it waits for a card");
+  await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from the start", 20_000);
   emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
   await awayAndBack();
   await waitText(soon, "the home screen again, the clock back before the start date", 20_000);
 
-  // The start date comes after the card was read: step 3 asks no card for the PIN.
+  // The start date comes after the PIN was typed: the tap is not made.
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
+  await accountToPin();
+  await pinToTap();
   {
     const at = emulatorNow();
     const since = Date.now();
     const handedBefore = pinsHanded;
-    // Before the PIN is typed: its own 5 minutes are not what stops this tap.
     emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
-    emulator.tap(field("pin"));
-    emulator.type(PIN);
-    press(say("app_read.tap_card"));
-    await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from step 3", 20_000);
-    check(waitingTaps.length === 0 && pinsHanded === handedBefore, "from the start date: step 3 stops before it waits for a card, no PIN handed over");
+    pressTapCard();
+    await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from 感應卡片", 20_000);
+    check(waitingTaps.length === 0 && pinsHanded === handedBefore, "from the start date: 感應卡片 stops before it waits for a card, no PIN handed over");
     emulator.shell(`date @${at + Math.round((Date.now() - since) / 1000)}`);
   }
   await awayAndBack();
@@ -2149,34 +2074,55 @@ async function oldVersionAndNoNfc(): Promise<void> {
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await waitText(say("app_before.too_old_title"), "the app again, still replaced", 20_000);
 
-  // A minimum version the app cannot read: the home screen as usual, and step 2 stops before the card, as for any config it cannot read.
+  // A minimum version the app cannot read: the home screen as usual, and the start stops, as for any config it cannot read: it says so
+  // above the home screen, and no PIN was asked for.
+  const startStopped = async (sentence: string, what: string, ms: number): Promise<void> => {
+    const said = await waitNode((n) => n.text.startsWith(sentence), `the home screen: the sentence for ${what}`, ms);
+    const nodes = visible();
+    check(said.top < homeTop(nodes) && !anyStep(textsOf(nodes)) && waitingTaps.length === 0, `${what}: said above the home screen, and no step was begun`);
+  };
   minApp = { value: "2" };
   await awayAndBack();
   await atHome("the home screen, with a minimum version that cannot be read", 20_000);
   startFromHome();
-  await waitText(READ, "step 2");
-  press(say("app_read.tap_card"));
-  await waitText(say("stops.server_unreadable", { code: "malformed_response" }), "step 2: the sentence for a config that cannot be read", 20_000);
-  check(waitingTaps.length === 0, "a minimum version that cannot be read: step 2 stops before it waits for a card");
+  await startStopped(say("stops.server_unreadable", { code: "malformed_response" }), "a minimum version that cannot be read", 20_000);
   // A config that does not come.
   minApp = "unanswered";
-  press(say("app_read.restart"));
-  await waitText(say("stops.server_unreadable", { code: "network" }), "step 2: the sentence for a server that does not answer", 40_000);
-  check(waitingTaps.length === 0, "a config that does not come: step 2 stops before it waits for a card");
-  // The back end's own again: the card is read.
+  startFromHome();
+  await startStopped(say("stops.server_unreadable", { code: "network" }), "a config that does not come", 40_000);
+  // The back end's own again: the first screen. Its 取消: the home screen.
   minApp = undefined;
-  press(say("app_read.restart"));
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end, with the back end's own config", 120_000);
+  startFromHome();
+  await waitText(BEFORE, "the account before the PIN, with the back end's own config", 20_000);
+  press(say("common.cancel"));
+  await atHome("the home screen");
+
+  // The phone's NFC turned off: said before a PIN is typed, since opening the settings leaves the app. Back with it on, the PIN can be typed.
+  phoneNfcOn = false;
+  startFromHome();
+  await accountToPin();
+  {
+    const s = wholeScreen();
+    shows(s, "the PIN's step, NFC turned off,", [say("app_pin.nfc_off"), say("app_read.nfc_settings"), say("common.back")]);
+    check(!s.includes(say("common.next")), "the PIN's step, NFC turned off: no 下一步");
+  }
+  shot("step-pin-nfc-off");
+  phoneNfcOn = true;
+  await awayAndBack();
+  await waitText(say("common.next"), "the PIN's step, back with NFC on", 10_000);
+  check(!textsOf(visible()).includes(say("app_pin.nfc_off")), "the PIN's step, back with NFC on: nothing about NFC");
   press(say("common.back"));
+  await waitText(BEFORE, "the account before the PIN", 10_000);
+  press(say("common.cancel"));
   await atHome("the home screen");
 
   // A phone whose NFC is not there when the card is asked for: the home screen is replaced.
   startFromHome();
-  await waitText(READ, "step 2");
-  press(say("app_read.tap_card"));
+  await accountToPin();
+  await pinToTap();
+  pressTapCard();
   await hold(nfc("none"));
-  await waitText(say("app_before.no_nfc_title"), "the screen in place of the home screen, from step 2", 20_000);
+  await waitText(say("app_before.no_nfc_title"), "the screen in place of the home screen, from 感應卡片", 20_000);
   // The app sends its counts one after the other, off the card proof's way: its stop is let arrive before the app is ended below.
   for (let i = 0; i < 100 && !countsSent.some((c) => c.event === "stop" && c.reason === "no_nfc"); i++) await sleep(100);
   // A phone without NFC, as the app opens.
@@ -2510,29 +2456,25 @@ async function feedbackForms(): Promise<void> {
   await pressBar(app("settings.back"));
   await atHome("the home screen, after 返回", 10_000);
 
-  // From a card proof that stopped: step 3's card state answered with an error, with a request ID.
+  // From a card proof that stopped: 感應卡片's card state answered with an error, with a request ID.
   const REQUEST_ID = "3f9c2a7e5b1d4c80";
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin();
-  // The app does not keep the system from taking a picture of the screen, even of step 3, which shows the card's name (ADR-0041).
+  await accountToPin();
+  // The app does not keep the system from taking a picture of the screen, even of the PIN's step (ADR-0041).
   {
     const ours = emulator.shell("dumpsys window windows").split(/\n(?=  Window #)/).filter((w) => w.includes(`${APP}/tw.iamreal.app.MainActivity`));
-    check(ours.length > 0 && ours.every((w) => /\bfl=/.test(w) && !/\bSECURE\b/.test(w)), "step 3, with the card's name: the app's window is not FLAG_SECURE, so a screenshot can be taken");
+    check(ours.length > 0 && ours.every((w) => /\bfl=/.test(w) && !/\bSECURE\b/.test(w)), "the PIN's step: the app's window is not FLAG_SECURE, so a screenshot can be taken");
   }
   failNext.set("POST /api/v1/card-state", { status: 500, code: "internal", requestId: REQUEST_ID });
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
-  await tap();
+  await pinAndTap();
   const idLine = say("stops.request_id", { request_id: REQUEST_ID });
-  await waitText(idLine, "step 3: the request ID of the card state that failed", 60_000);
+  await waitText(idLine, "感應卡片: the request ID of the card state that failed", 60_000);
   shot("feedback-from-stop");
   {
     const s = wholeScreen();
     const at = (t: string): number => s.indexOf(t);
-    shows(s, "step 3, the card state failed,", [say("stops.server_unreadable", { code: "internal" }), idLine, say("stops.report"), say("app_read.restart")]);
-    check(at(say("stops.server_unreadable", { code: "internal" })) < at(idLine) && at(idLine) < at(say("stops.report")) && at(say("stops.report")) < at(say("app_read.restart")), "step 3: the sentence, the request ID, 回報問題, then the button");
+    shows(s, "感應卡片, the card state failed,", [say("stops.server_unreadable", { code: "internal" }), idLine, say("stops.report"), say("app_read.pin_again")]);
+    check(at(say("stops.server_unreadable", { code: "internal" })) < at(idLine) && at(idLine) < at(say("stops.report")) && at(say("stops.report")) < at(say("app_read.pin_again")), "感應卡片: the sentence, the request ID, 回報問題, then the button");
   }
   press(say("stops.report"));
   await waitText(app("feedback.title"), "the feedback form, from 回報問題", 10_000);
@@ -2548,11 +2490,14 @@ async function feedbackForms(): Promise<void> {
   await waitText(app("feedback.received"), "收到了, from 回報問題", 30_000);
   // The request ID is in the text only: what was kept has no other member, no other ID.
   await lastKept(keptThen, "from 回報問題", first, null, device);
-  // 返回: step 3 as it stopped. The system's back: step 2, then the home screen.
+  // 返回: 感應卡片 as it stopped. The system's back: from the PIN again, the account before it, then the home screen.
   await pressBar(app("settings.back"));
-  await waitText(idLine, "step 3 as it stopped, after 返回", 10_000);
+  await waitText(idLine, "感應卡片 as it stopped, after 返回", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
-  await waitText(READ, "step 2, after the system's back", 10_000);
+  await waitText(PIN_STEP, "the PIN's step, after the system's back", 20_000);
+  hideKeyboard();
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await waitText(BEFORE, "the account before the PIN, after the system's back", 10_000);
   emulator.shell("input keyevent KEYCODE_BACK");
   await atHome("the home screen, after the system's back", 10_000);
 }
@@ -3023,26 +2968,21 @@ async function atDailyLimit(account: string): Promise<void> {
   await atHome("the home screen, after 回到開頭", 20_000);
 }
 
-/** An update, from `start` to the second tap, the screens saying `steps` steps: what comes after it is the caller's to look at. */
+/** An update, from `start` to the tap, the screens saying `steps` steps: what comes after it is the caller's to look at. */
 async function readAndSign(start: () => void | Promise<void>, steps: number): Promise<void> {
   await start();
-  await waitText(step(1, steps), "step 2");
-  press(say("app_read.tap_card"));
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
-  press(say("common.next"));
-  await waitText(step(2, steps), "step 3");
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  press(say("app_read.tap_card"));
+  await waitText(step(1, steps), "the PIN's step");
+  await pinToTap();
+  check(textsOf(visible()).includes(step(2, steps)), `感應卡片 is "${step(2, steps)}"`);
+  pressTapCard();
   await tap();
 }
 
 /**
  * 更新島民證明, and the card held to the phone has no account: the list the card signed (the account the phone remembers) would be
  * a first declaration, not what was pressed. Nothing is sent: the accounts ask for one, as a first island proof does, and the
- * steps are 6 from there on. The account typed there is not the list the card signed, so the card is held to the phone a third
- * time. 取消 of the confirmation leaves what the phone keeps.
+ * steps are 6 from there on. The account typed there is not the list the card signed, so the card is held to the phone once
+ * more. 取消 of the confirmation leaves what the phone keeps.
  */
 async function updateWithoutAccount(account: string): Promise<void> {
   console.log("\n更新島民證明 with a card that has no account");
@@ -3055,7 +2995,7 @@ async function updateWithoutAccount(account: string): Promise<void> {
   const s = wholeScreen();
   shows(s, "the accounts, from 更新島民證明 with a card that has no account,", [UPDATE_ACCOUNTS, say("accounts.none_yet"), say("accounts.fill_one_single", { platform: THREADS }), THREADS, say("common.next"), say("common.cancel")]);
   check(field("account-threads").text === "" && !s.includes(say("accounts.refresh")) && !s.includes(account), `the accounts: an empty field, and nothing of ${account}, which the phone keeps`);
-  check(recordsSent() === sent && taps - tapsBefore === 2, "the accounts, the card has no account: nothing was sent, the card held to the phone twice so far");
+  check(recordsSent() === sent && taps - tapsBefore === 1, "the accounts, the card has no account: nothing was sent, the card held to the phone once so far");
   emulator.tap(field("account-threads"));
   emulator.type("carol");
   hideKeyboard();
@@ -3063,11 +3003,11 @@ async function updateWithoutAccount(account: string): Promise<void> {
   shows(wholeScreen(), "the accounts, another account typed,", [say("app_accounts.tap_again")]);
   const handed = pinsHanded;
   press(say("common.next"));
-  // The PIN is kept since the second tap: the panel at once.
+  // The PIN is kept since the first tap: the panel at once.
   await waitText(say("app_panel.android_wait_title"), "the panel of the third tap", 20_000);
   await tap();
   await waitText(CONFIRM, "the confirmation, a first account", 120_000);
-  check(taps - tapsBefore === 3 && pinsHanded === handed + 1, "another list than the one the card signed: a third tap, with the PIN kept since the second");
+  check(taps - tapsBefore === 2 && pinsHanded === handed + 1, "another list than the one the card signed: another tap, with the PIN kept since the first");
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
   check(recordsSent() === sent, "取消 of the confirmation: no record was sent");
@@ -3095,7 +3035,7 @@ async function noChannelAtTheThirdTap(account: string): Promise<void> {
   await waitText(say("app_stops.channel"), "the third tap: the sentence for a card without a secure channel", 20_000);
   const s = wholeScreen();
   shows(s, "the third tap, no secure channel,", [say("pin.title"), say("app_stops.channel"), say("accounts.restart")]);
-  for (const a of [say("app_read.tap_again"), say("app_read.tap_card"), say("app_read.restart"), say("common.back"), say("common.cancel")]) check(!s.includes(a), `the third tap, no secure channel: no "${a}"`);
+  for (const a of [say("app_read.tap_again"), say("app_read.tap_card"), say("app_read.pin_again"), say("common.back"), say("common.cancel")]) check(!s.includes(a), `the third tap, no secure channel: no "${a}"`);
   check(field("pin").text === "" && pinsHanded === handed, "the third tap, no secure channel: the card was not handed the PIN, and its field is empty");
   press(say("accounts.restart"));
   await atHome("the home screen, after 回到開頭", 20_000);
@@ -3104,61 +3044,44 @@ async function noChannelAtTheThirdTap(account: string): Promise<void> {
 }
 
 /**
- * The PIN is on the phone 5 minutes at most, also while the accounts wait for another list to be chosen, and while the third tap
- * waits for a card, whose panel closes half a minute before (issue #947). The card signed less than 5 minutes ago, so only the PIN is
- * too old. The emulator's clock is moved before the second tap and after it, and back.
+ * The app left on the accounts, where another list is to be chosen: the PIN is typed again for the other tap (issue #947). And the signatures'
+ * 5 minutes, on the accounts and at the panel of the other tap, which closes half a minute before. The emulator's clock is moved, and back.
  */
-async function pinTooOldForTheThirdTap(account: string): Promise<void> {
-  console.log("\nthe 5 minutes of the PIN on the accounts, and at the panel of the third tap; the app left on the accounts");
-  for (const where of ["the app left on the accounts", "the accounts as the card has them", "the panel of the third tap"]) {
+async function anotherListTooLate(account: string): Promise<void> {
+  console.log("\nthe app left on the accounts; the signatures' 5 minutes there, and at the panel of another tap");
+  for (const where of ["the app left on the accounts", "the accounts as the card has them", "the panel of another tap"]) {
     await atHome("the home screen", 10_000);
     const sent = recordsSent();
-    startFromHome();
-    await waitText(step(1, 4), "step 2");
-    press(say("app_read.tap_card"));
-    await tap();
-    await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
-    press(say("common.next"));
-    await waitText(step(2, 4), "the PIN's step");
-    const later = clockFromHere();
-    emulator.tap(field("pin"));
-    emulator.type(PIN);
-    // The card signs 3 minutes after the first character: the PIN's 5 minutes are over first, not the signatures'.
-    later(3 * 60);
     cardStateFromBefore = true;
-    press(say("app_read.tap_card"));
-    await tap();
+    await readAndSign(startFromHome, 4);
     await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
+    const later = clockFromHere();
     const handed = pinsHanded;
+    const another = async (): Promise<void> => {
+      emulator.tap(field("account-threads"));
+      emulator.type("carol");
+      hideKeyboard();
+      press(say("common.next"));
+    };
     if (where === "the app left on the accounts") {
       await awayAndBack();
       await waitText(UPDATE_ACCOUNTS, `${where}: the accounts again`, 20_000);
-      emulator.tap(field("account-threads"));
-      emulator.type("carol");
-      hideKeyboard();
-      press(say("common.next"));
+      await another();
       await waitText(say("pin.title"), `${where}: the PIN's step, not the panel`, 20_000);
       check(field("pin").text === "" && waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}: the PIN is to be typed again, and nothing was handed over or sent`);
       later(6 * 60);
-      await waitText(say("app_before.confirm_idle"), `${where}: the signatures' 5 minutes go on`, 20_000);
-      later(0);
-      continue;
-    }
-    if (where === "the panel of the third tap") {
-      emulator.tap(field("account-threads"));
-      emulator.type("carol");
-      hideKeyboard();
-      press(say("common.next"));
+    } else if (where === "the panel of another tap") {
+      await another();
       await waitText(say("app_panel.android_wait_title"), where, 20_000);
       later(4 * 60 + 35);
     } else {
       later(5 * 60 + 5);
     }
-    await waitText(say("app_before.idle"), `${where}: the home screen with the sentence of a PIN 5 minutes on the phone`, 20_000);
+    await waitText(say("app_before.confirm_idle"), `${where}: the home screen with the sentence of the signatures' 5 minutes`, 20_000);
     await waitUntil(() => waitingTaps.length === 0);
-    check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the PIN's 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
+    check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the signatures' 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
     later(0);
-    check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `${where}, the PIN's 5 minutes over: the phone still keeps the island proof of ${account}`);
+    check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `${where}, the signatures' 5 minutes over: the phone still keeps the island proof of ${account}`);
   }
 }
 
@@ -3166,7 +3089,7 @@ async function pinTooOldForTheThirdTap(account: string): Promise<void> {
  * The third tap with a PIN typed again: 上一步 of the confirmation, where the PIN was dropped, and another list chosen. The step
  * does not go back before the accounts'. What is typed is the field's until a card took it: 取消 of the panel leaves it there to be
  * corrected, another card shuts the field, with 再感應一次 and 上一步, and 上一步 is the accounts, the PIN gone
- * (design/copy/card-proof.md, "app：感應兩次", 來意和步數 and 確認和進行中).
+ * (design/copy/card-proof.md, "app：只感應一次", 來意和步數 and 確認和進行中).
  */
 async function pinTypedAgainForTheThirdTap(account: string): Promise<void> {
   console.log("\na PIN typed again for the third tap");
@@ -3183,8 +3106,8 @@ async function pinTypedAgainForTheThirdTap(account: string): Promise<void> {
   {
     const s = wholeScreen();
     // The third step of as many as the accounts said.
-    shows(s, "the PIN's step of the third tap,", [step(3), NAME, say("app_read.tap_card"), say("common.back")]);
-    check(!s.includes(say("app_pin.other_card")) && !s.includes(say("app_pin.change_card")) && dots() === "", "the PIN's step of the third tap: no 換一張卡片, and the PIN is typed again");
+    shows(s, "the PIN's step of the third tap,", [step(3), say("app_read.tap_card"), say("common.back")]);
+    check(!s.some((t) => t.includes(NAME_MASKED)) && dots() === "", "the PIN's step of the third tap: no name of a card, and the PIN is typed again");
   }
   // One digit wrong, seen once the panel is up.
   emulator.tap(field("pin"));
@@ -3211,7 +3134,7 @@ async function pinTypedAgainForTheThirdTap(account: string): Promise<void> {
   {
     const s = wholeScreen();
     shows(s, "the third tap with a PIN typed again, another card,", [step(3), say("app_read.tap_again"), say("common.back")]);
-    check(!s.includes(say("app_read.tap_card")) && !s.includes(say("common.cancel")) && !s.includes(say("app_pin.change_card")) && pinsHanded === handed, "the third tap with a PIN typed again, another card: no PIN handed over, and the buttons are 再感應一次 and 上一步");
+    check(!s.includes(say("app_read.tap_card")) && !s.includes(say("common.cancel")) && pinsHanded === handed, "the third tap with a PIN typed again, another card: no PIN handed over, and the buttons are 再感應一次 and 上一步");
   }
   // 上一步: the accounts, the PIN gone; chosen again, it is typed again.
   press(say("common.back"));
@@ -3239,39 +3162,21 @@ async function pinTypedAgainForTheThirdTap(account: string): Promise<void> {
 
 /**
  * 取得我的島民證明 on a phone that keeps none, and the account typed before the PIN is the one the card has: the account as
- * it is, so the confirmation is next, of an update (design/copy/card-proof.md, "app：感應兩次", 來意和步數). 取消 there: nothing sent.
+ * it is, so the confirmation is next, of an update (design/copy/card-proof.md, "app：只感應一次", 來意和步數). 取消 there: nothing sent.
  */
 async function firstWithTheCardsAccount(username: string): Promise<void> {
   console.log("\n取得我的島民證明, the account typed is the one the card has");
   const [sent, tapsBefore] = [recordsSent(), taps];
   await atHome("the home screen", 10_000);
   startFromHome();
-  await waitText(READ, "step 2");
-  await readToPin(username);
-  // Not the card that was meant: 換一張卡片 reads one again. The account is still in its field, the PIN typed so far is gone.
-  emulator.tap(field("pin"));
-  emulator.type("123");
-  hideKeyboard();
-  const handed = pinsHanded;
-  press(say("app_pin.change_card"));
-  await waitText(READ, "step 2 again, after 換一張卡片", 10_000);
-  check(waitingTaps.length === 0 && textsOf(visible()).includes(say("app_read.tap_card")), "換一張卡片: step 2, which waits for 感應卡片");
-  press(say("app_read.tap_card"));
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end, the other card", 120_000);
-  press(say("common.next"));
-  await waitText(BEFORE, "the account before the PIN, the other card read");
-  check(field("account-threads").text === username, `換一張卡片: "${username}" is still in the account's field`);
-  press(say("common.next"));
-  await waitText(PIN_STEP, "the PIN's step, the other card read");
-  check(field("pin").text === "" && pinsHanded === handed, "換一張卡片: the PIN's field is empty, and no card was handed one");
+  await accountToPin(username);
   await pinAndTap();
   await waitText(say("confirm.title"), "the confirmation", 120_000);
   const s = wholeScreen();
   // Five steps: the account typed, and no link to put on a profile again.
   shows(s, "the confirmation, the account typed is the card's own,", [step(4, 5), say("confirm.sentence", { platform: THREADS, account: `@${username}` }), say("confirm.unchanged"), say("confirm.button_refresh")]);
   check(!s.includes(say("confirm.button_get")), "the confirmation, the account typed is the card's own: the button is 更新島民證明's");
-  check(taps - tapsBefore === 3 && recordsSent() === sent, "the account typed is the card's own: the card held to the phone twice after it was changed, nothing sent");
+  check(taps - tapsBefore === 1 && recordsSent() === sent, "the account typed is the card's own: the card held to the phone once, nothing sent");
   press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
   check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
@@ -3325,7 +3230,7 @@ const REMINDER_FILE = `/data/data/${APP}/shared_prefs/reminder.xml`;
 /** The members a count of the app may have (spec/counts.md, "A count"). */
 const APP_COUNT_MEMBERS = new Set(["client", "event", "step", "reason", "action", "tap", "took", "device_id", "attempt_id", "os_version", "app_version", "model"]);
 /** The steps every card proof that is done reaches, each once (spec/counts.md, "Steps": the app's). */
-const APP_STEPS = ["open", "read", "config", "certificates", "certificate", "crl", "tree", "circuit", "engine", "pin", "checked", "scope_signed", "state", "chosen", "confirmed", "challenge", "code_signed", "proved", "done"];
+const APP_STEPS = ["open", "read", "config", "pin", "challenge", "certificates", "certificate", "crl", "tree", "circuit", "engine", "checked", "scope_signed", "code_signed", "state", "chosen", "confirmed", "proved", "done"];
 
 /** What the counts the app sent say (8.): what is in them, every step of each card proof that was done, and the interruptions. */
 function countsChecked(shortId: string): void {
@@ -3352,9 +3257,8 @@ function countsChecked(shortId: string): void {
     // `open` is the home screen's: a card proof begun again while the home screen stayed (turned away at its start, 8.) has none of its own.
     const expected = steps[0] === "open" ? APP_STEPS : APP_STEPS.filter((s) => s !== "open");
     check(JSON.stringify([...steps].sort()) === JSON.stringify([...expected].sort()) && steps.at(-1) === "done", `a card proof that was done sent each step once, from open or read to done: ${steps.join(",")}`);
-    // The card signs both at the second tap (#949): the challenge is in hand before it, and both signatures are made before the card's state is asked.
-    const late = ["pin", "challenge", "scope_signed", "code_signed", "state", "chosen", "confirmed", "proved", "done"];
-    check(JSON.stringify(steps.filter((x) => late.includes(x))) === JSON.stringify(late), `from the PIN on, the steps came in the app's order: ${steps.filter((x) => late.includes(x)).join(",")}`);
+    // The card signs both at its one tap (#1004): the challenge is in hand before it, the CRL is checked after it, and the card's state is asked last.
+    check(JSON.stringify(steps) === JSON.stringify(expected), `the steps came in the app's order: ${steps.join(",")}`);
     const timed = cs.filter((c) => c.event === "duration").map((c) => c.step as string).sort();
     check(JSON.stringify(timed) === JSON.stringify(["crl", "proved", "tree"]), `and how long the CRL, the tree and the proof took: ${timed.join(",")}`);
     check(!cs.some((c) => c.event === "stop"), "and no stop");
@@ -3372,7 +3276,7 @@ function countsChecked(shortId: string): void {
   // The interruptions of 6. and the stops of 7., by their codes; a card that left as an action, with its tap.
   const said = new Set(countsSent.map((c) => (c.event === "action" ? `action:${c.action}:${c.tap}` : c.event === "stop" || c.event === "retry" ? `${c.event}:${c.reason}` : "")));
   // A PIN the card refused ends the card proof (#949): a stop, as a card that was locked before is.
-  for (const expected of ["retry:other_card", "stop:pin_incorrect", "stop:card_locked", "retry:pin_maybe_received", "retry:channel", "stop:idle", "stop:app_too_old", "stop:no_nfc", "stop:server_paused", "action:tap_dropped:1", "action:tap_dropped:2", "action:tap_dropped:3"]) {
+  for (const expected of ["retry:other_card", "stop:pin_incorrect", "stop:card_locked", "retry:pin_maybe_received", "stop:channel", "stop:idle", "stop:app_too_old", "stop:no_nfc", "stop:server_paused", "action:tap_dropped:1", "action:tap_dropped:3"]) {
     check(said.has(expected), `the counts say ${expected}`);
   }
   // Every submission carried the card proof device ID of the counts.
@@ -3662,7 +3566,7 @@ try {
   await anotherCardThenCancel();
   await noSecureChannel();
   await interruptions();
-  await fiveMinutes();
+  await noClockOfThePin();
   await leavingTheApp();
   await oldVersionAndNoNfc();
   await feedbackForms();
@@ -3809,7 +3713,7 @@ try {
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await updateWithoutAccount(HANDLE.bob);
   await noChannelAtTheThirdTap(HANDLE.bob);
-  await pinTooOldForTheThirdTap(HANDLE.bob);
+  await anotherListTooLate(HANDLE.bob);
   await pinTypedAgainForTheThirdTap(HANDLE.bob);
 
   // 停用 @bob 的島民證明 of the settings: three screens, and a fourth once 上一步 of the confirmation shows the accounts.
@@ -3932,8 +3836,7 @@ async function stepOneStopped(where: string): Promise<void> {
 async function toPinStep(): Promise<void> {
   await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
   press(HOME_GET);
-  await waitText(READ, "step 2");
-  await readToPin();
+  await accountToPin();
 }
 
 /** The confirmation stopped at `item` with the server's paused: its sentence and request ID, and only 回到開頭; then back to the home screen, which says so. */
@@ -3945,7 +3848,7 @@ async function stepFiveStopped(item: string, where: string): Promise<void> {
   const halted = s.indexOf(say("common.halted"));
   check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.paused"), `${where}: stopped at "${item}" with stops.paused (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
   check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), `${where}: the request ID under the sentence`);
-  for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.restart"), say("common.cancel"), say("stops.submit_failed"), say("stops.report")]) check(!s.includes(a), `${where}: step 5 does not offer or say "${a}"`);
+  for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.pin_again"), say("common.cancel"), say("stops.submit_failed"), say("stops.report")]) check(!s.includes(a), `${where}: step 5 does not offer or say "${a}"`);
   shot(`paused-5-${where.replaceAll(" ", "-")}`);
   press(say("accounts.restart"));
   await stepOneStopped(`${where}, 回到開頭`);
@@ -3967,24 +3870,23 @@ async function stoppedTakingCardProofs(): Promise<void> {
   await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
   check(!textsOf(visible()).includes(say("before.paused")), "card proofs taken again: the home screen no longer says they are stopped");
 
-  // Stopped after the card was read: challenges answers paused. The challenge the reading asks for (#553) is turned away, so
-  // that the second tap asks for its own first; it is in hand before the panel opens, so no card is asked for and no PIN is
-  // handed over. The card proof is over where the PIN is typed.
+  // Stopped after the PIN was typed: challenges answers paused. The challenge the start asks for (#553) is turned away, so
+  // that the tap asks for its own first; it is in hand before the panel opens, so no card is asked for and no PIN is
+  // handed over. The card proof is over on 感應卡片.
   away("POST /api/v1/challenges", 503, "busy");
   await toPinStep();
-  check((turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "a challenge was asked for by the PIN's step (the reading's), and was turned away");
+  check((turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "a challenge was asked for by the PIN's step (the start's), and was turned away");
   await setPaused(true);
   {
     const handed = pinsHanded;
-    emulator.tap(field("pin"));
-    emulator.type(PIN);
-    press(say("app_read.tap_card"));
+    await pinToTap();
+    pressTapCard();
     await waitText(say("stops.paused"), "challenges paused: stops.paused", 60_000);
     const s = wholeScreen();
-    shows(s, "challenges paused, the PIN's step,", [PIN_STEP, say("stops.paused"), say("accounts.restart")]);
+    shows(s, "challenges paused, 感應卡片,", [READ, say("stops.paused"), say("accounts.restart")]);
     check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), "challenges paused: the request ID under the sentence");
-    for (const a of [say("progress.retry"), say("app_read.restart"), say("app_read.tap_again"), say("app_read.tap_card"), say("stops.report")]) check(!s.includes(a), `challenges paused: the PIN's step does not offer or say "${a}"`);
-    check(pinsHanded === handed && waitingTaps.length === 0 && field("pin").text === "", "challenges paused: no card was asked for, no PIN handed over, and the PIN's field is empty");
+    for (const a of [say("progress.retry"), say("app_read.pin_again"), say("app_read.tap_again"), say("common.back"), say("stops.report")]) check(!s.includes(a), `challenges paused: 感應卡片 does not offer or say "${a}"`);
+    check(pinsHanded === handed && waitingTaps.length === 0 && !visible().some(tapButton), "challenges paused: no card was asked for, no PIN handed over, and no button for a tap");
     shot("paused-3-challenges");
     // The app opened again: the home screen says so.
     emulator.shell(`am force-stop ${APP}`);
@@ -4042,27 +3944,26 @@ async function turnedAwayAtStart(): Promise<void> {
       await designShot("card-proof-app-1-busy-phone.png");
     }
   }
-  // The start goes through below; the config the reading asks again, without the mark, is turned away: the card proof goes on.
+  // The start goes through below; the config it asks again, without the mark, is turned away: the card proof goes on.
   away("GET /api/v1/config", 429, "rate_limited");
 }
 
-/** The PIN's step: the card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and on to `next`. `at`: the step written above. */
+/** 感應卡片: the card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and on to `next`. `at`: the step written above. */
 async function turnedAwayAtCardState(at: string, next: string): Promise<void> {
-  console.log("too many people: step 3");
-  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "step 2: the reading's config was turned away, and the card was read all the same");
-  await waitText(say("stops.too_many"), "step 3: the card's state turned away", 60_000);
+  console.log("too many people: the card's state");
+  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "the start's second config was turned away, and the card proof went on all the same");
+  await waitText(say("stops.too_many"), "感應卡片: the card's state turned away", 60_000);
   const s = wholeScreen();
-  shows(s, "step 3, the card's state turned away,", [at, say("stops.too_many"), say("progress.retry"), say("common.back")]);
-  check(!s.includes(say("stops.report")), "step 3, the card's state turned away: no 回報問題 (too many people is no error)");
-  check(!s.includes(say("app_read.tap_card")) && !s.includes(say("app_read.tap_again")), "step 3, the card's state turned away: 再試一次 in place of 感應卡片, and no tap offered");
-  check(field("pin").text === "", "step 3, the card's state turned away: the PIN's field is empty");
+  shows(s, "感應卡片, the card's state turned away,", [at, say("stops.too_many"), say("progress.retry"), say("common.back")]);
+  check(!s.includes(say("stops.report")), "感應卡片, the card's state turned away: no 回報問題 (too many people is no error)");
+  check(!visible().some(tapButton) && !s.includes(say("app_read.tap_again")), "感應卡片, the card's state turned away: 再試一次 in place of 感應卡片, and no tap offered");
   shot("busy-3-pin");
   await designShot("card-proof-app-3-busy-phone.png");
   const [tapsBefore, handed, states] = [taps, pinsHanded, asked.get("POST /api/v1/card-state") ?? 0];
   press(say("progress.retry"));
-  await waitText(next, "the screen after step 3, after 再試一次", 60_000);
-  check(taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "step 3, 再試一次: the card was not held to the phone again, nor handed the PIN");
-  check((asked.get("POST /api/v1/card-state") ?? 0) === states + 1, "step 3, 再試一次: the card's state asked once more");
+  await waitText(next, "the screen after 感應卡片, after 再試一次", 60_000);
+  check(taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "感應卡片, 再試一次: the card was not held to the phone again, nor handed the PIN");
+  check((asked.get("POST /api/v1/card-state") ?? 0) === states + 1, "感應卡片, 再試一次: the card's state asked once more");
 }
 
 /** The confirmation stopped at the submission, turned away: stops.too_many, 再試一次 and 取消; 再試一次 sends the same record again, and the card proof goes on. `at`: the step written above. */

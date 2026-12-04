@@ -108,8 +108,8 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                 FromReminder(r)
             }
             // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
-            // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to.
-            if (home) key(m.kept == null, r.openings) { Home(m, r, outside, top) }
+            // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to; so when a start was stopped.
+            if (home) key(m.kept == null, r.openings, m.startsStopped) { Home(m, r, outside, top) }
             if (facesPage) FacesPage(m, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
@@ -132,7 +132,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                             null -> HangFromHome(m, outside)
                         }
                         Step.READ -> Read(m, outside)
-                        Step.PIN -> Pin(m)
+                        Step.PIN -> Pin(m, outside)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
                         Step.CONFIRM -> Confirm(m, outside)
                         Step.PROGRESS -> Progress(m)
@@ -269,11 +269,12 @@ internal fun BeforeQuestions(m: Model, outside: Outside) {
     }
 }
 
+/** 感應卡片 (design/copy/card-proof.md, "app：只感應一次"): the tap, and what is checked after it. It goes on by itself. */
 @Composable
 private fun Read(m: Model, outside: Outside) {
     val c = m.copy
-    Title(c.say("read.title"))
-    if (m.readButton == ReadButton.NEXT) {
+    Title(c.say("app_read.title"))
+    if (m.readSigned) {
         Body(c.say("app_read.lift"), strong = true)
     } else {
         // Where the card goes differs from one Android phone to another: the words and the demonstration say to look for it.
@@ -285,83 +286,86 @@ private fun Read(m: Model, outside: Outside) {
             }
         }
     }
+    // The last item names the platform while the app knows one.
+    val state = Platforms.known.singleOrNull()?.let { c.say("app_read.state_single", "platform" to it.name) } ?: c.say("app_read.state")
     val list = @Composable {
-        TaskList(c, listOf(c.say("read.server"), c.say("read.certificate"), c.say("read.check"), c.say("read.crl")), m.readItems, m.readMessage, "read-list")
+        TaskList(c, listOf(c.say("read.certificate"), c.say("read.check"), c.say("read.crl"), state), m.readItems, m.readMessage, "read-list")
         m.readStop?.let { StopNotes(m, it) }
     }
     // "感應卡片" right under the demonstration, where it is seen without scrolling; the list only once it is pressed.
     val place = readListPlace(m.readButton, m.readBusy)
     if (place == ReadList.ABOVE) list()
+    // Too many people before the card was asked for: nothing of the list was begun.
+    if (place == ReadList.NONE) {
+        m.readMessage?.let { Problem(it) }
+        m.readStop?.let { StopNotes(m, it) }
+    }
     Actions {
         val wide = Modifier.fillMaxWidth()
+        val open = !m.readBusy
         when (m.readButton) {
-            ReadButton.TAP -> {
-                Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !m.readBusy) { m.tapToRead() }
-                Button(c.say("common.back"), wide, enabled = !m.readBusy) { m.backToHome() }
-            }
-            ReadButton.TAP_AGAIN -> Button(c.say("app_read.tap_again"), wide, primary = true) { m.tapToRead() }
+            // Its words are the title's too: the test presses it by its name.
+            ReadButton.TAP -> Button(c.say("app_read.tap_card"), wide.testTag("tap-card"), primary = true, enabled = open) { m.tapCard() }
+            ReadButton.TAP_AGAIN -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = open) { m.tapCard() }
             ReadButton.NFC -> {
-                Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
-                Button(c.say("app_read.nfc_retry"), wide) { m.tapToRead() }
+                Button(c.say("app_read.nfc_settings"), wide, primary = true, enabled = open) { outside.nfcSettings() }
+                Button(c.say("app_read.nfc_retry"), wide, enabled = open) { m.tapCard() }
             }
-            ReadButton.RESTART -> Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
-            ReadButton.NEXT -> {
-                Button(c.say("common.next"), wide, primary = true) { m.afterRead() }
-                Button(c.say("common.back"), wide) { m.backToHome() }
-            }
+            ReadButton.RETRY -> Button(c.say("progress.retry"), wide, primary = true, enabled = open) { m.retryCardState() }
+            ReadButton.PIN_AGAIN -> Button(c.say("app_read.pin_again"), wide, primary = true, enabled = open) { m.pinFromStart() }
+            ReadButton.HOME -> Button(c.say("accounts.restart"), wide, primary = true) { m.cancel() }
         }
+        if (m.readButton != ReadButton.PIN_AGAIN && m.readButton != ReadButton.HOME) Button(c.say("common.back"), wide, enabled = open) { m.backFromRead() }
     }
     if (place == ReadList.UNDER) list()
 }
 
+/**
+ * 輸入 PIN 碼: before the card is held to the phone, or, once its state is known ([Model.thirdTap]), for another tap, which begins here. The
+ * name on the card is on neither: no card has been read, and then the confirmation does not say it either (#1004).
+ */
 @Composable
-private fun Pin(m: Model) {
+private fun Pin(m: Model, outside: Outside) {
     val c = m.copy
-    val busy = m.pinBusy != null
+    val busy = m.pinBusy
     Title(c.say("pin.title"))
-    // What was read from the card, shown only here: a box of its own.
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(horizontal = 20.dp, vertical = 18.dp)) {
-        Small(c.say("pin.card_read"))
-        // The system's typeface, not the headings': that one is a subset of the words of design/copy/, and a name has others (design/DESIGN.md, "字").
-        BasicText(m.name, Modifier.testTag("card-name"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading))
-        Small(c.say("pin.name_note"))
-        // The way to another card before a PIN is sent.
-        if (m.offersOtherCard) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Small(c.say("app_pin.other_card"), Modifier.alignByBaseline())
-                TextButton(c.say("app_pin.change_card"), Modifier.alignByBaseline(), enabled = !busy) { m.changeCard() }
-            }
-        }
-    }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("pin.label"))
-        PinInput(m.pin, open = { m.step == Step.PIN && m.pinBusy == null && m.pinEnded == null && !m.pinKept && !m.pinRetry }, tag = "pin", modifier = Modifier.fillMaxWidth())
+        PinInput(m.pin, open = { m.step == Step.PIN && !m.pinBusy && m.pinEnded == null && !m.pinKept && !m.nfcOff }, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
-    m.pinNote?.let { Problem(it) }
+    if (m.nfcOff) Problem(c.say("app_pin.nfc_off")) else m.pinNote?.let { Problem(it) }
     m.pinStop?.let { StopNotes(m, it) }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Point(c.say("app_pin.purpose"))
         Point(c.say("app_pin.stays"))
     }
-    if (busy && m.pinBusy != "") Small(m.pinBusy!!)
+    // 上一步 where a screen came before this one; otherwise only 取消.
+    val first = !m.thirdTap && !m.typedFirst
     Actions {
         val wide = Modifier.fillMaxWidth()
         if (m.pinEnded == PinEnd.HOME) {
             Button(c.say("accounts.restart"), wide, primary = true) { m.cancel() }
-        } else if (m.pinEnded == PinEnd.READ_AGAIN) {
-            Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
-        } else if (m.pinRetry) {
-            // The card signed; the server turned its state away as too many: asked again, the card not held to the phone again.
-            Button(c.say("progress.retry"), wide, primary = true, enabled = !busy) { m.retryCardState() }
-            Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
+        } else if (m.pinEnded == PinEnd.PIN_AGAIN) {
+            Button(c.say("app_read.pin_again"), wide, primary = true, enabled = !busy) { m.pinFromStart() }
+        } else if (m.nfcOff) {
+            Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
+            if (!first) Button(c.say("common.back"), wide) { m.backFromPin() }
         } else if (m.pinKept) {
             Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-            // The third tap stopped, with the PIN kept since tap 2: step 5's buttons (design/copy/card-proof.md, "app：感應兩次").
-            if (m.pinFromTap2) TextButton(c.say("common.cancel")) { m.cancel() } else Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
+            // Another tap stopped, with the PIN kept since the first: step 5's buttons (design/copy/card-proof.md, "5. 確認", app).
+            if (m.pinFromFirstTap) TextButton(c.say("common.cancel")) { m.cancel() } else Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         } else {
-            Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-            Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
+            if (m.thirdTap) {
+                Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
+            } else {
+                Button(c.say("common.next"), wide, primary = true, enabled = !busy) { m.pinNext() }
+            }
+            if (!first) Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         }
+    }
+    if (first && m.pinEnded == null) {
+        Rule(Modifier.padding(top = 22.dp))
+        TextButton(c.say("common.cancel")) { m.cancel() }
     }
 }
 
@@ -388,7 +392,7 @@ private fun TapsAgain(m: Model, taps: Boolean) {
     if (taps) Small(m.copy.say("app_accounts.tap_again"), colour = Colours.text)
 }
 
-/** The account typed before the PIN: a first island proof, or another account. 上一步 reads the card again; 下一步 is the PIN. */
+/** The account typed before the PIN: a first island proof, or another account. The first screen: 取消, and no 上一步; 下一步 is the PIN. */
 @Composable
 private fun BeforeAccounts(m: Model, view: Messages.BeforeView, outside: Outside) {
     val c = m.copy
@@ -403,7 +407,6 @@ private fun BeforeAccounts(m: Model, view: Messages.BeforeView, outside: Outside
     for (note in view.notes) Small(note, colour = Colours.text)
     Actions {
         Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true) { m.toConfirm() }
-        Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backFromBefore() }
     }
     Rule(Modifier.padding(top = 22.dp))
     TextButton(c.say("common.cancel")) { m.cancel() }
@@ -876,10 +879,6 @@ private fun TapPanel(m: Model, tap: CardProof.Tap) {
                     Stress(c.say("app_panel.android_busy_title"))
                     Body(c.say("app_panel.signing"))
                     cancel()
-                }
-                CardProof.Tap.READ -> {
-                    Stress(c.say("app_panel.android_done_title"))
-                    Body(c.say("app_panel.read"))
                 }
                 CardProof.Tap.SIGNED -> {
                     Stress(c.say("app_panel.android_done_title"))

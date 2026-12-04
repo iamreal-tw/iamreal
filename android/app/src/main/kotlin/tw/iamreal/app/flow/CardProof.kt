@@ -14,35 +14,34 @@ import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
 import java.time.Instant
 import java.time.ZoneOffset
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.FutureTask
-import kotlin.concurrent.thread
 
 /**
- * One card proof, without a screen: the card held to the phone twice
- * (issue #949).
+ * One card proof, without a screen: the PIN is typed first, and the card
+ * held to the phone once (issue #1004).
  *
  *   begin()            the start: the server's config, asked with the
  *                      mark of a start; turned away as too many, nothing more
- *   readCard()         the server's config, asked without the mark (the
+ *   connect()          the server's config, asked without the mark (the
  *                      start's when that one is turned away as too many);
- *                      tap 1: the certificates, no PIN. The core checks
- *                      them; a challenge; the CRL is downloaded and
- *                      checked; the tree is built in the background
+ *                      a challenge, before the CRL's index. All that can
+ *                      stop a card proof before a PIN is asked for
  *   inFormatBefore()   whether an account typed before the PIN is in its
  *                      platform's format; nothing signed, nothing sent
  *   signBoth(pin, entries)
  *                      the list is decided before the tap; the challenge of
- *                      readCard(), or a new one ([HELD_CHALLENGE_MS]), in
- *                      hand before the panel opens; tap 2: the same card,
- *                      then the PIN once; the card signs the scope string and
- *                      the declaration code of that list; the card's state,
- *                      and what the list does by it
+ *                      connect(), or a new one ([HELD_CHALLENGE_MS]), in
+ *                      hand before the panel opens. The tap: the
+ *                      certificates, which the core checks; then the PIN
+ *                      once; the card signs the scope string and the
+ *                      declaration code of that list. After it, the card
+ *                      gone: the CRL is downloaded and checked, the tree
+ *                      built, the proof's files checked; only then the
+ *                      card's state, and what the list does by it
  *   retryCardState()   the card's state again, after the server turned it
  *                      away as too many; nothing signed again
  *   choose(entries)    what another list would do; nothing signed, nothing
  *                      sent. [needsTap] when it is not the list the card signed
- *   signAgain(pin?)    tap 3, only for a list that is not the one signed: the
+ *   signAgain(pin?)    one more tap, only for a list that is not the one signed: the
  *                      same card, then the PIN; the declaration code of the
  *                      new list with the same challenge
  *   pinDone()          no tap will follow: the PIN is dropped
@@ -58,17 +57,18 @@ import kotlin.concurrent.thread
  * step out of order here sends nothing that names the card.
  *
  * Where each secret is:
- *   PIN            from the caller, kept here from tap 2 until [pinDone] (the
- *                  screen knows no tap follows), [forgetPin] (the app was left),
- *                  [cancel] or a stop; overwritten then, and the card's copy
- *                  once the card has answered it. It has no clock of its own
- *                  (issue #947). A PIN the card refuses ends the card proof.
- *                  Never written anywhere
- *   certificate    the chosen one, here (to compare at taps 2 and 3) and in
+ *   PIN            from the caller, kept here from signBoth() until [pinDone]
+ *                  (the screen knows no tap follows), [forgetPin] (the app
+ *                  was left), [cancel] or a stop; overwritten then, and the
+ *                  card's copy once the card has answered it. It has no
+ *                  clock of its own (issue #947). A PIN the card refuses ends
+ *                  the card proof. Never written anywhere
+ *   certificate    the chosen one, here (to compare at another tap) and in
  *                  the core's session; overwritten at the end
- *   signatures     here from tap 2 until the proof is made, [cancel], a
- *                  stop, or [IDLE_MS] after tap 2; overwritten then
- *   name           returned to the screen by readCard() and kept nowhere
+ *   signatures     here from the tap until the proof is made, [cancel], a
+ *                  stop, or [IDLE_MS] after the tap; overwritten then
+ *   name           in the core, which gives out only its two ends
+ *                  ([maskedName])
  * Nothing of a card proof under way is written to storage. Stored are the
  * highest CRL number used, per issuer key ([CrlNumbers]), and the card proof
  * device ID ([Counts]).
@@ -88,7 +88,7 @@ class CardProof(
     private val deps: Deps,
     /**
      * What `config` answered when the cardholder last started a card proof (`GET /api/v1/config?start`, [begin]), for one
-     * that does not begin there (再感應一次卡片): the `config` it asks is not counted against the site-wide limit, and when that one is
+     * that does not begin there (重新輸入 PIN 碼): the `config` it asks is not counted against the site-wide limit, and when that one is
      * turned away as too many, the card proof goes on with this one (docs/api/card-proof.md, `config`). Null: none.
      */
     started: ByteArray? = null,
@@ -143,11 +143,10 @@ class CardProof(
         fun tap(panel: Tap?) {}
     }
 
-    enum class Item { SERVER, CARD, CHECK, CRL, PROVED }
+    /** [CARD] and [CHECK] once the card has signed; [CARD] alone when its certificate did not pass. [CRL]: every check has passed. */
+    enum class Item { CARD, CHECK, CRL, PROVED }
 
-    enum class Tap { WAITING, READING, SIGNING, READ, SIGNED }
-
-    class CardRead(val name: String)
+    enum class Tap { WAITING, READING, SIGNING, SIGNED }
 
     /** One row of the card's list as the server reports it. */
     class Slot(
@@ -299,7 +298,14 @@ class CardProof(
     private var certificateIndex = -1
     private var issuer = ""
     private var validUntil: java.time.LocalDate? = null
-    private var background: FutureTask<Unit>? = null
+
+    /**
+     * The name on the card of the last tap with all but its ends masked (王○明), for the sentence after a PIN the card refused; "" until a
+     * card was read, and for one without. It stays when everything else is dropped, until this object goes.
+     */
+    @Volatile var maskedName = ""
+        private set
+
     @Volatile private var pin: TypedPin? = null
     private var scopeSignature: ByteArray? = null
 
@@ -354,7 +360,7 @@ class CardProof(
      * A challenge, asked for before the CRL's index is (#553): the server accepts the root of the second newest CRL only for a
      * challenge issued before it learned of the newest, or at most 2 minutes after (spec/revocation-tree.md, "Who checks what").
      * A challenge asked for before the phone read the index is that, whenever the list changes after. Any failure leaves none:
-     * [signBoth] asks then, as it would have. The core checks it when it is used, before tap 2.
+     * [signBoth] asks then, as it would have. The core checks it when it is used, before the tap.
      */
     private fun askEarly(): Held? {
         val askedAt = deps.now()
@@ -367,7 +373,7 @@ class CardProof(
     }
 
     /**
-     * The challenge of readCard(), if it was asked for less than [HELD_CHALLENGE_MS] ago and today is the date in Taiwan it
+     * The challenge of [connect], if it was asked for less than [HELD_CHALLENGE_MS] ago and today is the date in Taiwan it
      * was asked on; null otherwise. A new date would make it `challenge_not_today`.
      */
     private fun usableHeld(): String? {
@@ -430,15 +436,18 @@ class CardProof(
 
     private fun moment() = Moment(deps.now(), deps.elapsed())
 
-    /** The wait from tap 2 to the confirmation is over ([IDLE_MS]). */
+    /** The wait from the tap to the confirmation is over ([IDLE_MS]). */
     fun idleExpired(): Boolean = heldFor() == 0L
 
-    /** How long the card's signatures may still wait for the confirmation, and a PIN kept with them; null before tap 2 and once it was pressed. */
+    /** How long the card's signatures may still wait for the confirmation, and a PIN kept with them; null before the tap and once it was pressed. */
     fun heldFor(): Long? = firstSignedAt?.left(IDLE_MS, moment())
 
     private fun checkIdle() {
         if (idleExpired()) fail(Stop("idle"))
     }
+
+    /** The card proof is over: nothing of it can be tried again. */
+    val over: Boolean get() = ended
 
     /** A tap whose PIN went before a card had it ends as one cancelled on its panel. */
     private fun pinGone() = Stop("card", mapOf("reason" to CardException.Reason.CANCELLED.name))
@@ -449,8 +458,8 @@ class CardProof(
      * The start of the card proof, before a card is read: `config` asked with the mark of a start, the one request of a card
      * proof the server counts against its site-wide limit (docs/api/card-proof.md, `config`; ADR-0026). Turned away as too
      * many (`429`, `503` `busy`), the card proof ends here: no card is read, and the home screen says so. Card proofs stopped
-     * (`paused`): the same. No answer, another refusal, or an answer that cannot be read: it goes on, and [readCard] asks
-     * again. An answer that can be read is what [readCard] falls back on, and [startedWith] for a card proof that follows this one.
+     * (`paused`): the same. No answer, another refusal, or an answer that cannot be read: it goes on, and [connect] asks
+     * again. An answer that can be read is what [connect] falls back on, and [startedWith] for a card proof that follows this one.
      */
     fun begin() = counting { beginSteps() }
 
@@ -472,16 +481,17 @@ class CardProof(
     /** What `config` answered at the start ([begin], or the card proof's before it): for the card proof that follows this one. */
     val startedWith: ByteArray? get() = startConfig
 
-    // Tap 1: the certificates, no PIN --------------------------------------------------
+    /**
+     * Everything the server may stop a card proof with before a PIN is asked for: its config, read, not paused and for this build;
+     * and a challenge, when one can be had ([askEarly]). Any failure ends the card proof.
+     */
+    fun connect() = counting { connectSteps() }
 
-    fun readCard(events: Events): CardRead = counting { readCardSteps(events) }
-
-    private fun readCardSteps(events: Events): CardRead {
-        if (session != 0L || ended) throw Stop("state")
+    private fun connectSteps() {
+        if (config != null || ended) throw Stop("state")
         attempt.step("read")
         // Asked again without the mark: when it is turned away as too many, the card proof goes on with the start's
-        // (docs/api/card-proof.md, `config`; design/copy/card-proof.md, step 1, 人太多的時候). Any other failure ends it:
-        // step 2 offers only a new one.
+        // (docs/api/card-proof.md, `config`; design/copy/card-proof.md, step 1, 人太多的時候). Any other failure ends it.
         val config = try {
             deps.config()
         } catch (e: ServerException) {
@@ -491,53 +501,63 @@ class CardProof(
         live()
         // Without a platform table there is nothing to offer (docs/api/card-proof.md).
         platformsJson = RawJson.member(config, "platforms") ?: fail(Stop("server", mapOf("code" to "malformed_response")))
-        // The maintainer stopped taking card proofs since the home screen asked (docs/api/card-proof.md, `paused`): before the card is read.
+        // The maintainer stopped taking card proofs since the home screen asked (docs/api/card-proof.md, `paused`).
         when (pausedIn(config)) {
             true -> fail(Stop("server", mapOf("code" to "paused")))
             null -> fail(Stop("server", mapOf("code" to "malformed_response")))
             false -> {}
         }
         attempt.step("config")
-        // The minimum app version (spec/min-app.md), before the card is read: the home screen looked too, at the answer it had.
+        // The minimum app version (spec/min-app.md): the home screen looked too, at the answer it had.
         checkMinApp(config)
+        held = askEarly()
+        live()
         this.config = config
-        events.done(Item.SERVER)
+    }
 
-        val certificates = try {
-            tap(events, 1) { connection ->
-                events.tap(Tap.READING)
-                connection.readCertificates().also { events.tap(Tap.READ) }
-            }
-        } catch (e: Stop) {
-            // A tap that did not happen, a card that left, NFC turned off: the same card proof taps again (Model's readButtonAfter).
-            if (e.code == "card" && e.values["reason"] !in TAPPED_AGAIN_AT_FIRST) fail(e)
-            throw e
-        }
-        val name: String
+    /**
+     * The certificates of the card that is at the phone, checked by the core in a session of their own: the card gets a PIN only when they
+     * pass. A PIN some card has accepted goes to that card only ([acceptedTyping]); any other card may be held to the phone.
+     */
+    private fun takeCertificates(certificates: List<ByteArray>, pin: TypedPin) {
+        attempt.step("certificates")
+        if (acceptedTyping == pin.typing && !isChosen(certificates)) throw Stop("other_card")
         try {
-            live()
-            attempt.step("certificates")
-            events.done(Item.CARD)
-            keep { session = deps.openSession() }
+            keep {
+                DeviceCore.sessionClose(session)
+                session = 0
+                session = deps.openSession()
+            }
             for (c in certificates) DeviceCore.sessionAddCertificate(session, c)
             val checked = answer(DeviceCore.sessionCheckCertificates(session, nowSeconds()))
             if (!checked.getBoolean("ok")) fail(Stop.certificate(checked))
-            name = checked.getString("name")
+            maskedName = checked.getString("masked_name")
             issuer = checked.getString("issuer")
             validUntil = Stop.certificateDay(checked.optString("not_after"))?.let(java.time.LocalDate::parse)
             certificateIndex = checked.getInt("chosen")
-            // Only the chosen certificate is kept, to compare at the next taps.
-            keep { certificate = certificates[certificateIndex].copyOf() }
+            // Only the chosen certificate is kept, to compare at another tap.
+            keep {
+                certificate?.fill(0)
+                certificate = certificates[certificateIndex].copyOf()
+            }
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
-        } finally {
-            for (c in certificates) c.fill(0)
         }
         attempt.step("certificate")
-        events.done(Item.CHECK)
+    }
 
-        held = askEarly()
-        live()
+    /** The card these were read from is the one whose certificate is kept. */
+    private fun isChosen(read: List<ByteArray>): Boolean {
+        val chosen = certificate
+        return chosen != null && read.getOrNull(certificateIndex)?.contentEquals(chosen) == true
+    }
+
+    /**
+     * What needs no card, after it has signed: the CRL says the card is not revoked, the tree is the one the file announces, and the files of
+     * the proof are the ones written into the core. Any failure ends the card proof, the signatures dropped, with no request made that
+     * carries the scoped ID; the core refuses one before all of it has passed.
+     */
+    private fun checkRevocation(config: ByteArray) {
         val crlFrom = deps.elapsed()
         try {
             val index = try {
@@ -559,34 +579,30 @@ class CardProof(
             checked.optString("highest_after").takeIf { !checked.isNull("highest_after") && it.isNotEmpty() }?.let { deps.crlNumbers.set(issuer, it) }
             if (!checked.getBoolean("ok")) fail(if (checked.getString("problem") == "revoked") Stop("revoked") else Stop.crl(checked))
         } catch (e: DeviceCoreException) {
+            live()
             fail(Stop.core(e))
         }
         attempt.took("crl", deps.elapsed() - crlFrom)
         attempt.step("crl")
-        events.done(Item.CRL)
-
-        // The tree and the files of the proof, while the cardholder types the PIN.
-        val s = session
-        background = FutureTask {
-            try {
-                val treeFrom = deps.elapsed()
-                DeviceCore.sessionBuildTree(s)
-                attempt.took("tree", deps.elapsed() - treeFrom)
-                attempt.step("tree")
-                val files = proofFiles()
-                DeviceCore.sessionCheckArtifacts(s, files.circuit, files.verificationKey, files.crsG1, files.crsG2)
-                // The files are the ones written into the core, which proves with them.
-                attempt.step("circuit")
-                attempt.step("engine")
-                // Every check that needs no signature has passed.
-                attempt.step("checked")
-            } catch (e: Exception) {
-                // Counted when it fails, as on the web page; step 3 ends the card proof on it when it waits for this.
-                if (!ended) attempt.stop(if (e is DeviceCoreException && e.code == DeviceCoreException.INPUT) "artifact" else "engine")
-                throw e
-            }
-        }.also { thread(name = "tree") { it.run() } }
-        return CardRead(name)
+        try {
+            val treeFrom = deps.elapsed()
+            DeviceCore.sessionBuildTree(session)
+            live()
+            attempt.took("tree", deps.elapsed() - treeFrom)
+            attempt.step("tree")
+            val files = proofFiles()
+            DeviceCore.sessionCheckArtifacts(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2)
+        } catch (e: DeviceCoreException) {
+            live()
+            // The files are not the ones written into the core, or the core failed.
+            fail(if (e.code == DeviceCoreException.INPUT) Stop("artifact") else Stop("engine"))
+        }
+        live()
+        // The files are the ones written into the core, which proves with them.
+        attempt.step("circuit")
+        attempt.step("engine")
+        // Every check that needs no signature has passed.
+        attempt.step("checked")
     }
 
     /** The four files of a proof for the certificate's issuer key, as the installer carries them (ADR-0035). */
@@ -603,25 +619,16 @@ class CardProof(
         if (!date.getBoolean("ok")) fail(Stop.date(date))
     }
 
-    /** Waits for what [readCard] left running. */
-    private fun awaitBackground() {
-        try {
-            background!!.get()
-        } catch (e: ExecutionException) {
-            val cause = e.cause
-            // The files are not the ones written into the core, or the core failed.
-            fail(if (cause is DeviceCoreException && cause.code == DeviceCoreException.INPUT) Stop("artifact") else Stop("engine"))
-        }
-        live()
-    }
-
-    /** Tap [number] (1, 2 or 3). A card that is not there, or left, ends nothing: the screen offers the tap again. */
-    private fun <T> tap(events: Events, number: Int, pin: TypedPin? = null, use: (CardConnection) -> T): T {
+    /**
+     * A tap with [pin]: the one every card proof has, [number] 1, or the one for another list than the one signed, 3 (spec/counts.md).
+     * A card that is not there, or left, ends nothing: the screen offers the tap again.
+     */
+    private fun <T> tap(events: Events, number: Int, pin: TypedPin, use: (CardConnection) -> T): T {
         val cancel = TapCancel()
         tapCancel = cancel
         // A card proof that ended before the line above, or a PIN that went, gives this tap up here; after it, through `cancel`.
         live()
-        if (pin?.gone == true) {
+        if (pin.gone) {
             tapCancel = null
             throw pinGone()
         }
@@ -632,7 +639,10 @@ class CardProof(
             // A card that left is an action, not a reason (spec/counts.md, "Actions of a card proof").
             if (e.reason == CardException.Reason.DROPPED) attempt.tapDropped(number)
             // The tries the card says are left, for the screen; a card locked by this PIN says 0, one locked before says none.
-            throw Stop("card", mapOf("reason" to e.reason.name) + (e.triesLeft?.let { mapOf("tries_left" to it.toString()) } ?: emptyMap()))
+            val left = e.triesLeft?.let { mapOf("tries_left" to it.toString()) } ?: emptyMap()
+            // The PIN is right, and the screen says it is still there.
+            val accepted = if (acceptedTyping == pin.typing) mapOf("pin_accepted" to "true") else emptyMap()
+            throw Stop("card", mapOf("reason" to e.reason.name) + left + accepted)
         } finally {
             tapCancel = null
             events.tap(null)
@@ -640,23 +650,23 @@ class CardProof(
     }
 
     /**
-     * Taps 2 and 3: the card must be the one of tap 1 before it gets the PIN. Then [signing] has it sign, with the PIN sent once.
-     * `other_card`, a tap that did not happen and a card that left end nothing; the screen offers the tap again.
+     * One tap that has the card sign, with the PIN sent once. [check] says whether the card the certificates were read from may have it: what
+     * it throws is the tap's end, and no PIN was sent.
      */
-    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
         if (over(heldFor(), waits = true)) fail(Stop("idle"))
-        return tap(events, number, pin) { connection -> signWith(connection, events, pin, signing) }
+        return tap(events, number, pin) { connection -> signWith(connection, events, pin, check, signing) }
     }
 
-    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
         events.tap(Tap.READING)
         val read = connection.readCertificates()
-        val first = certificate
-        val same = first != null && read.getOrNull(certificateIndex)?.contentEquals(first) == true
-        for (c in read) c.fill(0)
-        live()
-        // Not the card that was read: the PIN is not sent.
-        if (!same) throw Stop("other_card")
+        try {
+            live()
+            check(read)
+        } finally {
+            for (c in read) c.fill(0)
+        }
         // The card gets a copy of this tap's own: cancel(), from another thread, overwrites the one kept here,
         // and a card must never be handed a PIN that is half zeros.
         val handed = pin.copy() ?: throw pinGone()
@@ -674,9 +684,13 @@ class CardProof(
         }
     }
 
-    /** A challenge the core takes: in its one spelling and dated today by the phone's clock. Anything else ends the card proof. */
-    private fun checkChallenge(challenge: String) {
-        val taken = answer(DeviceCore.sessionCheckChallenge(session, nowSeconds(), challenge.toByteArray()))
+    /**
+     * A challenge the core takes: in its one spelling and dated today by the phone's clock. Anything else ends the card proof. Before the card
+     * signs it [session] is null: the session takes it once the card has passed, for the proof.
+     */
+    private fun checkChallenge(challenge: String, session: Long?) {
+        val bytes = challenge.toByteArray()
+        val taken = answer(if (session == null) DeviceCore.checkChallenge(nowSeconds(), bytes) else DeviceCore.sessionCheckChallenge(session, nowSeconds(), bytes))
         if (taken.getBoolean("ok")) return
         when (taken.getString("problem")) {
             "challenge_malformed" -> fail(Stop("server", mapOf("code" to "challenge_malformed")))
@@ -685,10 +699,10 @@ class CardProof(
         }
     }
 
-    // Tap 2: the card signs the scope string and the declaration code ------------------
+    // The tap: the card signs the scope string and the declaration code ----------------
 
     /**
-     * What tap 2 came to: the card's state, and what the list the card signed does by it. [consequence] is null when that list
+     * What the tap came to: the card's state, and what the list the card signed does by it. [consequence] is null when that list
      * cannot be sent as the card stands ([blocked] says why: the day's limit, no switch left, nothing to withdraw). [sameList]:
      * the list that would be sent is the one the card signed; false when the card has an account the phone did not know of that
      * goes back into the list (ADR-0019). Whether this is what the cardholder asked for is the screen's to say.
@@ -698,7 +712,7 @@ class CardProof(
     /**
      * [entries] is the list decided before the tap: for every platform the app knows, the account or "" for none. [pin] is the
      * flow's from here on: overwritten when the card did not sign, when the card proof ends, and at [pinDone]. A PIN the card
-     * refuses ends the card proof (#949): the cardholder starts again, and sees the name on the card again before typing one.
+     * refuses ends the card proof (#949): the cardholder starts again.
      */
     fun signBoth(pin: TypedPin, entries: Map<String, String>, events: Events): Signed = counting {
         try {
@@ -713,19 +727,16 @@ class CardProof(
     }
 
     private fun signBothSteps(pin: TypedPin, entries: Map<String, String>, events: Events): Signed {
-        if (session == 0L || background == null || scopeSignature != null || ended) throw Stop("state")
+        val config = config
+        if (config == null || scopeSignature != null || ended) throw Stop("state")
         // From now on whatever ends the card proof overwrites it, also while this waits for the network.
         keep { this.pin = pin }
         attempt.step("pin")
-        config?.let(::checkMinApp)
-        // Nothing is signed, and no request carries the scoped ID, before these pass.
-        awaitBackground()
+        checkMinApp(config)
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
         val challenge: String
         val code: ByteArray
         try {
-            // The certificate and the CRL again, on today's date: the card may have been read before midnight.
-            checkDate()
             // In hand before the panel opens: nothing in a tap waits for the network (issue #133).
             challenge = usableHeld() ?: try {
                 val askedAt = deps.now()
@@ -738,7 +749,7 @@ class CardProof(
                 fail(Stop.server(e))
             }
             live()
-            checkChallenge(challenge)
+            checkChallenge(challenge, null)
             code = DeviceCore.declarationCode(accounts, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
@@ -747,10 +758,11 @@ class CardProof(
         signedChallenge = challenge
 
         val signatures = try {
-            withPin(events, 2, pin) { connection, handed -> connection.signTwo(DeviceCore.scopeString(), code, handed) }
+            withPin(events, 1, pin, { takeCertificates(it, pin) }) { connection, handed -> connection.signTwo(DeviceCore.scopeString(), code, handed) }
         } catch (e: Stop) {
-            // The card refused the PIN or takes none, or the phone reads none: the card proof is over.
-            if (e.code == "card" && e.values["reason"] in ENDS_AT_PIN_TAP) fail(e)
+            // The card's certificate did not pass: it was read, and has no PIN of ours.
+            if (e.code == "certificate") events.done(Item.CARD)
+            if (e.code == "card" && e.values["reason"] !in TAPPED_AGAIN) fail(e)
             throw e
         }
         try {
@@ -767,10 +779,19 @@ class CardProof(
             signatures.second.fill(0)
             throw e
         }
+        events.done(Item.CARD)
+        events.done(Item.CHECK)
+        checkRevocation(config)
+        events.done(Item.CRL)
+        try {
+            checkChallenge(challenge, session)
+        } catch (e: DeviceCoreException) {
+            fail(Stop.core(e))
+        }
         return signedNow()
     }
 
-    /** The card's state, and what the list of tap 2 does by it. */
+    /** The card's state, and what the list the card signed does by it. */
     private fun signedNow(): Signed {
         val status = cardStateNow()
         val entries = intended ?: throw Stop("cancelled")
@@ -787,7 +808,7 @@ class CardProof(
 
     /**
      * The card's state asked again, after the server turned it away as too many ([signBoth]): the card signed already and
-     * the PIN is kept, so nothing is signed again. The wait for the confirmation still counts from tap 2.
+     * the PIN is kept, so nothing is signed again. The wait for the confirmation still counts from the tap.
      */
     fun retryCardState(): Signed = counting {
         if (!cardStateTurnedAway || ended) throw Stop("state")
@@ -973,10 +994,10 @@ class CardProof(
     private fun accountsJson(list: Map<String, String>): ByteArray =
         JSONArray(list.toSortedMap().map { (platform, username) -> JSONObject().put("platform", platform).put("username", username) }).toString().toByteArray()
 
-    // Tap 3, for another list than the one signed; the proof; the submission ----------
+    // Another tap, for another list than the one signed; the proof; the submission ----------
 
     /**
-     * The card signs the declaration code of the list [choose] took, which is not the one it signed at tap 2, with the same
+     * The card signs the declaration code of the list [choose] took, which is not the one it signed, with the same
      * challenge. [pin]: the PIN typed again when [pinDone] dropped the one kept; null to use the one kept. The flow keeps one
      * typed again only when the card signed. A PIN the card refuses ends the card proof.
      */
@@ -1002,7 +1023,7 @@ class CardProof(
         val challenge = signedChallenge ?: throw Stop("cancelled")
         val code = try {
             checkDate()
-            checkChallenge(challenge)
+            checkChallenge(challenge, session)
             DeviceCore.declarationCode(accounts, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
@@ -1014,7 +1035,7 @@ class CardProof(
             }
         }
         val signature = try {
-            withPin(events, 3, pin ?: throw Stop("state")) { connection, handed -> connection.sign(code, handed) }
+            withPin(events, 3, pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
         } catch (e: Stop) {
             // A card the secure channel cannot be made with ends it too: the sentence sends the cardholder to a card reader, and at
             // this tap there is no 感應卡片 to press again (design/copy/card-proof.md, "5. 確認", app).
@@ -1033,7 +1054,7 @@ class CardProof(
         }
     }
 
-    /** No tap follows with this PIN: it is not needed again. The signatures stay until [declare], [cancel] or [IDLE_MS] after tap 2. */
+    /** No tap follows with this PIN: it is not needed again. The signatures stay until [declare], [cancel] or [IDLE_MS] after the tap. */
     fun pinDone() {
         pin?.wipe()
         pin = null
@@ -1048,7 +1069,7 @@ class CardProof(
         tapCancel?.cancel()
     }
 
-    /** The card signed at tap 2: what follows asks its state, or another signature, never tap 2 again. */
+    /** The card signed: what follows asks its state, or another signature, never both again. */
     val signed: Boolean get() = scopeSignature != null
 
     /** Whether a PIN is kept: [signAgain] needs one typed again when not. */
@@ -1075,7 +1096,7 @@ class CardProof(
         try {
             // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
             checkDate()
-            checkChallenge(challenge)
+            checkChallenge(challenge, session)
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -1193,11 +1214,11 @@ class CardProof(
         answer(cardStateRequest).let { CardKey(it.getString("scope_string"), it.getString("scoped_id")) }
 
     companion object {
-        /** The longest the card's signatures wait from tap 2 for the confirmation, and a PIN kept with them: 5 minutes (issue #949). */
+        /** The longest the card's signatures wait from the tap for the confirmation, and a PIN kept with them: 5 minutes (issue #949). */
         const val IDLE_MS = 5 * 60_000L
 
         /**
-         * In the last half minute of [IDLE_MS] no third tap begins, and a panel that still waits for a card is closed (issue #947): a card
+         * In the last half minute of [IDLE_MS] no other tap begins, and a panel that still waits for a card is closed (issue #947): a card
          * that came before can sign to the end. A tap takes a few seconds, and an iPhone ends one about 20 seconds after the card is
          * there (issue #89). The same on the iPhone (ios/App/CardProofFlow.swift, `lastTapSeconds`).
          */
@@ -1210,24 +1231,29 @@ class CardProof(
         fun over(left: Long?, waits: Boolean): Boolean = left != null && left <= if (waits) LAST_TAP_MS else 0
 
         /**
-         * The challenge asked for before the CRL's index (#553) is the one the card signs if tap 2 is made less than this after
+         * The challenge asked for before the CRL's index (#553) is the one the card signs if the tap is made less than this after
          * it was asked for, on the same date in Taiwan; otherwise [signBoth] asks for a new one before the tap. The panel waits
-         * for a card up to a minute, and the confirmation comes at most [IDLE_MS] after tap 2, so the challenge is at most about
+         * for a card up to a minute, and the confirmation comes at most [IDLE_MS] after the tap, so the challenge is at most about
          * 9 minutes old when the proof is made, of the 10 the server takes it for (spec/challenge.md): about 1 is left for the
          * proof and the submission.
          */
         const val HELD_CHALLENGE_MS = 3 * 60_000L
 
         /**
-         * Why a tap that sends the PIN (tap 2, and tap 3 when there is one) ends the card proof, the PIN and the signatures
-         * dropped with everything else: the card refused the PIN (#949: once is enough), its PIN is locked, or the phone has no
-         * NFC. Any other reason has the tap made again, or the PIN typed again (design/copy/card-proof.md, "app：感應兩次").
+         * Why the tap for another list than the one signed ends the card proof, the PIN and the signatures dropped with everything else: the
+         * card refused the PIN (#949: once is enough), its PIN is locked, or the phone has no NFC. Any other reason has the tap made
+         * again, or the PIN typed again (design/copy/card-proof.md, "5. 確認", app).
          */
         val ENDS_AT_PIN_TAP: Set<String> = setOf(CardException.Reason.PIN_INCORRECT.name, CardException.Reason.LOCKED.name, CardException.Reason.NO_NFC.name)
 
-        /** Why the first tap is made again on the same card proof (Model's readButtonAfter); any other reason ends it. */
-        private val TAPPED_AGAIN_AT_FIRST: Set<String> =
-            setOf(CardException.Reason.NO_TAP.name, CardException.Reason.DROPPED.name, CardException.Reason.NFC_OFF.name, CardException.Reason.CANCELLED.name)
+        /**
+         * Why the first tap is made again on the same card proof, with the PIN, or with one typed again where the card may have got it;
+         * any other reason ends it (design/copy/card-proof.md, "app：只感應一次").
+         */
+        private val TAPPED_AGAIN: Set<String> = setOf(
+            CardException.Reason.NO_TAP.name, CardException.Reason.DROPPED.name, CardException.Reason.NFC_OFF.name, CardException.Reason.CANCELLED.name,
+            CardException.Reason.PIN_MAYBE_SENT.name, CardException.Reason.OTHER.name,
+        )
 
         /**
          * The submission [record], the core's, carrying the card proof device ID (docs/api/card-proof.md, `device_id`): a
@@ -1280,8 +1306,9 @@ class CardProof(
  * shows (design/copy/card-proof.md, "憑證過期").
  *
  *   card            a tap: `reason` is a [CardException.Reason]; `tries_left` when the card said how many
- *                   wrong PINs it still takes (0: this PIN locked it)
- *   other_card      taps 2 and 3: not the card of tap 1; the PIN was not sent
+ *                   wrong PINs it still takes (0: this PIN locked it); `pin_accepted` when a card has
+ *                   accepted the PIN of this tap
+ *   other_card      not the card that accepted this PIN, or whose signatures are kept; the PIN was not sent
  *   certificate     `problem`, a reason code of spec/device-checks.md; `date`
  *   crl             `code`, a reason code; `days` for crl_stale
  *   revoked
@@ -1293,7 +1320,7 @@ class CardProof(
  *                   turned the request away as too many ([tooMany]); for `daily_limit`
  *                   when submitting, `records_per_day`, the limit the card's state had
  *   date_mismatch   the challenge is not dated today by the phone's clock
- *   idle            [CardProof.IDLE_MS] passed after tap 2 without the confirmation, or too little of them is left for another tap
+ *   idle            [CardProof.IDLE_MS] passed after the tap without the confirmation, or too little of them is left for another tap
  *   min_app         this build is older than the server's minimum app version, since `from`
  *   clock           the phone's clock is outside the years the core takes
  *   cancelled, state
