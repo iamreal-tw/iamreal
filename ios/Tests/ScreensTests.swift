@@ -770,10 +770,10 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 2), [])
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，沒有公開任何東西。"])
         // With the PIN kept, the same tap again: at the second, or back; at the third, or out, as the accounts are behind it.
-        let second = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)[0]))
+        let second = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)))
         XCTAssertEqual(second.buttons, [Button(label: "上一步", action: .back), Button(label: "再感應一次", action: .confirmCard)])
         XCTAssertNil(second.cancel)
-        let third = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)[0]), again: true)
+        let third = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)), again: true)
         XCTAssertEqual(third.buttons, [Button(label: "再感應一次", action: .confirmCard)])
         XCTAssertEqual(third.cancel?.label, "取消")
         let maybe = screens.pin(name: "王小明", state: .waiting(screens.message(.card(.dropped(.sent)), tap: 2)))
@@ -790,7 +790,7 @@ final class ScreensTests: XCTestCase {
     /// card proof ended there: one typed then would take the place of a PIN the card may have accepted.
     func testThePINsFieldIsOpenOnlyWhileAPINIsAskedFor() {
         for state in [Screens.PINState.waiting([]), .waiting(["x"])] { XCTAssertTrue(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)") }
-        for state in [Screens.PINState.tapping, .signed, .tapAgain("x"), .retry(["x"]), .stopped(["x"])] {
+        for state in [Screens.PINState.tapping, .signed, .tapAgain(["x"]), .retry(["x"]), .stopped(["x"])] {
             XCTAssertFalse(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)")
         }
     }

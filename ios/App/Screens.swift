@@ -140,7 +140,7 @@ struct Screens {
         case signed
         /// The tap ended and the PIN is kept (another card than the one read, one of the first generation, no card, the card
         /// left before the PIN went or after it was accepted): why, and the same tap again.
-        case tapAgain(String)
+        case tapAgain([String])
         /// The card signed and the server turned its state away as too many: why, and the same request again.
         case retry([String])
         /// The card proof stopped here.
@@ -172,8 +172,9 @@ struct Screens {
         case .signed:
             blocks.append(.busy(pinSays("app_pin.signed", single: "app_pin.signed_single")))
             buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
-        case .tapAgain(let message):
-            blocks.append(.message(message))
+        case .tapAgain(let why):
+            blocks += why.map(Block.message)
+            blocks += stop.map(report) ?? []
             buttons = (again ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
             if again { cancel = self.cancel }
         case .retry(let why):

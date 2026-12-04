@@ -1865,6 +1865,11 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.pinsReceived, 0)
     }
 
+    /// Whether 回報問題 is on `screen`.
+    private func offersReport(_ screen: Screen) -> Bool {
+        screen.blocks.contains { if case .action(let button) = $0 { return button.label == Copy.bundled()("stops.report") } else { return false } }
+    }
+
     /// The second tap, with the PIN in memory: only that tap is made again, and the PIN is not typed again,
     /// when the card left before the PIN went to it, when it left after it had accepted the PIN, and when no
     /// card came. A panel the cardholder closed leaves the step as before the button, the PIN still there.
@@ -1883,6 +1888,7 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(model.screen.step, .pin)
             XCTAssertTrue(model.screen.texts.contains(sentence), "\(failure): \(model.screen.texts)")
             XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
+            XCTAssertEqual(offersReport(model.screen), failure == .firstGeneration, "\(failure): 回報問題 (card-proof.md, step 5, app)")
             XCTAssertTrue(model.holdsPIN, "the PIN is kept for the tap to be made again")
             XCTAssertEqual(model.pinText, "", "and not in the field")
         }
@@ -1945,6 +1951,24 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(card.pinsReceived, 0)
     }
 
+    /// The app's timers stand still while the phone sleeps: in front again before the five minutes are over, the app waits for
+    /// what is left of them, and not for what was left when the phone went to sleep.
+    func testTheFiveMinutesGoOnWhenTheAppIsInFrontAgain() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model)
+        model.pinText = backend.pin
+        // The app has begun to wait for the five minutes, when the phone goes to sleep.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        pass(4 * 60 + 59)
+        model.cameBack()
+        XCTAssertEqual(model.screen.step, .pin, "a second is left")
+        pass(1)
+        try await until("the PIN is dropped when the second is over, with nothing pressed") { !model.holdsPIN }
+        XCTAssertEqual(model.screen.step, .home)
+        XCTAssertEqual(model.screen.warnings, [Self.pinHeld])
+    }
+
     /// The server turned the challenge away as too many, before the tap: the PIN is where it was. In its field, before the
     /// first try; kept and the field shut, where the card may have accepted it already.
     func testTooManyBeforeTheTapLeavesThePINWhereItWas() async throws {
@@ -1960,6 +1984,7 @@ final class CardProofTests: XCTestCase {
             model.perform(.confirmCard)
             while let work = model.work { await work.value }
             XCTAssertTrue(model.screen.texts.contains(tooMany), "\(model.screen.texts)")
+            XCTAssertTrue(model.screen.texts.contains { $0.contains("0123456789abcdef") }, "the request's number: \(model.screen.texts)")
         }
         await tapTurnedAway()
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
@@ -2037,6 +2062,7 @@ final class CardProofTests: XCTestCase {
                 XCTAssertEqual(model.screen.step, .pin)
                 XCTAssertTrue(model.screen.texts.contains(sentence), "\(failure): \(model.screen.texts)")
                 XCTAssertEqual(model.screen.buttons.map(\.label), ["再感應一次"])
+                XCTAssertEqual(offersReport(model.screen), failure == .firstGeneration, "\(failure): 回報問題 (card-proof.md, step 5, app)")
                 XCTAssertEqual(model.screen.cancel?.label, "取消")
                 XCTAssertTrue(model.holdsPIN, "the PIN is kept: \(failure)")
                 XCTAssertEqual(card.signatures, signatures, "the card did not sign")

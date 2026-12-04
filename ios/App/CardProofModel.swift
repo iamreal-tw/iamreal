@@ -577,8 +577,10 @@ final class CardProofModel: ObservableObject {
 
     /// The app is in front again.
     func cameBack() {
-        // The system does not run the app's clock while it is held in the background.
+        // The system does not run the app's clock while it is held in the background, nor while the phone sleeps: what is left
+        // is counted from now.
         if endIfHeldTooLong() { return }
+        watchHeld()
         // The system's panel covered the confirmation, or another app did: it is seen only now.
         if screen.step == .confirm { confirmShown = deps.flow.elapsed() }
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
@@ -1142,7 +1144,7 @@ final class CardProofModel: ObservableObject {
             screen = pinScreen(.retry(why))
         case _ where stop.tooMany:
             // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
-            screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why.first ?? ""))
+            screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why))
         case .card(.cancelled) where status == nil:
             // The panel was closed: the screen as before the button, without a reason said of a PIN typed before it.
             screen = pinBackInField(before) ? pinScreen(.waiting([])) : before ?? pinScreen(.waiting([]))
@@ -1150,7 +1152,7 @@ final class CardProofModel: ObservableObject {
             // The flow dropped the PIN: it is typed again.
             screen = pinScreen(.waiting(why), stop: stop)
         case .card(.otherCard), .card(.firstGeneration), .card(.noTap), .card(.dropped), .card(.cancelled):
-            screen = pinScreen(.tapAgain(why.first ?? ""))
+            screen = pinScreen(.tapAgain(why), stop: stop)
         default:
             screen = pinScreen(.stopped(why), stop: stop)
         }
