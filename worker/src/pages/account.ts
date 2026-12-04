@@ -65,7 +65,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", content };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
@@ -75,5 +75,5 @@ export function notAName(): Document {
 <p>Threads 的帳號名稱只有英文字母、數字、句點和底線。</p>
 <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
 </section>`;
-  return { title: "Threads 沒有這樣的帳號名稱", kind: "account-not-a-name", preview: false, content };
+  return { title: "Threads 沒有這樣的帳號名稱", kind: "account-not-a-name", noindex: true, preview: false, content };
 }

@@ -48,10 +48,10 @@ describe("the FAQ", () => {
     assert.deepEqual(all.map((c) => [c.name, c.mostAsked]), [["最多人問的", true], ["關於隱私", false], ["它能證明什麼", false], ["怎麼用", false], ["誰在做", false]], "faq.md's group at the top, then its four categories, in order");
     const categories = all.filter((c) => !c.mostAsked);
     const mostAsked = all[0]!;
-    // The five the most asked (#713): their answers open.
-    assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "我還沒有自然人憑證，怎麼辦？"]);
+    // The six the most asked (#713, #1019): their answers open.
+    assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 24, "faq.md has the 24 questions the page writes");
+    assert.equal(questions.length, 25, "faq.md has the 25 questions the page writes");
     // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
     // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
@@ -76,7 +76,7 @@ describe("the FAQ", () => {
     }
     assert.equal(main.match(/<details\b/g)?.length, questions.length, "a <details> a question, and no other");
     assert.equal(main.match(/<details\b[^>]*\sopen\b/g)?.length, mostAsked.questions.length, "only 最多人問的 open when the page opens");
-    assert.ok(/「最多人問的」五題，答案一開始就展開。四類裡的每一題一開始收起來/.test(readCopy("faq.md")) && /每一題可以展開，一開始收起來/.test(readCopy("home.md")), "faq.md folds the questions of its four categories the way home.md does");
+    assert.ok(/「最多人問的」六題，答案一開始就展開。四類裡的每一題一開始收起來/.test(readCopy("faq.md")) && /每一題可以展開，一開始收起來/.test(readCopy("home.md")), "faq.md folds the questions of its four categories the way home.md does");
     assert.match(readCopy("faq.md"), /連到某一題時，那一題展開/, "faq.md says a link to a question opens it");
 
     // Each answer's first sentence, to the first 。, answers the question and is bold (#713); 我的個資會外流嗎？ says which.
@@ -828,7 +828,7 @@ describe("for developers", () => {
 });
 
 describe("why a proof", () => {
-  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, three boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
+  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, two boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/why");
     const page = await res.text();
@@ -868,9 +868,9 @@ describe("why a proof", () => {
     assert.deepEqual(rows[1], rows[0]);
     assert.deepEqual(rows[2], rows[0]);
     assert.doesNotMatch(figure, /<p class="card-|@/, "the small cards have no words");
-    // Three boxes: now in a solid frame, the two still to come dashed.
+    // Two boxes: now in a solid frame, what is hoped for dashed.
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
-    assert.deepEqual(boxes, [["now", "現在"], ["later", "之後"], ["later", "願景"]]);
+    assert.deepEqual(boxes, [["now", "現在"], ["later", "願景"]]);
     // The one link is the button, to where the navigation bar's goes.
     assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), ['<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']);
     // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).

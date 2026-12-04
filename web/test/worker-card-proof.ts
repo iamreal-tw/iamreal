@@ -26,7 +26,7 @@
 //    how to check a proof (/check, design/copy/check.md): on a phone's
 //    390×700, sections 1 and 2 are on the first screen, and item 2 of the
 //    list breaks after its comma. Screenshots of it too.
-// 7. Opens the FAQ (/faq, design/copy/faq.md): the five of 最多人問的 open,
+// 7. Opens the FAQ (/faq, design/copy/faq.md): the six of 最多人問的 open,
 //    every other question folded; a click, or Enter, opens one and closes
 //    it again; a link to a category opens none; a link to a question, on
 //    the page or from another, opens that one, on the screen; without the
@@ -327,7 +327,7 @@ try {
   await shot(visitor, "check-desktop.png", 1100);
 
   // 7. The FAQ: 最多人問的 open, every other question folded; a link to one opens it (design/copy/faq.md, at the top) ----
-  /** The ids of the questions that are open, other than the five of 最多人問的, which the page opens with. */
+  /** The ids of the questions that are open, other than the six of 最多人問的, which the page opens with. */
   const openIds = (p: Page): Promise<string[]> => p.eval<string[]>(`[...document.querySelectorAll(".category:not(.most-asked) details.question[open]")].map((d) => d.id)`);
   /** Whether the top of the element with this id is on the screen. */
   const onScreen = (p: Page, id: string): Promise<boolean> =>
@@ -338,7 +338,7 @@ try {
   await visitor.goto(`${ORIGIN}/faq`);
   const questions = await visitor.eval<number>(`document.querySelectorAll("details.question").length`);
   const mostAsked = await visitor.eval<string[]>(`[...document.querySelectorAll(".most-asked details.question[open]")].map((d) => d.id)`);
-  check(mostAsked.join() === "personal-data,government,free,not-a-troll,no-card-yet", `/faq: the five of 最多人問的 open (${mostAsked.join()})`);
+  check(mostAsked.join() === "personal-data,government,free,not-a-troll,without-one,no-card-yet", `/faq: the six of 最多人問的 open (${mostAsked.join()})`);
   check(questions > 20 && (await openIds(visitor)).length === 0, `/faq: the other ${questions - mostAsked.length} questions folded`);
   await shot(visitor, "faq-desktop.png", 1100);
   await shot(visitor, "faq-phone.png", 390);

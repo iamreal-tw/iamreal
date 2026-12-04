@@ -543,7 +543,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/privacy` | 隱私權說明（`design/copy/privacy/`）；每一頁的頁尾和兩個 app 的設定頁連到這裡 | Worker 產生，不問證明紀錄 |
 | `/feedback` | 意見回饋（`design/copy/feedback.md`，[回饋](#回饋)）；每一頁的頁尾連到這裡。不送使用統計，只載入表單的程式 `/feedback.js` | Worker 產生，不問證明紀錄 |
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
-| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
+| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的兩格（「現在」「願景」）；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
 | `/how` | 島民證明如何運作（`design/copy/how.md`）：卡片簽署了什麼、裝置上算了什麼、寫進證明紀錄的有哪些、任何人能驗證哪兩件事、島民證明無法保證的事；首頁的「怎麼做到的」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
 | `/llms.txt` | 給 AI 程式助理的索引（`design/copy/developers.md`「llms.txt」，格式照 <https://llmstxt.org/>）：純文字（`text/plain; charset=utf-8`），每個網站都是同一份，寫正式網站的網址；不是頁面，不送使用統計。由 Worker 送、不放 Static Assets，所以 WAF 的限流規則照樣算它，不用加排除 | Worker 產生，不問證明紀錄 |
 | `/hang` | 掛上去，沒有帶著一張島民證明時（`design/copy/hang.md`「沒有帶著島民證明時」）；`/hang/<短編號>` 對不到一張有 Threads 帳號的島民證明時轉到這裡 | Worker 產生，不問證明紀錄 |
@@ -683,7 +683,7 @@ over <none 或 three-months：上次用自然人憑證簽署超過 90 天（台�
 
 ### 測試的證明紀錄的標示
 
-`PROOF_LOG_KIND` 是 `test` 時，每一頁最上面有一行 `測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`，[#59](https://github.com/iamreal-tw/iamreal/issues/59) 定的字），`404` 的頁面也有；日期是設定值 `TEST_PROOF_LOG_CLEARED_ON`，寫在 `<time>` 裡，樣式表讓它不折行：手機寬度下整行放不下時，斷在日期之前，不斷在日期中間的連字號。每一頁的 `<head>` 有 `<meta name="robots" content="noindex">`，而且 `/api/` 以外的每個回應都帶 `X-Robots-Tag: noindex`（ADR-0028）：Worker 產生的每一頁（包括「找不到這一頁」、`405`、`500`）由 Worker 加，樣式表、`/copy.js` 和 `/proof` 底下的每個回應由 `site/_headers` 加。正式的證明紀錄都沒有。
+`PROOF_LOG_KIND` 是 `test` 時，每一頁最上面有一行 `測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`，[#59](https://github.com/iamreal-tw/iamreal/issues/59) 定的字），`404` 的頁面也有；日期是設定值 `TEST_PROOF_LOG_CLEARED_ON`，寫在 `<time>` 裡，樣式表讓它不折行：手機寬度下整行放不下時，斷在日期之前，不斷在日期中間的連字號。每一頁的 `<head>` 有 `<meta name="robots" content="noindex">`，而且 `/api/` 以外的每個回應都帶 `X-Robots-Tag: noindex`（ADR-0028）：Worker 產生的每一頁（包括「找不到這一頁」、`405`、`500`）由 Worker 加，樣式表、`/copy.js` 和 `/proof` 底下的每個回應由 `site/_headers` 加。正式的證明紀錄，訪客的頁面沒有標示，也沒有 `X-Robots-Tag`；`<meta name="robots" content="noindex">` 只有 `/p/` 的島民證明頁（包括對不到任何卡片的）、`/threads/@…` 的查詢頁（包括名稱不合格式的）和 `/hang/<短編號>` 有（`src/pages/layout.ts` 的 `Document.noindex`，`design/copy/proof-page.md`「搜尋引擎」，[#1019](https://github.com/iamreal-tw/iamreal/issues/1019)）。
 
 - **檔案的 `X-Robots-Tag` 不是 Worker 加的**，是 `site/_headers` 寫的，上傳時就定了，不跟著 `PROOF_LOG_KIND` 變。所以 `_headers` 照證明紀錄的種類各有一份（[`scripts/site-files.ts`](scripts/site-files.ts) 的 `siteHeaders`），版控裡的是測試的證明紀錄的；部署前的檢查核對每個環境的 `_headers` 是它那一種證明紀錄的那一份（[Static Assets](#static-assets)）。
 - `TEST_PROOF_LOG_CLEARED_ON` 不是日期時，測試環境的介面和 Worker 產生的頁面都回 `500`（設定在同一處讀，`src/settings.ts`）：寧可不出頁面，也不出一行沒有日期的標示。樣式表、`/copy.js` 和 `/proof` 的檔案不跑 Worker，照常送。`wrangler.jsonc` 裡的這個值在部署前就核對過是日曆上有的日期（`checkClearedOn`，`2026-11-31` 過不了），所以這種情況只會出在沒經過檢查的設定。

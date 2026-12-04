@@ -57,7 +57,7 @@ export function intro(): string[] {
  * of two overlapping values comes first), placeholders dropped (a line that
  * is all in （）), a link's [ ](網址) and bold's ** **, a button's [ ], a
  * list item's · and a check mark's ☑ taken off, and a line of 〈兩行介紹〉
- * its two lines.
+ * its two lines, of 〈兩行介紹的第一行〉 or 〈兩行介紹的第二行〉 that one.
  */
 export function copyLines(lines: readonly string[], ...replace: string[]): string[] {
   const out: string[] = [];
@@ -66,6 +66,11 @@ export function copyLines(lines: readonly string[], ...replace: string[]): strin
     if (l === "" || l === "……" || /^（[^）]*）$/.test(l)) continue;
     if (l === "〈兩行介紹〉") {
       out.push(...intro().map((i) => replaceEach(i, replace)));
+      continue;
+    }
+    const one = ["〈兩行介紹的第一行〉", "〈兩行介紹的第二行〉"].indexOf(l);
+    if (one >= 0) {
+      out.push(replaceEach(intro()[one]!, replace));
       continue;
     }
     l = l
