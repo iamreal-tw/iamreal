@@ -827,7 +827,7 @@ function recordedHangs(d: Done): boolean {
 }
 
 /**
- * The card declared an account before this record (更新, 改成別的帳號): your island proof has no row of faces then (#1002). By the
+ * The card declared an account before this record (an update, another account): your island proof has no row of faces then (#1002). By the
  * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after a withdrawal,
  * both `refresh` (spec/record-rules.md).
  */

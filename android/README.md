@@ -260,7 +260,7 @@ IAMREAL_STORE_SCREENS=$PWD/../android/test-output/store IAMREAL_BB=<bb 6.0.0 的
 
 ## 換卡面的許可
 
-送出成功時，伺服器給一份換卡面的許可和它的到期時刻（`face_permit`、`face_permit_expires`，`docs/api/card-proof.md`）。app 不讀許可的內容，把它和到期時刻跟島民證明公開的內容存在一起（ADR-0016「app 在手機上留下什麼」；#900、#902），之後從主畫面的「換一張卡面」點一張就換好，不用卡片和 PIN 碼。
+送出成功時，伺服器給一份換卡面的許可和它的到期時刻（`face_permit`、`face_permit_expires`，`docs/api/card-proof.md`）。app 不讀許可的內容，把它和到期時刻跟島民證明公開的內容存在一起（ADR-0016「app 在手機上留下什麼」；#900、#902），之後從主畫面的「換一張卡面」選一張、按「換成這一張」就換好，不用卡片和 PIN 碼。
 
 - **存在哪裡**：`home/KeptProofs.kt` 的 `KeptPermit`，經 `home/StoredProof.kt` 寫進 app 自己的偏好設定檔 `island_proof`（`face_permit`、`face_permit_expires` 兩個鍵）。這個檔在 app 私有的資料夾，`AndroidManifest.xml` 設了不進系統的備份和換機的傳輸；沒有放進任何會同步的地方。只存一份；app 不存匿名編號，用存著的許可換卡面時，請求只有許可和卡面的代號（`backend/Backend.kt` 的 `cardFace`）
 - **什麼時候刪**：再做完一次流程（換成新的；回應沒有到期時刻或沒有許可時就沒有）、停用島民證明、設定裡讓手機忘記這張島民證明、往下拉時伺服器說沒有這一張、到期時刻過了（照手機的時鐘；到期之後下一次打開卡面頁時刪，`KeptProofs.permit`）、拿它換卡面而伺服器不收（`permit_unknown`，或只帶許可的請求被回 `malformed`；`KeptProofs.dropPermit`）。伺服器回 `permit_expired` 而手機的時鐘還沒到到期時刻時不刪：那是政治類的卡面（每次都要卡片在場）或時鐘慢了，這一頁改成「更新島民證明後換上」

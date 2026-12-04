@@ -105,7 +105,7 @@
 
 ### 換卡面的許可
 
-送出成功時，後端給一份換卡面的許可和它的到期時刻（`face_permit`、`face_permit_expires`，`docs/api/card-proof.md`）。app 不讀許可的內容，把它和到期時刻跟島民證明公開的內容存在一起（ADR-0016「app 在手機上留下什麼」；#900、#902），之後從主畫面的「換一張卡面」點一張就換好，不用卡片和 PIN 碼。
+送出成功時，後端給一份換卡面的許可和它的到期時刻（`face_permit`、`face_permit_expires`，`docs/api/card-proof.md`）。app 不讀許可的內容，把它和到期時刻跟島民證明公開的內容存在一起（ADR-0016「app 在手機上留下什麼」；#900、#902），之後從主畫面的「換一張卡面」選一張、按「換成這一張」就換好，不用卡片和 PIN 碼。
 
 - **存在哪裡**：`KeptProof.facePermit`（`App/KeptProof.swift`），和島民證明公開的內容在同一個檔 `kept-proof.json`（Application Support）。這個檔設了 `isExcludedFromBackup`，不進 iCloud 和電腦的備份；不在 iCloud 的容器裡，也不放鑰匙圈，所以不會同步到別台裝置；寫入時設 `completeFileProtectionUntilFirstUserAuthentication`，手機開機後第一次解鎖之前讀不到。只存一份；app 不存匿名編號，用存著的許可換卡面時，請求只有許可和卡面的代號（`App/Faces.swift` 的 `chooseFace`）
 - **什麼時候刪**：再做完一次流程（換成新的；回應沒有到期時刻或沒有許可時就沒有）、停用島民證明、設定裡讓手機忘記這張島民證明、往下拉時後端說沒有這一張、到期時刻過了（照手機的時鐘；到期之後下一次打開卡面頁時刪，`KeptProofs.permit(at:)`）、拿它換卡面而後端不收（`permit_unknown`，或只帶許可的請求被回 `malformed`；`KeptProofs.dropPermit`）。後端回 `permit_expired` 而手機的時鐘還沒到到期時刻時不刪：那是政治類的卡面（每次都要卡片在場）或時鐘慢了，這一頁改成「更新島民證明後換上」

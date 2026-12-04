@@ -1384,8 +1384,9 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
   if (had) {
     check(y!.change && JSON.stringify(y!.row) === "[]", `${o.label}: the card had an account: ${C.faces.change}, no row of faces ${JSON.stringify(y!.row)}`);
     check(!y!.main.includes(C.faces.pick) && !y!.main.includes(C.faces.all), `${o.label}: the card had an account: no ${C.faces.pick}, no ${C.faces.all}`);
-    // Drawn for the row alone, or a face pressed on the page of faces.
-    if (!o.faces) check(d!.previews === 0, `${o.label}: no row, no face drawn for it (${d!.previews})`);
+    // The card itself, where it has a face: the web has the server draw it with `face-preview` too (#736, 25).
+    const own = d!.pageFace === "" ? 0 : 1;
+    if (!o.faces) check(d!.previews === own, `${o.label}: no row, no face drawn but the card's own (${d!.previews}, of ${own})`);
   } else {
     check(!y!.change && JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
     check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
@@ -1673,7 +1674,7 @@ async function chooseFaces(): Promise<void> {
   check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: two buttons, ${C.common.back} and ${C.faces.use} ${JSON.stringify(page1.buttons)}`);
   const onPage = await faceShown();
   check(onPage.face === "glass-white" && onPage.pressed.join() === "glass-white", `${label}: the page of faces shows the card's face, marked ${JSON.stringify(onPage)}`);
-  const named = await page.eval<string>(`document.querySelector('[data-face="glass-white"]').getAttribute("aria-label")`);
+  const named = await page.eval<string>(`document.querySelector('button[data-face="glass-white"]').getAttribute("aria-label")`);
   check((await inUse()).join() === "glass-white" && named === `${faceNamed("glass-white").name} ${C.faces.in_use}`, `${label}: the card's face alone is ${C.faces.in_use}, told to a screen reader too "${named}"`);
   check(!(await canUse()), `${label}: nothing previewed, ${C.faces.use} cannot be pressed`);
   // The faces of a category in the server's order.

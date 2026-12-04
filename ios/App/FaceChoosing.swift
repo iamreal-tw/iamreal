@@ -151,7 +151,8 @@ final class FaceChoosing {
             unsure = nil
             card.chosen(code, version)
         } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
-            fail(.expired, code)
+            // Another pressed meanwhile: that one is the one wanted.
+            fail(.expired, picked ?? code)
         } catch {
             let failure = error as? BackendFailure
             let why = NotChosen.failed(code: failure?.code ?? "network", requestID: failure?.requestID)

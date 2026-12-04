@@ -1253,7 +1253,7 @@ export function startApp(o: AppOptions): void {
     return { nodes: [box, own, credit], render };
   }
 
-  /** A face's thumbnail, to press to choose it; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
+  /** A face's thumbnail, to press; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
   function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
     const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
     // One that is here already stays the one laid on the card: this one may still be on its way.
@@ -1304,7 +1304,8 @@ export function startApp(o: AppOptions): void {
   /**
    * Waits until the server has the face shown, when it does not yet
    * (FaceChoosing.settle), with nothing on the page to press meanwhile, and
-   * common.working on what was pressed. False
+   * common.working on what was pressed (on the page of faces, opened with
+   * one not sent yet, on its main button). False
    * when the face did not become the card's: the screen says why, the card is
    * as it was, and what was pressed goes on with it when pressed again.
    */
@@ -1477,6 +1478,7 @@ export function startApp(o: AppOptions): void {
    */
   function facesPage(st: Faces): void {
     const f = COPY.faces;
+    // Opened once the list came or could not be had.
     const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
     // The first category each time the page opens.
     st.category = 0;
@@ -1503,6 +1505,8 @@ export function startApp(o: AppOptions): void {
     };
     const use = primary(f.use, async () => {
       if (st.choosing.use() && (await waitUntilChosen(st, use, message))) yourCard(st);
+      // Nothing is previewed any more, and the button cannot be pressed.
+      else back.focus({ preventScroll: true });
     });
     const back = secondary(COPY.common.back, () => {
       st.choosing.preview(null);

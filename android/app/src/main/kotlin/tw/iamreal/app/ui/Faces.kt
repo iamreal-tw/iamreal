@@ -258,7 +258,7 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modi
                 BasicText(
                     it,
                     Modifier.padding(6.dp).background(Colours.ink, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = TextStyle(color = Colours.bg, fontSize = 13.sp),
+                    style = TextStyle(color = Colours.bg, fontSize = Type.sizeSmall),
                 )
             }
         }
