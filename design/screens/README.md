@@ -161,7 +161,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-3-busy-phone.png` | 卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
 | `card-proof-app-3-sign-switch-phone.png` | 用自然人憑證簽署，改成別的帳號 | 實作版（iOS） |
 | `card-proof-app-3-sign-withdraw-phone.png` | 用自然人憑證簽署，停用島民證明 | 實作版（iOS） |
-| `card-proof-app-update-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明：簽完直接公開，畫面先列出會公開的全部內容 | 實作版（iOS） |
+| `card-proof-app-update-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明：簽完直接公開，畫面先列出會公開的帳號、簽署日期和島民編號的開頭 | 實作版（iOS） |
 | `card-proof-app-update-3-dropped-phone.png` | 同一個畫面，卡片離開時 PIN 碼可能已經送到：要重新輸入 | 實作版（iOS） |
 | `card-proof-app-update-5-progress-phone.png` | 簽署中，更新島民證明：清單到送出為止 | 實作版（iOS） |
 | `card-proof-app-face-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明後換上一張卡面：最上面是那張卡面 | 實作版（iOS） |
