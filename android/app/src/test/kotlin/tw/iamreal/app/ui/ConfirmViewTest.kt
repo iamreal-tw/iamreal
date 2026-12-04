@@ -105,9 +105,9 @@ class ConfirmViewTest {
     }
 
     @Test
-    fun `the same account again, the date is today's`() {
+    fun `the same account again, as any other`() {
         val view = messages.confirmView(list(row("threads", "refresh", "alice", current = "alice")), one)
-        assertEquals(listOf("簽署日期" to "2026-11-16（今天）", "島民編號" to "7K2Q9FM4XD 開頭"), facts(view.framed))
+        assertEquals(dated, facts(view.framed))
         assertEquals(kept, notes(view.notes))
         assertEquals("公開島民證明", view.button)
         assertNoList(view)

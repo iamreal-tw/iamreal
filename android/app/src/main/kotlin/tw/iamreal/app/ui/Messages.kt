@@ -470,7 +470,7 @@ internal class Messages(private val c: Copy) {
                 framed = Framed(
                     if (empty) withdraws else c.say("app_sign.sentence", "platform" to single!!),
                     account,
-                    facts(q.today, today = !empty && unchanged, status.shortId),
+                    facts(q.today, today = false, status.shortId),
                 ),
                 withdrawStays = null,
                 listedTogether = null,

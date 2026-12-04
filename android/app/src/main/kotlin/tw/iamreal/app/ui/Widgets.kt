@@ -157,7 +157,8 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
             .then(if (primary) Modifier else Modifier.border(1.5.dp, Colours.ink, shape))
             .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = height)
-            .padding(horizontal = 16.dp),
+            // Words of several lines, with a long account, stay off its edges.
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         // `told`: what a screen reader reads in place of a label too short to say what the button does.

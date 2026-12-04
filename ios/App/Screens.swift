@@ -731,7 +731,7 @@ struct Screens {
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             blocks.append(.signed(
                 empty ? withdraws : copy("app_sign.sentence", ["platform": single]), account: account,
-                facts(date: consequence.today, today: !empty && unchanged, shortID: status.shortID)))
+                facts(date: consequence.today, shortID: status.shortID)))
             // First what this one does. A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's
             // search finds the card no more.
             var does: [String] = []
