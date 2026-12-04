@@ -36,7 +36,7 @@ export interface Category {
   readonly questions: readonly Entry[];
 }
 
-/** The group at the top of faq.md, 最多人問的: five questions, their answers open when the page opens; not in the list of the categories. */
+/** The group at the top of faq.md, 最多人問的: six questions, their answers open when the page opens; not in the list of the categories. */
 export const MOST_ASKED: Category = {
   name: "最多人問的",
   id: "most-asked",
@@ -64,6 +64,11 @@ export const MOST_ASKED: Category = {
       question: "有島民證明，就代表不是網軍嗎？",
       answer: new Html(`<p><strong>不代表。</strong>島民證明只代表有人用一張真的自然人憑證，表示島民證明上寫的 Threads 帳號是台灣人。島民證明無法阻止台灣人把自己的卡片賣掉，但會讓假帳號的成本變得很高。</p>
 <p>自然人憑證需要本人到戶政事務所申辦，一張 250 元。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；要建立一萬個有島民證明的帳號，得先有一萬張真的卡片。</p>`),
+    },
+    {
+      id: "without-one",
+      question: "沒有島民證明，就代表不是台灣人嗎？",
+      answer: new Html("<p><strong>不代表。</strong>島民證明是自願取得的，很多台灣人沒有自然人憑證，或沒有取得島民證明。沒有島民證明的人，依然可能是台灣人。</p>"),
     },
     {
       id: "no-card-yet",
@@ -123,7 +128,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "someone-else",
         question: "可以替別人的帳號取得島民證明嗎？",
-        answer: new Html(`<p><strong>可以，這無法阻止：沒有人檢查帳號是誰的，任何持卡人都可以填上任何帳號。</strong>但一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
+        answer: new Html(`<p><strong>不可以，只能填你自己的帳號。</strong>但本網站無法確認簽署的人就是帳號主人，所以無法事先阻止有人填上別人的帳號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
 <p>所以島民證明要和個人檔案一起看：帳號的個人檔案上有這張島民證明的連結，才代表帳號主人承認它。如果有人替你的帳號取得了一張，你仍然可以用自己的自然人憑證取得另一張，再把它的連結放到 Threads 個人檔案上。</p>`),
       },
       {
@@ -248,7 +253,7 @@ function answerOn(q: Entry, site: FaqSite | null): Question {
 
 /**
  * The FAQ page: under the title the list of the categories, each a link to
- * its category; then 最多人問的, its five questions open, then each category,
+ * its category; then 最多人問的, its six questions open, then each category,
  * its questions folded as the home page's are (faq.md, at the top). A
  * question is a <details> with the question's id, the question its
  * <summary>, which opens and closes it without a script. The page loads the

@@ -3913,7 +3913,7 @@ body.proof .one-of-many .first {
   margin-top: 24px;
 }
 
-/* What this is, under the card (proof-page.md, section 4, block 1): a small heading, the two lines, the button to the
+/* What this is, under the card (proof-page.md, section 4, block 1): a small heading, the three sentences, the button to the
    home page; no box, as wide as the card. */
 body.proof .what {
   max-width: 600px;

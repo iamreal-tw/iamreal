@@ -289,6 +289,9 @@ export const FEEDBACK_SCRIPT = '<script src="/feedback.js" defer></script>';
 /** How the timeline of the demonstration starts in that page: data, which a browser does not run. */
 export const DEMO_DATA = '<script type="application/json" id="hang-timeline">';
 
+/** The paths of the pages that name someone's account: not to be indexed on any site (design/copy/proof-page.md, 搜尋引擎). */
+export const NAMES_AN_ACCOUNT = /^\/(?:p\/|threads\/@)/;
+
 /**
  * Requests a page and checks what every page of the visitors must be: the
  * headers; HTML with no script (but on a page that is found the counts'
@@ -297,11 +300,12 @@ export const DEMO_DATA = '<script type="application/json" id="hang-timeline">';
  * page and no other; on /feedback its form's script and
  * not the counts', and nothing inline); every link to the
  * card proof page counted when it is pressed; no inline style, no
- * event attribute and no description (but the home page's); the link
+ * event attribute and no description (but the home page's, and og:description on the page of one card with an account); the link
  * preview's one image if the page has a link preview (`previewImageMeta`);
  * the navigation bar and the foot; and, on a test log, the mark with the date it was
- * last cleared on, above everything else, and `noindex`. Returns the status
- * and the body.
+ * last cleared on, above everything else, and `noindex`, which the pages of
+ * `NAMES_AN_ACCOUNT` have on the production log's too. Returns the status and
+ * the body.
  */
 export async function getPage(worker: TestWorker, path: string, expect: { test?: boolean; cache?: string } = {}): Promise<{ status: number; page: string; res: Response }> {
   const res = await worker.fetch(path, { redirect: "manual" });
@@ -332,7 +336,6 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   for (const [, action] of page.matchAll(/\sdata-count="([^"]*)"/g)) assert.ok(Object.hasOwn(VISITOR_ACTIONS, action!), `${path}: data-count="${action}" is an action of a visitor`);
   assert.doesNotMatch(page, /\son[a-z]+\s*=/i, `${path}: no event attribute`);
   assert.doesNotMatch(page, /\sstyle\s*=|<\s*style/i, `${path}: no inline style`);
-  assert.doesNotMatch(page, path.split("?")[0] === "/" ? /name="description"/i : /name="description"|og:description/i, `${path}: no description`);
   // Every page with a link preview has the same image, at its own site's address, but the page of a card that has its
   // own (cardImageMeta; which pages do is tested by each); a page with no link preview has none.
   const preview = page.includes('<meta property="og:title" ');
@@ -342,6 +345,9 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   if (own !== null) assert.ok(res.status === 200 && path.split("?")[0] === `/p/${own[1]}`, `${path}: the image of a card, on the page of that card`);
   assert.equal(own !== null || page.includes(previewImageMeta(host)), preview, `${path}: the link preview's image`);
   assert.equal(page.split("og:image").length - 1, preview ? 5 : 0, `${path}: the image once, and no other`);
+  // The home page and the page of one card with an account, the page with the image of its own, have og:description; no other.
+  assert.doesNotMatch(page, /name="description"/i, `${path}: no description`);
+  assert.equal(page.split("og:description").length - 1, path.split("?")[0] === "/" || own !== null ? 1 : 0, `${path}: og:description`);
   assert.ok(page.includes('<link rel="stylesheet" href="/pages.css">'), `${path}: the page has the style sheet`);
   assert.equal(page.split('rel="icon"').length - 1, 1, `${path}: one icon`);
   assert.ok(page.includes(FAVICON_LINK) && page.indexOf(FAVICON_LINK) < page.indexOf("</head>"), `${path}: the icon is /favicon.ico, in the head`);
@@ -350,7 +356,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   // The mark is outside the page's own text, which may speak of the test log itself (design/copy/privacy/, section 14).
   const frame = page.includes("<main>") ? page.slice(0, page.indexOf("<main>")) + page.slice(page.indexOf("</main>")) : page;
   assert.equal(frame.includes("測試的證明紀錄"), test, `${path}: says 測試的證明紀錄 outside its own text`);
-  assert.equal(page.includes('<meta name="robots" content="noindex">'), test, `${path}: noindex in the page`);
+  // On the production log's site, only the pages under /p/ and /threads/ ask not to be indexed (proof-page.md, 搜尋引擎).
+  assert.equal(page.includes('<meta name="robots" content="noindex">'), test || NAMES_AN_ACCOUNT.test(path), `${path}: noindex in the page`);
   if (test) {
     assert.ok(page.includes(mark), `${path}: the mark of the test log, with the date`);
     assert.ok(page.indexOf(mark) < page.indexOf("<main>"), `${path}: the mark is above everything else`);

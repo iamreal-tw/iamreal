@@ -67,6 +67,8 @@ const recordHeading = (): string => recordBlock().find((l) => l.startsWith("這�
 const adviceLine = (): string => recordBlock().at(-1)!;
 /** proof-page.md section 4: what this is, under the card (block 0); the small links and the button at the bottom (block 1); the one line at the bottom of the three other cases (block 2). */
 const whatIsBlock = (): string[] => block("proof-page.md", "4. ", 0);
+/** The sentence of block 0 that is the page's own: what a proof does not say of the account, between home.md's two lines. */
+const notSaidLine = (): string => whatIsBlock().find((l) => l.startsWith("島民證明無法確認"))!;
 const bottomBlock = (): string[] => block("proof-page.md", "4. ", 1);
 const otherCasesLine = (): string[] => block("proof-page.md", "4. ", 2);
 /** The button of section 4's two blocks, to the home page; and the link of the line of the three other cases, to the home page too. */
@@ -129,9 +131,10 @@ describe("the page of a card", () => {
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
     wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...copyLines(whatIsBlock()), ...copyLines(block("proof-page.md", "2. ")), ...copyLines(recordBlock()), ...copyLines(bottomBlock())]);
-    // The two lines of what this is are home.md's, each its own paragraph, right under the heading 這是什麼？ and above the button.
+    // Three sentences of what this is, each its own paragraph, right under the heading 這是什麼？ and above the button: home.md's
+    // two lines, and between them the page's own with its account.
     const what = page.slice(page.indexOf('<section class="what">'), page.indexOf("</section>", page.indexOf('<section class="what">')));
-    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n${intro().map((l) => `<p>${l}</p>`).join("\n")}\n<p>${MINE_BUTTON}</p>\n`);
+    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n${[intro()[0], notSaidLine(), intro()[1]].map((l) => `<p>${l}</p>`).join("\n")}\n<p>${MINE_BUTTON}</p>\n`);
     // Right under the card: the default face has no one to credit, so nothing comes between the card and what this is
     // (proof-page.md section 1, 署名); what this is comes before the profile.
     const shown = proofCard({ account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, { heading: "h1" }).text;
@@ -182,8 +185,18 @@ describe("the page of a card", () => {
     );
     // Every record listed, none folded (proof-page.md section 3).
     assert.ok(!page.slice(page.indexOf("<main>"), page.indexOf("</main>")).includes("<details"), "no record is folded");
-    const { title, site } = previewOf("proof-page.md", "7. ");
+    const { title, site, summary } = previewOf("proof-page.md", "7. ");
     wantPreview(page, title, site);
+    assert.ok(summary.includes("@alice"), "section 7 has a 摘要 with the account");
+    assert.equal(firstMatch(OG_DESCRIPTION, page), summary, "og:description");
+  });
+
+  test("another account: what a proof does not say and the link preview's description are of that account", async () => {
+    await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:carol.tw")]);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    assert.ok(page.includes(`<p>${notSaidLine().replaceAll("@alice", "@carol.tw")}</p>`));
+    assert.equal(firstMatch(OG_DESCRIPTION, page), previewOf("proof-page.md", "7. ").summary.replace("@alice", "@carol.tw"));
+    assert.ok(!page.includes("@alice"));
   });
 
   test("more than 90 days since the last card proof, by Taiwan's date: the line under the card; 90 days or fewer, none", async () => {
@@ -790,11 +803,13 @@ describe("the home page", () => {
 });
 
 describe("every page", () => {
-  test("the production log: no mark of a test log and no noindex; the pages are otherwise the same", async () => {
+  test("the production log: no mark of a test log, and noindex only on the pages that name an account; the pages are otherwise the same", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")], { kind: "production" });
     for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`]) {
       const { page } = await getPage(worker, path, { test: false });
-      assert.ok(!page.includes("noindex") && !page.includes("上次清空"), path);
+      const asks = ["/p/", "/threads/"].some((p) => path.startsWith(p));
+      assert.equal(page.split("noindex").length - 1, asks ? 1 : 0, `${path}: noindex`);
+      assert.ok(!page.includes("上次清空"), path);
     }
     const card = (await getPage(worker, `/p/${CARD_A}`, { test: false })).page;
     wantLines(card, copyLines(cardBlock(), ...ordinal(1)));

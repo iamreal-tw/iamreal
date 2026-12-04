@@ -52,7 +52,7 @@ export interface Site {
   /**
    * For a test log, the date it was last cleared on, `YYYY-MM-DD`: every
    * page then says so at its top and asks not to be indexed. Null for the
-   * production log.
+   * production log, where only some pages ask (`Document.noindex`).
    */
   readonly testProofLogClearedOn: string | null;
   /**
@@ -85,8 +85,14 @@ export interface Document {
    * page (`OG_IMAGE_PATH`, `OG_IMAGE_ALT`).
    */
   readonly image?: { readonly path: string; readonly alt: string };
-  /** og:description, for the one page that has one. */
+  /** og:description, for a page that has one: the home page, and the page of one card with an account. */
   readonly description?: string;
+  /**
+   * True for a page that asks not to be indexed on the production log's site
+   * too: the ones under /p/ and /threads/, which name someone's account
+   * (proof-page.md, 搜尋引擎). On a test log's site every page asks.
+   */
+  readonly noindex?: boolean;
   /**
    * Which page this is for the counts (spec/counts.md, "Pages"), and the
    * short ID of the page of a card: the page loads the counts' script
@@ -143,12 +149,13 @@ export const TICK_SVG = new Html(
 
 /**
  * home.md's 〈兩行介紹〉: the one place the two lines are written, each its own
- * paragraph. The page of a card has them under 這是什麼？ (proof-page.md,
- * section 4) and the home page under its first screen's drawing (home.md, 第一屏).
+ * paragraph. The page of a card has them under 這是什麼？, with a sentence of
+ * its own between them (proof-page.md, section 4), and the home page under its
+ * first screen's drawing (home.md, 第一屏).
  */
 export const INTRO = [
-  "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人。不是 Threads 或政府發的認證。",
-  "一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。",
+  "島民證明是有人用一張自然人憑證自願匿名簽署的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。",
+  "一張自然人憑證只能對應一個 Threads 帳號，最多可變更 5 次。",
 ] as const;
 
 /** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page, and its one button. */
@@ -221,7 +228,7 @@ export function layout(site: Site, d: Document): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-${test === null ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
+${test === null && d.noindex !== true ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
 ${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
 <meta property="og:site_name" content="島民證明 iamreal.tw">
 <meta property="og:image" content="https://${site.host}${image.path}">

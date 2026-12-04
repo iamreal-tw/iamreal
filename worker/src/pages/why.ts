@@ -67,7 +67,7 @@ const content = (faces: ExampleFaces): Html => html`<section class="why">
 <h1 class="kicker">為什麼需要島民證明？</h1>
 <p class="heading">AI 讓假扮真人越來越容易。</p>
 <p class="lede">當一篇貼文有上千則留言，我們很難知道背後有多少不同的人參與。帳號可以被大量建立，聲量也可能受到協調操作。AI 只會讓這件事更便宜、更像真人。</p>
-<p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。至少你知道，對面不是誰一口氣開出來的一百個帳號。</p>
+<p class="lede">我們可以立場不同、對社會議題有不同的看法。但知道彼此是同一國的人，討論才有意義。有島民證明的帳號，每一個都要用掉一張自然人憑證；要開一百個，就要有一百張。</p>
 </div>
 <div class="side">
 <figure class="post">
@@ -95,11 +95,11 @@ ${COMMENTS.map((c, i) => html`<li>${commentAvatar(i)}<span class="said"><span cl
 <div class="threads" aria-hidden="true">
 ${THREADS.map((t) => thread(t, faces))}
 </div>
-<figcaption>示意：一則貼文底下的留言。有島民證明的留言越多，代表真正參與討論的台灣人也越多。</figcaption>
+<figcaption>示意：一則貼文底下的留言。越多人取得，就有越多留言多一份可以查證的資訊。</figcaption>
 </figure>
 <div class="tiers">
-${tier("now", "現在", "查一個帳號有沒有台灣人背書", "任何人都能查一個 Threads 帳號有沒有島民證明，以及每一張上次用自然人憑證簽署是幾天前。")}
-${tier("later", "之後", "讓操作行為更容易被檢視", "任何人都能用公開的資料做服務或外掛，分析留言裡有島民證明的帳號比例。")}
+${tier("now", "現在", "查一個帳號有沒有島民證明", "任何人都能查一個 Threads 帳號有沒有島民證明，以及每一張上次用自然人憑證簽署是幾天前。")}
+${tier("later", "之後", "讓操作行為更容易被檢視", "任何人都能用公開的資料做服務或外掛。")}
 ${tier("later", "願景", "讓網路聲量變得更真實", "我們在意隱私，也在意每一個人的意見。我們希望島民證明能帶來更正向的網路討論環境：就像投票是一人一票，而不是誰講話比較大聲，誰就說了算。")}
 </div>
 <p class="closing"><span class="line">平台不會替我們做這件事。</span><span class="line">我們自己來。</span></p>
