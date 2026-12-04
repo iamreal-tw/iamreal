@@ -31,7 +31,7 @@ A count is a JSON object whose values are all strings. Its members:
 | `step` | A code of "Steps", or for `duration` of "Timed steps" | `step`, `duration` |
 | `reason` | A code of "Reasons" | `stop`, `retry` |
 | `action` | A code of "Actions of a card proof" or "Actions of a visitor" | `action` |
-| `tap` | `1`, `2` or `3`: which tap of an app's card proof (reading the certificate, signing the scope string, signing the declaration code) | `action`, when `action` is `tap_dropped`; no other count |
+| `tap` | `1`, `2` or `3`: which tap of an app's card proof (reading the certificate, signing the scope string and the declaration code, signing the declaration code of another list) | `action`, when `action` is `tap_dropped`; no other count |
 | `took` | A code of "Durations" | `duration` |
 | `visit_id` | A visit ID | A visitor's count |
 | `device_id` | A card proof device ID | A card proof's count |
@@ -171,10 +171,11 @@ In the order a card proof reaches them; `config` to `tree` run together and
 come in any order. A client sends each step once in a card proof, when it
 is reached.
 
-An app whose card signs both messages at one tap (Android, issue #949)
-reaches `challenge` after `pin`, and `code_signed` after `scope_signed`,
-both before `state`; `confirmed` then comes right before `proved`. The
-codes and their meanings are the same.
+In the two apps the card signs both messages at one tap (issue #949): they
+reach `challenge` after `pin`, and `code_signed` after `scope_signed`, both
+before `state`; `confirmed` then comes right before `proved`. The codes are
+the same, and so are their meanings, except that `code_signed` is sent before
+the signature is verified: the core verifies it when it makes the proof.
 
 | Code | Clients | Meaning |
 |---|---|---|
@@ -241,7 +242,7 @@ reader, a browser or the server said in words is never sent.
 | `proof_check` | web, android, ios | The proof did not pass the device's own check |
 | `challenge_malformed` | web, android, ios | The challenge is not in its one spelling |
 | `challenge_not_today` | web, android, ios | The challenge is not dated today by the device's clock |
-| `idle` | web, android, ios | The PIN waited longer than 5 minutes for the second signature |
+| `idle` | web, android, ios | The PIN waited longer than 5 minutes for the second signature; in an app, the PIN was kept that long, or the confirmation was not pressed within 5 minutes of the card signing |
 | `state` | web, android, ios | A step was called out of order: a fault of the program |
 | `app_too_old` | android, ios | The app is older than the minimum version |
 | `clock` | android, ios | The phone's clock is outside the years the core takes (2000 to 2049) |

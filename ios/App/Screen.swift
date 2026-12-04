@@ -60,8 +60,8 @@ struct Screen: Equatable {
     /// The way out at the very bottom: drops the PIN and goes back to the home screen.
     var cancel: Button?
     /// Above everything, in their order: that this version stops being
-    /// able to do a card proof on a day, that the card proof went back to
-    /// its start after five minutes.
+    /// able to do a card proof on a day, why the card proof before ended
+    /// (after five minutes, a PIN the card refused).
     var warnings: [Notice] = []
     /// Above the step, under the warnings: the note of a reminder the app was opened from.
     var notice: Notice?
@@ -398,6 +398,8 @@ enum Block: Equatable {
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
+    /// A note in small words, and beside it the button that looks like a link.
+    case aside(String, Button)
     /// What the app is doing, beside a spinner.
     case busy(String)
     /// The demonstration of where the card goes on the phone (step 2), and its one button.
@@ -421,6 +423,7 @@ enum Block: Equatable {
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
+        case .aside(let text, let button): return [text, button.label]
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }
@@ -537,13 +540,13 @@ enum Action: Equatable {
     case back
     /// Tap 1.
     case readCard
-    /// From step 2 to step 3.
-    case toPIN
-    /// Tap 2.
+    /// On from step 2, the card read: to the account where one is typed first, otherwise to the PIN.
+    case afterRead
+    /// Tap 2; or tap 3, for another list than the one the card signed, with the PIN of the field or the one in memory.
     case confirmCard
     /// The card's state asked again, after the server turned it away as too many: nothing signed again.
     case retryCardState
-    /// From step 4 to step 5: what the list typed would do.
+    /// On from the fields of step 4: the account typed before the PIN, or what the list typed would do.
     case toConfirm
     /// "更新島民證明" of step 4: the card's list as it is, to step 5.
     case refresh
@@ -564,16 +567,16 @@ enum Action: Equatable {
     /// The site's 常見問題 and 隱私權說明, in the browser (the introduction; the second on step 5 too).
     case openFAQ
     case openPrivacy
-    /// Tap 3, the proof and the submission.
+    /// The confirmation, no card: the proof and the submission.
     case declare
-    /// Tap 3 again, with the PIN in memory.
-    case signAgain
     /// The same record to the server again.
     case submitAgain
     /// Drops everything: back to the home screen. 取消 and 回到開頭; 我放好了 and 之後再放, once it is done.
     case restart
     /// Drops everything: back to step 2, to read the card again.
     case readAgain
+    /// 換一張卡片 of step 3: as readAgain, for another card, the account typed before the PIN kept for its field.
+    case changeCard
     case copyLink
     /// The card's page, in the browser.
     case openProof

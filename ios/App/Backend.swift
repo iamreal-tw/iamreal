@@ -125,8 +125,8 @@ struct HTTPBackend: Backend, FeedbackBackend {
 
     /// Asked once more when the first request went out and the head of an
     /// answer did not come (#404): the connection the app kept from an
-    /// earlier request may have gone dead while the cardholder was on steps
-    /// 4 and 5, and asking again costs nothing but a challenge the server
+    /// earlier request may have gone dead while the cardholder typed the
+    /// account and the PIN, and asking again costs nothing but a challenge the server
     /// issued for no one. The second time on a session of its own, so on a
     /// connection that is new: the first session may still hold the dead
     /// one (a time limit that ran out does not always close it). The only

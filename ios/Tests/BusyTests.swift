@@ -189,7 +189,7 @@ final class BusyTests: XCTestCase {
         model.perform(.start(.withdraw))
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .read)
-        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 4))
+        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 3))
     }
 
     /// The reminder's notification pressed while the reading waits for the server: the card proof goes on, as what it was for.
@@ -244,14 +244,14 @@ final class BusyTests: XCTestCase {
 
     func testTheChallengeOrTheRecordTurnedAwayIsAskedOrSentAgain() {
         for failure in [Self.rateLimited, Self.busy] {
-            // The challenge: step 5's first item; 再試一次 asks again, then the card signs.
-            let challenge = screens.progress(reached: 0, stop: .server(failure), submitFailed: false)
-            XCTAssertEqual(why(challenge), [copy("stops.too_many"), copy("stops.request_id", ["request_id": "0123456789abcdef"])], failure.code)
-            XCTAssertEqual(challenge.buttons, [Button(label: copy("progress.retry"), action: .declare)], failure.code)
-            XCTAssertEqual(challenge.cancel?.label, copy("common.cancel"), failure.code)
-            // The record: its last; the same record again, not the sentence of a submission that failed.
-            let record = screens.progress(reached: 3, stop: .server(failure), submitFailed: true)
-            XCTAssertEqual(why(record).first, copy("stops.too_many"), failure.code)
+            let said = [copy("stops.too_many"), copy("stops.request_id", ["request_id": "0123456789abcdef"])]
+            // The challenge, before the card signs: 感應卡片 again, with the PIN typed before.
+            let challenge = screens.pin(name: "王小明", state: .waiting(screens.message(.server(failure), tap: 2)))
+            XCTAssertEqual(challenge.blocks.compactMap { if case .message(let text) = $0 { return text } else { return nil } }, said, failure.code)
+            XCTAssertEqual(challenge.buttons, [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .confirmCard)], failure.code)
+            // The record: the last item; the same record again, not the sentence of a submission that failed.
+            let record = screens.progress(reached: 1, stop: .server(failure), submitFailed: true)
+            XCTAssertEqual(why(record), said, failure.code)
             XCTAssertEqual(record.buttons, [Button(label: copy("progress.retry"), action: .submitAgain)], failure.code)
             XCTAssertEqual(record.cancel?.label, copy("common.cancel"), failure.code)
         }

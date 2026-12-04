@@ -1,8 +1,7 @@
 import Foundation
 
-/// One card proof, as a state machine without a screen, in the order of
-/// the web page's (web/src/flow.ts; the steps and the three taps are those
-/// of issue #133):
+/// One card proof, as a state machine without a screen: the card held to
+/// the phone twice (issue #949), as on Android (flow/CardProof.kt):
 ///
 ///   readCard()        tap 1: the certificates, no PIN. The core chooses
 ///                     and checks the certificate; then the checks that
@@ -10,33 +9,38 @@ import Foundation
 ///                     (downloaded and checked), the tree, the files a
 ///                     proof needs
 ///   revocationChecked()  returns when the CRL passed; the screen then
-///                     asks for the PIN, while the tree is built
-///   checksDone()      returns when every one of those passed
-///   confirmCard(pin)  tap 2: the card signs the scope string; the core
-///                     computes the scoped ID; the card's state
+///                     goes on, while the tree is built
+///   signBoth(pin, entries)
+///                     the list is decided before the tap. When every check
+///                     that needs no signature has passed: the date
+///                     conditions again; the challenge of readCard(), or a
+///                     new one (heldChallengeSeconds), dated today, in hand
+///                     before the panel opens. Tap 2: the same card, then
+///                     the PIN once; the card signs the scope string and the
+///                     declaration code of that list. The core computes the
+///                     scoped ID; the card's state; what the list does by it
 ///   retryCardState()  the card's state again, after the server turned it
 ///                     away as too many; nothing signed again
 ///   choose(entries)   the account typed on each platform offered: the list
-///                     the card would sign and what it does (the core
-///                     computes it). No request, no signature
+///                     that would be sent and what it does (the core
+///                     computes it). No request, no signature. `needsTap`
+///                     when it is not the list the card signed
 ///   back()            from the consequence to the card's state again
-///   prepare()         the date conditions again; the challenge of
-///                     readCard(), or a new one (heldChallengeSeconds),
-///                     dated today;
-///                     the list still does what the screen said; the
-///                     declaration code. Again after the server turned the
-///                     challenge away as too many
-///   sign()            tap 3: the card signs the declaration code; the PIN
-///                     is cleared
-///   prove()           the proof, made by the core; the certificate and the
-///                     signatures are overwritten
+///   signAgain(pin?)   tap 3, only for a list that is not the one signed:
+///                     the same card, then the PIN; the declaration code of
+///                     that list, with the same challenge
+///   pinDone()         no tap will follow: the PIN is cleared
+///   prove()           the confirmation, no card: the proof of the two
+///                     signatures, made by the core; the certificate and
+///                     the signatures are overwritten. Only for the list
+///                     the card signed
 ///   submit()          the record goes to the server; again after a
 ///                     failure, as it is, and after the server turned it
 ///                     away as too many
 ///   cancel()          drops everything
 ///
 /// Nothing is asked of a person or of the network during a tap: the
-/// challenge and the card's state are fetched between taps.
+/// challenge is fetched before tap 2, the card's state after it.
 ///
 /// In taps 2 and 3 the certificates are read again and the chosen one must
 /// be among them before the PIN goes to the card (`CardFailure.otherCard`
@@ -47,12 +51,16 @@ import Foundation
 /// class only calls it in that order.
 ///
 /// Where each value is:
-///   PIN              from the caller, in a `PIN`; kept from confirmCard()
-///                    until tap 3 was made, the flow stops or is cancelled;
-///                    then overwritten. Never written anywhere
-///   certificate,     from the card; the chosen certificate and the first
-///   signatures       signature stay here until the proof is made, then
-///                    are overwritten; the core's copies go with its session
+///   PIN              from the caller, in a `PIN`; this flow's from
+///                    signBoth() on, also while that waits for the network:
+///                    cleared when the card may have counted it wrong, at
+///                    pinDone(), and when the flow stops or is cancelled. A
+///                    PIN the card refuses ends the flow. Never written anywhere
+///   certificate,     from the card; the chosen certificate and the two
+///   signatures       signatures stay here until the proof is made, the
+///                    flow stops or is cancelled, or `heldSeconds` after tap
+///                    2, then are overwritten; the core's copies go with its
+///                    session
 ///   name             from the core's check of the certificate, returned
 ///                    to the caller for the screen; sent nowhere
 ///   failures         thrown to the caller; of a failure only its reason
@@ -81,11 +89,25 @@ final class CardProofFlow {
         /// The counts of this run of the app: the card proof device ID of the
         /// submission. None in a test that does not look at them.
         var counts: Counts?
+        /// A clock that only goes forward, in seconds, and runs on while the
+        /// phone sleeps: with `clock`, how long something is held (HeldSince).
+        var elapsed: () -> TimeInterval = HeldSince.sinceStart
+
+        var moment: HeldSince { HeldSince(wall: clock(), elapsed: elapsed()) }
     }
 
     /// Why a step did not do what it is for.
     enum Stop: Error, Equatable {
         case card(CardFailure)
+        /// The card refused the PIN, and the card proof is over (#949).
+        /// `triesLeft`: how many PINs the card says it still takes, 0 when
+        /// this PIN locked it; nil when the card did not say. A card that
+        /// was locked before is `card(.locked)`: it did not take this PIN.
+        case pinRefused(triesLeft: Int?)
+        /// What was held longer than `heldSeconds`: the PIN, or, when no
+        /// PIN was held any more, the signatures that waited for the
+        /// confirmation.
+        case heldTooLong(pin: Bool)
         /// A reason code of spec/device-checks.md, "The certificate";
         /// `date` is the certificate's time the reason is about
         /// (YYMMDDHHMMSS), when it has one.
@@ -125,7 +147,7 @@ final class CardProofFlow {
     }
 
     enum Phase: Equatable {
-        case start, checking, cardStateTurnedAway, statusKnown, chosen, readyToSign, signed, submitting, submitFailed, done, stopped
+        case start, checking, cardStateTurnedAway, statusKnown, chosen, proving, submitting, submitFailed, done, stopped
     }
 
     struct Account: Equatable {
@@ -169,11 +191,25 @@ final class CardProofFlow {
     }
 
     struct Consequence: Equatable {
-        /// The list the card will sign.
+        /// The list that would be sent.
         let accounts: [Account]
         let rows: [ConsequenceRow]
         /// The date the record would have: today in Taiwan.
         let today: String
+    }
+
+    /// What tap 2 came to: the card's state, and what the list the card
+    /// signed does by it. Whether that is what the cardholder pressed is
+    /// the screen's to say (Route).
+    struct Signed: Equatable {
+        let status: CardStatus
+        /// Nil when that list cannot be sent as the card stands: the limit
+        /// of the day, no switch left, nothing to withdraw.
+        let consequence: Consequence?
+        /// The list that would be sent is the one the card signed; not when
+        /// the card has an account on a platform the app does not know,
+        /// which goes back into the list (ADR-0019).
+        let sameList: Bool
     }
 
     /// What the server says the record is on one platform: an element of
@@ -256,7 +292,7 @@ final class CardProofFlow {
         let shortID: String
         /// The list the card signed: what the record states.
         let accounts: [Account]
-        /// What the screen said the list would do, before the card signed.
+        /// What the confirmation said the list would do.
         let expected: [ConsequenceRow]
         /// What the server says it recorded.
         let answer: Answer
@@ -329,10 +365,17 @@ final class CardProofFlow {
     private var shortID = ""
     /// The scope string and scoped ID the card's state was asked with.
     private var faceCard: FaceCard?
-    /// The list chosen: what the screen said of it, the list the card signs
-    /// and the screen's rows, both as the core takes them.
+    /// The list chosen: what the screen said of it, the list as it would be
+    /// sent and the screen's rows, both as the core takes them.
     private var chosen: (consequence: Consequence, accounts: Data, rows: Data)?
+    /// The list whose declaration code the card signed (`codeSignature`),
+    /// with this challenge.
+    private var signedAccounts: [Account]?
     private var challenge: String?
+    /// The list signBoth() was given: what the card's state is read against, at retryCardState() too.
+    private var intended: [String: String]?
+    /// The accounts the card keeps on platforms the app does not know: part of every list (ADR-0019).
+    private var keptUnknown: [Account] = []
     /// The challenge asked for before the CRL's index: what came, when it
     /// was asked for (deps.clock) and on which date in Taiwan.
     private struct Held {
@@ -342,9 +385,8 @@ final class CardProofFlow {
     }
 
     private var held: Held?
-    /// When the card signed the scope string (tap 2), by deps.clock.
-    private var firstSignedAt: Date?
-    private var code: Data?
+    /// When the card signed at tap 2: the wait for the confirmation counts from here, whatever comes between.
+    private var firstSignedAt: HeldSince?
     private var submission: Data?
 
     /// `config` is the body of GET /api/v1/config, fetched when the app
@@ -390,8 +432,23 @@ final class CardProofFlow {
         return number.boolValue
     }
 
-    /// Whether the PIN is in memory: for tests, which cannot see it.
+    /// Whether this flow has a PIN: the tap for another list needs one typed again when not.
     var holdsPIN: Bool { pin.map { !$0.isEmpty } ?? false }
+
+    /// The card signed at tap 2: what follows asks its state, or another signature, never tap 2 again.
+    var signed: Bool { scopeSignature != nil }
+
+    /// How long a PIN may stay on the phone, from its first character
+    /// (issue #133), and the card's signatures, from tap 2 to the
+    /// confirmation (issue #949): five minutes at most.
+    static let heldSeconds: TimeInterval = 5 * 60
+
+    /// The seconds that what this flow holds may still be held: its PIN,
+    /// and its signatures; nil when it holds neither.
+    var heldFor: TimeInterval? {
+        let now = deps.moment
+        return [holdsPIN ? pin?.typedAt : nil, firstSignedAt].compactMap { $0?.left(of: Self.heldSeconds, at: now) }.min()
+    }
 
     // Tap 1 -------------------------------------------------------------------
 
@@ -463,13 +520,13 @@ final class CardProofFlow {
     }
 
     /// The challenge asked for before the CRL's index (#553) is the one the
-    /// card signs if tap 2 was made less than this after it was asked for,
-    /// and prepare() comes on the same date in Taiwan; otherwise prepare()
-    /// asks for a new one. Tap 3 starts at most five minutes after the PIN
-    /// was typed, before tap 2 (CardProofModel.pinLifetime), so the challenge is at most
-    /// 8 minutes old when the card signs it, of the 10 the server takes it
-    /// for (spec/challenge.md): at least 2 are left for the proof and the
-    /// submission. As on the web page and on Android.
+    /// card signs if tap 2 is made less than this after it was asked for,
+    /// on the same date in Taiwan; otherwise signBoth() asks for a new one
+    /// before the tap. The panel waits for a card
+    /// up to a minute, and the confirmation comes at most `heldSeconds`
+    /// after tap 2, so the challenge is at most about 9 minutes old when the
+    /// proof is made, of the 10 the server takes it for (spec/challenge.md):
+    /// about 1 is left for the proof and the submission. As on Android.
     static let heldChallengeSeconds: TimeInterval = 3 * 60
 
     /// A challenge, asked for before the CRL's index is (#553): the server
@@ -477,8 +534,8 @@ final class CardProofFlow {
     /// issued before it learned of the newest, or at most 2 minutes after
     /// (spec/revocation-tree.md, "Who checks what"). A challenge asked for
     /// before the phone read the index is that, whenever the list changes
-    /// after. Any failure leaves none: prepare() asks then, as it would
-    /// have. The core checks it when it is used, before tap 3.
+    /// after. Any failure leaves none: signBoth() asks then, as it would
+    /// have. The core checks it when it is used, before tap 2.
     private func askEarly() async -> Held? {
         let askedAt = deps.clock()
         let day = Self.dateInTaiwan(askedAt)
@@ -486,14 +543,15 @@ final class CardProofFlow {
         return Held(challenge: challenge, askedAt: askedAt, day: day)
     }
 
-    /// The challenge of readCard(), if tap 2 was made within
-    /// heldChallengeSeconds of asking for it and today is the date in
-    /// Taiwan it was asked on; nil otherwise. A new date would make it
+    /// The challenge of readCard(), if it was asked for less than
+    /// heldChallengeSeconds ago and today is the date in Taiwan it was
+    /// asked on; nil otherwise. A new date would make it
     /// `challenge_not_today`.
     private func usableHeld() -> String? {
-        guard let held, let firstSignedAt else { return nil }
-        let age = firstSignedAt.timeIntervalSince(held.askedAt)
-        guard age >= 0, age < Self.heldChallengeSeconds, held.day == Self.dateInTaiwan(deps.clock()) else { return nil }
+        guard let held else { return nil }
+        let now = deps.clock()
+        let age = now.timeIntervalSince(held.askedAt)
+        guard age >= 0, age < Self.heldChallengeSeconds, held.day == Self.dateInTaiwan(now) else { return nil }
         return held.challenge
     }
 
@@ -560,12 +618,7 @@ final class CardProofFlow {
 
     /// Returns when every check that needs no signature has passed; throws
     /// the first that did not, and the flow stops.
-    func checksDone() async throws {
-        try await counted { try await self.checksDoneSteps() }
-    }
-
-    private func checksDoneSteps() async throws {
-        try expect(.checking)
+    private func checksDone() async throws {
         do {
             try await checks?.value
         } catch {
@@ -574,113 +627,107 @@ final class CardProofFlow {
         try live()
     }
 
-    // Tap 2 -------------------------------------------------------------------
+    // Tap 2: the card signs the scope string and the declaration code -----------------
 
-    /// The card signs the scope string; the scoped ID; the card's state.
-    /// A wrong PIN, another card, no card or a card that left leaves the
+    /// `entries` is the list decided before the tap: the account typed on
+    /// each platform, or "" for none. The card signs the scope string and
+    /// the declaration code of that list, at one tap with the PIN sent
+    /// once; then the card's state, and what the list does by it.
+    ///
+    /// `pin` is this flow's from here on. A PIN the card refuses ends the
+    /// flow (#949). Another card, no card or a card that left leaves the
     /// step to be done again: with the same PIN where it did not go to a
-    /// card that may have counted it wrong, with a PIN typed again otherwise.
-    /// `signed` is called when the card has signed and can be taken away.
-    func confirmCard(pin: PIN, signed: () -> Void) async throws -> CardStatus {
+    /// card that may have counted it wrong, with a PIN typed again
+    /// otherwise; and so does the server turning the challenge away as too
+    /// many, before the tap. `signed` is called when the card has signed
+    /// and can be taken away.
+    func signBoth(pin: PIN, entries: [String: String], signed: () -> Void) async throws -> Signed {
         attempt?.step("pin")
-        return try await counted { try await self.confirmCardSteps(pin: pin, signed: signed) }
+        return try await counted { try await self.signBothSteps(pin: pin, entries: entries, signed: signed) }
     }
 
-    private func confirmCardSteps(pin: PIN, signed: () -> Void) async throws -> CardStatus {
-        // Whatever stops it before the tap: the PIN is not kept.
-        do {
-            try await checksDone()
-        } catch {
+    private func signBothSteps(pin: PIN, entries: [String: String], signed: () -> Void) async throws -> Signed {
+        guard phase == .checking, scopeSignature == nil else {
             pin.clear()
-            throw error
+            throw Stop.state
         }
-        guard let session else {
-            pin.clear()
-            throw fail(Stop.state)
-        }
-        let scope: Data
+        // From now on whatever ends the flow clears it, also while this waits for the network.
+        hold(pin)
+        // Nothing is signed, and no request carries the scoped ID, before these pass.
+        try await checksDone()
+        let list = Self.list(of: entries)
+        let (scope, code, challenge): (Data, Data, String)
         do {
-            scope = try DeviceCore.scopeString(deps.proofLog)
-        } catch {
-            pin.clear()
-            throw fail(error)
-        }
-        var signature: Data
-        do {
-            signature = try await signTap(scope, pin: pin, tap: 2)
-        } catch CardFailure.pinIncorrect {
-            // The PIN is not the card's: it is not kept.
-            pin.clear()
-            throw Stop.card(.pinIncorrect)
-        } catch CardFailure.channel {
-            // The PIN went nowhere, but it is typed again all the same: the
-            // phone could not talk to this card, and the screen says to use
-            // a computer instead.
-            pin.clear()
-            throw Stop.card(.channel)
-        } catch let failure as CardFailure where Self.tapCanBeMadeAgain(failure) || (failure == .dropped(.sent) && pin.accepted) {
-            // The PIN did not go to a card that may have counted it wrong
-            // (it never went, or the card has accepted it): it is the
-            // caller's still, for the same tap again.
-            if failure == .dropped(.accepted) { pin.accepted = true }
-            throw Stop.card(failure == .dropped(.sent) ? .dropped(.accepted) : failure)
-        } catch CardFailure.dropped(.sent) {
-            // The card left while the PIN was going to it, and has never
-            // accepted this PIN: whether it counted a try is not known.
-            // Not sent again by itself; the cardholder types it again
-            // (issue #133).
-            pin.clear()
-            throw Stop.card(.dropped(.sent))
-        } catch {
-            pin.clear()
-            throw fail(error)
-        }
-        do {
-            try live()
-            signed()
-            let body: Data
-            do {
-                body = try session.cardStateRequest(now: deps.clock(), scopeSignature: signature)
-            } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
-                throw Stop.cardSignature
+            // The certificate and the CRL again, on today's date: the card may have been read before midnight.
+            try stillValid(at: deps.clock())
+            if let kept = usableHeld() {
+                challenge = kept
+            } else {
+                let askedAt = deps.clock()
+                challenge = try await deps.backend.challenge()
+                held = Held(challenge: challenge, askedAt: askedAt, day: Self.dateInTaiwan(askedAt))
             }
-            pin.accepted = true
-            self.pin = pin
-            scopeSignature = Secret(signature)
-            firstSignedAt = deps.clock()
-            Self.wipe(&signature)
-            let request = try Self.object(body)
-            guard let scopedID = request["scoped_id"] as? String else { throw Stop.core(IDC_ERR_INTERNAL) }
-            shortID = try DeviceCore.shortID(of: scopedID)
-            faceCard = (request["scope_string"] as? String).map { FaceCard(scopeString: $0, scopedID: scopedID) }
-            attempt?.step("scope_signed")
-            return try await cardStateNow(body)
-        } catch let away as TurnedAway {
-            // The card signed, the PIN is kept for tap 3: retryCardState() asks again.
-            throw Stop.server(away.failure)
+            try live()
+            try checkChallenge(challenge)
+            scope = try DeviceCore.scopeString(deps.proofLog)
+            code = try DeviceCore.declarationCode(deps.proofLog, accounts: try Self.json(list), challenge: Data(challenge.utf8))
+        } catch let failure as BackendFailure where failure.tooMany {
+            // Too many people: nothing was signed and the PIN was not sent. Called again, this asks for a challenge again.
+            try live()
+            throw Stop.server(failure)
         } catch {
-            Self.wipe(&signature)
-            pin.clear()
             throw fail(error)
         }
+        attempt?.step("challenge")
+        self.challenge = challenge
+
+        var signatures = try await withPIN(pin, tap: 2) { try await $0.signTwo(scope, code, pin: $1) }
+        defer {
+            Self.wipe(&signatures.0)
+            Self.wipe(&signatures.1)
+        }
+        try live()
+        scopeSignature = Secret(signatures.0)
+        codeSignature = Secret(signatures.1)
+        signedAccounts = list
+        intended = entries
+        // The wait for the confirmation starts now.
+        firstSignedAt = deps.moment
+        signed()
+        return try await signedNow()
     }
 
     /// The card's state asked again, after the server turned it away as
-    /// too many (confirmCard): the card signed already and the PIN is
-    /// kept, so nothing is signed again.
-    func retryCardState() async throws -> CardStatus {
-        try await counted { try await self.retryCardStateSteps() }
+    /// too many (signBoth): the card signed already and the PIN is kept, so
+    /// nothing is signed again. The wait for the confirmation still counts
+    /// from tap 2.
+    func retryCardState() async throws -> Signed {
+        try await counted {
+            try self.expect(.cardStateTurnedAway)
+            try self.checkHeld()
+            return try await self.signedNow()
+        }
     }
 
-    private func retryCardStateSteps() async throws -> CardStatus {
-        try expect(.cardStateTurnedAway)
+    /// The card's state, and what the list of tap 2 does by it.
+    private func signedNow() async throws -> Signed {
+        let status: CardStatus
         do {
-            guard let session, let scopeSignature else { throw Stop.state }
-            try stillValid(at: deps.clock())
-            let body = try session.cardStateRequest(now: deps.clock(), scopeSignature: scopeSignature.bytes)
-            return try await cardStateNow(body)
+            status = try await cardStateNow()
         } catch let away as TurnedAway {
             throw Stop.server(away.failure)
+        } catch {
+            throw fail(error)
+        }
+        guard let intended else { throw fail(Stop.state) }
+        do {
+            let found = try consequence(of: intended)
+            chose(found)
+            return Signed(status: status, consequence: found.0, sameList: !needsTap)
+        } catch Stop.blocked {
+            return Signed(status: status, consequence: nil, sameList: false)
+        } catch Stop.username {
+            return Signed(status: status, consequence: nil, sameList: false)
         } catch {
             throw fail(error)
         }
@@ -695,50 +742,134 @@ final class CardProofFlow {
 
     /// The card's state, asked of the server with the scoped ID. Turned
     /// away as too many, the flow waits in `cardStateTurnedAway`.
-    private func cardStateNow(_ body: Data) async throws -> CardStatus {
+    private func cardStateNow() async throws -> CardStatus {
+        guard let session, let scopeSignature else { throw Stop.state }
+        try stillValid(at: deps.clock())
+        let body: Data
+        do {
+            body = try session.cardStateRequest(now: deps.clock(), scopeSignature: scopeSignature.bytes)
+        } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
+            throw Stop.cardSignature
+        }
+        let request = try Self.object(body)
+        guard let scopedID = request["scoped_id"] as? String else { throw Stop.core(IDC_ERR_INTERNAL) }
+        shortID = try DeviceCore.shortID(of: scopedID)
+        faceCard = (request["scope_string"] as? String).map { FaceCard(scopeString: $0, scopedID: scopedID) }
+        attempt?.step("scope_signed")
+        // Signed at the same tap; the core verifies it when the proof is made.
+        attempt?.step("code_signed")
         let state: Data
         do {
             state = try await deps.backend.cardState(body)
         } catch let failure as BackendFailure where failure.tooMany {
             try live()
+            try checkHeld()
             phase = .cardStateTurnedAway
             throw TurnedAway(failure: failure)
         }
         try live()
+        try checkHeld()
         let status = try status(of: state)
         cardState = state
+        keptUnknown = status.rows.compactMap { row in row.known ? nil : row.current.map { Account(platform: row.platform, username: $0) } }
         phase = .statusKnown
         attempt?.step("state")
         return status
     }
 
-    /// A tap with the PIN that ended without the PIN having gone to a card
-    /// that did not accept it: the same tap can be made again with the PIN
-    /// in memory. Another card than the one read, no card, the panel
-    /// closed, the card gone before the PIN was sent or after it had
-    /// accepted it.
-    private static func tapCanBeMadeAgain(_ failure: CardFailure) -> Bool {
-        switch failure {
-        case .otherCard, .noTap, .cancelled, .dropped(.notSent), .dropped(.accepted): return true
-        default: return false
+    // A tap with the PIN -------------------------------------------------------------
+
+    /// The PIN of the next tap; the one before it, if another, is cleared.
+    private func hold(_ pin: PIN) {
+        if self.pin !== pin { self.pin?.clear() }
+        self.pin = pin
+    }
+
+    /// No tap follows with this PIN: it is not needed again. The signatures
+    /// stay until the proof, the end of the flow, or `heldSeconds` after tap 2.
+    func pinDone() {
+        pin?.clear()
+        pin = nil
+    }
+
+    /// Tap 2 or 3: the card must hold the certificate chosen in tap 1, or
+    /// the PIN is not sent. Then `signing` has it sign, with a copy of the
+    /// PIN for this tap: a panel can wait for a card longer than the PIN may
+    /// be held, and the card proof can be given up meanwhile, so both are
+    /// looked at again once a card came. A PIN the card refuses, a card that takes none, and
+    /// what cannot be tapped again end the flow; otherwise the same tap can
+    /// be made again, with this PIN unless the card may have counted it
+    /// wrong (it is then cleared).
+    private func withPIN<T>(_ pin: PIN, tap: Int, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
+        guard let certificate else { throw fail(Stop.state) }
+        try mayBeSent(pin)
+        var refusal: PINRefusal?
+        // Why the PIN was not sent though a card came: a tap ends with a CardFailure, whatever its body threw.
+        var withheld: Error?
+        do {
+            let result = try await deps.card.tap(.sign) { connection in
+                var now = try await connection.certificates()
+                defer { for i in now.indices { Self.wipe(&now[i]) } }
+                do {
+                    try self.mayBeSent(pin)
+                } catch {
+                    withheld = error
+                    throw error
+                }
+                guard now.contains(where: { $0 == certificate.bytes }) else { throw CardFailure.otherCard }
+                let handed = pin.copy()
+                defer { handed.clear() }
+                do {
+                    return try await signing(connection, handed)
+                } catch {
+                    refusal = connection.pinRefusal
+                    throw error
+                }
+            }
+            pin.accepted = true
+            return result
+        } catch {
+            if let withheld { throw withheld }
+            dropped(error, tap: tap, pinAccepted: pin.accepted)
+            guard let failure = error as? CardFailure else { throw fail(error) }
+            switch failure {
+            case .pinIncorrect:
+                if case .incorrect(let left)? = refusal { throw fail(Stop.pinRefused(triesLeft: left)) }
+                throw fail(Stop.pinRefused(triesLeft: nil))
+            case .locked where refusal == .lockedByThisPIN:
+                throw fail(Stop.pinRefused(triesLeft: 0))
+            case .dropped(.accepted):
+                pin.accepted = true
+            case .dropped(.sent) where pin.accepted:
+                // The card has accepted this PIN before: wherever this tap lost the card, it is right (issue #133).
+                throw Stop.card(.dropped(.accepted))
+            case .dropped(.sent):
+                // Whether the card counted a try is not known. Not sent again by itself; the cardholder types it again.
+                pinDone()
+            case .channel where tap == 2:
+                // The PIN went nowhere, but it is typed again all the same: the phone could not talk to this card, and the
+                // screen says to use a computer instead.
+                pinDone()
+            case .otherCard, .firstGeneration, .noTap, .cancelled, .dropped(.notSent):
+                // The PIN went to no card: it is kept, and the same tap is made again.
+                break
+            default:
+                throw fail(failure)
+            }
+            throw Stop.card(failure)
         }
     }
 
-    /// One tap with the PIN: the card must hold the certificate chosen in
-    /// tap 1, or the PIN is not sent.
-    private func signTap(_ message: Data, pin: PIN, tap: Int) async throws -> Data {
-        guard let certificate else { throw Stop.state }
-        do {
-            return try await deps.card.tap(.sign) { connection in
-                var now = try await connection.certificates()
-                defer { for i in now.indices { Self.wipe(&now[i]) } }
-                guard now.contains(where: { $0 == certificate.bytes }) else { throw CardFailure.otherCard }
-                return try await connection.sign(message, pin: pin)
-            }
-        } catch {
-            dropped(error, tap: tap, pinAccepted: pin.accepted)
-            throw error
-        }
+    /// Throws when `pin` goes to no card any more: the flow was given up, or what it holds has been held too long.
+    private func mayBeSent(_ pin: PIN) throws {
+        try live()
+        try checkHeld()
+        guard !pin.isEmpty else { throw Stop.state }
+    }
+
+    /// What is held has been held too long (`heldSeconds`): the flow is over.
+    private func checkHeld() throws {
+        if heldFor == 0 { throw fail(Stop.heldTooLong(pin: holdsPIN)) }
     }
 
     /// A card that left during tap `tap` is an action, not a reason (spec/counts.md, "Actions of a card proof"); but
@@ -763,8 +894,6 @@ final class CardProofFlow {
     private func count(_ error: Error) {
         // Cancelled by the caller, or a call refused as out of order: nothing changed, nothing to count.
         guard !cancelled, let stop = error as? Stop, stop != .state, let reason = Counts.reason(of: stop) else { return }
-        // Tap 3 lost the card while the PIN, accepted at tap 2, was going to it: the action was counted, and is no reason.
-        if stop == .card(.dropped(.sent)), pin?.accepted == true { return }
         if phase == .stopped { attempt?.stop(reason) } else { attempt?.retry(reason) }
     }
 
@@ -805,28 +934,58 @@ final class CardProofFlow {
     /// the flow: the cardholder changes the list again.
     func choose(_ entries: [String: String]) throws -> Consequence {
         guard phase == .statusKnown || phase == .chosen else { throw Stop.state }
-        let (consequence, accounts, rows): (Consequence, Data, Data)
         do {
-            (consequence, accounts, rows) = try self.consequence(of: entries)
+            try checkHeld()
+            let found = try consequence(of: entries)
+            chose(found)
+            return found.0
         } catch {
             count(error)
             throw error
         }
-        chosen = (consequence, accounts, rows)
+    }
+
+    private func chose(_ found: (Consequence, Data, Data)) {
+        chosen = found
         phase = .chosen
         attempt?.step("chosen")
-        return consequence
+    }
+
+    /// The list that would be sent is not the one the card signed: signAgain() before prove().
+    var needsTap: Bool { chosen?.consequence.accounts != signedAccounts }
+
+    /// Whether the list `entries` makes, with the accounts the card keeps
+    /// on platforms the app does not know, is the one the card signed: the
+    /// screen says before a button is pressed that the card is tapped again.
+    func signed(_ entries: [String: String]) -> Bool {
+        (Self.list(of: entries) + keptUnknown).sorted { $0.platform < $1.platform } == signedAccounts
     }
 
     /// Whether `typed`, tidied, is an account in the format of
     /// `platform`: throws `Stop.username` when it is not. For the preview
-    /// of an account's page, before the list is confirmed.
+    /// of an account's page, before the list is confirmed, and for the
+    /// account typed before the PIN: the card's state is not known then, and
+    /// the core reads the server's table against a card that has no record.
     func checkFormat(of typed: String, on platform: String) throws {
         do {
-            _ = try consequence(of: [platform: typed])
+            _ = try consequence(of: [platform: typed], for: cardState ?? noRecords())
         } catch Stop.blocked {
             // The rules are for the whole list, when it is confirmed.
+        } catch Stop.core where cardState == nil {
+            // A table that cannot be read: said when the card's state is.
         }
+    }
+
+    /// `card-state` of a card that has no record, with a slot for every
+    /// platform the server offers (docs/api/card-proof.md).
+    private func noRecords() throws -> Data {
+        let offered = try? JSONSerialization.jsonObject(with: platforms) as? [[String: Any]]
+        let slot: [String: Any] = ["current": NSNull(), "last_declared": NSNull(), "switch_count": 0]
+        let slots = (offered ?? []).compactMap { $0["platform"] as? String }.map { ($0, slot) }
+        return try JSONSerialization.data(withJSONObject: [
+            "last_card_proof": NSNull(), "proofs_on_last_date": 0, "daily_limit": 1, "count": 0,
+            "platforms": Dictionary(slots, uniquingKeysWith: { first, _ in first }),
+        ] as [String: Any])
     }
 
     /// Back from the consequence to the card's state.
@@ -836,20 +995,33 @@ final class CardProofFlow {
         phase = .statusKnown
     }
 
-    /// The core's answer for `entries` on today's date, with the list the
-    /// card signs and the rows written again as JSON, for the core to
-    /// take.
-    private func consequence(of entries: [String: String]) throws -> (Consequence, Data, Data) {
-        guard let cardState else { throw Stop.state }
-        let list = entries.keys.sorted().compactMap { platform -> [String: String]? in
+    /// The list `entries` makes: the accounts typed, tidied, in ascending order of platform.
+    private static func list(of entries: [String: String]) -> [Account] {
+        entries.keys.sorted().compactMap { platform in
             let typed = entries[platform] ?? ""
             let username = Platform.of(platform)?.tidy(typed) ?? typed
-            return username.isEmpty ? nil : ["platform": platform, "username": username]
+            return username.isEmpty ? nil : Account(platform: platform, username: username)
         }
+    }
+
+    /// A list as the core takes it.
+    private static func json(_ list: [Account]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: list.map { ["platform": $0.platform, "username": $0.username] }, options: [.sortedKeys])
+    }
+
+    private func consequence(of entries: [String: String]) throws -> (Consequence, Data, Data) {
+        guard let cardState else { throw Stop.state }
+        return try consequence(of: entries, for: cardState)
+    }
+
+    /// The core's answer for `entries` by the card's state on today's date,
+    /// with the list that would be sent and the rows written again as JSON,
+    /// for the core to take.
+    private func consequence(of entries: [String: String], for cardState: Data) throws -> (Consequence, Data, Data) {
         let now = deps.clock()
         let answer: [String: Any]
         do {
-            let json = try JSONSerialization.data(withJSONObject: list)
+            let json = try Self.json(Self.list(of: entries))
             answer = try Self.object(try DeviceCore.listConsequence(platforms: platforms, cardState: cardState, knownPlatforms: knownPlatforms, accounts: json, now: now))
         } catch {
             throw Self.stop(error)
@@ -859,8 +1031,8 @@ final class CardProofFlow {
             if answer["reason"] as? String == "username", let platform { throw Stop.username(platform: platform) }
             throw Stop.blocked(reason: answer["reason"] as? String ?? "", platform: platform)
         }
-        guard let signed = answer["accounts"] as? [[String: String]],
-              let accounts = try? JSONSerialization.data(withJSONObject: signed, options: [.sortedKeys])
+        guard let list = (answer["accounts"] as? [[String: String]])?.map({ Account(platform: $0["platform"] ?? "", username: $0["username"] ?? "") }),
+              let accounts = try? Self.json(list)
         else { throw Stop.core(IDC_ERR_INTERNAL) }
         guard let written = answer["rows"] as? [[String: Any]],
               let rowsJSON = try? JSONSerialization.data(withJSONObject: written, options: [.sortedKeys])
@@ -876,109 +1048,71 @@ final class CardProofFlow {
                 switchesLeft: row["switches_left"] as? Int)
         }
         let consequence = Consequence(
-            accounts: signed.map { Account(platform: $0["platform"] ?? "", username: $0["username"] ?? "") },
+            accounts: list,
             rows: rows,
             today: Self.dateInTaiwan(now))
         return (consequence, accounts, rowsJSON)
     }
 
-    // Tap 3, the proof, the submission ---------------------------------------------
+    // Tap 3, for another list than the one signed; the proof; the submission ------------
 
-    /// Before tap 3: the certificate and the CRL still pass on today's
-    /// date, a challenge, and the list still does on every platform what
-    /// the screen said.
-    func prepare() async throws {
-        try await counted { try await self.prepareSteps() }
+    /// The card signs the declaration code of the list choose() took, which
+    /// is not the one it signed, with the same challenge. `typed`: the PIN
+    /// typed again when none is kept (`holdsPIN`); nil to use the one kept.
+    /// Stops as signBoth() does.
+    func signAgain(pin typed: PIN?) async throws {
+        try await counted { try await self.signAgainSteps(pin: typed) }
     }
 
-    private func prepareSteps() async throws {
-        try expect(.chosen)
-        attempt?.step("confirmed")
-        let challenge: String
-        // What the list does is not worked out again after midnight: since
-        // version 3 of the record rules (ADR-0018) no event rule reads the
-        // date, and a new day only lifts the day's limit.
+    private func signAgainSteps(pin typed: PIN?) async throws {
+        guard phase == .chosen, scopeSignature != nil, needsTap, let chosen, let challenge else {
+            typed?.clear()
+            throw Stop.state
+        }
+        if let typed { hold(typed) }
+        try checkHeld()
+        guard let pin, !pin.isEmpty else { throw Stop.state }
+        let code: Data
         do {
             try stillValid(at: deps.clock())
-            if let kept = usableHeld() {
-                challenge = kept
-            } else {
-                challenge = try await deps.backend.challenge()
-            }
-        } catch let failure as BackendFailure where failure.tooMany {
-            // Too many people: nothing was signed, the PIN is kept, and the
-            // flow is where it was; prepare() asks for a challenge again.
-            do { try live() } catch { throw fail(error) }
-            throw Stop.server(failure)
-        } catch {
-            throw fail(error)
-        }
-        do {
-            try live()
-            // The record is dated the challenge's date, and the core makes a
-            // proof only for a challenge it took: dated today in Taiwan, in
-            // its one spelling. Another stops here, before the PIN goes to
-            // the card. Midnight may have passed while the server answered:
-            // the core then checks the date conditions again too.
-            guard let session else { throw Stop.state }
-            let taken = try Self.object(try session.checkChallenge(now: deps.clock(), challenge: Data(challenge.utf8)))
-            if taken["ok"] as? Bool != true {
-                switch taken["problem"] as? String {
-                case "challenge_malformed": throw Stop.server(BackendFailure(code: "challenge_malformed", requestID: nil))
-                case "challenge_not_today": throw Stop.challengeNotToday
-                default: throw Self.dateStop(taken)
-                }
-            }
-            guard let chosen else { throw Stop.state }
+            try checkChallenge(challenge)
             code = try DeviceCore.declarationCode(deps.proofLog, accounts: chosen.accounts, challenge: Data(challenge.utf8))
-            self.challenge = challenge
-            phase = .readyToSign
-            attempt?.step("challenge")
         } catch {
             throw fail(error)
         }
+        var signature = try await withPIN(pin, tap: 3) { try await $0.sign(code, pin: $1) }
+        defer { Self.wipe(&signature) }
+        try live()
+        codeSignature?.wipe()
+        codeSignature = Secret(signature)
+        signedAccounts = chosen.consequence.accounts
     }
 
-    /// The card signs the declaration code. Another card than the one of
-    /// tap 1, no card, or a card that left leaves the step to be done
-    /// again, with the PIN in memory.
-    func sign() async throws {
-        try await counted { try await self.signSteps() }
-    }
-
-    private func signSteps() async throws {
-        try expect(.readyToSign)
-        guard let pin, let code else { throw fail(Stop.state) }
-        do {
-            var signature = try await signTap(code, pin: pin, tap: 3)
-            codeSignature = Secret(signature)
-            Self.wipe(&signature)
-        } catch let failure as CardFailure where Self.tapCanBeMadeAgain(failure) || failure == .dropped(.sent) {
-            // The card accepted this PIN in tap 2: wherever this tap lost
-            // the card, the PIN is sent again with the next (issue #133).
-            throw Stop.card(failure)
-        } catch {
-            throw fail(error)
-        }
-        // The second signature is made: the PIN is not needed again.
-        pin.clear()
-        self.pin = nil
-        do { try live() } catch { throw fail(error) }
-        phase = .signed
-        attempt?.step("code_signed")
-    }
-
-    /// The proof and the record's fields, made by the core. The
-    /// certificate and the signatures are overwritten when it returns.
+    /// The confirmation: the proof of the two signatures the card made, and
+    /// the record's fields, made by the core. The certificate and the
+    /// signatures are overwritten when it returns.
     func prove() async throws {
         try await counted { try await self.proveSteps() }
     }
 
     private func proveSteps() async throws {
-        try expect(.signed)
+        // Only the list the card signed is sent.
+        guard phase == .chosen, !needsTap else { throw Stop.state }
+        attempt?.step("confirmed")
+        try checkHeld()
         guard let session, let files, let chosen, let challenge, let scopeSignature, let codeSignature else { throw fail(Stop.state) }
+        // Confirmed in time: nothing waits for the cardholder from here on.
+        pinDone()
+        firstSignedAt = nil
+        phase = .proving
+        // What the list does is not worked out again after midnight: since
+        // version 3 of the record rules (ADR-0018) no event rule reads the
+        // date, and a new day only lifts the day's limit.
         let from = Date()
         do {
+            // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
+            try stillValid(at: deps.clock())
+            try checkChallenge(challenge)
             let accounts = chosen.accounts
             let body: Data
             do {
@@ -1060,6 +1194,22 @@ final class CardProofFlow {
         guard answer["ok"] as? Bool == true else { throw Self.dateStop(answer) }
     }
 
+    /// The core takes `challenge`: in its one spelling, and dated today in
+    /// Taiwan by the device's clock. The record is dated the challenge's
+    /// date, and the core makes a proof only for a challenge it took; after
+    /// midnight it checks the date conditions again too. Anything else stops
+    /// the flow, and before a tap, before the PIN goes to the card.
+    private func checkChallenge(_ challenge: String) throws {
+        guard let session else { throw Stop.state }
+        let taken = try Self.object(try session.checkChallenge(now: deps.clock(), challenge: Data(challenge.utf8)))
+        if taken["ok"] as? Bool == true { return }
+        switch taken["problem"] as? String {
+        case "challenge_malformed": throw Stop.server(BackendFailure(code: "challenge_malformed", requestID: nil))
+        case "challenge_not_today": throw Stop.challengeNotToday
+        default: throw Self.dateStop(taken)
+        }
+    }
+
     /// Why the date conditions did not hold: the answer of the core's
     /// checkDate, or of checkChallenge after midnight.
     private static func dateStop(_ answer: [String: Any]) -> Stop {
@@ -1093,7 +1243,7 @@ final class CardProofFlow {
         cardState = nil
         chosen = nil
         challenge = nil
-        code = nil
+        held = nil
         submission = nil
         notAfter = nil
     }
@@ -1101,8 +1251,11 @@ final class CardProofFlow {
     /// The PIN, the certificate, the signatures, and the core's session
     /// with its own copies.
     private func dropSecrets() {
-        pin?.clear()
-        pin = nil
+        pinDone()
+        firstSignedAt = nil
+        signedAccounts = nil
+        intended = nil
+        keptUnknown = []
         certificate?.wipe()
         scopeSignature?.wipe()
         codeSignature?.wipe()

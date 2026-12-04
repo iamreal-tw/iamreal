@@ -1284,7 +1284,7 @@ async function cardProof(p: Proof): Promise<string> {
     await waitText(say("progress.title"), "the confirmation in progress", 20_000);
     const s = textsOf(visible());
     shows(s, "the confirmation, in progress,", [step(confirmAt, steps), say("app_progress.keep_open"), ...PROGRESS_ITEMS]);
-    for (const a of [say("progress.server"), say("app_progress.sign"), say("app_read.lift")]) check(!s.includes(a), `the confirmation, in progress, does not say "${a}"`);
+    for (const a of [say("progress.server"), say("app_read.lift")]) check(!s.includes(a), `the confirmation, in progress, does not say "${a}"`);
     shot("step-5-in-progress");
     await designShot("card-proof-app-5-progress-phone.png");
   }
@@ -1612,7 +1612,7 @@ async function interruptions(): Promise<void> {
     check(s.some(atHomeText) && !anyStep(s), `a PIN the card refused (${r.what}): back at the home screen, not at the PIN's step`);
     check((nodes.find((n) => n.text === notice)?.top ?? Number.NaN) < homeTop(nodes), `a PIN the card refused (${r.what}): the sentences are above everything of the home screen`);
     check(pinsHanded === handed + 1 && waitingTaps.length === 0, `a PIN the card refused (${r.what}): handed to the card once, and the app waits for no card`);
-    for (const a of [say("stops.report"), say("pin.pin_incorrect"), say("app_before.idle")]) check(!s.includes(a), `a PIN the card refused (${r.what}): the home screen does not say "${a.slice(0, 30)}"`);
+    for (const a of [say("stops.report"), say("app_before.idle")]) check(!s.includes(a), `a PIN the card refused (${r.what}): the home screen does not say "${a.slice(0, 30)}"`);
     if (r.what === "2 tries left") shot("home-pin-refused");
   }
 

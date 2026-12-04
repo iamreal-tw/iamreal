@@ -63,7 +63,7 @@ class InterruptionsViewTest {
 
     @Test
     fun `the third tap, for another list than the one the card signed, says step 5's sentences`() {
-        // design/copy/card-proof.md, "5. 確認", app, the rows of 感應卡片，卡片確認: written out.
+        // design/copy/card-proof.md, "5. 確認", app, the rows of 第三次感應: written out.
         assertEquals("這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。", messages.stop(Stop("other_card"), Messages.At.AGAIN))
         assertEquals("卡片在感應途中離開了手機。請再感應一次。", messages.stop(card(CardException.Reason.DROPPED), Messages.At.AGAIN))
         assertEquals("已取消感應，沒有公開任何東西。", messages.stop(card(CardException.Reason.CANCELLED), Messages.At.AGAIN))

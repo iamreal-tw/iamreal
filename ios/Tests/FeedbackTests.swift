@@ -110,6 +110,7 @@ final class FeedbackTests: XCTestCase {
         // Not reported: the tap to make again, the PIN, an account's form or list, paused, too many.
         for stop: Flow.Stop in [
             .card(.noTap), .card(.cancelled), .card(.pinIncorrect), .card(.otherCard), .card(.dropped(.notSent)), .card(.dropped(.sent)),
+            .pinRefused(triesLeft: 2), .pinRefused(triesLeft: 0), .heldTooLong(pin: true), .heldTooLong(pin: false),
             .username(platform: "threads"), .blocked(reason: "empty", platform: nil),
             .server(BackendFailure(code: "paused", requestID: "0123456789abcdef", status: 503)),
             .server(BackendFailure(code: "rate_limited", requestID: "0123456789abcdef", status: 429)),
@@ -128,17 +129,17 @@ final class FeedbackTests: XCTestCase {
             XCTAssertEqual(report(stop), [.action(Button(label: "回報問題", action: .report(id)))], "\(stop)")
         }
         // Step 3's: under the sentence; 請輸入 PIN, before any card, has none.
-        let channel = screens.pin(name: "王小明", state: .waiting(copy("app_stops.channel")), stop: .card(.channel))
+        let channel = screens.pin(name: "王小明", state: .waiting([copy("app_stops.channel")]), stop: .card(.channel))
         XCTAssertTrue(channel.texts.contains("回報問題"))
-        let noPIN = screens.pin(name: "王小明", state: .waiting(copy("app_pin.need_pin")))
+        let noPIN = screens.pin(name: "王小明", state: .waiting([copy("app_pin.need_pin")]))
         XCTAssertFalse(noPIN.texts.contains("回報問題"))
         // Step 5's.
-        let failed = screens.progress(reached: 3, stop: .server(BackendFailure(code: "root", requestID: "3f9c2a7e5b1d4c80", status: 400)))
+        let failed = screens.progress(reached: 1, stop: .server(BackendFailure(code: "root", requestID: "3f9c2a7e5b1d4c80", status: 400)))
         let halted = failed.blocks.compactMap { if case .items(let items) = $0 { return items.first { $0.state == .halted } } else { return nil } }.first
         XCTAssertEqual(halted?.report, Button(label: "回報問題", action: .report("3f9c2a7e5b1d4c80")))
         XCTAssertEqual(Array(failed.texts.drop { $0 != copy("stops.request_id", ["request_id": "3f9c2a7e5b1d4c80"]) }.prefix(2)), [copy("stops.request_id", ["request_id": "3f9c2a7e5b1d4c80"]), "回報問題"])
         // Too many: the same record again, no report.
-        let busy = screens.progress(reached: 3, stop: .server(BackendFailure(code: "busy", requestID: "3f9c2a7e5b1d4c80", status: 503)))
+        let busy = screens.progress(reached: 1, stop: .server(BackendFailure(code: "busy", requestID: "3f9c2a7e5b1d4c80", status: 503)))
         XCTAssertFalse(busy.texts.contains("回報問題"))
     }
 

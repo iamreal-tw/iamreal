@@ -111,7 +111,6 @@
     "confirm_card": "確認卡片",
     "signing": "卡片確認中，接著查這張卡片現在對應的帳號……",
     "signing_single": "卡片確認中，接著查這張卡片現在對應的 {platform} 帳號……",
-    "pin_incorrect": "PIN 碼不正確。累計輸入錯誤三次，卡片會被鎖住。",
     "pin_characters": "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。"
   },
   "accounts": {
@@ -360,7 +359,6 @@
   },
   "app_progress": {
     "keep_open": "請不要關閉 app，也不要切到別的 app。",
-    "sign": "感應卡片，卡片確認",
     "compute": "正在這支手機上計算，大約 {seconds} 秒"
   },
   "app_faces": {

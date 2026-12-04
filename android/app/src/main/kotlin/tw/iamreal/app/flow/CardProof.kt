@@ -1188,9 +1188,10 @@ class CardProof(
 
         /**
          * The challenge asked for before the CRL's index (#553) is the one the card signs if tap 2 is made less than this after
-         * it was asked for, on the same date in Taiwan; otherwise [signBoth] asks for a new one before the tap. The confirmation
-         * comes at most [IDLE_MS] after tap 2, so the challenge is at most 8 minutes old when the proof is made, of the 10 the
-         * server takes it for (spec/challenge.md): at least 2 are left for the proof and the submission.
+         * it was asked for, on the same date in Taiwan; otherwise [signBoth] asks for a new one before the tap. The panel waits
+         * for a card up to a minute, and the confirmation comes at most [IDLE_MS] after tap 2, so the challenge is at most about
+         * 9 minutes old when the proof is made, of the 10 the server takes it for (spec/challenge.md): about 1 is left for the
+         * proof and the submission.
          */
         const val HELD_CHALLENGE_MS = 3 * 60_000L
 

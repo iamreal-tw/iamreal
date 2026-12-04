@@ -144,9 +144,10 @@ const bodyOf = async (req: IncomingMessage): Promise<string> => {
 };
 /**
  * The Worker's settings throughout. The key is made up: with one, the site signs its permits to choose a face, which then
- * last three months, and the apps keep them (#900, #902).
+ * last three months, and the apps keep them (#900, #902). More card proofs may start in a minute than on the site: the iPhone's
+ * tests set the clock back to the same time again and again, so that all of their starts are in one minute.
  */
-const SETTINGS = { FACE_PERMIT_KEY: "5a".repeat(32) };
+const SETTINGS = { FACE_PERMIT_KEY: "5a".repeat(32), CARD_PROOF_STARTS_PER_MINUTE: "1000" };
 /** The tests' own paths (3.), each taking PUT: what it does with the body, and the status to answer with (no body). */
 const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
   "/__app-test/clock": async (body) => {
