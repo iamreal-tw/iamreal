@@ -120,11 +120,12 @@ export function plan(sections: readonly SectionName[]): Plan {
   return p;
 }
 
-/** What a part that passed leaves in test-output/part-<part>/done.json: the sections it went through, and how long after each submission's answer the app asked for the card (#880). */
+/** What a part that passed leaves in test-output/part-<part>/done.json: the sections it went through, how long after each submission's answer the app asked for the card (#880), and how often the system gave up the app's window (#898). */
 export interface Done {
   part: number;
   sections: string[];
   asked: { proof: string; image: boolean; ms: number }[];
+  lostWindows: number;
 }
 
 /**

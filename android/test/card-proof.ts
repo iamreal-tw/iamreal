@@ -4064,11 +4064,11 @@ try {
 
 // With every check passed, app-backend.ts goes on to iamreal-verify. What this part went through is read with the other parts' (flow.ts, --all-of).
 if (failures === 0) {
-  const done: Done = { part: PART, sections: gone, asked: askings.map((a) => ({ proof: a.proof, image: a.image, ms: a.ms! })) };
+  const done: Done = { part: PART, sections: gone, asked: askings.map((a) => ({ proof: a.proof, image: a.image, ms: a.ms! })), lostWindows: emulator.lostWindows };
   writeFileSync(join(out, "done.json"), `${JSON.stringify(done)}\n`);
 }
 const lost = emulator.lostWindows;
-// app-backend.ts prints it as the last of the whole run, after iamreal-verify.
+// app-backend.ts prints it as the last of this part, after iamreal-verify; flow.ts --all-of says it of all the parts together.
 if (lost > 1) writeFileSync(join(dirname(backendFile), "warning.txt"), `the system gave up the app's window ${lost} times (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws`);
 console.log(`\n${failures === 0 ? "all passed" : `${failures} failed`}; times the system gave up the app's window, and it was laid out again: ${lost}`);
 process.exit(failures === 0 ? 0 : 1);

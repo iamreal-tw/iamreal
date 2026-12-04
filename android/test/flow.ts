@@ -47,6 +47,9 @@ function allOf(dir: string): boolean {
   const done = files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Done);
   const wrong = wrongWithAll(done);
   for (const d of done) console.log(`part ${d.part}: ${d.sections.join(", ")}; asked for the card after the submission's answer, in ms: ${d.asked.map((a) => `${a.proof} ${a.ms}`).join(", ") || "no card proof"}`);
+  // Once in a run is the emulator; more than that is said, as one run of the whole flow would (#898). It does not fail the flow.
+  const lost = done.reduce((n, d) => n + d.lostWindows, 0);
+  if (lost > 1) console.log(`warning: the system gave up the app's window ${lost} times in all the parts (#898): the computer is too busy for the emulator, or something new is wrong with how the app draws`);
   for (const w of wrong) console.log(`FAIL   ${w}`);
   console.log(wrong.length === 0 ? `all ${PARTS.length} parts passed, and they are the whole flow` : "the parts are not the whole flow");
   return wrong.length === 0;

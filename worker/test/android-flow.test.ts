@@ -50,7 +50,7 @@ test("every section of the flow is in exactly one part, each part can be gone th
 
 /** What every part leaves when it passed, the app asking for the card `ms` after the submission's answer. */
 const passed = (ms = 100): Done[] =>
-  PARTS.map((sections, i) => ({ part: i + 1, sections: [...sections], asked: plan(sections).proofs.flatMap((p) => (p.asks === undefined ? [] : [{ proof: p.name, image: p.asks === "page and image", ms }])) }));
+  PARTS.map((sections, i) => ({ part: i + 1, sections: [...sections], asked: plan(sections).proofs.flatMap((p) => (p.asks === undefined ? [] : [{ proof: p.name, image: p.asks === "page and image", ms }])), lostWindows: 0 }));
 
 test("the parts are the whole flow only when each left its sections, once, and the app's own time is as it was", () => {
   assert.deepEqual(wrongWithAll(passed()), []);
@@ -68,7 +68,7 @@ test("the parts are the whole flow only when each left its sections, once, and t
     assert.ok(said.includes(`part ${i + 1} left 0 results, not one`) && sections.every((s) => said.includes(`${s} was gone through 0 times, not once`)), said);
   }
   assert.match(wrong((all) => [...all, all[2]!]), /part 3 left 2 results, not one/);
-  assert.match(wrong((all) => [...all, { part: 9, sections: [], asked: [] }]), /a result of a part 9, which is none/);
+  assert.match(wrong((all) => [...all, { part: 9, sections: [], asked: [], lostWindows: 0 }]), /a result of a part 9, which is none/);
   assert.match(wrong((all) => all.map((d) => (d.part === 5 ? { ...d, sections: d.sections.slice(0, -1) } : d))), /pullDown was gone through 0 times, not once/);
   assert.match(wrong((all) => all.map((d) => (d.part === 5 ? { ...d, asked: d.asked.slice(0, -1) } : d))), /the card proofs that ended with a card to show are/);
   // A section in no part any more, the table and the parts' results the same: the list of the sections is what they are compared with.

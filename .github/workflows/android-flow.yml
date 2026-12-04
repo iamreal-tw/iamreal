@@ -5,7 +5,7 @@
 #
 # In eight parts (#1034), each on a runner of its own at the same time as the
 # others, with a phone, a card and a back end that have nothing as it begins;
-# about 12 minutes. What is in each part is in android/test/parts.ts. A part
+# about 14 minutes. What is in each part is in android/test/parts.ts. A part
 # that fails does not stop the others: one run says what is wrong with each.
 # The job android-flow is the result of them all. It passes only when every
 # part passed and what they went through, as each wrote it down, is every
