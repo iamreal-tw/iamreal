@@ -170,6 +170,7 @@
     "withdraw_stays": "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
     "privacy_statement": "隱私權說明",
     "listed_together": "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
+    "new_day": "已經過了午夜，簽署日期換成今天。請再確認一次。",
     "button_refresh": "更新島民證明",
     "button_switch": "改成 {account}",
     "button_declare": "送出這份帳號清單",

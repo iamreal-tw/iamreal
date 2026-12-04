@@ -18,7 +18,7 @@ final class NFCCardTests: XCTestCase {
         copy = Copy(json: try Repository.data("design/copy/card-proof.json"))
     }
 
-    /// A panel that records what it is told, over a simulated card.
+    /// A panel that records what it is told, over a simulated card. The tap tells it from its own task, and the test reads it meanwhile.
     private final class Panel: CardPanel {
         enum Told: Equatable { case wait(String), say(String), finish(String), fail(String) }
 
@@ -28,7 +28,10 @@ final class NFCCardTests: XCTestCase {
         var waits = false
         /// The command under way when the app closes it gets no answer, as Core NFC's when its session is ended.
         var endsWhenClosed = false
-        private(set) var told: [Told] = []
+        private let lock = NSLock()
+        private var said: [Told] = []
+        var told: [Told] { lock.withLock { said } }
+        private func tell(_ what: Told) { lock.withLock { said.append(what) } }
 
         /// `card`: nil for a panel that closes without a card.
         init(card: SimulatedGpkiCard?) {
@@ -36,7 +39,7 @@ final class NFCCardTests: XCTestCase {
         }
 
         func waitForCard(_ message: String) async throws -> APDUTransport {
-            told.append(.wait(message))
+            tell(.wait(message))
             while waits, !told.contains(where: { if case .fail = $0 { return true } else { return false } }) { try? await Task.sleep(nanoseconds: 10_000_000) }
             guard let card else { throw CardFailure.noTap }
             return Commands(panel: self, card: card)
@@ -55,9 +58,9 @@ final class NFCCardTests: XCTestCase {
 
         var closed: Bool { told.contains { if case .fail = $0 { return true } else { return false } } }
 
-        func say(_ message: String) { told.append(.say(message)) }
-        func finish(_ message: String) { told.append(.finish(message)) }
-        func fail(_ message: String) { told.append(.fail(message)) }
+        func say(_ message: String) { tell(.say(message)) }
+        func finish(_ message: String) { tell(.finish(message)) }
+        func fail(_ message: String) { tell(.fail(message)) }
     }
 
     /// The card over NFC, with `panel` in the place of the system's.
@@ -90,15 +93,14 @@ final class NFCCardTests: XCTestCase {
             let panel = Panel(card: there ? try SimulatedGpkiCard() : nil)
             panel.waits = !there
             let card = card(over: panel)
-            var began = false
             let tap = Task {
                 try await card.tap { _ in
-                    began = true
+                    panel.say("began")
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                     throw CardFailure.dropped(.notSent)
                 }
             }
-            for _ in 0..<500 where !(there ? began : panel.told.count == 1) { try await Task.sleep(nanoseconds: 10_000_000) }
+            for _ in 0..<500 where !(there ? panel.told.contains(.say("began")) : panel.told.count == 1) { try await Task.sleep(nanoseconds: 10_000_000) }
             tap.cancel()
             let why = await stopped { _ = try await tap.value }
             XCTAssertNotNil(why, "there: \(there)")

@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, FlowStop, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofsPaused, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, FlowStop, NewDay, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofsPaused, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -908,8 +908,9 @@ export function startApp(o: AppOptions): void {
     const view = confirmView(cq, single, status?.shortId ?? "");
     const message = messageArea();
     const go = primary(view.button, () => {
-      // The component's window for the second signature opens now, in the click.
-      if (!card.open()) {
+      // The component's window for the second signature opens now, in the click. Not after midnight: the engine
+      // then signs nothing, and this screen comes again with the new date.
+      if (!f.dayIsOver && !card.open()) {
         // Nothing was sent; the PIN stays where it was (the engine, until the wait runs out).
         pageCounts().retry("popup_blocked");
         message.show(stopMessage({ code: "card", card: "popup_blocked" }));
@@ -997,6 +998,8 @@ export function startApp(o: AppOptions): void {
           card.release();
           if (flow !== f) return;
           onProgress = null;
+          // Midnight passed: nothing was signed or submitted. The same list with the date its record would have now.
+          if (e instanceof NewDay) return confirmScreen(f, e.consequence, back, { template: COPY.confirm.new_day, values: {} });
           const stop = stopOf(e);
           // At the second signature as at the first. Nothing was submitted.
           if (afterWrongPin(stop)) return;
@@ -1019,7 +1022,7 @@ export function startApp(o: AppOptions): void {
                   // Too many people when the challenge was asked (phase "chosen"): asked again, and the card signs;
                   // the component's window opens in this click. Otherwise the same submission again.
                   const again = f.phase === "chosen";
-                  if (again && !card.open()) {
+                  if (again && !f.dayIsOver && !card.open()) {
                     // Nothing was sent: the same button, once the browser allows the window.
                     pageCounts().retry("popup_blocked");
                     return void list.render(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
