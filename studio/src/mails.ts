@@ -54,7 +54,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
     case "returned":
       return {
         subject: "你送審的一件作品被退回",
-        text: `你在島民證明設計師後台送審的一件作品被退回。\n\n退回的理由寫在那件作品的頁面上。修改之後，可以再次送審。\n\n登入設計師後台：${studio}/login\n`,
+        text: `你在島民證明設計師後台送審的一件作品被退回。\n\n退回的理由寫在這件作品的頁面上。修改之後，可以再次送審。\n\n登入設計師後台：${studio}/login\n`,
       };
     case "new_works":
       return {

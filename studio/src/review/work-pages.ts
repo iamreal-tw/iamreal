@@ -13,7 +13,7 @@ import { minuteOf, page } from "./pages.ts";
 export const REVIEW_WORK_PROBLEMS = {
   subjects: "請勾選至少一個分類。",
   political: "請選擇是不是政治類。",
-  code: `代號的格式不對：小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元，開頭和結尾不能是連字號，也不能是 island。`,
+  code: `代號的格式不對：只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元，開頭和結尾不能是連字號，代號也不能是 island。`,
   reason: `請填寫退回的理由，最多 ${REASON_MOST} 個字。`,
 } as const;
 export type ReviewWorkProblem = keyof typeof REVIEW_WORK_PROBLEMS;
@@ -76,7 +76,7 @@ ${previews(work, at)}
 ${seen}
 <fieldset>
 <legend>分類</legend>
-<p class="note">已經勾選的是設計師選的，可以修改。</p>
+<p class="note">設計師選的分類已經勾選，可以修改。</p>
 ${subjectBoxes(typed.subjects)}
 </fieldset>
 <fieldset>
@@ -86,7 +86,7 @@ ${political("yes", "是")}
 </fieldset>
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
-<p class="note" id="code-note">可以留空，上架時會自動產生。要自己取的話，用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師看不到代號。</p>
+<p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
 <button type="submit">通過</button>
 </form>
 </section>

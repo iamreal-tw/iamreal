@@ -332,6 +332,7 @@ try {
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 
   // Not approving Bob deletes the sign-up.
+  await reviewer.goto(`${ORIGIN}/admin/`);
   await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/reject", "bob@example.com")));
   check((await reviewer.text("main")).includes("現在沒有等待核准的註冊。"), "不核准: the sign-up is gone from the list", await reviewer.text("main"));
   check(!JSON.stringify(await studio.stored()).includes("bob@example.com"), "and nothing stored holds its email");

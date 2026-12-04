@@ -32,9 +32,9 @@ export const WORK_PROBLEMS = {
   confirm: "請先勾選「確定刪除這件作品」。",
   locked: "這件作品已經送審，不能再修改。",
   missing: "這件作品還不能送審，缺少的項目列在「送審」那一段。",
-  agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款。」。",
+  agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
   terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
-  series: "請重新選擇系列。",
+  series: "你選的系列已經不存在，請重新選擇。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
@@ -252,7 +252,7 @@ export function submitPage(setting: StudioSetting, work: Work, series: readonly 
 <form method="post" action="/works/${work.id}/submit">
 <fieldset>
 <legend>系列</legend>
-<p class="note">用同一種畫法畫的作品可以放在同一個系列。系列的名稱會公開，上架之後不能換系列。</p>
+<p class="note">用同一種畫法畫的作品可以放在同一個系列。系列的名稱會公開。作品上架之後，不能再換系列。</p>
 ${choice("none", "不屬於任何系列")}
 ${series.map((s) => choice(s.id, s.name))}
 ${choice("new", "新的系列")}
@@ -267,7 +267,7 @@ ${TERMS.map((p) => html`<p>${p}</p>`)}
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
 <label class="check"><input type="checkbox" name="agree" value="yes" required> 我讀過並同意投稿的條款。</label>
 <button type="submit">送審</button>
-<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；被退回時，我們會寄信通知你。</p>
+<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；被退回時，會寄信通知你。</p>
 </form>
 <p><a href="/works/${work.id}">回到這件作品</a></p>`,
   );

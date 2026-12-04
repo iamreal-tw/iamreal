@@ -147,9 +147,9 @@ figure { margin: 0 0 24px; }
 figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 figcaption { margin-top: 6px; }
 
-/* The review pages: the links to their two lists at the bar's end, and a list of accounts, each with its buttons side by side. */
-.bar-in > a.side { margin-left: auto; }
-.bar-in > a.side, .bar-in > a.side ~ a { color: var(--text); font-weight: normal; }
+/* The review pages: the links to their lists on a line of their own in the bar, and a list of accounts, each with its buttons side by side. */
+.lists { display: flex; flex-wrap: wrap; gap: 4px 16px; width: 100%; }
+.lists a { color: var(--text); }
 .accounts { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .accounts > li { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
 .accounts h2 { margin: 0 0 4px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
