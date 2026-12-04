@@ -82,11 +82,7 @@ struct IamrealApp: App {
                 .preferredColorScheme(.light)
                 // Back from the system's settings, where notifications may have been allowed.
                 .onChange(of: scenePhase) { phase in
-                    switch phase {
-                    case .active: model.seen(.front)
-                    case .background: model.seen(.gone)
-                    default: model.seen(.covered)
-                    }
+                    model.seen(CardProofModel.Seen(phase))
                 }
                 .task {
                     // The server is asked for its config while the splash screen is up.

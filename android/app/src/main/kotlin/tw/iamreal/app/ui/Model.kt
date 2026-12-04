@@ -495,6 +495,9 @@ internal class Model(
     /** The app was left while a tap with the PIN, or what comes before or after it, was under way ([left]): the PIN is gone, whatever it stops at. */
     private var pinLeft = false
 
+    /** The PIN of the last tap, as it was handed to the flow: [left] overwrites it also before the flow has it. */
+    private var pinHanded: TypedPin? = null
+
     /** The card proof ended while the PIN was asked for: the only way on ([pinEndAfter]). Null while it goes on. */
     var pinEnded: PinEnd? by mutableStateOf(null)
         private set
@@ -954,6 +957,7 @@ internal class Model(
             return
         }
         block.fill(0)
+        pinHanded = typed
         if (again) return tapAgain(f, typed)
         val list = listBefore()
         pinMessage = null
@@ -1011,6 +1015,9 @@ internal class Model(
         if (!busy && pin.length == 0 && flow?.pinKept != true) return
         pinLeft = busy
         pin.clear()
+        // In this order: the flow takes none that is gone, and forgets one it has taken.
+        pinHanded?.wipe()
+        pinHanded = null
         flow?.forgetPin()
         if (!busy && !pinRetry) pinAgain()
     }
@@ -1096,6 +1103,8 @@ internal class Model(
             step = Step.PIN
         }
         val left = pinLeft
+        // The tap was to have the PIN the flow kept, and the app was left before it began.
+        if (left && stop.code == "state") return pinAgain()
         if (left) pinKept = false
         val after = afterTap(stop, thirdTap, pin.length > 0, pinKept)
         pinMessage = messages.stop(stop, after.at)

@@ -1616,6 +1616,11 @@ final class CardProofTests: XCTestCase {
                 XCTAssertFalse(model.holdsPIN, "\(place): left, it is gone at once")
                 left = true
             }
+            // The panel waits on when the app does not close it.
+            let untilClosed: () async -> Void = {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                XCTAssertTrue(Task.isCancelled, "\(place): left, the panel closes")
+            }
             var signed = true
             switch place {
             case "the PIN's screen":
@@ -1633,10 +1638,9 @@ final class CardProofTests: XCTestCase {
                 try await press("感應卡片", in: model)
                 signed = false
             case "the panel of the second tap":
-                // Closed by the app, or the test waits for it in vain.
                 card.whileWaiting = {
                     await leave()
-                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    await untilClosed()
                 }
                 try await press("感應卡片", in: model)
                 signed = false
@@ -1660,7 +1664,7 @@ final class CardProofTests: XCTestCase {
                 } else {
                     card.whileWaiting = {
                         await leave()
-                        try? await Task.sleep(nanoseconds: 60_000_000_000)
+                        await untilClosed()
                     }
                     try await press("更新島民證明", in: model)
                     XCTAssertEqual(model.screen.step, .pin, place)
@@ -1684,6 +1688,42 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(card.pinsReceived, signed ? 2 : 1, place)
             XCTAssertEqual(asked.submitted, [], place)
         }
+    }
+
+    /// The button pressed and the app left before anything came of the press: the same as a tap given up.
+    func testThePINIsGoneWhenTheAppIsLeftAsTheButtonIsPressed() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        asked.cardStateAnswer = cardHas("alice")
+        func pressedAndLeft(_ action: Action) async {
+            model.perform(action)
+            XCTAssertNotNil(model.work)
+            model.seen(.gone)
+            XCTAssertFalse(model.holdsPIN)
+            while let work = model.work { await work.value }
+            XCTAssertEqual(model.screen.step, .pin)
+            XCTAssertTrue(model.screen.takesPIN)
+            XCTAssertTrue(model.screen.buttons.map(\.label).contains("感應卡片"), "\(model.screen.buttons.map(\.label))")
+            XCTAssertFalse(model.screen.texts.contains("請輸入 PIN 碼。"))
+        }
+        try await toPIN(model)
+        model.pinText = backend.pin
+        await pressedAndLeft(.confirmCard)
+        model.pinText = backend.pin
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .accounts)
+        await pressedAndLeft(.refresh)
+        XCTAssertEqual(card.pinsReceived, 1)
+        model.pinText = backend.pin
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .confirm)
+    }
+
+    /// Only the background is leaving: the system's NFC panel, its notifications and its dialogs make the app inactive.
+    func testWhatCountsAsLeavingTheApp() {
+        XCTAssertEqual(CardProofModel.Seen(.active), .front)
+        XCTAssertEqual(CardProofModel.Seen(.inactive), .covered)
+        XCTAssertEqual(CardProofModel.Seen(.background), .gone)
     }
 
     /// At the confirmation no PIN is on the phone: the app left and back within the five minutes, it is sent as it was signed.

@@ -18,13 +18,18 @@ class Moment(val wall: Long, val elapsed: Long) {
  * character was typed.
  */
 class TypedPin(val bytes: ByteArray, val typing: Int, val at: Moment) {
-    /** Overwritten, or about to be: it goes to no card any more. Set before the first byte is overwritten: a copy made while it is still false is whole. */
+    /** Overwritten: it goes to no card any more. */
     @Volatile
     var gone = false
         private set
 
+    @Synchronized
     fun wipe() {
         gone = true
         bytes.fill(0)
     }
+
+    /** The whole PIN, for one tap, or null once it is [gone]: never one half overwritten by another thread. */
+    @Synchronized
+    fun copy(): ByteArray? = if (gone) null else bytes.copyOf()
 }

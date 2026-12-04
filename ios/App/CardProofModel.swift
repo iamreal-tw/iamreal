@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// The card proof as the screens see it: which screen is up, what it says
 /// (`screen`), and what each button does (`perform`). It drives one
@@ -601,6 +602,14 @@ final class CardProofModel: ObservableObject {
         case covered
         /// Another app or the home screen is in its place, or the phone is locked.
         case gone
+
+        init(_ phase: ScenePhase) {
+            switch phase {
+            case .active: self = .front
+            case .background: self = .gone
+            default: self = .covered
+            }
+        }
     }
 
     func seen(_ seen: Seen) {
@@ -717,6 +726,7 @@ final class CardProofModel: ObservableObject {
 
     private func run(_ step: @escaping () async -> Void) {
         guard work == nil else { return }
+        leftWithPIN = false
         workNumber += 1
         let number = workNumber
         work = Task {
@@ -1096,9 +1106,8 @@ final class CardProofModel: ObservableObject {
             dropField()
             pin = typed
         }
-        leftWithPIN = false
         guard !pin.isEmpty else {
-            screen = pinScreen(.waiting([deps.copy("app_pin.need_pin")]))
+            screen = pinScreen(.waiting(leftWithPIN ? [] : [deps.copy("app_pin.need_pin")]))
             return
         }
         // A PIN no card takes goes to no card: no tap, nothing used up.
@@ -1127,7 +1136,6 @@ final class CardProofModel: ObservableObject {
     /// it signed. `pin`: typed again, and `before` the screen its button was pressed on; nil for the one the flow kept.
     private func signAgain(_ pin: PIN?, before: Screen? = nil) async {
         guard let flow else { return }
-        leftWithPIN = false
         if screen.step == .pin { screen = pinScreen(.tapping) }
         do {
             try await flow.signAgain(pin: pin)
@@ -1217,8 +1225,9 @@ final class CardProofModel: ObservableObject {
         case _ where stop.tooMany && leftWithPIN:
             screen = pinScreen(.waiting(why))
         case .card(.otherCard) where leftWithPIN, .card(.firstGeneration) where leftWithPIN, .card(.noTap) where leftWithPIN,
-             .card(.cancelled) where leftWithPIN, .card(.dropped(.notSent)) where leftWithPIN, .card(.dropped(.accepted)) where leftWithPIN:
-            // The PIN these would keep is gone.
+             .card(.cancelled) where leftWithPIN, .card(.dropped(.notSent)) where leftWithPIN, .card(.dropped(.accepted)) where leftWithPIN,
+             .state where leftWithPIN:
+            // The PIN these would keep is gone; `state`, before the tap with the one the flow kept had begun.
             toPIN()
         case _ where stop.tooMany:
             // The challenge, before the tap: the PIN was not sent, and the button is pressed again.

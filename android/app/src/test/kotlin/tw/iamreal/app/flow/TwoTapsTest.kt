@@ -533,9 +533,10 @@ class TwoTapsTest : VectorCardProofFixture() {
 
     /**
      * The app was left ([CardProof.forgetPin]) at [place] of tap 2, before the card had the PIN: overwritten at once, the tap ends as one
-     * cancelled on its panel, and the card proof goes on with a PIN typed again.
+     * cancelled on its panel, and the card proof goes on with a PIN typed again; so too when the app was held by the system meanwhile, for [away],
+     * and the 5 minutes of the PIN that went would be over.
      */
-    private fun leftBeforeTheCard(place: String) {
+    private fun leftBeforeTheCard(place: String, away: Long = 0) {
         var clock = now
         val inner = VectorCard()
         val server = server()
@@ -549,6 +550,7 @@ class TwoTapsTest : VectorCardProofFixture() {
             left = true
             f.forgetPin()
             seen = pin.bytes.toList()
+            clock += away
         }
         val card = object : Card {
             override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
@@ -582,6 +584,32 @@ class TwoTapsTest : VectorCardProofFixture() {
 
     @Test
     fun `the app left while the challenge is asked for - the PIN is gone, and no panel opens`() = leftBeforeTheCard("the challenge")
+
+    @Test
+    fun `the app left and back after the 5 minutes, a tap being prepared or a card there - no 5 minutes are over, the PIN went before`() {
+        for (place in listOf("the challenge", "the card read")) leftBeforeTheCard(place, away = CardProof.IDLE_MS)
+    }
+
+    @Test
+    fun `the app left before the flow has the PIN that was handed to it - no card is asked for, and the card proof goes on`() {
+        val server = server()
+        server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+        val card = VectorCard()
+        val f = flow(server, card)
+        f.readCard(events)
+        // What the screen does with the PIN it handed over, when the app is left.
+        fun gone(typing: Int) = typed(typing = typing).also { it.wipe() }
+        assertEquals("CANCELLED", stopOf { f.signBoth(gone(1), alice, events) }.values["reason"])
+        f.signBoth(typed(typing = 2), alice, events)
+        f.pinDone()
+        f.choose(mapOf("threads" to "bob"))
+        assertEquals("CANCELLED", stopOf { f.signAgain(gone(3), events) }.values["reason"])
+        assertFalse(f.pinKept)
+        assertEquals(listOf(2, 1), listOf(card.taps, card.pinsHanded))
+        f.signAgain(typed(typing = 4), events)
+        assertEquals(listOf(3, 2), listOf(card.taps, card.pinsHanded))
+        f.cancel()
+    }
 
     @Test
     fun `the app left while the panel waits - the PIN is gone, and the panel closes`() = leftBeforeTheCard("the panel")

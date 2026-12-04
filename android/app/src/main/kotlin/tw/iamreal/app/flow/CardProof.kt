@@ -59,8 +59,8 @@ import kotlin.concurrent.thread
  *
  * Where each secret is:
  *   PIN            from the caller, a copy kept here from tap 2 until
- *                  [pinDone] (the screen knows no tap follows), [cancel], a
- *                  stop, or [IDLE_MS] after its first character was typed;
+ *                  [pinDone] (the screen knows no tap follows), [forgetPin]
+ *                  (the app was left), [cancel], a stop, or [IDLE_MS] after its first character was typed;
  *                  overwritten then, and the card's copy once the card has
  *                  answered it. A PIN
  *                  the card refuses ends the card proof. Never written anywhere
@@ -300,7 +300,7 @@ class CardProof(
     private var issuer = ""
     private var validUntil: java.time.LocalDate? = null
     private var background: FutureTask<Unit>? = null
-    private var pin: TypedPin? = null
+    @Volatile private var pin: TypedPin? = null
     private var scopeSignature: ByteArray? = null
 
     /** The card's signature of the declaration code of [signedAccountsJson] with [signedChallenge]. */
@@ -445,10 +445,15 @@ class CardProof(
     /**
      * A PIN is on the phone [IDLE_MS] at most (issues #133, #947), from its first character: one that has no more than [needs] left
      * of them goes to no card, and the card proof is over. The screen drops it too when they are over ([over]); this is where it would be sent.
+     * One that is gone has no time any more: the app was left ([forgetPin]), and only the tap is given up.
      */
-    private fun checkPinAge(pin: TypedPin, needs: Long) {
+    private fun checkPin(pin: TypedPin, needs: Long) {
+        if (pin.gone) throw pinGone()
         if (pin.at.left(IDLE_MS, moment()) <= needs) fail(Stop("idle", mapOf("held" to "pin")))
     }
+
+    /** A tap whose PIN went before a card had it ends as one cancelled on its panel. */
+    private fun pinGone() = Stop("card", mapOf("reason" to CardException.Reason.CANCELLED.name))
 
     // The start -------------------------------------------------------------------------
 
@@ -630,7 +635,7 @@ class CardProof(
         live()
         if (pin?.gone == true) {
             tapCancel = null
-            throw Stop("card", mapOf("reason" to CardException.Reason.CANCELLED.name))
+            throw pinGone()
         }
         events.tap(Tap.WAITING)
         try {
@@ -651,7 +656,7 @@ class CardProof(
      * `other_card`, a tap that did not happen and a card that left end nothing; the screen offers the tap again.
      */
     private fun <T> withPin(events: Events, number: Int, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
-        checkPinAge(pin, LAST_TAP_MS)
+        checkPin(pin, LAST_TAP_MS)
         if ((signaturesLeft() ?: IDLE_MS) <= LAST_TAP_MS) fail(Stop("idle"))
         return tap(events, number, pin) { connection -> signWith(connection, events, pin, signing) }
     }
@@ -667,13 +672,12 @@ class CardProof(
         if (!same) throw Stop("other_card")
         // The panel may have waited for the card, and the card taken to be read, until close to the end of the PIN's time: it does not
         // get a PIN it might not have answered by then.
-        checkPinAge(pin, Card.COMMAND_MS.toLong())
+        checkPin(pin, Card.COMMAND_MS.toLong())
         // The card gets a copy of this tap's own: cancel(), from another thread, overwrites the one kept here,
         // and a card must never be handed a PIN that is half zeros.
-        val handed = pin.bytes.copyOf()
+        val handed = pin.copy() ?: throw pinGone()
         return try {
             live()
-            if (pin.gone) throw CardException(CardException.Reason.CANCELLED)
             events.tap(Tap.SIGNING)
             signing(connection, handed).also { events.tap(Tap.SIGNED) }
         } catch (e: CardException) {
