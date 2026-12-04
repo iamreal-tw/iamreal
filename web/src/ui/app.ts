@@ -1253,7 +1253,7 @@ export function startApp(o: AppOptions): void {
     return { nodes: [box, own, credit], render };
   }
 
-  /** A face's thumbnail, to press to choose it; marked while it is the one shown (markShown). A place for a small tag, empty in this batch. */
+  /** A face's thumbnail, to press; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
   function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
     const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
     // One that is here already stays the one laid on the card: this one may still be on its way.
@@ -1273,12 +1273,23 @@ export function startApp(o: AppOptions): void {
     for (const b of box.querySelectorAll<HTMLElement>("[data-face]")) b.setAttribute("aria-pressed", String(b.dataset.face === st.choosing.shown));
   }
 
+  /** The tag faces.in_use on the thumbnail of the card's face as the server has it, of those in `box` (the page of faces), told to a screen reader too. */
+  function markInUse(st: Faces, box: HTMLElement): void {
+    for (const b of box.querySelectorAll<HTMLElement>("[data-face]")) {
+      const inUse = b.dataset.face === st.choosing.current?.code;
+      const name = faceOf(st, b.dataset.face!)!.name;
+      replace(b.querySelector<HTMLElement>("[data-face-tag]")!, inUse ? COPY.faces.in_use : "");
+      b.setAttribute("aria-label", inUse ? `${name} ${COPY.faces.in_use}` : name);
+    }
+  }
+
   /**
-   * What a thumbnail of the screen that is up does when pressed. From now on
+   * What a thumbnail of the screen that is up does when pressed: `press`, after
+   * what was said is cleared. From now on
    * the choosing tells this screen what changed, and why the face pressed is
    * not the card's: brought into view, as it comes on its own.
    */
-  function pressesOf(st: Faces, message: MessageArea, redraw: () => void): (code: string) => void {
+  function pressesOf(st: Faces, message: MessageArea, redraw: () => void, press: (code: string) => void): (code: string) => void {
     st.choosing.changed = redraw;
     st.choosing.notChosen = (why) => {
       message.show(why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId));
@@ -1286,14 +1297,15 @@ export function startApp(o: AppOptions): void {
     };
     return (code) => {
       message.show(null);
-      st.choosing.pick(code);
+      press(code);
     };
   }
 
   /**
    * Waits until the server has the face shown, when it does not yet
    * (FaceChoosing.settle), with nothing on the page to press meanwhile, and
-   * common.working on what was pressed. False
+   * common.working on what was pressed (on the page of faces, opened with
+   * one not sent yet, on its main button). False
    * when the face did not become the card's: the screen says why, the card is
    * as it was, and what was pressed goes on with it when pressed again.
    */
@@ -1378,9 +1390,10 @@ export function startApp(o: AppOptions): void {
    * Your island proof (card-proof.md, the section on your island proof and the faces): the card as the
    * server draws it, its face's name and credit, the row of faces and
    * faces.all, done.share and when to come back. A face pressed is the one
-   * chosen (face-choosing.ts). common.next goes on, once the server has the
-   * face shown: to hang it, or, with no account new or changed, to the card's
-   * page. It is the first screen
+   * chosen (face-choosing.ts). For a card that had an account before, only
+   * faces.change in place of the row (#1002). common.next goes on, once the
+   * server has the face shown: to hang it, or, with no account new or changed,
+   * to the card's page, and is common.done then. It is the first screen
    * after the submission, so what is rare about the record is said here, on
    * top: that it differs from what step 5 said, that its kinds could not be
    * read.
@@ -1399,8 +1412,15 @@ export function startApp(o: AppOptions): void {
       share.draw();
       markShown(st, facesPart);
     };
-    const pick = pressesOf(st, message, redraw);
+    const pick = pressesOf(st, message, redraw, (code) => st.choosing.pick(code));
+    const change = secondary(f.change, () => facesPage(st));
+    change.dataset.facesChange = "";
     const drawFaces = (): void => {
+      if (view.hadAccount) {
+        // There from the start; pressed once the page it opens has its faces.
+        change.disabled = st.list === null;
+        return void replace(facesPart, change);
+      }
       if (st.list === null) return;
       if (st.list === "unavailable") return void replace(facesPart, el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable));
       const list = st.list;
@@ -1411,7 +1431,7 @@ export function startApp(o: AppOptions): void {
         el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, pick))),
       );
     };
-    const next = primary(COPY.common.next, async () => {
+    const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
       if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
@@ -1443,20 +1463,23 @@ export function startApp(o: AppOptions): void {
       if (!next.isConnected) return;
       drawFaces();
       redraw();
-      void drawRow(st);
+      if (!view.hadAccount) void drawRow(st);
     });
   }
 
   /**
-   * The page of faces (faces.all): the card at the top, staying there; the
-   * categories, one shown at a time, as the server orders them; the faces of
-   * the one shown. A face pressed is the one chosen, as on your island proof;
-   * faces.back goes back there.
+   * The page of faces (faces.all, faces.change): the card at the top, staying
+   * there; the categories, one shown at a time, as the server orders them; the
+   * faces of the one shown, the card's own tagged faces.in_use. A face pressed
+   * is only previewed (#1001): common.back goes back to your island proof with
+   * the card as it was; faces.use sends it, and goes back once the server has
+   * it. Not chosen, the page stays and says why. A face of the row not sent
+   * yet is sent first, as the page opens.
    */
   function facesPage(st: Faces): void {
     const f = COPY.faces;
-    const list = st.list;
-    if (list === null || list === "unavailable") return yourCard(st);
+    // Opened once the list came or could not be had.
+    const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
     // The first category each time the page opens.
     st.category = 0;
     const card = bigCard(st);
@@ -1478,12 +1501,24 @@ export function startApp(o: AppOptions): void {
       );
       replace(grid, ...(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick)));
       markShown(st, grid);
+      markInUse(st, grid);
     };
+    const use = primary(f.use, async () => {
+      if (st.choosing.use() && (await waitUntilChosen(st, use, message))) yourCard(st);
+      // Nothing is previewed any more, and the button cannot be pressed.
+      else back.focus({ preventScroll: true });
+    });
+    const back = secondary(COPY.common.back, () => {
+      st.choosing.preview(null);
+      yourCard(st);
+    });
     const redraw = (): void => {
       card.render();
       markShown(st, grid);
+      markInUse(st, grid);
+      use.disabled = st.choosing.previewed === null;
     };
-    const pick = pressesOf(st, message, redraw);
+    const pick = pressesOf(st, message, redraw, (code) => st.choosing.preview(code));
     show(
       YOUR_CARD_STEP,
       el(
@@ -1491,15 +1526,17 @@ export function startApp(o: AppOptions): void {
         { class: "step", attrs: { "data-step": "faces" } },
         el("h1", {}, f.page_title),
         el("div", { class: "face-top" }, ...card.nodes),
+        st.list === "unavailable" ? el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable) : null,
         tabs,
         grid,
         message.node,
-        actionsEnd(primary(f.back, () => yourCard(st))),
+        actions(back, use),
       ),
       viewOf(st).steps,
     );
     drawCategory();
     redraw();
+    if (st.choosing.pending) void waitUntilChosen(st, use, message);
   }
 
   /** The accounts of the list that other cards declare too, one sentence each. */
@@ -1548,7 +1585,7 @@ export function startApp(o: AppOptions): void {
     const t = COPY.done;
     const h = COPY.hang;
     const toPage = (): void => toCardPage(view.shortId);
-    // One main button a screen (design/DESIGN.md): hang.hung. Copying is the first of the two things, a second button.
+    // One main button a screen (design/DESIGN.md): common.done. Copying is the first of the two things, a second button.
     const copy = secondary(h.copy, () => {
       // Pressed is counted, whether or not the clipboard took it.
       pageCounts().action("done_copy_link");
@@ -1595,9 +1632,8 @@ export function startApp(o: AppOptions): void {
           ),
         ),
         ...notes,
-        // Nothing checks that the link is on the profile (ADR-0003): both go on.
-        actionsEnd(primary(h.hung, toPage)),
-        actionsEnd(textButton(h.later, toPage)),
+        // Nothing checks that the link is on the profile (ADR-0003).
+        actionsEnd(primary(COPY.common.done, toPage)),
       ),
     );
   }

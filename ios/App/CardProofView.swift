@@ -43,7 +43,7 @@ struct ScreenView: View {
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
-    /// The sentence of a box that VoiceOver is moved to: the reminder's note once its button is gone.
+    /// The sentence that VoiceOver is moved to: the reminder's note once its button is gone, the headline right after a card proof.
     @AccessibilityFocusState private var readOut: String?
     private static let noticeID = "notice"
 
@@ -130,13 +130,24 @@ struct ScreenView: View {
                     display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, screen.place == nil ? 0 : 28)
                     FacesView.Card(faces: faces).padding(.top, 20)
                     FacesView.Caption(faces: faces)
-                    FacesView.Row(faces: faces, perform: perform)
+                    if let change = faces.change {
+                        self.button(change, main: false).padding(.top, 20)
+                    } else {
+                        FacesView.Row(faces: faces, perform: perform)
+                    }
                 }
                 if case .kept(let kept) = screen.home {
-                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, perform: perform, refresh: refresh).padding(.top, 8)
+                    if let finished = kept.finished {
+                        display(finished.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 8)
+                            .accessibilityFocused($readOut, equals: finished.title)
+                            // VoiceOver begins here as the card is put down: not every time the screen comes up.
+                            .onAppear { if finished.cardLands { Task { readOut = finished.title } } }
+                    }
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.finished?.cardLands ?? false, perform: perform, refresh: refresh).padding(.top, 8)
+                    // As on the island proof's page: a small heading, or after three months the amber line.
                     Text(kept.checked)
-                        .font(Theme.body(Theme.sizeBody, kept.stale ? Theme.weightHeading : Theme.weightBody))
-                        .foregroundColor(kept.stale ? Theme.stale.color : Theme.text.color)
+                        .font(kept.stale ? Theme.body(Theme.sizeBody, Theme.weightHeading) : Theme.display(Theme.sizeHeading))
+                        .foregroundColor(kept.stale ? Theme.stale.color : Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 12)
@@ -146,6 +157,11 @@ struct ScreenView: View {
                 }
                 if let failed = screen.faces?.failed, !failed.isEmpty {
                     StopBox(lines: failed).padding(.top, 28)
+                }
+                if case .kept(let kept) = screen.home, let finished = kept.finished {
+                    Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 20)
                 }
                 buttonRows
                 if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
@@ -232,7 +248,8 @@ struct ScreenView: View {
                     self.button(top, main: true)
                     if let beside = screen.beside { self.shareSymbol(beside) }
                 }
-                .padding(.top, 36)
+                // Close under the sentence to share, when it is there.
+                .padding(.top, screen.saysFinished ? 12 : 36)
             }
             if !screen.buttons.isEmpty {
                 // The way on, the last of them, first: on the right side by side, on top one under the other. Each
@@ -268,16 +285,16 @@ struct ScreenView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            // The ways back, as links: to the screen before, then out of the card proof.
-            ForEach(Array((screen.links + [screen.cancel].compactMap { $0 }).enumerated()), id: \.offset) { index, link in
-                SwiftUI.Button { perform(link.action) } label: {
-                    Text(link.label)
+            // The way out of the card proof, as a link.
+            if let cancel = screen.cancel {
+                SwiftUI.Button { perform(cancel.action) } label: {
+                    Text(cancel.label)
                         .font(Theme.body(Theme.sizeKicker))
                         .underline()
                         .foregroundColor(Theme.text.color)
                         .frame(minHeight: Theme.minTarget.value)
                 }
-                .padding(.top, index == 0 ? 16 : 4)
+                .padding(.top, 16)
             }
         }
     }
@@ -414,16 +431,6 @@ struct ScreenView: View {
             .overlay(alignment: .top) { Rectangle().fill(Theme.ink.color).frame(height: 1.5) }
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line.color).frame(height: 1) }
             .padding(.top, 24)
-        case .part(let number, let text):
-            // One of the two things: the number in the headings' typeface, as the steps of the site's page draw theirs.
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(verbatim: String(number)).font(Theme.display(Theme.sizeHeading)).foregroundColor(Theme.ink.color)
-                Text(text).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.top, 28)
         case .demoLine(let lines):
             // The part the demonstration is at; hidden from VoiceOver, which reads the demonstration's whole sentence.
             // No timeline, no picture: no line either.
@@ -541,6 +548,12 @@ struct ScreenView: View {
                 .padding(.top, 20)
         case .button(let button, let main):
             self.button(button, main: main).padding(.top, 12)
+        case .buttons(let buttons):
+            // Each known by its place: 複製連結 that turned into 已複製 is the same button, and VoiceOver stays on it.
+            ButtonRow(firstOnRight: false) {
+                ForEach(Array(buttons.enumerated()), id: \.offset) { _, button in self.button(button, main: false) }
+            }
+            .padding(.top, 12)
         case .demo(let demo):
             // Without the timeline there is no picture, and no line under it.
             if let timeline = HangTimeline.bundled {

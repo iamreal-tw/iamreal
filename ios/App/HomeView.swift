@@ -36,7 +36,7 @@ struct IntroPictureView: View {
     private static let cardShare: CGFloat = cardHeight / cardWidth
     static let aspect: CGFloat = 1 / (title + profile - over + cardShare)
     /// The card's corners, of its width (design/tokens.json, --radius-card).
-    private static let corner: CGFloat = 0.042
+    static let corner: CGFloat = 0.042
 
     var body: some View {
         GeometryReader { geometry in
@@ -121,16 +121,20 @@ struct KeptCardView: View {
     let card: Button
     var name: String
     var refreshName: String
+    /// The card is put down now (CardLanding).
+    var lands = false
     var perform: (Action) -> Void
     var refresh: (() async -> Void)?
 
     var body: some View {
+        // Read once, not for each frame of the card coming down.
+        let picture = image.flatMap(UIImage.init(data:))
         SwiftUI.Button { perform(card.action) } label: {
-            Group {
-                if let image, let picture = UIImage(data: image) {
-                    Image(uiImage: picture).resizable().scaledToFit()
+            LandingCard(lands: lands, onLands: { perform(.cardLanded) }) { frame in
+                if let picture {
+                    LandingCardImage(picture: picture, frame: frame)
                 } else {
-                    drawn
+                    drawn.modifier(LandingCardImage.Coming(frame: frame, height: 180))
                 }
             }
             .frame(maxWidth: .infinity)

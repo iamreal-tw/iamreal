@@ -354,7 +354,6 @@ final class ScreensTests: XCTestCase {
             "取消",
         ])
         XCTAssertEqual(screen.buttons, [Button(label: "上一步", action: .backToDeclared), Button(label: "下一步", action: .toConfirm)])
-        XCTAssertEqual(screen.links, [])
         // What it costs, by the switches left.
         func cost(_ status: Flow.CardStatus) -> String? {
             for case .sentences(let sentences) in screens.accounts(status, mode: .switching, typed: [:], errors: [:], message: nil).blocks { return sentences.last }
@@ -436,14 +435,11 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.texts, [
             "放到 Threads 個人檔案",
             "把連結貼到個人檔案，大家就看得到。",
-            "複製連結",
             "iamreal.tw/p/7K2Q9FM4XD",
-            "複製連結",
-            "到 Threads 貼上",
+            "複製連結", "打開 Threads",
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "播放教學",
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
-            "打開 Threads",
             "上一步", "回到開頭",
         ])
         XCTAssertEqual(screen.buttons, [Button(label: "上一步", action: .back), Button(label: "回到開頭", action: .restart)])
@@ -451,7 +447,7 @@ final class ScreensTests: XCTestCase {
         guard case .demo(let demo) = try XCTUnwrap(screen.blocks.first { if case .demo = $0 { return true } else { return false } }) else { return }
         XCTAssertEqual(demo.account, "@alice")
         XCTAssertEqual(demo.address, "https://iamreal.tw/p/7K2Q9FM4XD")
-        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[4], "已複製")
+        XCTAssertEqual(screens.hangFromLimit(card(days: 0, dailyLimit: true), copied: true).texts[3], "已複製")
         document.check(screen)
     }
 
@@ -1020,6 +1016,8 @@ final class ScreensTests: XCTestCase {
         // screen with the reminder off and on; and the settings.
         var storeScreens: Screens = screens
         storeScreens.storePage = true
+        var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
+        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
         let reminderScreens: [(String, Screen)] = [
             ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the
@@ -1029,6 +1027,8 @@ final class ScreensTests: XCTestCase {
             ("app-home-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: HomeReminder(on: true, day: Day(2027, 2, 8))))),
             // The first time back from a card proof: the reminder asked about, in the place of its row.
             ("app-home-ask-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true)))),
+            // Right after a card proof, once the card is put down.
+            ("app-home-finished-phone", screens.home(try Self.keptAlice(), finished)),
             ("app-home-stale-phone", screens.home(try Self.keptAlice(), Self.homeState(today: Day(2027, 2, 14)))),
             ("app-update-required-phone", storeScreens.tooOld(from: "2027-03-01")),
             ("app-no-nfc-phone", screens.noNFC()),
