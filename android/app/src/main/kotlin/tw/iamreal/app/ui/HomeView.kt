@@ -21,7 +21,7 @@ internal data class HomeReminder(val on: Boolean, val day: LocalDate?, val ask: 
 internal enum class Finished { GOT, UPDATED, SWITCHED }
 
 /** [did] on the day [on] of the phone, in Taiwan: said that day only, also in an app that stays open for longer. */
-internal data class JustFinished(val did: Finished, val on: LocalDate)
+internal data class JustFinished(val did: Finished, val on: LocalDate, val others: List<String> = emptyList())
 
 /** In the place of the reminder's row, once: whether to turn it on, and the two answers. */
 internal data class HomeAsk(val question: String, val yes: String, val no: String)
@@ -44,6 +44,8 @@ internal class HomeView(
     /** Above the card and above the main button, right after a card proof (#1003): that it is done, and to share it. */
     val finishedTitle: String?,
     val finishedShare: String?,
+    /** Under the day, in small words: the other cards that declare the account (done.other_cards). */
+    val others: List<String> = emptyList(),
 )
 
 /**
@@ -70,7 +72,8 @@ internal fun homeView(
     paused: Boolean = false,
     finished: JustFinished? = null,
 ): HomeView {
-    val did = finished?.takeIf { it.on == today }?.did
+    val just = finished?.takeIf { it.on == today }
+    val did = just?.did
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = isStale(kept.lastCardProof, today)
     val checked = when {
@@ -105,6 +108,7 @@ internal fun homeView(
             Finished.SWITCHED -> app.say("home.finished_switched", "account" to account)
         },
         finishedShare = did?.let { app.say("home.finished_share") },
+        others = just?.others ?: emptyList(),
     )
 }
 

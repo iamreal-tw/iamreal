@@ -4,10 +4,10 @@ import XCTest
 /// The server's answer to a submission: how the app holds it
 /// (CardProofFlow.Answer, read by the core, against
 /// spec/vectors/records-response.json) and what the screens after it say
-/// (design/copy/card-proof.md, 你的島民證明和卡面 and 6. 掛上去): the rare
-/// cases on 你的島民證明, hanging the link, every account withdrawn. The
-/// sentences expected here are looked up in design/copy/card-proof.json by
-/// their keys.
+/// (design/copy/card-proof.md, 6. 掛上去 and 少見的情況): what was recorded
+/// where it is not what the confirmation said, hanging the link, every
+/// account withdrawn. 選一張卡面 is FacesTests'. The sentences expected here
+/// are looked up in design/copy/card-proof.json by their keys.
 final class DoneScreenTests: XCTestCase {
     typealias Flow = CardProofFlow
 
@@ -114,7 +114,7 @@ final class DoneScreenTests: XCTestCase {
         screen.blocks.flatMap { block -> [(action: Action, main: Bool)] in
             switch block {
             case .button(let button, let main): return [(button.action, main)]
-            case .buttons(let buttons): return buttons.map { ($0.action, false) }
+            case .buttons(let buttons): return buttons.map { ($0.action, $0.main) }
             case .linked(_, let link, _, _): return [(link.action, false)]
             case .action(let link): return [(link.action, false)]
             default: return []
@@ -147,15 +147,17 @@ final class DoneScreenTests: XCTestCase {
         // The link, the two buttons in one row, as the demonstration's first frame draws them, then the demonstration and its line.
         let link = try XCTUnwrap(screen.blocks.firstIndex(of: .link("iamreal.tw/p/7K2Q9FM4XD")))
         XCTAssertEqual(screen.blocks[link + 1], .buttons([
-            Button(label: "複製連結", action: .copyLink),
+            Button(label: "複製連結", action: .copyLink, main: true),
             Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"),
         ]))
         guard case .demo = screen.blocks[link + 2], case .demoLine = screen.blocks[link + 3] else { return XCTFail("the demonstration, then its line: \(screen.blocks)") }
-        // No link to the card's page.
-        XCTAssertTrue(inline(screen).allSatisfy { !$0.main && $0.action != .openProof })
-        // 完成, to the home screen. No way back: the record was sent.
-        XCTAssertTrue(screen.mainButton)
+        // No link to the card's page. Copying the link is the screen's one main button.
+        XCTAssertFalse(inline(screen).contains { $0.action == .openProof })
+        XCTAssertEqual(inline(screen).filter(\.main).map(\.action), [.copyLink])
+        // 完成, to the home screen, whenever it is pressed: not the main button. No way back: the record was sent.
+        XCTAssertFalse(screen.mainButton)
         XCTAssertEqual(screen.buttons, [Button(label: "完成", action: .restart)])
+        XCTAssertNil(screen.cancel)
         XCTAssertNil(screen.settings)
         // As step 5 said: the record is not shown again.
         XCTAssertNil(screen.blocks.firstIndex(of: .heading(copy("done.recorded"))))
@@ -209,59 +211,97 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertNil(self.demo(of: screens.hang(done(none, [recorded("test-example", "refresh", "a-b")]), single: nil, copied: false)))
     }
 
+    /// Still the main button, and 完成 as it was: nothing checks that the link is on the profile.
     func testTheCopiedLinkSaysSo() {
+        let before = screens.hang(again, single: "Threads", copied: false)
         let screen = screens.hang(again, single: "Threads", copied: true)
         XCTAssertTrue(screen.texts.contains("已複製"))
         XCTAssertFalse(screen.texts.contains("複製連結"))
+        XCTAssertEqual(inline(screen).filter(\.main).map(\.action), [.copyLink])
+        XCTAssertEqual(screen.buttons, before.buttons)
+        XCTAssertEqual(screen.mainButton, before.mainButton)
     }
 
-    // 你的島民證明: the rare cases ---------------------------------------------------------------
-
-    /// 你的島民證明 as the model draws it for `done`.
-    private func yours(_ done: Flow.Done, single: String? = "Threads") -> Screen {
-        var state = Screens.FaceState(account: "@alice")
-        state.notes = screens.yoursNotes(done)
-        state.record = screens.yoursRecord(done, single: single)
-        return screens.yours(state)
+    /// The same from the home screen, for the island proof kept.
+    func testTheKeptIslandProofsHangingHasTheSameButtons() {
+        let kept = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-16", face: nil)
+        let screen = screens.hangKept(kept, copied: false, demoPlaying: false, demoPlayed: false)
+        XCTAssertEqual(inline(screen).filter(\.main).map(\.action), [.copyLink])
+        XCTAssertFalse(screen.mainButton)
+        XCTAssertEqual(screen.buttons, [Button(label: "完成", action: .restart)])
     }
 
-    /// What the server recorded is what step 5 said: nothing of it on the screen.
-    func testYoursSaysNothingOfARecordThatIsAsStepFiveSaid() {
-        let screen = yours(again)
-        XCTAssertEqual(screen.faces?.notes, [])
-        XCTAssertEqual(screen.blocks, [])
-        XCTAssertEqual(screen.buttons.map(\.action), [.afterYours])
+    /// With a new card, the profile may still have the old card's link: said right above the new one (#1017).
+    func testHangingTheLinkOfANewCardSaysToReplaceTheOldOne() throws {
+        let first = done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")])
+        let screen = screens.hang(first, single: "Threads", newCard: true, copied: false)
+        let link = try XCTUnwrap(screen.blocks.firstIndex(of: .link("iamreal.tw/p/7K2Q9FM4XD")))
+        XCTAssertEqual(screen.blocks[link - 1], .text(copy("app_new_card.replace_link")))
+        // Nothing else differs from any other first island proof, which does not say it.
+        var without = screen
+        without.blocks.remove(at: link - 1)
+        XCTAssertEqual(without, screens.hang(first, single: "Threads", copied: false))
+        try CopyDocument.load().check(screen)
     }
 
-    /// The kinds could not be read: said above the title, and as step 5 said from there on.
-    func testKindsTheAppCannotReadAreSaidAboveTheTitle() throws {
+    // What was recorded, where it is not what the confirmation said --------------------------------
+
+    /// As it said: no screen of it.
+    func testARecordThatIsAsTheConfirmationSaidHasNoScreen() {
+        XCTAssertNil(screens.recorded(again, single: "Threads"))
+        XCTAssertNil(screens.recorded(done([row("threads", "first", "alice")], [recorded("threads", "first", "alice")]), single: "Threads"))
+    }
+
+    /// The kinds could not be read: said on a screen of its own, and from there on as the confirmation said.
+    func testKindsTheAppCannotReadAreSaidOnAScreenOfTheirOwn() throws {
         let unread = done([row("threads", "refresh", "alice", current: "alice")], nil)
-        XCTAssertEqual(yours(unread).faces?.notes, [.text(copy("done.kinds_unreadable"))])
-        XCTAssertEqual(Array(yours(unread).texts.prefix(2)), [copy("done.kinds_unreadable"), "你的島民證明"])
+        let screen = try XCTUnwrap(screens.recorded(unread, single: "Threads"))
+        XCTAssertEqual(screen.blocks, [.text(copy("done.kinds_unreadable"))])
+        XCTAssertEqual(screen.buttons, [Button(label: copy("common.next"), action: .afterRecorded)])
+        XCTAssertNil(screen.cancel, "it was sent")
         XCTAssertEqual(Screens.outcome(unread), .unchanged)
         XCTAssertEqual(Screens.outcome(done([row("threads", "first", "alice")], nil, seq: nil)), .changed)
-        try CopyDocument.load().check(yours(unread))
+        try CopyDocument.load().check(screen)
     }
 
-    /// Said where the link is hung; on 你的島民證明 when no hanging follows (card-proof.md, 少見的情況).
+    private func notes(_ screen: Screen) -> [String] { screen.blocks.compactMap { block in if case .small(let text) = block { return text } else { return nil } } }
+
+    /// Said where the link is hung; after an update, which hangs none, on the home screen that day (card-proof.md, 少見的情況).
     func testOtherCardsDeclareTheAccountTooSaidOncePerSuchAccountAndNotOfOneWithdrawn() throws {
         let expected = [row("test-example", "withdraw", "a-b", current: "a-b", known: false), row("threads", "refresh", "alice", current: "alice")]
         let withdrew = done(expected, [recorded("test-example", "withdraw", "a-b", 4), recorded("threads", "refresh", "alice", 2)])
         let screen = screens.hang(withdrew, single: nil, copied: false)
-        func notes(_ screen: Screen) -> [String] { screen.blocks.compactMap { block in if case .small(let text) = block { return text } else { return nil } } }
-        XCTAssertEqual(notes(screen), [copy("done.withdrawn_link"), copy("done.other_cards", ["account": "@alice"])])
-        XCTAssertEqual(yours(withdrew, single: nil).blocks, [])
+        let others = copy("done.other_cards", ["account": "@alice"])
+        XCTAssertEqual(notes(screen), [copy("done.withdrawn_link"), others])
+        XCTAssertEqual(screens.othersOnHome(withdrew), [], "the link is hung after it")
+        XCTAssertNil(screens.recorded(withdrew, single: nil))
         // More than one platform: the title and the reason are the general ones.
         XCTAssertEqual(title(of: screen), copy("hang.title"))
         XCTAssertTrue(screen.texts.contains(copy("done.anyone")))
         try CopyDocument.load().check(screen)
-        let unchanged = yours(done([expected[1]], [recorded("threads", "refresh", "alice", 2)]))
-        XCTAssertEqual(notes(unchanged), [copy("done.other_cards", ["account": "@alice"])])
-        try CopyDocument.load().check(unchanged)
+        // An update: under the card and its day on the home screen, until another day.
+        let updated = done([expected[1]], [recorded("threads", "refresh", "alice", 2)])
+        XCTAssertEqual(screens.othersOnHome(updated), [others])
+        let kept = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-16", face: nil)
+        func home(on day: Day) -> Screen {
+            screens.home(kept, Screens.HomeState(finished: Screens.JustFinished(did: .updated, on: Day(2026, 11, 16), others: screens.othersOnHome(updated)), today: day))
+        }
+        let today = home(on: Day(2026, 11, 16))
+        guard case .kept(let shown) = today.home else { return XCTFail("the kept card") }
+        XCTAssertEqual(shown.finished?.others, [others])
+        XCTAssertTrue(today.texts.contains(others))
+        try CopyDocument.load().check(today)
+        XCTAssertFalse(home(on: Day(2026, 11, 17)).texts.contains(others))
         // One card, or a number the answer does not have: nothing said.
         for cards in [1, 0, nil] {
             let alone = done([expected[1]], [recorded("threads", "refresh", "alice", cards)])
-            XCTAssertEqual(notes(yours(alone)) + notes(screens.hang(alone, single: "Threads", copied: false)), [])
+            XCTAssertEqual(screens.othersOnHome(alone) + notes(screens.hang(alone, single: "Threads", copied: false)), [])
+        }
+        // A first island proof and another account hang the link, which says it: not said twice.
+        for changed in [row("threads", "first", "alice"), row("threads", "switch", "alice", current: "bob", previous: "bob"), row("threads", "refresh", "alice")] {
+            let hung = done([changed], [recorded("threads", changed.kind, "alice", 2)])
+            XCTAssertEqual(screens.othersOnHome(hung), [], changed.kind)
+            XCTAssertEqual(notes(screens.hang(hung, single: "Threads", copied: false)), [others], changed.kind)
         }
     }
 
@@ -269,11 +309,11 @@ final class DoneScreenTests: XCTestCase {
         // A card's state that hid the switch: the screen took bob for the account declared now.
         let shown = row("threads", "refresh", "bob", current: "bob")
         let finished = done([shown], [recorded("threads", "switch", "bob")], mismatches: ["threads"])
-        let screen = yours(finished)
+        let screen = try XCTUnwrap(screens.recorded(finished, single: "Threads"))
         // As the server recorded it: the link is to be hung.
         XCTAssertEqual(Screens.outcome(finished), .changed)
-        // First of all, above the title.
-        XCTAssertEqual(screen.faces?.notes, [.message(copy("done.mismatch"))])
+        // First of all.
+        XCTAssertEqual(screen.blocks.first, .message(copy("done.mismatch")))
         XCTAssertEqual(try record(of: screen), [
             ["2026-11-16"],
             [copy("done.record_single")],
@@ -284,13 +324,14 @@ final class DoneScreenTests: XCTestCase {
             ],
             [copy("done.short_id", ["short_id": "7K2Q9FM4XD"])],
         ])
+        XCTAssertEqual(screen.buttons, [Button(label: copy("common.next"), action: .afterRecorded)])
     }
 
     func testAnotherAccountAPlatformMoreAndAPlatformLess() throws {
         let expected = [row("test-example", "refresh", "a-b", current: "a-b", known: false), row("threads", "refresh", "alice", current: "alice")]
         let kinds = [recorded("threads", "refresh", "carol"), recorded("x-new", "switch", "zed")]
-        let screen = yours(done(expected, kinds, mismatches: ["test-example", "threads", "x-new"]), single: nil)
-        XCTAssertEqual(screen.faces?.notes, [.message(copy("done.mismatch"))])
+        let screen = try XCTUnwrap(screens.recorded(done(expected, kinds, mismatches: ["test-example", "threads", "x-new"]), single: nil))
+        XCTAssertEqual(screen.blocks.first, .message(copy("done.mismatch")))
         let unchanged = copy("done.mismatch_expected", ["expected": copy("kinds.unchanged")])
         XCTAssertEqual(Array(try record(of: screen)[2...4]), [
             // Step 5 showed it, the answer has nothing: no sentence of what was recorded.

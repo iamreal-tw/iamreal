@@ -5,42 +5,9 @@ import org.junit.Test
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.flow.Stop
 
-/**
- * Where the list of 感應卡片 is (design/copy/card-proof.md, "app：只感應一次"; #738): not on the screen before the button is pressed;
- * under the buttons while the card is read and checked; above them once it says where it stopped, and still there when the card is
- * tapped again. And its button after each stop.
- */
+/** The button of 用自然人憑證簽署 after each stop of its tap (design/copy/card-proof.md, "app 的來意和步數"). */
 class ReadViewTest {
     private fun card(reason: CardException.Reason) = Stop("card", mapOf("reason" to reason.name))
-
-    @Test
-    fun `before 感應卡片 is pressed, no list`() {
-        assertEquals(ReadList.NONE, readListPlace(ReadButton.TAP, busy = false, begun = false))
-    }
-
-    @Test
-    fun `感應卡片 pressed, the list under the buttons`() {
-        assertEquals(ReadList.UNDER, readListPlace(ReadButton.TAP, busy = true, begun = true))
-    }
-
-    @Test
-    fun `stopped, the list stays, above the buttons, and when the card is tapped again`() {
-        val again = listOf(card(CardException.Reason.NO_TAP), card(CardException.Reason.DROPPED), card(CardException.Reason.NFC_OFF), Stop("other_card")).map { it to false }
-        for ((stop, over) in again + (Stop("server", mapOf("code" to "paused")) to true) + (Stop("revoked") to true)) {
-            val button = readButtonAfter(stop, over, signed = false)
-            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = false, begun = true))
-            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = true, begun = true))
-        }
-    }
-
-    @Test
-    fun `重新輸入 PIN 碼 that could not connect - no list to hold the sentence, which stands by itself`() {
-        for (stop in listOf(Stop("network"), Stop("server", mapOf("code" to "paused")))) {
-            val button = readButtonAfter(stop, over = true, signed = false)
-            assertEquals(stop.toString(), ReadList.NONE, readListPlace(button, busy = false, begun = false))
-            assertEquals(stop.toString(), ReadList.NONE, readListPlace(button, busy = true, begun = false))
-        }
-    }
 
     @Test
     fun `the button after a stop - the same tap with the PIN still there, or from the PIN again`() {

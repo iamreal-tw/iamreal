@@ -91,6 +91,7 @@ class Counts(private val deps: Deps) {
      */
     inner class Attempt internal constructor(private val id: String) {
         private val reached = mutableSetOf<String>()
+        private val timed = HashSet<String>()
         private var stopped = false
 
         /** A card was asked to be read for this card proof, or it stopped: a card proof after it is another one. */
@@ -148,7 +149,8 @@ class Counts(private val deps: Deps) {
         /** The timed step [step] (`crl`, `tree`, `proved`) took [ms] milliseconds. */
         @Synchronized
         fun took(step: String, ms: Long) {
-            if (stopped) return
+            // The CRL checked again, for a later challenge: the cardholder's first wait is the one counted.
+            if (stopped || !timed.add(step)) return
             val took = try {
                 DeviceCore.countTook(ms)
             } catch (e: DeviceCoreException) {

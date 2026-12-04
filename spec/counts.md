@@ -171,12 +171,14 @@ In the order a card proof reaches them; `config` to `tree` run together and
 come in any order. A client sends each step once in a card proof, when it
 is reached.
 
-In the two apps the PIN is typed first, and the card is read and signs both
-messages at one tap (issue #1004): they reach `read` when the cardholder
-pressed the button on the home screen and `config` right after it, then `pin`
-and `challenge` before the tap, then `certificates` and `certificate`, then
-`crl`, `tree`, `circuit`, `engine` and `checked`, and `scope_signed` and
-`code_signed` before `state`; `confirmed` comes right before `proved`. The
+In the two apps the card signs both messages at one tap, after the PIN is
+typed (issue #1004): they reach `read` when the cardholder pressed the button
+on the home screen and `config` right after it, then `pin` and `challenge`
+before the tap, then `certificates` and `certificate`, then `crl`, `tree`,
+`circuit`, `engine` and `checked`, and `scope_signed` and `code_signed` before
+`state`; `confirmed` comes right before `proved`. For a first island proof the
+card is read and checked at a tap of its own before the PIN is typed (issue
+#1014): `certificates` to `checked` come before `pin`. The
 codes are the same, and so are their meanings, except that `code_signed` is
 sent before the signature is verified: the core verifies it when it makes the
 proof.

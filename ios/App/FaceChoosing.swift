@@ -1,22 +1,15 @@
 import Foundation
 
 /// Choosing a face, with the permit a card proof's answer gave
-/// (design/copy/card-proof.md, 你的島民證明和卡面). In the row of
-/// 你的島民證明, a face pressed is the one chosen (#879), shown at once, and
-/// `card-face` is sent on its own. On the page of faces, only `use` chooses
-/// (#1001). As the web's `src/ui/face-choosing.ts`:
+/// (design/copy/card-proof.md, 你的島民證明和卡面; #1001): `use` sends the
+/// one chosen and waits until the server has it. Faces only previewed are
+/// none of it.
 ///
-///   - Only the face the presses stop at is sent: a press waits `quiet` for
-///     another one. One request at a time; a face pressed while one is on
-///     its way is sent after it.
-///   - 下一步 does not wait for the presses to stop: `settle` sends what is
-///     left to send and waits until the server has the face shown. Nor does
-///     the app leaving the front: `leaving`.
-///   - Not chosen: the card is the one the server has, asked again, as a
-///     request that was not answered may have been carried out; not when the
-///     permit is over, as nothing was. While the server does not say either
-///     (`unsure`), the card is the last one known, and `settle` asks again:
-///     the home screen never shares the link of the face before.
+/// Not chosen: the card is the one the server has, asked again, as a
+/// request that was not answered may have been carried out; not when the
+/// permit is over, as nothing was. While the server does not say either
+/// (`unsure`), the card is the last one known, and `settle` asks again: the
+/// home screen never shares the link of the face before.
 @MainActor
 final class FaceChoosing {
     /// Why the face pressed is not the card's.
@@ -45,99 +38,50 @@ final class FaceChoosing {
         var notChosen: (NotChosen, String) -> Void
     }
 
-    /// How long the presses must have stopped before the face is sent: of
-    /// the 30 requests a minute `card-face` takes (worker/wrangler.jsonc, the limits).
-    static let quiet: UInt64 = 2_000_000_000
-
-    /// The face pressed that the server does not have as the card's yet.
+    /// The face being chosen: the server does not have it as the card's yet.
     private(set) var picked: String?
     /// Why the last request failed, while the server has not said which face the card has since.
     private var unsure: NotChosen?
     private let card: Options
-    private let quiet: UInt64
-    private var waiting: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var failures = 0
-    /// The app left the front with a face pressed and another on its way: the one pressed goes right after it.
-    private var left = false
 
-    init(_ card: Options, quiet: UInt64 = FaceChoosing.quiet) {
-        self.card = card
-        self.quiet = quiet
-    }
+    init(_ card: Options) { self.card = card }
 
-    /// A face pressed is not the card's yet.
-    var pending: Bool { picked != nil || sending != nil }
+    /// A face is being chosen.
+    private var pending: Bool { picked != nil || sending != nil }
 
     /// The server has the face shown, and has said so: the link shared from here is of it.
     var settled: Bool { !pending && unsure == nil }
 
-    /// The face `code` pressed: it is the one chosen.
-    func pick(_ code: String) {
-        letGo()
-        left = false
-        if code == card.face(), sending == nil, unsure == nil { return card.changed() }
-        guard card.permitted() else { return fail(.expired, code) }
-        picked = code
-        wait()
-        card.changed()
-    }
-
-    /// 換成這一張 of the page of faces: `code` is the one chosen, sent at once and waited for as `settle` does.
+    /// 換成這一張, 選這張卡面: `code` is the one chosen, sent at once and waited for as `settle` does.
     func use(_ code: String) async -> Bool {
-        letGo()
         picked = code
         return await settle()
     }
 
     /// Sends what is left to send, at once, and waits until the server has
-    /// the face shown. False when it did not become the card's: `notChosen` was told why.
+    /// the face chosen. False when it did not become the card's: `notChosen` was told why.
     func settle() async -> Bool {
         let before = failures
         while !settled, failures == before { await send().value }
         return failures == before
     }
 
-    /// The app is not in front any more: the face pressed is sent now.
-    func leaving() {
-        guard picked != nil else { return }
-        left = sending != nil
-        _ = send()
-    }
-
-    private func wait() {
-        waiting?.cancel()
-        waiting = Task { [weak self, quiet] in
-            try? await Task.sleep(nanoseconds: quiet)
-            guard !Task.isCancelled, let self, self.picked != nil else { return }
-            _ = self.send()
-        }
-    }
-
-    /// No face pressed is left to send.
-    private func letGo() {
-        waiting?.cancel()
-        picked = nil
-    }
-
     private func fail(_ why: NotChosen, _ code: String) {
         failures += 1
-        letGo()
+        picked = nil
         card.notChosen(why, code)
     }
 
-    /// The request on its way, or the one for the face pressed. Not given up when the screens go: what it does is kept.
+    /// The request on its way, or the one for the face chosen. Not given up when the screens go: what it does is kept.
     private func send() -> Task<Void, Never> {
         if let sending { return sending }
-        waiting?.cancel()
         let code = picked
         let task = Task {
             if let code { await self.send(code) } else { await self.askAgain() }
             self.sending = nil
-            // Pressed while this one was on its way: the card's again, or the next to send.
-            if self.unsure == nil, self.picked == self.card.face() { self.letGo() }
-            if self.picked != nil { if self.left { _ = self.send() } else { self.wait() } }
-            self.left = false
+            if self.unsure == nil, self.picked == self.card.face() { self.picked = nil }
             self.card.changed()
         }
         sending = task
@@ -151,15 +95,14 @@ final class FaceChoosing {
             unsure = nil
             card.chosen(code, version)
         } catch let failure as BackendFailure where ["permit_expired", "permit_unknown", "permit_card"].contains(failure.code) {
-            // Another pressed meanwhile: that one is the one wanted.
-            fail(.expired, picked ?? code)
+            fail(.expired, code)
         } catch {
             let failure = error as? BackendFailure
             let why = NotChosen.failed(code: failure?.code ?? "network", requestID: failure?.requestID)
             unsure = why
             if await card.ask() { unsure = nil }
-            // It was carried out after all, or another was pressed since: nothing to tell.
-            if picked == code, unsure != nil || card.face() != code { fail(why, code) }
+            // It was carried out after all: nothing to tell.
+            if unsure != nil || card.face() != code { fail(why, code) }
         }
     }
 

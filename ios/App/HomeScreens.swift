@@ -43,6 +43,8 @@ extension Screens {
     struct JustFinished: Equatable {
         var did: Finished
         var on: Day
+        /// Of an update, that other cards declare the account too: said nowhere else.
+        var others: [String] = []
     }
 
     /// The card's first account, also after a withdrawal; the same account
@@ -175,8 +177,9 @@ extension Screens {
             rows.append(remindRow(state.reminder))
         }
         let home = HomeKept(
-            image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.flatMap { $0.on == state.today ? $0.did : nil }.map { HomeFinished(title: finishedTitle($0, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands) })
+            image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
+            finished: state.finished.flatMap { $0.on == state.today ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands, others: $0.others) },
+            lands: state.cardLands)
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))

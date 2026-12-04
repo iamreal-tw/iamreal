@@ -1,14 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// The parts of "你的島民證明" and the page of faces (FacePicker): the card
+/// The parts of 選一張卡面 and the page of faces (FacePicker): the card
 /// as the server drew it, the faces to pick. What a part does is `perform`'s.
 enum FacesView {
     /// A thumbnail's shape: the card's, 85.6 : 54 (design/DESIGN.md, 島民證明卡).
     static let cardAspect: CGFloat = 85.6 / 54
 
-    /// How wide the card is on the page of faces (#900, 5): the faces under it are what the page is for.
-    static let pageCard: CGFloat = 240
+    /// How wide the card is on the page of faces, where the list under it has its least height all the same.
+    static let pageCard: CGFloat = 300
+
+    /// The least height of the list: a line of faces and half of the next.
+    static func listHeight(width: CGFloat) -> CGFloat {
+        let tile = (width - 2 * Theme.gutter.value - 12) / 2 / cardAspect
+        return 8 + tile + 6 + Theme.scaled(Theme.sizeSmall) * 1.25 + 12 + tile / 2
+    }
 
     /// The card: the server's image; until it came, the face's thumbnail in
     /// its place, or without one a card drawn with the mark, the service's
@@ -19,10 +25,14 @@ enum FacesView {
 
         var body: some View {
             Group {
-                if let image = faces.image, let picture = UIImage(data: image) {
-                    Image(uiImage: picture).resizable().scaledToFit()
+                if let image = faces.image, let picture = CardPicture.of(image) {
+                    LandingCardImage(picture: picture, frame: CardLanding.Frame())
                 } else if let interim = faces.interim, let picture = UIImage(data: interim.thumbnail) {
-                    Interim(picture: picture, place: interim.place)
+                    Color.clear.aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                        .overlay { GeometryReader { box in
+                            Image(uiImage: picture).resizable().frame(width: box.size.width, height: box.size.height)
+                                .clipShape(RoundedRectangle(cornerRadius: IntroPictureView.corner * box.size.width))
+                        } }
                 } else {
                     drawn
                 }
@@ -53,51 +63,27 @@ enum FacesView {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .aspectRatio(1200 / 630, contentMode: .fit)
+            .aspectRatio(FacesView.cardAspect, contentMode: .fit)
             .background(Theme.soft.color)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
         }
     }
 
-    /// A thumbnail where the card is on the server's image, on white as it is there.
-    private struct Interim: View {
-        let picture: UIImage
-        let place: InterimCard.Place
-
-        var body: some View {
-            let image = InterimCard.Place.image
-            Color.white
-                .aspectRatio(image.width / image.height, contentMode: .fit)
-                .overlay(GeometryReader { box in
-                    let scale = box.size.width / image.width
-                    Image(uiImage: picture).resizable()
-                        .frame(width: place.card.width * scale, height: place.card.height * scale)
-                        .clipShape(RoundedRectangle(cornerRadius: place.radius * scale))
-                        .offset(x: place.card.minX * scale, y: place.card.minY * scale)
-                })
-        }
-    }
-
-    /// The face's name and credit under the card, and that the face was not changed.
+    /// The face's name and credit under the middle of the card, close to it.
     struct Caption: View {
         let faces: FacePicker
-        /// Under the middle of the card, close to it: the page of faces.
-        var centred = false
 
         var body: some View {
-            VStack(alignment: centred ? .center : .leading, spacing: 8) {
+            Group {
                 if let caption = faces.caption {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
-                        .multilineTextAlignment(centred ? .center : .leading)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let notChanged = faces.notChanged {
-                    StopBox(lines: [notChanged])
-                }
             }
-            .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
-            .padding(.top, centred ? 4 : 8)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
         }
 
         /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.
@@ -150,47 +136,13 @@ enum FacesView {
         }
     }
 
-    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways. CardProofView draws 換一張卡面 in its place.
-    struct Row: View {
-        let faces: FacePicker
-        var perform: (Action) -> Void
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                if let pick = faces.pick {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(pick).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        Spacer()
-                        if let all = faces.all {
-                            SwiftUI.Button { perform(all.action) } label: {
-                                Text(all.label).font(Theme.body(Theme.sizeBody)).underline().foregroundColor(Theme.ink.color)
-                                    .frame(minHeight: Theme.minTarget.value)
-                            }
-                        }
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform).frame(width: 120) }
-                        }
-                        .padding(2)
-                    }
-                    // Room for the frame of the first, which the scroll view would cut.
-                    .padding(.horizontal, -2)
-                }
-                if let unavailable = faces.unavailable {
-                    Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 28)
-        }
-    }
-
     /// The page's categories, as tabs scrolled sideways, the one chosen in ink.
     struct Tabs: View {
         let faces: FacePicker
         var perform: (Action) -> Void
 
         var body: some View {
+            ScrollViewReader { scroller in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(faces.categories.enumerated()), id: \.offset) { index, category in
@@ -209,9 +161,15 @@ enum FacesView {
                                 .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                        .id(index)
                     }
                 }
                 .padding(.horizontal, 2)
+            }
+            // Chosen by sliding the list, it may be out of sight.
+            .onChange(of: faces.category) { category in
+                if let category { scroller.scrollTo(category, anchor: .center) }
+            }
             }
             // Room for the line around the first, which the scroll view would cut.
             .padding(.horizontal, -2)
@@ -221,9 +179,38 @@ enum FacesView {
         static let height: CGFloat = 34
     }
 
-    /// The page's faces of the category chosen, two to a line.
+    /// The categories side by side, a page each, as the system slides pages: to the next one, not round from the last to the first.
+    struct Pages: View {
+        let faces: FacePicker
+        var perform: (Action) -> Void
+
+        var body: some View {
+            if faces.pages.isEmpty {
+                page(faces.tiles)
+            } else {
+                TabView(selection: Binding(
+                    get: { faces.category ?? 0 },
+                    set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
+                )) {
+                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles).tag(index) }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            }
+        }
+
+        private func page(_ tiles: [FaceTile]) -> some View {
+            ScrollView {
+                Grid(faces: faces, tiles: tiles, perform: perform)
+                    .padding(.horizontal, Theme.gutter.value)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    /// The faces of a category, two to a line.
     struct Grid: View {
         let faces: FacePicker
+        let tiles: [FaceTile]
         var perform: (Action) -> Void
 
         var body: some View {
@@ -232,7 +219,7 @@ enum FacesView {
                     Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
-                    ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
+                    ForEach(tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
                 }
             }
         }

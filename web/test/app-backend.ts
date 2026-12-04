@@ -50,6 +50,7 @@
 //      signing       which of them signs
 //      private_key   the card's key (PKCS #1 RSAPrivateKey, DER, base64)
 //      pin           the card's PIN
+//      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
 // 5. Runs the command. It must exit 0.
 // 6. Moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
@@ -119,6 +120,18 @@ const tbs = (serial: string, leading?: Uint8Array[]): Uint8Array => buildTbs({ s
 const signing = await certificate(tbs(SERIAL), issuerKeys.G3);
 const encryption = await certificate(tbs(`7${SERIAL.slice(1)}`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3);
 const privateKey = createPrivateKey({ key: Buffer.from(await crypto.subtle.exportKey("pkcs8", cardKey.privateKey)), format: "der", type: "pkcs8" }).export({ format: "der", type: "pkcs1" });
+/** Another cardholder's card, or the same one's new card. */
+const secondKey = await makeKey(2048);
+const SECOND_SERIAL = "2234567890abcdef1234567890abcdef";
+const secondTbs = (serial: string, leading?: Uint8Array[], notAfter?: string): Uint8Array => buildTbs({ spki: secondKey.spki, serial: hex(serial), subject: name("測試用戶"), leadingExtensions: leading, notAfter });
+const second = {
+  certificates: [
+    b64(await certificate(secondTbs(`7${SECOND_SERIAL.slice(1, -1)}0`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3)),
+    b64(await certificate(secondTbs(SECOND_SERIAL), issuerKeys.G3)),
+  ],
+  expired: [b64(await certificate(secondTbs(SECOND_SERIAL, undefined, "260601155959Z"), issuerKeys.G3))],
+  private_key: b64(createPrivateKey({ key: Buffer.from(await crypto.subtle.exportKey("pkcs8", secondKey.privateKey)), format: "der", type: "pkcs8" }).export({ format: "der", type: "pkcs1" })),
+};
 /** 09:00 today in Taiwan: the Worker's clock starts here, and the CRLs are dated the first second of that day. */
 const today = new Date(Date.now() + TAIWAN_MS).toISOString().slice(0, 10);
 const start = new Date(`${today}T09:00:00+08:00`);
@@ -216,7 +229,7 @@ try {
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
     join(out, "backend.json"),
-    JSON.stringify({ origin: front.origin, now: start.toISOString(), issuers: issuers.map((i) => ({ issuer: i.name, modulus: i.modulus })), certificates: [b64(encryption), b64(signing)], signing: 1, private_key: b64(privateKey), pin: PIN }),
+    JSON.stringify({ origin: front.origin, now: start.toISOString(), issuers: issuers.map((i) => ({ issuer: i.name, modulus: i.modulus })), certificates: [b64(encryption), b64(signing)], signing: 1, private_key: b64(privateKey), pin: PIN, second }),
   );
 
   // 5. The tests -------------------------------------------------------------------

@@ -27,8 +27,6 @@ struct FaceList: Equatable {
     /// In ascending order of code.
     var faces: [Face]
     var categories: [Category]
-    /// The codes of the row, in order; each one of `faces`.
-    var row: [String]
 
     func face(_ code: String) -> Face? {
         faces.first { $0.code == code }
@@ -56,8 +54,8 @@ struct FaceList: Equatable {
 
     /// The list in `body`; nil when it cannot be read. A face that is not
     /// one the app can show is left out, and with it its place in the
-    /// categories and the row, as a code that is in no face; a category
-    /// left with no face is left out too. A field it does not know is
+    /// categories, as a code that is in no face; a category
+    /// left with no face is left out too. A field it does not use is
     /// ignored (docs/api/card-proof.md, `faces`).
     init?(_ body: Data) {
         guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -77,13 +75,11 @@ struct FaceList: Equatable {
             let faces = (category["faces"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
             return faces.isEmpty ? nil : Category(code: code, name: name, faces: faces)
         }
-        row = (answer["row"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
     }
 
-    init(faces: [Face], categories: [Category], row: [String]) {
+    init(faces: [Face], categories: [Category]) {
         self.faces = faces
         self.categories = categories
-        self.row = row
     }
 }
 

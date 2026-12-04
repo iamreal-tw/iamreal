@@ -32,6 +32,8 @@ final class ReminderPages: ObservableObject {
 
     /// Starts a card proof, the settings closed: 把島民證明改到別的 Threads 帳號 and 停用 @alice 的島民證明, each with what it is for.
     var startCardProof: (Intent) -> Void = { _ in }
+    /// Shows 換了新的自然人憑證, the settings closed.
+    var showNewCard: () -> Void = {}
 
     /// The screens on top of the card proof, the last one showing.
     @Published private(set) var pages: [Page] = []
@@ -68,6 +70,13 @@ final class ReminderPages: ObservableObject {
         guard deps.kept?.proof != nil else { return }
         close()
         startCardProof(intent)
+    }
+
+    /// 我換了新的自然人憑證: what that means, before its card proof.
+    func newCard() {
+        guard deps.kept?.proof != nil else { return }
+        close()
+        showNewCard()
     }
 
     /// 讓這支手機忘記這張島民證明, once its question was answered: nothing of the island proof is left on the phone.

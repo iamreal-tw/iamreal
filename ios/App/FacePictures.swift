@@ -62,10 +62,10 @@ final class FacePictures {
         await asking.value
     }
 
-    /// The list and the row's thumbnails, before 你的島民證明 is there: there when it is.
+    /// The list and the first category's thumbnails, before 選一張卡面 is there: there when it is.
     func prepare() async {
         await loadList()
-        show(list?.row ?? [])
+        show(list?.categories.first?.faces ?? [])
     }
 
     /// `codes` are on the screen, from the top: their thumbnails before any other.
@@ -103,17 +103,6 @@ final class FacePictures {
         drawing.remove(code)
         if let image { previews[code] = image } else { previewsLost.insert(code) }
         changed()
-    }
-
-    /// The row's faces, one after the other, before any is pressed: pressed, the card is the server's at once. Only the
-    /// row's: with every face of the list, they would be most of the 30 a minute the server draws
-    /// for one network (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it: the server has enough to do.
-    func previewRow(shortID: String, besides own: String?) async {
-        let at = generation
-        for code in list?.row ?? [] where code != own {
-            await preview(shortID: shortID, code)
-            guard at == generation, !previewsLost.contains(code) else { return }
-        }
     }
 
     /// The card's pictures go: left behind, they would outlive the island proof when it is forgotten in the settings (design/copy/privacy/).

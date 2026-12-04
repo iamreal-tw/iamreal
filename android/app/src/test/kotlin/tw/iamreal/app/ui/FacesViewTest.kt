@@ -12,8 +12,8 @@ import tw.iamreal.app.home.KeptFace
 import java.io.File
 
 /**
- * What the two screens of choosing a face say (design/copy/card-proof.md, "你的島民證明和卡面", and its "app"): 你的島民證明 in
- * the card proof, and the page of faces, whose button alone changes its words with the state. Every sentence is read from
+ * What the two screens of choosing a face say (design/copy/card-proof.md, "選一張卡面"): the step of a first island proof, and the
+ * page of faces from the home screen, whose button alone changes its words with the state. Every sentence is read from
  * design/copy/card-proof.json.
  */
 class FacesViewTest {
@@ -34,45 +34,26 @@ class FacesViewTest {
             picked = picked, pickedImage = picked?.let { byteArrayOf(1) }, permitUntil = if (permit) now + 1 else null, limit = limit, failed = failed,
         )
 
-    /** Of a first island proof, unless [hadAccount]; [ends]: nothing comes after. */
-    private fun yourView(s: FacesState, hadAccount: Boolean = false, ends: Boolean = false) = yourProofView(card, s, hadAccount, ends)
+    private fun page(s: FacesState, at: Long = now, paused: Boolean = false) = facesPageView(card, s, at, paused)
 
     @Test
-    fun `after an update, 換一張卡面 in place of the row, and 完成 (#1002)`() {
-        for (s in listOf(state(), state(listed = false), state(failed = Failed.NotChanged))) {
-            val v = yourView(s, hadAccount = true, ends = true)
-            assertEquals("換一張卡面", v.change)
-            assertEquals("完成", v.next)
-            assertNull(v.pick)
-            assertNull(v.all)
-            assertNull(v.unavailable)
-            assertTrue(v.row.isEmpty())
-            assertEquals(if (s.failed != null) "沒有換成你選的卡面，可以再選一次。" else null, v.notChanged)
-            assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
-        }
-        assertEquals("another account: the link on the profile comes after", "下一步", yourView(state(), hadAccount = true).next)
-        assertNull("a first island proof has the row", yourView(state()).change)
-    }
-
-    @Test
-    fun `你的島民證明, the card's face named under it, the row as the server gives it, and 下一步`() {
-        val v = yourView(state())
-        assertEquals("你的島民證明", v.title)
-        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
-        assertEquals("選一張卡面", v.pick)
-        assertEquals("看全部", v.all)
-        assertEquals(listOf("glass-white", "black-bear"), v.row.map { it.code })
+    fun `選一張卡面, the title, every category, one button that can be pressed as it is`() {
+        val v = firstFaceView(card, state())
+        assertEquals("選一張卡面", v.title)
+        assertEquals("選這張卡面", v.button)
+        assertTrue("the card's own face is as good", v.enabled)
+        assertNull("the record is sent: no way back", v.back)
+        assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("the card's face is the one marked", "glass-white", v.marked)
-        assertEquals("下一步", v.next)
-        assertNull(v.unavailable)
-        assertNull(v.notChanged)
-        assertNull(v.failure)
+        assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
         assertNull("no link for a credit without one", v.creditUrl)
+        assertNull(v.stops)
+        assertNull(v.unavailable)
     }
 
     @Test
     fun `a face picked is named under the card and marked`() {
-        val v = yourView(state(picked = "black-bear"))
+        val v = firstFaceView(card, state(picked = "black-bear"))
         assertEquals("台灣黑熊　島民證明提供", v.credit)
         assertEquals("black-bear", v.marked)
         assertEquals("the credit with a link is the link (proof-page.md, 署名)", "島民證明提供", v.creditLinked)
@@ -81,47 +62,38 @@ class FacesViewTest {
 
     @Test
     fun `the face the server draws itself has no line of name and credit`() {
-        assertNull(yourView(state(face = null)).credit)
+        assertNull(firstFaceView(card, state(face = null)).credit)
     }
 
     @Test
-    fun `no list, no row and no 看全部, the sentence in their place, and 下一步 as ever`() {
-        val v = yourView(state(listed = false))
-        assertEquals("現在無法載入卡面的清單。", v.unavailable)
-        assertTrue(v.row.isEmpty())
-        assertNull(v.pick)
-        assertNull(v.all)
-        assertEquals("下一步", v.next)
+    fun `選一張卡面 without the list, or a face not chosen, still goes on`() {
+        val none = firstFaceView(card, state(listed = false))
+        assertEquals("現在無法載入卡面的清單。", none.unavailable)
+        assertTrue(none.categories.isEmpty())
+        assertTrue(none.enabled)
+        val not = "沒有換成你選的卡面，可以再選一次。"
+        assertEquals(not, firstFaceView(card, state(failed = Failed.NotChanged)).stops)
+        val v = firstFaceView(card, state(failed = Failed.Code("rate_limited", "5d0b7e3a9c2f4e61")))
+        assertEquals("$not\nrate_limited", v.stops)
+        assertEquals(card.say("stops.request_id", "request_id" to "5d0b7e3a9c2f4e61"), v.stopsRequest)
+        assertEquals("要換卡面，請再用自然人憑證簽署一次。", firstFaceView(card, state(failed = Failed.Expired, permit = false)).stops)
+        for (s in listOf(state(failed = Failed.NotChanged), state(failed = Failed.Expired, permit = false))) assertTrue(firstFaceView(card, s).enabled)
     }
 
     @Test
-    fun `the face named before a card proof not chosen, the sentence under the card`() {
-        val v = yourView(state(failed = Failed.NotChanged))
-        assertEquals("沒有換成你選的卡面，可以再選一次。", v.notChanged)
-        assertNull(v.failure)
+    fun `a permit expired on the page of faces, its sentence, and the update first`() {
+        val v = page(state(failed = Failed.Expired, permit = false))
+        assertEquals("要換卡面，請再用自然人憑證簽署一次。", v.stops)
+        assertEquals("更新島民證明後換上", v.button)
     }
 
     @Test
-    fun `a permit expired, its sentence above the button, and 下一步 goes on`() {
-        val v = yourView(state(failed = Failed.Expired, permit = false))
-        assertEquals("要換卡面，請再用自然人憑證簽署一次。", v.failure)
-        assertNull(v.notChanged)
-        val page = facesPageView(card, state(failed = Failed.Expired, permit = false), now, paused = false)
-        assertEquals("要換卡面，請再用自然人憑證簽署一次。", page.above)
-        assertTrue(page.aboveStops)
-        assertEquals("更新島民證明後換上", page.button)
-    }
-
-    @Test
-    fun `any other reason not changed, only its code in that place, and the button pressed again`() {
-        val v = yourView(state(failed = Failed.Code("rate_limited", "5d0b7e3a9c2f4e61")))
-        assertEquals("rate_limited", v.failure)
-        assertEquals(card.say("stops.request_id", "request_id" to "5d0b7e3a9c2f4e61"), v.failureRequest)
-        assertNull(yourView(state(failed = Failed.Code("network", null))).failureRequest)
-        val page = facesPageView(card, state(failed = Failed.Code("network", null)), now, paused = false)
-        assertEquals("network", page.above)
-        assertEquals("換成這一張", page.button)
-        assertFalse("the card is as it was: another face first", page.enabled)
+    fun `any other reason not changed, only its code, and the button pressed again`() {
+        val v = page(state(failed = Failed.Code("network", null)))
+        assertEquals("network", v.stops)
+        assertNull(v.stopsRequest)
+        assertEquals("換成這一張", v.button)
+        assertFalse("the card is as it was: another face first", v.enabled)
     }
 
     @Test
@@ -134,10 +106,11 @@ class FacesViewTest {
     @Test
     fun `with a permit, 上一步 and 換成這一張, which can be pressed once another face is previewed`() {
         val none = facesPageView(card, state(), now, paused = false)
+        assertNull("no title: the card says what it is", none.title)
         assertEquals("上一步", none.back)
         assertEquals("換成這一張", none.button)
         assertTrue(none.chooses)
-        assertNull(none.above)
+        assertNull(none.stops)
         assertFalse(none.enabled)
         assertTrue(facesPageView(card, state(picked = "black-bear"), now, paused = false).enabled)
         assertFalse("the card's own", facesPageView(card, state(picked = "glass-white"), now, paused = false).enabled)
@@ -156,7 +129,7 @@ class FacesViewTest {
     fun `without a permit, or with one whose time is over, 更新島民證明後換上 and nothing above it`() {
         for (v in listOf(facesPageView(card, state(picked = "black-bear", permit = false), now, paused = false), facesPageView(card, state(picked = "black-bear"), now + 1, paused = false))) {
             // What else the update changes is said on its screens (RouteTest), not here (#902).
-            assertNull(v.above)
+            assertNull(v.stops)
             assertEquals("上一步", v.back)
             assertEquals("更新島民證明後換上", v.button)
             assertFalse(v.chooses)
@@ -167,8 +140,7 @@ class FacesViewTest {
     @Test
     fun `at the day's limit, said before a card is read, with the server's number, and the button cannot be pressed`() {
         val v = facesPageView(card, state(picked = "black-bear", permit = false, limit = 3), now, paused = false)
-        assertEquals("這張島民證明今天已經簽署 3 次，明天才能換卡面。", v.above)
-        assertTrue(v.aboveStops)
+        assertEquals("這張島民證明今天已經簽署 3 次，明天才能換卡面。", v.stops)
         assertEquals("更新島民證明後換上", v.button)
         assertFalse(v.enabled)
     }
@@ -177,15 +149,14 @@ class FacesViewTest {
     fun `with a permit, the day's limit is nothing to the page, choosing makes no record`() {
         val v = facesPageView(card, state(picked = "black-bear", limit = 3), now, paused = false)
         assertEquals("換成這一張", v.button)
-        assertNull(v.above)
+        assertNull(v.stops)
         assertTrue(v.enabled)
     }
 
     @Test
     fun `card proofs stopped, without a permit, the sentence that says so and the button cannot be pressed`() {
         val v = facesPageView(card, state(picked = "black-bear", permit = false), now, paused = true)
-        assertEquals(card.say("before.paused"), v.above)
-        assertTrue(v.aboveStops)
+        assertEquals(card.say("before.paused"), v.stops)
         assertFalse(v.enabled)
     }
 
@@ -202,6 +173,18 @@ class FacesViewTest {
         val place = { p: CardPlace -> "is at ${p.x}, ${p.y}, ${p.width} by ${p.height}" }
         assertTrue(doc.contains("The card ${place(CardPlace.RECENT)} pixels, its corners rounded by ${CardPlace.RECENT.radius}, on white."))
         assertTrue(doc.contains("it ${place(CardPlace.STALE)}, its corners rounded by ${CardPlace.STALE.radius}, with a line of words under it."))
+    }
+
+    @Test
+    fun `where the card is on an image is told by the image`() {
+        val screens = File(File(System.getProperty("iamreal.copy")), "../screens")
+        val place = { name: String -> javax.imageio.ImageIO.read(File(screens, name)).let { CardPlace.of(it.width, it.height, it::getRGB) } }
+        assertEquals(CardPlace.RECENT, place("proof-og-image.png"))
+        assertEquals(CardPlace.STALE, place("proof-og-image-over.png"))
+        // A card as large as ever with that very colour at its bottom, and a white one.
+        val painted = { colour: Int -> CardPlace.of(1200, 630) { x, y -> if (x in 158 until 1042 && y in 36 until 594) colour else 0xFFFFFF } }
+        assertEquals(CardPlace.RECENT, painted(0x8A5A00))
+        assertEquals(CardPlace.RECENT, painted(0xFFFFFF))
     }
 
     @Test

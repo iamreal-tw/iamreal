@@ -45,6 +45,7 @@ struct IamrealApp: App {
             kept: kept))
         let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages, kept: kept)
         pages.startCardProof = { [weak model] in model?.perform(.start($0)) }
+        pages.showNewCard = { [weak model] in model?.perform(.newCard) }
         notifier.snoozed = { [weak model] in await model?.snoozeReminder() }
         notifier.opened = { [weak model, weak pages] in
             pages?.close()
@@ -126,7 +127,8 @@ extension CardProofModel {
             storePage: AppEnvironment.storePage,
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
             kept: kept,
-            faces: backend))
+            faces: backend,
+            keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     }
 
     /// The system's share sheet with `text`, over what the app shows.

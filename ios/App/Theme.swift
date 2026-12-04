@@ -15,6 +15,8 @@ enum Theme {
     static let text = RGB("--text", 0x1A1A1A)
     static let mute = RGB("--mute", 0x6B6B6B)
     static let line = RGB("--line", 0xE2E2E2)
+    /// The frame around what is signed or made public: told from a field's, which is in ink.
+    static let frame = RGB("--frame", 0xB9BFC4)
     static let soft = RGB("--soft", 0xF6F7F7)
     /// The buttons and links, and the cardholder's card where a picture draws it.
     static let you = RGB("--you", 0xBF2150)
@@ -34,6 +36,12 @@ enum Theme {
     static let sizeBody = Length("--size-body-phone", 16)
     static let sizeKicker = Length("--size-kicker-phone", 14)
     static let sizeSmall = Length("--size-small", 14)
+
+    /// What is signed or made public, in its frame, as on the island proof.
+    static let sizeSigned = Length("--size-signed", 15)
+    static let sizeSignedAccount = Length("--size-signed-account", 30)
+    static let weightSigned = Number("--weight-signed", 500)
+    static let leadingSigned = Number("--leading-signed", 1.55)
 
     static let weightHeading = Number("--weight-heading", 700)
     static let weightAccount = Number("--weight-account", 800)
@@ -98,7 +106,7 @@ enum Theme {
     }
 
     /// `size` at the phone's text size.
-    private static func scaled(_ size: Length) -> CGFloat {
+    static func scaled(_ size: Length) -> CGFloat {
         UIFontMetrics(forTextStyle: .body).scaledValue(for: size.value)
     }
 
