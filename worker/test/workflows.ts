@@ -588,7 +588,7 @@ const ANDROID_KEY_FILES: readonly string[] = [
   "android/gradle/wrapper/gradle-wrapper.properties",
 ];
 /**
- * The files whose hash is in the keys of the iOS job's caches: device-core's;
+ * The files whose hash is in the keys of the iOS jobs' caches: device-core's;
  * ios/build-core.sh, which holds the cargo commands; and
  * ios/Config/Shared.xcconfig, which names the lowest iOS, read by rustc and
  * by the C compiler (IPHONEOS_DEPLOYMENT_TARGET). The Xcode is in cache.yml.
@@ -628,7 +628,7 @@ const OLD_SOURCES_STEP: YamlMap = { name: "Give the sources of device-core/ an o
 const CACHE_WORKFLOW_PATH = `.github/workflows/${CACHE_WORKFLOW}`;
 const hashOf = (files: readonly string[]): string => `\${{ hashFiles(${[CACHE_WORKFLOW_PATH, ...files].map((f) => `'${f}'`).join(", ")}) }}`;
 /**
- * Every file a key hashes (android's list and the iOS job's hold
+ * Every file a key hashes (android's list and the iOS jobs' hold
  * device-core's), and the directories, written `<directory>/**`.
  * test/workflows.test.ts checks that each one is there: hashFiles skips a
  * path that matches nothing, so a misspelt one would quietly leave its file
@@ -681,7 +681,7 @@ export const ANDROID_CACHES = {
   gradleWrapper: { path: "~/.gradle/wrapper", key: cacheKey("android-gradle-wrapper", ANDROID_HASH) },
 } as const satisfies Record<string, Cache>;
 /**
- * The iOS job's caches (#838): cargo's registry, and all of target/, which
+ * The iOS jobs' caches (#838): cargo's registry, and all of target/, which
  * ios/build-core.sh alone fills: the simulator's library, the library of the
  * tests (target/test-issuers/), the iPhone's, and the build scripts and
  * procedural macros of the Mac.
@@ -770,7 +770,7 @@ export const ANDROID_JOB_STEPS: YamlMap = {
 
 /**
  * The steps that build device-core/ for the simulator and for an iPhone,
- * which the iOS job and the job of cache.yml that fills its caches share,
+ * which the iOS jobs and the job of cache.yml that fills their caches share,
  * written once, for the reason given at DEVICE_CORE_SETUP.
  */
 const IOS_CORE_SIMULATOR: readonly YamlMap[] = [
@@ -1348,7 +1348,7 @@ export const CACHE_GROUP = "cache";
  * The library c_link.rs links is built too, by the command that test runs:
  * `cargo test --no-run` does not build it.
  * cache-android: the whole `gradlew build` of the android job, tests and
- * lint included. cache-ios: the two builds of device-core/ of the iOS job,
+ * lint included. cache-ios: the two builds of device-core/ of the iOS jobs,
  * on the same runner with the same Xcode (#838). A job's id is no id of checks.yml's jobs (REQUIRED_CHECKS,
  * below, on why names are unique across workflows).
  */
@@ -1868,7 +1868,7 @@ export function requiredCheckProblems(name: string, job: YamlMap): string[] {
  * checks-circuits.yml do not run in the merge queue (#180).
  *
  * `screens`: which screens the workflow keeps: its job ends with their upload
- * (the iOS job, written out, has it elsewhere), it has one more job, which
+ * (the iOS jobs, written out, have it elsewhere), it has one more job, which
  * comments on the pull request (`screensComment`), and it runs on main too,
  * where no run is cancelled.
  */

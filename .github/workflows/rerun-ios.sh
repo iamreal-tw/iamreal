@@ -11,7 +11,8 @@
 # 1. the run is of checks-ios.yml, for a pull request, at its first attempt,
 #    and ended as a failure. One that a newer push replaced, or that somebody
 #    cancelled, ends as cancelled;
-# 2. of its jobs on a macOS machine, which are all but ios and comment-ios, at
+# 2. ios-tests and ios-builds are among its jobs, and of its jobs on a macOS
+#    machine, which are all but ios and comment-ios, at
 #    least one was cancelled without having been on a runner (runner_id 0),
 #    and each of the others passed or was cancelled like it. One that failed,
 #    or was cancelled on a runner, is a result, and nothing is run again: a
@@ -73,8 +74,8 @@ first=$(printf '%s' "$run" | jq --raw-output 'if .id == null then error("no run"
 
 # 2. Its jobs.
 jobs=$(read_api "$actions/runs/$id/attempts/1/jobs?per_page=100") || stop "could not read the jobs of run $id from GitHub"
-untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | map(select(.name != "ios" and .name != "comment-ios") | if .conclusion == "cancelled" and (.runner_id // 0) == 0 then "untaken" else .conclusion end) | any(.[]; . == "untaken") and all(.[]; . == "untaken" or . == "success")') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
-[ "$untaken" = true ] || leave "a job of run $id failed or was cancelled on a runner, or a runner took every one"
+untaken=$(printf '%s' "$jobs" | jq --raw-output '(.jobs // error("no jobs")) | (["ios-tests", "ios-builds"] - map(.name) == []) and (map(select(.name != "ios" and .name != "comment-ios") | if .conclusion == "cancelled" and (.runner_id // 0) == 0 then "untaken" else .conclusion end) | any(.[]; . == "untaken") and all(.[]; . == "untaken" or . == "success"))') || stop "GitHub's answer for the jobs of run $id is not a list of jobs"
+[ "$untaken" = true ] || leave "a job of run $id failed, was cancelled on a runner or is missing, or a runner took every one"
 
 # 3. No newer run in the same concurrency group.
 runs=$(read_api "$actions/workflows/checks-ios.yml/runs?event=pull_request&per_page=100") || stop "could not read the runs of checks-ios.yml from GitHub"

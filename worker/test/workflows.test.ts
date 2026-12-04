@@ -47,6 +47,8 @@ import {
   INSTALL_PNPM,
   IOS_CACHES,
   IOS_DEVELOPER_DIR,
+  IOS_JOB,
+  IOS_JOBS,
   IOS_PATHS,
   OLD_SOURCES,
   PR_DESCRIPTION_RUN,
@@ -1050,6 +1052,13 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
     assert.ok(hashed.length > 1, cache.key);
     for (const f of hashed) assert.ok(CACHE_KEY_FILES.includes(f), `${f}, in the key of ${cache.path}, is not in CACHE_KEY_FILES`);
   }
+});
+
+test("the iOS check passes only when the tests and the builds both did: its command, run for every result a job can have (#1034)", () => {
+  const { run } = (IOS_JOBS[IOS_JOB]!.steps as Record<string, string>[])[0]!;
+  const results = ["success", "failure", "cancelled", "skipped", ""];
+  const passed = results.flatMap((tests) => results.map((builds) => ({ tests, builds }))).filter(({ tests, builds }) => spawnSync("bash", ["-e", "-c", run!], { env: { PATH: process.env.PATH ?? "", TESTS: tests, BUILDS: builds } }).status === 0);
+  assert.deepEqual(passed, [{ tests: "success", builds: "success" }]);
 });
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {

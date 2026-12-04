@@ -122,6 +122,11 @@ test("rerun-ios.sh: the jobs it does not look at are the ones on no macOS machin
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["ios"]);
 });
 
+test("rerun-ios.sh: the jobs it wants to see are the ones on a macOS machine", () => {
+  const named = /\(\[("[^\]]+")\] - map\(\.name\)/.exec(readFileSync(SCRIPT, "utf8"));
+  assert.deepEqual(named?.[1]!.split(", ").map((n) => JSON.parse(n) as string), Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] === IOS_RUNNER).map(([name]) => name));
+});
+
 test("rerun-ios.sh: any other run is left as it is", (t) => {
   for (const [what, given] of Object.entries<Parameters<typeof rerun>[1]>({
     "already run again": { run: { run_attempt: 2 } },
@@ -138,6 +143,8 @@ test("rerun-ios.sh: any other run is left as it is", (t) => {
     "the tests were cancelled on a runner, and no runner took the builds": { jobs: [on(JOB, "cancelled"), BUILDS, CHECK, SKIPPED] },
     "the tests have no result, and no runner took the builds": { jobs: [on(JOB, null), BUILDS, CHECK, SKIPPED] },
     "the tests were skipped, and no runner took the builds": { jobs: [{ ...JOB, conclusion: "skipped" }, BUILDS, CHECK, SKIPPED] },
+    "no runner took the builds, and the tests are not there": { jobs: [BUILDS, CHECK, SKIPPED] },
+    "no runner took the tests, and the builds are not there, only a job with a longer name": { jobs: [JOB, { ...BUILDS, name: "ios-builds-2" }, CHECK, SKIPPED] },
     "no job": { jobs: [] },
     "every job skipped": { jobs: [SKIPPED] },
     "both passed and no runner took the check of the two": { jobs: [on(JOB, "success"), on(BUILDS, "success"), { ...JOB, name: "ios" }, SKIPPED] },
