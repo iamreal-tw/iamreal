@@ -66,6 +66,8 @@ final class CardProofTests: XCTestCase {
 
     /// The server does not take the next faces chosen.
     private var choosingFails = false
+    /// Nor does it say what the card is now.
+    private var pagesFail = false
 
     private func items(on screen: Screen) -> [Item] {
         for case .items(let items) in screen.blocks { return items }
@@ -1158,15 +1160,40 @@ final class CardProofTests: XCTestCase {
         XCTAssertNotEqual(its, old)
         sent(1, keeps: its)
         try await until("the card's image") { model.screen.faces?.image != nil }
-        // With the face it has: nothing is sent.
+        // Another face, and the server says neither that it took it nor which the card has: the screen stays.
+        try await until("the faces") { model.screen.faces?.tiles.isEmpty == false }
+        try await press("第二類", in: model)
+        try await press("測試卡面乙", in: model)
+        try await until("the preview") { model.screen.faces?.loading == false }
         let chosen = facesAsked.filter { $0.hasPrefix("card-face") }.count
+        (choosingFails, pagesFail) = (true, true)
+        values["0123456789abcdef"] = "3f9c2a7e5b1d4c80"
+        values["busy"] = "`X`"
+        model.perform(.useFirstFace)
+        try await until("the face not chosen") { model.screen.buttons.first?.enabled == true && model.screen.texts.contains("沒有換成你選的卡面，可以再選一次。") }
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, chosen + 1)
+        at(.yours, (5, 6))
+        // On with the face it has: nothing is sent.
         try await press("選這張卡面", in: model)
         try await until("the link") { model.screen.step == .hang }
+        values["0123456789abcdef"] = nil
+        values["busy"] = nil
         at(.hang, (6, 6))
-        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, chosen)
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, chosen + 1)
         XCTAssertTrue(model.screen.texts.contains("如果個人檔案上有舊的連結，請換成這一個。"), "\(model.screen.texts)")
         await Snapshot.save(model, as: "new-card-hang")
+        // The card with the face it had is there to be put down; it may have the other by now, so it is not.
+        let had = try XCTUnwrap(keptStore.proof?.imageNow)
+        await CardPicture.decode(had)
+        XCTAssertTrue(CardPicture.isDecoded(had))
+        (choosingFails, pagesFail) = (false, false)
+        let pages = pagesAsked.filter { $0 == "card-page" }.count
         try await finish(model)
+        guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(home.finished?.title, "你的島民證明完成了")
+        XCTAssertEqual(home.finished?.cardLands, false)
+        XCTAssertFalse(home.lands)
+        try await until("the server asked which face the card has") { pagesAsked.filter { $0 == "card-page" }.count > pages }
         XCTAssertEqual(keptStore.proof?.account, "carol.tw")
 
         // Another card that has an island proof, of the same account too: the accounts as that card has them, and nothing sent.
@@ -1489,6 +1516,69 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(asked.submitted, [])
     }
 
+    /// The island proof of the card of these tests as the phone keeps it, of @alice: the short ID is the one the confirmation says.
+    private func keepsTheCardsProof() async throws {
+        let model = makeModel()
+        // Whatever the tests before left on this day: the limit of a day would come before the confirmation.
+        asked.cardStateAnswer = cardHas(nil)
+        try await toConfirmation(model)
+        let shortID = try shortID(on: model.screen)
+        try await press("取消", in: model)
+        keptStore = MemoryKeptProofStore(KeptProof(shortID: shortID, platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06"))
+    }
+
+    /// An update whose screen said a date, and the card held to the phone after midnight: the confirmation, with the new date, and
+    /// nothing is sent before its button. The app left there: given up, as an update is, and the home screen says so (#1014).
+    func testAnUpdateSignedAfterMidnightIsConfirmedWithTheNewDate() async throws {
+        let (day, taiwan) = (24.0 * 3600, 8.0 * 3600)
+        let lastDay = backend.start.addingTimeInterval(2 * day).timeIntervalSince1970 + taiwan
+        let midnight = Date(timeIntervalSince1970: (lastDay / day).rounded(.down) * day - taiwan)
+        now = midnight.addingTimeInterval(-600)
+        try await backend.setClock(now)
+        try await keepsTheCardsProof()
+        for leaves in [false, true] {
+            now = midnight.addingTimeInterval(-60)
+            try await backend.setClock(now)
+            let before = CardProofFlow.dateInTaiwan(now)
+            let model = makeModel(keeping: true)
+            while let work = model.work { await work.value }
+            asked.cardStateAnswer = cardHas("alice")
+            try await start(.update, in: model)
+            XCTAssertTrue(model.screen.texts.contains("\(before)（今天）"), "\(model.screen.texts)")
+            pass(2 * 60)
+            try await backend.setClock(now)
+            let after = CardProofFlow.dateInTaiwan(now)
+            XCTAssertNotEqual(after, before)
+            let taps = card.taps
+            try await signs(model)
+            XCTAssertEqual(model.screen.step, .confirm, "\(model.screen.texts)")
+            XCTAssertEqual(card.taps, taps + 1)
+            XCTAssertEqual(printed(on: model.screen)?.account, "@alice")
+            XCTAssertTrue(model.screen.texts.contains { $0.hasPrefix(after) }, "\(model.screen.texts)")
+            XCTAssertFalse(model.screen.texts.contains { $0.contains(before) }, "\(model.screen.texts)")
+            XCTAssertEqual(model.screen.buttons.last?.label, "公開島民證明")
+            XCTAssertTrue(model.holdsSignatures)
+            XCTAssertFalse(model.holdsPIN)
+            // It waits for its button.
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            XCTAssertEqual(model.screen.step, .confirm)
+            XCTAssertEqual(asked.submitted, [])
+            if leaves {
+                model.seen(.gone)
+                XCTAssertEqual(model.screen.step, .home)
+                model.seen(.front)
+                XCTAssertEqual(model.screen.warnings.map(\.text), ["你離開了 app，這次沒有完成，也沒有公開任何東西。"])
+            } else {
+                try await press("取消", in: model)
+                XCTAssertEqual(model.screen.warnings, [])
+            }
+            XCTAssertEqual(model.screen.step, .home)
+            XCTAssertFalse(model.holdsSignatures)
+            XCTAssertEqual(asked.submitted, [])
+            XCTAssertEqual(keptStore.proof?.lastCardProof, "2026-11-06")
+        }
+    }
+
     // The PIN ---------------------------------------------------------------------
 
     /// 取消 of the confirmation: the signatures are dropped, and no record is sent.
@@ -1574,6 +1664,24 @@ final class CardProofTests: XCTestCase {
         XCTAssertTrue(model.screen.texts.contains { $0.contains("alice.e") }, "\(model.screen.texts)")
         XCTAssertEqual(asked.submitted, [])
         try await press("取消", in: model)
+
+        // An update, whose screen said @alice alone: not made public by itself, though the card's account on Threads is that one.
+        try await keepsTheCardsProof()
+        let updating = makeModel(keeping: true)
+        while let work = updating.work { await work.value }
+        asked.configAnswer = { _ in offered }
+        asked.cardStateAnswer = answer
+        try await start(.update, in: updating)
+        XCTAssertEqual(printed(on: updating.screen)?.account, "@alice")
+        updating.pinText = backend.pin
+        updating.perform(.toRead)
+        while let work = updating.work { await work.value }
+        XCTAssertEqual(updating.screen.step, .accounts, "\(updating.screen.texts)")
+        XCTAssertTrue(updating.screen.texts.contains { $0.contains("alice.e") }, "\(updating.screen.texts)")
+        XCTAssertEqual(asked.submitted, [])
+        try await press("取消", in: updating)
+        XCTAssertEqual(asked.submitted, [])
+        XCTAssertEqual(keptStore.proof?.lastCardProof, "2026-11-06")
     }
 
     /// 取得 with the account the card has: the confirmation, which says it is an update; no other tap.
@@ -2902,6 +3010,7 @@ final class CardProofTests: XCTestCase {
                     self.pagesAsked.append($0)
                     self.askings.last?.asked($0)
                 }, hold: hold),
+                fails: { [unowned self] in self.pagesFail },
                 imageAnswered: { [unowned self] in self.askings.last?.imageAnswered($0) })) : nil
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: flow,
@@ -3477,12 +3586,14 @@ private struct RecordingFaces: FaceBackend {
 private struct RecordingPages: CardPageBackend {
     let backend: HTTPBackend
     let recorder: Recorder
+    let fails: @MainActor () -> Bool
     /// Told the card's image as it goes to the app.
     let imageAnswered: @MainActor (Data) -> Void
 
     func cardPage(shortID: String) async throws -> Data {
         try await recorder.answer("card-page") {
             try await Answers.wait(300)
+            if await fails() { throw BackendFailure(code: "network", requestID: nil) }
             return try await backend.cardPage(shortID: shortID)
         }
     }

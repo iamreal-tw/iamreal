@@ -491,8 +491,8 @@ final class FacesTests: XCTestCase {
 
     static let permit = KeptProof.Permit(text: "2.138.1795327200.1803139200.6a6a", expires: 1_803_139_200)
 
-    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend(), store: MemoryKeptProofStore? = nil, clock: Clock? = nil) -> CardProofModel {
-        let kept = KeptProofs(
+    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend(), store: MemoryKeptProofStore? = nil, clock: Clock? = nil, kept: KeptProofs? = nil) -> CardProofModel {
+        let kept = kept ?? KeptProofs(
             store: store ?? MemoryKeptProofStore(KeptProof(
                 shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
                 face: Self.bear, cardImageVersion: "0123456789ab", cardImage: Data([7]), cardImageOf: "0123456789ab")),
@@ -684,6 +684,26 @@ final class FacesTests: XCTestCase {
         guard case .kept(let home) = model(Faces(), Pages(proofsToday: 1), store: store, clock: Clock()).screen.home else { return XCTFail("the kept card") }
         XCTAssertNil(home.image)
         XCTAssertFalse(home.lands)
+    }
+
+    /// The island proof forgotten in the settings, or gone from the server: its picture is not left in memory either (design/copy/privacy/).
+    func testNoPictureOfAForgottenProofIsKept() async throws {
+        for forgets in [true, false] {
+            let pages = Pages(proofsToday: 1)
+            pages.gone = true
+            let store = keptWithPermit()
+            store.proof?.cardImage = ScreensTests.onlyCard
+            let kept = KeptProofs(store: store, backend: pages)
+            let model = model(Faces(), pages, clock: Clock(), kept: kept)
+            // As the home screen draws it.
+            XCTAssertNotNil(CardPicture.of(ScreensTests.onlyCard))
+            XCTAssertTrue(CardPicture.isDecoded(ScreensTests.onlyCard))
+            if forgets { kept.forget() } else { await model.refreshKept() }
+            XCTAssertNil(store.proof)
+            XCTAssertFalse(CardPicture.isDecoded(ScreensTests.onlyCard), "forgotten: \(forgets)")
+            guard case .kept = model.screen.home else { continue }
+            XCTFail("the kept card")
+        }
     }
 
     /// The record was replaced from another phone, or the site signs no more: the permit is deleted and the page
