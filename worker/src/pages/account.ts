@@ -48,7 +48,7 @@ ${heading}
 <section class="claim">
 ${heading}
 <p class="count">現在有 ${cards.length} 張島民證明寫著這個帳號。</p>
-<p class="small">任何持卡人都可以替任何帳號取得島民證明，張數不代表支持或連署。</p>
+<p class="small">本網站無法阻止有人填上別人的帳號，張數不代表支持或連署。</p>
 </section>
 <section class="owner">
 <h2 class="ask">個人檔案上有哪一張的連結，才代表 @${username} 承認那一張。</h2>
