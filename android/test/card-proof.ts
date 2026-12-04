@@ -874,6 +874,8 @@ async function accountToPin(account = "alice"): Promise<void> {
   emulator.type(account);
   hideKeyboard();
   press(say("common.next"));
+  // The app asks this process whether NFC is on (FakeCard.nfcOn), which cannot answer while it reads the screen.
+  await sleep(1_000);
   await waitText(PIN_STEP, "the PIN's step");
 }
 
