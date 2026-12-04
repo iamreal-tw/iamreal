@@ -149,10 +149,13 @@ struct Screens {
 
     /// `stop`: why the step stopped, for 回報問題 under its sentence where it is one to report.
     func pin(name: String, state: PINState, stop: Flow.Stop? = nil) -> Screen {
+        // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another.
+        let open: Bool
+        if case .waiting = state { open = true } else { open = false }
         var blocks: [Block] = [
             .title(copy("pin.title")),
             .cardName(label: copy("pin.card_read"), name: name, note: copy("pin.name_note")),
-            .pinField(label: copy("pin.label")),
+            .pinField(label: copy("pin.label"), open: open),
         ]
         var buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .confirmCard)]
         switch state {
@@ -166,7 +169,8 @@ struct Screens {
             buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
         case .tapAgain(let message):
             blocks.append(.message(message))
-            buttons = [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
+            // 上一步 for another PIN: the field is shut (card-proof.md, step 3, app).
+            buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_again"), action: .confirmCard)]
         case .retry(let why):
             // Asked again, the card not tapped again; 上一步 reads the card again (card-proof.md, step 3).
             blocks += why.map(Block.message)

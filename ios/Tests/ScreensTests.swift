@@ -686,6 +686,20 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
     }
 
+    /// Whether a PIN can be typed on `screen`.
+    private func pinOpen(_ screen: Screen) -> Bool {
+        screen.blocks.contains { if case .pinField(_, true) = $0 { return true } else { return false } }
+    }
+
+    /// The field is shut while the PIN typed is kept or goes to the card (card-proof.md, step 3, app: 欄位不能改), and once the
+    /// card proof ended there: one typed then would take the place of a PIN the card may have accepted.
+    func testThePINsFieldIsOpenOnlyWhileAPINIsAskedFor() {
+        for state in [Screens.PINState.waiting(nil), .waiting("x")] { XCTAssertTrue(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)") }
+        for state in [Screens.PINState.tapping, .signed, .tapAgain("x"), .retry(["x"]), .stopped(["x"])] {
+            XCTAssertFalse(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)")
+        }
+    }
+
     /// What a tap that ended says, by which of the three it was (card-proof.md, steps 2, 3 and 5, "app"; #133).
     func testWhatATapThatEndedSaysByWhichTapItWas() {
         let left = Flow.Stop.card(.dropped(.notSent))
@@ -702,7 +716,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，沒有公開任何東西。"])
         // Step 3 with the PIN kept: the same tap again. Step 5: the same tap again, or out.
         let kept = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)[0]))
-        XCTAssertEqual(kept.buttons, [Button(label: "再感應一次", action: .confirmCard)])
+        XCTAssertEqual(kept.buttons, [Button(label: "上一步", action: .back), Button(label: "再感應一次", action: .confirmCard)])
         let maybe = screens.pin(name: "王小明", state: .waiting(screens.message(.card(.dropped(.sent)), tap: 2).first))
         XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "感應卡片"])
         for stop in [left, .card(.cancelled), .card(.noTap), .card(.otherCard)] {
