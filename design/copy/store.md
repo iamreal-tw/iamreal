@@ -107,7 +107,7 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 ## 4. 給審查人員的說明
 
-Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,162 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
+Google Play 的 App access 按「+ Add new instructions」，貼在「Any other instructions」那一欄（[Prepare your app for review](https://support.google.com/googleplay/android-developer/answer/9859455)）。沒有帳號，所以沒有使用者名稱和密碼。Google 的說明頁沒有寫這一欄的字數上限，Play Console 上是 500 字元（[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填的時候發現）。下面「Google Play」那一段 4,234 個字元貼不下，那一欄貼「Play 的摘要」那一段。不提供示範模式（會是一條不讀卡的路）。Android 的實機過卡影片在封閉測試送審前就附（#585，改掉 #154「被退回才補影片」的結論），連結只放在「Play 的摘要」。之後 Apple 的審查備註也寫在這一段。
 
 ### Google Play
 
@@ -126,7 +126,7 @@ Without a card, you can see:
 
 With a card, the first time has six steps:
 1. 你的 Threads 帳號 (Your Threads account): the cardholder enters a Threads username.
-2. 輸入 PIN 碼 (Enter PIN): the PIN of the card. It stays in the phone's memory until it is given to the card.
+2. 輸入 PIN 碼 (Enter PIN): the PIN of the card. It stays in the phone's memory until the card no longer needs it, and is cleared at once when the app is left or the phone is locked.
 3. 感應卡片 (Tap card): the cardholder holds the card to the phone once. The app reads the certificate over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity. Only then does it give the PIN to the card, which signs twice. The app then checks that the card is not on the Ministry's revocation list (it downloads the list), and asks the server which Threads account this card has declared.
 4. 確認 (Confirm): the screen lists what will be published. On confirming, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
 5. 你的島民證明 (Your island proof): the picture of the card, and other designs to choose from.
