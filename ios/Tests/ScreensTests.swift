@@ -744,23 +744,19 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
     }
 
-    /// The account the card has, got again after the phone forgot it, or an update past midnight: the same, and the date is the one
-    /// thing that changes.
+    /// The account the card has, got again after the phone forgot it, or an update past midnight: the same as of a first one. Only
+    /// the signing of an update says that the date is today's.
     func testConfirmingTheAccountTheCardHas() {
-        let screen = screens.confirm(card(), consequence("refresh", "alice"))
-        XCTAssertEqual(screen.blocks, [
-            .title(copy("app_sign.confirm_title")),
-            .text(copy("app_sign.confirm_intro")),
-            .signed(sentence, account: "@alice", facts(today: true)),
-            points(),
-        ])
-        XCTAssertEqual(screen.buttons, confirmButtons(copy("app_sign.button_publish_proof")))
-        document.check(screen)
-        // Withdrawn before and the same account again: as the first time.
+        let first = screens.confirm(newCard, declaration().0)
+        let same = screens.confirm(card(), consequence("refresh", "alice"))
+        XCTAssertEqual(same.blocks, first.blocks)
+        XCTAssertEqual(same.buttons, first.buttons)
+        XCTAssertEqual(same.agree, first.agree)
+        // Withdrawn before, and the same account again.
         let again = Flow.ConsequenceRow(platform: "threads", known: true, kind: "refresh", username: "alice", current: nil, previous: nil, switchesLeft: nil)
         let back = screens.confirm(card(), Flow.Consequence(accounts: [Flow.Account(platform: "threads", username: "alice")], rows: [again], today: "2026-11-16"))
-        XCTAssertEqual(back.blocks, screens.confirm(newCard, declaration().0).blocks)
-        XCTAssertEqual(back.buttons, screen.buttons)
+        XCTAssertEqual(back.blocks, first.blocks)
+        XCTAssertEqual(back.buttons, first.buttons)
     }
 
     /// Another account: the new one in the frame, and the first point what anyone can tell afterwards with what it uses up.
@@ -1211,6 +1207,27 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
     }
 
+    /// An update signed by another card that has had an island proof: its accounts, as any card's, and first of all that it is another
+    /// card and nothing was made public; whatever it declares, the same account too.
+    func testTheAccountsOfAnotherCardThanTheOneKeptSayThatFirst() {
+        var another: Screens = screens
+        another.byAnotherCard = true
+        let said = Block.text(copy("app_new_card.another_accounts"))
+        for (what, status) in [("the same account", card()), ("withdrawn before", newCard)] {
+            let typed = ["threads": "alice"]
+            let screen = another.accounts(status, typed: typed, errors: [:], message: nil)
+            let without = screens.accounts(status, typed: typed, errors: [:], message: nil)
+            guard case .title? = screen.blocks.first else { return XCTFail("\(what): \(screen.blocks)") }
+            XCTAssertEqual(screen.blocks[1], said, what)
+            XCTAssertFalse(without.blocks.contains(said), what)
+            // Nothing else differs.
+            var rest = screen
+            rest.blocks.remove(at: 1)
+            XCTAssertEqual(rest, without, what)
+            document.check(screen)
+        }
+    }
+
     /// An expired certificate names the settings' row for a new card where they have it: with an island proof kept, and not in the
     /// card proof that came from there.
     func testAnExpiredCertificateNamesTheSettingsWhereTheyHaveTheRow() throws {
@@ -1220,11 +1237,18 @@ final class ScreensTests: XCTestCase {
         var kept: Screens = screens
         kept.newCardInSettings = true
         XCTAssertEqual(kept.message(expired, tap: 1), [says, copy("app_new_card.expired")])
-        // The settings, which the sentence names, are on the home screen: the way there.
-        let screen = kept.read(.over(expired, reached: 1), list: .publishes)
-        XCTAssertEqual(try list(of: screen)[1].why, [says, copy("app_new_card.expired")])
-        XCTAssertEqual(screen.cancel?.action, .restart)
-        document.check(screen)
+        // A PIN typed again would not help: another card, or the home screen, where the settings are. Whether or not they have the row.
+        for (screens, why) in [(screens!, [says]), (kept, [says, copy("app_new_card.expired")])] {
+            for tap in [Screens.TapList.signs, .all, .publishes] {
+                let screen = screens.read(.over(expired, reached: 1), list: tap)
+                XCTAssertEqual(try list(of: screen)[1].why, why)
+                XCTAssertEqual(screen.buttons, [Button(label: copy("app_sign.change_card"), action: .pinAgain)])
+                XCTAssertEqual(screen.cancel, Button(label: copy("common.cancel"), action: .restart))
+                document.check(screen)
+            }
+        }
+        // At the first step of a first island proof, which has no PIN, it is the tap again as of any card that does not pass.
+        XCTAssertEqual(try list(of: kept.card(.halted(expired, reached: 1), demoPlaying: false, demoPlayed: false))[1].why, [says, copy("app_new_card.expired")])
         // No other certificate's stop.
         XCTAssertEqual(kept.message(.certificate(problem: "not_citizen_primary", date: nil), tap: 1), screens.message(.certificate(problem: "not_citizen_primary", date: nil), tap: 1))
         XCTAssertFalse(kept.read(.over(.revocation(problem: "revoked", days: nil), reached: 2)).texts.contains(copy("app_new_card.expired")))
