@@ -469,6 +469,8 @@ final class CardProofFlow {
 
     /// 取得: the card was read at a tap without a PIN, and passed every check that needs no signature. A PIN goes to it alone.
     private(set) var cardRead = false
+    /// The challenge in hand when that card's CRL was asked for; nil when there was none.
+    private var checkedAfter: String?
     /// The record is with the server, or on its way there: it cannot be called back.
     private(set) var handedOver = false
     /// The date of the challenge the card signed, which is the record's: YYYY-MM-DD.
@@ -553,6 +555,7 @@ final class CardProofFlow {
             }
             self.attempt?.step("checked")
             self.cardRead = true
+            self.checkedAfter = self.held?.challenge
             return self.maskedName
         }
     }
@@ -712,8 +715,9 @@ final class CardProofFlow {
         // No request carries the scoped ID before these pass.
         do {
             guard let session else { throw Stop.state }
-            // 取得: these passed before the PIN was typed.
-            if !cardRead {
+            // 取得: these passed before the PIN was typed. The CRL's index is asked for after the challenge the card signs
+            // (spec/revocation-tree.md): one asked for since is later than the index of that tap, which the server may take no more.
+            if !cardRead || checkedAfter != challenge {
                 try await checkRevocation(session, issuer: issuer)
                 try await buildTree(session, issuer: issuer)
                 attempt?.step("checked")

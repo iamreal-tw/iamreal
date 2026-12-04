@@ -224,6 +224,7 @@ final class CardProofModel: ObservableObject {
                 deps.reminders.forgetCertificate()
                 // Nor is a picture of it left on the page of faces opened from the home screen.
                 if self?.finished == nil { self?.pictures.forgetPreviews() }
+                CardPicture.forget()
             }
             self?.redraw()
         }
@@ -747,7 +748,8 @@ final class CardProofModel: ObservableObject {
     /// the PIN's screen; there the field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
     private func dropPINOnLeaving() {
         // An update has no confirmation: left before its record was handed over, it is not sent.
-        if signsDirectly, let flow, flow.signed, !flow.handedOver, status == nil || route?.direct == true { return giveUpLeft() }
+        // `direct` by itself: the proof made, the flow has dropped the signatures, and the record is not handed over yet.
+        if signsDirectly, let flow, !flow.handedOver, route?.direct == true || (flow.signed && (status == nil || screen.step == .confirm)) { return giveUpLeft() }
         guard holdsPIN else { return }
         flow?.forgetPIN()
         pin?.clear()
@@ -765,9 +767,7 @@ final class CardProofModel: ObservableObject {
 
     /// The app was left before an update was sent: it is over, and the home screen says so.
     private func giveUpLeft() {
-        workNumber += 1
-        work?.cancel()
-        work = nil
+        dropWork()
         ended = screens.leftNote()
         goHome()
     }
@@ -869,7 +869,7 @@ final class CardProofModel: ObservableObject {
     private func afterSending(_ finished: (done: CardProofFlow.Done, single: String?)) -> Screen {
         switch after {
         case .going: return screen
-        case .recorded: return screens.recorded(finished.done, single: finished.single) ?? screen
+        case .recorded: return screens.recorded(finished.done, single: finished.single, goingOn: goingOn) ?? screen
         case .yours: return screens.firstFace(faceState())
         case .hang:
             return screens.hang(finished.done, single: finished.single, newCard: route?.intent == .newCard, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed, goingOn: goingOn)
@@ -920,6 +920,13 @@ final class CardProofModel: ObservableObject {
             // The five minutes may have ended meanwhile.
             if !self.endIfHeldTooLong() { self.watchHeld() }
         }
+    }
+
+    /// What is going on does not go on: `run` and what it does look at the number.
+    private func dropWork() {
+        workNumber += 1
+        work?.cancel()
+        work = nil
     }
 
     /// Drops the flow and every PIN in memory: the card signs nothing more in this card proof.
@@ -1080,12 +1087,14 @@ final class CardProofModel: ObservableObject {
     private func pinAgain() async {
         dropPIN()
         askConfigAgain()
-        let from = screen.step
+        let (from, number) = (screen.step, workNumber)
         screen.buttons = screen.buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
         let flow: CardProofFlow
         do {
             flow = try await connect()
         } catch {
+            // 取消 was pressed meanwhile.
+            guard number == workNumber else { return }
             // This version can no longer do a card proof: in the place of the home screen.
             guard let stop = error as? CardProofFlow.Stop else { return goHome() }
             switch from {
@@ -1095,6 +1104,7 @@ final class CardProofModel: ObservableObject {
             }
             return
         }
+        guard number == workNumber else { return flow.cancel() }
         let account = typed[Platform.threads.id] ?? ""
         reset()
         take(flow)
@@ -1244,8 +1254,6 @@ final class CardProofModel: ObservableObject {
             // In the place of the home screen from now on.
             return goHome()
         }
-        // The day the screen said has passed: it says the new one, the PIN typed again.
-        if let published, published.date != CardProofFlow.dateInTaiwan(deps.flow.clock()) { return toPIN() }
         cardCame = false
         reached = 0
         screen = read(.running(reached: 0))
@@ -1412,6 +1420,8 @@ final class CardProofModel: ObservableObject {
         guard let consequence = signed.consequence, signed.sameList, !status.dailyLimit,
               route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true
         else {
+            // Nothing the screen said is to be sent any more: another list is chosen, and confirmed.
+            published = nil
             route?.accounts = status.dailyLimit ? .limit : Self.declares(status) ? .declared : .fill
             screen = accounts(status)
             return
@@ -1423,6 +1433,7 @@ final class CardProofModel: ObservableObject {
         guard signsDirectly else { return toConfirmation() }
         guard asPublished(status, consequence) else {
             // Another island proof than the one the screen said, though its account is the same: what the card has, nothing sent.
+            published = nil
             route?.accounts = .declared
             screen = accounts(status)
             return
@@ -1964,6 +1975,11 @@ final class CardProofModel: ObservableObject {
             after = .hang
             return redraw()
         }
+        // 下一步 of what was recorded otherwise says that it waits, as 完成 does.
+        if after == .recorded {
+            goingOn = true
+            redraw()
+        }
         await cardImageHere()
         guard finished?.done.shortID == done.shortID else { return }
         let unsure = choosing?.settled == false
@@ -1988,7 +2004,14 @@ final class CardProofModel: ObservableObject {
 
     /// 完成: the home screen, once the card it puts down is here. After 放到 Threads 個人檔案 the button says that it waits.
     private func finish() {
-        guard after == .hang, let done = finished?.done, !cardIsHere else { return goHome() }
+        // 取消 while something waits for the server: what it comes to changes the screen no more.
+        if finished == nil { dropWork() }
+        let unsure = choosing?.settled == false
+        guard after == .hang, let done = finished?.done, !unsure, !cardIsHere else {
+            goHome()
+            if unsure { Task { await refreshKept() } }
+            return
+        }
         guard !goingOn else { return }
         goingOn = true
         redraw()
@@ -2008,13 +2031,14 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// The card as it is now is here to be put down: its image downloaded and decoded.
-    private var cardIsHere: Bool { deps.kept?.proof?.imageNow.map(CardPicture.isDecoded) ?? false }
+    /// The card as it is now is here to be put down: its image downloaded and decoded. Not while the server has not said which face it has
+    /// since a choosing failed: the one kept may be the one before.
+    private var cardIsHere: Bool { choosing?.settled != false && deps.kept?.proof?.imageNow.map(CardPicture.isDecoded) ?? false }
 
     /// Waits for the card to be there (`cardIsHere`), no longer than there is an answer to wait for, and `cardImageSeconds` at most.
     /// Without it the home screen puts no card down, and has the image when it comes.
     private func cardImageHere() async {
-        guard let kept = deps.kept else { return }
+        guard let kept = deps.kept, choosing?.settled != false else { return }
         let until = DispatchTime.now().uptimeNanoseconds + UInt64(Self.cardImageSeconds * 1_000_000_000)
         while kept.proof?.imageNow == nil, askingForCard > 0, DispatchTime.now().uptimeNanoseconds < until {
             try? await Task.sleep(nanoseconds: 20_000_000)

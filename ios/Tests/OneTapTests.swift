@@ -18,6 +18,9 @@ final class OneTapTests: XCTestCase {
         private(set) var asked: [String] = []
         /// Told each request of the checks that follow the tap, before its answer.
         var hold: (@MainActor (String) async -> Void)?
+        /// The answer to `config` waits for this.
+        var holdConfig: (@MainActor () async -> Void)?
+        var failsConfig = false
 
         init(today: String) { self.today = today }
 
@@ -30,6 +33,8 @@ final class OneTapTests: XCTestCase {
 
         func config(start: Bool) async throws -> Data {
             asked.append("config")
+            await holdConfig?()
+            if failsConfig { throw BackendFailure(code: "network", requestID: nil) }
             return Data(#"{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
         }
         func crlIndex() async throws -> Data { try await file("index.jsonl") }
@@ -224,5 +229,29 @@ final class OneTapTests: XCTestCase {
         XCTAssertFalse(model.holdsSignatures)
         XCTAssertEqual(card.signatures, 2)
         XCTAssertFalse(backend.asked.contains("card-state"))
+    }
+
+    /// 取消 while 換一張卡片 of an expired card, or 重新輸入 PIN 碼, still waits for the server: the home screen stays when the answer comes.
+    func testCancellingWhileTheNextCardProofConnectsStaysOnTheHomeScreen() async throws {
+        let cases = try XCTUnwrap((vectors["certificate"] as? [String: Any])?["cases"] as? [[String: Any]])
+        for answered in [true, false] {
+            let model = try await onSign(try XCTUnwrap(cases.first { (($0["result"] as? [String: Any])?["problem"] as? String) == "expired" }))
+            await tap(model)
+            XCTAssertEqual(model.screen.step, .read)
+            let cancel = try XCTUnwrap(model.screen.cancel, "an expired card leaves 取消")
+            var waits = true
+            let asked = backend.asked.count
+            backend.holdConfig = { while waits { try? await Task.sleep(nanoseconds: 10_000_000); await Task.yield() } }
+            backend.failsConfig = !answered
+            model.perform(.pinAgain)
+            for _ in 0..<500 where backend.asked.count == asked { try await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertEqual(backend.asked.last, "config")
+            model.perform(cancel.action)
+            XCTAssertEqual(model.screen.step, .home)
+            waits = false
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            XCTAssertEqual(model.screen.step, .home, "answered: \(answered)")
+            XCTAssertNil(model.work)
+        }
     }
 }
