@@ -196,6 +196,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // The privacy statement's links to what the connection log keeps and to what a feedback carries (src/pages/privacy/05-connection-log.ts, 12-feedback.ts). Links only.
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md",
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md",
+  // The privacy statement's link to what each request of a card proof carries (src/pages/privacy/03-on-your-device.ts). A link only.
+  "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/card-proof.md",
   "https://www.cloudflare.com/privacypolicy/",
   "https://www.apple.com/legal/privacy/",
   "https://policies.google.com/privacy",
