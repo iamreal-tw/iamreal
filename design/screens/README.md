@@ -147,24 +147,37 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 
 ### app 的過卡流程
 
-Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 `android/README.md`「模擬器上過一次卡」）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名和「畫面」欄寫的第幾步，指的是 `design/copy/card-proof.md` 的段落編號（「你的島民證明」沒有編號，檔名和第 6 步放在一起）；實作版的截圖上寫的第幾步、共幾步，則照那一次過卡經過的畫面計算（同一份文件的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，`ios/README.md`「截圖」：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
+Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 `android/README.md`「模擬器上過一次卡」）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名裡的數字是 `design/copy/card-proof.md` 的段落編號（「選一張卡面」沒有編號，和 6 放在一起），不是 app 的第幾步；「畫面」欄寫畫面的名稱，截圖上寫的第幾步、共幾步照那一次過卡經過的畫面計算（同一份文件的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，`ios/README.md`「截圖」：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
 | `card-proof-app-1-paused-phone.png` | 主畫面，還沒有島民證明：維護者停止收過卡時，那一句在「取得我的島民證明」的位置 | 實作版（Android） |
 | `card-proof-app-1-busy-phone.png` | 主畫面，有島民證明：按「更新島民證明」時人太多（`config?start` 回 `503` `busy`），那一句在「分享到 Threads」上面 | 實作版（Android） |
-| `card-proof-app-2-read-iphone-phone.png` | 第 2 步：讀取卡片，iPhone 感應位置的示範（停在卡片貼好的那一格） | 實作版（iOS） |
-| `card-proof-app-2-read-android-phone.png` | 第 2 步：讀取卡片，Android，感應位置的示範停在卡片貼好的那一格 | 實作版（Android） |
-| `card-proof-app-2-reading-iphone-phone.png` | 第 2 步：iPhone 感應中，系統的感應面板 | 定稿版 |
-| `card-proof-app-3-pin-phone.png` | 第 3 步：輸入 PIN 碼 | 實作版（iOS） |
-| `card-proof-app-3-busy-phone.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
-| `card-proof-app-4-accounts-phone.png` | 第 4 步：你的帳號，第一次取得，在輸入 PIN 碼之前填 | 實作版（Android） |
-| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「停用 @bob 的島民證明」進來，在「確認」按「上一步」：只有停用這一個選擇 | 實作版（Android） |
-| `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
-| `card-proof-app-5-busy-phone.png` | 第 5 步：送出時人太多，「再試一次」「取消」 | 實作版（Android） |
-| `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
-| `card-proof-app-6-faces-phone.png` | 你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
-| `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（iOS） |
+| `card-proof-app-2-read-iphone-phone.png` | 感應卡片，第一次取得的第 1 步：iPhone 感應位置的示範（停在卡片貼好的那一格） | 實作版（iOS） |
+| `card-proof-app-2-read-android-phone.png` | 同一個畫面，Android，感應位置的示範停在卡片貼好的那一格 | 實作版（Android） |
+| `card-proof-app-2-reading-iphone-phone.png` | iPhone 感應中，系統的感應面板 | 定稿版 |
+| `card-proof-app-3-pin-phone.png` | 用自然人憑證簽署，第一次取得：框裡是要簽的那一句和帳號，下面輸入 PIN 碼 | 實作版（iOS） |
+| `card-proof-app-3-signing-phone.png` | 簽署中，第一次取得：卡片拿開之後的清單 | 實作版（iOS） |
+| `card-proof-app-3-busy-phone.png` | 卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
+| `card-proof-app-3-sign-switch-phone.png` | 用自然人憑證簽署，改成別的帳號 | 實作版（iOS） |
+| `card-proof-app-3-sign-withdraw-phone.png` | 用自然人憑證簽署，停用島民證明 | 實作版（iOS） |
+| `card-proof-app-update-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明：簽完直接公開，畫面先列出會公開的全部 | 實作版（iOS） |
+| `card-proof-app-update-3-dropped-phone.png` | 同一個畫面，卡片離開時 PIN 碼可能已經送到：要重新輸入 | 實作版（iOS） |
+| `card-proof-app-update-5-progress-phone.png` | 簽署中，更新島民證明：清單到送出為止 | 實作版（iOS） |
+| `card-proof-app-face-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明後換上一張卡面：最上面是那張卡面 | 實作版（iOS） |
+| `card-proof-app-4-accounts-phone.png` | 你的 Threads 帳號，第一次取得，感應過卡片之後、輸入 PIN 碼之前填 | 實作版（Android） |
+| `card-proof-app-4-accounts-switch-phone.png` | 你的 Threads 帳號，從設定的「改成別的帳號」進來 | 實作版（iOS） |
+| `card-proof-app-4-accounts-existing-phone.png` | 你的 Threads 帳號，卡片現在的樣子和按下的不同時：三個選擇 | 實作版（iOS） |
+| `card-proof-app-4-withdraw-phone.png` | 同一個畫面，從設定的「停用 @bob 的島民證明」進來，在「確認停用」按「上一步」：只有停用這一個選擇 | 實作版（Android） |
+| `card-proof-app-5-confirm-phone.png` | 確認公開，第一次取得 | 實作版（Android） |
+| `card-proof-app-5-confirm-refresh-phone.png` | 確認公開，帳號沒變 | 實作版（iOS） |
+| `card-proof-app-5-confirm-switch-phone.png` | 確認，改成別的帳號 | 實作版（iOS） |
+| `card-proof-app-5-confirm-withdraw-phone.png` | 確認停用 | 實作版（iOS） |
+| `card-proof-app-5-busy-phone.png` | 送出時人太多，「再試一次」「取消」 | 實作版（Android） |
+| `card-proof-app-5-progress-phone.png` | 確認之後，進行中 | 實作版（Android） |
+| `card-proof-app-6-faces-phone.png` | 選一張卡面，第一次取得：送出之後的卡和分類的卡面（測試自己的兩張），還沒有選 | 實作版（Android） |
+| `card-proof-app-6-hang-phone.png` | 放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（iOS） |
+| `card-proof-app-another-card-phone.png` | 這是另一張自然人憑證：更新時感應的不是這張島民證明的卡片，沒有公開任何東西 | 實作版（iOS） |
 
 ### app 的其他畫面
 
@@ -180,6 +193,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-ask-phone.png` | 主畫面，第一次取得島民證明之後：問一次要不要提醒 | 實作版（iOS） |
 | `app-home-finished-phone.png` | 主畫面，剛取得島民證明、按「完成」回來：卡的上面寫「你的島民證明完成了」 | 實作版（iOS） |
 | `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
+| `app-new-card-phone.png` | 設定的「我換了新的自然人憑證」打開的說明 | 實作版（iOS） |
 | `app-home-withdrawn-phone.png` | 主畫面，剛停用島民證明：最上面的框寫著島民證明已經停用，以及連結也可以拿掉 | 實作版（Android） |
 | `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，手機存著換卡面的許可，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |
 | `app-faces-update-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，手機上的許可過期了，還沒有選：按鈕是「更新島民證明後換上」 | 實作版（Android） |
