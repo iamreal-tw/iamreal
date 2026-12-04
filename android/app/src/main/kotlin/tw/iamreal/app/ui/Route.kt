@@ -110,9 +110,9 @@ internal fun asPressed(purpose: Purpose, ending: Ending, rows: List<CardProof.Ro
  * card's state is known are the same step 2 of those 6; of an update and a withdrawal one step more, the third,
  * and the way goes on as a first island proof's unless the card is at the day's limit, or a withdrawal finds an account to
  * withdraw ([declares]). From the confirmation on, [ending] says where it ends, and [throughAccounts] whether the accounts
- * were a screen of it.
+ * were a screen of it. [thirdTap]: the PIN is for the list chosen on the accounts, so its step is not before theirs.
  */
-internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, ending: Ending?, declares: Boolean, dailyLimit: Boolean): Place? {
+internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, ending: Ending?, declares: Boolean, dailyLimit: Boolean, thirdTap: Boolean = false): Place? {
     val short = !fillsFirst(purpose)
     val whole = when {
         !short -> WHOLE
@@ -126,15 +126,17 @@ internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, endin
         Ending.FACES -> confirm + 1
         Ending.HANG, null -> confirm + 2
     }
+    // The accounts of an update or a withdrawal, which goes on from there as a first island proof does, and the PIN after them.
+    val accounts = Place(3, if (dailyLimit || purpose == Purpose.Withdraw && declares) SHORT else WHOLE)
     return when (step) {
         Step.HOME, Step.WITHDRAWN -> null
         Step.READ -> Place(1, whole)
-        Step.PIN -> Place(if (short) 2 else 3, whole)
-        Step.ACCOUNTS -> when {
-            !short -> Place(2, WHOLE)
-            // An update that stops here goes on as a first island proof does.
-            else -> Place(3, if (dailyLimit || purpose == Purpose.Withdraw && declares) SHORT else WHOLE)
+        Step.PIN -> when {
+            !short -> Place(3, WHOLE)
+            thirdTap -> accounts
+            else -> Place(2, whole)
         }
+        Step.ACCOUNTS -> if (short) accounts else Place(2, WHOLE)
         Step.CONFIRM, Step.PROGRESS -> Place(confirm, last)
         Step.FACES -> Place(confirm + 1, last)
         Step.HANG -> Place(confirm + 2, last)

@@ -119,6 +119,22 @@ internal fun pinEndAfter(stop: Stop): PinEnd =
 internal fun progressButtonAfter(stop: Stop): ProgressButton = if (stop.tooMany) ProgressButton.RETRY else ProgressButton.RESTART
 
 /**
+ * What step 3 does after a tap that stopped with the PIN still good: whose sentences it says, and whether the PIN's field stays [shut].
+ * [typed]: the field holds the PIN, as at tap 2, or at the third tap one typed again; otherwise it is the one the flow kept since tap 2.
+ */
+internal class AfterTap(val at: Messages.At, val shut: Boolean)
+
+internal fun afterTap(stop: Stop, thirdTap: Boolean, typed: Boolean, shut: Boolean): AfterTap {
+    val cancelled = stop.values["reason"] == CardException.Reason.CANCELLED.name
+    // Cancelling the panel is back to the screen as it was: a PIN in its field can be corrected. Anything else offers the tap again.
+    // A field that was shut stays shut: the card may have taken the PIN already.
+    return AfterTap(if (thirdTap && !(cancelled && typed)) Messages.At.AGAIN else Messages.At.PIN, shut || !cancelled || !typed)
+}
+
+/** Whether 換一張卡片 is under the name: at tap 2, until the card signed ([retry]: its state was turned away as too many) or the card proof [ended] there. */
+internal fun offersOtherCard(thirdTap: Boolean, retry: Boolean, ended: Boolean): Boolean = !thirdTap && !retry && !ended
+
+/**
  * The PIN as it is typed: characters in an array this class overwrites,
  * never a String of the app's. It is in memory only: not in the saved
  * state of the activity, not in any file.
@@ -317,6 +333,9 @@ internal class Model(
     /** What the card proof under way was begun for; the next one's, once its button is pressed ([start]). */
     private var purpose by mutableStateOf<Purpose>(Purpose.Get)
 
+    /** The account typed before the PIN, while another card is read ([changeCard]). */
+    private var accountKept = ""
+
     /** The accounts, as the card has them, were a screen of this card proof: 上一步 of the confirmation makes them one. */
     private var throughAccounts by mutableStateOf(true)
 
@@ -325,7 +344,7 @@ internal class Model(
         get() {
             val ending = done?.let(messages::ending) ?: consequence?.let(messages::ending)
             val status = status
-            return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true)
+            return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true, thirdTap)
         }
 
     /** The account typed before the PIN is for another account (改成別的帳號), not a first island proof. */
@@ -775,7 +794,9 @@ internal class Model(
     fun readAgain() {
         // A new card proof asks the server again: the answer the last one stopped at may have been the reason.
         askConfigAgain()
+        val account = accountKept
         toRead()
+        accountKept = account
         tapToRead()
     }
 
@@ -784,7 +805,7 @@ internal class Model(
         if (!fillsFirst(purpose)) return toPin()
         accountsMode = AccountsMode.BEFORE
         fields.clear()
-        fields[Platforms.THREADS.platform] = ""
+        fields[Platforms.THREADS.platform] = accountKept
         rowMessages.clear()
         listMessage = null
         step = Step.ACCOUNTS
@@ -842,6 +863,14 @@ internal class Model(
         pin.clear()
         flow?.pinDone()
         step = Step.ACCOUNTS
+    }
+
+    /** "換一張卡片", under the name on the card: step 2 again, for another card. The PIN in the field goes; an account typed before it is in its field again. */
+    fun changeCard() {
+        if (pinBusy != null || !offersOtherCard) return
+        val account = if (fillsFirst(purpose)) typed(Platforms.THREADS.platform) else ""
+        toRead()
+        accountKept = account
     }
 
     /** The list tap 2 has the card sign, decided before it: for every platform the app knows, the account or "" (design/copy/card-proof.md, "app：感應兩次"). */
@@ -986,6 +1015,12 @@ internal class Model(
     /** Where the PIN is, for the third tap: the card's state is known, and another list than the one it signed was chosen. */
     val thirdTap: Boolean get() = status != null
 
+    /** The PIN is the one the flow kept since tap 2, and in no field: the card has taken it, and the third tap is made again with it or given up. */
+    val pinFromTap2: Boolean get() = thirdTap && pinKept && pin.length == 0
+
+    /** [offersOtherCard] of the screen as it is. */
+    val offersOtherCard: Boolean get() = offersOtherCard(thirdTap, pinRetry, pinEnded != null)
+
     /** Step 3 stopped: what it says under the PIN's field, and the way on. */
     private fun pinStopped(stop: Stop) {
         pinBusy = null
@@ -998,7 +1033,8 @@ internal class Model(
             pinKept = false
             step = Step.PIN
         }
-        pinMessage = messages.stop(stop, if (thirdTap) Messages.At.AGAIN else Messages.At.PIN)
+        val after = afterTap(stop, thirdTap, pin.length > 0, pinKept)
+        pinMessage = messages.stop(stop, after.at)
         pinStop = PastStop(stop.requestId, Messages.reportable(stop))
         pinRetry = false
         val reason = stop.values["reason"]
@@ -1033,12 +1069,8 @@ internal class Model(
             }
             // The PIN did not reach a card, or the tap was cancelled: the same PIN, the tap again.
             stop.code == "card" || stop.code == "other_card" -> {
-                // Cancelling the panel is back to the screen as it was; anything else offers the tap again.
-                // A PIN that was kept stays kept, and its field shut, through a cancelled panel: the card may have taken it already.
-                val cancelled = reason == CardException.Reason.CANCELLED.name
-                // The third tap's panel was opened with the PIN the flow keeps, or with one just typed and handed to it.
-                pinKept = pinKept || !cancelled || thirdTap
-                if (pinMessage == null && !cancelled) pinMessage = copy.say("common.halted")
+                pinKept = after.shut
+                if (pinMessage == null && reason != CardException.Reason.CANCELLED.name) pinMessage = copy.say("common.halted")
             }
             else -> {
                 pin.clear()
@@ -1840,6 +1872,7 @@ internal class Model(
         // A start whose answer will not be told any more (step() tells only the card proof that is there): 下一步 is pressed again.
         starting = false
         name = ""
+        accountKept = ""
         status = null
         hangFromLimit = false
         hangFromHome = false

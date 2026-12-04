@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -325,7 +326,12 @@ private fun Pin(m: Model) {
         BasicText(m.name, Modifier.testTag("card-name"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading))
         Small(c.say("pin.name_note"))
         // The way to another card before a PIN is sent.
-        Small(c.say("app_pin.other_card"))
+        if (m.offersOtherCard) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Small(c.say("app_pin.other_card"))
+                TextButton(c.say("app_pin.change_card")) { m.changeCard() }
+            }
+        }
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("pin.label"))
@@ -350,8 +356,8 @@ private fun Pin(m: Model) {
             Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         } else if (m.pinKept) {
             Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-            // The third tap stopped: step 5's buttons (design/copy/card-proof.md, "app：感應兩次").
-            if (m.thirdTap) TextButton(c.say("common.cancel")) { m.cancel() } else Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
+            // The third tap stopped, with the PIN kept since tap 2: step 5's buttons (design/copy/card-proof.md, "app：感應兩次").
+            if (m.pinFromTap2) TextButton(c.say("common.cancel")) { m.cancel() } else Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         } else {
             Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
             Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }

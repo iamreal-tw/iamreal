@@ -978,15 +978,20 @@ class CardProof(
 
     /**
      * The card signs the declaration code of the list [choose] took, which is not the one it signed at tap 2, with the same
-     * challenge. [pin]: the PIN typed again when [pinDone] dropped the one kept; null to use the one kept. A PIN the card
-     * refuses ends the card proof.
+     * challenge. [pin]: the PIN typed again when [pinDone] dropped the one kept; null to use the one kept. The flow keeps one
+     * typed again only when the card signed. A PIN the card refuses ends the card proof.
      */
     fun signAgain(pin: TypedPin?, events: Events) = counting {
+        var signed = false
         try {
             signAgainSteps(pin, events)
+            signed = true
         } finally {
-            // Stopped before the flow took it: nobody else overwrites it.
-            if (pin != null && this.pin !== pin) pin.wipe()
+            // Not signed: the screen's field has it still, for the next tap, and it can be corrected there.
+            if (pin != null && !signed) {
+                if (this.pin === pin) this.pin = null
+                pin.wipe()
+            }
         }
     }
 
