@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -305,7 +306,7 @@ private fun Read(m: Model, outside: Outside) {
             }
             ReadButton.RESTART -> Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
             ReadButton.NEXT -> {
-                Button(c.say("common.next"), wide, primary = true) { m.toPin() }
+                Button(c.say("common.next"), wide, primary = true) { m.afterRead() }
                 Button(c.say("common.back"), wide) { m.backToHome() }
             }
         }
@@ -324,32 +325,42 @@ private fun Pin(m: Model) {
         // The system's typeface, not the headings': that one is a subset of the words of design/copy/, and a name has others (design/DESIGN.md, "字").
         BasicText(m.name, Modifier.testTag("card-name"), style = TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading))
         Small(c.say("pin.name_note"))
+        // The way to another card before a PIN is sent.
+        if (m.offersOtherCard) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Small(c.say("app_pin.other_card"), Modifier.alignByBaseline())
+                TextButton(c.say("app_pin.change_card"), Modifier.alignByBaseline(), enabled = !busy) { m.changeCard() }
+            }
+        }
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("pin.label"))
-        PinInput(m.pin, open = { m.step == Step.PIN && m.pinBusy == null && !m.pinEnded && !m.pinKept && !m.pinRetry }, tag = "pin", modifier = Modifier.fillMaxWidth())
+        PinInput(m.pin, open = { m.step == Step.PIN && m.pinBusy == null && m.pinEnded == null && !m.pinKept && !m.pinRetry }, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
     m.pinNote?.let { Problem(it) }
     m.pinStop?.let { StopNotes(m, it) }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Point(m.pinSays("pin.purpose", "pin.purpose_single"))
+        Point(c.say("app_pin.purpose"))
         Point(c.say("app_pin.stays"))
     }
     if (busy && m.pinBusy != "") Small(m.pinBusy!!)
     Actions {
         val wide = Modifier.fillMaxWidth()
-        if (m.pinEnded) {
+        if (m.pinEnded == PinEnd.HOME) {
+            Button(c.say("accounts.restart"), wide, primary = true) { m.cancel() }
+        } else if (m.pinEnded == PinEnd.READ_AGAIN) {
             Button(c.say("app_read.restart"), wide, primary = true) { m.readAgain() }
         } else if (m.pinRetry) {
             // The card signed; the server turned its state away as too many: asked again, the card not held to the phone again.
             Button(c.say("progress.retry"), wide, primary = true, enabled = !busy) { m.retryCardState() }
-            Button(c.say("common.back"), wide, enabled = !busy) { m.backToRead() }
+            Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         } else if (m.pinKept) {
             Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-            Button(c.say("common.back"), wide, enabled = !busy) { m.backToRead() }
+            // The third tap stopped, with the PIN kept since tap 2: step 5's buttons (design/copy/card-proof.md, "app：感應兩次").
+            if (m.pinFromTap2) TextButton(c.say("common.cancel")) { m.cancel() } else Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         } else {
             Button(c.say("app_read.tap_card"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-            Button(c.say("common.back"), wide, enabled = !busy) { m.backToRead() }
+            Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
         }
     }
 }
@@ -357,8 +368,10 @@ private fun Pin(m: Model) {
 /** Step 4 (design/copy/card-proof.md, "4. 你的帳號"): the screen for what the card declares, and for what was pressed on it. Whichever, step 5 is next. */
 @Composable
 private fun Accounts(m: Model, outside: Outside) {
+    if (m.accountsMode == AccountsMode.BEFORE) return BeforeAccounts(m, m.messages.beforeView(m.switching), outside)
     val status = m.status ?: return
     when (m.accountsMode) {
+        AccountsMode.BEFORE -> {}
         AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status), outside)
         AccountsMode.WITHDRAW -> m.messages.withdrawView(status)?.let { WithdrawAccount(m, it) }
         AccountsMode.EDIT -> FillAccounts(m, m.messages.editListView(status), outside)
@@ -367,6 +380,33 @@ private fun Accounts(m: Model, outside: Outside) {
             is Messages.DeclaredView -> DeclaredAccounts(m, view, outside)
         }
     }
+}
+
+/** app_accounts.tap_again under a button that goes on with a list the card has not signed: the card is held to the phone once more. */
+@Composable
+private fun TapsAgain(m: Model, taps: Boolean) {
+    if (taps) Small(m.copy.say("app_accounts.tap_again"), colour = Colours.text)
+}
+
+/** The account typed before the PIN: a first island proof, or another account. 上一步 reads the card again; 下一步 is the PIN. */
+@Composable
+private fun BeforeAccounts(m: Model, view: Messages.BeforeView, outside: Outside) {
+    val c = m.copy
+    Title(view.title)
+    view.lead?.let { Body(it) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        view.heading?.let { Stress(it, Modifier.padding(bottom = 10.dp)) }
+        Rule()
+        AccountRow(m, view.row, outside)
+        Rule()
+    }
+    for (note in view.notes) Small(note, colour = Colours.text)
+    Actions {
+        Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true) { m.toConfirm() }
+        Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backFromBefore() }
+    }
+    Rule(Modifier.padding(top = 22.dp))
+    TextButton(c.say("common.cancel")) { m.cancel() }
 }
 
 /**
@@ -438,9 +478,13 @@ private fun DeclaredAccounts(m: Model, view: Messages.DeclaredView, outside: Out
     // The main button: the list as it is, nothing to type.
     Actions { Button(view.refresh, Modifier.fillMaxWidth(), primary = true) { m.refresh() } }
     Small(view.refreshNote, colour = Colours.text)
+    TapsAgain(m, m.refreshTapsAgain)
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         view.switchAccount?.let { TextButton(it, action = true) { m.switchAccount() } }
-        view.withdraw?.let { TextButton(it, action = true) { m.withdraw() } }
+        view.withdraw?.let {
+            TextButton(it, action = true) { m.withdraw() }
+            TapsAgain(m, m.withdrawTapsAgain)
+        }
         view.editList?.let { TextButton(it, action = true) { m.editList() } }
     }
     Rule(Modifier.padding(top = 8.dp))
@@ -467,6 +511,7 @@ private fun WithdrawAccount(m: Model, view: Messages.WithdrawView) {
     DeclaredNow(view.declaredNow, view.current, view.last)
     for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
     Actions { Button(view.withdraw, Modifier.fillMaxWidth().testTag("accounts-withdraw"), primary = true) { m.withdraw() } }
+    TapsAgain(m, m.withdrawTapsAgain)
     Rule(Modifier.padding(top = 22.dp))
     TextButton(m.copy.say("common.cancel")) { m.cancel() }
 }
@@ -511,6 +556,7 @@ private fun FillAccounts(m: Model, view: Messages.FillView, outside: Outside) {
         // Opened with 修改帳號清單: 上一步 back to what the card declares, beside 下一步 (card-proof.md, step 4).
         if (view.editList) Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToDeclared() }
     }
+    TapsAgain(m, m.nextTapsAgain)
     Rule(Modifier.padding(top = 22.dp))
     TextButton(c.say("common.cancel")) { m.cancel() }
 }
@@ -537,6 +583,7 @@ private fun SwitchAccount(m: Model, view: Messages.SwitchView, outside: Outside)
         if (view.row != null) Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true) { m.toConfirm() }
         Button(view.back, Modifier.fillMaxWidth()) { m.backToDeclared() }
     }
+    TapsAgain(m, m.nextTapsAgain)
     Rule(Modifier.padding(top = 22.dp))
     TextButton(c.say("common.cancel")) { m.cancel() }
 }
@@ -634,20 +681,16 @@ private fun Progress(m: Model) {
     val c = m.copy
     Title(c.say("progress.title"))
     Body(c.say("app_progress.keep_open"))
-    if (m.signed) Body(c.say("app_read.lift"), strong = true)
+    // The card signed before the confirmation: the proof and the submission, nothing of the card.
     TaskList(
         c,
-        listOf(c.say("progress.server"), c.say("app_progress.sign"), c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
+        listOf(c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
         m.progressItems, m.progressMessage, "progress-list",
     )
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
         ProgressButton.NONE -> {}
-        ProgressButton.TAP_AGAIN -> {
-            Actions { Button(c.say("app_read.tap_again"), Modifier.fillMaxWidth(), primary = true) { m.declare() } }
-            TextButton(c.say("common.cancel")) { m.cancel() }
-        }
-        // Too many people: the challenge asked for again, or the record sent again; the card is not read again.
+        // Too many people: the record sent again; the card is not read again.
         ProgressButton.RETRY -> {
             Actions { Button(c.say("progress.retry"), Modifier.fillMaxWidth(), primary = true) { m.retryDeclare() } }
             TextButton(c.say("common.cancel")) { m.cancel() }

@@ -56,10 +56,10 @@ class PausedViewTest {
     }
 
     @Test
-    fun `challenges answered paused - step 5 says stops paused, and only back to the beginning`() {
+    fun `challenges answered paused - the PIN's step says stops paused, and only back to the beginning`() {
         val stop = stopOf({ it.challenge() }, submitting = false)
-        assertEquals(copy.say("stops.paused"), messages.stop(stop, Messages.At.DECLARE))
-        assertEquals(ProgressButton.RESTART, progressButtonAfter(stop))
+        assertEquals(copy.say("stops.paused"), messages.stop(stop, Messages.At.PIN))
+        assertEquals(PinEnd.HOME, pinEndAfter(stop))
         assertEquals("0123456789abcdef", stop.requestId)
     }
 

@@ -11,17 +11,15 @@ import tw.iamreal.app.card.TapCancel
 /**
  * The challenge is asked for before the CRL's index (#553): the server takes the root of the second newest CRL only for a
  * challenge issued before it learned of the newest, or at most 2 minutes after (spec/revocation-tree.md, "Who checks what").
- * declare() has the card sign that challenge if tap 2 came within [CardProof.HELD_CHALLENGE_MS] of asking for it and the date
- * in Taiwan is the same, and asks for a new one otherwise. As on the web page (web/test/flow.test.ts, "the challenge, asked for before the CRL").
+ * Tap 2 has the card sign that challenge if it comes within [CardProof.HELD_CHALLENGE_MS] of asking for it and the date
+ * in Taiwan is the same; otherwise a new one is asked for before the tap. The confirmation asks for none (#949).
  */
 class ChallengeFirstTest : VectorCardProofFixture() {
     private val challenges = "POST /api/v1/challenges"
 
-    /** Tap 2 and the list: @alice on Threads. */
-    private fun toChosen(f: CardProof) {
-        f.confirmCard("123456".toByteArray(), 1, events)
-        f.choose(mapOf("threads" to "alice"))
-    }
+    /** Tap 2, with the list decided before it: @alice on Threads. */
+    /** [at]: the phone's clock when the PIN is typed. */
+    private fun toChosen(f: CardProof, at: Long = now) = f.signBoth(typed(at = at), mapOf("threads" to "alice"), events)
 
     @Test
     fun `the challenge is asked for after the server's config, before the CRL's index`() {
@@ -53,10 +51,10 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         var clock = now
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
-        // The mirror hands the server a newer CRL, and the cardholder takes 2 minutes over the PIN and one more over the list.
+        // The mirror hands the server a newer CRL, and the cardholder takes 2 minutes over the PIN and one more over the confirmation.
         changed = true
         clock += 2 * 60_000
-        toChosen(f)
+        toChosen(f, clock)
         clock += 60_000
         val done = f.declare(events)
         assertEquals(listOf("threads" to "alice"), done.accounts)
@@ -71,35 +69,35 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             val f = flow(server, VectorCard(), clock = { clock })
             f.readCard(events)
             clock += after
-            toChosen(f)
+            toChosen(f, clock)
             f.declare(events)
             assertEquals("$after", requests, server.lines.count { it == challenges })
         }
     }
 
     @Test
-    fun `tap 2 in time, tap 3 almost 5 minutes after it - still the reading's challenge`() {
+    fun `tap 2 in time, the confirmation almost 5 minutes after it - still the reading's challenge`() {
         val server = server()
         var clock = now
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
         clock += CardProof.HELD_CHALLENGE_MS - 1
-        toChosen(f)
+        toChosen(f, clock)
         clock += CardProof.IDLE_MS - 1
         f.declare(events)
         assertEquals(1, server.lines.count { it == challenges })
     }
 
     @Test
-    fun `the last tap made again - the reading's challenge again`() {
+    fun `tap 2 made again - the reading's challenge again`() {
         val server = server()
         val card = object : Card {
             val inner = VectorCard()
             var left = false
 
             override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
-                // At the third tap, once, no card came.
-                if (inner.taps == 2 && !left) {
+                // At the second tap, once, no card came.
+                if (inner.taps == 1 && !left) {
                     left = true
                     throw CardException(CardException.Reason.NO_TAP)
                 }
@@ -108,15 +106,15 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         }
         val f = flow(server, card)
         f.readCard(events)
+        assertEquals("card", stopOf { toChosen(f) }.code)
         toChosen(f)
-        assertEquals("card", stopOf { f.declare(events) }.code)
         f.declare(events)
-        assertEquals(3, card.inner.taps)
+        assertEquals(2, card.inner.taps)
         assertEquals(1, server.lines.count { it == challenges })
     }
 
     @Test
-    fun `the reading's challenge turned away - the card proof goes on, nothing of it is counted, and declare asks for one`() {
+    fun `the reading's challenge turned away - the card proof goes on, nothing of it is counted, and tap 2 asks for one`() {
         for ((status, code) in listOf(429 to "rate_limited", 503 to "busy", 503 to "paused", 500 to "internal")) {
             val server = server()
             server.away(challenges, status, code)
@@ -127,24 +125,40 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             val done = f.declare(events)
             assertEquals("$status $code", listOf("threads" to "alice"), done.accounts)
             assertEquals("$status $code", 2, server.lines.count { it == challenges })
-            assertEquals("$status $code", 3, card.taps)
+            assertEquals("$status $code", 2, card.taps)
         }
         val said = recorded.events()
         assertTrue(said.toString(), said.none { it.startsWith("retry:") || it.startsWith("stop:") })
     }
 
     @Test
-    fun `midnight between the reading and declare - a challenge of the new day is asked for`() {
+    fun `midnight between the reading and tap 2 - a challenge of the new day is asked for, and the card is not asked for`() {
         val server = server()
-        // Read at 23:57 in Taiwan on the vectors' day, tap 2 at 23:59, declare() at 00:01 the day after.
+        // Read at 23:57 in Taiwan on the vectors' day, tap 2 at 00:01 the day after.
+        var clock = now + 11 * 3_600_000 + 57 * 60_000
+        val card = VectorCard()
+        val f = flow(server, card, clock = { clock })
+        f.readCard(events)
+        clock += 4 * 60_000
+        // The vectors' challenge is of the day before, so the new one stops too: what this looks at is that it was asked for.
+        assertEquals("date_mismatch", stopOf { toChosen(f, clock) }.code)
+        assertEquals(2, server.lines.count { it == challenges })
+        assertEquals(1, card.taps)
+    }
+
+    @Test
+    fun `midnight between tap 2 and the confirmation - the challenge the card signed is of yesterday, and nothing is sent`() {
+        val server = server()
+        // Read at 23:57 in Taiwan on the vectors' day, tap 2 at 23:59, the confirmation at 00:01 the day after.
         var clock = now + 11 * 3_600_000 + 57 * 60_000
         val f = flow(server, VectorCard(), clock = { clock })
         f.readCard(events)
         clock += 2 * 60_000
-        toChosen(f)
+        toChosen(f, clock)
         clock += 2 * 60_000
-        // The vectors' challenge is of the day before, so the new one stops too: what this looks at is that it was asked for.
         assertEquals("date_mismatch", stopOf { f.declare(events) }.code)
-        assertEquals(2, server.lines.count { it == challenges })
+        // No challenge is asked for at the confirmation, and no record went.
+        assertEquals(1, server.lines.count { it == challenges })
+        assertEquals(0, server.lines.count { it == "POST /api/v1/records" })
     }
 }

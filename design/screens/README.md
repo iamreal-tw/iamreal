@@ -158,10 +158,10 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-2-reading-iphone-phone.png` | 第 2 步：iPhone 感應中，系統的感應面板 | 定稿版 |
 | `card-proof-app-3-pin-phone.png` | 第 3 步：輸入 PIN 碼 | 實作版（iOS） |
 | `card-proof-app-3-busy-phone.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
-| `card-proof-app-4-accounts-phone.png` | 第 4 步：你的帳號 | 實作版（Android） |
-| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「停用 @bob 的島民證明」進來，只有停用這一個選擇 | 實作版（Android） |
+| `card-proof-app-4-accounts-phone.png` | 第 4 步：你的帳號，第一次取得，在輸入 PIN 碼之前填 | 實作版（Android） |
+| `card-proof-app-4-withdraw-phone.png` | 第 4 步：從設定的「停用 @bob 的島民證明」進來，在「確認」按「上一步」：只有停用這一個選擇 | 實作版（Android） |
 | `card-proof-app-5-confirm-phone.png` | 第 5 步：確認 | 實作版（Android） |
-| `card-proof-app-5-busy-phone.png` | 第 5 步：拿題目時人太多，「再試一次」「取消」 | 實作版（Android） |
+| `card-proof-app-5-busy-phone.png` | 第 5 步：送出時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
 | `card-proof-app-6-faces-phone.png` | 你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
 | `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |

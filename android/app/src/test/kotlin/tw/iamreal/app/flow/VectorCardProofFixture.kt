@@ -133,7 +133,10 @@ abstract class VectorCardProofFixture {
         fun close() = socket.close()
     }
 
-    /** The card of the vectors: its certificate, and its two signatures, over the scope string and over the declaration code. */
+    /**
+     * The card of the vectors: its certificate, and its two signatures, over the scope string and over the declaration code of
+     * the vectors' list (@alice on Threads) with the vectors' challenge.
+     */
     protected inner class VectorCard : Card {
         var taps = 0
         var pinsHanded = 0
@@ -148,12 +151,18 @@ abstract class VectorCardProofFixture {
                     return (if (message.contentEquals(DeviceCore.scopeString())) scopeSignature else codeSignature).copyOf()
                 }
 
-                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> = throw UnsupportedOperationException("the card proof does not sign both in one tap yet")
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                    pinsHanded++
+                    return scopeSignature.copyOf() to codeSignature.copyOf()
+                }
 
                 override val pinAccepted = true
             })
         }
     }
+
+    /** A PIN typed at [at], on both clocks of [flow]; [typing], which one of the card proof it is. */
+    protected fun typed(pin: String = "123456", at: Long = now, typing: Int = 1) = TypedPin(pin.toByteArray(), typing, Moment(at, at))
 
     protected val servers = mutableListOf<Server>()
 
@@ -164,9 +173,9 @@ abstract class VectorCardProofFixture {
 
     /**
      * A card proof against [server], its `config` without the mark asked as the app asks it; [started], the start's of a card
-     * proof before it; [clock], the phone's ([now] by default).
+     * proof before it; [clock], the phone's ([now] by default); [forward], the one that only goes forward.
      */
-    protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }) = CardProof(
+    protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }, forward: () -> Long = clock) = CardProof(
         object : CardProof.Deps {
             override val backend = Backend(server.site, server.site)
             override val card = card
@@ -174,6 +183,7 @@ abstract class VectorCardProofFixture {
             override fun openSession() = TestingCore.sessionOpen(issuers.toString().toByteArray())
             override fun bundled(name: String) = this@VectorCardProofFixture.bundled(name)
             override fun now() = clock()
+            override fun elapsed() = forward()
             override val appBuild = 1
             override val crlNumbers = object : CardProof.CrlNumbers {
                 private val numbers = mutableMapOf<String, String>()

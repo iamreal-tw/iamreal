@@ -22,7 +22,8 @@ import java.util.Base64
  *   GET /__test/tap       answers when the test holds a card to the phone:
  *                         {"certificates":["<base64 DER>",…],
  *                          "key":"<base64 PKCS#8>","pin":"…","pause_ms":0,
- *                          "no_channel":false,"leaves":null,"nfc":null}
+ *                          "no_channel":false,"leaves":null,"nfc":null,
+ *                          "tries_left":null,"locked":false}
  *                         or 204 when the test takes the tap back.
  *                         pause_ms: how long the card takes over each thing
  *                         (its certificates, a signature, leaving the
@@ -35,6 +36,12 @@ import java.util.Base64
  *                         certificates), "pin" (while the PIN is on its way:
  *                         the card got it or not, the app cannot know),
  *                         "signing" (after it accepted the PIN).
+ *                         tries_left: what the card says is left after a
+ *                         PIN that is not its own, as card/GpkiCard.kt
+ *                         tells it: 2 or 1 (the PIN is incorrect), 0 (this
+ *                         PIN locked it); without it the card says no
+ *                         number. locked: a card that was locked before,
+ *                         which takes no PIN.
  *                         nfc: "off" or "none", a phone whose NFC is turned
  *                         off or that has none, in place of a card
  *   GET /__test/phone     {"nfc":false} for a phone without NFC; any other
@@ -120,12 +127,18 @@ internal class FakeCard(private val side: TestSide) : Card {
             private fun verify(pin: ByteArray) {
                 side.get("/__test/pin")
                 if (leaves == "pin") throw CardException(CardException.Reason.PIN_MAYBE_SENT)
-                if (!pin.contentEquals(card.getString("pin").toByteArray())) throw CardException(CardException.Reason.PIN_INCORRECT)
+                if (card.optBoolean("locked")) throw CardException(CardException.Reason.LOCKED)
+                if (!pin.contentEquals(card.getString("pin").toByteArray())) {
+                    val left = if (card.isNull("tries_left")) null else card.getInt("tries_left")
+                    throw if (left == 0) CardException(CardException.Reason.LOCKED, triesLeft = 0) else CardException(CardException.Reason.PIN_INCORRECT, triesLeft = left)
+                }
                 pinAccepted = true
             }
 
             private fun signVerified(message: ByteArray): ByteArray {
                 Thread.sleep(pause)
+                // As the card's own: a tap given up ends at the next command (card/GpkiCard.kt).
+                if (cancel.isCancelled) throw CardException(CardException.Reason.CANCELLED)
                 if (leaves == "signing") throw CardException(CardException.Reason.DROPPED)
                 val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(decode.decode(card.getString("key"))))
                 return Signature.getInstance("SHA256withRSA").run {

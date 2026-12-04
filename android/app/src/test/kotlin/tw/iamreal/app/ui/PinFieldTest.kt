@@ -6,11 +6,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import tw.iamreal.app.card.SecureChannel
+import tw.iamreal.app.flow.Moment
 
-/** The PIN's field: which PIN it holds after each change of its text, and which typing of it. */
+/** The PIN's field: which PIN it holds after each change of its text, and what it says of the one a tap is given ([tw.iamreal.app.flow.TypedPin]). */
 class PinFieldTest {
     private var firsts = 0
-    private val field = PinField { firsts++ }
+    private var clock = 0L
+    private val field = PinField({ Moment(clock, clock) }) { firsts++ }
 
     /** The field's text in a test: '_' for a character that is here, drawn as its dot. */
     private fun edit(text: String) = field.edit(text.replace('_', PinField.MARK))
@@ -18,8 +20,14 @@ class PinFieldTest {
     /** A key at a time, each drawn before the next. */
     private fun type(text: String) = text.forEach { edit("_".repeat(field.length) + it) }
 
+    /** What a tap is given; nothing while the field is empty. */
+    private fun bytes(): ByteArray = field.typed()?.bytes ?: ByteArray(0)
+
+    /** The number of this typing of the PIN. */
+    private fun typing(): Int = field.typed()!!.typing
+
     /** What the field holds, as the card would be sent it. */
-    private fun held() = String(field.bytes(), Charsets.US_ASCII)
+    private fun held() = String(bytes(), Charsets.US_ASCII)
 
     /** What the field holds when its text, with [before] typed and drawn, became each of [texts] before it was drawn again. */
     private fun after(before: String, vararg texts: String): String {
@@ -30,30 +38,29 @@ class PinFieldTest {
     }
 
     /** Whether a card is asked to take what the field holds. */
-    private fun sent(): Boolean = SecureChannel.pinBlock(field.bytes()) != null
+    private fun sent(): Boolean = SecureChannel.pinBlock(bytes()) != null
 
     @Test
     fun `each change is another typing, left as it is it is the same`() {
         type("123456")
-        val typings = mutableListOf(field.typing)
-        field.bytes()
+        val typings = mutableListOf(typing())
+        typing()
         edit("______")
         edit("_____6")
-        assertEquals("only read, or the caret moved", typings.last(), field.typing)
+        assertEquals("only read, or the caret moved", typings.last(), typing())
         // Each alone: one character more, one fewer, all gone.
         type("7")
-        typings += field.typing
+        typings += typing()
         edit("______")
-        typings += field.typing
+        typings += typing()
         field.clear()
-        typings += field.typing
         // The same characters, typed again.
         type("123456")
-        typings += field.typing
+        typings += typing()
         assertEquals("$typings", typings.size, typings.toSet().size)
         // A character put before the last, the same as the one that was there.
         type("6")
-        assertNotEquals(typings.last(), field.typing)
+        assertNotEquals(typings.last(), typing())
     }
 
     @Test
@@ -112,7 +119,7 @@ class PinFieldTest {
     fun `a PIN goes as it was typed or not at all`() {
         type("12 3456")
         assertEquals("a space is a character of a PIN", "12 3456", held())
-        assertNotNull(SecureChannel.pinBlock(field.bytes()))
+        assertNotNull(SecureChannel.pinBlock(bytes()))
         // A full-width digit, a letter that is '1' in its lower byte, an emoji, a tab, what the dots look like, a line break.
         for (other in listOf("\uFF11", "\u0131", "\uD83D\uDE00", "\t", "\u2022", "\n")) {
             for (pasted in listOf(false, true)) {
@@ -124,13 +131,13 @@ class PinFieldTest {
                     assertEquals("$what", "123456", held())
                 } else {
                     assertEquals("it has its dots: $what", 6 + other.length, field.length)
-                    assertNull("not sent: $what", SecureChannel.pinBlock(field.bytes()))
+                    assertNull("not sent: $what", SecureChannel.pinBlock(bytes()))
                 }
             }
         }
         field.clear()
         edit("1".repeat(40))
-        assertNull("longer than the field holds", SecureChannel.pinBlock(field.bytes()))
+        assertNull("longer than the field holds", SecureChannel.pinBlock(bytes()))
     }
 
     /** The app cleared the PIN, and a key comes before the field is drawn empty: its dots are of characters that are gone. */
@@ -151,7 +158,7 @@ class PinFieldTest {
         type("1")
         assertEquals(1, firsts)
         val since = field.since
-        Thread.sleep(5)
+        clock = 5_000
         type("23456")
         edit("9______")
         assertEquals("characters that were here are here still", "9123456", held())
@@ -163,7 +170,18 @@ class PinFieldTest {
         assertNotEquals(since, field.since)
         edit("")
         assertNull(field.since)
+        clock = 9_000
         type("1")
         assertEquals(3, firsts)
+        assertEquals(9_000L, field.typed()!!.at.wall)
+    }
+
+    @Test
+    fun `what a tap is given is its own - the field's goes on when it is overwritten`() {
+        type("123456")
+        field.typed()!!.wipe()
+        assertEquals("123456", held())
+        field.clear()
+        assertNull(field.typed())
     }
 }

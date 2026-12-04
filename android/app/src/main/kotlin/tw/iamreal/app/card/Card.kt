@@ -1,14 +1,14 @@
 package tw.iamreal.app.card
 
 /**
- * The card, as the card proof sees it (issue #133): a card is held to the
- * phone three times, and each time the app first reads its certificates,
- * then, the second and third time, has it sign with the PIN. The card
- * proof compares the certificates with the first tap's before it hands
- * over the PIN, so the two are separate calls on one connection. A
- * connection can also sign both messages of a card proof with the PIN sent
- * once ([CardConnection.signTwo], issue #952); the card proof does not use
- * it yet.
+ * The card, as the card proof sees it (issues #133, #949): a card is held to
+ * the phone twice, and each time the app first reads its certificates,
+ * then, the second time, has it sign both messages of the card proof with
+ * the PIN sent once ([CardConnection.signTwo], issue #952). The card proof
+ * compares the certificates with the first tap's before it hands over the
+ * PIN, so the two are separate calls on one connection. A third tap, for a
+ * list of accounts that is not the one the card signed, signs one message
+ * ([CardConnection.sign]).
  *
  * The app that goes out reads a real card over NFC; the emulator test puts
  * a fake card here (src/fake/). Nothing else in the app talks to a card.

@@ -196,9 +196,9 @@ internal fun ShareSymbol(description: String, modifier: Modifier = Modifier, onC
 
 /** A line of text that is pressed: "取消". `action`: one of a step's other things to do ("改成別的帳號"), in ink and the body's size. */
 @Composable
-internal fun TextButton(label: String, modifier: Modifier = Modifier, action: Boolean = false, onClick: () -> Unit) = BasicText(
+internal fun TextButton(label: String, modifier: Modifier = Modifier, action: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) = BasicText(
     label,
-    modifier.clickable(role = Role.Button, onClick = onClick).defaultMinSize(minHeight = Type.minTarget).padding(vertical = 10.dp),
+    modifier.alpha(if (enabled) 1f else 0.4f).clickable(enabled = enabled, role = Role.Button, onClick = onClick).defaultMinSize(minHeight = Type.minTarget).padding(vertical = 10.dp),
     style = TextStyle(color = if (action) Colours.ink else Colours.mute, fontSize = if (action) Type.sizeBody else 15.sp, textDecoration = TextDecoration.Underline),
 )
 

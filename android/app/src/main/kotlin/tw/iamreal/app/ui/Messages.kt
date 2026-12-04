@@ -16,8 +16,11 @@ import tw.iamreal.app.flow.Stop
  * here: the screen shows that it stopped (common.halted) and nothing more.
  */
 internal class Messages(private val c: Copy) {
-    /** Where a stop is shown: the sentences differ by the step. */
-    enum class At { READ, PIN, DECLARE }
+    /**
+     * Where a stop is shown: the sentences differ by the step. [AGAIN] is the third tap, for another list than the one the card
+     * signed: its sentences are step 5's (design/copy/card-proof.md, "app：感應兩次").
+     */
+    enum class At { READ, PIN, AGAIN, DECLARE }
 
     /** The sentence for a stop, or null where the copy has none for the app. */
     fun stop(stop: Stop, at: At): String? = when (stop.code) {
@@ -25,24 +28,25 @@ internal class Messages(private val c: Copy) {
             // Android's own sentences where a card is looked for on the phone's back: moving it is how it is found, and it is kept
             // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android after step 2).
             CardException.Reason.NO_TAP.name -> c.say("app_stops.no_tap_android")
+            // The confirmation has no tap (#949).
             CardException.Reason.DROPPED.name -> when (at) {
                 At.READ -> c.say("app_stops.read_dropped_android")
-                At.PIN -> c.say("app_stops.dropped_pin_kept")
-                At.DECLARE -> c.say("app_stops.dropped")
+                At.AGAIN -> c.say("app_stops.dropped")
+                else -> c.say("app_stops.dropped_pin_kept")
             }
-            // At tap 3 the card had taken this PIN at tap 2: the PIN stays, as when the card left later.
-            CardException.Reason.PIN_MAYBE_SENT.name -> if (at == At.DECLARE) c.say("app_stops.dropped") else c.say("app_stops.pin_maybe_received")
-            CardException.Reason.PIN_INCORRECT.name -> c.say("pin.pin_incorrect")
+            CardException.Reason.PIN_MAYBE_SENT.name -> c.say("app_stops.pin_maybe_received")
+            // A PIN the card refused is said on the home screen ([pinRefused]).
+            CardException.Reason.PIN_INCORRECT.name -> null
             CardException.Reason.LOCKED.name -> c.say("stops.card_locked")
             // At step 2 the sentence names its button; later the tap is made again once NFC is back on.
             CardException.Reason.NFC_OFF.name -> if (at == At.READ) c.say("app_stops.nfc_off") else c.say("app_stops.nfc_off_tap")
             CardException.Reason.CHANNEL.name -> c.say("app_stops.channel")
             CardException.Reason.FIRST_GENERATION.name -> c.say("app_stops.first_generation")
-            // On the panels of reading and of the PIN, cancelling says nothing.
-            CardException.Reason.CANCELLED.name -> if (at == At.DECLARE) c.say("app_stops.tap_cancelled") else null
+            // Cancelling a panel says nothing, but that of the third tap.
+            CardException.Reason.CANCELLED.name -> if (at == At.AGAIN) c.say("app_stops.tap_cancelled") else null
             else -> null
         }
-        "other_card" -> if (at == At.DECLARE) c.say("app_stops.other_card_declare") else c.say("app_stops.other_card")
+        "other_card" -> if (at == At.AGAIN) c.say("app_stops.other_card_declare") else c.say("app_stops.other_card")
         "certificate" -> when (stop.values["problem"]) {
             "expired" -> stop.values["date"]?.let { c.say("stops.expired", "expiry_date" to it) }
             "not_yet_valid" -> stop.values["date"]?.let { c.say("stops.not_yet_valid", "valid_from" to it) }
@@ -75,6 +79,31 @@ internal class Messages(private val c: Copy) {
         }
         "date_mismatch" -> c.say("app_stops.date_mismatch")
         else -> null
+    }
+
+    /**
+     * Above the home screen after a PIN the card refused, which ended the card proof (design/copy/card-proof.md, "PIN 碼不正確之後"):
+     * that nothing was made public, the tries the card says are left, and what to do. A card this PIN locked says so; null for
+     * any other stop, a card that was locked before among them.
+     */
+    fun pinRefused(stop: Stop): List<String>? {
+        if (stop.code != "card") return null
+        val left = stop.values["tries_left"]
+        return when (stop.values["reason"]) {
+            CardException.Reason.PIN_INCORRECT.name -> listOf(
+                c.say("read.pin_incorrect"),
+                c.say(
+                    when (left) {
+                        "2" -> "read.pin_tries_2"
+                        "1" -> "read.pin_tries_1"
+                        else -> "read.pin_tries_unknown"
+                    },
+                ),
+                c.say("app_before.pin_restart"),
+            )
+            CardException.Reason.LOCKED.name -> if (left == "0") listOf(c.say("app_before.pin_locked"), c.say("app_before.pin_unlock")) else null
+            else -> null
+        }
     }
 
     /** The format hint of a platform (card-proof.json, `formats`), or the general sentence. */
@@ -172,6 +201,29 @@ internal class Messages(private val c: Copy) {
         /** 上一步: back to what the card declares. */
         val back: String,
     )
+
+    /** The account typed before the PIN ("你的帳號（輸入 PIN 之前）"): nothing of the card's state, which is not known yet. */
+    class BeforeView(
+        val title: String,
+        /** accounts.fill_one_single of a first island proof; none for another account. */
+        val lead: String?,
+        /** accounts.switch above the field, for another account. */
+        val heading: String?,
+        val row: AccountRow,
+        val notes: List<String>,
+    )
+
+    /** [switch]: opened for another account (改成別的帳號); otherwise for a first island proof. */
+    fun beforeView(switch: Boolean): BeforeView {
+        val p = Platforms.THREADS
+        return BeforeView(
+            title = accountsTitle(p.name),
+            lead = if (switch) null else c.say("accounts.fill_one_single", "platform" to p.name),
+            heading = if (switch) c.say("accounts.switch") else null,
+            row = AccountRow(p.platform, p.name, p.prefix, "", editable = true, lines = emptyList()),
+            notes = listOf(previewNote(p.name, counted = false)) + if (switch) listOf(c.say("app_accounts.switches_later")) else emptyList(),
+        )
+    }
 
     private fun accountsTitle(single: String?): String = if (single != null) c.say("accounts.title_single", "platform" to single) else c.say("accounts.title")
 
