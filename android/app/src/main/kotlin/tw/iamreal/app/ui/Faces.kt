@@ -240,7 +240,7 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modi
     val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     Column(
         modifier.clickable(role = Role.Button) { m.pickFace(f.code) }.clearAndSetSemantics {
-            contentDescription = listOfNotNull(f.name, label).joinToString("，")
+            contentDescription = listOfNotNull(f.name, label).joinToString(", ")
             role = Role.Button
             selected = marked
             testTag = "face-${f.code}"
